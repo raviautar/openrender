@@ -20,7 +20,7 @@ const ALSO = {
   path: ["file", "file_path", "filename", "file_name"],
   w: ["width"], h: ["height"],
   page: ["page_id"], slide: ["slide_id", "slide_number", "number"], note: ["note_id"], thread: ["thread_id", "comment_id", "comment"],
-  version: ["version_id"], change: ["change_id"], tab: ["tab_id", "tab_title"], sheet: ["sheet_name"],
+  version: ["version_id"], change: ["change_id"], tab: ["tab_id", "tab_title", "sheet", "sheet_name"], copy_of: ["copy", "duplicate_of"], boards: ["board_names"], sheet: ["sheet_name"],
   query: ["q", "search", "text", "term"],
   values: ["cells", "rows", "data"], fmt: ["format", "number_format"],
   edits: ["changes"], ops: ["operations"], items: ["elements"], ids: ["items", "item_ids"],

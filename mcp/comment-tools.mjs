@@ -6,7 +6,7 @@
 // with the ones that are: a comment nobody can find is worse than none.
 
 import { say } from "./say.mjs";
-import { nearest } from "./args.mjs";
+import { pick as pickOne, listed as list } from "./parts.mjs";
 import { anchorSpan } from "../viewer/doc-edits.js";
 import { isArt, artName } from "../viewer/doc-art.js";
 import { parseDoc, plainOf, TEXT_TYPES } from "../viewer/doc-md.js";
@@ -46,15 +46,7 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const at = (aid) => `/api/artifacts/${enc(aid)}`;
   const fail = (m) => { throw new ToolError(`Nothing was written: ${m}`); };
-  const list = (xs, n = 20) => (xs.length ? xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "") : "none");
-  // One of the things there are, by its id or its name.
-  function pick(want, all, what, names = (x) => [x.id, x.name]) {
-    const w = String(want).trim().toLowerCase(), same = all.filter((x) => names(x).some((n) => n != null && String(n).toLowerCase() === w));
-    if (same.length === 1 || (same.length && names(same[0])[0] === want)) return same[0];
-    if (same.length) fail(`there are ${same.length} ${what}s called ${JSON.stringify(want)}; give the id: ${list(same.map((x) => names(x)[0]))}`);
-    const near = nearest(want, all.flatMap((x) => names(x).filter(Boolean).map(String)));
-    return fail(`no ${what} ${JSON.stringify(want)}${near ? `; did you mean ${near}?` : ""} There ${all.length === 1 ? "is" : "are"} ${list(all.map((x) => names(x).filter(Boolean).join(" ")))}.`);
-  }
+  const pick = (want, all, what, names) => pickOne(want, all, what, fail, names);
   // x, y (and w, h): given, else a little in from the top left corner.
   function spot(on, size, what) {
     for (const k of ["x", "y", "w", "h"]) if (on[k] != null && !isNum(on[k])) fail(`on.${k} is a number`);

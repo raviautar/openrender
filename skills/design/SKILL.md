@@ -24,6 +24,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`.
 - `name` is the board's file name: `Home`, `Sign-up`, `Checkout-2`. Letters, digits, dot, dash, underscore. It's also what links use.
 - `title` is the name above the board ("1.1 Welcome"). It defaults to the name.
 - `interactive: true` on every board that links to another. Play starts at the first interactive board. `open_url {id, board, play: true}` gives the link that plays a board (`#play-<board>`).
+- A variant of a board: `add_board {id, name: "Home-dark", copy_of: "Home"}`, then `edit_file` what differs. `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
 
 ### The board file
 
@@ -63,11 +64,28 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 `add_note {kind, x, y, ...}`, all in canvas pixels:
 
 - `sticky`: `text`, `w` (240, or the board's width), `size` (16), `fill`: yellow (default), gray, red, orange, green, teal, blue, purple, pink. Lines that start with `• ` become a list.
-- `title`: `text`, `size` (75). One above each row of boards, about 220 px above the row's top so it clears the board names. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
+- `title`: `text`, `size` (75), `maxW` (where it wraps). One above each row of boards, about 220 px above the row's top so it clears the board names. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
 - `arrow` and `line`: from (`x`, `y`) to (`x2`, `y2`), `width` 4 to 8. An arrow between two boards in a row: from the right edge of the first to the left edge of the next, at half their height. Give it `from` and `to` (`"b:<board file>"` or `"n:<note id>"`) so its ends stick: they follow the board or note when it moves, as an arrow the user draws does.
 - `rect` and `oval`: `w`, `h`, `fill` (a sticky colour name or a CSS colour), `color` and `width` for a border.
 - `pen`: `d`, an SVG path relative to (`x`, `y`), with `color` and `width`.
 - `image`: a picture beside the boards. Write it with `write_file` to `assets/<name>.png` first, then `src: "assets/<name>.png"`, `alt` (what it shows), `w` and `h` in its own proportions.
+
+`color` is the colour of the words (sticky, title), the stroke (arrow, line, pen) or the border (rect, oval); `bold` and `italic` go with words. In `update_note`, null takes one off.
+
+## Many things at once
+
+`design_ops {id, ops}` does in one go, all or none and one undo, what the tools above do one by one, and what they can't: lining up a row, groups, what lies on top, letting go of an arrow's end.
+
+```json
+[{"op": "board.update", "file": "Home", "set": {"y": 0}},
+ {"op": "board.update", "file": "Details", "set": {"y": 0, "page": "p1"}},
+ {"op": "note.update", "id": "n1", "set": {"to": null}},
+ {"op": "note.update", "id": "n2", "set": {"fill": "blue", "bold": true}},
+ {"op": "group", "ids": ["Home", "n2"]},
+ {"op": "order.set", "ids": ["n2"], "to": "front"}]
+```
+
+A board or a note with `locked: true` was locked by someone on purpose, and every tool leaves it. Unlock it (`"set": {"locked": false}`) only when the user asks, and lock it again after.
 
 ## Layout
 
@@ -119,7 +137,7 @@ Tweaks let the user vary every board at once: an accent colour, a corner radius,
 
 ## Files out and in
 
-`export_artifact {id, format, board?, page?}` saves a design as a file and gives its path. Without `board` or `page` it's the whole design.
+`export_artifact {id, format, board?, page?}` saves a design as a file and gives its path. Without `board` or `page` it's the whole design (a png: one page). `boards: ["Home", "Details"]` gives a .zip with a PNG of each.
 
 - `html`: one file that opens with no network, links between boards working. For sending to someone who has no OpenRender.
 - `source`: a .zip that `import_design {path}` brings back as the same design. It also takes a folder of `.dc.html` boards zipped by hand.

@@ -13,7 +13,7 @@ OpenRender keeps artifacts as files on the user's machine and shows them in the 
 2. Give the user the link before you build: they watch.
 3. Build with the type's tools.
 4. Look at it: `look_at {id}` gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc or a code render, as the user sees it. Fix what's cut off, crowded, empty or ugly, and look again.
-5. Say in a line or two what changed, and give the link. `open_url {id, page | board}` links to a part; `play: true` plays a board.
+5. Say in a line or two what changed, and give the link. `open_url {id, page | board | slide | tab | item}` links to a part; `play: true` plays a board.
 
 ## Read before every change
 
@@ -54,7 +54,7 @@ It gives you the content, not the story. Look at every page of the result and fi
 ## Tidying
 
 - `search_artifacts`: every word has to be there, anywhere in the artifact; `"words in quotes"` together. Each hit has a link that opens at the spot: give that one.
-- `list_folders`, `edit_folder`, `organize_artifact {id, folder, archived, pinned}`, `rename_artifact`, `duplicate_artifact`. Move, archive, pin or delete (`delete_artifact`) only what the user asked you to, or drafts you made yourself.
+- `list_folders`, `edit_folder`, `organize_artifact {id, folder, archived, pinned, thumbnail}`, `rename_artifact`, `duplicate_artifact`. Move, archive, pin or delete (`delete_artifact`) only what the user asked you to, or drafts you made yourself.
 
 ## From a shell
 

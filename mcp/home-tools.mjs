@@ -1,6 +1,7 @@
 // OpenRender MCP tools for the home page: search inside every render, folders and the archive. Used by mcp/tools.mjs.
 
 import { say } from "./say.mjs";
+import { boardIn, slideIn } from "./parts.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -40,11 +41,12 @@ export const HOME_TOOLS = [
   },
   {
     name: "organize_artifact",
-    description: "Put an artifact in a folder, archive it (off the home page, still found) or pin it. Only when the user asks, or for what you made yourself.",
+    description: "Put an artifact in a folder, archive it (off the home page, still found), pin it or choose its card's picture. Only when the user asks, or for what you made yourself.",
     inputSchema: obj({
       id: { type: "string" },
       folder: { type: ["string", "null"], description: "Its id or name; null takes it out." },
       archived: { type: "boolean" }, pinned: { type: "boolean" },
+      thumbnail: { type: ["string", "null"], description: "The board or slide its card shows; null for the usual." },
     }, ["id"]),
   },
 ];
@@ -59,6 +61,14 @@ export function boldHit(h, on = "**", off = on) {
 export function makeHomeTools({ client, link, ToolError }) {
   const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
+  // What a card shows, by the file it is kept as; and the one it showed before.
+  async function cover(id, want) {
+    const at = `/api/artifacts/${enc(id)}`, a = await client.call("GET", at), was = a.thumbnail ?? null, fail = (m) => { throw new ToolError(m); };
+    if (a.type !== "design" && a.type !== "slides") fail(`a ${a.type}'s card has no picture to choose; thumbnail is for designs and slides`);
+    if (want == null || want === "") return { thumbnail: null, was };
+    if (a.type === "slides") return { thumbnail: slideIn((await client.call("GET", `${at}/deck`)).deck.slides, want, fail).file, was };
+    return { thumbnail: boardIn((await client.call("GET", `${at}/canvas`)).canvas, want, fail), was };
+  }
   // Any text in one artifact's files, as it is written there.
   async function inFiles(id, query, limit) {
     const at = `/api/artifacts/${encodeURIComponent(id)}/files`, q = query.trim().toLowerCase(), found = [];
@@ -129,14 +139,16 @@ export function makeHomeTools({ client, link, ToolError }) {
       return `Deleted the folder “${r.name}”. Nothing in it was deleted: ${r.renders.length} artifact${r.renders.length === 1 ? "" : "s"} and ${r.folders.length} folder${r.folders.length === 1 ? "" : "s"} moved ${r.parent ? "to the folder above it" : "out of it"}.`
         + ` To undo: edit_folder ${JSON.stringify({ action: "create", name: r.name, ...(r.parent ? { parent: r.parent } : {}), ...(r.renders.length ? { artifacts: r.renders } : {}) })}${r.folders.length ? `, then update ${r.folders.join(", ")} with it as parent` : ""}.`;
     },
-    async organize_artifact({ id, folder, archived, pinned }) {
+    async organize_artifact({ id, folder, archived, pinned, thumbnail }) {
       if (!id) throw new ToolError("id is needed");
-      const patch = { ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}) };
-      if (!Object.keys(patch).length) throw new ToolError("give folder, archived or pinned");
-      const was = await client.call("GET", `/api/artifacts/${enc(id)}`), a = await client.call("PATCH", `/api/artifacts/${enc(id)}`, patch);
-      const before = Object.fromEntries(Object.keys(patch).map((k) => [k, k === "archived" ? !!was.archivedAt : was[k] ?? (k === "pinned" ? false : null)]));
+      let cut;
+      if (thumbnail !== undefined) ({ thumbnail, was: cut } = await cover(id, thumbnail));
+      const patch = { ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}), ...(thumbnail !== undefined ? { thumbnail } : {}) };
+      if (!Object.keys(patch).length) throw new ToolError("give folder, archived, pinned or thumbnail");
+      const had = await client.call("GET", `/api/artifacts/${enc(id)}`), a = await client.call("PATCH", `/api/artifacts/${enc(id)}`, patch);
+      const was = Object.fromEntries(Object.keys(patch).map((k) => [k, k === "archived" ? !!had.archivedAt : k === "thumbnail" ? cut : had[k] ?? (k === "pinned" ? false : null)]));
       const f = a.folder ? (await folders()).find((x) => x.id === a.folder) : null;
-      return pretty({ id: a.id, title: a.title, folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, was: before, url: link(`/a/${enc(a.id)}`) });
+      return pretty({ id: a.id, title: a.title, folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, ...(thumbnail !== undefined ? { thumbnail } : {}), was, url: link(`/a/${enc(a.id)}`) });
     },
   };
   return { handlers };

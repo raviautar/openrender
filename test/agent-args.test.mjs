@@ -52,7 +52,7 @@ test("an argument nobody knows is refused before anything happens, with every pr
   const before = (await ok("list_artifacts", {})).length;
   await refused("create_artifact", { type: "doc", colour: "red", langauge: "nl" }, /^Nothing was done: colour is not an argument; langauge is not an argument \(did you mean language\?\)/, /create_artifact takes type \(needed\), title/);
   await refused("create_artifact", { type: "doc", title: "A", name: "B" }, /both title and name were given/);
-  await refused("add_board", { id: "x", nme: "Home", html: "<p>x</p>" }, /nme is not an argument \(did you mean name\?\); name, w, h are needed/);
+  await refused("add_board", { id: "x", nme: "Home", html: "<p>x</p>" }, /nme is not an argument \(did you mean name\?\); name is needed/);
   await refused("set_cells", { id: "x", at: "A1", values: 5 }, /values is a list/);
   assert.equal((await ok("list_artifacts", {})).length, before);
 });
