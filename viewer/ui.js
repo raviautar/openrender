@@ -431,8 +431,9 @@ export function keyboardUp() {
 }
 // The ^ v Done bar iPhone Safari lays over the page above its keyboard, which it counts as visible. Not while its
 // address still floats over that bar, though (until the page scrolls): what shows ends above the address then, some
-// 100 px higher than a keyboard alone (330 or so, and the 60 above the page) makes it.
+// 100 px higher than a keyboard alone (330 or so, and the 60 above the page) makes it. The app has no such bar.
 export function keyboardBar() {
+  if (window.__OPENRENDER_APP__) return 0;
   if (!/iPhone|iPad/.test(navigator.userAgent) || !keyboardUp()) return 0;
   const vv = window.visualViewport;
   const address = window.screen?.height > window.screen?.width && innerWidth <= 500 && window.screen.height - vv.height * (vv.scale || 1) > 440;

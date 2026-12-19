@@ -29,3 +29,9 @@ test("a page pinched bigger has no keyboard, and what shows of it is what is see
 test("a phone turned on its side starts from its own height", () => {
   globalThis.innerWidth = 874; is(330, 330); assert.equal(keyboardUp(), false); globalThis.innerWidth = 402;
 });
+test("the app has no bar over the keyboard: what shows goes down to the keys", () => {
+  globalThis.__OPENRENDER_APP__ = { platform: "ios" };
+  is(714, 484); assert.equal(shownBottom(), 484);
+  delete globalThis.__OPENRENDER_APP__;
+  assert.equal(shownBottom(), 424);
+});
