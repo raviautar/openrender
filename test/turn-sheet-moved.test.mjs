@@ -1,0 +1,115 @@
+// A dashboard made from a sheet somebody goes on working in: it finds its table again when rows and columns come and go,
+// and says so when it can't, instead of reading other cells (lib/sheet-place.mjs).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import { makeTurnInto } from "../lib/turn-into.mjs";
+
+let srv, T, app;
+before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
+after(async () => { await srv?.stop(); });
+
+const V = [["Region", "Shop", "Sales"], ["North", "A", 100], ["South", "B", 300]];
+const ROWS = [["North", "A", 100], ["South", "B", 300]];
+const set = (at, values) => ({ op: "cells.set", at, values }), col = (at) => ({ op: "cols.insert", at, count: 1 }), row = (at) => ({ op: "rows.insert", at, count: 1 });
+function made(ops = [], values = V) {
+  const id = app.store.create({ type: "sheet", title: "Book" }).id;
+  app.sheets.ops(id, [set("A1", values), ...ops]);
+  const d = T.turnInto(id, "data").id, [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.columns);
+  return { id, d, key, source, then: (...ops) => app.sheets.ops(id, ops), read: async () => app.dash.run(d, key) };
+}
+// its three columns, whatever else came along
+const cells = (r, names = V[0]) => { assert.equal(r.status, "ok", r.message); return r.rows.map((x) => names.map((n) => x[n])); };
+const TABLE = [{ op: "table.add", range: "A1:C3", name: "Shops" }];
+
+for (const [kind, ops] of [["a plain block of cells", []], ["a table", TABLE]]) {
+  test(`${kind}: a row under the last one, a column put in on the left, a title row put in on top`, async () => {
+    let m = made(ops);
+    m.then(set("A4", [["East", "C", 50]]));
+    assert.deepEqual(cells(await m.read()), [...ROWS, ["East", "C", 50]]);
+    m = made(ops);
+    m.then(col("A"), set("A1", [["Notes"], ["x"]]));
+    assert.deepEqual(cells(await m.read()), ROWS);
+    m = made(ops);
+    m.then(row(1), set("A1", [["Sales of 2026"]]));
+    assert.deepEqual(cells(await m.read()), ROWS);
+    // all three, one after the other, and a column in between
+    m = made(ops);
+    m.then(row(1), set("A1", [["Sales of 2026"]]), col("A"), col("C"), set("C2", [["City"], ["Aldham"], ["Birk"]]), set("B5", [["East", "Corvo", "C", 50]]));
+    const r = await m.read();
+    assert.deepEqual(cells(r), [...ROWS, ["East", "C", 50]]);
+    assert.deepEqual(cells(r, ["City"]), [["Aldham"], ["Birk"], ["Corvo"]], "the new column comes along");
+  });
+}
+
+test("the sheet itself is as it was: no table and no name is made in it", () => {
+  const m = made(), book = (id) => app.sheets.live(id).model, tables = (id) => Object.values(book(id).sheets)[0].tables || [];
+  assert.deepEqual([tables(m.id), book(m.id).book.names || {}], [[], {}]);
+  assert.deepEqual(m.source.columns, V[0]);
+  const t = made(TABLE);
+  assert.equal(t.source.range, tables(t.id)[0].id, "a table by its id, so its name can change");
+});
+
+test("a table made plain cells again, or with another name, is still found", async () => {
+  const under = [...TABLE, set("A4", [["Source: the shops"]])];
+  for (const ops of [TABLE, under]) {
+    const m = made(ops);
+    m.then({ op: "table.update", table: "Shops", name: "Stores" }, row(1));
+    assert.deepEqual(cells(await m.read()), ROWS);
+    m.then({ op: "table.remove", table: "Stores" }, col("A"));
+    assert.deepEqual(cells(await m.read()).slice(0, 2), ROWS);
+  }
+});
+
+test("what stands under it stays out, also when rows go or come in between", async () => {
+  const under = [set("A6", [["Costs", "Who", "Amount"], ["Rent", "Ann", 900], ["Power", "Bo", 80]])];
+  let m = made(under);
+  assert.equal(m.source.until, "gap");
+  m.then({ op: "rows.delete", at: 2, count: 1 });
+  assert.deepEqual(cells(await m.read()), [ROWS[1]]);
+  m = made(under);
+  for (let i = 0; i < 6; i++) m.then(row(3), set("A3", [["East", "C", i]]));
+  assert.equal(cells(await m.read()).length, 8);
+});
+
+test("a name that changed is said, and columns that are gone are an error, not other cells", async () => {
+  const m = made();
+  m.then(set("C1", [["Turnover"]]));
+  const r = await m.read();
+  assert.equal(r.status, "ok");
+  assert.match(r.message, /no column “Sales” any more/);
+  assert.deepEqual(r.rows.map((x) => x.Region), ["North", "South"]);
+  assert.ok(r.rows.every((x) => x.Sales === undefined && x.Turnover > 0));
+  m.then(row(1), set("A1", [["2026"]]));
+  const gone = await m.read();
+  assert.equal(gone.status, "error");
+  assert.match(gone.message, /“Region”, “Shop” and “Sales” aren't on the sheet/);
+});
+
+test("two places with the same names: the one that stayed is read, else it asks", async () => {
+  const m = made([set("A10", V)]);
+  assert.deepEqual(cells(await m.read()), ROWS);
+  m.then(row(1));
+  const r = await m.read();
+  assert.equal(r.status, "error");
+  assert.match(r.message, /2 rows of “.*” have the columns/);
+});
+
+test("an empty corner, two columns of one name and dates as names are found again", async () => {
+  const m = made([], [[null, "2025", "2026"], ["North", 1, 2], ["South", 3, 4]]);
+  m.then(col("A"), row(1), set("A1", [["Plan"]]));
+  assert.deepEqual(cells(await m.read(), ["A", "2025", "2026"]), [["North", 1, 2], ["South", 3, 4]]);
+  const n = made([], [["Region", "Sales", "Sales"], ["North", 1, 2], ["South", 3, 4]]);
+  n.then(col("A"), row(1));
+  assert.deepEqual(cells(await n.read(), ["Region", "Sales", "Sales_2"]), [["North", 1, 2], ["South", 3, 4]]);
+  const d = made([{ op: "cells.format", range: "B1:C1", fmt: "mmm yyyy" }], [["Region", "2026-01-01", "2026-02-01"], ["North", 1, 2], ["South", 3, 4]]);
+  d.then(col("A"));
+  assert.deepEqual(cells(await d.read(), d.source.columns), [["North", 1, 2], ["South", 3, 4]]);
+});
+
+test("a source with columns or until written wrong is refused", () => {
+  const m = made(), put = (more) => app.dash.write(m.d, [{ op: "set", path: "datasets/x", data: { title: "X", source: { kind: "sheet", artifact: m.id, ...more } } }]);
+  assert.throws(() => put({ columns: "Region" }), /source\.columns is the names/);
+  assert.throws(() => put({ until: "end" }), /source\.until is "gap"/);
+  put({ columns: ["Region"], until: "gap" });
+});

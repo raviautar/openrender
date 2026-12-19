@@ -101,6 +101,8 @@ test("the dashboard follows rows put in, taken out and totalled later", async ()
   assert.equal(await lede(T4, { later: [{ op: "rows.delete", at: 3, count: 2 }] }), "Sales comes to 100 in all. The highest is North, with 100.");
   assert.equal(await lede("Region|Sales / North|10 / South|20 / East|30", { later: [{ op: "cells.set", at: "A5", values: [["Total", "=SUM(B2:B4)"]] }] }), "Sales comes to 60 in all. The highest is East, with 30.");
   assert.equal(await lede("Regio|Omzet / Noord|10 / Zuid|20 / Oost|30", { later: [{ op: "cells.set", at: "A5", values: [["Totaal", 60]] }] }), "Omzet comes to 60 in all. The highest is Oost, with 30.");
+  // a title over it and a column beside it, put in later: the same cells
+  assert.equal(await lede(T4, { later: [{ op: "rows.insert", at: 1, count: 1 }, { op: "cells.set", at: "A1", values: [["Sales of 2026"]] }, { op: "cols.insert", at: "A", count: 1 }, { op: "cells.set", at: "B7", values: [["West", 1000]] }] }), "Sales comes to 1,600 in all. The highest is West, with 1,000.");
   // what stands under the table when the dashboard is made stays out of it
   const p = await turned([["Region", "Sales"], ["North", 100], ["South", 300], ["Total", "=SUM(B2:B3)"], [], [], ["Target", 900]]);
   assert.equal(p.lede, "Sales comes to 400 in all. The highest is South, with 300.");
