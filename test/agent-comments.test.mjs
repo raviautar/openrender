@@ -2,6 +2,7 @@
 // again; changes, deletes and brings back its own, and never anyone else's. And the trash: what is in it, and back out.
 
 import { test, before, after } from "node:test";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
@@ -192,4 +193,38 @@ test("small things around an artifact: what it was called, a folder back with wh
   await refused("get_doc", { id: c.id }, /is a code render; this tool works on docs. get_code reads it/);
   const d = await ok("create_artifact", { type: "dashboard", title: "x" });
   await refused("get_canvas", { id: d.id }, /is a dashboard; .*get_dashboard reads it/);
+});
+
+// ---------- the same from a shell
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const cli = (...args) => new Promise((resolve) => {
+  const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), ...args], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "", OPENRENDER_AGENT: "Shell" } });
+  let out = "", err = "";
+  p.stdout.on("data", (d) => { out += d; });
+  p.stderr.on("data", (d) => { err += d; });
+  p.on("close", (code) => resolve({ out, err, code }));
+});
+
+test("the shell: a comment put, changed, deleted and brought back, a thread opened again, and the trash", async () => {
+  const { id } = await ok("create_artifact", { type: "doc", title: "Shell" });
+  await ok("write_doc", { id, markdown: "We ship in May.\n" });
+  const { thread } = JSON.parse((await cli("comment", id, "Sure?", "--on", JSON.stringify({ quote: "in May" }))).out);
+  const now = async () => (await ok("list_comments", { id, status: "all" })).find((t) => t.thread === thread);
+  assert.equal((await now()).messages[0].text, "Sure?");
+  await cli("comment-edit", id, thread, "Is May right?");
+  assert.equal((await now()).messages[0].text, "Is May right?");
+  await cli("resolve", id, thread);
+  assert.equal((await now()).status, "resolved");
+  await cli("resolve", id, thread, "--open");
+  assert.notEqual((await now()).status, "resolved");
+  await cli("comment-edit", id, thread, "--delete");
+  assert.equal(await now().catch(() => undefined), undefined);
+  await cli("comment-edit", id, thread, "--undelete");
+  assert.equal((await now()).messages[0].text, "Is May right?");
+  await cli("rm", id);
+  assert.match((await cli("trash")).out, new RegExp(id));
+  assert.match((await cli("trash", id)).out, /Shell/);
+  assert.equal((await ok("get_artifact", { id })).title, "Shell");
+  assert.notEqual((await cli("trash", "nope")).code, 0);
 });
