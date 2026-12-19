@@ -76,3 +76,23 @@ test("a picture from a file named video.png stays a picture; videos stay videos,
   assert.equal(canon("![video](assets/clip.mp4)\n"), "![video](assets/clip.mp4)\n");
   assert.equal(parseDoc("![video](assets/video.png)\n")[0].video, false);
 });
+
+test("bold or italic words with a link, a colour or other styling in them stay one style", () => {
+  for (const md of ["**bold [link](https://e.com) more**\n", "_a [b](u) c_ d\n", "**a [b]{color=red} c**\n", "[a **b**](u)**c**\n", "**_a_ b** c\n", "_**a** b_\n", "**see https://x.io**foo\n", "**a @2026-12-10 [l](u \"T\") z**\n",
+    "<u>a `</u>` b</u>\n", "snake_case_name and 2 \\* 3\n", "x <i>a</i>b\n"]) assert.equal(canon(md), md);
+  // Styles inside each other, as CommonMark pairs them.
+  const marks = (md) => parseDoc(md)[0].inl.map((r) => r.text + ":" + ["b", "i", "s", "u"].filter((m) => r[m]).join(""));
+  assert.deepEqual(marks("***a** b*"), ["a:bi", " b:i"]);
+  assert.deepEqual(marks("**a *b***"), ["a :b", "b:bi"]);
+  assert.deepEqual(marks("*a **b***"), ["a :i", "b:bi"]);
+  assert.deepEqual(marks("*a*b 5 * 3 _x_y"), ["a:i", "b 5 * 3 _x_y:"]);
+  assert.deepEqual(marks("<u>a <u>b</u> c</u>"), ["a b c:u"]);
+  for (const md of ["***a** b*", "**a *b***", "*a **b*** c", "**foo*", "****x****", "a __b__ c__d__e", "`a`_b c_`d`", "<b>a <i>b</b> c</i>"]) assert.deepEqual(saidAll(canon(md)), saidAll(md), md);
+});
+
+test("a dropdown's options keep a * or a ] in them; a date touching a letter or a digit stays a date", () => {
+  const inl = [{ text: "on" }, { atom: "date", value: "2026-12-10" }, { text: "5 or:" }, { atom: "date", value: "2026-12-11" }, { text: "-x " }, { atom: "select", options: ["*A", "B]]", "C|D", "e\\"], selected: 1 }];
+  assert.deepEqual(parseDoc(serializeDoc(para(inl)))[0].inl, inl);
+  assert.deepEqual(parseDoc(serializeDoc([table([inl], [[{ text: "x" }]])]))[0].rows[0][0], inl, "in a table cell too");
+  assert.equal(parseDoc("me@2026-12-10\n")[0].inl.length, 1);
+});

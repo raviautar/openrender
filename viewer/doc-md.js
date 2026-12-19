@@ -133,7 +133,7 @@ function attrText(obj, keys) {
 export function parseInline(src) {
   const out = [];
   parseSeg(String(src ?? ""), {}, out);
-  return out;
+  return settle(out);
 }
 
 // The end of a code span that starts at i with n backticks, or -1.
@@ -149,28 +149,16 @@ function codeEnd(s, i, n) {
   return -1;
 }
 
-// The index of a closing delimiter (exactly n of ch, after a non-space; for _ not followed by a letter), or -1.
-function findCloser(s, from, ch, n) {
-  let j = from;
-  while (j < s.length) {
-    const c = s[j];
-    if (c === "\\") { j += 2; continue; }
-    if (c === "`") {
-      let k = j; while (s[k] === "`") k++;
-      const e = codeEnd(s, j, k - j);
-      j = e < 0 ? k : e + (k - j);
-      continue;
-    }
-    if (c === "<" && /^<(code)>/i.test(s.slice(j, j + 6))) { const e = s.toLowerCase().indexOf("</code>", j); if (e > 0) { j = e + 7; continue; } }
-    if (c === ch) {
-      let k = j; while (s[k] === ch) k++;
-      const len = k - j;
-      const before = s[j - 1];
-      if (len === n && j > from && before && !/\s/.test(before) && (ch !== "_" || !/[\p{L}\p{N}]/u.test(s[k] || ""))) return j;
-      j = k;
-      continue;
-    }
-    j++;
+// The index of the </tag> that closes a tag whose words start at from, or -1: not one escaped, in code, or of a tag of
+// the same name inside.
+function tagEnd(s, from, tag) {
+  const re = new RegExp(`^<(/?)${tag}(?=[\\s>])[^<>]*>`, "i");
+  for (let j = from, depth = 0; j < s.length; j++) {
+    if (s[j] === "\\") { j++; continue; }
+    if (s[j] === "`") { let k = j; while (s[k] === "`") k++; const e = codeEnd(s, j, k - j); j = (e < 0 ? k : e + (k - j)) - 1; continue; }
+    const m = s[j] === "<" ? re.exec(s.slice(j, j + 200)) : null;
+    if (m && !m[1]) depth++;
+    else if (m && depth-- === 0) return j;
   }
   return -1;
 }
@@ -241,19 +229,64 @@ export function bareUrl(s) {
 }
 export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
 
+// Right before an @date, these make it part of a word or a path, not a date.
+const DATE_GLUE = /[\p{L}\p{N}/-]/u;
+
+// The *, _ and ~~ of a stretch, paired the way CommonMark pairs them (***a** b*, **a *b***): a closing one looks back for
+// the nearest one like it that opens. items are runs {r} and delimiters {c, n, o: can open, z: can close}; what is
+// between a pair gets the style, and characters left over stay as words.
+function pairMarks(items, ctx, out) {
+  const floor = {};                 // by kind of closer: nothing before this index opens one
+  for (let j = 0; j < items.length; j++) {
+    const z = items[j];
+    if (!z.c || !z.z) continue;
+    const size = z.n, key = z.c + (z.o ? "o" : "") + (size % 3);
+    let from = j - 1;
+    while (z.n) {
+      let k = from;
+      for (; k >= (floor[key] || 0); k--) {
+        const o = items[k];
+        if (o.c === z.c && o.o && o.n && !((o.z || z.o) && (o.size + size) % 3 === 0 && (o.size % 3 || size % 3))) break;
+      }
+      if (k < (floor[key] || 0)) { if (z.n === size) floor[key] = j; break; }
+      const use = z.c === "~" || (items[k].n > 1 && z.n > 1) ? 2 : 1;
+      const mark = z.c === "~" ? "s" : use === 2 ? "b" : "i";
+      for (let x = k + 1; x < j; x++) { (items[x].m ||= {})[mark] = true; if (items[x].c) items[x].o = false; }
+      items[k].n -= use;
+      z.n -= use;
+      from = k;
+    }
+  }
+  for (const it of items) {
+    if (it.c) { if (it.n) pushRun(out, { ...ctx, ...it.m, text: it.c.repeat(it.n) }); continue; }
+    // A web address is a link only in plain words: inside bold, italic or struck words it would split the style when
+    // written back.
+    if (it.bare && it.m) { const { link, ...words } = it.r; pushRun(out, { ...words, ...it.m }); } else pushRun(out, { ...it.r, ...it.m });
+  }
+}
+
 function parseSeg(s, ctx, out) {
   let i = 0, buf = "";
-  const flush = () => { if (buf) { pushRun(out, { ...ctx, text: buf }); buf = ""; } };
-  const atom = (a) => { flush(); out.push({ ...ctx, ...a }); };
+  const items = [];
+  const push = (run, more) => items.push({ r: run, ...more });
+  const flush = () => { if (buf) { push({ ...ctx, text: buf }); buf = ""; } };
+  const atom = (a) => { flush(); push({ ...ctx, ...a }); };
+  const inside = (src, more) => { flush(); const runs = []; parseSeg(src, { ...ctx, ...more }, runs); for (const run of runs) push(run); };
   while (i < s.length) {
     const c = s[i];
-    // Only in plain words: inside bold, italic or struck words a link would split the style when written back.
     if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test(s[i - 1]))) {
-      const raw = bareUrl(s.slice(i, i + 2000));
+      let raw = bareUrl(s.slice(i, i + 2000));
+      // In words a style was opened for, what closes it ends the address: **see https://a.io**, then more.
+      for (const it of raw ? items : []) {
+        if (!it.c || !it.o || it.n < 1) continue;
+        const at = raw.search(it.c === "_" ? /_(?![\p{L}\p{N}_])/u : it.c === "~" ? /~~/ : it.n > 1 ? /\*\*/ : /\*/);
+        if (at > 0) raw = bareUrl(raw.slice(0, at));
+        if (!raw) break;
+      }
       if (raw) {
         // &amp; in it is read, as everywhere else in the words.
         const url = raw.replace(/&amp;/g, "&");
-        flush(); pushRun(out, { ...ctx, text: url, link: urlHref(url) }); i += raw.length; continue;
+        flush(); push({ ...ctx, text: url, link: urlHref(url) }, { bare: true }); i += raw.length; continue;
       }
     }
     if (c === "\\") {
@@ -277,30 +310,18 @@ function parseSeg(s, ctx, out) {
       let t = s.slice(k, e).replace(/\n/g, " ");
       if (t.length > 1 && t[0] === " " && t[t.length - 1] === " " && t.trim()) t = t.slice(1, -1);
       flush();
-      pushRun(out, { ...ctx, text: t, code: true });
+      push({ ...ctx, text: t, code: true });
       i = e + n;
       continue;
     }
-    if (c === "*" || c === "_") {
+    if (c === "*" || c === "_" || c === "~") {
       let k = i; while (s[k] === c) k++;
-      const n = k - i;
-      const next = s[k], prev = s[i - 1];
-      const opens = next != null && !/\s/.test(next) && (c === "*" || !prev || !/[\p{L}\p{N}]/u.test(prev));
-      if (opens && n <= 3) {
-        const e = findCloser(s, k, c, n);
-        if (e > 0) {
-          flush();
-          const m = n === 1 ? { i: true } : n === 2 ? { b: true } : { b: true, i: true };
-          parseSeg(s.slice(k, e), { ...ctx, ...m }, out);
-          i = e + n;
-          continue;
-        }
-      }
-      buf += s.slice(i, k); i = k; continue;
-    }
-    if (c === "~" && s[i + 1] === "~" && s[i + 2] !== "~" && s[i + 2] && !/\s/.test(s[i + 2])) {
-      const e = findCloser(s, i + 2, "~", 2);
-      if (e > 0) { flush(); parseSeg(s.slice(i + 2, e), { ...ctx, s: true }, out); i = e + 2; continue; }
+      const n = k - i, next = s[k], prev = s[i - 1];
+      const inWord = (ch) => c === "_" && isWord(ch);
+      const o = next != null && !/\s/.test(next) && !inWord(prev), z = prev != null && !/\s/.test(prev) && !inWord(next);
+      if ((o || z) && (c === "~" ? n === 2 : n <= 3)) { flush(); items.push({ c, n, size: n, o, z }); } else buf += s.slice(i, k);
+      i = k;
+      continue;
     }
     if (c === "<") {
       const rest = s.slice(i, i + 40);
@@ -308,19 +329,17 @@ function parseSeg(s, ctx, out) {
       if ((m = /^<br\s*\/?>/i.exec(rest))) { buf += "\n"; i += m[0].length; continue; }
       if ((m = /^<(u|ins|i|em|b|strong|s|del|strike|code)>/i.exec(rest))) {
         const tag = m[1].toLowerCase();
-        const end = s.toLowerCase().indexOf(`</${tag}>`, i + m[0].length);
+        const end = tag === "code" ? s.toLowerCase().indexOf("</code>", i + m[0].length) : tagEnd(s, i + m[0].length, tag);
         if (end > 0) {
-          flush();
           const inner = s.slice(i + m[0].length, end);
           const mk = { u: "u", ins: "u", i: "i", em: "i", b: "b", strong: "b", s: "s", del: "s", strike: "s" }[tag];
-          if (tag === "code") pushRun(out, { ...ctx, text: inner.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"), code: true });
-          else parseSeg(inner, { ...ctx, [mk]: true }, out);
-          i = end + tag.length + 3;
+          if (tag === "code") { flush(); push({ ...ctx, text: inner.replace(/\n/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"), code: true }); } else inside(inner, { [mk]: true });
+          i = s.indexOf(">", end) + 1;
           continue;
         }
       }
       if ((m = /^<((?:https?|mailto):[^\s<>]+)>/i.exec(s.slice(i, i + 2000)))) {
-        flush(); pushRun(out, { ...ctx, text: m[1], link: m[1] }); i += m[0].length; continue;
+        flush(); push({ ...ctx, text: m[1], link: m[1] }); i += m[0].length; continue;
       }
     }
     if (c === "!" && s[i + 1] === "[") {
@@ -330,13 +349,12 @@ function parseSeg(s, ctx, out) {
     if (c === "[") {
       let m;
       if (s.startsWith("[[select:", i)) {
-        const e = s.indexOf("]]", i);
-        if (e > 0) {
-          const parts = splitPipes(s.slice(i + 9, e)).map((p) => p.trim());
-          let selected = parts.findIndex((p) => p.startsWith("*"));
-          const options = parts.map((p) => (p.startsWith("*") ? p.slice(1).trim() : p)).filter((p, k) => p || k === selected);
-          if (selected < 0) selected = 0;
-          atom({ atom: "select", options: options.length ? options : [""], selected: Math.min(selected, Math.max(0, options.length - 1)) });
+        let e = i + 9;
+        while (e < s.length && !s.startsWith("]]", e)) e += s[e] === "\\" ? 2 : 1;
+        if (e < s.length) {
+          const parts = splitPipes(s.slice(i + 9, e)).map(trimBlank).filter(Boolean);
+          const options = parts.map((p) => unescMd(p[0] === "*" ? trimBlank(p.slice(1)) : p));
+          atom({ atom: "select", options: options.length ? options : [""], selected: Math.max(0, parts.findIndex((p) => p[0] === "*")) });
           i = e + 2;
           continue;
         }
@@ -349,8 +367,7 @@ function parseSeg(s, ctx, out) {
           const to = readTarget(s, e + 1);
           // An address that runs a script ([x](javascript:…)) leaves the words as they were written.
           if (to && to.url && !to.dim && !runsScript(to.url)) {
-            flush();
-            parseSeg(inner, { ...ctx, link: to.url, ...(to.title ? { tip: to.title } : {}) }, out);
+            inside(inner, { link: to.url, ...(to.title ? { tip: to.title } : {}) });
             i = to.end + 1;
             continue;
           }
@@ -359,16 +376,15 @@ function parseSeg(s, ctx, out) {
           const ce = s.indexOf("}", e + 2);
           const attrs = ce > 0 ? parseAttrs(s.slice(e + 2, ce), SPAN) : null;
           if (attrs) {
-            flush();
             if (attrs.size != null) attrs.size = Number(attrs.size) || null;
-            parseSeg(inner, { ...ctx, ...attrs }, out);
+            inside(inner, attrs);
             i = ce + 1;
             continue;
           }
         }
       }
     }
-    if (c === "@" && /^@\d{4}-\d{2}-\d{2}(?![\d-])/.test(s.slice(i, i + 12)) && (i === 0 || /[\s([{"'“‘*_~>]/.test(s[i - 1]))) {
+    if (c === "@" && /^@\d{4}-\d{2}-\d{2}(?![\d-])/.test(s.slice(i, i + 12)) && (i === 0 || !DATE_GLUE.test(s[i - 1]) || (!buf && items[items.length - 1]?.r?.atom))) {
       atom({ atom: "date", value: s.slice(i + 1, i + 11) });
       i += 11;
       continue;
@@ -377,13 +393,15 @@ function parseSeg(s, ctx, out) {
     i++;
   }
   flush();
+  pairMarks(items, ctx, out);
 }
 
+// The parts of a dropdown between its |, escapes and all.
 function splitPipes(s) {
   const out = [];
   let cur = "";
   for (let i = 0; i < s.length; i++) {
-    if (s[i] === "\\" && i + 1 < s.length) { cur += s[i + 1]; i++; continue; }
+    if (s[i] === "\\" && i + 1 < s.length) { cur += s[i] + s[i + 1]; i++; continue; }
     if (s[i] === "|") { out.push(cur); cur = ""; continue; }
     cur += s[i];
   }
@@ -395,29 +413,62 @@ function splitPipes(s) {
 
 const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
 
-// Marks must not start or end on a space in Markdown: the spaces at the edges of a marked stretch lose the mark.
-function trimMarks(runs) {
-  const chars = [];
-  for (const r of runs) {
-    if (r.atom) { chars.push({ ...r }); continue; }
-    for (const ch of r.text) chars.push({ ...runMarks(r), text: ch });
+// What wraps a run: its link, its colours and font, then b, i, s, u. Each opens where a stretch of runs starts that has
+// it and closes where the stretch ends, so **bold [link](u) more** is one bold with the link in it.
+const spanKey = (r) => SPAN.map((k) => (r[k] != null ? `${k}=${r[k]}` : "")).join("|").replace(/^\|+$/, "");
+function wraps(r) {
+  const out = [];
+  if (r.link) out.push({ k: "link", id: `link ${r.link}\n${r.tip ?? ""}` });
+  const sp = spanKey(r);
+  if (sp) out.push({ k: "span", id: "span " + sp });
+  for (const m of MARKS) if (r[m]) out.push({ k: m, id: m });
+  return out;
+}
+
+// Where each wrap opens and closes, nested: {opens: per run, closes: per run (and one past the end)} of {k, id, a, z}.
+// What lasts longest opens first, so as little as possible closes only to open again.
+function planWraps(runs) {
+  const W = runs.map(wraps), ends = [];
+  for (let k = runs.length - 1; k >= 0; k--) { ends[k] = new Map(); for (const w of W[k]) ends[k].set(w.id, ends[k + 1]?.get(w.id) ?? k + 1); }
+  const opens = runs.map(() => []), closes = Array.from({ length: runs.length + 1 }, () => []), stack = [];
+  for (let k = 0; k <= runs.length; k++) {
+    let keep = 0;
+    while (keep < stack.length && k < runs.length && ends[k].has(stack[keep].id)) keep++;
+    while (stack.length > keep) { const w = stack.pop(); w.z = k; closes[k].push(w); }
+    if (k === runs.length) break;
+    const neu = W[k].filter((w) => !stack.some((x) => x.id === w.id)).sort((x, y) => ends[k].get(y.id) - ends[k].get(x.id));
+    for (const w of neu) { w.a = k; stack.push(w); opens[k].push(w); }
   }
-  for (const m of [...MARKS, "code"]) {
-    let i = 0;
-    while (i < chars.length) {
-      if (!chars[i][m]) { i++; continue; }
-      let j = i;
-      while (j < chars.length && chars[j][m]) j++;
-      const blank = (c) => !c.atom && /\s/.test(c.text);
-      if (m !== "code") {
-        let a = i, z = j - 1;
-        while (a <= z && blank(chars[a])) { delete chars[a][m]; a++; }
-        while (z >= a && blank(chars[z])) { delete chars[z][m]; z--; }
-      } else if (chars.slice(i, j).every((c) => c.text === " ")) for (let k = i; k < j; k++) delete chars[k].code;
-      i = j;
+  return { opens, closes };
+}
+
+// Runs as Markdown can say them, and as they're read back: a style starts and ends on a word, so the spaces at its edges
+// go without it; code is one line, so a line break in it ends the code and starts it again.
+function settle(runs) {
+  runs = normRuns(runs);
+  if (runs.some((r) => r.code && r.text?.includes("\n"))) {
+    runs = normRuns(runs.flatMap((r) => (r.code ? r.text.split(/(\n)/).map((t) => { const x = { ...r, text: t }; if (t === "\n") delete x.code; return x; }) : [r])));
+  }
+  const edge = (r) => !r.atom && !r.code && /^\s|\s$/.test(r.text);
+  for (let more = true; more && runs.some((r) => (r.b || r.i || r.s || r.u)) && runs.some(edge);) {
+    more = false;
+    const { closes } = planWraps(runs), lead = new Map(), tail = new Map();
+    const drop = (map, k, m) => { if (!map.has(k)) map.set(k, new Set()); map.get(k).add(m); more = true; };
+    for (const w of closes.flat()) {
+      if (w.k === "link" || w.k === "span") continue;
+      const a = runs[w.a], z = runs[w.z - 1];
+      if (edge(a) && /^\s/.test(a.text)) drop(lead, w.a, w.k);
+      if (edge(z) && /\s$/.test(z.text)) drop(tail, w.z - 1, w.k);
     }
+    if (!more) break;
+    runs = normRuns(runs.flatMap((r, k) => {
+      if (!lead.has(k) && !tail.has(k)) return [r];
+      const [, l, mid, t] = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text);
+      const without = (text, marks) => { const x = { ...r, text }; for (const m of marks || []) delete x[m]; return x; };
+      return mid ? [without(l, lead.get(k)), without(mid), without(t, tail.get(k))] : [without(r.text, [...(lead.get(k) || []), ...(tail.get(k) || [])])];
+    }));
   }
-  return normRuns(chars);
+  return runs;
 }
 
 // An address starting at a in t would be read as one: http or www right there, after a space, a ( or the start.
@@ -427,14 +478,15 @@ function urlStart(t, a, prev) {
   return !before || /[\s(]/.test(before);
 }
 
-function escText(t, { table = false, inLink = false, prev = "", next = "" } = {}) {
+function escText(t, { table = false, inLink = false, prev = "", next = "", struck = "" } = {}) {
   let o = "";
   for (let k = 0; k < t.length; k++) {
     const c = t[k];
     const p = k ? t[k - 1] : prev, n = k + 1 < t.length ? t[k + 1] : next;
     if (c === "\\" || c === "*" || c === "`" || c === "[" || c === "]") o += "\\" + c;
-    else if (c === "_") o += isWord(p) && isWord(n) ? c : "\\_";
-    else if (c === "~") o += p === "~" || n === "~" ? "\\~" : c;
+    // (A _ or ~ next to other styling has that styling's own characters beside it, not the letter it shows.)
+    else if (c === "_") o += k && k + 1 < t.length && isWord(p) && isWord(n) ? c : "\\_";
+    else if (c === "~") o += p === "~" || n === "~" || (!k && struck.includes("<")) || (k + 1 === t.length && struck.includes(">")) ? "\\~" : c;
     else if (c === "<") o += /[A-Za-z/!]/.test(n || "") ? "\\<" : c;
     else if (c === "&") o += /^&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t.slice(k, k + 10)) ? "\\&" : c;
     else if (c === "@") o += /^@\d{4}-\d{2}-\d{2}/.test(t.slice(k, k + 11)) ? "\\@" : c;
@@ -466,7 +518,7 @@ function atomMd(r) {
   if (r.atom === "fn") return `[^${r.id}]`;
   if (r.atom === "date") return `@${r.value}`;
   if (r.atom === "img") return picMd(r);
-  if (r.atom === "select") return `[[select: ${r.options.map((o, k) => (k === r.selected ? "*" : "") + String(o).replace(/[|\]\\]/g, (c) => "\\" + c)).join(" | ")}]]`;
+  if (r.atom === "select") return `[[select: ${r.options.map((o, k) => (k === r.selected ? "*" : "") + String(o).replace(/[|\]\\]|^\*/g, "\\$&")).join(" | ")}]]`;
   return "";
 }
 
@@ -475,95 +527,67 @@ const firstCh = (runs, i) => { for (; i < runs.length; i++) { const r = runs[i];
 const lastCh = (runs, i) => { for (; i >= 0; i--) { const r = runs[i]; if (r.atom) return "]"; if (r.text) return r.text[r.text.length - 1]; } return ""; };
 
 export function serializeInline(runs, opts = {}) {
-  runs = trimMarks(normRuns(runs));
-  return serLinks(runs, opts);
+  return writeRuns(settle(runs), opts);
 }
 
 // A ! right before a [ would make a picture of the link after it.
 const beforeBracket = (out) => (/(?:^|[^\\])(?:\\\\)*!$/.test(out) ? out.slice(0, -1) + "\\!" : out);
+// A letter or a digit right before or after a date would hide the date: it's written as its character code.
+const coded = (ch) => `&#${ch.charCodeAt(0)};`;
 
-function serLinks(runs, opts) {
+// The words of a link that is written as its bare address (read back the same), or null.
+function bareLink(runs, k, out) {
+  const r = runs[k], t = r.text;
+  if (r.atom || r.tip || Object.keys(r).some((x) => x !== "text" && x !== "link")) return null;
+  // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
+  // break, written with a backslash, nor anything glued on after the punctuation).
+  const nx = runs[k + 1];
+  let fits = !nx || nx.atom === "fn";
+  if (nx && !nx.atom && !Object.keys(nx).some((x) => x !== "text")) {
+    const pm = /^([.,;:!?)]*)([ \t\n]|$)/.exec(nx.text);
+    fits = !!pm && (!!pm[2] || k + 2 === runs.length) && bareUrl(t + pm[1]) === t;
+  }
+  return fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && (!out || /[ \t(\n]$/.test(out)) ? t : null;
+}
+
+function writeRuns(runs, opts) {
+  const { opens, closes } = planWraps(runs);
+  const OPEN = { b: "**", i: "_", s: "~~", u: "<u>" }, CLOSE = { b: "**", i: "_", s: "~~", u: "</u>" };
+  const bracket = (w) => w.k === "link" || w.k === "span";
+  // _x_ next to a letter isn't italic: there it's written <i>x</i>. (A [ or ) between them is no letter.)
+  const byLetter = (w) => {
+    let a = w.a; while (a > 0 && runs[a - 1].i) a--;
+    const left = closes[w.a].some(bracket) || opens[w.a].slice(0, opens[w.a].indexOf(w)).some(bracket) ? "" : lastCh(runs, a - 1);
+    const right = closes[w.z].some((x) => bracket(x) && (x.a < w.a || (x.a === w.a && opens[w.a].indexOf(x) < opens[w.a].indexOf(w)))) || opens[w.z]?.some(bracket) ? "" : firstCh(runs, w.z);
+    return isWord(left) || isWord(right);
+  };
   let out = "";
-  for (let i = 0; i < runs.length;) {
-    const r = runs[i];
-    if (r.link) {
-      const same = (x) => x.link === r.link && (x.tip ?? null) === (r.tip ?? null);
-      let j = i; while (j < runs.length && same(runs[j])) j++;
-      const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; delete y.tip; return y; });
-      // A link whose words are its own address is written as the bare address (read back the same).
-      const t = inner.length === 1 && !r.tip && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
-      // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
-      // break, written with a backslash, nor anything glued on after the punctuation).
-      const nx = runs[j];
-      let fits = !nx || nx.atom === "fn";
-      if (nx && !nx.atom && !Object.keys(nx).some((k) => k !== "text")) {
-        const pm = /^([.,;:!?)]*)([ \t\n]|$)/.exec(nx.text);
-        fits = !!pm && (!!pm[2] || j === runs.length - 1) && bareUrl(t + pm[1]) === t;
-      }
-      if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(\n]$/.test(out))) { out += t; i = j; continue; }
-      out = beforeBracket(out) + `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${targetMd(r.link, { title: r.tip })})`;
-      i = j;
+  for (let k = 0; k <= runs.length; k++) {
+    for (const w of closes[k]) {
+      const of = runs[w.a];
+      if (w.bare) continue;
+      out += w.k === "link" ? `](${targetMd(of.link, { title: of.tip })})` : w.k === "span" ? `]{${attrText(of, SPAN)}}` : w.html ? "</i>" : CLOSE[w.k];
+    }
+    if (k === runs.length) break;
+    const r = runs[k];
+    const bare = r.link && opens[k].length === 1 && opens[k][0].k === "link" && opens[k][0].z === k + 1 ? bareLink(runs, k, out) : null;
+    if (bare) { opens[k][0].bare = true; out += bare; continue; }
+    for (const w of opens[k]) {
+      if (bracket(w)) { out = beforeBracket(out) + "["; continue; }
+      w.html = w.k === "i" && byLetter(w);
+      out += w.html ? "<i>" : OPEN[w.k];
+    }
+    if (r.atom) {
+      if (r.atom === "date" && !runs[k - 1]?.atom && DATE_GLUE.test(out.slice(-1))) out = out.slice(0, -1) + coded(out.slice(-1));
+      out += atomMd(r);
       continue;
     }
-    let j = i; while (j < runs.length && !runs[j].link) j++;
-    out += serSpans(runs.slice(i, j), opts, runs, i);
-    i = j;
+    if (r.code) { out += codeSpan(r.text); continue; }
+    const esc = { table: opts.table, inLink: !!(r.link || r.b || r.i || r.s || r.u), prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1),
+      struck: (runs[k - 1] && !runs[k - 1].s !== !r.s ? "<" : "") + (runs[k + 1] && !runs[k + 1].s !== !r.s ? ">" : "") };
+    if (/@\d{4}-\d{2}-\d{2}$/.test(out) && /^[\d-]/.test(r.text)) out += coded(r.text) + escText(r.text.slice(1), { ...esc, inLink: true, prev: ";" });
+    else out += escText(r.text, esc);
   }
-  return out;
-}
-
-const spanKey = (r) => (SPAN.map((k) => (r[k] != null ? `${k}=${r[k]}` : "")).join("|").replace(/^\|+$/, ""));
-
-function serSpans(runs, opts) {
-  let out = "";
-  for (let i = 0; i < runs.length;) {
-    const key = spanKey(runs[i]);
-    let j = i; while (j < runs.length && spanKey(runs[j]) === key) j++;
-    const part = runs.slice(i, j);
-    if (key) {
-      const inner = part.map((x) => { const y = { ...x }; for (const k of SPAN) delete y[k]; return y; });
-      out = beforeBracket(out) + `[${serMarks(normRuns(inner), opts)}]{${attrText(part[0], SPAN)}}`;
-    } else out += serMarks(part, opts);
-    i = j;
-  }
-  return out;
-}
-
-// b, i, s and u opened and closed as a stack, so they nest; code is innermost.
-function serMarks(runs, opts) {
-  const OPEN = { b: "**", i: "_", s: "~~", u: "<u>" }, CLOSE = { b: "**", i: "_", s: "~~", u: "</u>" };
-  // How each italic stretch is written: _x_, or <i>x</i> when a letter touches it outside.
-  const italicHtml = new Map();
-  for (let i = 0; i < runs.length;) {
-    if (!runs[i].i) { i++; continue; }
-    let j = i; while (j < runs.length && runs[j].i) j++;
-    const html = isWord(lastCh(runs, i - 1)) || isWord(firstCh(runs, j));
-    for (let k = i; k < j; k++) italicHtml.set(k, html);
-    i = j;
-  }
-  let out = "";
-  const stack = [];
-  for (let k = 0; k < runs.length; k++) {
-    const r = runs[k];
-    const want = MARKS.filter((m) => r[m]);
-    // Close down to the first mark that is no longer wanted.
-    let keep = 0;
-    while (keep < stack.length && want.includes(stack[keep].m)) keep++;
-    while (stack.length > keep) {
-      const t = stack.pop();
-      out += t.html ? "</i>" : CLOSE[t.m];
-    }
-    for (const m of want) {
-      if (stack.some((t) => t.m === m)) continue;
-      const html = m === "i" && italicHtml.get(k);
-      out += html ? "<i>" : OPEN[m];
-      stack.push({ m, html });
-    }
-    if (r.atom) out += atomMd(r);
-    else if (r.code) out += codeSpan(r.text.replace(/\n/g, " "));
-    else out += escText(r.text, { table: opts.table, inLink: opts.inLink || !!(r.b || r.i || r.s || r.u), prev: lastCh(runs, k - 1), next: firstCh(runs, k + 1) });
-  }
-  while (stack.length) { const t = stack.pop(); out += t.html ? "</i>" : CLOSE[t.m]; }
   return out;
 }
 
