@@ -23,13 +23,15 @@ const V = { page: DATA.start, file: null, z: 1, x: 0, y: 0, fill: false, items: 
 // ---------- the bar
 
 const bar = el("header", "bar");
-const back = el("button", "btn back", "← All artboards");
+// A button's words, the ones in brackets left out on a phone.
+const worded = (b, text) => { const [, a, long] = /^([^(]*)(?:\((.*)\))?$/.exec(text); b.replaceChildren(a, ...(long ? [el("span", "long", long)] : [])); b.setAttribute("aria-label", a + (long || "")); return b; };
+const back = worded(el("button", "btn back"), "← (All artboards)");
 const name = el("h1", "name", DATA.title);
 const pick = el("select", "pick");
 pick.setAttribute("aria-label", DATA.kind === "design" ? "Page" : "Artboard");
 const space = el("span", "space");
 const fit = el("button", "btn fit");
-const about = el("button", "btn about", "About this file");
+const about = worded(el("button", "btn about"), "About( this file)");
 bar.append(back, name, pick, space, fit, about);
 const stage = el("main", "stage"), world = el("div", "world"), player = el("main", "player"), holder = el("div", "holder");
 stage.tabIndex = 0;
@@ -235,12 +237,12 @@ function size() {
   const b = V.file && DATA.boards[V.file], f = holder.firstChild;
   if (!b || !f) return;
   const W = player.clientWidth, H = player.clientHeight;
-  if (V.fill) { holder.removeAttribute("style"); f.removeAttribute("style"); holder.className = "holder fill"; return; }
+  if (V.fill) { holder.removeAttribute("style"); f.removeAttribute("style"); holder.className = "holder fill"; holder.style.background = b.bg; return; }
   // At its own size, smaller only when it has to be; a long one scrolls inside.
   const room = W > 640 ? 48 : 0, w = Math.max(120, W - room), h = Math.max(120, H - room);
   const sw = Math.min(1, w / b.w), all = Math.min(sw, h / b.h), s = all >= sw * 0.6 ? all : sw, bh = Math.min(b.h, h / s);
   holder.className = "holder";
-  Object.assign(holder.style, { width: `${b.w * s}px`, height: `${bh * s}px`, borderRadius: `${(b.radius || 0) * s}px` });
+  Object.assign(holder.style, { width: `${b.w * s}px`, height: `${bh * s}px`, borderRadius: `${(b.radius || 0) * s}px`, background: b.bg });
   Object.assign(f.style, { width: `${b.w}px`, height: `${bh}px`, transform: s < 1 ? `scale(${s})` : "" });
 }
 
@@ -249,7 +251,7 @@ function sync() {
   document.body.classList.toggle("playing", playing);
   stage.hidden = playing; player.hidden = !playing;
   back.hidden = !playing || one;
-  fit.textContent = playing ? (V.fill ? "Actual size" : "Fill the window") : "Show everything";
+  worded(fit, playing ? (V.fill ? "Actual size" : "Fill( the window)") : "Show everything");
   const opts = playing ? on(DATA.boards[V.file].page).map((f) => [f, DATA.boards[f].title]) : DATA.pages.map((p) => [p.id, p.name]);
   pick.hidden = opts.length < 2;
   pick.setAttribute("aria-label", playing ? "Artboard" : "Page");

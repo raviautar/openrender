@@ -337,8 +337,11 @@
     };
 
     // The page's own background: a colour is the slide's; anything else is a picture behind it all.
-    var bcs = css(document.body), hcs = css(de), bg = seen(bcs.backgroundColor) && hcs.backgroundImage === "none" && !seen(hcs.backgroundColor) ? bcs.backgroundColor : seen(hcs.backgroundColor) || seen(bcs.backgroundColor) || "#ffffff";
-    if (bcs.backgroundImage !== "none" || hcs.backgroundImage !== "none" || pseudoPaints(document.body)) { var b0 = { kind: "pic", shot: 0, x: 0, y: 0, w: W, h: H, z: -1e9, pos: 0, n: -1, alt: "" }; items.push(b0); shots.push({ it: b0, page: true }); }
+    var bcs = css(document.body), hcs = css(de), bg = seen(bcs.backgroundColor) && hcs.backgroundImage === "none" && !seen(hcs.backgroundColor) ? bcs.backgroundColor : seen(hcs.backgroundColor) || seen(bcs.backgroundColor) || null;
+    // One gradient over the whole page is a shape; the rest is a picture.
+    var bgrad = hcs.backgroundImage === "none" && !seen(hcs.backgroundColor) && !pseudoPaints(document.body) && bcs.backgroundSize === "auto" && de.scrollHeight <= H + 1 ? gradient(bcs.backgroundImage) : null;
+    if (bgrad) items.push({ kind: "shape", geom: "rect", fill: null, grad: bgrad, line: null, radius: 0, x: 0, y: 0, w: W, h: H, z: -1e9, pos: 0, n: -1 });
+    else if (bcs.backgroundImage !== "none" || hcs.backgroundImage !== "none" || pseudoPaints(document.body)) { var b0 = { kind: "pic", shot: 0, x: 0, y: 0, w: W, h: H, z: -1e9, pos: 0, n: -1, alt: "" }; items.push(b0); shots.push({ it: b0, page: true }); }
     walk(document.body, page);
 
     items.sort(function (a, b) { return a.z - b.z || a.pos - b.pos || a.n - b.n; });

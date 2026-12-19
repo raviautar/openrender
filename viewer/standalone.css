@@ -56,8 +56,9 @@ body { display: flex; flex-direction: column; }
 @media (max-width: 640px) {
   .bar { flex-wrap: wrap; padding: 6px 8px; }
   .bar .name { flex: 1 1 40%; }
-  .bar .space { display: none; }
+  .bar .space, .back:not([hidden]) ~ .name, .btn .long { display: none; }
   .btn, .pick { height: 40px; }
-  .pick { flex: 1 1 100%; max-width: none; order: 9; }
+  .pick { flex: 1 1 0; max-width: none; }
+  .back[hidden] ~ .pick { flex-basis: 100%; order: 9; }
 }
 @media (prefers-reduced-motion: reduce) { .say { transition: none; } }
