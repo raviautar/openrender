@@ -2,7 +2,8 @@
 // and what it just changed is outlined for a moment. When it stops, a card says "<Agent> changed this", with Undo (that
 // change only: lib/agent-changes.mjs) and a way to look at what changed.
 //
-//   const live = initAgentLive(A, {design, hosted})   once the artifact's page has started
+//   const live = initAgentLive(A, {design, reread})   once the artifact's page has started; reread: reads the render again,
+//                         for a page that hears no events (the hosted site)
 //   live.onEvent(evt)     an "agent" event from /api/events
 //   live.load()           after the stream came back: what it missed
 //   live.openChanges()    the list of changes, for the title's menu
@@ -368,7 +369,7 @@ export function outliner(type, design) {
 
 const WHAT = { added: "Added", removed: "Removed", changed: "Changed", sorted: "Sorted" };
 
-export function initAgentLive(A, { design = null, undo = !A.readOnly } = {}) {
+export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = async () => {} } = {}) {
   const base = `/api/artifacts/${enc(A.id)}/agent`;
   const CLIENT = "al-" + Math.random().toString(36).slice(2, 10);
   const key = `oa-agent-seen-${A.id}`;
@@ -485,6 +486,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly } = {}) {
     finally {
       busy = false;
       await load();
+      Promise.resolve(reread()).catch((e) => console.error(e));
       // Where no event says so (the hosted site), the card does.
       const mine = !put && L.changes.find((x) => x.id === c.id);
       if (mine?.undone && !L.view().undone && mine.undone.by?.kind !== "agent") { L.event({ state: "undone", change: mine, by: mine.undone.by }, { mine: true }); render(); }
