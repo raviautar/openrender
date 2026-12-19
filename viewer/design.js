@@ -25,6 +25,7 @@ import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
+import { initPictures } from "./pictures.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
 import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
@@ -354,7 +355,7 @@ function syncNotes() {
     const key = JSON.stringify(n);
     let d = S.notes.get(id);
     if (!d || d.key !== key) {
-      const el = drawNote(id, n);
+      const el = drawNote(id, n, (src) => artifactFileUrl(S.a.id, src));
       if (!el) { d?.el.remove(); S.notes.delete(id); continue; }
       el.dataset.note = id;
       if (d) d.el.replaceWith(el); else world.append(el);
@@ -1664,6 +1665,8 @@ const api = {
   get id() { return S.a.id; },
   get boardDir() { return S.boardDir; },
   exporting: EXPORTING,
+  makePictures: (more) => initPictures(api, more),
+  addPicture: () => api.pictures?.replaceSelected(),
 };
 export const editorApi = api;
 

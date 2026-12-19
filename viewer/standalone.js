@@ -141,7 +141,8 @@ function look(z, x, y) {
 }
 const zoom = (cx, cy, k) => { const z = Math.min(4, Math.max(0.01, V.z * k)), r = z / V.z; look(z, cx - (cx - V.x) * r, cy - (cy - V.y) * r); };
 
-// Artboards in view run live, the nearest first, a few starting at once and 40 at most; one far too small shows its colour.
+// Artboards in view run live, the nearest first, a few starting at once and LIVE at most; one far too small shows its colour.
+const LIVE = matchMedia("(pointer: coarse)").matches ? 40 : 120;
 function live() {
   if (V.file) return;
   const w = stage.clientWidth, h = stage.clientHeight;
@@ -153,8 +154,8 @@ function live() {
     else if (it.frame) { it.frame.remove(); it.frame = null; }
   }
   near.sort((a, b) => a[0] - b[0]);
-  for (const [, it] of near.slice(40)) if (it.frame) { it.frame.remove(); it.frame = null; }
-  for (const [, it] of near.slice(0, 40)) {
+  for (const [, it] of near.slice(LIVE)) if (it.frame) { it.frame.remove(); it.frame = null; }
+  for (const [, it] of near.slice(0, LIVE)) {
     if (it.frame) continue;
     if (V.queue >= 6) return;
     V.queue++;

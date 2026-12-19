@@ -32,7 +32,7 @@ const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).join("");
 
 export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
-export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen"];
+export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
 const BOARD_GAP = 80;                         // between boards in a row
 const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
@@ -60,8 +60,10 @@ const noteFields = {
   x: num("Left edge (or the start point of an arrow or line), in canvas pixels."),
   y: num("Top edge (or the start point of an arrow or line)."),
   text: str("sticky and title: the text. In a sticky, lines starting with \"• \" become a bulleted list."),
-  w: num("sticky: width (240 by default). rect, oval: width."),
-  h: num("rect, oval: height."),
+  w: num("sticky: width (240 by default). rect, oval, image: width."),
+  h: num("rect, oval, image: height."),
+  src: str("image: a picture file of this artifact, \"assets/<name>.png\" (write_file puts it there)."),
+  alt: str("image: what it shows, for a person who can't see it."),
   size: num("sticky: text size (16 by default). title: text size (75 by default)."),
   maxW: num("title: the widest it may get before it wraps."),
   fill: str(`sticky: one of ${STICKY_FILLS.join(", ")} (yellow by default). rect, oval: one of those names or a CSS colour (light gray by default).`),
@@ -156,7 +158,7 @@ export const TOOLS = [
   },
   {
     name: "add_note",
-    description: "Add a note to a design's canvas: a sticky (a coloured note with text), a title (big text above a row of boards), an arrow or line between two points, a rect or oval shape, or a pen stroke. Returns the note's id.",
+    description: "Add a note to a design's canvas: a sticky (a coloured note with text), a title (big text above a row of boards), an arrow or line between two points, a rect or oval shape, a pen stroke, or an image (a picture stored in the artifact first: write_file to assets/<name>, then src "assets/<name>"). Returns the note's id.",
     inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS, description: "What to add." }, ...noteFields }, ["id", "kind", "x", "y"]),
   },
   {
@@ -382,6 +384,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       set("w", args.w); set("h", args.h); set("fill", args.fill);
       if (args.color != null) css().stroke = String(args.color);
       if (args.width != null) css()["stroke-width"] = String(args.width);
+    } else if (kind === "image") {
+      set("w", args.w); set("h", args.h); set("src", args.src); set("alt", args.alt);
     } else if (kind === "pen") {
       set("d", args.d);
       if (args.color != null) css().stroke = String(args.color);
@@ -393,7 +397,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   function checkNote(kind, n) {
     const miss = (keys) => keys.filter((k) => n[k] == null || n[k] === "");
     const want = { sticky: ["x", "y", "text"], title1: ["x", "y", "text"], arrow: ["x", "y", "x2", "y2"], line: ["x", "y", "x2", "y2"],
-      rect: ["x", "y", "w", "h"], oval: ["x", "y", "w", "h"], pen: ["x", "y", "d"] }[kind];
+      rect: ["x", "y", "w", "h"], oval: ["x", "y", "w", "h"], pen: ["x", "y", "d"], image: ["x", "y", "w", "h", "src"] }[kind];
     const m = miss(want);
     if (m.length) throw new ToolError(`a ${kind === "title1" ? "title" : kind} needs ${m.join(", ")}`);
   }
