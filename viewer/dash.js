@@ -779,8 +779,9 @@ export async function startDash(A, ctx = {}) {
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
-    if (info.source && !bare) openSources({ view: info.source, pick: info });
+    if (innerWidth > 640) showSource(info);       // on a phone it would cover the page: the small bar has Source
   }
+  function showSource(info) { if (info.source && !bare) openSources({ view: info.source, pick: info }); }
   function aboutText(info) {
     if (!info) return "";
     const t = titleOf(info.source);
@@ -792,6 +793,7 @@ export async function startDash(A, ctx = {}) {
   function onBar(action, info) {
     if (action === "ask") ctx.chat?.()?.open(aboutText(info));
     else if (action === "comment") newComment(info);
+    else if (action === "source") showSource(info);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 

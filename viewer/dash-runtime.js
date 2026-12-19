@@ -1156,6 +1156,7 @@
 
   const IC = {
     comment: '<path d="M12 4.5a7.5 7.5 0 1 1-3.6 14.1L4.5 19.5l1-3.7A7.5 7.5 0 0 1 12 4.5z"/>',
+    source: '<path d="M12 4 4 8l8 4 8-4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/>',
     ask: '<path d="M12 4.5c.6 3.6 1.9 5.9 6.5 7.5-4.6 1.6-5.9 3.9-6.5 7.5-.6-3.6-1.9-5.9-6.5-7.5 4.6-1.6 5.9-3.9 6.5-7.5z"/>',
     bold: '<path d="M7.5 5h5.25a3.25 3.25 0 0 1 0 6.5H7.5zM7.5 11.5h6a3.5 3.5 0 0 1 0 7h-6z"/>',
     italic: '<path d="M10 5h8M6 19h8M14.5 5l-5 14"/>',
@@ -1226,7 +1227,8 @@
     Object.assign(selBox.style, { left: `${r.left + sx - 2}px`, top: `${r.top + sy - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
     bar.innerHTML = mode === "pencil"
       ? `<button type="button" data-a="bold" aria-label="Bold" title="Bold">${svgI("bold")}</button><button type="button" data-a="italic" aria-label="Italic" title="Italic">${svgI("italic")}</button><button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button>`
-      : `<button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button><button type="button" data-a="ask" class="wide">${svgI("ask")}<span>Ask agent</span></button>`;
+      : `<button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button><button type="button" data-a="ask" class="wide">${svgI("ask")}<span>Ask agent</span></button>`
+        + (window.innerWidth <= 640 && sel.info.source ? `<button type="button" data-a="source" class="wide">${svgI("source")}<span>Source</span></button>` : "");   // a phone: its source covers the page, so it waits to be asked for
     bar.hidden = false;
     const bw = bar.offsetWidth || 160, bh = bar.offsetHeight || 34;
     let top = r.bottom + sy + 8;
