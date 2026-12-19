@@ -1,0 +1,11 @@
+{
+  "__proto__": { "polluted": { "$value": "#ffffff", "$type": "color" } },
+  "constructor": { "prototype": { "polluted": { "$value": "#ffffff", "$type": "color" } } },
+  "a": { "$value": "{b}", "$type": "color" },
+  "b": { "$value": "{a}", "$type": "color" },
+  "self": { "$value": "{self}", "$type": "color" },
+  "good": { "$value": "#0a7d33", "$type": "color", "$description": "</td><script>alert(1)</script> `x` | {y}" },
+  "css": { "$value": "#fff;}</style><script>alert(1)</script>", "$type": "color" },
+  "shadow": { "$type": "shadow", "$value": { "color": "red;}", "offsetX": "0", "offsetY": "0", "blur": "0", "spread": "0" } },
+  "space": { "$type": "dimension", "big": { "$value": "1e999px" }, "up": { "$value": "../../x" } }
+}

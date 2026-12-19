@@ -1,0 +1,65 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+@custom-variant dark (&:is(.dark *));
+
+@font-face {
+  font-family: "Tide Sans";
+  src: url("/fonts/TideSans-Variable.woff2?v=2") format("woff2"), url("https://example.com/tide.woff") format("woff");
+  font-weight: 300 800;
+  font-style: normal;
+  unicode-range: U+0000-00FF, U+0131;
+}
+@font-face { font-family: "Far Away"; src: url(https://example.com/far.woff2); }
+
+:root {
+  color-scheme: light dark;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --primary: oklch(0.55 0.14 250);
+  --primary-foreground: white;
+  --veil: color-mix(in oklab, var(--primary) 40%, transparent);
+  --line: light-dark(#d6dde6, #2a3442);
+  --radius: 0.625rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --background: #000001; --foreground: #fffffe; }
+}
+
+[data-theme="dark"], .dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --primary: oklch(0.7 0.12 250);
+}
+
+[data-theme="sepia"] { --background: #f4ecd8; }
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-full: calc(infinity * 1px);
+}
+
+@theme {
+  --color-*: initial;
+  --color-coral: #ff6b5e;
+  --font-sans: "Tide Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: calc(1.75 / 1.125);
+  --text-lg--font-weight: 500;
+  --text-display: 3rem;
+  --spacing: 0.25rem;
+  --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.05), 0 4px 12px color-mix(in oklab, var(--foreground) 10%, transparent);
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --breakpoint-3xl: 120rem;
+  --font-weight-strong: 650;
+  --leading-tight: 1.2;
+  --tracking-wide: 0.02em;
+}
+
+.wave { --wave-size: 12px; }

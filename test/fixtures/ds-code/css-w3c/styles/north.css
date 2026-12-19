@@ -1,0 +1,6 @@
+/* North; a comment with a { brace and --not: #fff; in it */
+@font-face { font-family: 'North Sans'; src: url('../fonts/NorthSans-Regular.ttf'); }
+@font-face { font-family: 'North Sans'; src: url('../fonts/missing-italic.woff2'); font-style: italic; }
+html { --focus-ring: 0 0 0 3px rgba(31,95,168,.4); --stack-index: 10; --z-modal: 1000; --picture: url("data:image/png;base64,AAAA;BBBB"); }
+html[data-color-scheme='dark'] { --note-bg: rgba(106, 165, 234, 0.2); }
+@supports (color: oklch(0 0 0)) { :root { --note-bg: oklch(0.9 0.1 200); } }
