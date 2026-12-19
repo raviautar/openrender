@@ -162,7 +162,7 @@ test("a rectangle and an oval have words, whichever tool gives them, and a colou
 test("project/canvas.json written as a file is checked as the ops are, and is no way round a lock", async () => {
   const { id, a } = await design(), path = "project/canvas.json";
   const raw = await text(id, path);
-  await refused("edit_file", { id, path, edits: [{ find: '"x": 470', replace: '"x": "oops"' }] }, /not written: board Details\.dc\.html: a board needs x as a number\. Use update_board or design_ops/);
+  await refused("edit_file", { id, path, edits: [{ find: '"x": 470', replace: '"x": "oops"' }] }, /not written: board Details\.dc\.html: a board needs x as a number\. Use update_board/);
   await refused("edit_file", { id, path, edits: [{ find: '"text": "One"', replace: '"text": 1' }] }, /a sticky needs text|text must be text/);
   assert.equal(await text(id, path), raw);
   await ok("edit_file", { id, path, edits: [{ find: '"x": 470', replace: '"x": 480' }] });

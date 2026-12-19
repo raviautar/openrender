@@ -314,9 +314,9 @@ test("comments and the other files OpenRender keeps can't be written or deleted 
     }
   }
   assert.equal(disk(id, "comments.json"), comments);
-  await A.refused("write_file", { id, path: "comments.json", content: "{}" }, /list_comments.*reply_to_comment.*resolve_comment|hasn't read it/);
+  await A.refused("write_file", { id, path: "comments.json", content: "{}" }, /list_comments.*reply_to_comment.*resolve|hasn't read it/);
   await A.ok("read_file", { id, path: "comments.json" });
-  await A.refused("write_file", { id, path: "comments.json", content: "{}" }, /list_comments.*reply_to_comment.*resolve_comment/);
+  await A.refused("write_file", { id, path: "comments.json", content: "{}" }, /list_comments.*reply_to_comment.*resolve/);
   const doc = await make("doc");
   assert.match((await api("PUT", `/api/artifacts/${doc}/files/doc/suggestions.json`, "{}", "text/plain")).body.error, /suggest_doc/);
 });

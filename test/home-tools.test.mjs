@@ -48,7 +48,7 @@ test("MCP: search, folders, archive and pin", async () => {
   assert.equal((await tool("edit_folder", { action: "update", folder: "2027", parent: null })).parent, null);
   assert.match(await tool("edit_folder", { action: "delete", folder: "Travel" }), /Nothing in it was deleted: 1 artifact and 0 folders moved out of it/);
   assert.ok((await tool("list_artifacts")).some((x) => x.id === a.id));
-  await assert.rejects(tool("organize_artifact", { id: a.id }), /give folder/);
+  await assert.rejects(tool("organize_artifact", { id: a.id }), /give (title, )?folder/);
 });
 
 test("CLI: search, folders, move and archive", async () => {

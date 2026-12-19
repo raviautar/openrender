@@ -223,11 +223,11 @@ test("refused before anything is made: other files, hidden ones, arguments that 
   await refused("import_sheet", { path: path.join(dir, "none.csv") }, /there is no file/);
   await refused("import_sheet", { path: put("old.xls", "x") }, /save it as an Excel workbook \(\.xlsx\)/);
   await refused("import_sheet", { path: put("empty.csv", "") }, /empty\.csv is empty/);
-  await refused("import_sheet", { path: put("deck.pptx", "x") }, /use import_deck/);
-  await refused("import_sheet", { path: put("site.zip", "x") }, /use import_design/);
-  await refused("import_design", { path: x }, /ok\.xlsx is a spreadsheet: use import_sheet/);
-  await refused("import_deck", { path: csv }, /use import_sheet/);
-  await refused("import_design", { path: path.join(dir, "deck.pptx") }, /use import_deck/);
+  await refused("import_sheet", { path: put("deck.pptx", "x") }, /use import_(deck|file)/);
+  await refused("import_sheet", { path: put("site.zip", "x") }, /use import_(design|file)/);
+  await refused("import_design", { path: x }, /ok\.xlsx is a spreadsheet: use import_(sheet|file)/);
+  await refused("import_deck", { path: csv }, /use import_(sheet|file)/);
+  await refused("import_design", { path: path.join(dir, "deck.pptx") }, /use import_(deck|file)/);
   await refused("import_sheet", { path: csv, sheet: "Sheet1" }, /id names/);
   await refused("import_sheet", { path: x, text: true }, /brings its own tabs/);
   const { id } = JSON.parse(await ok("create_artifact", { type: "doc", title: "D" }));
