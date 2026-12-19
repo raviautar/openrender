@@ -30,7 +30,7 @@
 import { OpError } from "./canvas-ops.js";
 import { textWidth } from "./board-ops.js";
 import { own, badKey } from "./own.js";
-import { EASES, FX, KEYABLE, isNum, isTime, timeOf, layoutOf, spanOf, stateOf, windows, placed, rgba, keyed, anchorOf, shownText, resolve, DEFAULT_SIZE, THEME_DEFAULT } from "./motion-time.js";
+import { EASES, FX, KEYABLE, isNum, isTime, timeOf, layoutOf, spanOf, stateOf, windows, placed, rgba, keyed, anchorOf, shownText, resolve, wordsOf, piecesOf, lettersOf, DEFAULT_SIZE, THEME_DEFAULT } from "./motion-time.js";
 
 export { OpError, anchorOf, shownText, resolve, THEME_DEFAULT };
 export const MOTION_FILE = "project/motion.json";
@@ -586,12 +586,12 @@ export function warnings(m, { colours = {}, has = () => true } = {}) {
       if (sp.from >= p.tail) { add(at, `never seen: it starts at ${sayT(sp.from)} and the scene is ${sayT(p.length)} long`); continue; }
       if (sp.to <= sp.from) { add(at, `never seen: it ends (${sayT(sp.to)}) before it starts (${sayT(sp.from)})`); continue; }
       for (const k in e.keys || {}) { const late = e.keys[k].filter((x) => timeOf(x[0], p) > p.tail + 1e-6); if (late.length) add(at, `its ${k} key at ${late[0][0]} is past the end of the scene (${sayT(p.length)})`); }
-      const n = e.in?.by === "word" ? String(e.text).split(/\s+/).length : e.in?.by === "letter" || e.in?.type === "type" ? [...String(e.text || "")].length : 1, w = windows(e, sp, n);
+      const n = e.type === "text" && e.in && (e.in.by || e.in.type === "type") ? piecesOf(shownText(e), e.in.type === "type" ? "letter" : e.in.by) : 1, w = windows(e, sp, n);
       const inWant = e.in && e.in.type !== "type" ? (e.in.length ?? 0.6) + (e.in.each ?? (e.in.by ? 0.06 : 0)) * (n - 1) : 0;
       if (e.in && inWant > (sp.leave - sp.from) * 0.8) add(at, `it takes ${sayT(inWant)} to arrive and is there for ${sayT(sp.leave - sp.from)}`);
       if (p.into > 0.2 && e.in && sp.from < p.into * 0.3) add(at, `it arrives while the scene itself is still coming in (the first ${sayT(p.into)}); from: ${Math.round(p.into * 60) / 100} or later reads better`);
       if (e.type !== "text" || e.parent != null) continue;
-      const seen = sp.leave - Math.min(w.in.end, sp.leave), words = String(e.text).split(/\s+/).filter(Boolean).length;
+      const seen = sp.leave - Math.min(w.in.end, sp.leave), words = String(e.text).split("\n").flatMap(wordsOf).length;
       if (words > 3 && seen < words / 5) add(at, `${words} words are still for ${sayT(seen)}; people need about ${sayT(words / 3)}`);
       // As it rests: after it has arrived and after its last key before the end.
       const rest = Math.min(sp.leave - 0.02, Math.max(w.in.end, ...Object.values(e.keys || {}).flat().map((k) => timeOf(k[0], p)).filter((t) => t < sp.leave), sp.from));
@@ -625,21 +625,23 @@ const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - 
 
 // A text's box by the widths of common letters.
 function textBox(e, s) {
-  const size = s.size ?? DEFAULT_SIZE, bold = (e.weight ?? 600) >= 600, width = (t) => textWidth(t, size, bold) + [...t].length * (s.tracking ?? 0) * size;
+  const size = s.size ?? DEFAULT_SIZE, bold = (e.weight ?? 600) >= 600, width = (t) => textWidth(t, size, bold) + lettersOf(t).length * (s.tracking ?? 0) * size;
   const lines = [];
   let widest = 0;
   for (const para of shownText(e, s.value).split("\n")) {
     let line = "";
-    for (const word of para.split(/ +/)) { widest = Math.max(widest, width(word)); const next = line ? `${line} ${word}` : word; if (e.w && line && width(next) > e.w) { lines.push(line); line = word; } else line = next; }
+    for (const { t: word, gap } of wordsOf(para)) { widest = Math.max(widest, width(word)); const next = line ? `${line}${gap && " "}${word}` : word; if (e.w && line && width(next) > e.w) { lines.push(line); line = word; } else line = next; }
     lines.push(line);
   }
   const [ax, ay] = anchorOf(e.anchor);
   return { size, widest, w: e.w && !e.keys?.w ? Math.max(...lines.map(width)) : Math.max(...lines.map(width)), h: lines.length * size * (e.lineHeight ?? 1.15), ax, ay, lines };
 }
+// A text's words as they read once its number has arrived: "48,000+", not "{value}+".
+export const saysOf = (e) => shownText(e, e.keys?.value?.at(-1)?.[1] ?? e.value ?? 0);
 // What an element is called where it has no name: its words, its file, its kind.
 export function nameOf(e) {
   const cut = (t) => { t = String(t).replace(/\s+/g, " ").trim(); return t.length > 32 ? `${t.slice(0, 31)}…` : t; };
-  return e.name || (e.type === "text" ? cut(e.text) || "Text" : e.type === "shape" ? { rect: "Rectangle", ellipse: "Ellipse", line: "Line", polygon: "Polygon", path: "Path" }[e.shape || "rect"] : { image: "Picture", video: "Video", svg: "SVG", group: "Group", code: "Code" }[e.type]);
+  return e.name || (e.type === "text" ? cut(saysOf(e)) || "Text" : e.type === "shape" ? { rect: "Rectangle", ellipse: "Ellipse", line: "Line", polygon: "Polygon", path: "Path" }[e.shape || "rect"] : { image: "Picture", video: "Video", svg: "SVG", group: "Group", code: "Code" }[e.type]);
 }
 
 // ---------- captions from and to a file

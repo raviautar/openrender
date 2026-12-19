@@ -8,7 +8,7 @@
 //   res: {colour(c), font(name), image(el) -> {img, w, h} | null, video(el, seconds) -> the same, code(el, state, lt, p, w, h) -> a
 //        canvas or null, layer() -> an empty ctx as big as the canvas, free(ctx)}
 
-import { layoutOf, momentAt, stateOf, spanOf, pieceOf, cameraAt, captionsAt, rgba, turnOf, anchorOf, shownText, DEFAULT_SIZE } from "./motion-time.js";
+import { layoutOf, momentAt, stateOf, spanOf, pieceOf, cameraAt, captionsAt, rgba, turnOf, anchorOf, shownText, wordsOf, lettersOf, wayOf, DEFAULT_SIZE } from "./motion-time.js";
 import { outline, cut } from "./motion-path.js";
 
 const mul = (p, q) => [p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1], p[0] * q[2] + p[2] * q[3], p[1] * q[2] + p[3] * q[3], p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5]];
@@ -33,26 +33,27 @@ export function layoutText(el, s, width) {
   for (const mk of el.marks || []) for (let i = text.indexOf(mk.text); mk.text && i >= 0; i = text.indexOf(mk.text, i + mk.text.length)) for (let j = i; j < i + mk.text.length; j++) style[j] = mk;
   const attempt = (px) => {
     const gap = (s.tracking ?? el.tracking ?? 0) * px, digit = even ? Math.max(..."0123456789".split("").map((d) => width(d, base, px))) : 0;
-    const wide = (t, w) => (even ? [...t].reduce((n, ch) => n + (/\d/.test(ch) ? digit : width(ch, w, px)), 0) : width(t, w, px)) + [...t].length * gap;
+    const wide = (t, w) => (even ? lettersOf(t).reduce((n, ch) => n + (/\d/.test(ch) ? digit : width(ch, w, px)), 0) : width(t, w, px)) + lettersOf(t).length * gap;
     const lines = [], W = s.w ?? el.w;
     let at = 0, words = 0, letters = 0, widest = 0;
     for (const para of text.split("\n")) {
-      let line = { runs: [], w: 0 }, space = 0;
-      const parts = para.match(/\S+|\s+/g) || [];
-      for (const p of parts) {
-        if (/^\s/.test(p)) { space = wide(p, base); at += p.length; continue; }
-        const runs = [];
-        for (let i = 0; i < p.length;) { const st = style[at + i]; let j = i + 1; while (j < p.length && style[at + j] === st) j++; const t = p.slice(i, j); runs.push({ text: t, w: wide(t, st?.weight ?? base), mark: st, word: words, letter: letters }); letters += [...t].length; i = j; }
+      let line = { runs: [], w: 0 };
+      const parts = wordsOf(para), tail = /\S(\s*)$/.exec(para)?.[1].length ?? para.length, way = wayOf(para) || 1;
+      for (const { t: p, gap: before } of parts) {
+        const space = before ? wide(before, base) : 0, runs = [];
+        at += before.length;
+        for (let i = 0; i < p.length;) { const st = style[at + i]; let j = i + 1; while (j < p.length && style[at + j] === st) j++; const t = p.slice(i, j); runs.push({ text: t, w: wide(t, st?.weight ?? base), mark: st, word: words, letter: letters, space: runs.length ? 0 : space }); letters += lettersOf(t).length; i = j; }
         const w = runs.reduce((n, r) => n + r.w, 0) - gap;
         widest = Math.max(widest, w);
         if (W && line.runs.length && line.w + space + w > W + 0.5) { lines.push(line); line = { runs: [], w: 0 }; }
         let x = line.runs.length ? line.w + space : 0;
         for (const r of runs) { r.x = x; x += r.w; line.runs.push(r); }
         line.w = x - gap;
-        at += p.length; words++; space = 0;
+        at += p.length; words++;
       }
       lines.push(line);
-      at += 1;
+      at += tail + 1;
+      for (const l of lines) if (!l.way) { l.way = way; order(l, way); }
     }
     return { lines, words, letters, widest, size: px, gap, digit, w: W || Math.max(0, ...lines.map((l) => l.w)), lh: px * (el.lineHeight ?? 1.15) };
   };
@@ -64,6 +65,20 @@ export function layoutText(el, s, width) {
   } else if (el.maxLines && L.lines.length > el.maxLines) L.lines = L.lines.slice(0, el.maxLines);
   L.h = L.lines.length * L.lh;
   return L;
+}
+
+// The words of a line in the order they stand: Hebrew and Arabic from the right, with what is written from the left among
+// them kept together, and the other way round.
+function order(line, way) {
+  const dirs = [];
+  for (const r of line.runs) { const d = wayOf(r.text); dirs.push(d || (way < 0 ? (/\d/.test(r.text) ? 1 : -1) : 1)); }
+  if (dirs.every((d) => d > 0) && way > 0) return;
+  const groups = [];
+  line.runs.forEach((r, i) => { const g = groups.at(-1); if (g && g.d === dirs[i]) g.runs.push(r); else groups.push({ d: dirs[i], runs: [r] }); });
+  const gapOf = new Map(line.runs.map((r, i) => [r, i ? r.space : 0])), seq = (way < 0 ? groups.reverse() : groups).flatMap((g) => (g.d < 0 ? [...g.runs].reverse() : g.runs));
+  // The space between two that stand side by side is the one written before the later of them.
+  let x = 0;
+  seq.forEach((r, i) => { if (i) { const p = seq[i - 1], later = line.runs.indexOf(p) > line.runs.indexOf(r) ? p : r; x += gapOf.get(later) || 0; } r.x = x; x += r.w; });
 }
 
 function setFont(ctx, res, el, weight, px) {
@@ -84,14 +99,25 @@ function drawText(g, el, s, lt, c, L, box) {
   L.lines.forEach((line, li) => {
     const x0 = box.x + (align === "left" ? 0 : align === "right" ? box.w - line.w : (box.w - line.w) / 2), top = box.y + li * L.lh, base = top + L.lh / 2 + L.size * 0.35;
     for (const r of line.runs) {
-      const ls = [...r.text], single = unit === "letter" || L.digit || (L.gap && !("letterSpacing" in ctx));
-      let x = x0 + r.x;
-      const bits = single ? ls.map((ch, i) => { const w = (L.digit && /\d/.test(ch) ? L.digit : g.width(ch, r.mark?.weight ?? weight, L.size)) + L.gap, b = { t: ch, x, w, i: r.letter + i }; x += w; return b; }) : [{ t: r.text, x, w: r.w, i: r.letter }];
+      // (Letters that join into one another are never taken apart.)
+      const ls = lettersOf(r.text), single = wayOf(r.text) >= 0 && (unit === "letter" || L.digit || (L.gap && !("letterSpacing" in ctx))), wt = r.mark?.weight ?? weight;
+      let x = x0 + r.x, said = "";
+      // A letter stands where it would in the whole word, so pairs like AV sit as close as they should.
+      const bits = single ? ls.map((ch, i) => {
+        const own = L.digit && /\d/.test(ch) ? L.digit : g.width(ch, wt, L.size), b = { t: ch, x, w: own + L.gap, i: r.letter + i };
+        if (!L.digit) { said += ch; b.x = x0 + r.x + g.width(said, wt, L.size) - own + i * L.gap; }
+        x += own + L.gap;
+        return b;
+      }) : [{ t: r.text, x, w: r.w, i: r.letter }];
       for (const b of bits) {
         const p = of(unit === "letter" ? b.i : unit === "word" ? r.word : li);
         if (p && p.o <= 0.001) continue;
         g.push(p ? p.o : 1);
-        if (p?.reveal || p?.wipe) g.clip(p, p.reveal ? { x: b.x - L.size, y: top - L.size * 0.02, w: b.w + 2 * L.size, h: L.lh + L.size * 0.1 } : { x: b.x, y: top - L.size * 0.2, w: b.w, h: L.lh + L.size * 0.4 }, L.lh * 1.15, b.w * 1.05);
+        if (p?.reveal || p?.wipe) {
+          // From behind its own edge: room for an accent and a tail whatever the line height, so nothing jumps in at the end.
+          const up = Math.min(top, base - L.size), down = Math.max(top + L.lh, base + L.size * 0.3), side = /left|right/.test(p.reveal?.dir) ? L.size * 0.06 : L.size;
+          g.clip(p, p.reveal ? { x: b.x - side, y: up, w: b.w + 2 * side, h: down - up } : { x: b.x - L.size * 0.1, y: up - L.size * 0.1, w: b.w + L.size * 0.2, h: down - up + L.size * 0.2 }, down - up, b.w + 2 * side);
+        }
         if (p && (p.x || p.y || p.s !== 1)) { const cx = b.x + b.w / 2, cy = top + L.lh / 2; g.add(mul(mul(move(cx + p.x, cy + p.y), size(p.s)), move(-cx, -cy))); }
         // A digit sits in the middle of a place as wide as the widest one. (Measuring sets the font: first.)
         const dx = L.digit && /\d/.test(b.t) ? (b.w - L.gap - g.width(b.t, weight, L.size)) / 2 : 0;
@@ -100,6 +126,7 @@ function drawText(g, el, s, lt, c, L, box) {
           setFont(to, res, el, r.mark?.weight ?? weight, L.size);
           if (!single && "letterSpacing" in to) to.letterSpacing = `${L.gap}px`;
           to.fillStyle = r.mark?.color ? res.colour(r.mark.color) : ink;
+          if ("direction" in to) to.direction = line.way < 0 ? "rtl" : "ltr";
           to.fillText(b.t, b.x + dx, base);
         };
         if (p?.b > 0.3 && !("filter" in ctx)) g.sheet(() => put(g.ctx), { blur: p.b });

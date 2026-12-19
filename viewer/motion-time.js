@@ -285,7 +285,34 @@ export function loudness(s, t, all = [], lasts = {}) {
   return Math.max(0, v);
 }
 
-// ---------- a thing's box, a text's words, a colour's name
+// ---------- a text's words and letters
+
+const segments = (t, granularity) => (globalThis.Intl?.Segmenter ? [...new Intl.Segmenter("und", { granularity }).segment(t)].map((s) => s.segment) : [...t]);
+// Letters as people see them: an emoji of several parts or a letter with its marks is one.
+export const lettersOf = (t) => (/^[\x20-\x7e]*$/.test(t) ? [...t] : segments(t, "grapheme"));
+// Scripts written without spaces: Chinese, Japanese, Thai, Lao, Burmese, Khmer. A line may end between two words there too.
+const CLOSE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+const OPENS = /[([{\u201c\u2018\u3008\u300a\u300c\u300e\u3010\uff08\uff3b]$/;
+// A line of text as [{t, gap}]: each word, and the spaces in front of it. What can't start a line stays with the word before.
+export function wordsOf(line) {
+  const out = [];
+  let gap = "";
+  for (const p of String(line).match(/\S+|\s+/g) || []) {
+    if (/^\s/.test(p)) { gap = p; continue; }
+    const parts = [];
+    for (const s of CLOSE.test(p) ? segments(p, "word") : [p]) { if (parts.length && (!/[\p{L}\p{N}]/u.test(s) && !OPENS.test(s) || /^[\u30fc\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087]/.test(s) || OPENS.test(parts.at(-1)))) parts[parts.length - 1] += s; else parts.push(s); }
+    parts.forEach((t, i) => out.push({ t, gap: i ? "" : gap }));
+    gap = "";
+  }
+  return out;
+}
+// How many pieces a text has for what comes in one by one.
+export const piecesOf = (text, by) => { const lines = String(text).split("\n"); return Math.max(1, by === "line" ? lines.length : lines.flatMap(wordsOf).reduce((n, w) => n + (by === "letter" ? lettersOf(w.t).length : 1), 0)); };
+// Which way a word is read: 1 from the left, -1 from the right, 0 neither (a number, a sign).
+const RIGHT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+export const wayOf = (t) => { const m = /\p{L}/u.exec(t); return m ? (RIGHT.test(m[0]) ? -1 : 1) : 0; };
+
+// ---------- a thing's box, a text with its number, a colour's name
 
 // Where in its box a thing's x, y are: 0 to 1 across and down.
 export const anchorOf = (a = "center") => [/left/.test(a) ? 0 : /right/.test(a) ? 1 : 0.5, /top/.test(a) ? 0 : /bottom/.test(a) ? 1 : 0.5];

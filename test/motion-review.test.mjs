@@ -88,3 +88,39 @@ test("an export is as loud as the page, and exactly as long as its pictures", as
   assert.ok(made.at(-1).curve.every((v) => Math.abs(v - 0.5) < 1e-6));
   assert.equal(b.getChannelData(0).length, 52800);
 });
+
+test("Chinese, Japanese and Thai wrap where a line may end, and no line starts with a full stop", () => {
+  const text = "这是一个没有空格的很长的标题，所以它需要换行。", m = one([{ id: "t", type: "text", text, w: 900, size: 100 }]), { boxes, words } = drawn(m, 1);
+  assert.ok(boxes[0].lines > 1, `${boxes[0].lines} line`);
+  assert.ok(!boxes[0].over);
+  assert.equal(words.map((w) => w.t).join(""), text);
+  assert.ok(words.every((w) => !/^[，。]/.test(w.t)));
+});
+
+test("Arabic and Hebrew stand from the right, with a name in Latin letters kept in order", () => {
+  const at = (text) => drawn(one([{ id: "t", type: "text", text, size: 100 }]), 1).words.sort((a, b) => a.x - b.x).map((w) => w.t).join("|");
+  assert.equal(at("שלום עולם גדול"), "גדול|עולם|שלום");
+  assert.equal(at("קנו Open Render היום"), "היום|Open|Render|קנו");
+  assert.equal(at("Say שלום עולם now"), "Say|עולם|שלום|now");
+  assert.equal(at("just plain words"), "just|plain|words");
+});
+
+test("letters that join are never taken apart, and an emoji of several parts is one letter", () => {
+  const by = (text) => drawn(one([{ id: "t", type: "text", text, size: 100, in: { type: "fade", by: "letter" } }]), 3).words.map((w) => w.t);
+  assert.deepEqual(by("مرحبا"), ["مرحبا"]);
+  assert.deepEqual(by("👩‍👩‍👧e\u0301"), ["👩‍👩‍👧", "e\u0301"]);
+});
+
+test("a word that comes in letter by letter stands as it does in one piece", () => {
+  const log = [], m = one([{ id: "t", type: "text", text: "AVA", size: 100, in: { type: "fade", by: "letter" } }]), ctx = fakeCtx(1920, 1080, log);
+  // Every pair sits 10 px closer than its letters are wide.
+  ctx.measureText = (t) => ({ width: [...t].length * 50 - 10 * ([...t].length - 1) });
+  drawFrame(ctx, m, 2, { res: fakeRes({ ink: "#fff" }, log) });
+  const x = log.filter((l) => l[0] === "fillText").map((l) => l[2]);
+  assert.deepEqual([x[1] - x[0], x[2] - x[1]], [40, 40]);
+});
+
+test("a counter is called by the number it ends on", () => {
+  assert.equal(nameOf({ id: "n", type: "text", text: "{value}+", keys: { value: [[0, 0], [2, 48000]] } }), "48,000+");
+  assert.equal(nameOf({ id: "n", type: "text", text: "{value} %", value: 12 }), "12 %");
+});

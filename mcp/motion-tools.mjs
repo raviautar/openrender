@@ -7,7 +7,7 @@
 // is told which of its ops met what. The file's format and its ops: viewer/motion-ops.js, and skills/motion/SKILL.md.
 
 import { applyOps, changesIn, checkMotion, lists, nameOf, readCaptions, warnings, MOTION_FILE, OpError } from "../viewer/motion-ops.js";
-import { layoutOf, placed, spanOf, timeOf, windows } from "../viewer/motion-time.js";
+import { layoutOf, placed, spanOf, timeOf, windows, piecesOf, shownText } from "../viewer/motion-time.js";
 import { say } from "./say.mjs";
 import { MEANT } from "./seen.mjs";
 
@@ -51,7 +51,7 @@ export function motionFile(v, ToolError) {
 }
 
 // When everything in a scene has arrived and nothing has started to leave: seconds into it.
-const pieces = (e) => { const by = e.in?.type === "type" ? "letter" : e.in?.by; return e.type !== "text" || !by ? 1 : by === "letter" ? [...e.text].length : by === "word" ? e.text.split(/\s+/).length : e.text.split("\n").length; };
+const pieces = (e) => { const by = e.in?.type === "type" ? "letter" : e.in?.by; return e.type !== "text" || !by ? 1 : piecesOf(shownText(e), by); };
 function arrived(e, s) {
   const sp = spanOf(e, { scene: s }), w = windows(e, sp, pieces(e)), keys = Object.values(e.keys || {}).flat().map((k) => timeOf(k[0], s)).filter((t) => t < sp.leave - 0.05);
   return { from: Math.max(w.in.end, ...keys), to: e.out ? w.out.start : sp.leave };

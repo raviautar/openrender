@@ -254,7 +254,7 @@ test("a page drawn all over keeps a small card, and odd colours don't break it",
 
 test("an artifact.json left blank by a power cut is made again from the files beside it; one that can't be read is never written over", (t) => {
   const { store } = setup(t);
-  for (const type of ["design", "doc", "slides", "sheet", "whiteboard", "data", "design-system", "code"]) {
+  for (const type of ["design", "doc", "slides", "sheet", "whiteboard", "data", "design-system", "code", "motion"]) {
     const a = store.create({ type, title: "Mine" }), file = path.join(store.artifactsDir, a.id, "artifact.json");
     for (const blank of ["", "\0\0\0\0"]) {
       fs.writeFileSync(file, blank);
