@@ -229,7 +229,7 @@ export const api = {
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
-  turnInto: (id, to) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { to }),
+  turnInto: (id, to, more = {}) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { ...more, to }),
 };
 
 // ---------- ?version=<v>: the page shows that version of a design, a whiteboard or a deck, read-only (versions.js

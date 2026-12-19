@@ -123,6 +123,10 @@ Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindm
 
 The user selects words and comments on them. Change them with `edit_doc` or `suggest_doc`; the comments skill has the anchor fields and the loop.
 
+## Into slides
+
+`turn_into {id, to: "slides"}` makes a deck from a doc: a slide per heading, long parts over several slides, full sentences kept in the notes. For a talk that has to persuade, write the slides yourself (the slides skill) and take the doc as the source.
+
 ## On disk
 
 A doc is `doc.json` (the title, the tabs, the fonts and whether the page is wide) and `doc/<tab>.md`. A file written there shows on the user's page too, but `edit_doc` is safer while they type.

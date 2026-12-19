@@ -1643,6 +1643,8 @@ export async function startSheet(A, ctx) {
   // What an earlier visit left may have gone in while the sheet was read and drawn.
   SY.ready = true;
   if (SY.stale && !Q.size) refetch();
+  // Waits until what was typed is saved, 5 s at most.
+  X.settled = async () => { if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); } return !Q.size; };
 
   return {
     onChange,
@@ -1659,7 +1661,7 @@ export async function startSheet(A, ctx) {
       sid: () => (G.viewing ? null : G.sid), has: (sid) => !!G.model.sheets[sid], open: (sid) => switchSheet(sid),
       range: (t) => { try { return parseRange(t); } catch { return null; } },
       tab: (sid) => document.querySelector(`.sx-tab[data-sid="${CSS.escape(sid)}"]`),
-      settled: async () => { if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); } return !Q.size; },
+      settled: X.settled,
     },
   };
 }

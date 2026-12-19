@@ -1543,6 +1543,7 @@ export async function startDash(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
+      ...(Hh.turnItems?.({ info: Hh.info, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [

@@ -59,7 +59,7 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 - `update_slide {id, slide, notes?, skip?, transition?, section?}`: speaker notes, skip when presenting and exporting, the transition (`none`, `fade`, `push`, `magic`), the section by name (made when new; `""` takes it out).
 - `move_slide {id, slide, after | to}`, `remove_slide {id, slide}`.
 - `set_deck {id, size?, background?, theme_css?}`: 16:9 or 4:3 (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
-- `turn_into {id, to: "doc"}` makes a new doc "<deck title> (doc)": a section per slide that isn't skipped, titled by the slide's heading, with its lists, tables and pictures, and the notes quoted under a bold Notes line. `to: "design"` makes "<deck title> (design)", one board per slide at the deck's size, four to a row, titled "Slide n: <title>". The deck is not changed; give the user the new link.
+- `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. The deck is not changed; give the user the new link. When to use it and when to write the new one yourself: the openrender skill. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).
 
