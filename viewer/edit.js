@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
 import { singleKeys } from "./keys.js";
@@ -1089,6 +1089,7 @@ export function initEdit(D) {
     if (popOpen) el.querySelector(`[data-b="${popOpen}"]`)?.click();
   }
 
+  onPanels(() => placeBar());
   function placeBar() {
     const el = E.floatBar;
     if (!el) return;
@@ -1098,7 +1099,7 @@ export function initEdit(D) {
     const w = el.offsetWidth, h = el.offsetHeight;
     let x = (a.x + b.x) / 2 - w / 2, y = a.y - h - 12;
     if (y < 8) y = b.y + 12;
-    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    x = barLeft(x, w, stage);
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (E.pop) placePop();
   }
