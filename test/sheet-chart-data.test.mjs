@@ -61,3 +61,11 @@ test("the key of a scatter lists its series, not its x", () => {
   const words = [...chartSvg(ch, data(m, ch), { w: 500, h: 300 }).matchAll(/<rect[^>]*fill="(#\w+)"\/><text[^>]*>([^<]+)</g)].map((x) => x[2]);
   assert.deepEqual(words, ["Price", "Cost"]);
 });
+
+test("a scatter over dates has its days as x", () => {
+  const m = sheet([["Day", "Price"], ["2026-01-05", 10], ["2026-03-01", 20], ["2026-12-24", 30]]), d = data(m, { range: "A1:B4", type: "scatter" });
+  assert.deepEqual([d.xDays, d.xNumbers, d.series.map((s) => s.name)], [true, [46027, 46082, 46380], ["Day", "Price"]]);
+  // a line keeps them as labels, and times of the day are no days
+  assert.equal(data(m, { range: "A1:B4", type: "line" }).labelCol, true);
+  assert.equal(data(sheet([["At", "Price"], ["8:30", 10], ["9:15", 20]]), { range: "A1:B3", type: "scatter" }).xDays, undefined);
+});

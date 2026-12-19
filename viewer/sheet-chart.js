@@ -5,7 +5,7 @@
 
 import { addr, colName, colIndex } from "./sheet-formula.js";
 import { lastDataRow, filteredRows, foldedLines } from "./sheet-ops.js";
-import { isDateFormat, isPercentFormat } from "./sheet-format.js";
+import { isDateFormat, isPercentFormat, dateKind } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
 import { chartSvg as drawChart, PALETTE } from "./chart-draw.js";
@@ -41,7 +41,7 @@ const YEAR = /(^|[^\p{L}])(years?|yr|fy|jaar|jaartal|boekjaar|jahr|geschäftsjah
 const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(x) && x >= 1900 && x <= 2100 && (!i || (x - list[i - 1]) * (list[1] - list[0]) > 0));
 
 // {labels: [text], series: [{name, values: [number|null], vec, col}], vecs, head, labelCol, corner, xNumbers?: [number],
-// missing?} from the cells as shown. range: a range as text, or the chart ({range, head?, labels?, byRows?}).
+// xDays?: true (they are days), missing?} from the cells as shown. range: a range as text, or the chart ({range, head?, labels?, byRows?}).
 // hidden: rows of the chart's own sheet a filter hides, left out as a spreadsheet leaves them out, and so are rows and
 // columns hidden by hand or in a closed group, unless the chart has hidden: true (the names and labels stay). sheet: the sheet's
 // model, to leave out total rows at the bottom (rows that add up the rows above), as sorting keeps them at the bottom.
@@ -101,6 +101,9 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       if (!labelCol && chart.type !== "scatter") labelCol = (runs(filled.map((i) => val(first, i))) || (head && filled.length > 0 && YEAR.test(txt(first, 0)) && filled.every((i) => isYear(val(first, i))))) && filled.every((i) => /^\d{4}$/.test(txt(first, i).trim()));
     }
   }
+  // a scatter over days: they are its x, not labels
+  const xDays = chart.type === "scatter" && labelCol && vecs.length > 1 && (() => { const at = Array.from({ length: n - i0 }, (_, i) => i + i0).filter((i) => val(first, i) != null && val(first, i) !== ""); return at.length > 0 && at.every((i) => isDate(first, i) && dateKind(engine.show(first.sid, ...rc(first, i)).fmt) === "date"); })();
+  if (xDays) labelCol = false;
   const gone = new Map();        // sheet -> {rows, cols}: what of it doesn't show
   const goneOn = (id) => {
     if (gone.has(id)) return gone.get(id);
@@ -144,7 +147,7 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   }
   const ys = xNumbers ? series.slice(1) : series;
   const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
-  return { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, unit };
+  return { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit };
 }
 
 // A title from the columns: "Run km and Swim m by Day".
