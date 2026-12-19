@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { startServer, collectEvents } from "./helpers.mjs";
-import { applyBoardOps, invertBoardOps, normalize, emptyBoard } from "../viewer/board-ops.js";
+import { makeWindow } from "./fake-dom.mjs";
+import { applyBoardOps, invertBoardOps, normalize, emptyBoard, tableGrid } from "../viewer/board-ops.js";
 import { route, autoSides, flow, freeSpot, roundedPath, elbow } from "../viewer/board-geom.js";
 
 let S;
@@ -238,4 +239,20 @@ test("geometry: sides, elbow routes that avoid both boxes, flow layout, free spo
   const b = applyBoardOps(emptyBoard(), [{ op: "item.add", item: { kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: "" } }]).board;
   assert.deepEqual(freeSpot(emptyBoard(), "p1", 100, 100), { x: 0, y: 0 });
   assert.deepEqual(freeSpot(b, "p1", 100, 100), { x: 300, y: 0 });
+});
+
+test("a row of a table is as high as the lines its words take as drawn", () => {
+  // (Widths in Public Sans: 233 of the 235 px there are.)
+  const rows = [["Supplier", "What for"], ["Mover", "25 desks, crates, one day"], ["Shop", "Missing desks and chairs"]];
+  const g = tableGrid({ kind: "table", w: 462, h: 0, size: 20, cols: [206, 256], rows });
+  assert.ok(g.rows.every((h) => Math.round(h) === Math.round(g.rows[0])), g.rows.join());
+});
+
+test("a text that is centred or to the right is drawn as wide as it says; one to the left as wide as its words", async () => {
+  const { document } = makeWindow();
+  globalThis.document = document;
+  const { drawItem } = await import("../viewer/wb-draw.js");
+  const draw = (align) => drawItem("t", { kind: "text", x: 0, y: 0, w: 848, text: "Short", ...(align ? { align } : {}) }, {}).style;
+  for (const a of ["right", "center"]) assert.equal(draw(a).width, "848px", a);
+  for (const a of ["left", undefined]) { assert.equal(draw(a).maxWidth, "848px"); assert.ok(!draw(a).width); }
 });

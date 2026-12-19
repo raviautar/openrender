@@ -110,11 +110,14 @@ const tableRows = (it) => (Array.isArray(it.rows) && it.rows.length ? it.rows.ma
 // A mention shows as its page's name, with an icon.
 const asShown = (t) => String(t ?? "").replace(REF, (_all, at, name) => (at ? `ooo ${name}` : name));
 
-// How wide some words are, near enough: each letter counts by its kind.
+// How wide some words are, near enough: each letter as wide as it is in the board's font (Public Sans), in hundredths of
+// the size.
+const LETTERS = new Map([[23, ".:"], [24, " ,;"], [25, "i'!"], [26, "j|"], [28, "I"], [30, "l([]"], [31, ")"], [35, "/"], [38, "-"], [39, "rtJ"], [40, "f"], [41, "1"], [48, "z"], [50, "v"], [51, "s"], [52, "?"], [54, "cy"], [55, "a+="], [56, "kx"], [57, "eo"], [58, "hnuL"], [59, "FT"], [60, "27bdpq"], [61, "0Y"], [62, "69gE"], [63, "34"], [64, "5PZ"], [65, "8"], [66, "$"], [67, "BSV"], [68, "KR"], [69, "CDX"], [70, "U"], [71, "A&"], [73, "GO"], [75, "NQ"], [77, "H"], [78, "w"], [86, "m"], [89, "M"], [90, "%"], [95, "W"]]
+  .flatMap(([w, all]) => [...all].map((ch) => [ch, w / 100])));
 export function textWidth(s, size, bold = false) {
   let n = 0;
-  for (const ch of String(s)) n += /[ilj.,:;'|!()[\]]/.test(ch) ? 0.29 : /[mwMW@%]/.test(ch) ? 0.86 : /[A-Z0-9]/.test(ch) ? 0.64 : ch === " " ? 0.27 : ch.charCodeAt(0) > 0x2e80 ? 1 : 0.54;
-  return n * size * (bold ? 1.06 : 1);
+  for (const ch of String(s)) n += LETTERS.get(ch) ?? (ch.charCodeAt(0) > 0x2e80 ? 1 : 0.6);
+  return n * size * (bold ? 1.03 : 1);
 }
 // Words as the lines they take in a width. A word wider than that is a line of its own.
 export function wrapWords(text, width, size, bold) {
