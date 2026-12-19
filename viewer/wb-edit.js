@@ -697,7 +697,8 @@ export function initBoardEdit(D) {
       move(ev) { look(D.toWorld(ev.clientX, ev.clientY)); },
       up() {
         D.hide([]);
-        if (gone.size) D.commit([...gone].map((id) => ({ op: "item.remove", id })), { label: "Erase" });
+        const ids = [...gone].filter((id) => S.data.items[id]);      // one may have been deleted meanwhile
+        if (ids.length) D.commit(ids.map((id) => ({ op: "item.remove", id })), { label: "Erase" });
       },
       cancel() { D.hide([]); },
     });
@@ -1499,7 +1500,7 @@ export function initBoardEdit(D) {
     const imgs = [...files].filter((f) => /^image\//.test(f.type));
     if (!imgs.length || D.readOnly) return false;
     const view = { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
-    const c = at || view;
+    const c = at || view, page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
     const ops = [], ids = [];
     let x = c.x;
     for (const f of imgs) {
@@ -1509,7 +1510,7 @@ export function initBoardEdit(D) {
       const scale = Math.min(1, 480 / Math.max(size.w, size.h));
       const w = round(size.w * scale), h = round(size.h * scale);
       const id = newId();
-      ops.push({ op: "item.add", id, item: { kind: "image", page: S.pageId, x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h, src } });
+      ops.push({ op: "item.add", id, item: { kind: "image", page, x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h, src } });
       ids.push(id);
       x += w + 24;
     }
@@ -1849,6 +1850,8 @@ export function initBoardEdit(D) {
       if (E.tool === "draw") setTool("select");        // the pen and its tray don't follow to another page
       if (E.editing) finishEdit();
       if (E.act) { const a = E.act; E.act = null; a.cancel?.(); }
+      E.connectFrom = null;
+      stage.classList.remove("connecting");
       cancelGhost();
       E.sel = new Set();
       hideBar();

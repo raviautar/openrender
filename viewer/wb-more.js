@@ -49,6 +49,11 @@ export function initBoardMore(X) {
     if ((hit ? `${hit.id}:${hit.r},${hit.c}` : "") !== was) setTimeout(() => { E.barKey = null; renderOverlay(); markCell(); }, 0);
   }, true);
 
+  // The cell picked in a table, while it is there: an agent may have taken its row away.
+  function pickedIn(id) {
+    const c = M.cell, it = item(id);
+    return it && c?.id === id && c.r < rowsOf(it).length && c.c < colsOf(it) ? c : null;
+  }
   function markCell() {
     for (const el of stage.querySelectorAll(".wb-tbl .cell-on")) el.classList.remove("cell-on");
     if (!M.cell) return;
@@ -62,6 +67,7 @@ export function initBoardMore(X) {
   // Rows or columns added or taken away; the table grows or shrinks by one row's or column's size.
   function addRow(id, at = null) {
     const it = item(id);
+    if (!it) return false;
     const rows = square(rowsOf(it), colsOf(it));
     if (rows.length >= TABLE_MAX.rows) { toast(`A table has at most ${TABLE_MAX.rows} rows`); return false; }
     const rh = it.h / rows.length;
@@ -71,6 +77,7 @@ export function initBoardMore(X) {
   }
   function addCol(id, at = null) {
     const it = item(id);
+    if (!it) return false;
     const cols = colsOf(it);
     if (cols >= TABLE_MAX.cols) { toast(`A table has at most ${TABLE_MAX.cols} columns`); return false; }
     const cw = it.w / cols;
@@ -81,7 +88,9 @@ export function initBoardMore(X) {
   }
   function delRow(id, i) {
     const it = item(id);
+    if (!it) return;
     const rows = square(rowsOf(it), colsOf(it));
+    if (i >= rows.length) return;
     if (rows.length < 2) { toast("A table keeps one row at least"); return; }
     const rh = it.h / rows.length;
     rows.splice(i, 1);
@@ -90,7 +99,9 @@ export function initBoardMore(X) {
   }
   function delCol(id, i) {
     const it = item(id);
+    if (!it) return;
     const cols = colsOf(it);
+    if (i >= cols) return;
     if (cols < 2) { toast("A table keeps one column at least"); return; }
     const cw = it.w / cols;
     const rows = square(rowsOf(it), cols).map((r) => r.filter((_, c) => c !== i));
@@ -247,11 +258,11 @@ export function initBoardMore(X) {
 
   function barParts(one) {
     if (one.kind === "table") {
-      const cellFill = M.cell && M.cell.id === [...E.sel][0] ? one.fills?.[`${M.cell.r},${M.cell.c}`] : null;
+      const cell = pickedIn([...E.sel][0]), cellFill = cell ? one.fills?.[`${cell.r},${cell.c}`] : null;
       return [
         B("theader", icon("bold", 16), "Header row", ` aria-pressed="${one.header !== false}"`),
         B("theat", icon("heat", 16), "Heat map", ' aria-haspopup="menu"'),
-        B("tfill", `<span class="swatch${cellFill ? "" : " none"}" style="background:${esc(cellFill ? fillOf(cellFill) : "transparent")}"></span>`, M.cell ? "Cell fill" : "Cell fill: click a cell first", ' aria-haspopup="menu"' + (M.cell ? "" : ' aria-disabled="true"')),
+        B("tfill", `<span class="swatch${cellFill ? "" : " none"}" style="background:${esc(cellFill ? fillOf(cellFill) : "transparent")}"></span>`, cell ? "Cell fill" : "Cell fill: click a cell first", ' aria-haspopup="menu"' + (cell ? "" : ' aria-disabled="true"')),
         B("trows", icon("sheet", 16), "Rows and columns", ' aria-haspopup="menu"'),
       ];
     }
@@ -315,9 +326,11 @@ export function initBoardMore(X) {
         return true;
       }
       case "tfill": {
-        if (!M.cell) return true;
-        const key = `${M.cell.r},${M.cell.c}`;
+        const cell = pickedIn(id);
+        if (!cell) return true;
+        const key = `${cell.r},${cell.c}`;
         swatchPop(anchor, [["None", ""], ...FILL_NAMES.map((f) => [cap(f), f])], it.fills?.[key] || "", (v) => {
+          if (!pickedIn(id)) return;
           const fills = { ...(item(id).fills || {}) };
           if (v) fills[key] = v; else delete fills[key];
           setTable(id, { fills: Object.keys(fills).length ? fills : null }, "Cell fill");
@@ -325,7 +338,7 @@ export function initBoardMore(X) {
         return true;
       }
       case "trows": {
-        const c = M.cell;
+        const c = pickedIn(id);
         openMenu(anchor, [
           { label: "Add row", icon: "plus", onSelect: () => addRow(id, c ? c.r + 1 : null) },
           { label: "Add column", icon: "plus", onSelect: () => addCol(id, c ? c.c + 1 : null) },
@@ -346,7 +359,7 @@ export function initBoardMore(X) {
     if (!vids.length) return false;
     if (D.readOnly) { toast("Read-only. Duplicate to edit."); return true; }
     const view = { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
-    const c = at || view;
+    const c = at || view, page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
     const ops = [], ids = [];
     let x = c.x;
     const busy = toast("Adding the video…", { ms: 120000 });
@@ -362,7 +375,7 @@ export function initBoardMore(X) {
       const scale = Math.min(1, 480 / Math.max(size.w, size.h));
       const w = Math.round(size.w * scale), h = Math.round(size.h * scale);
       const id = newId();
-      ops.push({ op: "item.add", id, item: { kind: "video", page: S.pageId, x: Math.round(x - (vids.length === 1 ? w / 2 : 0)), y: Math.round(c.y - h / 2), w, h, src, ...(poster ? { poster } : {}) } });
+      ops.push({ op: "item.add", id, item: { kind: "video", page, x: Math.round(x - (vids.length === 1 ? w / 2 : 0)), y: Math.round(c.y - h / 2), w, h, src, ...(poster ? { poster } : {}) } });
       ids.push(id);
       x += w + 24;
     }
