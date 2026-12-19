@@ -111,6 +111,18 @@ test("every tab as one Markdown file: the title, then each tab under its name, i
   assert.equal((await out(base, "md")).body.toString(), `# Plan\n\n## ${name}\n\nIntro.\n\n### Goals\n\nMore.\n\n\`\`\`\n# code\n\`\`\`\n\n## Notes\n\n### Monday\n\n#### Who\n\nAll.\n`);
 });
 
+test("every tab in one file: each tab's footnotes keep their own number and their own note", async () => {
+  const { base } = await newDoc("Plan", "One[^1] and[^1-2].\n\n[^1]: first\n\n[^1-2]: odd\n");
+  await j("POST", `${base}/tabs`, { title: "Notes" });
+  await j("PUT", `${base}/tabs/t2`, { markdown: "Two[^1].\n\n| a |\n| --- |\n| b[^x] |\n\n[^1]: second\n\n[^x]: third\n" });
+  const txt = (await out(base, "txt")).body.toString(), html = (await out(base, "html")).body.toString(), md = (await out(base, "md")).body.toString();
+  assert.match(txt, /One\[1\] and\[2\][\s\S]*Two\[3\][\s\S]*\[1\] first\n\[2\] odd\n\[3\] second/);
+  const ids = [...html.matchAll(/class="footnote" id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([ids.length, new Set(ids).size], [4, 4]);
+  for (const [, to] of html.matchAll(/fn-ref"><a href="#([^"]+)"/g)) assert.ok(ids.includes(to), to);
+  assert.ok(md.includes("Two[^1-3].") && md.includes("[^1-3]: second") && md.includes("b[^x]"), md);
+});
+
 test("without a browser: HTML has the chart inline and the diagram's code; Word has both in words, nothing lost", async () => {
   const { base } = await newDoc("Plan", MD);
   const html = (await out(base, "html")).body.toString();

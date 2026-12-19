@@ -109,6 +109,21 @@ export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
   return out;
 }
 
+// Several tabs' blocks for one file: a footnote's name that an earlier tab has too gets one of its own, so each number goes
+// to its own note.
+export function apartNotes(tabs) {
+  const used = new Set(), runs = (b) => [...(b.inl || []), ...(b.rows || []).flat(2)];
+  return tabs.map((blocks) => {
+    const ids = new Set(blocks.flatMap((b) => [...(b.type === "footnote" ? [b.fid] : []), ...runs(b).filter((r) => r.atom === "fn").map((r) => r.id)])), to = new Map();
+    for (const id of ids) if (used.has(id)) { let n = 2; const name = () => `${id.slice(0, 28)}-${n}`; while (used.has(name()) || ids.has(name())) n++; to.set(id, name()); used.add(name()); }
+    for (const id of ids) used.add(to.get(id) || id);
+    if (!to.size) return blocks;
+    const fix = (list) => list.map((r) => (r.atom === "fn" && to.has(r.id) ? { ...r, id: to.get(r.id) } : r));
+    return blocks.map((b) => (!(b.type === "footnote" && to.has(b.fid)) && !runs(b).some((r) => r.atom === "fn" && to.has(r.id)) ? b
+      : { ...b, raw: null, dirty: true, ...(b.type === "footnote" ? { fid: to.get(b.fid) || b.fid } : {}), ...(b.inl ? { inl: fix(b.inl) } : {}), ...(b.rows ? { rows: b.rows.map((r) => r.map(fix)) } : {}) }));
+  });
+}
+
 // A doc's tabs as one Markdown file: its title, then each tab under its name with its own headings below that. A first
 // heading that says the title or the name again is left out. tabs: [{title, blocks}].
 export function markdownTabs(title, tabs, origin = "") {
