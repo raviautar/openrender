@@ -65,7 +65,6 @@ test("a link to another render says no address of this computer", async () => {
 
 const RPR = ["rStyle", "rFonts", "b", "i", "strike", "color", "sz", "szCs", "u", "shd", "vertAlign", "rtl", "lang"];
 const PPR = ["pStyle", "keepNext", "numPr", "pBdr", "shd", "bidi", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"];
-
 test("Word: every setting stands in the order the format asks for", () => {
   const md = "# H\n\n[**_~~<u>all</u>~~_**]{color=red bg=yellow size=20 font=Georgia} [**`c`**](https://x.test)\n\n> q\n\n> [!warning] w {align=center spacing=2}\n\n- [x] done\n- b {align=right}\n\n| **a** |\n| --- |\n| [b]{color=red} |\n\n[^1]: n\n";
   const z = docx("T", parseDoc(md));
@@ -106,6 +105,8 @@ test("PDF: a long word doesn't make the whole doc smaller, or go past the paper"
   assert.equal(scaleOf(await bytes(pdf)), was);
 });
 
+// ---------- sheets
+
 test("Excel: columns nobody sized are as wide as here, rows a filter hides are hidden, and what is hidden is said", async () => {
   const a = await api("POST", "/api/artifacts", { type: "sheet", title: "S" }), ops = (o) => api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: o });
   await ops([{ op: "cells.set", at: "A1", values: [["Who", "€"], ["Ann", 1], ["Bo", 2], ["Cy", 3]] }, { op: "table.add", range: "A1:B4", name: "T", id: "t1" }]);
@@ -135,6 +136,8 @@ test("a dashboard's source as CSV: numbers without the dust of adding up, and a 
   const r = await fetch(`${S.url}/api/artifacts/${a.id}/export?format=csv`), b = Buffer.from(await r.arrayBuffer()).toString("utf8");
   assert.equal(b, "\ufeffwho,v,n\nZoë,-0.24,12\n");
 });
+
+// ---------- decks and designs
 
 test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview shows it whole", () => {
   const item = { kind: "shape", geom: "poly", points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], x: 0, y: 0, w: 200, h: 100, fill: "rgb(1, 2, 3)" };
@@ -186,4 +189,14 @@ test("a design's PDF is twice as sharp as the screen", chrome, async () => {
   const pdf = (await bytes(`/api/artifacts/${a.id}/export?format=pdf`)).toString("latin1");
   const w = Number(/\/Subtype \/Image \/Width (\d+)/.exec(pdf)[1]), paper = Number(/MediaBox \[0 0 ([\d.]+)/.exec(pdf)[1]);
   assert.equal(Math.round(w / (paper / 0.75)), 2);
+});
+
+test("a picture of an artboard is the same on a computer in dark mode", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "design", title: "D" });
+  await api("POST", `/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "One.dc.html", html: "<style>body{margin:0;background:#ffffff}@media (prefers-color-scheme:dark){body{background:#000000}}</style><main>.</main>", entry: { x: 0, y: 0, w: 60, h: 60, title: "One" } }] });
+  const r = await fetch(`${S.url}/api/artifacts/${a.id}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ board: "One.dc.html" }) });
+  const p = pixels(Buffer.from(await r.arrayBuffer()));
+  assert.equal(p.px[0], 255);
+  // (And one this low is taken at all: Chrome waits for good on a window under about 120 pixels.)
+  assert.deepEqual([p.w, p.h], [120, 120]);
 });
