@@ -78,3 +78,17 @@ test("what a file leaves out names a table only when it is plain cells there, or
   assert.deepEqual(said({ op: "table.add", range: "A1:B3", name: "T" }, { op: "filter.set", table: "T", col: "A", test: "contains", value: "a" }), ["the rows its filter hides are hidden rows"]);
   assert.deepEqual(said({ op: "cells.set", at: "B1", values: [["k"]] }, { op: "table.add", range: "A1:B3" }), ["its cells are there as plain cells"]);
 });
+
+test("a filter that comes back with its table, and a group, aren't named among what stayed out", () => {
+  const m = book(
+    { op: "cells.set", at: "A1", values: [["Region", "Sales"], ["North", 1], ["East", 2], ["South", 3], ["West", 4], ["North", 5]] },
+    { op: "table.add", range: "A1:B6", name: "Sales" },
+    { op: "filter.set", table: "Sales", col: "A", values: ["North", "South"] },
+    { op: "rows.group", at: 5, count: 2 },
+  );
+  const read = readXlsx(file(m).buf), S = Object.values(read.sheets)[0];
+  assert.deepEqual(S.tables[0].filters, { 0: { values: ["North", "South"] } });
+  assert.deepEqual(S.groups.map((g) => g.range), ["5:6"]);
+  assert.deepEqual(S.rows, {}, "the rows it hides are its own, not hidden by hand");
+  assert.ok(!(read.left || []).some((l) => /filter/i.test(l.what)), JSON.stringify(read.left));
+});

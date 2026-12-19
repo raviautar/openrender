@@ -254,7 +254,7 @@ test("an edit to a token the agent deleted is said, and the others are saved", a
   p.enter(p.hex("sea"), "#0000DD");
   p.enter(p.hex("ink"), "#333333");
   await p.saved("ink #333333");
-  assert.deepEqual(p.toasts(), ["sea isn't there any more, so your change to it wasn't saved"]);
+  assert.deepEqual(p.toasts(), ["Sea isn't there any more, so your change to it wasn't saved"]);
 });
 
 // ---------- what the page can't read
@@ -299,7 +299,7 @@ test("renaming a colour takes every way of naming it along, and of two with one 
   const name = p.$('.ds-pop input[data-k="name"]');
   name.value = "body";
   p.fire(name, "change");
-  assert.match(p.toasts().at(-1), /^body is used already/);
+  assert.match(p.toasts().at(-1), /^Body is used already/);
 });
 
 // ---------- words

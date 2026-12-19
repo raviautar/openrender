@@ -269,7 +269,7 @@ export function createGrid(G, stage) {
         ctx.fillStyle = fillOf(S, cells[addr(m.r1, m.c1)], m.r1, m.c1, cfs, tables) || theme.bg;
         ctx.fillRect(x, y, w - 1, h - 1);
         // Begun in a frozen part, or scrolled past: the piece of its words that lies here.
-        if (x < X(c1) || y < Y(r1)) drawCell(S, sid, m.r1, m.c1, x, y, w, h, cfs, tables, c2, P, true);
+        if (x < X(c1) || y < Y(p1)) drawCell(S, sid, m.r1, m.c1, x, y, w, h, cfs, tables, c2, P, true);
       }
       // text and controls
       for (let p = p1; p <= p2; p++) {

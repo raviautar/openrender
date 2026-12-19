@@ -63,7 +63,7 @@ test("nothing is made while edits can't be saved, nor twice when it is chosen ag
   globalThis.fetch = async (...a) => { await answer(...a); throw new TypeError("Failed to fetch"); };
   go();
   await slow;
-  assert.ok(said().some((t) => /isn't made twice/.test(t)));
+  assert.ok(said().some((t) => /if it was made after all, that one opens/.test(t)));
   globalThis.fetch = answer;
   await item().onSelect();
   await item().onSelect();

@@ -166,7 +166,7 @@ test("look_at takes times as people write them", async () => {
   await refused("look_at", { id: doc.id, times: [1] }, /times go with an animation/);
   assert.equal(timeArg(" 12.25 ", ToolError), "12.25");
   // The server itself reads what the tool sends, and says what a picture needs.
-  await assert.rejects(makeTools({ client: clientOf(false), link: (p) => p }).call("look_at", { id, times: ["hook@1"] }), /needs Google Chrome or Chromium/);
+  await assert.rejects(makeTools({ client: clientOf(false), link: (p) => p }).call("look_at", { id, times: ["hook@1"] }), /needs Chrome or Chromium/);
 });
 
 test("the times to look at: at rest, halfway a transition, and what has gone by then", () => {

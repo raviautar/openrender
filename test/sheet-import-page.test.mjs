@@ -25,7 +25,7 @@ test("an import says when not all of the file came in, and lists what", async ()
   input.files = [{ name: "plan.xlsx", arrayBuffer: async () => buf }];
   input._listeners.get("change").forEach((fn) => fn({}));
   const said = () => document.body.textContent;
-  await until(() => said().includes("Imported 1 sheet, but not all of it"));
+  await until(() => said().includes("Imported 1 tab, but not all of it"));
   Object.getPrototypeOf(document.body).showModal ||= () => {};
   [...document.querySelectorAll("button")].find((x) => x.textContent === "See what")._listeners.get("click").forEach((fn) => fn({ stopPropagation() {}, preventDefault() {} }));
   assert.match(said(), /The protection on “Plan”: anyone can change its cells here\./);

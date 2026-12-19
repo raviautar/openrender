@@ -561,7 +561,7 @@ test("a file that can't be read is named; a server away for a moment is tried ag
   s.away = 1;
   assert.equal((await files.add(text("b.txt"))).name, "b.txt");
   s.away = 99;
-  assert.match(await words(files.add(text("c.txt"))), /^c\.txt wasn't kept: OpenRender isn't answering\. Is it still running\?$/);
+  assert.match(await words(files.add(text("c.txt"))), /^c\.txt wasn't kept: OpenRender can't be reached\. Check that it's running, then try again\.$/);
   s.away = 0;
   const { whyNotRead } = await import("../viewer/render-files.js");
   folder.slice = () => ({ arrayBuffer: async () => { throw new DOMException("x", "NotFoundError"); } });
