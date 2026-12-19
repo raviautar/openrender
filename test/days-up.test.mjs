@@ -7,6 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import { openStore } from "../lib/store.mjs";
 import { openSheets } from "../lib/sheets.mjs";
+import { start } from "../server.mjs";
+import { startServer } from "./helpers.mjs";
 
 test("the workbooks in memory are the ones used last; one that went is read again, with everything in it", (t) => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-test-"));
@@ -26,4 +28,31 @@ test("the workbooks in memory are the ones used last; one that went is read agai
   const big = openSheets({ store, cacheBytes: 1 });
   big.read(ids[2]); big.read(ids[3]);
   assert.deepEqual(big.held(), [ids[3]]);
+});
+
+test("the data folder's disk goes away under the server: no render is called deleted, none is made in its place, and all goes on when it is back", async (t) => {
+  const s = await startServer({ watch: false, browser: null }), quiet = console.error;
+  t.after(() => { console.error = quiet; return s.stop(); });
+  const call = async (method, u, body) => { const r = await fetch(s.url + u, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  const { id } = await call("POST", "/api/artifacts", { type: "doc", title: "Plan" });
+  const said = []; console.error = (...a) => said.push(a.join(" "));
+  fs.renameSync(s.dataDir, s.dataDir + ".away");
+  fs.mkdirSync(s.dataDir);                                            // what a disk was attached on stays, empty
+  for (const [m, u, b] of [["GET", "/api/artifacts"], ["GET", `/api/artifacts/${id}`], ["PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "x" }], ["POST", "/api/artifacts", { type: "doc", title: "New" }], ["GET", "/api/trash"], ["DELETE", `/api/artifacts/${id}`]]) {
+    const r = await call(m, u, b);
+    assert.ok(r.status === 503 && !r.gone && /isn't there right now.*nothing is deleted/.test(r.error), `${m} ${u} ${JSON.stringify(r)}`);
+  }
+  assert.deepEqual(fs.readdirSync(s.dataDir), []);
+  fs.rmdirSync(s.dataDir);
+  fs.renameSync(s.dataDir + ".away", s.dataDir);
+  assert.equal((await call("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "Typed meanwhile." })).status, 200);
+  assert.equal((await call("GET", `/api/artifacts/${id}`)).title, "Plan");
+  assert.equal(said.length, 2, said.join("\n"));
+});
+
+test("a data folder that can't be made (its disk isn't attached) is said in words", async (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-test-"));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(base, "not-a-folder"), "");
+  await assert.rejects(start({ port: 0, watch: false, dataDir: path.join(base, "not-a-folder", "data"), canvasesDir: base }), /isn't there and can't be made .*attach that first/);
 });
