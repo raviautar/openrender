@@ -77,6 +77,25 @@ export function createSide(X) {
     const b = grid.cellBox(r, c);
     return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
   }
+  function scrollOrPick(e, id) {
+    let x = e.clientX, y = e.clientY, moved = false;
+    const sx = x, sy = y, sc = grid.scroller;
+    const mv = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 8) return;
+      moved = true;
+      sc.scrollLeft -= ev.clientX - x; sc.scrollTop -= ev.clientY - y;
+      x = ev.clientX; y = ev.clientY;
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      if (!moved && ev.type === "pointerup") selectChart(id);
+    };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+  }
   function bindChart(el) {
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -86,6 +105,9 @@ export function createSide(X) {
       if (e.target.closest(".sx-chart-tools")) return;
       e.preventDefault(); e.stopPropagation();
       if (G.editing) X.commitEdit();
+      // A finger on a chart that isn't selected scrolls the sheet under it, or, lifted where it came down, selects the
+      // chart; a selected one is moved. A swipe down a sheet would drag its charts about otherwise.
+      if (e.pointerType === "touch" && chartSel !== id) { scrollOrPick(e, id); return; }
       selectChart(id);
       if (G.readOnly) return;
       const hnd = e.target.closest("[data-h]")?.dataset.h;
@@ -251,14 +273,19 @@ export function createSide(X) {
   tbtns.addEventListener("pointerdown", (e) => e.stopPropagation());
 
   // a click on a table's header filter mark opens that column's filter
-  function cellClicked(r, c, h = null) {
+  // The filter button at the end of a table's header cell.
+  function filterClicked(r, c, h) {
     const S = G.sheet();
     for (const t of S.tables || []) {
       const g = parseRange(t.range);
       if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2) continue;
       const b = grid.cellBox(r, c);
-      if ((h || lastHover)?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return; }
+      if ((h || lastHover)?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return true; }
     }
+    return false;
+  }
+  function cellClicked(r, c, h = null) {
+    if (filterClicked(r, c, h)) return;
     const th = threadAt(r, c);
     if (th) openThread(th.id);
     else closeCard();
@@ -641,7 +668,7 @@ export function createSide(X) {
   renderCharts();
   return {
     place, changed, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
-    addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
+    filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn,
   };
 }

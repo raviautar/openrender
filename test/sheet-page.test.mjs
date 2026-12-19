@@ -208,3 +208,23 @@ test("a finger picks a cell when it lifts, also low on a scrolled sheet; a swipe
   assert.ok(!$(".sx-editor").hidden, "a second tap opens it");
   await done();
 });
+
+test("a swipe over a chart scrolls the sheet; the chart moves only once it is selected", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Day", "n"], ["Mon", 1], ["Tue", 2]] }, { op: "chart.add", type: "column", range: "A1:B3", at: "D2", w: 300, h: 180 }]);
+  await until(() => document.querySelector(".sx-chart"));
+  const el = document.querySelector(".sx-chart"), sc = $(".sg-scroll"), moves = [];
+  sc.scrollLeft = sc.scrollTop = 0;
+  net.gate = (url, o, go) => { if (isPost(o)) moves.push(o.body); return go(); };
+  const at = (y, type) => ({ type, pointerType: "touch", pointerId: 1, button: 0, clientX: 300, clientY: y, preventDefault() {}, stopPropagation() {} });
+  const drag = (a, b) => { el.dispatchEvent(at(a, "pointerdown")); if (b !== a) fire("pointermove", at(b, "pointermove")); fire("pointerup", at(b, "pointerup")); };
+  drag(150, 90); await sleep(80);
+  assert.equal(sc.scrollTop, 60);
+  assert.equal(moves.length, 0);
+  assert.ok(!el.classList.contains("on"));
+  drag(150, 150);
+  assert.ok(el.classList.contains("on"), "a tap selects it");
+  drag(150, 190);
+  await until(() => moves.length);
+  assert.match(String(moves[0]), /chart\.update/);
+  await done();
+});

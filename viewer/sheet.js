@@ -1152,7 +1152,7 @@ export async function startSheet(A, ctx) {
         if (u.timeStamp - t0 > 500 || Math.hypot(u.clientX - x0, u.clientY - y0) > 8 || G.editing) return;
         // Tapping the one cell that's selected opens it (a phone's double tap is slow, and zooms).
         const one = G.sel.ranges.length === 1 && G.sel.ranges[0].r1 === G.sel.ranges[0].r2 && G.sel.ranges[0].c1 === G.sel.ranges[0].c2;
-        if (one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly && X.cell(h.r, h.c)?.type !== "checkbox") tapCell(h.r, h.c);
+        if (one && G.sel.r === h.r && G.sel.c === h.c && !G.readOnly && X.cell(h.r, h.c)?.type !== "checkbox") { if (!side.filterClicked(h.r, h.c, h)) tapCell(h.r, h.c); }
         else pressCell(h, e);
       }, { once: true, signal: done.signal });
       return;
