@@ -16,7 +16,7 @@ import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-for
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
-import { othersSince, rebase, never } from "./sheet-follow.js";
+import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
@@ -96,13 +96,13 @@ export async function startSheet(A, ctx) {
   if (/iPhone|iPod/.test(navigator.userAgent) && !/maximum-scale/.test($('meta[name="viewport"]')?.content || "")) document.body.classList.add("sx-bigtype");
   // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
   // base: the last write that is in what is on the screen, which our next edit is made on; ready: the page is drawn.
-  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, base: 0 };
+  const SY = { ready: false, reading: false, seq: 0, run: null, stale: null, retry: null, base: 0, also: null };
   const U = { undo: [], redo: [] };
   let savingTimer = null;
   const notice = saveNotice(toast, () => Q);
   const Q = createSaveQueue({
     url: `${base}/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`, together: true, again: [409],
-    on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT] }),
+    on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT], ...(SY.also ? { also: SY.also } : {}) }),
     onSaved, onRefused, onState: (st, was) => { setSaving(st.state); notice(st, was); },
   });
   // What an earlier visit could not send goes first, so the sheet read now has it.
@@ -117,8 +117,8 @@ export async function startSheet(A, ctx) {
   };
   G.engine = createEngine(G.model);
   Object.assign(SY, { seq: first.seq || 0, run: first.run || null, base: first.seq || 0 });
-  if (back.waiting.length) { rebase(back.waiting, first, CLIENT); Q.keep(); }
-  for (const b of back.waiting) try { applySheetOps(G.model, b.ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
+  if (back.waiting.length) { SY.also = rebase(back.waiting, first, CLIENT); Q.keep(); }
+  for (const ops of stillToSend(back.waiting)) try { applySheetOps(G.model, ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
   if (back.saved) toast("Saved what was left from your last visit.");
   if (back.refused.length) toast(`Some changes from your last visit couldn't be saved (${back.refusedOps.map(editName).join("; ")}): ${back.refused[0]}`, { error: true, ms: 15000 });
   for (const r of back.answers) sayGone(r);
@@ -294,7 +294,7 @@ export async function startSheet(A, ctx) {
     afterLocal(out.changed);
     let entry = null;
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
-    out.batch = send(ops, entry);
+    out.batch = send(sortedOps(ops, out.results), entry);
     return out;
   }
   // more ops that belong to the last undo step (a table made from what was just typed, say)
@@ -305,9 +305,12 @@ export async function startSheet(A, ctx) {
     afterLocal(out.changed);
     const last = U.undo.at(-1);
     if (last) last.undo = [...out.undo, ...last.undo];
-    send(ops);
+    send(sortedOps(ops, out.results));
     return out;
   }
+  // A sort goes out as the order it gave here: the same rows are next to each other there, whatever someone typed in them
+  // meanwhile, and what is done next here is in the right one.
+  const sortedOps = (ops, results) => ops.flatMap((o, i) => (o.op !== "sort" || o.order ? [o] : results[i]?.order ? [{ op: "sort", sheet: o.sheet, ...results[i] }] : []));
   function afterLocal(changed) {
     if (changed.book || changed.structure.size) G.engine.rebuild();
     else for (const [sid, set] of changed.cells) G.engine.touch(sid, [...set]);
@@ -339,10 +342,11 @@ export async function startSheet(A, ctx) {
   // can be told where its cells are now.
   function newRun(run) {
     clearUndo();
-    SY.run = run; SY.seq = 0; SY.base = 0; SY.stale = { all: true };
+    SY.run = run; SY.seq = 0; SY.base = 0; SY.also = null; SY.stale = { all: true };
   }
   // What an edit was about, for a message about it: "B4", "rows at 7".
   function editName(ops) {
+    if (ops?.[0]?.op === "lost") ops = ops[0].ops;
     const o = (Array.isArray(ops) ? ops : []).find((x) => x) || {}, at = o.range ?? o.at ?? o.to ?? Object.keys(o.cells || o.now?.cells || {})[0];
     const what = /^(rows|cols)\./.test(o.op) ? `${o.op.startsWith("rows") ? "row" : "column"} ${at}` : at ?? { sheet: "a tab", chart: "a chart", table: "a table", filter: "a filter", name: "a named range", undo: "an undo" }[String(o.op).split(".")[0]] ?? "an edit";
     return ops?.length > 1 ? `${what} and more` : String(what);
@@ -358,7 +362,7 @@ export async function startSheet(A, ctx) {
       if (r.seq !== SY.seq + 1) SY.stale = { all: true };
       SY.seq = Math.max(SY.seq, r.seq);
     }
-    if (!Q.size && !SY.stale && !SY.reading) SY.base = SY.seq;      // nobody else wrote, and all of ours is in
+    if (!Q.size && !SY.stale && !SY.reading) { SY.base = SY.seq; SY.also = null; }      // nobody else wrote, and all of ours is in
     if (!Q.size) refetch();
   }
   // The server said no to an edit: it is taken off the screen, and off the undo list.
@@ -418,12 +422,15 @@ export async function startSheet(A, ctx) {
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where
   // their cells are now. model: the sheets as they were.
   function followMoves(d, model) {
-    const moves = d.run === SY.run ? othersSince(d.moves || [], { seq: SY.base, by: [CLIENT] }) : null;
+    let moves = null;
+    try { if (d.run === SY.run) moves = othersSince(d.moves || [], { seq: SY.base, by: [CLIENT], also: SY.also }); } catch (e) { if (!(e instanceof Lost)) throw e; }
     SY.base = d.seq || 0;
-    // A version was put back: the steps are about a sheet that is gone.
+    SY.also = null;
+    // A version was put back, or two of us sorted the same rows: no telling where the cells of a step are.
     if (!moves) { clearUndo(); return; }
     const names = model.book.sheets.map(({ id, name }) => ({ id, name }));
     for (const m of moves) {
+      if (m.order) { for (const steps of [U.undo, U.redo]) sortSteps(steps, m, { sheets: names }); followSorted(m); continue; }
       for (const steps of [U.undo, U.redo]) {
         shiftSteps({ book: { sheets: names } }, steps, m);
         if (m.axis) for (const e of steps) if (e.sel?.sid === m.sheet) e.sel = { ...e.sel, sel: movedSel(e.sel.sel, m) };
@@ -439,6 +446,18 @@ export async function startSheet(A, ctx) {
     const k = sh.axis === "rows" ? "r" : "c";
     if (G.editing?.sid === sh.sheet) G.editing[k] = shiftIndex(G.editing[k], sh.at, sh.count) ?? sh.at;
     if (G.sid === sh.sheet) G.sel = movedSel(G.sel, sh);
+  }
+  // Rows someone else sorted: the cell being typed in goes with its row, and so does a copied one.
+  function followSorted(m) {
+    const ed = G.editing;
+    if (ed?.sid === m.sheet && ed.c >= m.c1 && ed.c <= m.c2 && rowAfter(m, ed.r) !== ed.r) {
+      const r = rowAfter(m, ed.r);
+      if (G.sid === m.sheet && G.sel.r === ed.r && G.sel.c === ed.c) G.sel = { ...G.sel, r, end: { ...G.sel.end, r }, ranges: [{ r1: r, r2: r, c1: ed.c, c2: ed.c }] };
+      ed.r = r;
+    }
+    const g = clip?.sid === m.sheet ? clip.g : null;
+    if (!g || g.r2 < m.at || g.r1 >= m.at + m.count || g.c2 < m.c1 || g.c1 > m.c2 || (g.r1 <= m.at && g.r2 >= m.at + m.count - 1)) return;
+    if (g.r1 === g.r2 && g.c1 >= m.c1 && g.c2 <= m.c2) { const r = rowAfter(m, g.r1); clip.g = { ...g, r1: r, r2: r }; if (G.copied) G.copied = { sid: clip.sid, g: clip.g }; } else { clip = null; G.copied = null; }
   }
   function movedSel(sel, sh) {
     const k = sh.axis === "rows" ? "r" : "c", go = (i) => shiftIndex(i, sh.at, sh.count) ?? sh.at;

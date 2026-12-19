@@ -55,7 +55,8 @@
 // applySheetOps(model, ops, opts) changes model ({book, sheets: {id: sheet}}) in place and returns {results, undo,
 // changed: {cells: Map(sid -> Set(addr)), sheets: Set(sid), structure: Set(sid) (formulas must be read again), layout: Set(sid)
 // (sizes, charts, tables and the like), book, shifts: [{sheet, axis, at, count}] (rows or columns put in or taken out),
-// renames: [{sheet, from, to}], sorts: [{sheet, at, count, c1, c2}] (the rows and columns a sort moved cells in)}}.
+// renames: [{sheet, from, to}], sorts: [{sheet, at, count, c1, c2, order}] (the rows and columns a sort moved cells in;
+// the row now at at + i was at at + order[i]), moves: the shifts and the sorts in the order they were made}}.
 // A bad op throws SheetOpError and leaves the model as it was. undo is the list of ops that takes back what the batch
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
@@ -203,7 +204,7 @@ const restOf = ({ cells, ...rest }) => rest;
 
 export function applySheetOps(model, ops, opts = {}) {
   if (!Array.isArray(ops)) fail("ops is a list of operations");
-  const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [] };
+  const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [], moves: [] };
   const results = [];
   const undo = [];
   const steps = [];
@@ -260,9 +261,9 @@ function recorder(model, changed) {
     },
     // sizes, frozen panes, merges, tables, charts, formats by rule: the sheet changes, no formula does
     meta(sid) { if (!snaps.has(sid)) snaps.set(sid, clone(restOf(model.sheets[sid]))); changed.sheets.add(sid); changed.layout.add(sid); },
-    shifted(s) { changed.shifts.push(s); },
+    shifted(s) { changed.shifts.push(s); changed.moves?.push(s); },
     renamed(s) { changed.renames.push(s); },
-    sorted(s) { changed.sorts.push(s); },
+    sorted(s) { changed.sorts.push(s); changed.moves?.push(s); },
     // the op that undoes a move
     undoWith(op) { R.back.unshift(op); },
     putBack() {
@@ -492,6 +493,8 @@ function chartFlags(ch, op) {
   if (op.byRows !== undefined) { if (op.byRows) ch.byRows = true; else delete ch.byRows; }
 }
 
+// Every row once: [2, 0, 1].
+export const isOrder = (o) => Array.isArray(o) && o.length > 0 && !o.slice().sort((a, b) => a - b).some((x, i) => x !== i);
 // The rows from at on, in the columns c1 to c2, in another order: the one at at + i is the one that was at at + order[i].
 // back: an undo. A formula written since that would point off the sheet from its row's place keeps pointing where it did.
 function orderRows(model, sid, at, c1, c2, order, R, back = false) {
@@ -503,7 +506,7 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false) {
     if (JSON.stringify(cell) !== JSON.stringify(S.cells[a] || null)) setCell(model, sid, a, clone(cell), R);
   }));
   R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order });
-  R.sorted({ sheet: sid, at, count: order.length, c1, c2 });
+  R.sorted({ sheet: sid, at, count: order.length, c1, c2, order });
 }
 
 // Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
@@ -639,7 +642,7 @@ export function carryShift(move, op) {
 }
 // Someone's rows or columns against a sort. Rows put in between the sorted ones stay where they are; rows taken out from
 // among them were, before the sort, the ones it put there.
-function carrySort(move, op) {
+export function carrySort(move, op) {
   const { axis, at, count } = move, n = op.order.length, i = at - op.at;
   if (axis === "cols") {
     const g = parseRange(shiftRangeText(rangeText({ r1: 0, r2: 1, c1: op.c1, c2: op.c2 }), axis, at, count) || "");
@@ -1066,6 +1069,13 @@ const OPS = {
   sort(model, op, R, opts) {
     const s = sheetOf(model, op.sheet);
     const S = model.sheets[s.id];
+    // The order a page has sorted them in already: the same one here, also when a value in them is another by now.
+    if (op.order != null) {
+      const { at, c1, c2, order } = op;
+      if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !isOrder(order)) fail("a sort with an order has at, c1 and c2 with it");
+      orderRows(model, s.id, at, c1, c2, order, R);
+      return { at, c1, c2, order };
+    }
     let g, header;
     if (op.table) { const t = tableOp(model, op).t; g = parseRange(t.range); header = t.header !== false; }
     else { g = rangeOf(op.range); header = !!op.header; }
@@ -1092,7 +1102,9 @@ const OPS = {
       }
       return a.r - b.r;
     });
-    orderRows(model, s.id, r1, g.c1, g.c2, sorted.map((row) => row.r - r1), R);
+    const order = sorted.map((row) => row.r - r1);
+    orderRows(model, s.id, r1, g.c1, g.c2, order, R);
+    return { at: r1, c1: g.c1, c2: g.c2, order };
   },
 
   "filter.set"(model, op, R) {
@@ -1334,7 +1346,7 @@ const OPS = {
   "undo.sort"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const { at, c1, c2, order } = op;
-    if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !Array.isArray(order) || order.slice().sort((a, b) => a - b).some((x, i) => x !== i)) fail("undo.sort has at, c1, c2 and order");
+    if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !isOrder(order)) fail("undo.sort has at, c1, c2 and order");
     const from = [];
     order.forEach((to, i) => { from[to] = i; });
     orderRows(model, s.id, at, c1, c2, from, R, true);

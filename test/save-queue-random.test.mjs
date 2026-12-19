@@ -9,7 +9,7 @@ import fs from "node:fs";
 import { createApp } from "../lib/http.mjs";
 import { createSaveQueue } from "../viewer/save-queue.js";
 import { applySheetOps } from "../viewer/sheet-ops.js";
-import { rebase } from "../viewer/sheet-follow.js";
+import { rebase, stillToSend } from "../viewer/sheet-follow.js";
 import { ROOT, tempDirs } from "./helpers.mjs";
 
 const SEEDS = Number(process.env.SEEDS) || 12, FROM = Number(process.env.FROM) || 1;
@@ -77,8 +77,8 @@ class SheetPage {
     const say = (ops, why) => this.told(ops, why);
     this.q = createSaveQueue({
       url: `${this.at}/ops`, client: this.client, storeKey: "k", storage: this.storage, together: true, again: [409], fetch: this.w.asked, online: () => true, openNow: async () => new Set(this.w.open.map((p) => p.q.slot)), ...FAST,
-      on: () => ({ seq: this.base, run: this.run, by: [this.client] }),
-      onSaved: (r) => { this.gone(r); if (r.run !== this.run || r.repeated || r.seq !== this.seq + 1) this.stale = true; this.run = r.run; this.seq = r.seq; if (!this.q.size && !this.stale) this.base = this.seq; },
+      on: () => ({ seq: this.base, run: this.run, by: [this.client], ...(this.also ? { also: this.also } : {}) }),
+      onSaved: (r) => { this.gone(r); if (r.run !== this.run || r.repeated || r.seq !== this.seq + 1) this.stale = true; this.run = r.run; this.seq = r.seq; if (!this.q.size && !this.stale) { this.base = this.seq; this.also = null; } },
       onRefused: (m, list) => { for (const b of list) say(b.ops, m); this.stale = true; },
     });
     const back = await this.q.recover();
@@ -87,23 +87,23 @@ class SheetPage {
     const first = (await this.w.call(this.at)).body;
     if (!first.book) return false;
     this.take(first);
-    if (back.waiting.length) { rebase(back.waiting, first, this.client); this.q.keep(); }
-    for (const b of back.waiting) try { applySheetOps(this.model, b.ops, { undo: false }); } catch {}
+    if (back.waiting.length) { this.also = rebase(back.waiting, first, this.client); this.q.keep(); }
+    for (const ops of stillToSend(back.waiting)) try { applySheetOps(this.model, ops, { undo: false }); } catch {}
     return (this.open = true);
   }
   gone(r) { for (const a of r.gone || []) this.told([{ op: "gone", a }], "gone"); }
-  take(d) { this.model = { book: d.book, sheets: d.sheets }; this.seq = this.base = d.seq; this.run = d.run; this.stale = false; }
+  take(d) { this.model = { book: d.book, sheets: d.sheets }; this.seq = this.base = d.seq; this.run = d.run; this.stale = false; this.also = null; }
   async read() { if (this.q.size) return; const d = (await this.w.call(this.at)).body; if (!this.q.size && d.book) this.take(d); }
   cells() { return this.model.sheets.s1.cells; }
   rowOf(name) { const a = Object.entries(this.cells()).find(([k, c]) => /^A\d+$/.test(k) && c.v === name); return a ? Number(a[0].slice(1)) : null; }
-  do(ops) { ops = JSON.parse(JSON.stringify(ops)); try { applySheetOps(this.model, ops, { undo: false }); } catch { return false; } this.q.add(ops); return true; }
+  do(ops) { ops = JSON.parse(JSON.stringify(ops)); let r; try { r = applySheetOps(this.model, ops, { undo: false }).results; } catch { return false; } this.q.add(ops.map((o, i) => (o.op === "sort" ? { op: "sort", sheet: "s1", ...r[i] } : o)).filter((o) => o.op !== "sort" || o.order)); return true; }
 }
 const colOf = (n) => { let s = ""; n++; while (n > 0) { s = String.fromCharCode(65 + ((n - 1) % 26)) + s; n = Math.floor((n - 1) / 26); } return s; };
 
 async function sheetRun(seed) {
   const R = chance(seed), pick = (l) => l[Math.floor(R() * l.length)], w = await world("sheet"), told = new Map();
   const at = `/api/artifacts/${w.id}/sheet`, storage = browserStorage(), edits = [], rows = new Map(), dropped = new Set();
-  const all = JSON.stringify;
+  const all = JSON.stringify, sorting = () => ({ range: `A${pick([1, 1, 2, 3])}:CZ200`, by: [{ col: "A", desc: R() < 0.5 }] });
   const tell = (ops, why) => { for (const o of ops) { if (o.op === "gone") continue; for (const v of (all(o).match(/[ek]\d+x/g) || [])) told.set(v, why); } if (ops.some((o) => o.op === "gone")) for (const o of ops) told.set(`cell ${o.a}`, why); };
   let mood = "ok", goneCells = 0, n = 0;
   w.net = () => (mood === "ok" ? (R() < 0.15 ? pick(["lost", "slow", "twice", "gone"]) : "ok") : mood === "bad" ? pick(["gone", "broken", "hang", "lost", "ours", "slow", "twice"]) : mood);
@@ -132,9 +132,12 @@ async function sheetRun(seed) {
         if (known.length < 4) continue;
         const [k, r] = pick(known);
         if (p.do([{ op: "rows.delete", sheet: "s1", at: r }])) { dropped.add(k); log.push(`${i} ${p.client} deletes ${k} at ${r}`); }
+      } else if (x < 0.585 && p) {                                             // rows sorted by name
+        if (rowsIn(p.cells()) > 2 && p.do([{ op: "sort", sheet: "s1", ...sorting() }])) log.push(`${i} ${p.client} sorts`);
       } else if (x < 0.66 && w.app && mood !== "full") {                       // an agent
         const now = (await w.call(at)).body;
         if (!now.sheets) continue;
+        if (R() < 0.15) { await w.call(`${at}/ops`, { as: "agent", client: "agent", ops: [{ op: "sort", ...sorting() }] }); log.push(`${i} agent sorts`); continue; }
         const r = 1 + Math.floor(R() * (1 + rowsIn(now.sheets.s1.cells)));
         if (R() < 0.8) { const k = `k${++n}x`; rows.set(k, "agent"); const c = 1 + Math.floor(R() * 3); await w.call(`${at}/ops`, { as: "agent", client: "agent", on: { seq: now.seq, run: now.run, by: [] }, ops: [{ op: "rows.insert", at: r, count: c }, { op: "cells.set", at: `A${r}`, values: Array.from({ length: c }, (_, j) => [j ? `f${n}` : k]) }] }); log.push(`${i} agent inserts ${c} at ${r} ${k}`); }
         else { const k = now.sheets.s1.cells[`A${r}`]?.v; if (k) { dropped.add(k); await w.call(`${at}/ops`, { as: "agent", client: "agent", on: { seq: now.seq, run: now.run, by: [] }, ops: [{ op: "rows.delete", at: r }] }); log.push(`${i} agent deletes ${k} at ${r}`); } }

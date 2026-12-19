@@ -81,3 +81,22 @@ test("a copy of a tab that an agent changed just before shows what was saved", a
   await shows(() => [shown("'Sheet1 copy'!B1"), shown("Sheet1!B1")], ["agent", "agent"]);
   await done();
 });
+
+test("what is typed, and undone, on rows an agent sorted meanwhile stays with its row", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["b"], ["c"], ["a"]] }]);
+  const one = await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A" }] }]);
+  type("B3", "for a");
+  await until(async () => (await p.cells()).B1 === "for a");
+  one.hear();
+  await shows(() => [shown("A1"), shown("B1"), shown("B3")], ["a", "for a", ""]);
+  type("C2", "for b");
+  await until(async () => (await p.cells()).C2 === "for b");
+  await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A", desc: true }] }, { op: "rows.insert", at: 1 }]);
+  await p.page.refresh();
+  p.page.history.undo();
+  await until(async () => !(await p.cells()).C3);
+  p.page.history.undo();
+  await until(async () => !(await p.cells()).B4);
+  assert.deepEqual(await p.cells(), { A2: "c", A3: "b", A4: "a" });
+  await done();
+});
