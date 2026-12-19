@@ -73,9 +73,13 @@ const READ_ONLY_KEEP = { General: ["Copy", "Select all", "Find", "Comment", "Cop
 export const readOnlyDesignKeys = () => DESIGN.flatMap(([g, rows]) => g === "View" ? [[g, rows]]
   : READ_ONLY_KEEP[g] ? [[g, rows.filter(([name]) => READ_ONLY_KEEP[g].includes(name))]] : []);
 
+const CODE = [
+  ["Code", [["Save now", "⌘S"], ["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Find and replace", "⌘F"], ["Leave the editor with Tab", "Esc Tab"]]],
+  ["Render", [["Comment", "C"], ["Zoom a drawing", "+", "-"], ["Fit a drawing", "0"], ["Leave full screen", "Esc"]]],
+];
 export function openShortcuts(kind = "design", { readOnly = false } = {}) {
   document.querySelector(".keys-dialog")?.close();
-  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : readOnly ? readOnlyDesignKeys() : DESIGN;
+  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : kind === "code" ? CODE : readOnly ? readOnlyDesignKeys() : DESIGN;
   const d = document.createElement("dialog");
   d.className = "oa-dialog keys-dialog";
   d.setAttribute("aria-labelledby", "keys-title");

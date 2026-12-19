@@ -3,7 +3,7 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, MENU_ORDER } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
@@ -1005,11 +1005,7 @@ export function createMenus(X) {
     })));
   }
   function newMenu(anchor) {
-    openMenu(anchor, MENU_ORDER.map((t) => ({
-      label: TYPES[t].one, iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-      disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
-      onSelect: async () => { try { const a = await api.create(t); location.href = a.url; } catch (er) { toast(er.message, { error: true }); } },
-    })));
+    openNewMenu(anchor);
   }
   let showFormulas = false;
   function titleMenu(anchor, H) {

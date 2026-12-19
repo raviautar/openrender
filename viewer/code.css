@@ -1,0 +1,118 @@
+/* OpenRender code render: the preview's frame, the editor, the changes between versions */
+
+body.is-code { background: var(--bg); }
+body.is-code .subbar { background: var(--surface); border-bottom: 1px solid var(--line); }
+#code-stage { position: fixed; inset: var(--bars-h) 0 0 0; overflow: hidden; background: var(--surface); }
+body.is-code.chat-open #code-stage, body.is-code.vh-open #code-stage { right: 360px; }
+body.cv-bare { background: #fff; }
+body.cv-bare .topbar, body.cv-bare .subbar { display: none; }
+body.cv-bare #code-stage { inset: 0; }
+
+.cv-preview { position: absolute; inset: 0; background: #fff; }
+.cv-preview.off { visibility: hidden; }
+.cv-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.cv-frame.next { opacity: 0; pointer-events: none; }
+.cv-code { position: absolute; inset: 0; background: var(--code-bg); }
+.cv-code .cm-editor { height: 100%; }
+.cv-code .cm-scroller { font: 13px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.cv-empty { margin: 0; padding: 40px 20px; text-align: center; color: var(--muted); }
+
+/* While commenting, the shield takes the clicks a frame would swallow */
+.cv-shield { position: absolute; inset: 0; display: none; cursor: crosshair; z-index: 3; }
+#code-stage.commenting .cv-shield { display: block; }
+
+/* ---------- the bar */
+.cv-seg { display: inline-flex; flex: none; padding: 2px; border-radius: 8px; background: var(--surface-2); }
+.cv-seg button {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
+  color: var(--muted); font-size: 12.5px; white-space: nowrap;
+}
+.cv-seg button:hover { color: var(--ink); }
+.cv-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
+.cv-state { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.cv-edit { display: inline-flex; gap: 4px; }
+body.is-code .subbar .icon-btn:disabled, .cv-lang:disabled { opacity: 0.4; cursor: default; background: none; }
+.cv-lang:disabled { opacity: 1; }
+
+/* ---------- what went wrong, and other words over the render */
+.cv-problem {
+  position: absolute; left: 50%; bottom: 16px; z-index: 5; transform: translateX(-50%); box-sizing: border-box; width: min(760px, calc(100% - 32px));
+  display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; padding: 12px 12px 12px 14px; border-radius: 12px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); border-left: 3px solid var(--danger);
+}
+.cv-problem.soft { border-left-color: var(--accent); }
+.cv-problem .cv-pic { color: var(--danger); padding-top: 1px; }
+.cv-problem.soft .cv-pic { color: var(--accent); }
+.cv-problem .cv-msg {
+  margin: 3px 0 0; max-height: 132px; overflow: auto; color: var(--ink-2); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+.cv-problem .cv-pa { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.btn.small { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.cv-note {
+  position: absolute; left: 50%; top: 12px; z-index: 6; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  max-width: calc(100% - 32px); box-sizing: border-box; padding: 7px 8px 7px 14px; border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu);
+}
+.cv-zoom {
+  position: absolute; right: 12px; bottom: 12px; z-index: 4; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px;
+  background: var(--surface); box-shadow: var(--shadow-pill);
+}
+.cv-zval { min-width: 48px; height: 28px; padding: 0 4px; border: 0; border-radius: 7px; background: none; color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cv-zval:hover { background: var(--hover); }
+.cv-unfull { position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 7; width: 36px; height: 36px; background: var(--surface); box-shadow: var(--shadow-pill); opacity: 0.75; }
+.cv-unfull:hover, .cv-unfull:focus-visible { opacity: 1; background: var(--surface); }
+body.cv-filled #code-stage { inset: 0 !important; z-index: 60; }
+
+/* ---------- the changes between two versions */
+.cv-changes { position: absolute; inset: 0; overflow: auto; background: var(--code-bg); }
+.cv-dh { position: sticky; top: 0; left: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.cv-dn { color: var(--muted); font-size: 12.5px; }
+.cv-dn .add { color: var(--code-added-ink); } .cv-dn .del { color: var(--code-removed-ink); }
+.cv-dl { padding: 6px 0 40px; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.cv-l { display: grid; grid-template-columns: 44px 44px 20px minmax(0, 1fr); }
+.cv-l .n { padding-right: 8px; color: var(--code-gutter); text-align: right; user-select: none; -webkit-user-select: none; }
+.cv-l .op { text-align: center; user-select: none; -webkit-user-select: none; }
+.cv-l code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--code-fg); padding-right: 12px; }
+.cv-l.add { background: var(--code-added); } .cv-l.del { background: var(--code-removed); }
+.cv-l.add .op { color: var(--code-added-ink); } .cv-l.del .op { color: var(--code-removed-ink); }
+.cv-gap { display: block; width: 100%; margin: 4px 0; padding: 4px 12px 4px 108px; border: 0; background: var(--surface-2); color: var(--muted); font: 12px/1.5 var(--sans); text-align: left; }
+.cv-gap:hover { color: var(--ink); background: var(--hover); }
+
+/* ---------- the code's colours (the editor reads these) */
+:root {
+  --code-bg: #ffffff; --code-fg: #1c2742; --code-gutter: #8a96b0; --code-sel: #d5e2ff; --code-active: #f4f7fe;
+  --code-keyword: #6a35c9; --code-string: #14706a; --code-comment: #66738f; --code-number: #a4420f; --code-function: #1f55cf;
+  --code-type: #0f6c94; --code-tag: #1f55cf; --code-attr: #8b3a8f; --code-punct: #55617d;
+  --code-added: #e2f6ea; --code-added-ink: #146c3a; --code-removed: #fdebee; --code-removed-ink: #b3263f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --code-bg: #111a2c; --code-fg: #dfe6f7; --code-gutter: #6e7b98; --code-sel: #2b3f74; --code-active: #17213a;
+    --code-keyword: #bda5ff; --code-string: #7fd6c2; --code-comment: #8793b0; --code-number: #f3b187; --code-function: #8fb2ff;
+    --code-type: #7fcdf0; --code-tag: #8fb2ff; --code-attr: #e3a4e8; --code-punct: #9fabc6;
+    --code-added: #14352a; --code-added-ink: #7be0a4; --code-removed: #3c1d2a; --code-removed-ink: #ff98aa;
+  }
+}
+:root[data-theme="dark"] {
+  --code-bg: #111a2c; --code-fg: #dfe6f7; --code-gutter: #6e7b98; --code-sel: #2b3f74; --code-active: #17213a;
+  --code-keyword: #bda5ff; --code-string: #7fd6c2; --code-comment: #8793b0; --code-number: #f3b187; --code-function: #8fb2ff;
+  --code-type: #7fcdf0; --code-tag: #8fb2ff; --code-attr: #e3a4e8; --code-punct: #9fabc6;
+  --code-added: #14352a; --code-added-ink: #7be0a4; --code-removed: #3c1d2a; --code-removed-ink: #ff98aa;
+}
+
+/* ---------- a phone */
+@media (max-width: 640px) {
+  body.is-code.chat-open #code-stage, body.is-code.vh-open #code-stage { right: 0; }
+  #cv-copy, #cv-download, #cv-full { display: none; }      /* in the ··· menu */
+  .cv-seg button { height: 32px; padding: 0 12px; }
+  .cv-seg button > svg { display: none; }
+  .cv-seg.small button { height: 30px; padding: 0 9px; }
+  .cv-code .cm-scroller { font-size: 16px; }                /* iPhone Safari zooms into smaller text boxes */
+  .cv-problem { bottom: 10px; width: calc(100% - 20px); }
+  .cv-zoom { bottom: max(12px, env(safe-area-inset-bottom)); }
+  .cv-zoom .icon-btn, .cv-zval { width: 40px; height: 40px; }
+  .cv-l { grid-template-columns: 0 34px 16px minmax(0, 1fr); }
+  .cv-l .n:first-child { visibility: hidden; overflow: hidden; padding: 0; }
+  .cv-gap { padding-left: 54px; }
+}
+@media (max-width: 640px) and (hover: none) { body.is-code #new-btn { display: none !important; } .btn.small { height: 36px; } }

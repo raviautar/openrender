@@ -41,6 +41,7 @@
   --t-data-bg: #c8e4fb;       --t-data: #17649b;
   --t-whiteboard-bg: #efd3f6; --t-whiteboard: #8a2fae;
   --t-ds-bg: #dcd6fa;         --t-ds: #5146b8;
+  --t-code-bg: #d3e0ee;       --t-code: #34557c;
 
   /* The design canvas */
   --canvas-label: #6d7a96;
@@ -79,7 +80,9 @@
     --t-data-bg: #143553;       --t-data: #86c3f3;
     --t-whiteboard-bg: #3a2148; --t-whiteboard: #e2a6f5;
     --t-ds-bg: #2a2552;         --t-ds: #b7adff;
+  --t-code-bg: #1d2f45;       --t-code: #a3c0e2;
   --t-ds-bg: #2a2552;         --t-ds: #b7adff;
+  --t-code-bg: #1d2f45;       --t-code: #a3c0e2;
     --canvas-label: #8f9cba; --canvas-title: #e5ebf9; --canvas-arrow: #8794b2; --board-edge: rgba(255, 255, 255, 0.08);
     --shimmer-a: #1a2338; --shimmer-b: #222c44; --dot: #2a3550;
     --pen-ink: #d5dbe8; --agent: #a08fff;
@@ -104,6 +107,7 @@
   --t-data-bg: #143553;       --t-data: #86c3f3;
   --t-whiteboard-bg: #3a2148; --t-whiteboard: #e2a6f5;
   --t-ds-bg: #2a2552;         --t-ds: #b7adff;
+  --t-code-bg: #1d2f45;       --t-code: #a3c0e2;
   --canvas-label: #8f9cba; --canvas-title: #e5ebf9; --canvas-arrow: #8794b2; --board-edge: rgba(255, 255, 255, 0.08);
   --shimmer-a: #1a2338; --shimmer-b: #222c44; --dot: #2a3550;
     --pen-ink: #d5dbe8; --agent: #a08fff;
@@ -239,6 +243,8 @@ dialog.oa-dialog .oa-field input:focus { border-color: var(--accent); box-shadow
 .type-mark[data-type="data"] { background: var(--t-data-bg); color: var(--t-data); }
 .type-mark[data-type="whiteboard"] { background: var(--t-whiteboard-bg); color: var(--t-whiteboard); }
 .type-mark[data-type="design-system"] { background: var(--t-ds-bg); color: var(--t-ds); }
+.type-mark[data-type="code"] { background: var(--t-code-bg); color: var(--t-code); }
+.type-ink[data-type="code"] { color: var(--t-code); }
 .type-ink[data-type="doc"] { color: var(--t-doc); }
 .type-ink[data-type="slides"] { color: var(--t-slides); }
 .type-ink[data-type="sheet"] { color: var(--t-sheet); }
