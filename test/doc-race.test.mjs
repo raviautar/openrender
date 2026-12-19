@@ -16,14 +16,15 @@ globalThis.scrollTo ??= () => {};
 const hear = (t) => { for (const fn of heard.get(t) || []) fn({ type: t, preventDefault() {} }); };
 
 let S, stream, page = null, pageId = null;
-// What the page's requests meet: net(call) may throw (offline), or set call.lost (it arrives, the answer doesn't) or
-// call.stuck (on its way for ever).
+// What the page's requests meet: net(call) may throw (offline), or set call.lost (it arrives, the answer doesn't) ,
+// call.stuck (on its way for ever) or call.status (the server refuses it).
 let net = null, deaf = false;
 globalThis.fetch = async (url, o = {}) => {
   if (!String(url).startsWith("/")) return send(url, o);
   const call = { method: o.method || "GET", url };
   net?.(call);
   if (call.stuck) return new Promise(() => {});
+  if (call.status) return { ok: false, status: call.status, statusText: "", json: async () => ({ error: "no" }) };
   const res = await send(S.url + url, o);
   if (call.lost) { await res.text(); throw new TypeError("Failed to fetch"); }
   return res;
@@ -68,7 +69,7 @@ async function make(...tabs) {
   };
 }
 // again: in the same browser, so what it kept is still there.
-async function open(D, { tab = "t1", suggest = false, again = false } = {}) {
+async function open(D, { tab = "t1", suggest = false, again = false, comments = false } = {}) {
   page = null; net = null; deaf = false;
   openDoc("x\n", { reload: again });
   document._listeners.clear(); heard.clear();
@@ -78,9 +79,10 @@ async function open(D, { tab = "t1", suggest = false, again = false } = {}) {
   location.hash = "#tab=" + tab;
   if (suggest) localStorage.setItem(`oa-doc-mode-${D.id}`, "suggest");
   pageId = D.id;
-  const { startDoc } = await import("../viewer/doc.js");
-  const threads = { state: { user: { name: "Me" }, threads: [] }, comments: () => [], thread: () => null, load: async () => {}, subscribe() {}, moveAnchor: async () => {} };
-  page = await startDoc({ id: D.id, title: "Race", readOnly: false }, { threads, onPanel() {}, chat: () => null, info: {} });
+  const { startDoc } = await import("../viewer/doc.js"), { createThreads } = await import("../viewer/threads.js");
+  const threads = { state: { user: { name: "You" }, threads: [] }, comments: () => [], thread: () => null, load: async () => {}, subscribe() {}, moveAnchor: async () => {} };
+  const A = { id: D.id, title: (await api("GET", `/api/artifacts/${D.id}`)).title, readOnly: false };
+  page = await startDoc(A, { threads: comments ? createThreads(D.id) : threads, onPanel() {}, chat: () => null, info: {} });
   page.setOutlineShown(true);
   const E = page.E, root = E.root;
   const d = {
@@ -288,4 +290,163 @@ test("a draft kept by the version before this one (one for all windows) is read 
   assert.deepEqual(d.lines(), ["One. Mine.", "Two, theirs."]);
   await until(async () => (await D.text()) === "One. Mine.\n\nTwo, theirs.\n");
   await until(() => !drafts().length);
+});
+
+// ---------- suggestions, the title, comments: what the server doesn't have yet
+
+const sgs = async (D) => (await api("GET", `${D.base}/suggestions`)).items;
+const posts = (c) => c.method === "POST" && /\/suggestions$/.test(c.url);
+const toastText = () => document.querySelectorAll(".toast").map((t) => t.textContent).join(" | ");
+const keptSgs = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k) => k.startsWith("oa-doc-suggested-"));
+
+test("a suggestion that arrived, but its answer didn't: sent again it's still one, with what was typed since; accepted in between, its words aren't suggested again", async () => {
+  const D = await make("One two three.\n"), d = await open(D, { suggest: true });
+  let lost = 0;
+  net = (c) => { if (posts(c) && !lost++) c.lost = true; };
+  d.write(0, " four");
+  await until(() => lost === 1);
+  d.press(" five");
+  await until(async () => (await sgs(D))[0]?.text === " four five");
+  await until(() => !page.side.unsent);
+  assert.equal((await sgs(D)).length, 1);
+  assert.equal(d.lines()[0], "One two three.");
+  assert.equal(page.side.state.items.length, 1);
+
+  const D2 = await make("One two three.\n"), e = await open(D2, { suggest: true });
+  lost = 0;
+  net = (c) => { if (posts(c) && !lost++) c.lost = true; };
+  e.write(0, " four");
+  await until(async () => lost === 1 && (await sgs(D2)).length === 1);
+  await api("POST", `${D2.base}/suggestions/${(await sgs(D2))[0].id}/accept`, {});
+  await until(() => lost === 2 && !page.side.unsent);
+  assert.equal((await sgs(D2)).length, 0);
+  assert.equal(await D2.text(), "One two three. four\n");
+  assert.equal(page.side.state.items.length, 0);
+});
+
+test("a pause in a suggestion (it's saved) keeps the caret in its words: Backspace takes its last letter, the next ones go on in it", async () => {
+  const D = await make("One two three.\n\nMore.\n"), d = await open(D, { suggest: true });
+  d.write(1, " Old");
+  await until(async () => (await sgs(D)).length === 1 && !page.side.unsent);
+  fire(page.E.root, "beforeinput", { inputType: "deleteContentBackward" });
+  d.press("ders");
+  await until(async () => (await sgs(D))[0]?.text === " Olders" || (await sgs(D)).length > 1);
+  assert.deepEqual((await sgs(D)).map((s) => [s.quote, s.text]), [["", " Olders"]]);
+});
+
+test("suggestions that can't be sent are there when the page is opened again, each once, and so is the taking back of one", async () => {
+  const D = await make("One two three.\n\nMore.\n"), d = await open(D, { suggest: true });
+  d.write(1, " Old");
+  await until(async () => (await sgs(D)).length === 1 && !page.side.unsent);
+  net = (c) => { if (c.method !== "GET") c.stuck = true; };
+  for (let i = 0; i < 4; i++) fire(page.E.root, "beforeinput", { inputType: "deleteContentBackward" });
+  d.write(0, " four");
+  hear("pagehide");
+  assert.equal(keptSgs().length, 1);
+  const e = await open(D, { again: true });
+  await until(async () => { const l = await sgs(D); return l.length === 1 && l[0].text === " four"; });
+  await until(() => !page.side.unsent);
+  assert.deepEqual(e.page.side.state.items.map((s) => s.text), [" four"]);
+  assert.equal(keptSgs().length, 0);
+});
+
+test("a server that says nothing to a suggestion doesn't hold up the change of tab", async () => {
+  const D = await make("One.\n", "Two.\n"), d = await open(D, { suggest: true });
+  let n = 0;
+  net = (c) => { if (posts(c) && ++n) c.stuck = true; };
+  d.write(0, " four");
+  await until(() => n === 1);
+  await d.go("t2");
+  assert.deepEqual(d.lines(), ["Two."]);
+});
+
+test("a suggestion the server refuses says so on its card, is kept, and can be sent again or discarded", async () => {
+  const D = await make("One two three.\n"), d = await open(D, { suggest: true });
+  net = (c) => { if (posts(c)) c.status = 400; };
+  d.write(0, " four");
+  await until(() => page.side.state.items[0]?.refused);
+  assert.match(toastText(), /Suggestion not saved/);
+  const card = () => document.querySelector(".doc-margin .mcard.sg");
+  assert.match(card().textContent, /Not saved/);
+  const e = await open(D, { again: true });
+  await until(() => card());
+  assert.match(card().textContent, /Not saved/);
+  fire(card().querySelector(".mc-again"), "click");
+  await until(async () => (await sgs(D)).length === 1);
+  await until(() => !e.page.side.unsent);
+  assert.doesNotMatch(card().textContent, /Not saved/);
+
+  // Accepted while its writer typed on: the last words are still here, and a new suggestion if they want it.
+  await api("POST", `${D.base}/suggestions/${(await sgs(D))[0].id}/accept`, {}).then(() => { deaf = true; });
+  page.side.state.items = [{ id: "s-gone00", tab: "t1", kind: "text", before: "three.", quote: "", after: "", text: " six", author: { name: "Me", kind: "person" }, at: "", replies: [] }];
+  page.side.state.sync.set("s-gone00", page.side.state.items[0]);
+  await page.side.flushSuggestions();
+  assert.match(page.side.state.items[0].refused, /accepted or rejected/);
+  fire(card().querySelector(".mc-reject"), "click");
+  assert.equal(page.side.state.items.length, 0);
+});
+
+test("a title that can't be saved stays, is saved once it can be, and is there after the page went", async () => {
+  const D = await make("One.\n"), el = () => document.querySelector(".doc-title"), title = async () => (await api("GET", `/api/artifacts/${D.id}`)).title;
+  const type = (t) => { el().focus(); el().textContent = t; fire(el(), "input"); };
+  await open(D);
+  net = offline;
+  type("A title I thought about");
+  el().blur();
+  await until(() => /Title not saved/.test(toastText()));
+  page.renamed("Race");
+  assert.equal(el().textContent, "A title I thought about");
+  net = null;
+  hear("online");
+  await until(async () => (await title()) === "A title I thought about");
+  // The page goes right after the last key.
+  net = (c) => { if (c.method === "PATCH") c.stuck = true; };
+  type("Another");
+  hear("pagehide");
+  await open(D, { again: true });
+  assert.equal(el().textContent, "Another");
+  await until(async () => (await title()) === "Another");
+  // Renamed elsewhere since: that one stays.
+  net = (c) => { if (c.method === "PATCH") c.stuck = true; };
+  type("Mine");
+  hear("pagehide");
+  await api("PATCH", `/api/artifacts/${D.id}`, { title: "Theirs" });
+  await open(D, { again: true });
+  assert.equal(el().textContent, "Theirs");
+});
+
+test("a comment or a reply on its way when the page goes is a draft again, unless it did arrive", async () => {
+  const D = await make("One two three.\n");
+  const t0 = await api("POST", `/api/artifacts/${D.id}/comments`, { text: "First", anchor: { tab: "t1", before: "", quote: "One", after: " two" } });
+  for (const arrives of [false, true]) {
+    const say = arrives ? "arrived" : "never", d = await open(D, { comments: true, again: true });
+    await until(() => page.side.state && document.querySelector(".doc-margin .mcard.thread, .doc-margin .mcard"));
+    const sent = [];
+    net = (c) => { if (c.method === "POST" && /comments/.test(c.url)) { sent.push(c.url); c.stuck = true; } };
+    page.side.activate("thread", t0.id);
+    const box = document.querySelector(".doc-margin .mc-reply textarea");
+    box.value = `Reply ${say}`;
+    fire(box, "input");
+    fire(box, "keydown", { key: "Enter" });
+    d.page.E.selectText(0, 4, 7, 0);
+    page.side.startComment();
+    const ta = document.querySelector(".doc-margin .mcard.draft textarea");
+    ta.value = `New ${say}`;
+    fire(ta, "input");
+    fire(ta, "keydown", { key: "Enter" });
+    await until(() => sent.length === 2);
+    hear("pagehide");
+    if (arrives) {
+      await api("POST", `/api/artifacts/${D.id}/comments/${t0.id}/messages`, { text: "Reply arrived" });
+      await api("POST", `/api/artifacts/${D.id}/comments`, { text: "New arrived", anchor: { tab: "t1", before: "One ", quote: "two", after: " three." } });
+    }
+    await open(D, { comments: true, again: true });
+    await until(() => document.querySelector(".doc-margin .mcard"));
+    await tick(50);
+    assert.equal(page.side.state.draft?.text ?? null, arrives ? null : "New never");
+    page.side.activate("thread", t0.id);
+    assert.equal(document.querySelector(".doc-margin .mc-reply textarea").value, arrives ? "" : "Reply never");
+    page.side.state.draft = null;
+    page.side.state.replies.delete(t0.id);
+  }
 });
