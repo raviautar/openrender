@@ -54,6 +54,24 @@ test("an artboard and a slide as pictures, with the words nobody can read", { sk
   assert.doesNotMatch((await T.run("look_at", { id: s, slide: "2" }))[1].text, /To put right/);
 });
 
+test("the picture's words: no false alarms from tight lines, links that lead nowhere, and a tweak at another value", { skip, timeout: 180000 }, async () => {
+  const d = await make("design");
+  const html = `<style>body{margin:0;font-family:sans-serif;background:var(--accent, #ffffff)}</style>
+    <div style="position:absolute;left:20px;top:20px;font-size:11px;line-height:13px">Sat</div><div style="position:absolute;left:20px;top:31px;font-size:22px;line-height:26px">16</div>
+    <div style="position:absolute;left:20px;top:100px;height:40px;overflow:hidden;font-size:44px;line-height:40px">wordmark</div>
+    <a style="position:absolute;top:200px;left:20px" href="./Detail.dc.html#top">Detail</a><a style="position:absolute;top:240px;left:20px" href="Gone.dc.html">Gone</a><a style="position:absolute;top:280px;left:20px" href="https://example.com/x.dc.html">Out</a>`;
+  await ok("add_board", { id: d, name: "Home", w: 390, h: 400, html });
+  await ok("add_board", { id: d, name: "Detail", w: 390, h: 400, html: "<h1>Detail</h1>" });
+  const [was, said] = await T.run("look_at", { id: d, board: "Home" });
+  assert.equal(said.text.split("To put right:")[1].trim(), "- Home.dc.html links to Gone.dc.html, which isn't there");
+  assert.match((await T.run("look_at", { id: d }))[1].text, /Home\.dc\.html links to Gone\.dc\.html/);
+  await ok("set_tweaks", { id: d, tweaks: [{ id: "accent", label: "Accent", type: "color", value: "#ffffff" }] });
+  const [now] = await T.run("look_at", { id: d, board: "Home", tweaks: { accent: "#112233" } });
+  assert.notEqual(now.data, was.data);
+  assert.equal((await T.run("look_at", { id: d, board: "Home" }))[0].data, was.data, "the design itself stays as it was");
+  await assert.rejects(T.run("look_at", { id: d, board: "Home", tweaks: { nope: 1 } }), /no tweak "nope"; the tweaks are accent/);
+});
+
 test("a sheet's picture has its charts on it, by the tab's name", { skip, timeout: 120000 }, async () => {
   const id = await make("sheet");
   await ok("set_cells", { id, at: "A1", values: [["Month", "Sold"], ["Jan", 3], ["Feb", 5]] });
@@ -137,6 +155,7 @@ test("a new design system's first cut lands in one or more calls: its own starte
   const said = await ok("write_design_system", { id, files: { "tokens.json": JSON.stringify({ name: "X", type: { families: { sans: "Inter" }, groups: [{ name: "Text", family: "sans", styles: [{ name: "label", fontSize: 12, textTransform: "uppercase", wordSpacing: "2px" }] }] } }) } });
   assert.match(said, /wordSpacing isn't used/);
   assert.match(await ok("read_design_system_file", { id, path: "tokens.css" }), /\.label \{[^}]*text-transform: uppercase/);
+  assert.match(await ok("write_design_system", { id, files: { "components/Cover/preview.html": "<!-- @dsCard height=520 -->\n<h1>Cover</h1>" } }), /cover is shown 240 to 360 high: its 520 became 360/);
   // now there is something in it
   const t = makeTools({ client: clientOf(S), link: (p) => p, agent: () => "Other" });
   await assert.rejects(t.call("write_design_system", { id, files: { "design-system.json": JSON.stringify({ v: 1, title: "Y" }) } }), /already something in design-system\.json/);

@@ -6,6 +6,7 @@ import { makeSeen } from "./seen.mjs";
 import { isStarterPage, replaces } from "../lib/dash-files.mjs";
 import { own } from "../viewer/own.js";
 import { say } from "./say.mjs";
+import { localFile } from "./local-file.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -26,7 +27,7 @@ export const DASH_TOOLS = [
   {
     name: "upload_dashboard_file",
     description: "Store a data file and get its url for a dataset's source; write the dataset with edit_dashboard.",
-    inputSchema: obj({ id, name: str("E.g. sales.csv."), text: str("A CSV, TSV, JSON or text file."), base64: str("Any other file's bytes.") }, ["id", "name"]),
+    inputSchema: obj({ id, name: str("E.g. sales.csv."), text: str("A CSV, TSV, JSON or text file."), from: str("Instead of text: the file's path on this computer."), base64: str("Any other file's bytes.") }, ["id"]),
   },
   {
     name: "query_source",
@@ -40,7 +41,7 @@ export const DASH_TOOLS = [
   },
 ];
 
-export function makeDashTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
+export function makeDashTools({ platform, client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/dash`;
   const pretty = say;
@@ -161,13 +162,15 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
       return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), url: artifactLink(aid), next: page ? "get_dashboard_report {wait_s: 20} says how the page ran" : "get_dashboard shows the result" });
     },
 
-    async upload_dashboard_file({ id: aid, name, text, base64 }) {
+    async upload_dashboard_file({ id: aid, name, text, base64, from }) {
       await dashOf(aid);
+      if (from != null && !name) name = String(from).split(/[\\/]/).pop();
       if (typeof name !== "string" || !name.trim()) throw new ToolError("name is the file's name, e.g. sales.csv");
       let buf;
-      if (typeof text === "string") buf = Buffer.from(text, "utf8");
+      if (from != null) buf = localFile(from, { hosted: platform === "hosted", kind: "data", ToolError });
+      else if (typeof text === "string") buf = Buffer.from(text, "utf8");
       else if (typeof base64 === "string") buf = Buffer.from(base64, "base64");
-      else throw new ToolError("give text or base64");
+      else throw new ToolError("give from (the file's path on this computer), text or base64");
       const r = await client.call("POST", `${base(aid)}/upload?name=${enc(name)}`, buf, { type: "application/octet-stream" });
       return pretty({ ...r, use: `{"kind": "file", "url": "${r.url}", "name": "${r.name}", "format": "${r.format}"} as a dataset's source` });
     },

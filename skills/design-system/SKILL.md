@@ -12,7 +12,7 @@ A design system is a folder of files the page shows as one long column: the Over
 Follow the openrender skill's loop; read with `get_design_system` and `read_design_system_file`, write with `write_design_system`. On top of it:
 
 1. Gather the brand's real sources first (see below). Never invent a palette when one exists.
-2. `write_design_system {id, files, note}`: the whole first cut in one call, all or none. Fonts and logos go in the same call as `{"base64": "..."}`, or one at a time with `upload_design_system_asset`.
+2. `write_design_system {id, files, note}`: the whole first cut in one call, all or none. Fonts and logos go in one at a time with `upload_design_system_asset {id, path, from}`, `from` the file's path on this computer.
 3. The answer lists every value in tokens.json that was skipped, with why. Fix them and write again until nothing is skipped.
 4. `look_at {id}` to see the page (parts with `part`), and `get_design_system {id}` to read it as the next agent will.
 
@@ -30,7 +30,7 @@ Paths are under `project/`, given without that prefix.
 | `components/<Comp>/README.md` | Usage notes; the first sentence is the summary agents read. |
 | `components/bundle.css`, `components/bundle.js` | Loaded into every preview. bundle.js is one classic script that assigns `window.<namespace>`. |
 | `components/lib/*.js` | Libraries the previews need (React and the like), carried in the system and listed in `libraries`. A library listed but not carried makes the previews static, and the page says why. Nothing loads from a CDN. |
-| `components/Cover/preview.html` | The cover: 960 wide, its height from the marker. It heads the Overview and is the gallery card. A Cover with a README is a component instead. |
+| `components/Cover/preview.html` | The cover: 960 wide, its height from the marker (240 to 360; past that it is cut). It heads the Overview and is the gallery card. A Cover with a README is a component instead. |
 | `fonts/<file>` | woff2, woff, ttf or otf, listed in `type.fonts`. |
 | `assets/<Group>/<file>`, `assets/<Group>/README.md` | Logos, icons, pictures in sets; the README is the set's usage note. |
 | `tokens.css`, `manifest.json`, `api/` | Generated on every save. A write to them is skipped. |
@@ -74,7 +74,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 - On a website: read its CSS for the colours, fonts, sizes and radii it really uses.
 - Fonts: upload the files the brand ships when their licence lets you; otherwise name the family in a stack with a fallback and say in the README where it comes from.
 - Components: one preview per component in its states, built from the bundle, not screenshots. Keep the markup small and use the tokens by name.
-- The cover: the name, a line, and the system's own colours and type, 960 wide.
+- The cover: the name, a line, and the system's own colours and type, 960 wide and 240 to 360 high.
 
 ## How an agent reads one
 

@@ -53,7 +53,7 @@ What the viewer does with it:
 - Whatever is in `<helmet>` moves into `<head>`: styles, font links (Google Fonts load fine).
 - `<a href="Other.dc.html">` (or `<a href="#Other">`, by the board's name) opens that board in play mode; back goes back a screen. Other links do nothing, and on the canvas boards don't take clicks.
 - Plain `<script>` tags run, so a tab or a toggle can work, in a sandbox per board. A board can't reach another board or a frame inside it.
-- Images: `write_file` the image to `assets/<name>.png` (base64), then `<img src="../assets/<name>.png">` in the board.
+- Images: `write_file {id, path: "assets/<name>.png", from: "<the file's path on this computer>"}`, then `<img src="../assets/<name>.png">` in the board.
 - The `text/x-dc` block runs, but the values `renderVals()` returns are not put into the page yet. `{{name}}` shows as the literal text `{{name}}`, `<sc-for>` shows its content once as written, and `<sc-if>` always shows its content. So write every screen out in full: real text in place, list items repeated by hand, one board per state. Keep `renderVals()` returning `{}`.
 
 Keep the screen the size of the board's `w` and `h`. On the canvas, anything past it is cut off.
@@ -106,7 +106,7 @@ When the user has a design system (`list_artifacts`, type `design-system`) or as
 Tweaks let the user vary every board at once: an accent colour, a corner radius, density, dark mode. `set_tweaks {id, tweaks}` defines them (the list replaces the old one); `get_tweaks {id}` reads them with the user's values. They live in `project/tweaks.json`.
 
 - Each tweak is `{id, label, type, value}`, type `color`, `number` (`min`, `max`, `step`, `unit`), `select` (`options`), `toggle` or `text`. It sets the CSS variable `--<id>` (or `--<var>`) on every board.
-- A board opts in with a fallback: `background: var(--accent, #2f6bff)`, `border-radius: var(--radius, 12px)`. A toggle sets 1 or 0 and `data-<id>="true"` or `"false"` on `<html>`; a select also sets `data-<id>`, so a `<style>` rule can say `html[data-dark="true"] body { background: #0f1115 }`. A select with the id `theme` and a design system's theme ids as options switches the system's themes.
+- A board opts in with a fallback: `background: var(--accent, #2f6bff)`, `border-radius: var(--radius, 12px)`. A toggle sets 1 or 0 and `data-<id>="true"` or `"false"` on `<html>`; a select also sets `data-<id>`, so a `<style>` rule can say `html[data-dark="true"] body { background: #0f1115 }`. A select with the id `theme` and a design system's theme ids as options switches the system's themes. `look_at {id, board, tweaks: {theme: "dark"}}` shows another value without touching the design.
 - Add a few that matter (three to six), with clear labels. The user's values stay when you change a tweak's label or range; changing its type or your value drops theirs.
 
 ## Files out and in

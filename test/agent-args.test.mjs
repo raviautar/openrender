@@ -3,6 +3,9 @@
 // happens, saying everything that is wrong at once. Nothing is dropped without a word.
 
 import { test, before, after } from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeTools, ToolError, TOOLS } from "../mcp/tools.mjs";
@@ -113,4 +116,29 @@ test("what every chat pays for the tools stays small, and an answer's JSON takes
   assert.deepEqual(JSON.parse(say(v)), JSON.parse(JSON.stringify(v)));
   assert.ok(say(v).split("\n").length < 40);
   assert.equal(say({ id: "x", ok: true }), '{"id": "x", "ok": true}');
+});
+
+test("a picture, a font or a data file goes in by its path, and nothing else of the computer does", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-from-")), png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const put = (name, b) => { fs.writeFileSync(path.join(dir, name), b); return path.join(dir, name); };
+  const d = await ok("create_artifact", { type: "design", title: "P" });
+  const w = await ok("write_file", { id: d.id, path: "assets/a.png", from: put("a.png", png) });
+  assert.ok(w.base);
+  const shown = await T.run("read_file", { id: d.id, path: "assets/a.png" });
+  assert.deepEqual([shown[0].type, shown[0].data], ["image", png.toString("base64")]);
+  await refused("write_file", { id: d.id, path: "assets/k.txt", from: put("id_rsa", "secret") }, /takes a picture, a font/);
+  fs.mkdirSync(path.join(dir, ".ssh")); fs.writeFileSync(path.join(dir, ".ssh", "k.png"), "secret");
+  await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, ".ssh", "k.png") }, /hidden/);
+  fs.symlinkSync(path.join(dir, "id_rsa"), path.join(dir, "link.png"));
+  await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, "link.png") }, /takes a picture/);
+  await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, "none.png") }, /there is no file/);
+  const h = await ok("create_artifact", { type: "data", title: "N" });
+  const up = await ok("upload_dashboard_file", { id: h.id, from: put("sales.csv", "a,b\n1,2\n") });
+  assert.equal(up.name, "sales.csv");
+  const s = await ok("create_artifact", { type: "design-system", title: "S" });
+  assert.match(await T.call("upload_design_system_asset", { id: s.id, path: "assets/Logos/a.png", from: path.join(dir, "a.png") }), /Stored assets\/Logos\/a\.png/);
+  const hosted = makeTools({ client: T, link: (p) => p, platform: "hosted" });
+  assert.ok(!hosted.list.find((t) => t.name === "write_file").inputSchema.properties.from);
+  await assert.rejects(hosted.run("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, "a.png") }), /can't be read from here/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

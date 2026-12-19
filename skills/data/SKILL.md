@@ -12,7 +12,7 @@ A dashboard is a page of numbers, charts and tables drawn from datasets. Each da
 Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_dashboard`. On top of it:
 
 1. `create_artifact {type: "data", title}` and give the link.
-2. `upload_dashboard_file {id, name, text}` for a file they gave you, then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
+2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
 3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch.
 4. `get_dashboard_report {id}` runs the page (on the user's open page, or in OpenRender's own browser) and says what threw or looks wrong. Fix it and read it again until the check passes.
 5. `look_at {id}`, and with `width: 390` for a phone. A check that passes says nothing about how it looks.

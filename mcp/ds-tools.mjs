@@ -6,6 +6,7 @@ import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
+import { localFile } from "./local-file.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -25,7 +26,7 @@ export const DS_TOOLS = [
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null to remove it}.\ntokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those\nREADME.md: the brand book, its rules naming tokens; other *.md files are sections\ncomponents/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group=\"Actions\" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide\ndesign-system.json: title, namespace, the order of groups and of what is in them\nfonts/<file>, assets/<Group>/<file>\ntokens.css, manifest.json, api/ and the README's generated part are written for you.",
+    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null to remove it}.\ntokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those\nREADME.md: the brand book, its rules naming tokens; other *.md files are sections\ncomponents/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group=\"Actions\" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high\ndesign-system.json: title, namespace, the order of groups and of what is in them\nfonts/<file>, assets/<Group>/<file>\ntokens.css, manifest.json, api/ and the README's generated part are written for you.",
     inputSchema: obj({
       id, files: { type: "object" },
       note: str("What changed, in one line."),
@@ -35,7 +36,7 @@ export const DS_TOOLS = [
   {
     name: "upload_design_system_asset",
     description: "Put a font (fonts/<file>; it joins tokens.json) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
-    inputSchema: obj({ id, path: str("E.g. assets/Logos/mark.svg."), base64: { type: "string" }, family: str("A font's family, when its file name doesn't say it.") }, ["id", "path", "base64"]),
+    inputSchema: obj({ id, path: str("E.g. assets/Logos/mark.svg."), from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's family, when its file name doesn't say it.") }, ["id", "path"]),
   },
   {
     name: "use_design_system",
@@ -123,14 +124,16 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       out.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped (fix them in tokens.json):` : "Nothing skipped: every value in tokens.json is used.");
       for (const d of r.drops || []) out.push(`- ${dropLine(d)}`);
       for (const n of r.notes || []) out.push(`- note: ${n}`);
+      const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
+      if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
       return out.join("\n");
     },
-    async upload_design_system_asset({ id: aid, path, base64, family }) {
+    async upload_design_system_asset({ id: aid, path, base64, from, family }) {
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
-      if (typeof base64 !== "string" || !base64) throw new ToolError("base64 is needed: the file's bytes");
-      if (/[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
-      const buf = Buffer.from(base64.replace(/^data:[^,]*;base64,/, ""), "base64");
+      if (from == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
+      if (from == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
+      const buf = from != null ? localFile(from, { hosted: platform === "hosted", ToolError }) : Buffer.from(base64.replace(/^data:[^,]*;base64,/, ""), "base64");
       const q = new URLSearchParams({ path: path.replace(/^project\//, ""), client: "mcp", as: "agent", name: agent() || "Agent", ...(family ? { family } : {}) });
       const r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" });
       const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];

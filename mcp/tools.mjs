@@ -26,6 +26,7 @@ import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
+import { localFile } from "./local-file.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
@@ -55,7 +56,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const px = { type: "number" };
 const boardFields = {
   html: str("The screen's markup (wrapped for you, its styles in <helmet><style>...</style></helmet>), or a whole board file (<!doctype html>, <script src=\"./support.js\">, <x-dc>)."),
-  x: num("Without x and y: 80 px right of the page's last board."), y: px,
+  x: px, y: px,
   w: num("390 for a phone, 1280 to 1440 for a web page."), h: num("844 for a phone, 800 to 900 for a web page's first screen."),
   title: str("The name above the board."),
   page: str("A page id; the first when left out."),
@@ -144,8 +145,9 @@ export const TOOLS = [
       id, path: str("E.g. assets/logo.png."),
       content: { type: "string" },
       encoding: { type: "string", enum: ["utf8", "base64"], description: "base64 for pictures and other binary files." },
+      from: str("Instead of content: a picture, font, sound or video on this computer, by its path."),
       base: baseArg("the file", "read_file"),
-    }, ["id", "path", "content"]),
+    }, ["id", "path"]),
   },
   {
     name: "edit_file",
@@ -162,7 +164,7 @@ export const TOOLS = [
   },
   {
     name: "add_board",
-    description: "Add a board (one screen or web page) to a design.",
+    description: "Add a board (one screen or web page) to a design. Without x and y it goes 80 px right of the page's last one.",
     inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields }, ["id", "name", "html", "w", "h"]),
   },
   {
@@ -570,15 +572,22 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const buf = await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(path)}`, null, { raw: true }).catch(async (e) => { throw /^no file /.test(e.message) ? new ToolError(await noFile(aid, path)) : e; });
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
       // Text that isn't UTF-8 would come back changed: as bytes, like a picture.
-      if (buf.includes(0) || !isUtf8(buf)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      if (buf.includes(0) || !isUtf8(buf)) {
+        // A picture is shown, not spelled out: its bytes as text would fill a chat and say nothing.
+        const kind = { png: "png", jpg: "jpeg", jpeg: "jpeg", gif: "gif", webp: "webp" }[/\.(\w+)$/.exec(path)?.[1]?.toLowerCase()];
+        if (kind && buf.length <= 4 << 20) return { content: [{ type: "image", data: buf.toString("base64"), mimeType: `image/${kind}` }, { type: "text", text: `(a picture, ${buf.length} bytes)` }, { type: "text", text: note }] };
+        if (buf.length > 64 << 10) return { text: `(binary, ${buf.length} bytes: too much to read here; export_artifact saves the whole artifact as files)`, note };
+        return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      }
       return { text: buf.toString("utf8"), note };
     },
 
-    async write_file({ id: aid, path, content, encoding = "utf8", base }) {
+    async write_file({ id: aid, path, content, encoding = "utf8", from: local, base }) {
       need(aid, "id"); need(path, "path");
-      if (typeof content !== "string") throw new ToolError("content must be text");
+      if (local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
+      if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const body = local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       if (from == null) {
@@ -779,7 +788,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
@@ -813,7 +822,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty({
         tweaks: t.tweaks.map((x) => `${x.id} (${x.type}) -> var(--${x.var})`),
         ...(kept.length ? { user_values_kept: t.values } : {}),
-        note: "Boards pick a tweak up with var(--name, fallback); toggles and selects also set data-name on <html>.",
+        note: `Boards pick a tweak up with var(--name, fallback); toggles and selects also set data-name on <html>.${t.tweaks.some((x) => x.var === "theme" && x.type === "select") ? " theme switches the themes of the design system the design uses, with nothing in the boards." : ""} look_at with tweaks shows a board at another value.`,
       });
     },
 
@@ -871,7 +880,8 @@ const lean = (s) => {
 };
 const LIST = TOOLS.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) }));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
-const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."));
+// And there are no files of the person's computer to take.
+const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; return t; });
 
 // ---------- board files
 

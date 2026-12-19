@@ -20,10 +20,11 @@ const FORMATS = {
 export const FILE_TOOLS = [
   {
     name: "look_at",
-    description: "See an artifact as the user sees it, as a picture, to check your work before you call it done: a board, a slide, a canvas page, a sheet with its charts, a dashboard, a doc, a code render. For a board or a slide it also names words that are cut off, run past the edge or lie on others.",
+    description: "See an artifact as the user sees it, as a picture, to check your work before you call it done: a board, a slide, a canvas page, a sheet with its charts, a dashboard, a doc, a code render. For a board or a slide it also names words that are cut off, run past the edge or lie on others, and links between boards that lead nowhere.",
     inputSchema: obj({
       id: { type: "string" }, board: str("A design: one board; the whole page without it."),
       slide: str("Its number or id; the first when left out."), page: str("A design or a whiteboard: the page's id."), sheet: str("The tab's name or id."),
+      tweaks: { type: "object", description: "With board: tweaks at other values, for this picture only, e.g. {\"theme\": \"dark\"}." },
       part: { type: "integer", description: "Of something tall, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's width (1280; a phone 390)." },
       dark: { type: "boolean", description: "A dashboard in dark." },
     }, ["id"]),
@@ -114,9 +115,9 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
   }
   return {
     handlers: {
-      async look_at({ id, board, slide, page, sheet, part, width, dark }) {
+      async look_at({ id, board, slide, page, sheet, part, width, dark, tweaks }) {
         if (!id) throw new ToolError("id is needed");
-        const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, theme: dark ? "dark" : null }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
+        const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
         const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`);
         const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.notes.length ? ["To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
         return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };
