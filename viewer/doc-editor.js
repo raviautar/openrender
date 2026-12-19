@@ -1060,11 +1060,14 @@ export function createEditor(root, opts = {}) {
     if (multi || (sel.a.cell && sel.f.cell && (sel.a.cell[0] !== sel.f.cell[0] || sel.a.cell[1] !== sel.f.cell[1]))) {
       if (/^(insert|delete)/.test(t) && t !== "insertFromPaste") {
         e.preventDefault();
+        // Words typed, dictated or put in by a spell checker, which gives them in dataTransfer.
+        const says = /^insert(Text|ReplacementText|DictationResult|FromYank)$/.test(t), text = says ? e.data ?? e.dataTransfer?.getData("text/plain") : "";
+        if (says && !text) return;
         // Typing over a selection is one step with the words typed after it: one Undo brings the selected words back.
-        remember(!(t === "insertText" || t === "insertReplacementText"));
+        remember(!says);
         deleteSelection(cut);
         const s2 = getSel();
-        if (t === "insertText" || t === "insertReplacementText") { if (e.data && s2) insertTextAt(s2, e.data); }
+        if (says) { if (s2) insertTextAt(s2, text); }
         else if (t === "insertParagraph" && s2) enter(s2);
         changed();
       }

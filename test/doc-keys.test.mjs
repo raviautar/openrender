@@ -88,3 +88,19 @@ test("⌘/ opens the docs list while writing, and what it lists is what docs hav
   assert.equal(d.caretAt(), 2, "the caret is where it was");
   assert.equal(d.md(), "One\n");
 });
+
+test("a spell checker's word or dictated words go in over a selection across paragraphs; with no words it stays as it is", () => {
+  const given = (text) => ({ dataTransfer: { getData: () => text } });
+  for (const [type, data, o] of [["insertReplacementText", null, given("WORD")], ["insertReplacementText", "WORD", {}], ["insertDictationResult", "WORD", {}], ["insertDictationResult", null, given("WORD")], ["insertText", "WORD", {}]]) {
+    const d = openDoc("One two three\n\nFour five six\n");
+    d.select(0, 4, 1, 4);
+    d.input(type, data, o);
+    assert.equal(d.md(), "One WORD five six\n", type);
+    d.E.undo();
+    assert.equal(d.md(), "One two three\n\nFour five six\n", "one Undo brings the words back");
+  }
+  const d = openDoc("One two three\n\nFour five six\n");
+  d.select(0, 4, 1, 4);
+  assert.ok(d.input("insertReplacementText", null, given("")).defaultPrevented);
+  assert.equal(d.md(), "One two three\n\nFour five six\n");
+});
