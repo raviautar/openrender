@@ -94,7 +94,7 @@ test("into a sheet that is there: an empty tab is filled, one that holds somethi
   const said = await ok("import_sheet", { path: b, id, sheet: "Sheet1" });
   assert.match(said, /“Sheet1” holds something, so the file has a tab of its own/);
   assert.match(said, /tab “Sheet1” is now “Sheet1 2”/);
-  assert.match(said, /Undo_change with writes: 1 takes it back/i);
+  assert.match(said, /To take it back: undo_change with writes: 1/);
   assert.deepEqual((await info(id)).sheets.map((s) => [s.name, s.used]), [["Sheet1", "A1:A2"], ["Sheet1 2", "A1:A2"]]);
   assert.deepEqual((await values(id, "Sheet1")).rows, [["A"], ["1"]]);
   // a tab with no cells in it, but formats by rule or protection, is somebody's too

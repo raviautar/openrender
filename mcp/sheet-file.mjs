@@ -52,7 +52,7 @@ export async function importSheet({ call, name, path: from, id = null, sheet = n
 const MOST = 40;
 const listed = (lines) => [...lines.slice(0, MOST).map((l) => `- ${l}`), ...(lines.length > MOST ? [`- and ${lines.length - MOST} more`] : [])];
 // What it did, in lines for an agent or a terminal.
-export function sheetImported(r, link, { undo = "undo_change with writes: 1 takes it back" } = {}) {
+export function sheetImported(r, link, { undo = "To take it back: undo_change with writes: 1" } = {}) {
   const tabs = r.sheets.map((s) => `${s.id} “${s.name}” ${s.used || "(empty)"}${s.hidden ? " (hidden)" : ""}`), left = (r.left || []).map((l) => `${l.what}: ${l.why}.`);
   return [
     `${r.made ? `Made the sheet "${r.title}" (${r.id}) from` : `Added to "${r.title}" (${r.id}):`} ${r.file}${r.rows ? `, ${r.rows.toLocaleString("en-US")} row${r.rows === 1 ? "" : "s"}` : ""}`,

@@ -7,6 +7,9 @@ import { nearest } from "./args.mjs";
 const lower = (v) => String(v).trim().toLowerCase();
 export const listed = (xs, n = 20) => (xs.length ? xs.slice(0, n).join(", ") + (xs.length > n ? ` and ${xs.length - n} more` : "") : "none");
 
+// "p1 (Flow)"; a board by its name, as its file only adds the ending.
+const said = ([a, ...more]) => (more.length && a === `${more[0]}.dc.html` ? said(more) : more.length ? `${a} (${more.join(", ")})` : a);
+
 // One of all. names(x): what it goes by, the surest first. fail(message) throws.
 export function pick(want, all, what, fail, names = (x) => [x.id, x.name]) {
   const w = lower(want), exact = all.find((x) => names(x)[0] === want);
@@ -18,7 +21,7 @@ export function pick(want, all, what, fail, names = (x) => [x.id, x.name]) {
     if (same.length) return fail(`there are ${same.length} ${what}s called ${JSON.stringify(want)}; give the id: ${listed(same.map((x) => names(x)[0]))}`);
   }
   const near = nearest(want, all.flatMap((x) => names(x).filter(Boolean).map(String)));
-  return fail(`no ${what} ${JSON.stringify(want)}${near ? `; did you mean ${near}?` : ""} There ${all.length === 1 ? "is" : "are"} ${listed(all.map((x) => names(x).filter(Boolean).join(" ")))}.`);
+  return fail(`no ${what} ${JSON.stringify(want)}${near ? `; did you mean ${near}?` : ""} There ${all.length === 1 ? "is" : "are"} ${listed(all.map((x) => said(names(x).filter(Boolean))))}.`);
 }
 
 // A design's board, by its file: c is the canvas.
