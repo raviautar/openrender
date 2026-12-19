@@ -28,7 +28,7 @@ The user edits while you work, and other agents may too: `get_canvas` (then `rea
 
 The user sees your work as a card with your name, what changed, and Undo. Writes less than a minute apart are one change there.
 
-- Got it wrong, or the user says undo that: `undo_change {id}` takes back your last change and keeps everything done since; `writes: 1` takes back only your very last write of it, `only: ["Home"]` only what it did to that board (note, item, slide). `list_changes {id}` shows them (without `id`: all you did in the last day), `{change}` one with its text before and after.
+- Got it wrong, or the user says undo that: `undo_change {id}` takes back your last write, one tool call, and keeps everything done since. Its answer names your earlier ones that still stand: the user's "that" is all you did for their last request, so when it took several calls, go on as the answer says (`change` alone takes back all of them, with `writes: 3` the last three). `only: ["Home"]` takes back only what the latest change did to that board (note, item, slide). `list_changes {id}` shows them (without `id`: all you did in the last day), `{change}` one with its text before and after.
 - When the user edited the same place since, nothing is undone and you get the list: ask, then call again with `overlaps`.
 - Your last write was in a draft or a suggestion, or set a design system: `undo_change` says so and how to take that back, and undoes nothing older.
 - Deleted an artifact: `restore_artifact {id}` brings it back from the trash, `restore_artifact {}` lists what is there. Deleting for good is the user's.

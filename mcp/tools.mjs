@@ -8,6 +8,8 @@
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
 import crypto from "node:crypto";
+import { replacedList } from "../lib/unseen-words.mjs";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { shown } from "./show-file.mjs";
 import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, kindOf as noteKind } from "./notes.mjs";
@@ -168,7 +170,7 @@ export const TOOLS = [
   },
   {
     name: "get_canvas",
-    description: "A design's canvas: pages, boards (file name -> place, size, title, page), notes, and how many versions it keeps. Read it before changing a design.",
+    description: "A design's canvas: pages, boards (file name -> place, size, title, page), notes, and how many versions it keeps.",
     inputSchema: obj({ id, page: str("Only what is on this page.") }, ["id"]),
   },
   {
@@ -282,16 +284,25 @@ export const TOOLS = [
 // ---------- the handlers
 
 // A path that climbs out ("..", "//") would reach another artifact once the address is worked out.
-function checkedClient(client) {
-  return { ...client, call(method, p, ...rest) {
-    const at = p.split(/[?#]/)[0];
+// calls: the tool call under way ({confirm, replaced, refused}), for what a write would take away of the user's
+// (lib/unseen.mjs): its confirm goes along, and what the server says of it is kept for the answer.
+function checkedClient(client, calls) {
+  return { ...client, async call(method, p, ...rest) {
+    const at = p.split(/[?#]/)[0], c = calls.getStore();
     if (new URL(p, "http://x").pathname !== at) throw new ToolError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
-    return client.call(method, p, ...rest);
+    // call: all a tool writes in one go is one write to undo_change.
+    if (c && method !== "GET") p += `${p.includes("?") ? "&" : "?"}call=${c.call}${c.confirm ? `&confirm=${enc(c.confirm)}` : ""}`;
+    try {
+      const r = await client.call(method, p, ...rest);
+      if (c && Array.isArray(r?.replaced)) c.replaced.push(...r.replaced);
+      return r;
+    } catch (e) { if (c && e?.data?.confirm) c.refused = e.message; throw e; }
   } };
 }
 
 export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener }) {
-  client = checkedClient(client);
+  const calls = new AsyncLocalStorage();
+  client = checkedClient(client, calls);
   const seen = makeSeen();
   const artifactLink = (aid, hash = "") => link(`/a/${enc(aid)}`) + hash;
   const pretty = say;
@@ -369,8 +380,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return { text, places };
   }
   // A file's bytes, or null when there is none.
-  async function readBytes(aid, p) {
-    try { return await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}`, null, { raw: true }); } catch (e) {
+  async function readBytes(aid, p, shows = false) {
+    try { return await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}${shows ? "?read=1" : ""}`, null, { raw: true }); } catch (e) {
       if (/^no file /.test(e.message)) return null;
       throw e;
     }
@@ -395,12 +406,14 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   }
 
   // A design's canvas, for changing: refuses read-only canvases and other types with a plain message.
-  async function loadCanvas(aid, { write = true } = {}) {
+  // read: what of it the agent is shown.
+  async function loadCanvas(aid, { write = true, read = null } = {}) {
     const a = await getArtifact(aid);
     if (a.type !== "design") throw new ToolError(`${aid} is a ${a.type}; this tool works on designs`);
     if (write && a.readOnly) throw new ToolError(`${aid} is a pulled canvas and read-only; duplicate_artifact makes an editable copy`);
     const index = a.index || "project/canvas.json";
     let c, raw;
+    if (read) await client.call("GET", `/api/artifacts/${enc(aid)}/canvas?read=${enc(read)}`);
     try { c = JSON.parse(raw = await readText(aid, index)); } catch (e) {
       if (e instanceof ToolError) throw e;
       throw new ToolError(`${index} in ${aid} is not valid JSON: ${e.message}`);
@@ -541,7 +554,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     },
 
     async get_artifact({ id: aid }) {
-      const a = await getArtifact(aid);
+      need(aid, "id");
+      const a = await client.call("GET", `/api/artifacts/${enc(aid)}?read={"title":1}`);
       const files = await client.call("GET", `/api/artifacts/${enc(aid)}/files`);
       const out = { ...a, url: artifactLink(aid), files };
       if (a.type === "design" && a.index) {
@@ -585,7 +599,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async rename_artifact({ id: aid, title }) {
       need(aid, "id"); need(title, "title");
-      const was = (await getArtifact(aid)).title, a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { title });
+      const was = (await getArtifact(aid)).title, a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { title, ...as() });
       return pretty({ id: a.id, title: a.title, was, url: artifactLink(a.id) });
     },
 
@@ -620,9 +634,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async read_file({ id: aid, path }) {
       need(aid, "id"); need(path, "path");
-      let buf = await readBytes(aid, path);
+      let buf = await readBytes(aid, path, true);
       // a design system's files are named without project/ everywhere else
-      if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`); if (buf != null) path = `project/${path}`; }
+      if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`, true); if (buf != null) path = `project/${path}`; }
       if (buf == null) throw new ToolError(await noFile(aid, path));
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
       return shown(buf, note);
@@ -675,7 +689,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     },
 
     async get_canvas({ id: aid, page }) {
-      const { c, a, index, raw } = await loadCanvas(aid, { write: false });
+      const { c, a, index, raw } = await loadCanvas(aid, { write: false, read: page == null ? "1" : JSON.stringify({ page }) });
       const sys = await systemNote(a);
       // versions: how many the design keeps (list_versions lists them); not part of canvas.json
       const versions = a.readOnly ? 0 : await versionCount(client, aid);
@@ -883,7 +897,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, {
     async get_tweaks({ id: aid }) {
       need(aid, "id");
-      const t = await client.call("GET", `/api/artifacts/${enc(aid)}/tweaks`);
+      const t = await client.call("GET", `/api/artifacts/${enc(aid)}/tweaks?read=1`);
       return pretty({ tweaks: t.tweaks, values: t.values, url: artifactLink(aid) });
     },
 
@@ -933,10 +947,16 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    const given = readArgs(byName.get(name), args, ToolError);
-    const r = await seen.call(() => h(given)).catch((e) => { if (e instanceof ToolError) e.message = otherType(e.message); throw e; });
-    if (r?.content) return r.content;
-    return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
+    const { confirm, ...given } = readArgs(byName.get(name), args, ToolError), c = { call: crypto.randomUUID(), confirm, replaced: [], refused: null };
+    const r = await calls.run(c, () => seen.call(() => h(given))).catch((e) => {
+      if (c.refused) throw new ToolError(c.refused.replace("send the same again with confirm", `call ${name} again as before, with confirm`));
+      if (e instanceof ToolError) e.message = otherType(e.message);
+      throw e;
+    });
+    const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
+    // The write went through, and what it replaced may be the user's newest.
+    if (c.replaced.length) parts.push({ type: "text", text: `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
+    return parts;
   }
   // The first part alone, as text.
   const call = async (name, args) => (await run(name, args)).find((c) => c.type === "text").text;
@@ -951,6 +971,10 @@ const lean = (s) => {
   if (!s || typeof s !== "object") return s;
   return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
 };
+// The tools that write into what is there: a refusal of theirs may ask for confirm.
+const ASKED = ["rename_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
+  "restore_version", "update_slide", "remove_slide", "write_slide", "set_deck", "set_cells", "format_cells", "edit_sheet", "edit_dashboard"];
+for (const t of TOOLS) if (ASKED.includes(t.name)) t.inputSchema.properties.confirm = {};
 const LIST = TOOLS.map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take.

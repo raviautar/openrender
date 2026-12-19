@@ -29,7 +29,7 @@ export const CODE_TOOLS = [
   },
   {
     name: "get_code",
-    description: "Read a code render: its kind, hash (the base for write_code), version, who wrote last, any problem, how it last ran, then the text after the --- line. Read it before every change: the user edits it too.",
+    description: "Read a code render: its kind, hash (the base for write_code), version, who wrote last, any problem, how it last ran, then the text after the --- line.",
     inputSchema: obj({ id, version: str("An earlier one, from list_versions.") }, ["id"]),
   },
   {

@@ -163,6 +163,32 @@ test("writes a moment apart are one change, and an agent can take back only its 
   assert.doesNotMatch(await T.call("get_sheet", { id: s }), /Tea/);
 });
 
+test("a plain undo takes back the last tool call, all it wrote, and says what still stands", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "doc" });
+  await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "One.\n\nTwo.\n" });
+  clock += 10 * 60000;
+  await T.call("edit_doc", { id, edits: [{ find: "One.", replace: "Uno." }] });
+  clock += 1000;
+  // A tab made and filled is two writes of the server's, and one call.
+  await T.call("write_doc", { id, tab: "new", title: "More", markdown: "More words.\n" });
+  clock += 1000;
+  await T.call("edit_doc", { id, edits: [{ find: "Two.", replace: "Due." }] });
+  const tabs = async () => (await http("GET", `/api/artifacts/${id}/doc`)).tabs.length;
+  assert.equal((await tool("list_changes", { id }))[0].writes, 3);
+  // The user's own, in between.
+  await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: `${await text(id)}\nMine.\n` });
+  const one = await tool("undo_change", { id });
+  assert.equal(await text(id), "Uno.\n\nTwo.\n\nMine.\n");
+  assert.match(one.stillThere, /^2 earlier writes of yours, .*1\. .*; 2\. .*change: "c\w+" takes back all 2; only id again the newest of them/);
+  assert.equal(await tabs(), 2);
+  const two = await tool("undo_change", { id });
+  assert.equal(await tabs(), 1);
+  assert.match(two.stillThere, /^One earlier write of yours/);
+  const three = await tool("undo_change", { id, change: /change: "(\w+)"/.exec(two.stillThere)[1] });
+  assert.equal(three.stillThere, undefined);
+  assert.equal(await text(id), "One.\n\nTwo.\n\nMine.\n");
+});
+
 test("many writes in one change: the last ones come apart, the whole still goes back to how it was", async () => {
   const { id } = await http("POST", "/api/artifacts", { type: "doc" });
   await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "Line 0.\n" });
@@ -171,7 +197,8 @@ test("many writes in one change: the last ones come apart, the whole still goes 
   await assert.rejects(T.call("undo_change", { id, writes: 15 }), /Only the last 12 writes/);
   await tool("undo_change", { id, writes: 3 });
   assert.equal(await text(id), "Line 17.\n");
-  await tool("undo_change", { id });
+  const { change } = (await tool("list_changes", { id })).find((x) => !x.undoes && !x.undone);
+  await tool("undo_change", { id, change });
   assert.equal(await text(id), "Line 0.\n");
 });
 

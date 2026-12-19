@@ -17,7 +17,7 @@ const over = { type: "boolean", description: "Protected cells too, if the user a
 export const SHEET_TOOLS = [
   {
     name: "get_sheet",
-    description: "A sheet as the user sees it: a table of shown values, plus the workbook's sheets, tables, what each chart plots, merges and frozen panes. Read it before you change a sheet: the user edits too.",
+    description: "A sheet as the user sees it: a table of shown values, plus the workbook's sheets, tables, what each chart plots, merges and frozen panes.",
     inputSchema: obj({ id, sheet, range: str("E.g. A1:F40; left out, the used range, up to 4000 cells."), formulas: { type: "boolean", description: "Also list the formulas." }, formats: { type: "boolean", description: "Also list number formats, styles and cell types." }, full: { type: "boolean", description: "Whole texts; otherwise a cell is cut at 40 characters." } }, ["id"]),
   },
   {
@@ -133,14 +133,14 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
     return { seq: Number(m[1]), run: m[2] };
   }
   // how: {base, over} as the agent gave them.
-  const send = (aid, list, since, over) => client.call("POST", `${url(aid)}/ops`, { ops: list, client: me, ...(over ? { over: true } : {}), ...(since ? { since } : {}), ...as() });
+  const send = (aid, list, since, over, based) => client.call("POST", `${url(aid)}/ops`, { ops: list, client: me, ...(over ? { over: true } : {}), ...(since ? { since } : {}), ...(based ? { based: true } : {}), ...as() });
   async function ops(aid, list, { base: given, over } = {}) {
-    const since = sinceOf(aid, given), f = fitted(list);
+    const since = sinceOf(aid, given), based = given != null && given !== "", f = fitted(list);
     let r;
-    try { r = await send(aid, f.ops, since, over); } catch (e) {
+    try { r = await send(aid, f.ops, since, over, based); } catch (e) {
       // a server from before cols.fit: the write goes on without it
       if (f.ops.length === list.length || !/unknown op "cols\.fit"/.test(e.message)) throw e;
-      r = await send(aid, list, since, over);
+      r = await send(aid, list, since, over, based);
       first(aid, r);
       return { ...r, base: baseText(r) };
     }
@@ -200,7 +200,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
   const handlers = {
     async get_sheet({ id: aid, sheet: s, range, formulas, formats, full }) {
       const a = await sheetOf(aid);
-      const v = await values(aid, { sheet: s, range, formulas, formats });
+      const v = await values(aid, { sheet: s, range, formulas, formats, read: 1, cut: full ? null : CUT });
       if (v.run) read.set(aid, { seq: v.seq, run: v.run });
       const sheets = v.sheets.map((x) => `${x.id} “${x.name}”${x.id === v.sheet.id ? " (this one)" : ""}${x.hidden ? " (hidden)" : ""}`).join(", ");
       const out = [

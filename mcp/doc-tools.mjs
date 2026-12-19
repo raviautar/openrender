@@ -38,7 +38,7 @@ const bare = { type: "array", items: { ...edit, description: "See edit_doc.", pr
 export const DOC_TOOLS = [
   {
     name: "get_doc",
-    description: "A doc's tab as Markdown, with the list of tabs and the base write_doc takes. Read it before you change it: the user writes in it too. The format is GitHub's Markdown plus callouts (> [!note] text), toggles (<details>), [[toc]], <!-- pagebreak -->, dates (@2026-12-10), dropdowns ([[select: A | *B]]), pictures (assets/x.png), ```chart and ```mermaid blocks (keep their id line: comments find them by it) and {align=center} at a block's end; the docs skill has it all.",
+    description: "A doc's tab as Markdown, with the list of tabs and the base write_doc takes. The format is GitHub's Markdown plus callouts (> [!note] text), toggles (<details>), [[toc]], <!-- pagebreak -->, dates (@2026-12-10), dropdowns ([[select: A | *B]]), pictures (assets/x.png), ```chart and ```mermaid blocks (keep their id line: comments find them by it) and {align=center} at a block's end; the docs skill has it all.",
     inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." }, version: str("An earlier one, from list_versions.") }, ["id"]),
   },
   {
@@ -225,7 +225,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     async get_doc({ id: aid, tab: t, suggestions, version }) {
       const a = await docOf(aid);
       if (version) return older(a, version, t, suggestions);
-      const info = await client.call("GET", base(aid));
+      const info = await client.call("GET", `${base(aid)}?read=1`);
       const tid = (await tabId(aid, t, info)) || info.tabs[0].id;
       const r = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
       const hash = seen.note(aid, `doc/${r.tab}.md`, contentHash(r.markdown));
@@ -310,7 +310,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
 
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
-      const list = await client.call("GET", `${b}/versions`);
+      const list = await client.call("GET", `${b}/versions?read=0`);
       return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 

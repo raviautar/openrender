@@ -27,7 +27,7 @@ const styleHelp = TEXT_STYLES.map((s) => `${s.cls} ${s.size}px`).join(", ");
 export const SLIDE_TOOLS = [
   {
     name: "get_deck",
-    description: "A deck: its size, background and sections, and each slide's number, id, file, layout, words in reading order (an empty placeholder as [placeholder: …]) and notes. Read it before you change a deck: the user edits it too.",
+    description: "A deck: its size, background and sections, and each slide's number, id, file, layout, words in reading order (an empty placeholder as [placeholder: …]) and notes.",
     inputSchema: obj({ id, html: { type: "boolean", description: "Each slide's whole HTML file too." }, slide: str("Only this one: its id or number.") }, ["id"]),
   },
   {
@@ -72,11 +72,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   const pretty = say;
   const base = (aid) => `/api/artifacts/${enc(aid)}`;
 
-  async function deckOf(aid) {
+  async function deckOf(aid, read = null) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", base(aid));
     if (a.type !== "slides") throw new ToolError(`${aid} is a ${a.type}; this tool works on slides`);
-    const d = await client.call("GET", `${base(aid)}/deck`);
+    const d = await client.call("GET", `${base(aid)}/deck${read ? `?read=${enc(JSON.stringify(read))}` : ""}`);
     return { a, d };
   }
   // A slide named by id, file or number.
@@ -126,7 +126,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
 
   const handlers = {
     async get_deck({ id: aid, html, slide: only }) {
-      const { a, d } = await deckOf(aid);
+      const at = only == null ? null : find((await deckOf(aid)).d, only).id, { a, d } = await deckOf(aid, { html: !!html, ...(at ? { slide: at } : {}) });
       const { deck } = d;
       const list = only != null ? [find(d, only)] : deck.slides;
       const slides = [];

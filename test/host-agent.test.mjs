@@ -114,6 +114,24 @@ test("hosted: nothing is remembered between calls, so the tools ask for the base
   assert.match(await call("get_doc", { id }), /One\./);
 });
 
+test("hosted: an agent's own words stay its own when its next call reaches another server", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), ctx = { ...ann.ctx, agent: { name: "Claude", session: "a".repeat(16) } };
+  const [one, two] = [w.host(), w.newHost()].map((host) => createMcp({ host, repoRoot: ROOT, siteUrl: "http://localhost" }));
+  const id = await ann.doc("Notes", "Its own.\n");
+  let r = await call(one, ctx, "edit_doc", { id, edits: [{ find: "Its own.", replace: "First words." }] });
+  assert.ok(!r.error, r.text);
+  for (const [mcp, from, to] of [[two, "First words.", "Second words."], [one, "Second words.", "Third words."]]) {
+    r = await call(mcp, ctx, "edit_doc", { id, edits: [{ find: from, replace: to }] });
+    assert.ok(!r.error, r.text);
+    const read = await call(mcp, ctx, "get_doc", { id });
+    r = await call(mcp === one ? two : one, ctx, "write_doc", { id, markdown: `${to}\n\nAnd more.\n`, base: /base: (\S+)/.exec(read.text)[1] });
+    assert.ok(!r.error, r.text);
+  }
+  // A sheet's cells too.
+  const sid = (await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Numbers" })).body.id;
+  for (const [mcp, v] of [[one, "a"], [two, "b"], [one, "c"]]) { r = await call(mcp, ctx, "edit_sheet", { id: sid, ops: [{ op: "cells.set", sheet: "s1", at: "A1", values: [[v]] }] }); assert.ok(!r.error, r.text); }
+});
+
 test("hosted: a new logo goes into a design system, and one that is there is asked about", async (t) => {
   const { raw, call } = agent(t), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const { id } = await call("create_artifact", { type: "design-system", title: "House" }), at = { id, path: "assets/Logos/a.png" };

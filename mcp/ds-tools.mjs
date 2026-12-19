@@ -17,7 +17,7 @@ const id = { type: "string" };
 export const DS_TOOLS = [
   {
     name: "get_design_system",
-    description: "A design system: its README (the brand book and how to use it), then its tokens, type styles, components and assets in short, and every value that was skipped, with why. Read it before you build with it or change it.",
+    description: "A design system: its README (the brand book and how to use it), then its tokens, type styles, components and assets in short, and every value that was skipped, with why. Read it before you build with it.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
