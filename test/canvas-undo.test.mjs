@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { applyOps, invertOps, normalize, duplicatePageOps, BLANK_BOARD } from "../viewer/canvas-ops.js";
-import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
+import { applyEdits, undoOp, withoutGone } from "../viewer/canvas-undo.js";
 
 const base = () => normalize({
   pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }],
@@ -180,4 +180,45 @@ test("the server checks again: a board an agent filled a moment before the undo 
   assert.equal((await send([undoOp(t.inverse, t.ops)])).json.kept, undefined);
   assert.ok(!(await read()).boards["Two.dc.html"]);
   assert.equal((await send([{ op: "undo.step", ops: [{ op: "nope" }], left: [] }])).status, 400);
+});
+
+test("one of several things being moved is gone: the ops left move the others", () => {
+  const c = agent(base(), { op: "note.remove", id: "n2" });
+  const ops = [
+    { op: "note.update", id: "n1", set: { x: 5 } }, { op: "note.update", id: "n2", set: { x: 6 } }, { op: "board.update", file: "A.dc.html", set: { x: 7 } },
+    { op: "board.update", file: "Gone.dc.html", set: { x: 8 } }, { op: "note.add", id: "n7", note: { text: "x", x: 0, y: 0, page: "p1" } }, { op: "note.update", id: "n7", set: { x: 9 } },
+  ];
+  assert.throws(() => applyEdits(c, ops));
+  const left = withoutGone(c, ops);
+  assert.deepEqual(left, [ops[0], ops[2], ops[4], ops[5]]);
+  const out = applyEdits(c, left).canvas;
+  assert.deepEqual([out.notes.n1.x, out.boards["A.dc.html"].x, out.notes.n7.x], [5, 7, 9]);
+});
+
+// send() is private to design.js, which starts a whole viewer when imported: its own text, run with what it reads.
+test("a save refused because one thing in it was deleted is sent again without it, once", async () => {
+  const src = fs.readFileSync(new URL("../viewer/design.js", import.meta.url), "utf8");
+  const from = src.indexOf("async function send() {"), to = src.indexOf("// Only what the step itself did is taken back");
+  assert.ok(from > 0 && to > from);
+  const server = { c: agent(base(), { op: "note.remove", id: "n2" }) }, posts = [], said = [], dropped = [];
+  const S = { a: { id: "x" }, pending: [], waiting: new Set(), ackSeq: 0, server: base(), items: new Map(), pageId: "p1", sending: false };
+  const fetch = async (_, { body }) => {
+    const { ops } = JSON.parse(body);
+    posts.push(ops);
+    try { server.c = applyEdits(server.c, ops).canvas; return { ok: true, status: 200, json: async () => ({ seq: posts.length, rev: "r" }) }; }
+    catch (e) { return { ok: false, status: 400, json: async () => ({ error: e.message }) }; }
+  };
+  const send = Function("S", "fetch", "toast", "dropBatch", "reloadData", "withoutGone", "applyEdits", "CLIENT", "KEPT", "keepHistory", "fire", "scheduleLive", "reloadFrame",
+    src.slice(from, to) + "\nreturn send;")(S, fetch, (t) => said.push(t), (b) => dropped.push(b), async () => { S.server = server.c; }, withoutGone, applyEdits, "me", "", () => {}, () => {}, () => {}, () => {});
+  const move = (id) => ({ op: "note.update", id, set: { x: 77 } });
+  S.pending.push({ ops: [move("n1"), move("n2")], files: [], sent: false });
+  await send();
+  assert.deepEqual(posts.map((o) => o.map((x) => x.id)), [["n1", "n2"], ["n1"]]);
+  assert.equal(server.c.notes.n1.x, 77);
+  assert.deepEqual([S.pending.length, dropped.length], [0, 0]);
+  S.pending.push({ ops: [move("n2")], files: [], sent: false });      // nothing of it left: said, not sent again
+  await send();
+  assert.equal(posts.length, 3);
+  assert.deepEqual([S.pending.length, dropped.length], [0, 1]);
+  assert.match(said.at(-1), /Not saved/);
 });

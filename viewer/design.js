@@ -26,7 +26,7 @@ import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
-import { applyEdits, undoOp } from "./canvas-undo.js";
+import { applyEdits, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
 import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
@@ -738,7 +738,9 @@ async function reloadData() {
 function rebuildData() {
   let d = S.server;
   for (const batch of S.pending) {
-    try { d = applyEdits(d, batch.ops, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
+    // What of it can't land is gone from the server's copy too: the rest shows, and send() saves it.
+    const left = batch.undoing ? batch.ops : withoutGone(d, batch.ops);
+    if (left.length) try { d = applyEdits(d, left, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
   }
   S.data = d;
   S.shown = d;
@@ -747,6 +749,8 @@ function rebuildData() {
 // Something in data changed: redraw, keeping an edit in progress on top if it still applies.
 function afterData() {
   if (S.previewOps) {
+    const left = withoutGone(S.data, S.previewOps);      // one of several things being dragged was deleted: the rest go on
+    if (left.length) S.previewOps = left;
     try { S.shown = applyOps(S.data, S.previewOps, { defaultPage: S.pageId }).canvas; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
   } else S.shown = S.data;
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
@@ -861,6 +865,17 @@ async function send() {
         });
         j = await res.json().catch(() => null);
       } catch (e) { j = { error: `OpenRender did not answer (${e.message})` }; }
+      if (res?.status === 400 && !batch.undoing && !batch.again) {
+        batch.again = true;
+        await reloadData();
+        const left = withoutGone(S.server, batch.ops);
+        if (left.length && left.length < batch.ops.length) {
+          batch.ops = left;
+          batch.sent = false;
+          toast("Part of that was deleted meanwhile; the rest is saved");
+          continue;
+        }
+      }
       S.pending.splice(S.pending.indexOf(batch), 1);
       for (const f of batch.files) S.waiting.delete(f);
       if (res?.ok) {

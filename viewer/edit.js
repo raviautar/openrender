@@ -549,7 +549,7 @@ export function initEdit(D) {
 
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
-    let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 };
+    let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
     // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
     let clipP = null;
     begin(e, {
@@ -561,6 +561,7 @@ export function initEdit(D) {
         moved = true;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
         at = { dx: round(dx), dy: round(dy) };
+        by = { dx, dy };
         // The boards' pages are read as soon as Option shows, so the copy is ready on release.
         if (ev.altKey && !clipP && !D.readOnly) clipP = clipOf(keys);
         ops = moveOps(keys, dx, dy);
@@ -573,7 +574,8 @@ export function initEdit(D) {
           (clipP || clipOf(keys)).then((clip) => paste(clip, off)).catch((er) => toast(er.message, { error: true }));
           return;
         }
-        if (moved && ops.length) D.commit(ops, { label: "Move" });
+        // (From what is there now: an agent may have moved or deleted one of them since the pointer last did.)
+        if (moved && ops.length) { ops = moveOps(keys, by.dx, by.dy); if (ops.length) D.commit(ops, { label: "Move" }); else D.preview(null); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
         // A finger's tap on the one selected sticky or text types in it (a phone has no double-click), in the tap
         // itself so the phone raises its keyboard.
@@ -660,7 +662,11 @@ export function initEdit(D) {
         ops = [kind === "board" ? { op: "board.update", file: keyName(k), set } : { op: "note.update", id: keyName(k), set }];
         D.preview(ops);
       },
-      up() { showStick(null); if (moved) D.commit(ops, { label: "Resize" }); },
+      up() {
+        showStick(null);
+        if (!moved) return;
+        if (itemOf(k, S.data)) D.commit(ops, { label: "Resize" }); else { D.preview(null); toast("It was deleted meanwhile"); }
+      },
       cancel() { showStick(null); D.preview(null); },
     });
   }
@@ -1255,7 +1261,8 @@ export function initEdit(D) {
     try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Not deleted: ${e.message}`, { error: true }); return; }
     // What went meanwhile (an agent deleted it) needs no op.
     const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
-    if (ops.length && D.commit(ops, { html, label })) setSel(keys.filter(isLocked));
+    // (The boards' files took a moment: what was selected meanwhile stays.)
+    if (ops.length && D.commit(ops, { html, label })) setSel([...E.sel].filter((k) => !gone.includes(k)));
   }
 
   function nudge(dx, dy) {

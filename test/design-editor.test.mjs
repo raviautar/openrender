@@ -86,6 +86,17 @@ test("Escape in a marquee puts back what was selected before it", () => {
   assert.deepEqual(E.selection(), ["b:a.dc.html"]);
 });
 
+test("an agent deletes or moves one of the things being dragged: the others land, and its own change stays under the drag", () => {
+  const { S, D, E, agent } = design();
+  E.select(["n:s1", "n:s2"]);
+  down(50, 50); move(80, 60);
+  agent({ op: "note.remove", id: "s2" });
+  up(80, 60);
+  assert.deepEqual([S.data.notes.s1.x, S.data.notes.s1.y], [30, 10]);
+  assert.ok(!S.data.notes.s2);
+  assert.equal(D.commits.length, 1);
+});
+
 const open = (D) => { fire(stage, "dblclick", { clientX: 50, clientY: 50 }); return globalThis.document.querySelector(".note-edit"); };
 const leave = (ta) => fire(ta, "blur", { bubbles: false });
 

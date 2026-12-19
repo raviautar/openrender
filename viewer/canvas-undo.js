@@ -187,6 +187,19 @@ export function expandUndo(canvas, ops, { defaultPage, hashOf } = {}) {
   return { ops: out, kept };
 }
 
+// The ops left when those on a note or a board that isn't there any more go (an agent deleted one of five things being
+// moved): the other four still move.
+export function withoutGone(canvas, ops) {
+  const has = { note: new Set(Object.keys(canvas.notes || {})), board: new Set(Object.keys(canvas.boards || {})) };
+  return ops.filter((o) => {
+    const [kind, what] = String(o?.op).split(".");
+    if (!has[kind]) return true;
+    const name = kind === "note" ? o.id : o.file;
+    if (what === "add") { has[kind].add(name); return true; }
+    return has[kind].has(name);
+  });
+}
+
 export function applyEdits(canvas, ops, { defaultPage, hashOf } = {}) {
   const r = expandUndo(canvas, ops, { defaultPage, hashOf });
   const plain = followOps(canvas, r.ops);
