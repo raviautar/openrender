@@ -221,3 +221,18 @@ test("a second chart of the same data goes under the first, not on it", () => {
   assert.equal(at(a.id), "D1");
   assert.equal(at(b.id), "D13");
 });
+
+test("the fill handle passes over the rows a filter hides", () => {
+  const m = book([[1], [2], ["hidden"], [null], ["hidden too"], [null]]);
+  applySheetOps(m, [{ op: "cells.fill", from: "A1:A2", to: "A1:A6", skip: [3, 5] }]);
+  assert.deepEqual(["A1", "A2", "A3", "A4", "A5", "A6"].map((a) => raw(m, a)), [1, 2, "hidden", 3, "hidden too", 4]);
+  const x = book([["=B1*2", 5], ["keep", 6], [null, 7]]);
+  applySheetOps(x, [{ op: "cells.fill", from: "A1", to: "A1:A3", skip: [2] }]);
+  assert.deepEqual(["A2", "A3"].map((a) => raw(x, a)), ["keep", "=B3*2"]);
+});
+
+test("a block copied with a filter on leaves the hidden rows behind, also pasted over itself", () => {
+  const m = book([[1], ["hidden"], [3], ["=A3+1"]]);
+  applySheetOps(m, [{ op: "cells.copy", from: "A1:A4", to: "A3", skip: [2] }]);
+  assert.deepEqual(["A1", "A2", "A3", "A4", "A5"].map((a) => raw(m, a)), [1, "hidden", 1, 3, "=A4+1"]);
+});

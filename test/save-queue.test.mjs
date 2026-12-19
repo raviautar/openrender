@@ -1,0 +1,238 @@
+// Edits on their way to the server: kept and sent again when it refuses the connection, hangs or breaks, applied
+// once, and not lost with the page. Against a real server that is stopped, hung and started again.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { createApp } from "../lib/http.mjs";
+import { createSaveQueue, saveNotice } from "../viewer/save-queue.js";
+import { ROOT, tempDirs, startServer, collectEvents } from "./helpers.mjs";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 5000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long"); await sleep(10); } }
+const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+const get = (url) => fetch(url, { headers: { connection: "close" } }).then((r) => r.json());
+const filled = async (at) => Object.keys((await get(at)).sheets.s1.cells).sort();
+function memoryStorage() {
+  const m = new Map();
+  return { get length() { return m.size; }, key: (i) => [...m.keys()][i] ?? null, getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
+}
+const FAST = { wait: () => 20, timeout: () => 400 };
+
+// A server on a fixed port that can go away and come back with the same files.
+async function flakyServer() {
+  const dirs = tempDirs();
+  let app = null, port = 0;
+  const up = async () => {
+    app = createApp({ root: ROOT, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, watch: false });
+    await new Promise((r, no) => { app.server.once("error", no); app.server.listen(port, "127.0.0.1", r); });
+    port = app.server.address().port;
+  };
+  const down = async () => { const a = app; app = null; if (a) { a.server.closeAllConnections?.(); await a.close(); } };
+  await up();
+  return { up, down, url: `http://127.0.0.1:${port}`, async stop() { await down(); dirs.cleanup(); } };
+}
+// A proxy in front of it: hangs, breaks, or loses the answer after the server did the work.
+async function proxyTo(target) {
+  const p = { mode: "pass", seen: 0 };
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    p.seen++;
+    if (p.mode === "hang") return;
+    if (p.mode === "broken") { res.writeHead(503); res.end("bad gateway"); return; }
+    const r = await fetch(target + req.url, { method: req.method, headers: { "content-type": "application/json" }, body: chunks.length ? Buffer.concat(chunks) : undefined });
+    const text = await r.text();
+    if (p.mode === "lose the answer") return;
+    res.writeHead(r.status, { "content-type": "application/json" });
+    res.end(text);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  p.url = `http://127.0.0.1:${server.address().port}`;
+  p.stop = () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); };
+  return p;
+}
+
+test("a sheet's edits made while the server is down are kept, and saved in order when it is back", async () => {
+  const s = await flakyServer();
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const states = [];
+    const q = createSaveQueue({ url: `${s.url}/api/artifacts/${a.id}/sheet/ops`, client: "me", together: true, onState: (x) => states.push(x.state), ...FAST });
+    q.add([{ op: "cells.set", at: "A1", values: [["first"]] }]);
+    await until(() => !q.size);
+    await s.down();
+    q.add([{ op: "cells.set", at: "A2", values: [["offline"]] }]);
+    q.add([{ op: "rows.insert", at: 1 }]);
+    await until(() => q.state.state === "waiting");
+    q.add([{ op: "cells.set", at: "A1", values: [["top"]] }]);
+    await sleep(100);
+    assert.equal(q.size, 3);
+    await s.up();
+    await until(() => !q.size);
+    const { sheets } = await get(`${s.url}/api/artifacts/${a.id}/sheet`);
+    assert.deepEqual(Object.fromEntries(Object.entries(sheets.s1.cells).map(([k, c]) => [k, c.v])), { A1: "top", A2: "first", A3: "offline" });
+    await until(() => q.state.state === "idle");
+    assert.deepEqual(states, ["saving", "idle", "saving", "waiting", "saving", "idle"].filter((x, i, l) => x !== l[i - 1]));
+  } finally { await s.stop(); }
+});
+
+for (const mode of ["hang", "broken", "lose the answer"]) test(`an edit is applied once when the server seems to ${mode}`, async () => {
+  const s = await startServer({ watch: false });
+  const p = await proxyTo(s.url);
+  try {
+    for (const [type, part, op, count] of [
+      ["sheet", "sheet", { op: "rows.insert", at: 1 }, (j) => Number(/\d+/.exec(Object.keys(j.sheets.s1.cells)[0])[0]) - 1],
+      ["whiteboard", "board", { op: "item.add", id: "x1", item: { kind: "sticky", x: 0, y: 0, w: 100, h: 100, text: "hi" } }, (j) => Object.keys(j.board.items).length],
+      ["slides", "deck", { op: "slide.add", layout: "blank" }, (j) => j.deck.slides.length],
+    ]) {
+      const { body: a } = await post(`${s.url}/api/artifacts`, { type, title: "T" });
+      const at = `${s.url}/api/artifacts/${a.id}/${part}`;
+      if (type === "sheet") await post(`${at}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["x"]] }] });
+      const before = count(await get(at));
+      let refused = 0, saved = null;
+      const q = createSaveQueue({ url: `${p.url}/api/artifacts/${a.id}/${part}/ops`, client: "me", onRefused: () => refused++, onSaved: (r) => { saved = r; }, ...FAST });
+      p.mode = mode; p.seen = 0;
+      q.add([op]);
+      await until(() => p.seen >= 2);
+      assert.equal(q.size, 1);
+      p.mode = "pass";
+      await until(() => !q.size);
+      assert.equal(refused, 0);
+      assert.equal(count(await get(at)), before + 1, type);
+      assert.equal(!!saved.repeated, mode === "lose the answer");
+      if (type === "slides") assert.equal(saved.deck.slides.length, before + 1);
+    }
+  } finally { await p.stop(); await s.stop(); }
+});
+
+test("a batch applied before the server stopped is known after it starts again", async () => {
+  const s = await flakyServer();
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const at = `${s.url}/api/artifacts/${a.id}/sheet`;
+    await post(`${at}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["x"]] }] });
+    const first = await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 1 }], batch: "batch-0001" });
+    assert.equal(first.body.repeated, undefined);
+    await s.down(); await s.up();
+    const again = await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 1 }], batch: "batch-0001" });
+    assert.equal(again.body.repeated, true);
+    assert.notEqual(again.body.run, first.body.run);
+    assert.deepEqual(await filled(at), ["A2"]);
+  } finally { await s.stop(); }
+});
+
+test("an edit the server says no to goes; the ones sent with it are saved", async () => {
+  const s = await startServer({ watch: false });
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const at = `${s.url}/api/artifacts/${a.id}/sheet`;
+    const refused = [];
+    const q = createSaveQueue({ url: `${at}/ops`, client: "me", together: true, onRefused: (m, b) => refused.push([m, b[0].ops[0].op]), ...FAST });
+    q.add([{ op: "cells.set", at: "A1", values: [[1]] }]);
+    const bad = q.add([{ op: "chart.remove", chart: "gone" }]);
+    q.add([{ op: "cells.set", at: "A2", values: [[2]] }]);
+    await until(() => !q.size);
+    assert.deepEqual(refused, [["no chart \"gone\"", "chart.remove"]]);
+    assert.equal(await bad.done, null);
+    assert.deepEqual(await filled(at), ["A1", "A2"]);
+  } finally { await s.stop(); }
+});
+
+test("a page that closes sends what it has left and keeps a copy; the next visit sends what never arrived, once", async () => {
+  const s = await startServer({ watch: false });
+  const p = await proxyTo(s.url);
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const at = `${s.url}/api/artifacts/${a.id}/sheet`;
+    await post(`${at}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["x"]] }] });
+    const storage = memoryStorage();
+    const make = (client) => createSaveQueue({ url: `${p.url}/api/artifacts/${a.id}/sheet/ops`, client, storeKey: "unsaved:T", storage, ...FAST });
+    // Closed while the first is under way: both go out together, in order.
+    p.mode = "lose the answer";
+    const q = make("one");
+    q.add([{ op: "rows.insert", at: 1 }]);
+    q.add([{ op: "cells.set", at: "A1", values: [["typed last"]] }]);
+    await until(() => p.seen >= 1);
+    q.leave(); q.stop();
+    await until(async () => (await get(at)).sheets.s1.cells.A1?.v === "typed last");
+    assert.equal(storage.length, 1);
+    p.mode = "pass";
+    const back = await make("two").recover();
+    assert.deepEqual(back, { saved: 0, refused: [], waiting: [] });
+    assert.equal(storage.length, 0);
+    assert.deepEqual(await filled(at), ["A1", "A2"]);
+    // Closed offline: the next visit has them, and still keeps them while the server can't be reached.
+    p.mode = "broken";
+    const q3 = make("three");
+    q3.add([{ op: "rows.insert", at: 1 }]);
+    await until(() => q3.state.state === "waiting");
+    assert.equal(q3.atRisk(), true);
+    q3.leave(); q3.stop();
+    const q4 = make("four");
+    const still = await q4.recover();
+    assert.equal(still.waiting.length, 1);
+    assert.equal(storage.length, 1);
+    p.mode = "pass";
+    await until(() => !q4.size);
+    assert.equal(storage.length, 0);
+    assert.deepEqual(await filled(at), ["A2", "A3"]);
+  } finally { await p.stop(); await s.stop(); }
+});
+
+test("words still being typed are kept when the page is put away, and dropped once it is back", () => {
+  const storage = memoryStorage();
+  const q = createSaveQueue({ url: "http://127.0.0.1:1/", client: "me", storeKey: "k", storage, ...FAST });
+  q.keep([{ op: "cells.set", at: "A1", values: [["half"]] }]);
+  assert.match(storage.getItem("k:me"), /half/);
+  q.keep();
+  assert.equal(storage.length, 0);
+});
+
+test("a write that fails on disk is not left in the server's memory", async () => {
+  const s = await startServer({ watch: false });
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const at = `${s.url}/api/artifacts/${a.id}/sheet`;
+    await post(`${at}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["x"]] }] });
+    const dir = path.join(s.dataDir, "artifacts", a.id, "project", "sheets");
+    fs.chmodSync(dir, 0o500);
+    const r = await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 1 }], batch: "batch-0002" });
+    fs.chmodSync(dir, 0o700);
+    assert.ok(r.status >= 500);
+    const ok = await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 1 }], batch: "batch-0002" });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(await filled(at), ["A2"]);
+  } finally { await s.stop(); }
+});
+
+test("others hear of a write once, with the rows that moved and the server's run", async () => {
+  const s = await startServer({ watch: false });
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const at = `${s.url}/api/artifacts/${a.id}/sheet`;
+    const { events: heard } = await collectEvents(s.url, (l) => l.filter((e) => e.type === "changed").length >= 2);
+    for (let i = 0; i < 2; i++) await post(`${at}/ops`, { ops: [{ op: "rows.insert", at: 2 }], batch: "batch-0003", client: "x" });
+    await post(`${at}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[1]] }], client: "x" });
+    const mine = (await heard).filter((e) => e.type === "changed");
+    assert.equal(mine.length, 2);
+    assert.deepEqual(mine[0].shifts, [{ sheet: "s1", axis: "rows", at: 1, count: 1 }]);
+    assert.equal(mine[0].run, (await get(at)).run);
+  } finally { await s.stop(); }
+});
+
+test("the notice says plainly that edits wait, and that they are in", () => {
+  const said = [];
+  const toast = (text) => { const t = { text, remove() { t.gone = true; } }; said.push(t); return t; };
+  const on = saveNotice(toast, () => ({ kick() {} }));
+  on({ state: "waiting", offline: true }, { state: "saving" });
+  on({ state: "saving" }, { state: "waiting" });
+  on({ state: "idle" }, { state: "saving" });
+  assert.match(said[0].text, /offline.*kept here/);
+  assert.equal(said[0].gone, true);
+  assert.match(said[1].text, /^Saved/);
+  on({ state: "saving" }, { state: "idle" });
+  on({ state: "idle" }, { state: "saving" });
+  assert.equal(said.length, 2);
+});

@@ -1,0 +1,155 @@
+// Undo in sheets takes back the person's own change and nothing an agent or someone else did meanwhile.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { applySheetOps, shiftUndo, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
+
+const clone = (v) => JSON.parse(JSON.stringify(v));
+function book() {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [
+    { op: "cells.set", at: "A1", values: [["Day", "km"], ["Mon", 1], ["Tue", 2], ["Wed", 3], ["Sum", "=SUM(B2:B4)"]] },
+    { op: "sheet.add", name: "Plan", id: "s2" },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B5"], ["=Sheet1!B3"]] },
+    { op: "chart.add", id: "c1", type: "bar", range: "A1:B4" },
+    { op: "name.set", name: "Runs", ref: "Sheet1!B2:B4" },
+    { op: "merge", range: "D1:E2" }, { op: "merge", range: "D4:E5" },
+    { op: "cf.add", id: "f1", range: "B2:B4", rule: { kind: "gt", value: 2 } },
+  ]);
+  return m;
+}
+const sorted = (m) => { const s = clone(m); for (const S of Object.values(s.sheets)) S.cells = Object.fromEntries(Object.entries(S.cells).sort()); return s; };
+
+// Each op alone, undone, is as before; redone (the undo of the undo), as after; undone again, as before.
+const OPS = {
+  type: [{ op: "cells.set", at: "B2", values: [[9]] }],
+  format: [{ op: "cells.format", range: "A1:B5", fmt: "0.00", style: { b: true } }],
+  clear: [{ op: "cells.clear", range: "A1:B3", what: "all" }],
+  "column width": [{ op: "cols.resize", at: "B", size: 200 }],
+  "hide rows": [{ op: "rows.hide", at: 2, count: 2 }],
+  freeze: [{ op: "freeze", rows: 1 }],
+  merge: [{ op: "merge", range: "A1:B2" }],
+  "merge over others": [{ op: "merge", range: "D1:E5" }],
+  unmerge: [{ op: "unmerge", range: "D1:E2" }],
+  "chart add": [{ op: "chart.add", id: "c2", type: "line", range: "A1:B4" }],
+  "chart remove": [{ op: "chart.remove", chart: "c1" }],
+  "chart edit": [{ op: "chart.update", chart: "c1", title: "Runs", w: 500 }],
+  "table add": [{ op: "table.add", id: "t1", range: "A1:B4" }],
+  "insert rows": [{ op: "rows.insert", at: 3, count: 2 }],
+  "delete rows": [{ op: "rows.delete", at: 2, count: 3 }],
+  "delete one row": [{ op: "rows.delete", at: 3 }],
+  "insert columns": [{ op: "cols.insert", at: "B" }],
+  "delete columns": [{ op: "cols.delete", at: "B" }],
+  "delete merged columns": [{ op: "cols.delete", at: "D", count: 2 }],
+  "add sheet": [{ op: "sheet.add", id: "s3", name: "New" }],
+  "duplicate sheet": [{ op: "sheet.duplicate", sheet: "s1", id: "s3" }],
+  "delete sheet": [{ op: "sheet.delete", sheet: "s1" }],
+  rename: [{ op: "sheet.rename", sheet: "s1", name: "Runs log" }],
+  move: [{ op: "sheet.move", sheet: "s1", to: 1 }],
+  hide: [{ op: "sheet.hide", sheet: "s2" }],
+  protect: [{ op: "sheet.protect", sheet: "s1" }],
+  "name set": [{ op: "name.set", name: "Km", ref: "Sheet1!B1" }],
+  "name remove": [{ op: "name.remove", name: "Runs" }],
+  locale: [{ op: "book.update", locale: "nl-NL", timeZone: "Europe/Amsterdam" }],
+  "cf remove": [{ op: "cf.remove", id: "f1" }],
+  "protect range": [{ op: "protect.range", range: "A1:B1" }],
+  "cut and paste": [{ op: "cells.copy", from: "B2:B4", to: "F2", cut: true }],
+  pivot: [{ op: "pivot.add", id: "pv", from: "Sheet1!A1:B4", rows: ["Day"], values: [{ field: "km", by: "sum" }] }],
+  mix: [{ op: "cells.set", at: "B2", values: [[30]] }, { op: "rows.insert", at: 3, count: 2 }, { op: "cells.set", at: "A3", values: [["new"]] },
+    { op: "sheet.add", name: "N", id: "s3" }, { op: "cells.set", sheet: "s3", at: "A1", values: [[1]] }, { op: "cols.delete", at: "A" }, { op: "cols.resize", at: "A", size: 50 }],
+};
+for (const [name, ops] of Object.entries(OPS)) test(`undo and redo: ${name}`, () => {
+  const m = book(), before = sorted(m);
+  const done = applySheetOps(m, ops), after = sorted(m);
+  assert.notDeepEqual(after, before);
+  const back = applySheetOps(m, clone(done.undo));
+  assert.deepEqual(sorted(m), before);
+  const redo = applySheetOps(m, clone(back.undo));
+  assert.deepEqual(sorted(m), after);
+  applySheetOps(m, clone(redo.undo));
+  assert.deepEqual(sorted(m), before);
+});
+
+test("undo leaves what someone else did meanwhile: other cells, charts and tabs", () => {
+  for (const mine of [[{ op: "cols.resize", at: "B", size: 200 }], [{ op: "chart.add", id: "c2", type: "line", range: "A1:B4" }], [{ op: "chart.update", chart: "c1", w: 700 }], [{ op: "sheet.rename", sheet: "s1", name: "Log" }], [{ op: "sheet.add", id: "s9", name: "Mine" }], [{ op: "rows.insert", at: 2 }], [{ op: "sheet.move", sheet: "s1", to: 1 }]]) {
+    const theirs = [
+      { op: "cells.set", sheet: "s1", at: "H9", values: [["agent"]] }, { op: "cells.set", sheet: "s2", at: "C3", values: [["agent"]] },
+      { op: "cols.resize", sheet: "s1", at: "C", size: 77 }, { op: "chart.update", sheet: "s1", chart: "c1", title: "Theirs" },
+      { op: "sheet.add", id: "ag", name: "Agent" }, { op: "cells.set", sheet: "ag", at: "A1", values: [[5]] },
+    ];
+    const m = book();
+    const out = applySheetOps(m, mine);
+    applySheetOps(m, theirs);
+    applySheetOps(m, out.undo);
+    const want = book();
+    applySheetOps(want, theirs);
+    if (mine[0].op === "rows.insert") { delete want.sheets.s1.cells.H9; want.sheets.s1.cells.H8 = { v: "agent" }; }
+    assert.deepEqual(sorted(m), sorted(want), mine[0].op);
+  }
+});
+
+test("undo in a cell someone else changed keeps their value and takes back only my part", () => {
+  const m = book();
+  const typed = applySheetOps(m, [{ op: "cells.set", at: "B2", values: [[9]] }]);
+  applySheetOps(m, [{ op: "cells.set", at: "B2", values: [[50]] }]);
+  const r = applySheetOps(m, typed.undo);
+  assert.equal(m.sheets.s1.cells.B2.v, 50);
+  assert.equal(r.changed.sheets.size, 0);
+  const bold = applySheetOps(m, [{ op: "cells.format", range: "B2", style: { b: true } }]);
+  applySheetOps(m, [{ op: "cells.set", at: "B2", values: [["=1+1"]] }, { op: "cells.format", range: "B2", style: { fill: "#fff" } }]);
+  applySheetOps(m, bold.undo);
+  assert.deepEqual(m.sheets.s1.cells.B2, { f: "=1+1", s: { fill: "#fff" } });
+  const fresh = applySheetOps(m, [{ op: "cells.set", at: "G1", values: [["me"]] }]);
+  applySheetOps(m, [{ op: "cells.format", range: "G1", style: { i: true } }]);
+  applySheetOps(m, fresh.undo);
+  assert.deepEqual(m.sheets.s1.cells.G1, { s: { i: true } });
+});
+
+test("undo of added rows or an added tab is refused once someone else put something in it", () => {
+  const m = book();
+  const rows = applySheetOps(m, [{ op: "rows.insert", at: 2, count: 2 }]);
+  applySheetOps(m, [{ op: "cells.set", at: "A3", values: [["agent"]] }]);
+  const kept = clone(m);
+  assert.throws(() => applySheetOps(m, rows.undo), (e) => e instanceof SheetOpError && /added rows/.test(e.message));
+  assert.deepEqual(m, kept);
+  const tab = applySheetOps(m, [{ op: "sheet.add", id: "s3", name: "New" }]);
+  applySheetOps(m, [{ op: "cells.set", sheet: "s3", at: "A1", values: [["agent"]] }]);
+  assert.throws(() => applySheetOps(m, tab.undo), /changed since/);
+  assert.equal(m.sheets.s3.cells.A1.v, "agent");
+  const tab2 = applySheetOps(m, [{ op: "sheet.add", id: "s4", name: "Used" }]);
+  applySheetOps(m, [{ op: "cells.set", sheet: "s2", at: "D1", values: [["=Used!A1"]] }]);
+  assert.throws(() => applySheetOps(m, tab2.undo), /uses Used/);
+});
+
+test("a formula an agent wrote to a renamed tab follows the undo of the rename", () => {
+  const m = book();
+  const out = applySheetOps(m, [{ op: "sheet.rename", sheet: "s1", name: "Log" }]);
+  applySheetOps(m, [{ op: "cells.set", sheet: "s2", at: "C1", values: [["=Log!B2*2"]] }]);
+  applySheetOps(m, out.undo);
+  assert.equal(m.sheets.s2.cells.C1.f, "=Sheet1!B2*2");
+});
+
+test("ops named like an object's own parts are unknown ops", () => {
+  assert.throws(() => applySheetOps(book(), [{ op: "constructor" }]), /unknown op/);
+});
+
+test("undo goes to where my cells are after someone else put in or took out rows or columns", () => {
+  const MINE = {
+    type: [{ op: "cells.set", at: "B3", values: [[9], ["=B2+B5"]] }], width: [{ op: "cols.resize", at: "B", size: 200 }], height: [{ op: "rows.resize", at: 4, size: 50 }],
+    chart: [{ op: "chart.update", chart: "c1", range: "A1:B3" }], merge: [{ op: "merge", range: "A7:B8" }], table: [{ op: "table.add", id: "t1", range: "A1:B4" }],
+    rows: [{ op: "rows.insert", at: 4 }], gone: [{ op: "rows.delete", at: 4 }], name: [{ op: "name.set", name: "Km", ref: "Sheet1!B2:B4" }], other: [{ op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B4"]] }],
+    cf: [{ op: "cf.remove", id: "f1" }], rename: [{ op: "sheet.rename", sheet: "s1", name: "Log" }],
+  };
+  for (const theirs of [[{ op: "rows.insert", sheet: "s1", at: 2, count: 3 }], [{ op: "rows.delete", sheet: "s1", at: 2 }], [{ op: "cols.insert", sheet: "s1", at: "A" }]]) {
+    for (const [name, mine] of Object.entries(MINE)) {
+      const m = book();
+      const done = applySheetOps(m, mine);
+      const { changed } = applySheetOps(m, theirs);
+      let undo = done.undo;
+      for (const sh of changed.shifts) undo = shiftUndo(m, undo, sh);
+      applySheetOps(m, clone(undo));
+      const want = book();
+      applySheetOps(want, theirs);
+      assert.deepEqual(sorted(m), sorted(want), `${name}, after ${theirs[0].op}`);
+    }
+  }
+});
