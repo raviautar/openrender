@@ -21,7 +21,7 @@ export const COMMENT_TOOLS = [
     description: "Put a comment on a thing for the user to see there: a question, or something to check, where you'd rather not change it yourself. To answer one of theirs: reply_to_comment.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "A design: {board, x, y} in the board's pixels, {note} or {page, x, y}. Whiteboard: {item} or {page, x, y}. With w and h it's an area. Slides: {slide, x, y}. Doc: {quote, tab}, words as they read, or {chart: its name}. Sheet: {cell, sheet}. Code: {line} or {x, y} in the preview. Dashboard: {element: its id}. Design system: {section, name}. Left out: a message in its chat." },
+      on: { type: "object", description: "A design: {board, x, y} in the board's pixels, {note} or {page, x, y}. Whiteboard: {item} or {page, x, y}. Slides: {slide, x, y}. With w and h it's an area. Doc: {quote, tab}, words as they read, or {chart: its name}. Sheet: {cell, sheet}. Code: {line} or {x, y} in the preview. Dashboard: {element: its id}. Design system: {section, name}. Left out: a message in its chat." },
     }, ["id", "text"]),
   },
   {
@@ -36,7 +36,7 @@ export const COMMENT_TOOLS = [
 
 const KEYS = {
   design: ["board", "note", "page", "x", "y", "w", "h", "element"], whiteboard: ["item", "page", "x", "y", "w", "h"],
-  slides: ["slide", "x", "y", "element"], doc: ["quote", "tab", "chart"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
+  slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
   data: ["element", "source", "field"], "design-system": ["section", "name"],
 };
 const SECTIONS = ["readme", "colors", "type", "spacing", "radius", "shadow", "components", "assets"];

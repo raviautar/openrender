@@ -76,6 +76,8 @@ test("a comment on a slide, a cell, a whiteboard item, a line of code, a dashboa
   let t = await sits(deck.id, { slide: slides.length, x: 100, y: 100 });
   assert.equal(t.anchor.slide, slides.length);
   assert.equal(t.page.id, slides.at(-1).id);
+  t = await sits(deck.id, { slide: 1, x: 100, y: 100, w: 300, h: 200 });
+  assert.deepEqual(t.anchor.area, { w: 300, h: 200 }, "an area, as a person draws one");
   await refused("add_comment", { id: deck.id, text: "x", on: { slide: 99 } }, /no slide 99; there (are|is)/);
 
   const sheet = await ok("create_artifact", { type: "sheet", title: "Budget" });
