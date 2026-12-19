@@ -190,3 +190,111 @@ test("a #play- link in a board names the board to play", async () => {
   assert.equal(boardNamed("Detail.dc.html", boards), "Detail.dc.html");
   assert.equal(boardNamed("Detail-copy", boards), "Detail-copy.dc.html");
 });
+
+// ---------- presenting a deck (viewer/present.js): the room's window and the presenter window, on a fake page each
+
+const deckSlides = ["a", "b", "c", "d", "e"].map((id) => ({ id, file: `slide-${id}.html`, notes: `Notes ${id}` }));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(fn, ms = 4000) { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error(`waited too long: ${fn}`); await sleep(5); } }
+
+// A window with slide frames that say they are drawn after drawMs, and channels that take lag ms.
+const channels = new Set();
+let lag = 0;
+class Channel {
+  constructor(name) { this.name = name; this.fns = []; this.said = []; channels.add(this); }
+  addEventListener(_t, fn) { this.fns.push(fn); }
+  postMessage(m) {
+    this.said.push(m);
+    const data = JSON.parse(JSON.stringify(m));
+    for (const c of channels) if (c !== this && c.name === this.name) setTimeout(() => c.fns.forEach((fn) => fn({ data })), lag);
+  }
+  close() { channels.delete(this); }
+}
+function show({ media = () => false, fullScreen = true, drawMs = 1, popup = {} } = {}) {
+  channels.clear();
+  lag = 0;
+  const { document: doc } = makeWindow();
+  const on = {};
+  const add = (t, fn) => { (on[t] ||= []).push(fn); }, remove = (t, fn) => { on[t] = (on[t] || []).filter((x) => x !== fn); };
+  const w = {
+    doc, opened: [],
+    $: (s) => doc.querySelector(s),
+    fire: (type, o = {}) => { for (const fn of [...(on[type] || [])]) fn({ type, preventDefault() {}, ...o }); },
+    key: (key, o = {}) => { for (const fn of [...(doc._listeners.get("keydown") || [])]) fn({ type: "keydown", key, preventDefault() {}, ...o }); },
+    click: (el, o = {}) => el.dispatchEvent({ type: "click", bubbles: true, timeStamp: performance.now(), clientX: 600, clientY: 100, ...o }),
+    count: () => w.$(".pl-count").textContent,
+  };
+  const create = doc.createElement.bind(doc);
+  doc.createElement = (t) => {
+    const e = create(t);
+    if (t === "iframe") {
+      e.contentWindow = { postMessage() {} };
+      Object.defineProperty(e, "src", { get: () => e._src, set(v) { e._src = v; setTimeout(() => { for (const fn of [...(on.message || [])]) fn({ source: e.contentWindow, data: { source: "oa-board", type: "ready" } }); }, drawMs); } });
+    }
+    return e;
+  };
+  // Full screen as a browser does it: the element is there, then the page hears of it.
+  const root = Object.getPrototypeOf(doc.body);
+  delete root.requestFullscreen;
+  doc.fullscreenElement = null;
+  const change = (el) => { doc.fullscreenElement = el; for (const fn of doc._listeners.get("fullscreenchange") || []) fn({}); };
+  if (fullScreen) root.requestFullscreen = async function () { change(this); };
+  doc.exitFullscreen = async () => change(null);
+  doc.removeEventListener = (t, fn) => { doc._listeners.set(t, (doc._listeners.get(t) || []).filter((x) => x !== fn)); };
+  w.escape = () => change(null);
+  Object.assign(globalThis, {
+    document: doc, window: globalThis, addEventListener: add, removeEventListener: remove, BroadcastChannel: Channel,
+    ResizeObserver: class { observe() {} disconnect() {} }, matchMedia: (q) => ({ matches: !!media(q) }), screen: { width: 1440, height: 900 },
+    open: (...a) => { w.opened.push(a); return popup; }, close() {},
+  });
+  return w;
+}
+const P = await import("../viewer/present.js");
+const play = (o = {}) => P.openPlayer({ id: "x", deck: { slides: deckSlides }, w: 1920, h: 1080, start: "a", mode: "window", ...o });
+
+test("quick Next presses add up, and the show goes straight to the last one", async () => {
+  const went = [];
+  const w = P.walker({ count: 5, at: 0, show: async (i, dir) => { went.push([i, dir]); await sleep(10); } });
+  w.start();
+  w.step(1); w.step(1); w.step(1);
+  await until(() => went.length === 2);
+  await sleep(15);
+  assert.deepEqual(went, [[0, 1], [3, 1]]);
+  w.step(-1);
+  w.to(99);
+  await sleep(40);
+  assert.deepEqual(went.slice(2), [[2, -1], [4, 1]]);
+  w.step(1);
+  await sleep(15);
+  assert.equal(went.length, 4, "the end stays the end");
+});
+
+test("the presenter window: quick Next presses all count, and the room never goes back", async () => {
+  const w = show({ drawMs: 20 });
+  const room = play({ mode: "presenter" });
+  await until(() => w.count() === "1 / 5");
+  // The presenter's own page, talking to it over a slow channel.
+  const main = w.doc.createElement("div");
+  main.id = "presenter";
+  w.doc.body.append(main);
+  globalThis.location = { search: "?id=x&slide=a" };
+  const was = { fetch: globalThis.fetch, setInterval: globalThis.setInterval };
+  // A slide deleted since the show began: the room's slides count.
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ deck: { slides: deckSlides.filter((s) => s.id !== "c") }, w: 1920, h: 1080 }) });
+  globalThis.setInterval = () => 0;
+  await P.startPresenter();
+  Object.assign(globalThis, was);
+  lag = 30;
+  await until(() => w.$(".pr-count").textContent === "Slide 1 of 5");
+  const seen = [];
+  const next = w.$('#presenter [data-a="next"]');
+  for (let i = 0; i < 4; i++) { w.click(next); await sleep(15); seen.push(w.$(".pr-count").textContent); }
+  for (let i = 0; i < 30; i++) { await sleep(10); seen.push(w.$(".pr-count").textContent); }
+  assert.deepEqual([...new Set(seen)], ["Slide 2 of 5", "Slide 3 of 5", "Slide 4 of 5", "Slide 5 of 5"], "never back");
+  assert.equal(room.index, 4);
+  assert.equal(w.$(".pr-notes").textContent, "Notes e");
+  // The room's own keys still move the presenter.
+  w.key("ArrowLeft");
+  await until(() => w.$(".pr-count").textContent === "Slide 4 of 5");
+  room.close();
+});

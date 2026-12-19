@@ -64,6 +64,30 @@ export function pairUp(from, to) {
   return items;
 }
 
+// Where the show is. Quick presses add up, and it goes straight to the last place asked for, not through each one on
+// the way. show(i, dir) shows a slide; the next one waits for it. -> {to(i), step(by), at, settled}
+export function walker({ count, at, show }) {
+  let want = at, moving = false;
+  async function walk(i, dir) {
+    moving = true;
+    for (;;) {
+      at = i;
+      try { await show(i, dir); } catch (e) { console.error(e); }
+      if (want === at) break;
+      dir = want > at ? 1 : -1;
+      i = want;
+    }
+    moving = false;
+  }
+  return {
+    start: () => walk(at, 1),
+    to(i) { want = Math.max(0, Math.min(count - 1, i)); if (!moving && want !== at) walk(want, want > at ? 1 : -1); },
+    step(by) { this.to(want + by); },
+    get at() { return at; },
+    get settled() { return want === at; },
+  };
+}
+
 // The slides shown when presenting: not the skipped ones.
 const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 
@@ -98,7 +122,8 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   boxEl.style.width = w + "px";
   boxEl.style.height = h + "px";
   const frames = new Map();       // slide id -> iframe
-  let shown = null, busy = Promise.resolve(), typed = "", typedT = null, closed = false;
+  let shown = null, typed = "", typedT = null, closed = false;
+  let heard = 0;                  // the number of the presenter window's last word
   const chan = "BroadcastChannel" in window ? new BroadcastChannel(`oa-present-${id}`) : null;
 
   function frameOf(s) {
@@ -121,8 +146,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   const ro = new ResizeObserver(size);
   ro.observe(stageEl);
 
-  async function show(i, dir = 1) {
-    i = Math.max(0, Math.min(list.length - 1, i));
+  async function show(i, dir) {
     const s = list[i];
     const f = frameOf(s);
     const was = shown;
@@ -169,11 +193,12 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     notesEl.classList.toggle("empty", !n);
     notesEl.hidden = !root.classList.contains("with-notes");
     size();
-    chan?.postMessage({ type: "at", slide: list[at]?.id, index: at });
+    // Where the show is, for the presenter window: not while it is still on its way somewhere else.
+    if (walk.settled) chan?.postMessage({ type: "at", slide: list[at]?.id, n: heard });
   }
 
-  const step = (d) => { busy = busy.then(() => show(at + d, d)); };
-  const goTo = (i) => { const d = i >= at ? 1 : -1; busy = busy.then(() => show(i, d)); };
+  const walk = walker({ count: list.length, at, show });
+  const step = (d) => walk.step(d), goTo = (i) => walk.to(i);
 
   // The pill fades while the pointer rests.
   let fade = null;
@@ -237,12 +262,11 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   };
   document.addEventListener("fullscreenchange", onFs);
 
-  // The presenter window drives this one.
+  // The presenter window drives this one. Its words are numbered, and the answer says which was the last one heard.
   chan?.addEventListener("message", (ev) => {
     const m = ev.data || {};
-    if (m.type === "go" && Number.isInteger(m.index)) goTo(m.index);
-    else if (m.type === "step") step(m.dir > 0 ? 1 : -1);
-    else if (m.type === "hello") render();
+    if (m.type === "go") { heard = m.n; const i = list.findIndex((s) => s.id === m.slide); if (i >= 0) goTo(i); if (walk.settled) render(); }
+    else if (m.type === "hello") { heard = 0; chan.postMessage({ type: "slides", slides: list }); render(); }
     else if (m.type === "end") close();
   });
 
@@ -266,7 +290,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     if (!win) notesEl.hidden = false;
   }
   root.focus({ preventScroll: true });
-  show(at, 1);
+  walk.start();
   return { close, go: goTo, get index() { return at; } };
 }
 
@@ -280,7 +304,7 @@ export async function startPresenter() {
   const app = document.querySelector("#presenter");
   if (!d) { app.innerHTML = `<p class="pr-gone">This deck could not be read.</p>`; return; }
   const { w, h } = d;
-  const list = shownOf(d.deck).length ? shownOf(d.deck) : d.deck.slides;
+  let list = shownOf(d.deck).length ? shownOf(d.deck) : d.deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === q.get("slide")));
   const t0 = Date.now();
   document.title = "Presenter view";
@@ -318,7 +342,8 @@ export async function startPresenter() {
     app.querySelector(".pr-notes").innerHTML = n ? esc(n).replace(/\n/g, "<br>") : '<span class="faint">No notes for this slide.</span>';
   }
   addEventListener("resize", () => { for (const b of Object.values(boxes)) { const f = b.querySelector("iframe"); if (f) fitFrame(b, f); } });
-  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); chan.postMessage({ type: "go", index: at }); };
+  let sent = 0;
+  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); };
   app.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { chan.postMessage({ type: "end" }); window.close(); }
@@ -331,7 +356,11 @@ export async function startPresenter() {
   });
   chan.addEventListener("message", (ev) => {
     const m = ev.data || {};
-    if (m.type === "at" && Number.isInteger(m.index) && m.index !== at) { at = m.index; render(); }
+    // The slides the room goes through, its notes too: the deck may have changed since it began.
+    if (m.type === "slides" && m.slides?.length) { const id = list[at]?.id; list = m.slides; at = Math.max(0, list.findIndex((s) => s.id === id)); render(); }
+    // Said before it heard the last press here: not where it is going.
+    const i = m.type === "at" && m.n >= sent ? list.findIndex((s) => s.id === m.slide) : -1;
+    if (i >= 0 && i !== at) { at = i; render(); }
     if (m.type === "closed") window.close();
   });
   setInterval(() => {
