@@ -269,6 +269,26 @@ test("editor: a write that lands while typing: the typing before and after it is
   assert.deepEqual(lines(d), ["Zero.", "One.", "2, agent.", "Three."]);
 });
 
+test("editor: Undo says so when someone moved most of the words it would take back; their lines stay as they are", () => {
+  const SAID = "Some of your words stay: someone moved them or changed their lines.";
+  const at = (fn) => {
+    const d = openDoc("The plan is simple and short.\n\nSecond line here.\n\nThird line here.\n");
+    d.base = d.md();
+    d.caret(0, 28); press(d, " budget roadmap hiring launch");
+    d.base = d.md();
+    agent(d, fn);
+    zed(d);
+    return [lines(d).join(" "), d.said()];
+  };
+  const [text, said] = at(() => "Second line here, budget roadmap.\n\nThird line here, hiring launch.\n\nThe plan is simple and short.\n");
+  assert.ok(["budget", "roadmap", "hiring", "launch"].every((w) => text.includes(w)), text);
+  assert.deepEqual(said, [SAID]);
+  for (const fn of [(md) => md, (md) => md.replace("Third", "Third, agent:"), (md) => "Top.\n\n" + md, (md) => md + "\nThe budget and the launch are theirs.\n", (md) => md.replace(" budget roadmap hiring launch", "")]) {
+    const [, none] = at(fn);
+    assert.deepEqual(none, [], String(fn));
+  }
+});
+
 test("editor: a step the agent wrote over is passed by in the same keypress", async () => {
   const d = openDoc("Aa.\n\nBb.\n");
   d.base = d.md();

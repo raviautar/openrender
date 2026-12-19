@@ -613,6 +613,7 @@ export function createEditor(root, opts = {}) {
     clearTimeout(histTimer);
     const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
     const to = E.hist[which](now);
+    if (E.hist.stayed) opts.onToast?.("Some of your words stay: someone moved them or changed their lines.");
     if (!to) return false;
     // Blocks it leaves alone stay as they are, with their own Markdown.
     E.blocks = to.blocks.map((b) => live.get(b) || cloneBlock(b));
