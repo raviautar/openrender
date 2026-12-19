@@ -172,3 +172,15 @@ test("a picture that isn't there is a problem, one that is isn't; a font the pag
   assert.match(f.note, /Nonsense Font isn't a font the page has/);
   await refused("set_doc_page", { id, fonts: { title: "serif" } }, /headings and body, not title/);
 });
+
+test("a chart suggested with numbers that don't come out as meant is told of, as a written one is", async () => {
+  const { id } = await ok("create_artifact", { type: "doc", title: "Numbers" });
+  await ok("write_doc", { id, markdown: "# Sales\n\nWords.\n" });
+  const chart = (cell) => `\`\`\`chart\ntype: bar\ntitle: Sales\n\nQuarter,Sales\nQ1,${cell}\nQ2,900\n\`\`\``;
+  const bad = await ok("suggest_doc", { id, edits: [{ append: chart("$1,200") }] });
+  assert.match(bad.problems[0].problem, /Put quotes around a number with a comma in it/);
+  assert.equal((await ok("suggest_doc", { id, edits: [{ append: chart('"$1,200"') }] })).problems, undefined);
+  const mine = bad.suggestions[0].id ?? bad.suggestions[0];
+  assert.equal((await ok("answer_suggestion", { id, suggestion: mine, edit: { append: chart("1200") } })).problems, undefined);
+  assert.match((await ok("answer_suggestion", { id, suggestion: mine, edit: { append: chart("1,200") } })).problems[0].problem, /numbers may stand under the wrong name/);
+});

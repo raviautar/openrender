@@ -5,6 +5,7 @@
 import { contentHash } from "../lib/base.mjs";
 import { parseDoc, wordCount } from "../viewer/doc-md.js";
 import { pendingIn } from "../viewer/doc-pending.js";
+import { artName, artProblem } from "../viewer/doc-art.js";
 import { applyEdits, changesSaid } from "../viewer/doc-edits.js";
 import { deadLinks, lostPictures, roughPages } from "../viewer/doc-text.js";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
@@ -124,6 +125,15 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     return problems.length ? { problems } : {};
   }
 
+  // The charts an edit suggests that don't draw, or not as meant; they are in no tab yet, so nothing else says it.
+  function suggested(markdown, list) {
+    let made;
+    try { made = applyEdits(markdown, list); } catch { return {}; }
+    const all = (md) => parseDoc(md).filter((b) => b.type === "chart"), was = new Set(all(markdown).map((b) => b.text));
+    const problems = all(made).filter((b) => !was.has(b.text)).map((b) => ({ name: artName(b), problem: artProblem(b) })).filter((x) => x.problem);
+    return problems.length ? { problems } : {};
+  }
+
   // How long a tab of any length is, so nobody has to export it to find out.
   function lengthOf(markdown, wide) {
     const blocks = parseDoc(markdown), { words } = wordCount(blocks);
@@ -198,9 +208,9 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const at = `${base(aid)}/suggestions/${enc(suggestion)}`, out = { suggestion };
       if (withdrawn != null) Object.assign(out, await client.call("POST", `${at}/${withdrawn ? "reject" : "restore"}`, as()).then(() => ({ withdrawn, ...(withdrawn ? { tell: "withdrawn: false brings it back" } : {}) })));
       if (one != null) {
-        const was = (await client.call("GET", `${base(aid)}/suggestions?describe=1`)).find((s) => s.id === suggestion)?.what;
+        const it = (await client.call("GET", `${base(aid)}/suggestions?describe=1`)).find((s) => s.id === suggestion), was = it?.what;
         const { id: _same, ...now } = await client.call("PATCH", at, { edit: one, ...as() });
-        Object.assign(out, { now, ...(was ? { was } : {}) });
+        Object.assign(out, { now, ...(was ? { was } : {}), ...(it?.tab ? suggested((await client.call("GET", `${base(aid)}/tabs/${enc(it.tab)}`)).markdown, [one]) : {}) });
       }
       if (reply != null) { await client.call("POST", `${at}/replies`, { text: reply, ...as() }); out.replied = true; }
       return pretty({ ...out, url: artifactLink(aid) });
@@ -295,7 +305,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, suggest: true, client: "mcp", ...as() });
       const others = await news(aid, tid, now);
       if (known.has(keyOf(aid, tid))) know(aid, tid, now);
-      return pretty({ tab: tid, suggestions: r.suggestions, ...(r.note ? { note: r.note } : {}), ...others, tell: "The user sees each one with Accept and Reject; get_doc with suggestions: true shows which are still open.", url: artifactLink(aid) });
+      return pretty({ tab: tid, suggestions: r.suggestions, ...(r.note ? { note: r.note } : {}), ...suggested(now, list), ...others, tell: "The user sees each one with Accept and Reject; get_doc with suggestions: true shows which are still open.", url: artifactLink(aid) });
     },
 
     async list_versions({ id: aid }) {
