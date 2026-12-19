@@ -130,6 +130,17 @@
     var name = { a: "Link", button: "Button", img: "Picture", input: "Field", textarea: "Field", select: "Menu", h1: "Heading", h2: "Heading", h3: "Heading", p: "Text", span: "Text", li: "List item", td: "Cell", th: "Cell", svg: "Drawing", canvas: "Drawing", label: "Label", text: "Text" }[t] || "<" + t + ">";
     return name + (words ? " “" + (words.length > 60 ? words.slice(0, 60) + "…" : words) + "”" : "");
   }
+  // What scrolls the page: the document, or the biggest part of it that scrolls on its own. A picture has none.
+  function tallest() {
+    if (P) return null;
+    var d = scroller(), best = null, most = 0;
+    if (d.scrollHeight > d.clientHeight + 4) return d;
+    document.querySelectorAll("body, body *").forEach(function (e) {
+      var by = (e.scrollHeight - e.clientHeight) * e.clientWidth;
+      if (by > most && e.clientHeight > innerHeight * 0.4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) { best = e; most = by; }
+    });
+    return best || d;
+  }
   var scroller = function () { return document.scrollingElement || document.documentElement; };
   function scrolled() { var s = scroller(); say("scroll", P ? { x: -P.x, y: -P.y, z: P.z } : { x: s.scrollLeft, y: s.scrollTop, z: 1 }); }
   var raf = 0;
@@ -140,6 +151,7 @@
     if (m.type === "copied" && copies[m.id]) copies[m.id](m.ok === true);
     if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
     if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }
+    if (m.type === "part") { var s = tallest(); if (s && m.y > 0) s.scrollTo({ top: m.y, behavior: "instant" }); say("part", { id: m.id, h: s ? s.scrollHeight : 0, view: s ? s.clientHeight : 0 }); }
     if (m.type === "anchor" && document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();
     if (m.type === "zoom" && P) { if (m.fit) fit(); else zoom(m.to ? m.to / P.z : m.by); }
     if (m.type === "export" && P) save(m.id, m.as);

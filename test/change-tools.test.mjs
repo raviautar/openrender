@@ -7,13 +7,14 @@ import { spawn } from "node:child_process";
 import { startServer, ROOT } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 
-let S, T, name = "Claude";
+let S, T, client, name = "Claude";
 let clock = Date.parse("2026-12-19T09:00:00Z");
 before(async () => {
   S = await startServer({ watch: false, versionClock: () => clock });
-  const client = {
-    async call(method, p, body) {
+  client = {
+    async call(method, p, body, { raw = false } = {}) {
       const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) });
+      if (raw && res.ok) return Buffer.from(await res.arrayBuffer());
       const j = await res.json();
       if (!res.ok) throw Object.assign(new ToolError(j?.error), { data: j });
       return j;
@@ -124,4 +125,177 @@ test("the MCP server sends its own session, so two agents of one name keep apart
     assert.ok(!u.isError, JSON.stringify(u));
     assert.equal(await text(id), "One.\n\nTwo by B.\n");
   } finally { a.stop(); b.stop(); }
+});
+
+test("writes a moment apart are one change, and an agent can take back only its last one, in every kind", async () => {
+  // a design: two boards made, then a headline changed, all within a minute
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "Site" });
+  clock += 10 * 60000;
+  const read = async (f) => (await T.call("read_file", { id, path: `project/${f}.dc.html` }));
+  const h = { html: "<h1>First words</h1>", w: 390, h: 844 };
+  for (const name of ["Home", "About"]) { await T.call("add_board", { id, name, ...h }); clock += 1000; }
+  await T.call("update_board", { id, name: "Home", html: "<h1>Other words</h1>" });
+  let [c] = await tool("list_changes", { id });
+  assert.deepEqual([c.writes, c.what, c.lastWrite], [3, "2 artboards added", "1 artboard changed"]);
+  assert.deepEqual((await tool("list_changes", { id, change: c.change })).lastWrites, ["1 artboard changed", "1 artboard added", "1 artboard added"]);
+  const r = await tool("undo_change", { id, writes: 1 });
+  assert.deepEqual([r.what, r.writes], ["1 artboard changed", 1]);
+  assert.match(await read("Home"), /First words/);
+  assert.match(await read("About"), /First words/);
+  // the rest is a change still, and goes whole; the undo of the last write can be taken back
+  const left = (await tool("list_changes", { id })).filter((x) => !x.undoes && !x.undone);
+  assert.deepEqual(left.map((x) => [x.what, x.writes]), [["2 artboards added", 2]]);
+  await tool("undo_change", { id, change: r.change });
+  assert.match(await read("Home"), /Other words/);
+  await assert.rejects(T.call("undo_change", { id, change: c.change, writes: 0 }), /from 1/);
+
+  // a sheet, whose undo is ops
+  const s = (await http("POST", "/api/artifacts", { type: "sheet" })).id;
+  clock += 10 * 60000;
+  await T.call("set_cells", { id: s, at: "A1", values: [["Tea", 1], ["Milk", 2]] });
+  await T.call("set_cells", { id: s, at: "B1", values: [[10], [20]] });
+  await T.call("set_cells", { id: s, at: "A3", values: [["Bread"]] });
+  await tool("undo_change", { id: s, writes: 2 });
+  const shown = await T.call("get_sheet", { id: s });
+  assert.match(shown, /Tea +\| 1[\s\S]*Milk \| 2/);
+  assert.doesNotMatch(shown, /Bread|10|20/);
+  await tool("undo_change", { id: s });
+  assert.doesNotMatch(await T.call("get_sheet", { id: s }), /Tea/);
+});
+
+test("many writes in one change: the last ones come apart, the whole still goes back to how it was", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "doc" });
+  await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "Line 0.\n" });
+  clock += 10 * 60000;
+  for (let i = 1; i <= 20; i++) { await T.call("edit_doc", { id, edits: [{ find: `Line ${i - 1}.`, replace: `Line ${i}.` }] }); clock += 500; }
+  await assert.rejects(T.call("undo_change", { id, writes: 15 }), /Only the last 12 writes/);
+  await tool("undo_change", { id, writes: 3 });
+  assert.equal(await text(id), "Line 17.\n");
+  await tool("undo_change", { id });
+  assert.equal(await text(id), "Line 0.\n");
+});
+
+test("what was put back on the way isn't counted as changed", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "doc" });
+  await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "One.\n\nTwo.\n" });
+  clock += 10 * 60000;
+  const edit = (find, replace) => T.call("edit_doc", { id, edits: [{ find, replace }] });
+  await edit("One.", "Uno."); await edit("Two.", "Due."); await edit("Uno.", "One.");
+  const [c] = await tool("list_changes", { id });
+  assert.deepEqual([c.what, c.writes], ["1 paragraph changed", 3]);
+  assert.deepEqual((await tool("list_changes", { id, change: c.change })).parts.map((p) => [p.before, p.after]), [["Two.", "Due."]]);
+  await edit("Due.", "Two.");
+  assert.match((await tool("list_changes", { id }))[0].what, /back as it was/);
+});
+
+test("one board, one sticky or one slide of a change goes back, and the rest of it stays", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "App" });
+  clock += 10 * 60000;
+  const html = (w) => `<h1>${w}</h1>`, read = (f) => T.call("read_file", { id, path: `project/${f}.dc.html` });
+  for (const name of ["Home", "Plans", "Menu"]) await T.call("add_board", { id, name, html: html(`${name} one`), w: 390, h: 844 });
+  clock += 10 * 60000;
+  await T.call("update_board", { id, name: "Home", html: html("Home two"), title: "Start" });
+  await T.call("update_board", { id, name: "Plans", html: html("Plans two"), h: 900 });
+  await T.call("add_board", { id, name: "Logged", html: html("Logged"), w: 390, h: 844 });
+  const [c] = await tool("list_changes", { id });
+  assert.deepEqual((await tool("list_changes", { id, change: c.change })).parts.map((p) => p.place).sort(), ["Home.dc.html", "Logged.dc.html", "Plans.dc.html"]);
+  await assert.rejects(T.call("undo_change", { id, only: ["Nope"] }), /"Nope" isn't in that change; its places are .*Plans\.dc\.html/);
+  const r = await tool("undo_change", { id, only: ["Plans"] });
+  assert.equal(r.what, "1 artboard changed");
+  const canvas = async () => JSON.parse((await T.call("get_canvas", { id })).replace(/\nbase:.*$/s, ""));
+  assert.match(await read("Plans"), /Plans one/);
+  assert.equal((await canvas()).boards["Plans.dc.html"].h, 844);
+  assert.match(await read("Home"), /Home two/);
+  assert.equal((await canvas()).boards["Home.dc.html"].title, "Start");
+  assert.match(await read("Logged"), /Logged/);
+  // the undo can be taken back, and what is left of the change still goes whole: the new board too
+  await tool("undo_change", { id, change: r.change });
+  assert.match(await read("Plans"), /Plans two/);
+  await tool("undo_change", { id, change: c.change });
+  assert.match(await read("Home"), /Home one/);
+  assert.match(await read("Plans"), /Plans two/);
+  assert.equal((await canvas()).boards["Logged.dc.html"], undefined);
+
+  const w = (await http("POST", "/api/artifacts", { type: "whiteboard" })).id;
+  clock += 10 * 60000;
+  const made = (await tool("add_items", { id: w, items: [{ kind: "sticky", text: "one" }, { kind: "sticky", text: "two" }] })).added.map((x) => x.id);
+  await tool("undo_change", { id: w, only: [made[0]] });
+  const board = await T.call("get_whiteboard", { id: w });
+  assert.doesNotMatch(board, /"one"/); assert.match(board, /"two"/);
+
+  const k = (await http("POST", "/api/artifacts", { type: "slides" })).id;
+  clock += 10 * 60000;
+  for (const t of ["A", "B", "C"]) await T.call("add_slide", { id: k, layout: "title", text: { title: `${t} one` } });
+  clock += 10 * 60000;
+  await T.call("update_slide", { id: k, slide: "2", notes: "Say B" }); await T.call("remove_slide", { id: k, slide: "3" });
+  await tool("undo_change", { id: k, only: ["2"] });
+  const deck = await T.call("get_deck", { id: k });
+  assert.doesNotMatch(deck, /Say B/); assert.doesNotMatch(deck, /C one/);
+
+  const doc = (await http("POST", "/api/artifacts", { type: "doc" })).id;
+  clock += 10 * 60000;
+  await T.call("write_doc", { id: doc, markdown: "One.\n\nTwo.\n" });
+  await assert.rejects(T.call("undo_change", { id: doc, only: ["One."] }), /put its words back with edit_doc/);
+});
+
+test("everything an agent did today is one call, and comments another agent is busy with are said", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "Shared" });
+  clock = Date.now();
+  await T.call("add_board", { id, name: "Home", html: "<h1>One</h1>", w: 390, h: 844 });
+  const all = await tool("list_changes", {});
+  assert.deepEqual(all.filter((a) => a.id === id).map((a) => a.changes.map((c) => c.what)), [["1 artboard added"]]);
+  await http("POST", `/api/artifacts/${id}/comments`, { text: "Bigger", anchor: { board: "Home.dc.html", x: 1, y: 1, cx: 1, cy: 1 }, page: "p1" });
+  assert.ok(Array.isArray(await tool("list_comments", { id })), "its own work isn't another's");
+  const other = makeTools({ client, link: (p) => p, agent: () => "Helper" });
+  const said = (await other.run("list_comments", { id })).map((c) => c.text);
+  assert.match(said[1], /is changing .* too \(1 artboard added/);
+  await assert.rejects(other.call("add_board", { id, name: "home", html: "x", w: 1, h: 1 }), /it is somebody's: look at it first/);
+  // edits that no longer fit say why
+  const path = "project/Home.dc.html";
+  await other.call("read_file", { id, path });
+  await T.call("edit_file", { id, path, edits: [{ find: "One", replace: "Two" }] });
+  await assert.rejects(other.call("edit_file", { id, path, edits: [{ find: "One", replace: "Three" }] }), /Somebody changed the file after you read it/);
+  assert.equal(JSON.parse(await other.call("duplicate_artifact", { id, title: "Next year" })).title, "Next year");
+});
+
+test("a part of a change goes back whole or not at all: nothing hangs on what is gone, a name of two places is asked about, and a refused undo can be asked again", async () => {
+  const post = (id, p, body) => http("POST", `/api/artifacts/${id}/${p}`, body), made = async (type) => { const { id } = await http("POST", "/api/artifacts", { type }); clock += 10 * 60000; return id; };
+  // a whiteboard: the section and a sticky an arrow joins go, the rest can still be moved and recoloured
+  const w = await made("whiteboard");
+  const ids = (await tool("add_items", { id: w, items: [{ ref: "s", kind: "section", title: "S", x: 0, y: 0, w: 600, h: 400 }, { ref: "k", kind: "sticky", text: "k", section: "s", x: 40, y: 60 }, { ref: "z", kind: "sticky", text: "z", x: 900, y: 60 }, { kind: "connector", from: "k", to: "z" }] })).added.map((x) => x.id);
+  await tool("undo_change", { id: w, only: [ids[0], ids[2]] });
+  const left = (await http("GET", `/api/artifacts/${w}/board`)).board.items;
+  assert.deepEqual([left[ids[0]], left[ids[2]], left[ids[1]].parent], [undefined, undefined, undefined]);
+  assert.equal(typeof left[ids[3]].to.x, "number");
+  for (const ops of [[{ op: "item.update", id: ids[1], set: { x: 50 } }], [{ op: "item.update", id: ids[3], set: { color: "blue" } }]]) assert.equal((await post(w, "board/ops", { ops, client: "page" })).error, undefined);
+  // a design: a board taken back with its page
+  const d = await made("design"), html = (t) => `<h1>${t}</h1>`;
+  const page = (await tool("add_page", { id: d, name: "Second" })), pid = page.id || page.page?.id || page.page;
+  for (const n of ["Home", "Other"]) await T.call("add_board", { id: d, page: pid, name: n, html: html(n), w: 390, h: 844 });
+  clock += 10 * 60000;
+  await T.call("remove_page", { id: d, page: pid, force: true });
+  await tool("undo_change", { id: d, only: ["Home"] });
+  const c = (await http("GET", `/api/artifacts/${d}/canvas`)).canvas;
+  assert.ok(c.pages.some((p) => p.id === c.boards["Home.dc.html"].page), "the page is there again");
+  assert.equal(c.boards["Other.dc.html"], undefined);
+  assert.equal((await post(d, "canvas/ops", { ops: [{ op: "board.update", file: "Home.dc.html", set: { x: 70 } }], client: "page" })).error, undefined);
+  // a name two places have
+  const e = await made("design");
+  await T.call("add_board", { id: e, name: "Landing", title: "Home", html: html("L"), w: 390, h: 844 });
+  await T.call("add_board", { id: e, name: "Home", title: "Start", html: html("H"), w: 390, h: 844 });
+  await assert.rejects(T.call("undo_change", { id: e, only: ["Home"] }), /the name of 2 places .*"b:Landing\.dc\.html".*"b:Home\.dc\.html"/);
+  await assert.rejects(T.call("undo_change", { id: e, only: [] }), /only is a list/);
+  await tool("undo_change", { id: e, only: ["b:Home.dc.html"] });
+  assert.deepEqual(Object.keys((await http("GET", `/api/artifacts/${e}/canvas`)).canvas.boards), ["Landing.dc.html"]);
+  // refused because the person edited it since: the same words asked again mean the same write
+  const n = await made("design");
+  const notes = []; for (const t of ["one", "two", "three"]) { const r = await tool("add_note", { id: n, kind: "sticky", x: notes.length * 300, y: 0, text: t }); notes.push(r.id || r.note); }
+  await post(n, "canvas/ops", { ops: [{ op: "note.update", id: notes[2], set: { text: "three by PERSON" } }], client: "page" });
+  const [ch] = await tool("list_changes", { id: n });
+  await assert.rejects(T.call("undo_change", { id: n, change: ch.change, writes: 1 }), /with change: "[^"]+", writes: 1 and overlaps/);
+  assert.equal((await tool("list_changes", { id: n })).length, 1, "the change is whole again");
+  const undone = await tool("undo_change", { id: n, change: ch.change, writes: 1, overlaps: "keep" });
+  assert.equal(undone.places.length, 1, "the answer names what went back");
+  const texts = async () => Object.values((await http("GET", `/api/artifacts/${n}/canvas`)).canvas.notes).map((x) => x.text).sort();
+  assert.deepEqual(await texts(), ["one", "three by PERSON", "two"]);
 });

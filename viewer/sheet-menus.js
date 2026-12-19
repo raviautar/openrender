@@ -8,7 +8,7 @@ import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
-import { tableAt, mergeAt, regionAround } from "./sheet-ops.js";
+import { tableAt, mergeAt, regionAround, ruleLook } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -909,7 +909,7 @@ export function createMenus(X) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-cf";
     d.setAttribute("aria-label", label.replace("…", ""));
-    let fill = PALETTE[4][2];
+    let fill = ruleLook({ kind }).fill;
     d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.</p>
       <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : "Number"}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>

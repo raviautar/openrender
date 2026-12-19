@@ -17,6 +17,7 @@ export const DI = {
   media: svg('<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4.5 17 4.8-4.6 3.4 3.2 2.6-2.4 4.2 3.8"/>'),
   code: svg('<path d="m9 8-4 4 4 4M15 8l4 4-4 4"/>'),
   braces: svg('<path d="M9 5c-2 0-2.5 1-2.5 2.5v2c0 1.2-.8 2-2 2.5 1.2.5 2 1.3 2 2.5v2C6.5 18 7 19 9 19M15 5c2 0 2.5 1 2.5 2.5v2c0 1.2.8 2 2 2.5-1.2.5-2 1.3-2 2.5v2c0 1.5-.5 2.5-2.5 2.5"/>'),
+  pagebreak: svg('<path d="M4 12h3M10.5 12h3M17 12h3"/><path d="M6 8V4h12v4M6 16v4h12v-4"/>'),
   divider: svg('<path d="M4 12h16"/><path d="M7 7h10M7 17h10" opacity=".35"/>'),
   toc: svg('<path d="M5 6.5h14M8 11h11M8 15.5h11M5 20h14" /><circle cx="5" cy="11" r=".5"/><circle cx="5" cy="15.5" r=".5"/>'),
   select: svg('<rect x="4" y="7" width="16" height="10" rx="2.5"/><path d="m13.5 11 1.5 1.5 1.5-1.5"/>'),
@@ -73,6 +74,7 @@ const TOOL_ITEMS = () => [
   { id: "footnote", label: "Footnote", icon: DI.footnote, words: "note reference" },
   { id: "media", label: "Image or video", icon: DI.media, words: "picture photo movie upload" },
   { id: "number", label: "Numbered list", icon: icon("numbered", 16), words: "ordered" },
+  { id: "pagebreak", label: "Page break", icon: DI.pagebreak, words: "new page print pdf word divider" },
   { id: "quote", label: "Quote", icon: DI.quote, words: "blockquote citation" },
   { id: "toc", label: "Table of contents", icon: DI.toc, words: "toc outline headings" },
   { id: "toggle", label: "Toggle list", icon: DI.toggle, words: "collapse details fold" },
@@ -136,6 +138,7 @@ export function initDocBars(ctx) {
       case "chart": case "diagram": case "timeline": page.art?.insert(id); break;
       case "at": case "emoji": page.at?.start(id); break;
       case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
+      case "pagebreak": E.insertBlocks([P("divider", { page: true })], { caretIn: 1 }); break;
       case "toc": E.insertBlocks([P("toc")]); break;
       case "media": case "image": case "video": page.upload(id === "video" ? "video" : id === "image" ? "image" : "media"); break;
       case "date": E.insertInline([{ atom: "date", value: new Date().toISOString().slice(0, 10) }, { text: " " }]); break;
@@ -656,6 +659,7 @@ export function initDocBars(ctx) {
       "-",
       { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
       { label: "Divider", iconHtml: DI.divider, onSelect: () => run("divider") },
+      { label: "Page break", iconHtml: DI.pagebreak, onSelect: () => run("pagebreak") },
       { label: "Table of contents", iconHtml: DI.toc, onSelect: () => run("toc") },
       "-",
       ...(page.at ? [{ label: "Person, date, tab or render", iconHtml: DI.at, hint: "@", onSelect: () => page.at.start("at") }, { label: "Emoji", iconHtml: DI.emoji, hint: ":", onSelect: () => page.at.start("emoji") }] : []),

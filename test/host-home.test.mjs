@@ -88,6 +88,8 @@ test("hosted search: % and _ are just characters, quotes and & don't hide a word
   assert.deepEqual(ids(await ann.find("snakeXcase")), []);
   assert.deepEqual(ids(await ann.find("r&d")), [a]);
   assert.deepEqual(ids(await ann.find('"wow"')), [a]);
+  assert.deepEqual(ids(await ann.find('"1000 others"')), [b]);
+  assert.deepEqual(ids(await ann.find('"others 1000"')), []);
   assert.deepEqual(ids(await ann.find("wo*w")), []);
 });
 

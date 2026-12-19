@@ -12,7 +12,7 @@
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
-import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
+import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
@@ -136,7 +136,7 @@ export function initBoardEdit(D) {
     if (pts.length === 1) return Math.hypot(w.x - pts[0].x, w.y - pts[0].y) <= sw;
     return nearPath(w, pts, sw);
   }
-  const titleBox = (it) => ({ x: it.x, y: it.y - 28, w: Math.min(it.w, 320), h: 28 });
+  const titleBox = (it) => { const h = Math.max(28, titleRoom(it)); return { x: it.x, y: it.y - h, w: Math.min(it.w, (320 * h) / 28), h }; };
   const inBox = (w, b, pad = 0) => b && w.x >= b.x - pad && w.x <= b.x + b.w + pad && w.y >= b.y - pad && w.y <= b.y + b.h + pad;
 
   function hitItem(id, w, tol) {

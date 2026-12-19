@@ -173,6 +173,12 @@ export async function startDash(A, ctx = {}) {
   // ?take=<filters as JSON>: the server's browser reads out what the page shows, for Turn into (lib/turn-page.mjs). What
   // the frame answers is put on this page as text, and nothing the dashboard does then is saved.
   const taking = bare && H.has("take");
+  // ?run=1: the server's browser opens the page when nobody else has, so it can say how it ran (lib/look.mjs).
+  const running = bare && H.has("run");
+  // With &params=<filters as JSON> it opens with those filters, and what it reports is put on this page: it is no report
+  // on the dashboard as it opens.
+  const asked = running && H.has("params");
+  if (asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
@@ -465,7 +471,15 @@ export async function startDash(A, ctx = {}) {
           refreshPanel("report");
           renderSub();
           onReport();
-          if (!bare && !S.embed && !A.readOnly && !S.draftFrame) req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.seq, showing: "published" }).catch(() => {});
+          if (asked) {
+            let el = document.getElementById("oa-ran");
+            if (!el) document.body.append(el = Object.assign(document.createElement("script"), { type: "application/json", id: "oa-ran" }));
+            el.textContent = safeJson({ check: m.check, runs: m.runs, page: m.page });
+            if (["passed", "failed"].includes(m.check?.state)) document.body.dataset.ran = "1";
+          } else if ((!bare || running) && !S.embed && !A.readOnly && !S.draftFrame) {
+            const sent = req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.seq, showing: "published", ...(running ? { by: "server" } : {}) }).catch(() => {});
+            if (running && ["passed", "failed"].includes(m.check?.state)) sent.then(() => { document.body.dataset.ran = "1"; });
+          }
         } else if (f === S.draftFrame && !A.readOnly) {
           req("POST", `${base}/report`, { check: m.check, runs: m.runs, page: m.page, seq: f.sig === draftSig(S.docs.drafts?.[f.draft]) ? S.docs.seq || f.seq : f.seq, showing: `drafts/${f.draft}` }).catch(() => {});
         }
@@ -479,7 +493,7 @@ export async function startDash(A, ctx = {}) {
       case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
       case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
       case "taken": if (taking && !document.getElementById("oa-taken")) document.body.append(Object.assign(document.createElement("script"), { type: "application/json", id: "oa-taken", textContent: safeJson({ page: m.page || null, error: m.error || null }) })); break;
-      case "rpc": if (taking) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
+      case "rpc": if (taking || running) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
       case "key": onFrameKey(m); break;
       case "openthread": openThread(m.id); break;
       case "printready": doPrint(f, m.height); break;
@@ -535,7 +549,7 @@ export async function startDash(A, ctx = {}) {
   // ---------- what the open page reports, and that it is open
 
   function checking(seq) {
-    if (A.readOnly) return;
+    if (A.readOnly || bare) return;
     req("POST", `${base}/report`, { check: { state: "checking", page: [], at: new Date().toISOString() }, seq, showing: S.draftFrame ? `drafts/${S.draftFrame.draft}` : "published" }).catch(() => {});
   }
   if (!bare && !A.readOnly) {

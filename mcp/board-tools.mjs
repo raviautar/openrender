@@ -4,10 +4,9 @@
 // browser meanwhile is kept, and the whole batch lands or none of it does.
 
 import crypto from "node:crypto";
-import { KINDS, SHAPES, SIDES, FILLS, INKS, ordered, pageOfItem, pageTree, normalize } from "../viewer/board-ops.js";
-import { dict } from "../viewer/own.js";
+import { KINDS, SHAPES, SIDES, FIELDS, fieldOf, noField, ordered, pageOfItem, pageTree, normalize, heldBy, applyBoardOps, OpError, tableGrid, fitCols, textWidth, TABLE_COL } from "../viewer/board-ops.js";
 import { describeRefs, storeRefs, mapItemWords, cleanName, DELETED } from "../viewer/page-refs.js";
-import { boxOf, defaultSize, freeSpot, arrange, flow, sectionAt } from "../viewer/board-geom.js";
+import { boxOf, defaultSize, freeSpot, arrange, flow, sectionAt, titleRoom, union, contains, TITLE_SIZE } from "../viewer/board-geom.js";
 
 const enc = encodeURIComponent;
 // How many versions the artifact keeps (list_versions lists them).
@@ -17,102 +16,88 @@ const newId = () => "i" + [...crypto.randomBytes(10)].map((b) => B58[b % 58]).jo
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const LAYOUTS = ["row", "column", "grid", "flow"];
 const PAD = 40;           // inside a section, around what it holds
+const TIGHT = 16;         // the same in a section whose size is given, when there is no more room
+const INNER = 32;         // between items in a section
 const GAP = 48;           // between items the tools place
 
-const id = { type: "string", description: "The whiteboard's id, as list_artifacts or create_artifact gives it." };
-const str = (description) => ({ type: "string", description });
-const num = (description) => ({ type: "number", description });
+const id = { type: "string" };
+const str = { type: "string" }, num = { type: "number" }, bool = { type: "boolean" };
+const said = (description, type = "string") => ({ type, description });
+const list = (items) => ({ type: "array", items });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const page = str("The page id (see get_whiteboard). Optional: the first page.");
-const end = {
-  description: "An item id, a ref from this same call, {item, side} (side: top, right, bottom or left) or a spot {x, y}.",
-  anyOf: [{ type: "string" }, { type: "object" }],
-};
+const page = said("A page id; the first page when left out.");
+const end = { anyOf: [str, { type: "object" }] };
 
-const itemFields = dict({
-  ref: str("Your own name for this item in this call, so connectors and section can point at it before it has an id."),
-  kind: { type: "string", enum: KINDS, description: "sticky, text, shape, section, connector, stroke, sticker, image, table, video or pagecard (a card that opens a page: give target)." },
-  target: str("A pagecard: the id of the page it opens. It shows a small picture of that page, its name and its parent."),
-  type: { type: "string", enum: KINDS, description: "The same as kind (either one)." },
-  rows: { type: "array", items: { type: "array", items: { type: "string" } }, description: "A table's rows, each a list of short cells: [[\"Name\", \"Score\"], [\"Ada\", \"12\"]]. The first row is bold (header: false for none). A table is 120 wide per column and 36 high per row unless w, h say otherwise." },
-  header: { type: "boolean", description: "A table: false when the first row is not a header." },
-  heat: { type: "array", items: { type: "number" }, description: "A table: the columns (from 0) that colour their numbers as a heat map." },
-  fills: { type: "object", description: "A table: cell colours as {\"row,column\": fill}, rows and columns from 0." },
-  list: { type: "string", enum: ["bullet", "number"], description: "A sticky's, shape's or text's lines as a bulleted or numbered list." },
-  link: str("A sticky's, shape's or text's link: the http(s), mailto: or tel: address it opens."),
-  poster: str("A video's poster picture (assets/…)."),
-  text: str("The words on a sticky, a shape or a text. Mention a page as @[Page name](page:<id>) (a chip) or link one as [Page name](page:<id>); a click opens the page. Table cells take the same."),
-  title: str("A section's title."),
-  x: num("Left, in board pixels. Leave x and y out to have the item placed for you."),
-  y: num("Top, in board pixels."),
-  w: num("Width. Stickies are 180 square by default, shapes 200 by 100, sections fit what they hold."),
-  h: num("Height."),
-  shape: { type: "string", enum: SHAPES, description: "A shape's outline: rect (default), ellipse, pill, diamond, hexagon, parallelogram, cylinder, queue, document, cloud or person." },
-  fill: str(`A sticky's or shape's colour: ${Object.keys(FILLS).join(", ")}; shapes and sections also take transparent.`),
-  color: str(`Text, line or ink colour: ${Object.keys(INKS).join(", ")}.`),
-  size: num("Text size of a sticky or text in pixels (16 by default; 28 large, 48 title, 96 huge); a sticker's size."),
-  textSize: num("Text size inside a shape."),
-  bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" },
-  align: { type: "string", enum: ["left", "center", "right"] },
-  border: num("A shape's border width (0 for none)."),
-  section: str("The section to put this item in: its id or a ref from this call. Items without x, y are laid out inside it."),
-  from: end,
-  to: end,
-  label: str("A connector's label, written on its middle."),
-  route: { type: "string", enum: ["elbow", "straight"], description: "A connector's route: elbow (default, right angles with rounded corners) or straight." },
-  head: { type: "string", enum: ["end", "both", "none"], description: "Arrow heads: end (default), both or none." },
-  dash: { type: "boolean", description: "A dashed connector." },
-  name: str("A sticker's name: thumbs-up, thumbs-down, plus-one, heart, star, check, cross, question, warning, flag, fire, idea, rocket, clap, eyes, party, pin, target, clock, coffee, sparkle, smile, sad, me."),
-  src: str("An image's or a video's file in the artifact (assets/…, written with write_file) or an http(s) address."),
-  d: str("A stroke's SVG path, relative to its x, y."),
-  tool: { type: "string", enum: ["pen", "marker", "highlighter"], description: "A stroke's pen." },
-  width: num("A stroke's or connector's line width."),
-  locked: { type: "boolean" },
-});
+// The names and types of every item's fields. What each kind takes is said once, in add_items.
+const itemFields = {
+  kind: str, text: str, title: str, name: str, x: num, y: num, w: num, h: num, section: str, fill: str, color: str,
+  size: num, textSize: num, bold: bool, italic: bool, underline: bool, align: { type: "string", enum: ["left", "center", "right"] },
+  list: { type: "string", enum: ["bullet", "number"] }, link: str, shape: { type: "string", enum: SHAPES }, border: num,
+  from: end, to: end, label: str, route: { type: "string", enum: ["elbow", "straight"] }, head: { type: "string", enum: ["end", "both", "none"] }, dash: bool, width: num,
+  rows: list(list(str)), cols: list(num), header: bool, heat: list(num), fills: { type: "object" },
+  src: str, poster: str, d: str, tool: { type: "string", enum: ["pen", "marker", "highlighter"] }, target: str, locked: bool,
+};
+const bare = Object.fromEntries(Object.entries(itemFields).map(([k, v]) => [k, v.enum ? str : v]));
+
+const ADD = `Add things to a whiteboard in one go. Each item has a kind and that kind's fields:
+sticky: text, fill, size. 180 square
+text: text, size (16; 28 large, 48 title), color
+shape: shape, text, fill, textSize (16), border (line width, 0). 200 x 100
+section: title (stands above its box), size (its title's, 14), fill. Fits what it holds
+connector: from, to (an id, a ref, {item, side: top|right|bottom|left} or {x, y}), label, route, head, dash, color, width
+table: rows [["Name","Score"],["Ada","12"]], first row bold unless header: false; size (14). Columns fit their words and long cells wrap, or cols: [width, ...]. heat: [columns shaded by number], fills: {"row,column": colour}, both from 0
+sticker: name (thumbs-up, heart, star, check, cross, question, idea, warning, fire, me...), size (64)
+image, video: src (assets/... from write_file, or http), poster
+stroke: d (SVG path from x, y), tool, color, width
+pagecard: target, the page id it opens
+Stickies, texts and shapes also take bold, italic, underline, align, list and link (an address). Words can mention a page: @Page name (page <id>).
+Colours: yellow, orange, pink, green, blue, purple, grey, white for fill (transparent too); ink, terracotta, blue, green, purple for color; any CSS name (red) or #hex for both.
+Without x, y an item is placed for you, clear of what is there; with section (an id or a ref) inside that section. ref names an item within this call, for connectors and section.`;
 
 export const BOARD_TOOLS = [
   {
     name: "get_whiteboard",
-    description: "Read a whiteboard: its pages (each with its parent when it is a subpage) and, for one page, every item in front-to-back order with its id, kind, box (x, y, w, h), words, section and connections. A mention of a page reads @Page name (page <id>) and a link [Page name] (page <id>); a page card names its target. Read it before you change it: the user may have moved things.",
+    description: "Read a whiteboard: its pages and every item on one of them, back to front, a line each: id, kind, box, words, section, ends. Defaults are left out (rect, 16 px, no border, elbow, one arrow head). cut on a table names cells (\"row,column\") whose words don't fit. Read it before you change it: the user may have moved things.",
     inputSchema: obj({ id, page }, ["id"]),
   },
   {
     name: "add_items",
-    description: "Add stickies, texts, shapes, sections, connectors, stickers, images, videos, tables or strokes to a whiteboard in one go. A table is {type: \"table\", rows: [[...], ...]}. Items without x, y are placed for you, right of (or under) what is on the page already, laid out as layout says; items with a section go inside it. A connector names its ends by item id or by the ref of an item in this same call. layout flow lays the items out left to right along the connectors of this call, for flow charts and processes. Everything lands at once and the user watches it appear.",
+    description: ADD,
     inputSchema: obj({
       id, page,
-      items: { type: "array", items: obj(itemFields, ["kind"]), description: "The items, in order." },
-      layout: { type: "string", enum: LAYOUTS, description: "How to place items without x, y: row (default), column, grid or flow." },
+      items: list(obj({ ref: str, type: str, ...itemFields }, ["kind"])),
+      layout: { type: "string", enum: LAYOUTS, description: "For items without x, y: row (default), column, grid, or flow: left to right along this call's connectors." },
     }, ["id", "items"]),
   },
   {
     name: "update_items",
-    description: "Change items on a whiteboard: give each item's id and the fields to change; null removes a field. Moving a section moves what is in it. Locked items refuse changes other than unlocking.",
-    inputSchema: obj({
-      id,
-      items: { type: "array", items: { type: "object", properties: { id: str("The item's id."), ...itemFields }, required: ["id"] }, description: "Each {id, ...fields}." },
-    }, ["id", "items"]),
+    description: "Change items: each {id, ...fields to change}, the same fields as add_items; null takes one off. page moves an item to another page, a section with what it holds. Moving a section moves what is in it; section: null takes an item out. Give a table all its rows.",
+    inputSchema: obj({ id, items: list({ type: "object", properties: { id: str, page: str, ...bare }, required: ["id"] }) }, ["id", "items"]),
   },
   {
     name: "remove_items",
-    description: "Remove items from a whiteboard. Connectors on a removed item go with it; what was in a removed section stays, outside it.",
-    inputSchema: obj({ id, ids: { type: "array", items: { type: "string" }, description: "The item ids." } }, ["id", "ids"]),
+    description: "Remove items from a whiteboard. Connectors on a removed item go too; what was in a removed section stays.",
+    inputSchema: obj({ id, ids: list(str) }, ["id", "ids"]),
   },
   {
     name: "connect",
-    description: "Draw a connector from one item to another on a whiteboard. It leaves and enters at the sides that face each other unless you name them, and follows the items when they move.",
-    inputSchema: obj({ id, from: end, to: end, label: itemFields.label, route: itemFields.route, head: itemFields.head, dash: itemFields.dash, color: itemFields.color }, ["id", "from", "to"]),
+    description: "Draw a connector between two items on a whiteboard. from and to: an item id, {item, side} or {x, y}. Without a side it takes the sides that face each other. It follows the items when they move.",
+    inputSchema: obj({ id, from: end, to: end, label: str, route: itemFields.route, head: itemFields.head, dash: bool, color: str }, ["id", "from", "to"]),
   },
   {
     name: "whiteboard_ops",
-    description: "Low-level: apply board ops to a whiteboard in one atomic batch, for what the other tools don't cover. Ops: item.add {id?, item, at?}, item.update {id, set} (null removes a field), table.cells {id, cells: {\"row,column\": text}} (from 0; the other cells stay), item.remove {id}, page.add {page: {name, parent?}}, page.update {id, set} (set.parent nests it), page.remove {id, force?} (force also removes its items and subpages), page.move {id, at} (at: its place among its siblings), order.set {order}, group {ids, group?}, ungroup {ids | group}. If one op fails, none land.",
-    inputSchema: obj({ id, ops: { type: "array", items: { type: "object" }, description: "The ops." } }, ["id", "ops"]),
+    description: "Board ops in one batch, all or none, for what the other tools don't cover: item.add {id?, item, at?}, item.update {id, set} (null takes a field off), table.cells {id, cells: {\"row,column\": text}} (from 0; the other cells stay), item.remove {id}, page.add {page: {name, parent?}}, page.update {id, set}, page.remove {id, force?} (force: with its items and subpages), page.move {id, at} (its place among its siblings), order.set {order} (ids, back to front), group {ids}, ungroup {ids}. Items have the fields of add_items.",
+    inputSchema: obj({ id, ops: list({ type: "object" }) }, ["id", "ops"]),
   },
 ];
 
-export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
-  const pretty = (v) => JSON.stringify(v, null, 2);
+// An answer: JSON with a line for each thing in a list.
+export function lines(o) {
+  const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+  return `{${Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => `${JSON.stringify(k)}: ${Array.isArray(v) && v.length && v.every(isObj) ? `[\n${v.map((x) => JSON.stringify(x)).join(",\n")}\n]` : JSON.stringify(v)}`).join(",\n")}}`;
+}
 
+export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
   async function load(aid, { write = true } = {}) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
@@ -138,37 +123,127 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
   }
 
   // An item as the agent reads it: its box filled in, its section and its words named, a mention of a page as
-  // `@Page name (page <id>)` and a link as `[Page name] (page <id>)`.
+  // `@Page name (page <id>)` and a link as `[Page name] (page <id>)`. What is as it is when nobody says is left out.
+  const plainly = { border: 0, textSize: 16, bold: false, italic: false, underline: false, dash: false, locked: false, route: "elbow", head: "end", header: true };
   function describe(b, k) {
     const nameOf = (pid) => b.pages.find((q) => q.id === pid)?.name ?? null;
     const it = mapItemWords(b.items[k], (s) => describeRefs(s, nameOf));
     const out = { id: k, kind: it.kind };
-    if (it.kind === "connector") {
-      Object.assign(out, { from: it.from, to: it.to });
-      for (const f of ["label", "route", "head", "dash", "color"]) if (it[f] != null) out[f] = it[f];
+    if (it.kind !== "connector") { const bx = boxOf(it, k); Object.assign(out, { x: Math.round(bx.x), y: Math.round(bx.y), w: Math.round(bx.w), h: Math.round(bx.h) }); }
+    if (it.parent) out.section = it.parent;
+    for (const f of FIELDS[it.kind] || []) {
+      const v = it[f];
+      if (v == null || f in out || v === plainly[f] || (f === "shape" && v === "rect") || (f === "size" && it.kind === "text" && v === 16) || (f === "align" && v === (it.kind === "shape" ? "center" : "left")) || ["rot", "initial"].includes(f)) continue;
+      out[f] = f === "d" && v.length > 200 ? `${v.slice(0, 200)}…` : v;
+    }
+    if (it.kind === "pagecard") out.targetName = nameOf(it.target) ?? DELETED;
+    if (it.kind === "table") { const g = tableGrid(it); if (!g.wraps && g.cut.length) out.cut = g.cut; }
+    if (it.author && (it.kind === "sticky" || it.kind === "sticker")) out.author = it.author;
+    for (const f of ["group", "locked"]) if (it[f]) out[f] = it[f];
+    return out;
+  }
+
+  // Fields an agent may give an item, under the names they are stored by, its words with their page mentions. where:
+  // how to name the item in an error. A field the kind doesn't have is refused: it would do nothing.
+  function fieldsOf(src, kind, b, where) {
+    const it = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (["ref", "id", "kind", "section", "from", "to", "page"].includes(k) || v === undefined) continue;
+      const f = k === "type" && kind !== "shape" ? "kind" : fieldOf(kind, k);
+      if (f === "kind") { if (v !== kind) throw new ToolError(`${where}: it is a ${kind}, and type says ${JSON.stringify(v)}; ${src.id ? "an item's kind can't change" : "give kind alone"}`); continue; }
+      if (!f || ["author", "parent"].includes(k)) throw new ToolError(`${where}: ${k === "parent" ? "use section" : noField(kind, k)}`);
+      it[f] = f === "rows" && Array.isArray(v) ? v.map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? "" : String(c))) : r)) : v;
+    }
+    return mapItemWords(it, (s) => storeRefs(s, b.pages));
+  }
+
+  // A table whose columns suit its words. it: as it will be; given: what the agent set; was: as it is now. Widths a
+  // person or an agent set stay, and so does a width of the whole that isn't the one it would have by itself.
+  function fitTable(it, given = it, was = null) {
+    if (!Array.isArray(it.rows) || !it.rows.length || !it.rows.every((r) => Array.isArray(r) && r.length)) return {};
+    const set = {}, sum = (a) => a.reduce((x, y) => x + y, 0), n = Math.max(...it.rows.map((r) => r.length));
+    if (given.cols != null) {
+      if (!Array.isArray(given.cols) || given.cols.length !== n || !given.cols.every((w) => w > 0)) return {};       // (the op refuses it)
+      set.w = given.w ?? sum(given.cols);
     } else {
-      const bx = boxOf(it, k);
-      Object.assign(out, { x: Math.round(bx.x), y: Math.round(bx.y), w: Math.round(bx.w), h: Math.round(bx.h) });
-      for (const f of ["shape", "text", "title", "fill", "color", "size", "textSize", "bold", "italic", "underline", "align", "border", "name", "src", "poster", "tool", "author", "group", "locked", "list", "link", "rows", "header", "heat", "fills"]) {
-        if (it[f] != null) out[f] = it[f];
+      const grid = was && tableGrid(was), same = (x) => x.cols.every((v, i) => Math.abs(v - was.cols[i]) < 2) && Math.abs(x.w - was.w) < 2;
+      const own = was && (grid.wraps ? same(fitCols(was)) : was.w === grid.cols.length * TABLE_COL);
+      if (!was || !grid.wraps || own || same(fitCols(was, was.w))) Object.assign(set, fitCols(it, given.w ?? (was && !own ? was.w : null)));
+      else if (n !== grid.cols.length) { const cols = Array.from({ length: n }, (_, i) => was.cols[i] ?? Math.round(sum(was.cols) / was.cols.length)); Object.assign(set, { cols, w: given.w ?? Math.round(was.w * sum(cols) / sum(was.cols)) }); }
+    }
+    const need = (t) => tableGrid({ ...t, h: 0 }).h, next = { ...it, ...set };
+    if (set.cols || given.cols || was) {
+      const low = need(next);
+      set.h = Math.max(low, given.h ?? (was ? low + Math.max(0, Math.round((was.h || 0) - (tableGrid(was).wraps ? need(was) : was.rows.length * 36))) : 0));
+    }
+    return set;
+  }
+
+  // What the agent should know of items as they ended up: cells and titles that don't fit, and what stands outside the
+  // section it belongs to.
+  function unfit(b, ids) {
+    const out = [];
+    for (const k of new Set(ids)) {
+      const it = b.items[k], sec = b.items[it?.parent];
+      if (sec && it.kind !== "connector") {
+        const bx = boxOf(it, k), mid = { x: bx.x + bx.w / 2, y: bx.y + bx.h / 2, w: 0, h: 0 };
+        if (!contains(sec, it.kind === "text" ? mid : bx)) out.push(`${k} belongs to section ${it.parent} but stands outside its frame (${sec.x}, ${sec.y}, ${sec.w} x ${sec.h})`);
       }
-      if (it.parent) out.section = it.parent;
-      if (it.kind === "stroke") out.d = it.d.length > 400 ? `${it.d.slice(0, 400)}…` : it.d;
-      if (it.kind === "pagecard") { out.target = it.target; out.targetName = nameOf(it.target) ?? DELETED; }
+      if (it?.kind === "table") {
+        const g = tableGrid(it), cells = g.cut.slice(0, 12).map((c) => { const [y, x] = c.split(",").map(Number); return `${c} (${JSON.stringify(String(it.rows[y][x]).slice(0, 30))})`; }).join(", ");
+        if (cells) out.push(g.wraps ? `table ${k}: a word is wider than its column in cell ${cells}; give a larger w or cols, or a smaller size` : `table ${k}: the words are cut in cell ${cells}; update_items with rows or cols makes them wrap`);
+      } else if (it?.kind === "section" && it.title && textWidth(it.title, it.size || TITLE_SIZE) > it.w) out.push(`section ${k}: its title is cut at ${Math.round(it.w)} wide; shorten it, or give a larger w or a smaller size`);
     }
     return out;
   }
 
-  // Fields an agent may give, as stored on an item.
-  function fieldsOf(src) {
-    const it = {};
-    for (const [k, v] of Object.entries(src)) {
-      if (["ref", "id", "section", "from", "to"].includes(k) || v === undefined) continue;
-      if (!(k in itemFields)) throw new ToolError(`unknown field ${k}`);
-      if (k === "type") { if (src.kind != null && src.kind !== v) throw new ToolError(`kind ${src.kind} and type ${v} differ`); it.kind = v; continue; }
-      it[k] = v;
+  // Items placed in a section: where each goes, relative to the first, in columns that fit its width.
+  function inside(sizes, width = null) {
+    const size = (pos) => ({ w: Math.max(...pos.map((q, i) => q.x + sizes[i].w)), h: Math.max(...pos.map((q, i) => q.y + sizes[i].h)) });
+    let pos = arrange(sizes, sizes.length <= 3 ? "row" : "grid", INNER), s = size(pos);
+    if (width != null && s.w > width - 2 * TIGHT) {
+      const cols = Math.max(1, Math.floor((width - 2 * TIGHT + INNER) / (Math.max(...sizes.map((q) => q.w)) + INNER)));
+      pos = arrange(sizes, "grid", INNER, cols);
+      s = size(pos);
     }
-    return it;
+    return { pos, ...s };
+  }
+  const padOf = (room, need) => Math.max(TIGHT, Math.min(PAD, Math.floor((room - need) / 2)));
+  // In a section that is there: under what it holds. ids: the items, already on the board b. Returns [{id, x, y}].
+  function under(b, sid, ids) {
+    const sec = boxOf(b.items[sid], sid), mine = new Set(ids);
+    const held = Object.entries(b.items).filter(([k, it]) => it.parent === sid && it.kind !== "connector" && !mine.has(k)).map(([k, it]) => boxOf(it, k));
+    const n = inside(ids.map((k) => boxOf(b.items[k], k)), sec.w);
+    const x0 = sec.x + padOf(sec.w, n.w), y0 = held.length ? Math.max(sec.y + TIGHT, ...held.map((q) => q.y + q.h + INNER)) : sec.y + padOf(sec.h, n.h);
+    return ids.map((k, i) => ({ id: k, x: Math.round(x0 + n.pos[i].x), y: Math.round(y0 + n.pos[i].y) }));
+  }
+  // The ops that make sections hold these of their items, and a note for each that grew.
+  function growFor(b, ids, notes) {
+    const ops = [];
+    for (const sid of new Set(ids.map((k) => b.items[k]?.parent).filter(Boolean))) {
+      const sec = boxOf(b.items[sid], sid), u = union(ids.filter((k) => b.items[k].parent === sid).map((k) => boxOf(b.items[k], k)));
+      const w = Math.max(sec.w, Math.round(u.x + u.w + TIGHT - sec.x)), h = Math.max(sec.h, Math.round(u.y + u.h + TIGHT - sec.y));
+      if (w === sec.w && h === sec.h) continue;
+      const now = { ...sec, w, h }, on = pageOfItem(b, b.items[sid]), held = new Set([sid, ...heldBy(b, sid)]);
+      const over = Object.entries(b.items).filter(([k, it]) => !held.has(k) && it.kind !== "connector" && pageOfItem(b, it) === on && k !== b.items[sid].parent && hits(now, boxOf(it, k)) && !hits(sec, boxOf(it, k))).map(([k]) => k);
+      ops.push({ op: "item.update", id: sid, set: { w, h } });
+      notes.push(`section ${sid} grew from ${sec.w} x ${sec.h} to ${w} x ${h} to hold what is in it${over.length ? `, and now covers ${over.slice(0, 8).join(", ")}: move ${over.length === 1 ? "it" : "them"}` : ""}`);
+    }
+    return ops;
+  }
+  const hits = (p, q) => p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h;
+  // The board after the ops; an error names the item it is about. name(i): the item of op i.
+  function apply(b, ops, name) {
+    try { return applyBoardOps(b, ops).board; } catch (e) {
+      if (!(e instanceof OpError)) throw e;
+      throw new ToolError(`Nothing was changed. ${e.message.replace(/^op (\d+) \([\w.]+\)/, (all, n) => name(n - 1) ?? all)}`);
+    }
+  }
+  // The one page the items at a connector's ends are on.
+  function pageOfEnds(b, it, d) {
+    const on = [...new Set([it.from, it.to].map((e) => b.items[e.item]).filter(Boolean).map((x) => pageOfItem(b, x)))];
+    if (on.length > 1) throw new ToolError(`a connector joins items on one page; ${it.from.item} is on page ${on[0]} and ${it.to.item} on page ${on[1]}`);
+    return on[0] ?? d;
   }
 
   // A connector end: an existing id, a ref from this call, {item, side} or {x, y}.
@@ -200,7 +275,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       const { a, b } = await load(aid, { write: false });
       const pid = pageFor(b, p);
       const items = ordered(b).filter((k) => pageOfItem(b, b.items[k]) === pid).map((k) => describe(b, k));
-      return pretty({
+      return lines({
         id: a.id, title: a.title, url: artifactLink(a.id, `#page-${enc(pid)}`),
         versions: await versionCount(client, aid),
         pages: pageList(b),
@@ -226,7 +301,9 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           if (refs.has(String(src.ref))) throw new ToolError(`ref ${JSON.stringify(src.ref)} is used twice`);
           refs.set(String(src.ref), nid);
         }
-        return { src, id: nid, it: mapItemWords({ ...fieldsOf(src), page: pid }, (s) => storeRefs(s, b.pages)) };
+        const where = `item ${i + 1}${src.ref != null ? ` (${src.ref})` : ""}`;
+        if (src.page != null && src.page !== pid) throw new ToolError(`${where}: page goes beside items, one page for the whole call`);
+        return { src, id: nid, it: { kind: src.kind, ...fieldsOf(src, src.kind, b, where), page: pid } };
       });
       const byId = new Map(list.map((e) => [e.id, e]));
 
@@ -235,10 +312,11 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (it.kind === "connector") {
           it.from = endOf(src.from, refs, b, "from");
           it.to = endOf(src.to, refs, b, "to");
+          it.page = pageOfEnds(b, it, pid);
           continue;
         }
         if (!["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind)) it.author ??= who;
-        if (it.kind === "table" && Array.isArray(it.rows)) it.rows = it.rows.map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? "" : String(c))) : r));
+        if (it.kind === "table") { e.asked = it.h; Object.assign(it, fitTable(it)); }
         if (it.kind === "sticky") { it.fill ??= "yellow"; it.text ??= ""; }
         if (it.kind === "shape") { it.shape ??= "rect"; it.fill ??= "grey"; it.text ??= ""; }
         if (it.kind === "section") it.title ??= "";
@@ -247,7 +325,8 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           const s = String(src.section);
           const sid = refs.get(s) ?? s;
           const sec = byId.get(sid)?.it ?? b.items[sid];
-          if (!sec || sec.kind !== "section") throw new ToolError(`section ${JSON.stringify(src.section)} is not a section`);
+          if (!sec || sec.kind !== "section") throw new ToolError(`section ${JSON.stringify(src.section)} is not a section${sec ? `, it is a ${sec.kind}` : ""}`);
+          if (b.items[sid] && pageOfItem(b, b.items[sid]) !== pid) throw new ToolError(`section ${sid} is on page ${pageOfItem(b, b.items[sid])}: give page: ${JSON.stringify(pageOfItem(b, b.items[sid]))}`);
           it.parent = sid;
         }
         if ((it.x == null) !== (it.y == null)) throw new ToolError(`${it.kind}: give both x and y, or neither`);
@@ -255,39 +334,48 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       }
 
       const placed = (e) => isNum(e.it.x) && isNum(e.it.y);
-      const ops = [];
+      const notes = [];
 
-      // Inside sections: unplaced items stand in a grid in their section, under what it holds already.
+      // A new section fits what goes in it: what has no place stands in a grid, and what has one counts when the
+      // section has one too. One whose size was given keeps it while its things fit.
       const kids = new Map();
-      for (const e of list) if (e.it.parent && e.it.kind !== "connector" && !placed(e)) {
+      for (const e of list) if (e.it.parent && e.it.kind !== "connector") {
         if (!kids.has(e.it.parent)) kids.set(e.it.parent, []);
         kids.get(e.it.parent).push(e);
       }
-      const inner = new Map();      // section id -> {rel: [{e, x, y}], w, h}
-      for (const [sid, group] of kids) {
-        const sizes = group.map((e) => sizeOf(e.it));
-        const pos = arrange(sizes, group.length <= 3 ? "row" : "grid", 32);
-        const w = Math.max(...pos.map((q, i) => q.x + sizes[i].w)), h = Math.max(...pos.map((q, i) => q.y + sizes[i].h));
-        inner.set(sid, { rel: group.map((e, i) => ({ e, ...pos[i] })), w, h });
-      }
-      // A new section fits what goes in it.
-      for (const e of list) if (e.it.kind === "section" && inner.has(e.id)) {
-        const n = inner.get(e.id);
-        e.it.w = Math.max(e.it.w ?? 0, n.w + 2 * PAD);
-        e.it.h = Math.max(e.it.h ?? 0, n.h + 2 * PAD);
+      // Inner sections first, so an outer one knows how big they are.
+      const depth = (e) => { let d = 0, p = byId.get(e.it.parent); while (p && d < 50) { d++; p = byId.get(p.it.parent); } return d; };
+      for (const e of list.filter((x) => x.it.kind === "section").sort((x, y) => depth(y) - depth(x))) {
+        const mine = kids.get(e.id) || [], loose = mine.filter((k) => !placed(k)), set = placed(e) ? mine.filter(placed) : [];
+        const asked = { w: e.it.w, h: e.it.h };
+        let needW = 0, needH = 0;
+        if (set.length) { const u = union(set.map((k) => ({ x: k.it.x, y: k.it.y, ...sizeOf(k.it) }))); needW = u.x + u.w - e.it.x; needH = u.y + u.h - e.it.y; }
+        if (loose.length) {
+          const n = inside(loose.map((k) => sizeOf(k.it)), asked.w ?? null), top = set.length ? needH + INNER - PAD : 0;
+          e.inner = { loose, pos: n.pos, padX: asked.w ? padOf(asked.w, n.w) : PAD, padY: asked.h && !top ? padOf(asked.h, n.h) : PAD, top };
+          needW = Math.max(needW, e.inner.padX + n.w);
+          needH = Math.max(needH, top + e.inner.padY + n.h);
+        }
+        if (!mine.length) continue;
+        const fit = (v, room) => (v == null ? room + PAD : Math.max(v, room + TIGHT));
+        e.it.w = fit(asked.w, needW);
+        e.it.h = fit(asked.h, needH);
+        if (asked.w < e.it.w || asked.h < e.it.h) notes.push(`section ${e.src.ref ?? e.id} is ${e.it.w} x ${e.it.h}, larger than you gave (${asked.w ?? "any"} x ${asked.h ?? "any"}), to hold what is in it`);
       }
 
       // The rest: placed together, right of (or under) what the page holds, as layout says.
       const top = list.filter((e) => e.it.kind !== "connector" && !placed(e) && !e.it.parent);
       if (top.length) {
-        const sizes = top.map((e) => sizeOf(e.it));
+        // Room for the titles that stand above sections, where they are large.
+        const head = Math.max(0, ...top.map((e) => titleRoom(e.it) - 25));
+        const sizes = top.map((e) => { const q = sizeOf(e.it); return { w: q.w, h: q.h + head }; });
         let rel;
         if (layout === "flow") {
           const keys = new Set(top.map((e) => e.id));
           const edges = list.filter((e) => e.it.kind === "connector" && keys.has(e.it.from.item) && keys.has(e.it.to.item)).map((e) => [e.it.from.item, e.it.to.item]);
           // What the connectors join flows left to right; anything else stands in a row under it.
           const joined = new Set(edges.flat());
-          const f = flow(top.map((e, i) => ({ key: e.id, ...sizes[i] })).filter((n) => joined.has(n.key)), edges);
+          const f = flow(top.map((e, i) => ({ key: e.id, ...sizes[i] })).filter((n) => joined.has(n.key)), edges, { gapX: Math.max(96, ...list.filter((e) => e.it.kind === "connector" && e.it.label).map((e) => Math.ceil(textWidth(e.it.label, 13)) + 60)) });
           const fh = joined.size ? Math.max(...top.map((e, i) => (joined.has(e.id) ? f[e.id].y + sizes[i].h : 0))) + GAP * 2 : 0;
           const rest = top.map((e, i) => [e, i]).filter(([e]) => !joined.has(e.id));
           const row = arrange(rest.map(([, i]) => sizes[i]), "row", GAP);
@@ -296,7 +384,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         } else rel = arrange(sizes, layout, GAP);
         const W = Math.max(...rel.map((q, i) => q.x + sizes[i].w)), H = Math.max(...rel.map((q, i) => q.y + sizes[i].h));
         const spot = freeSpot(b, pid, W, H);
-        top.forEach((e, i) => { e.it.x = Math.round(spot.x + rel[i].x); e.it.y = Math.round(spot.y + rel[i].y); });
+        top.forEach((e, i) => { e.it.x = Math.round(spot.x + rel[i].x); e.it.y = Math.round(spot.y + rel[i].y + head); });
         // In a flow, a connector back to an earlier item runs round the row, not back through it: out of the
         // bottom and into the bottom, the next one over the top, and so on.
         if (layout === "flow") {
@@ -313,33 +401,43 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         }
       }
 
-      // Children of sections, now their sections have a place.
-      for (const [sid, n] of inner) {
-        const sec = byId.get(sid)?.it ?? b.items[sid];
-        let x0 = sec.x + PAD, y0 = sec.y + PAD;
-        if (!byId.has(sid)) {
-          // An existing section: under what it holds already, and grown to fit.
-          const held = Object.entries(b.items).filter(([, it]) => it.parent === sid && it.kind !== "connector").map(([k, it]) => boxOf(it, k));
-          if (held.length) y0 = Math.max(...held.map((q) => q.y + q.h)) + 32;
-          const sb = boxOf(sec, sid);
-          const needW = x0 - sb.x + n.w + PAD, needH = y0 - sb.y + n.h + PAD;
-          if (needW > sb.w || needH > sb.h) ops.push({ op: "item.update", id: sid, set: { w: Math.max(sb.w, Math.round(needW)), h: Math.max(sb.h, Math.round(needH)) } });
-        }
-        for (const r of n.rel) { r.e.it.x = Math.round(x0 + r.x); r.e.it.y = Math.round(y0 + r.y); }
+      // What goes into a section that was there gets its place below, once its size is known.
+      const waiting = new Map();
+      for (const e of list) if (b.items[e.it.parent] && e.it.kind !== "connector" && !placed(e)) { if (!waiting.has(e.it.parent)) waiting.set(e.it.parent, []); waiting.get(e.it.parent).push(e); }
+      for (const g of waiting.values()) for (const e of g) { e.it.x = 0; e.it.y = 0; }
+
+      // What is in a new section, now the section has a place: outer sections first.
+      for (const e of list.filter((x) => x.inner).sort((x, y) => depth(x) - depth(y))) {
+        const { loose, pos, padX, padY, top } = e.inner;
+        loose.forEach((k, i) => { k.it.x = Math.round(e.it.x + padX + pos[i].x); k.it.y = Math.round(e.it.y + top + padY + pos[i].y); });
       }
 
       // Items given a spot inside an existing section join it.
       for (const e of list) {
-        if (e.it.kind === "connector" || e.it.parent || e.it.kind === "section" || e.src.section != null) continue;
+        if (e.it.kind === "connector" || e.it.parent || e.it.kind === "section" || e.src.section != null || !placed(e)) continue;
         const sec = sectionAt(b, pid, boxOf(e.it, e.id));
         if (sec) e.it.parent = sec;
       }
 
       for (const e of list) if (e.it.kind === "section") { const s = sizeOf(e.it); e.it.w = s.w; e.it.h = s.h; }
       const rank = (e) => (e.it.kind === "section" ? 0 : e.it.kind === "connector" ? 2 : 1);
-      const sorted = [...list].sort((x, y) => rank(x) - rank(y));
-      ops.unshift(...sorted.map((e) => ({ op: "item.add", id: e.id, item: e.it })));
-      await send(a.id, ops);
+      const sorted = [...list].sort((x, y) => rank(x) - rank(y) || (rank(x) ? 0 : depth(x) - depth(y)));
+      // In a section that was there: under what it holds, and the section grows to fit. What a new section in it holds
+      // goes along.
+      const ops = sorted.map((e) => ({ op: "item.add", id: e.id, item: e.it }));
+      const name = (i) => { const e = sorted[i]; return e && `item ${list.indexOf(e) + 1} (${e.src.ref ?? e.it.kind})`; };
+      let after = apply(b, ops, name);
+      for (const [sid, g] of waiting) for (const at of under(after, sid, g.map((e) => e.id))) {
+        const e = byId.get(at.id), dx = at.x - e.it.x, dy = at.y - e.it.y;
+        for (const k of heldBy(after, at.id)) { const c = byId.get(k)?.it; if (isNum(c?.x)) { c.x += dx; c.y += dy; } }
+        e.it.x = at.x; e.it.y = at.y;
+      }
+      if (waiting.size) after = apply(b, ops, name);
+      const more = growFor(after, [...waiting.values()].flat().map((e) => e.id), notes);
+      if (more.length) { ops.push(...more); after = apply(b, ops, name); }
+      for (const e of list) if (e.asked > 0 && e.asked < e.it.h) notes.push(`table ${e.src.ref ?? e.id} is ${e.it.h} high, not ${e.asked}, to hold its words`);
+      const { results } = await send(a.id, ops);
+      notes.push(...results.map((r) => r.note).filter(Boolean), ...unfit(after, list.map((e) => e.id)));
       const out = list.map((e) => {
         const r = { id: e.id, kind: e.it.kind };
         if (e.src.ref != null) r.ref = e.src.ref;
@@ -347,49 +445,87 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (e.it.parent) r.section = e.it.parent;
         return r;
       });
-      return pretty({ added: out, url: artifactLink(a.id, `#page-${enc(pid)}`) });
+      return lines({ added: out, ...(notes.length ? { notes } : {}), url: artifactLink(a.id, `#page-${enc(pid)}`) });
     },
 
     async update_items({ id: aid, items }) {
       if (!Array.isArray(items) || !items.length) throw new ToolError("items is a list of {id, ...fields}");
       const { a, b } = await load(aid);
-      const ops = [];
-      const moved = new Set();
+      const ops = [], notes = [], given = new Map();
+      const pageNow = (k) => given.get(k)?.page ?? pageOfItem(b, b.items[k]);
       for (const src of items) {
         if (!src || typeof src.id !== "string") throw new ToolError("each item needs its id");
         const it = b.items[src.id];
         if (!it) throw new ToolError(`no item ${JSON.stringify(src.id)}`);
-        const set = {};
-        for (const [k, v] of Object.entries(src)) {
-          if (k === "id" || k === "ref" || k === "kind") continue;
-          if (k === "section") { set.parent = v == null ? null : v; continue; }
-          if (k === "from" || k === "to") { set[k] = endOf(v, new Map(), b, k); continue; }
-          if (!(k in itemFields)) throw new ToolError(`unknown field ${k}`);
-          set[k] = k === "text" && typeof v === "string" ? storeRefs(v, b.pages) : k === "rows" && Array.isArray(v) ? mapItemWords({ rows: v }, (s) => storeRefs(s, b.pages)).rows : v;
+        if (src.kind != null && src.kind !== it.kind) throw new ToolError(`${src.id} is a ${it.kind}; an item's kind can't change: remove it and add a ${src.kind}`);
+        const set = fieldsOf(src, it.kind, b, src.id);
+        if (src.page !== undefined) set.page = pageFor(b, src.page ?? "none");
+        if (src.section !== undefined) set.parent = src.section;
+        for (const k of ["from", "to"]) if (src[k] !== undefined) { if (it.kind !== "connector") throw new ToolError(`${src.id}: ${noField(it.kind, k)}`); set[k] = endOf(src[k], new Map(), b, k); }
+        if (it.kind === "table" && ["rows", "cols", "size", "header", "w"].some((k) => k in set)) {
+          const next = { ...it, ...set };
+          for (const k of Object.keys(next)) if (next[k] === null) delete next[k];
+          if (set.cols === null) delete set.cols;
+          Object.assign(set, fitTable(next, set, it));
+          if (set.h > src.h) notes.push(`table ${src.id} is ${set.h} high, not ${src.h}, to hold its words`);
         }
         if (!Object.keys(set).length) throw new ToolError(`nothing to change on ${src.id}`);
+        given.set(src.id, { ...given.get(src.id), ...set });
         ops.push({ op: "item.update", id: src.id, set });
-        // A section that moves takes what it holds along.
-        if (it.kind === "section" && (isNum(set.x) || isNum(set.y))) {
-          const dx = (isNum(set.x) ? set.x : it.x) - it.x, dy = (isNum(set.y) ? set.y : it.y) - it.y;
-          const inside = new Set([src.id]);
-          let grew = true;
-          while (grew) {
-            grew = false;
-            for (const [k, c] of Object.entries(b.items)) if (c.parent && inside.has(c.parent) && !inside.has(k)) { inside.add(k); grew = true; }
-          }
-          inside.delete(src.id);
-          for (const k of inside) {
-            if (moved.has(k) || items.some((q) => q.id === k && (q.x != null || q.y != null))) continue;
-            const c = b.items[k];
-            if (c.locked || !isNum(c.x)) continue;
-            moved.add(k);
-            ops.push({ op: "item.update", id: k, set: { x: Math.round(c.x + dx), y: Math.round(c.y + dy) } });
-          }
+      }
+      // A section and what goes in it are on one page.
+      for (const [k, set] of given) {
+        if (set.parent == null) continue;
+        const sec = b.items[set.parent];
+        if (sec?.kind !== "section") throw new ToolError(`section ${JSON.stringify(set.parent)} is not a section${sec ? `, it is a ${sec.kind}` : ""}`);
+        if (pageNow(set.parent) !== pageNow(k)) throw new ToolError(`section ${set.parent} is on page ${pageNow(set.parent)} and ${k} on page ${pageNow(k)}: give ${k} page: ${JSON.stringify(pageNow(set.parent))} too`);
+      }
+      // A section that moves takes what it holds along.
+      const moved = new Set();
+      for (const [k, set] of given) {
+        const it = b.items[k];
+        if (it.kind !== "section" || !(isNum(set.x) || isNum(set.y))) continue;
+        const dx = (isNum(set.x) ? set.x : it.x) - it.x, dy = (isNum(set.y) ? set.y : it.y) - it.y;
+        for (const c of heldBy(b, k)) {
+          const q = b.items[c], own = given.get(c);
+          if (moved.has(c) || own?.x != null || own?.y != null || q.locked || !isNum(q.x)) continue;
+          moved.add(c);
+          ops.push({ op: "item.update", id: c, set: { x: Math.round(q.x + dx), y: Math.round(q.y + dy) } });
         }
       }
-      await send(a.id, ops);
-      return pretty({ updated: items.map((q) => q.id), ...(moved.size ? { movedWithSection: [...moved] } : {}), url: artifactLink(a.id) });
+      // Where things end up. What goes into a section without a spot of its own is placed in it; what goes to another
+      // page keeps its spot there, or all of it moves clear of what that page holds.
+      const name = (i) => ops[i]?.id;
+      let after = apply(b, ops, name);
+      const still = (k) => { const s = given.get(k); return s.x == null && s.y == null && after.items[k].kind !== "connector"; };
+      const left = (k) => pageOfItem(after, after.items[k]) !== pageOfItem(b, b.items[k]);
+      const into = new Map(), away = new Map(), spots = [];
+      for (const [k, set] of given) {
+        if (!still(k)) continue;
+        const sec = set.parent != null ? after.items[set.parent] : null;
+        if (sec && (left(k) || !contains(boxOf(sec), boxOf(after.items[k], k)))) { if (!into.has(set.parent)) into.set(set.parent, []); into.get(set.parent).push(k); }
+        else if (!sec && left(k) && !given.has(after.items[k].parent)) { const p = pageOfItem(after, after.items[k]); if (!away.has(p)) away.set(p, []); away.get(p).push(k); }
+      }
+      const shift = (k, dx, dy) => { for (const c of [k, ...heldBy(after, k)]) if (isNum(after.items[c].x) && (c === k || !given.get(c)?.x)) spots.push({ op: "item.update", id: c, set: { x: Math.round(after.items[c].x + dx), y: Math.round(after.items[c].y + dy) } }); };
+      for (const [p, ks] of away) {
+        const mine = new Set(ks.flatMap((k) => [k, ...heldBy(after, k)]));
+        const there = Object.entries(after.items).filter(([k, it]) => !mine.has(k) && it.kind !== "connector" && pageOfItem(after, it) === p).map(([k, it]) => boxOf(it, k));
+        const u = union(ks.map((k) => boxOf(after.items[k], k)));
+        if (!there.some((q) => ks.some((k) => hits(q, boxOf(after.items[k], k))))) continue;
+        const spot = freeSpot({ ...after, items: Object.fromEntries(Object.entries(after.items).filter(([k]) => !mine.has(k))) }, p, u.w, u.h);
+        for (const k of ks) shift(k, spot.x - u.x, spot.y - u.y);
+      }
+      for (const [sid, ks] of into) for (const at of under(after, sid, ks)) shift(at.id, at.x - after.items[at.id].x, at.y - after.items[at.id].y);
+      const locked = spots.find((o) => after.items[o.id].locked);
+      if (locked) throw new ToolError(`${locked.id} is locked; give it locked: false first`);
+      if (spots.length) { ops.push(...spots); after = apply(b, ops, name); }
+      const sized = [...given].filter(([k, s]) => after.items[k].kind === "table" && "h" in s).map(([k]) => k);
+      const more = growFor(after, [...new Set([...into.values()].flat().concat(sized))], notes);
+      if (more.length) { ops.push(...more); after = apply(b, ops, name); }
+      const { results } = await send(a.id, ops);
+      notes.push(...results.map((r) => r.note).filter(Boolean), ...unfit(after, given.keys()));
+      const now = [...given.keys()].filter((k) => spots.some((o) => o.id === k) || sized.includes(k)).map((k) => { const bx = boxOf(after.items[k], k); return { id: k, page: pageOfItem(after, after.items[k]), x: bx.x, y: bx.y, w: Math.round(bx.w), h: Math.round(bx.h) }; });
+      return lines({ updated: [...given.keys()], ...(moved.size ? { movedWithSection: [...moved] } : {}), ...(now.length ? { now } : {}), ...(notes.length ? { notes: [...new Set(notes)] } : {}), url: artifactLink(a.id) });
     },
 
     async remove_items({ id: aid, ids }) {
@@ -413,19 +549,27 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     async connect({ id: aid, from, to, ...rest }) {
       const { a, b } = await load(aid);
       const it = { kind: "connector", from: endOf(from, new Map(), b, "from"), to: endOf(to, new Map(), b, "to") };
-      const fromItem = b.items[it.from.item] ?? b.items[it.to.item];
-      if (fromItem) it.page = pageOfItem(b, fromItem);
+      it.page = pageOfEnds(b, it);
       for (const [k, v] of Object.entries(rest)) if (v != null) it[k] = v;
       const nid = newId();
       await send(a.id, [{ op: "item.add", id: nid, item: it }]);
-      return pretty({ connector: nid, from: it.from, to: it.to, url: artifactLink(a.id, `#item-${enc(nid)}`) });
+      return lines({ connector: nid, from: it.from, to: it.to, url: artifactLink(a.id, `#item-${enc(nid)}`) });
     },
 
     async whiteboard_ops({ id: aid, ops }) {
       if (!Array.isArray(ops) || !ops.length) throw new ToolError("ops is a list of board ops");
-      const { a } = await load(aid);
-      const r = await send(a.id, ops);
-      return pretty({ rev: r.rev, results: r.results, url: artifactLink(a.id) });
+      const { a, b } = await load(aid);
+      // A table gets columns that suit its words here too.
+      const fitted = ops.map((o) => {
+        if (o?.op === "item.add" && o.item?.kind === "table" && o.item.cols == null) return { ...o, item: { ...o.item, ...fitTable(o.item) } };
+        const it = o?.op === "item.update" && o.set?.rows && b.items[o.id];
+        return it && it.kind === "table" ? { ...o, set: { ...o.set, ...fitTable({ ...it, ...o.set }, o.set, it) } } : o;
+      });
+      const r = await send(a.id, fitted);
+      const notes = r.results.map((x) => x.note).filter(Boolean);
+      const tables = fitted.map((o, i) => (o.op === "table.cells" || o.item?.kind === "table" || b.items[o.id]?.kind === "table" ? r.results[i].id : null)).filter(Boolean);
+      if (tables.length) notes.push(...unfit((await load(aid, { write: false })).b, tables));
+      return lines({ rev: r.rev, results: r.results.map(({ note: _note, ...x }) => x), ...(notes.length ? { notes } : {}), url: artifactLink(a.id) });
     },
   };
 
@@ -436,7 +580,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       if (parent != null) pageFor(b, parent);
       const r = await send(a.id, [{ op: "page.add", page: { name, ...(parent != null ? { parent } : {}) } }]);
       const pid = r.results[0].id;
-      return pretty({ page: pid, name, ...(parent != null ? { parent } : {}), url: artifactLink(a.id, `#page-${enc(pid)}`), mention: `@[${cleanName(name)}](page:${pid})` });
+      return lines({ page: pid, name, ...(parent != null ? { parent } : {}), url: artifactLink(a.id, `#page-${enc(pid)}`), mention: `@${cleanName(name)} (page ${pid})` });
     },
     async move(aid, pid, at, parent) {
       const { a, b } = await load(aid);
@@ -446,13 +590,13 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       if (at != null) ops.push({ op: "page.move", id: pid, at });
       await send(a.id, ops);
       const { b: after } = await load(aid, { write: false });
-      return pretty({ page: pid, pages: pageList(after), url: artifactLink(a.id, `#page-${enc(pid)}`) });
+      return lines({ page: pid, pages: pageList(after), url: artifactLink(a.id, `#page-${enc(pid)}`) });
     },
     async rename(aid, pid, name) {
       const { a, b } = await load(aid);
       pageFor(b, pid);
       await send(a.id, [{ op: "page.update", id: pid, set: { name } }]);
-      return pretty({ page: pid, name, url: artifactLink(a.id, `#page-${enc(pid)}`) });
+      return lines({ page: pid, name, url: artifactLink(a.id, `#page-${enc(pid)}`) });
     },
     async remove(aid, pid, force) {
       const { a, b } = await load(aid);

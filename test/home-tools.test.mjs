@@ -33,6 +33,7 @@ test("MCP: search, folders, archive and pin", async () => {
   assert.equal(r.total, 1);
   assert.equal(r.results[0].hits[0].text, "We meet at the **lighthouse** at nine.");
   assert.equal(r.results[0].hits[0].url, `http://or.test/a/${a.id}?find=lighthouse#tab=t1`);
+  assert.deepEqual((await tool("search_artifacts", { query: "trip" })).results.map((x) => [x.titleMatches, x.hits]), [[true, []]], "a match in the title only is said");
   assert.match(await tool("search_artifacts", { query: "zzzz" }), /Nothing holds/);
   await assert.rejects(tool("search_artifacts", { query: " " }), /query is needed/);
 

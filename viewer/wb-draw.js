@@ -1,7 +1,7 @@
 // OpenRender whiteboard drawing: one DOM element per item (board-ops.js lists the kinds), in canvas pixels
 // inside the page's world layer. whiteboard.js places them and keeps them in step with the data.
 
-import { FILLS, INKS, SHAPES } from "./board-ops.js";
+import { FILLS, INKS, SHAPES, tableGrid } from "./board-ops.js";
 import { roundedPath, midpoint, boundsOfPoints } from "./board-geom.js";
 import { stickerSvg } from "./stickers.js";
 import { icon } from "./ui.js";
@@ -130,10 +130,13 @@ const numOf = (s) => {
   return m ? Number(m[1].replace(/,/g, "")) : null;
 };
 
-// A table item's element: rows of short words, the first one bold, cells filled or coloured by a heat map.
+// A table item's element: rows of short words, the first one bold, cells filled or coloured by a heat map. Its columns
+// and rows are as tableGrid (board-ops.js) has them.
 export function drawTable(it, ctx = {}) {
   const t = document.createElement("table");
-  t.className = "wb-tbl";
+  const grid = tableGrid(it);
+  t.className = grid.wraps ? "wb-tbl wraps" : "wb-tbl";
+  if (it.size > 0) t.style.fontSize = it.size + "px";
   const rows = Array.isArray(it.rows) ? it.rows : [[""]];
   const cols = Math.max(1, ...rows.map((r) => r.length));
   const head = it.header !== false;
@@ -143,11 +146,12 @@ export function drawTable(it, ctx = {}) {
     if (vals.length) heat.set(c, { min: Math.min(...vals), max: Math.max(...vals) });
   }
   const cg = document.createElement("colgroup");
-  for (let c = 0; c < cols; c++) { const col = document.createElement("col"); col.style.width = 100 / cols + "%"; cg.append(col); }
+  for (let c = 0; c < cols; c++) { const col = document.createElement("col"); col.style.width = grid.wraps ? (100 * grid.cols[c]) / it.w + "%" : 100 / cols + "%"; cg.append(col); }
   t.append(cg);
   const body = document.createElement("tbody");
   rows.forEach((r, ri) => {
     const tr = document.createElement("tr");
+    if (grid.wraps) tr.style.height = grid.rows[ri] + "px";
     for (let c = 0; c < cols; c++) {
       const td = document.createElement(ri === 0 && head ? "th" : "td");
       td.dataset.r = ri;
@@ -212,7 +216,8 @@ export function drawItem(id, it, ctx) {
       el = document.createElement("div");
       el.className = "wb-item wb-text";
       box(el, it.x, it.y);
-      if (it.w) el.style.maxWidth = it.w + "px";
+      // As wide as its words, up to w; centred or to the right it takes all of w, or there is nothing to align in.
+      if (it.w) el.style[it.align === "center" || it.align === "right" ? "width" : "maxWidth"] = it.w + "px";
       const t = textDiv(it.text, it, ctx);
       textStyle(t, it, 16);
       el.append(t);
@@ -227,6 +232,7 @@ export function drawItem(id, it, ctx) {
       const t = document.createElement("div");
       t.className = "wb-sec-title";
       t.textContent = it.title || "";
+      if (it.size > 0) { t.style.fontSize = it.size + "px"; t.style.lineHeight = "1.3"; }
       if (!it.title) t.dataset.empty = "Title";
       el.append(t);
       break;
@@ -315,7 +321,7 @@ export function drawItem(id, it, ctx) {
   return el;
 }
 
-// A connector through the points: the line, its heads, and its label halfway.
+// A connector through the points: the line, its heads, and its label halfway or at pts.label.
 export function drawConnector(id, it, pts) {
   const el = document.createElement("div");
   el.className = "wb-item wb-conn";
@@ -356,7 +362,7 @@ export function drawConnector(id, it, pts) {
   if (head === "both") arrow(local[0], local[1]);
   el.append(svg);
   if (it.label) {
-    const m = midpoint(local);
+    const m = pts.label ? { x: pts.label.x - x0, y: pts.label.y - y0 } : midpoint(local);
     const lab = document.createElement("div");
     lab.className = "wb-label";
     lab.textContent = it.label;

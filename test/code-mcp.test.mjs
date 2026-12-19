@@ -233,6 +233,16 @@ test("check_code: not run, waits for the run, errors with lines, and a run of an
 
   await C.ok("edit_code", { id, edits: [{ find: "Tip</h1>", replace: "Tips</h1>" }] });
   assert.equal((await C.ok("check_code", { id, wait: 0 })).ran, false);
+
+  // An open page says how long it has watched: its first moment isn't an answer, and doesn't replace a longer look.
+  const { hash: now } = await codeOf(id), report = (b) => http("POST", `/api/artifacts/${id}/code/report`, { hash: now, errors: [], ...b });
+  await report({ watched: 0 });
+  const asked = C.ok("check_code", { id });
+  await new Promise((r) => setTimeout(r, 300));
+  await report({ watched: 3 });
+  assert.match((await asked).note, /on the user's open page, watched for 3 seconds/);
+  await report({ watched: 0 });
+  assert.match((await C.ok("check_code", { id, wait: 0 })).note, /watched for 3 seconds/);
   const file = await C.ok("create_code", { kind: "code", language: "go", code: "package main\n" });
   assert.equal((await C.ok("check_code", { id: file.id })).runs, false);
 });
