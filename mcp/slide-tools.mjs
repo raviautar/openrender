@@ -4,6 +4,8 @@
 
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
+import { liftAside } from "../viewer/deck-ops.js";
+export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 
@@ -13,6 +15,8 @@ async function versionCount(client, aid) { try { return (await client.call("GET"
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string", description: "The deck's id, as list_artifacts or create_artifact gives it." };
+// A chart's numbers in few words: each series with its value at each label, the first ones where there are many.
+const chartWords = (c) => c.series.slice(0, 8).map((s) => `${s.name || "values"} ${s.values.slice(0, 12).map((v, i) => `${c.labels[i] ?? i + 1} ${v ?? "none"}`).join(", ")}${s.values.length > 12 ? ", ..." : ""}`).join("; ") + (c.series.length > 8 ? "; ..." : "");
 const slide = str("The slide: its id (from get_deck) or its number (1 is the first).");
 const transition = { type: "string", enum: ["none", "fade", "push", "magic"], description: "How the slide comes in when presenting: none, fade, push, or magic (Magic move: elements both slides show, matched by id or the same words, move and resize; the rest fade)." };
 const layoutHelp = LAYOUTS.map((l) => `${l.id}${layoutKeys(l).length ? ` (${layoutKeys(l).map((k) => k.key).join(", ")})` : ""}`).join("; ");
@@ -102,6 +106,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         const hash = html ? seen.note(aid, slidePath(s.file), contentHash(text)) : null;
         const notesHash = seen.note(aid, notesPath(s.id), contentHash(s.notes || ""));
         const words = slideParts(text).map((p) => p.image ? (p.empty ? `[picture placeholder]` : `[picture ${p.src}]`)
+          : p.missing && !p.words ? `[missing: ${p.placeholder}${p.chart ? `; its numbers: ${chartWords(p.chart)}` : ""}]` : p.chart ? `[${p.chart.type} chart${p.chart.title ? ` "${p.chart.title}"` : ""}: ${chartWords(p.chart)}]`
           : p.shape && !p.words ? `[shape ${p.shape}]` : p.empty ? `[placeholder: ${p.placeholder}]` : p.words);
         const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
         slides.push({
@@ -254,18 +259,4 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     },
   };
   return { handlers };
-}
-
-// A slide's speaker-notes asides (a bare <aside>, or <aside class="notes">, as in reveal.js), taken out:
-// {html without them, notes (their words)}. An aside with another class (a sidebar, a callout) stays on the slide.
-export function liftAside(html) {
-  const notes = [];
-  const out = String(html).replace(/<aside(?:\s+class\s*=\s*(["'])(?:[^"']*\s)?notes(?:\s[^"']*)?\1)?\s*>([\s\S]*?)<\/aside>\s*/gi, (_, q, inner) => {
-    const words = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div)>/gi, "\n").replace(/<[^>]+>/g, "")
-      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
-      .split("\n").map((x) => x.trim()).filter(Boolean).join("\n");
-    if (words) notes.push(words);
-    return "";
-  });
-  return { html: out, notes: notes.join("\n\n") };
 }

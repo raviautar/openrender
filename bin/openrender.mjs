@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { contentHash } from "../lib/base.mjs";
 import { overlapText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
+import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
@@ -44,7 +45,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-  openrender import <file.zip> [title]     a design from a .zip that export source made; prints its id and URL
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), or a design from a .zip that export
+                                           source made; prints its id, its URL and what didn't come along
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
@@ -94,6 +96,12 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender dash-upload <id> <file>       store a file a dataset can name; prints its url (/_blob/<hash>)
   openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
                                            skipped (--json for every file); with a path, that file under project/
+  openrender ds-sync <folder> [--title t] [--id id] [--mine | --code]
+                                           bring a design system in from a code folder (tokens in CSS, a Tailwind config or
+                                           JSON, fonts, components), and again when the code changed. Edits made here stay;
+                                           where both changed the same thing it writes nothing and says what, unless --mine
+                                           keeps yours or --code takes the code's
+  openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
                                            "bases": {"README.md": "<the base ds <id> README.md printed>"}}
@@ -283,8 +291,8 @@ async function main(argv) {
     }
 
     case "new": {
-      const language = option(args, "--language");
-      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l]");
+      const language = option(args, "--language"), system = option(args, "--system");
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
       const [type, ...rest] = args;
       const body = { type };
       if (language != null) {
@@ -296,7 +304,9 @@ async function main(argv) {
         if (type === "code") body.kind = "code";
       }
       if (rest.length) body.title = rest.join(" ");
-      const a = await call("POST", "/api/artifacts", body);
+      if (system != null) body.designSystem = system === "none" ? null : system;
+      let a = await call("POST", "/api/artifacts", body);
+      if (body.designSystem && a.designSystem !== body.designSystem) a = await call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: body.designSystem });
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
     }
 
@@ -463,7 +473,7 @@ async function main(argv) {
     }
 
     case "import": {
-      need(args, 1, "openrender import <file.zip> [title]");
+      need(args, 1, "openrender import <file> [title]");
       let body;
       try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
       const r = await call("POST", importUrl(args.slice(1).join(" "), args[0], AGENT), body, { type: "application/zip" });
@@ -702,6 +712,22 @@ async function main(argv) {
       const a = await call("GET", `/api/artifacts/${enc(id)}`);
       const text = (await call("GET", `/api/artifacts/${enc(id)}/ds/summary`, null, { raw: true })).toString("utf8");
       return out(`${a.title} (${id}) · ${LINK}/a/${enc(id)}\n\n${text}`);
+    }
+
+    case "ds-default": {
+      const d = args.length ? await call("PUT", "/api/defaults", { designSystem: args[0] === "none" ? null : args[0] }) : await call("GET", "/api/defaults");
+      return show(d, d.designSystem ? `${d.designSystem.id}\t${d.designSystem.title}` : "none: new designs and decks start plain");
+    }
+
+    case "ds-sync": {
+      const title = option(args, "--title"), id = option(args, "--id"), mine = option(args, "--mine", { flag: true }), code = option(args, "--code", { flag: true });
+      need(args, 1, "openrender ds-sync <folder> [--title t] [--id id] [--mine | --code]");
+      if (mine && code) throw new CliError("--mine or --code, not both");
+      let r;
+      try { r = await syncFolder({ call, folder: args[0], title, id, edits: mine ? "mine" : code ? "code" : "ask", who: { as: "agent", name: AGENT } }); } catch (e) {
+        throw new CliError(String(e.message || e).replace('Sync again with edits "mine" to keep what is here in those places, or "code" to take the code\'s', "Run it again with --mine to keep what is here in those places, or --code to take the code's"));
+      }
+      return show(r, syncLines(r, LINK + `/a/${r.id}`, { again: `openrender ds-sync ${/^[\w./~-]+$/.test(args[0]) ? args[0] : JSON.stringify(args[0])}` }).join("\n"));
     }
 
     case "ds-write": {

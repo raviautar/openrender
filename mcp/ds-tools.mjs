@@ -5,6 +5,7 @@
 import { GENERATED, TEXT_EXT } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
+import { syncFolder, syncLines } from "./ds-sync.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -46,9 +47,24 @@ export const DS_TOOLS = [
     description: "Make a design or a deck use a design system (or none, with system: null): its tokens.css loads first in every board and slide, so var(--name) and its type classes work there, and a deck takes its ground, ink, accent, lines and body font. For a dashboard, write dash/look with edit_dashboard: {\"system\": {\"name\": \"<title>\", \"designSystem\": \"<id>\"}}; the page then takes its colours, fonts and corners and follows later edits to the system.",
     inputSchema: obj({ id: { type: "string", description: "The design's or the deck's id." }, system: { type: ["string", "null"], description: "The design system's id, or null for none." } }, ["id", "system"]),
   },
+  {
+    name: "set_default_design_system",
+    description: "The design system every new design and deck starts on, made by the user or by an agent. Only when the user asks for it. system: its id, or null for none; left out, it only says which one it is now. What exists already doesn't change.",
+    inputSchema: obj({ system: { type: ["string", "null"], description: "The design system's id, or null for none." } }),
+  },
+  {
+    name: "sync_design_system",
+    description: "Bring a design system in from a code folder on this computer, and again whenever the code changed: colours, type, spacing, radii and shadows from CSS and SCSS variables, a Tailwind config or JSON tokens, plus fonts, components and logos. The folder is only read, never run. The first time it makes a design system marked as synced from that folder; the same call later updates that one. Edits the user made in OpenRender stay. Where the code changed the same thing, nothing is written and the answer says what: ask the user, then call again with edits \"mine\" (keep theirs) or \"code\" (take the code's).",
+    inputSchema: obj({
+      folder: str("The code folder's path: the app or the package that holds the design system, e.g. ~/code/shop/packages/ui."),
+      title: str("The design system's title. The package's own name when left out."),
+      id: { type: "string", description: "An existing design system to sync it into. Left out: the one synced from this folder before, else a new one." },
+      edits: { type: "string", enum: ["ask", "mine", "code"], description: "Whose change wins where the user and the code both changed the same thing. ask (the default) writes nothing and says which." },
+    }, ["folder"]),
+  },
 ];
 
-export function makeDsTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
+export function makeDsTools({ client, artifactLink, agent, ToolError, platform, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/ds`;
   const dropLine = (d) => `${d.family}${d.name ? ` ${d.name}` : ""}${d.theme ? ` (${d.theme})` : ""}${d.field ? ` ${d.field}` : ""}: ${d.reason}`;
@@ -128,6 +144,16 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, seen = mak
       if (system != null) await dsOf(system);
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null });
       return system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`;
+    },
+    async set_default_design_system({ system } = {}) {
+      const d = system === undefined ? await client.call("GET", "/api/defaults") : await client.call("PUT", "/api/defaults", { designSystem: system });
+      return d.designSystem ? `New designs and decks use the design system "${d.designSystem.title}" (${d.designSystem.id}) unless create_artifact says otherwise.` : "There is no default design system: new designs and decks start plain.";
+    },
+    async sync_design_system({ folder, title, id: aid, edits }) {
+      if (platform === "hosted") throw new ToolError("a code folder can't be read from here; the user runs this on the computer that has it: openrender ds-sync <folder>");
+      let r;
+      try { r = await syncFolder({ call: (m, p, b) => client.call(m, p, b), folder, title, id: aid, edits, who: as() }); } catch (e) { throw e instanceof ToolError ? e : new ToolError(e.message); }
+      return syncLines(r, artifactLink(r.id), { again: "sync_design_system with the same folder" }).join("\n");
     },
   };
   return { handlers };

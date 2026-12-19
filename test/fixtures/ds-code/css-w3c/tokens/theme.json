@@ -1,0 +1,4 @@
+{
+  "light": { "surface": { "page": { "value": "#ffffff", "type": "color" } }, "ink": { "value": "{palette.black}", "type": "color" } },
+  "dark": { "surface": { "page": { "value": "#10151c", "type": "color" } }, "ink": { "value": "{palette.white}", "type": "color" } }
+}

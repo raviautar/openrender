@@ -67,7 +67,10 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 ## Building from real sources
 
-- In a codebase: read the theme files, CSS custom properties, Tailwind config and the component library. Take the values as they are, keep their names where they make sense, and say in `usage` where each is used.
+- In a codebase: `sync_design_system {folder}` (or `openrender ds-sync <folder>`) reads the CSS and SCSS variables, the Tailwind config, JSON tokens, fonts, components and logos as text and makes a design system marked as synced from there. Point it at the app or package that holds the tokens, not at a whole monorepo. Read its notes: a config made by code, Less and JS theme objects aren't read, so add those by hand. Call it again when the code changed.
+  - Edits made in OpenRender stay. When the code changed the same thing, nothing is written and the answer names it: ask the user, then call again with `edits: "mine"` or `"code"`.
+  - Components come in as their source with their props, without previews: write the previews yourself.
+- By hand, or where that finds too little: read the theme files, CSS custom properties, Tailwind config and the component library. Take the values as they are, keep their names where they make sense, and say in `usage` where each is used.
 - On a website: read its CSS for the colours, fonts, sizes and radii it really uses.
 - Fonts: upload the files the brand ships when their licence lets you; otherwise name the family in a stack with a fallback and say in the README where it comes from.
 - Components: one preview per component in its states, built from the bundle, not screenshots. Keep the markup small and use the tokens by name.
@@ -80,6 +83,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 ## Using one elsewhere
 
 - A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there; a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system.
+- Start on one: `create_artifact {type, title, design_system: "<id>"}`. Left out, a design or a deck takes the user's default if they set one (the answer says so); `null` is none. `set_default_design_system {system}` sets the default, only when the user asks.
 - A dashboard: `edit_dashboard` with `dash/look` = `{"system": {"name": "<title>", "designSystem": "<id>"}}`. The page takes the system's colours, fonts and corners and follows later edits.
 
 ## Good to know

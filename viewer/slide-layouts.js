@@ -1,8 +1,8 @@
 // OpenRender slides: the slide file, the deck's theme and the ten layouts. Plain JavaScript, no DOM: the page,
 // the server, the MCP tools and the tests share it.
 //
-// A deck is project/deck.json (viewer/deck-ops.js) and one HTML file per slide in project/, 1920 × 1080 (16:9) or
-// 1440 × 1080 (4:3). Each slide loads ./theme.css (the deck's fonts, colours and eight text styles, as classes) and
+// A deck is project/deck.json (viewer/deck-ops.js) and one HTML file per slide in project/, 1920 × 1080 (16:9),
+// 1440 × 1080 (4:3) or another size whose short side is 1080. Each slide loads ./theme.css (the deck's fonts, colours and eight text styles, as classes) and
 // ./support.js (the board shim, so every tool inside a board works on a slide too):
 //
 //   <!doctype html>
@@ -19,14 +19,20 @@
 // they are dropped. An element with data-oa-placeholder shows that text in grey while it is empty, and is hidden
 // when presenting and exporting. data-oa-image marks the empty picture of a layout; data-oa-shape names a shape.
 
-import { parse, bodyOf, kids, attrOf, textOf, textHash, styleOf, patchStyle, styleText, applyEdits } from "./board-source.js";
+import { SKIP, parse, bodyOf, kids, attrOf, textOf, textHash, styleOf, patchStyle, styleText, applyEdits } from "./board-source.js";
 import { dict } from "./own.js";
 
 export const SIZES = dict({
   "16:9": { w: 1920, h: 1080, name: "Widescreen" },
   "4:3": { w: 1440, h: 1080, name: "Standard" },
 });
-export const sizeOf = (s) => SIZES[s] || SIZES["16:9"];
+// Any other size, as an imported deck may have: "1728x1080", its short side 1080.
+export function customSize(s) {
+  const m = /^(\d{3,4})x(\d{3,4})$/.exec(String(s ?? "")), w = Number(m?.[1]), h = Number(m?.[2]);
+  return m && Math.min(w, h) === 1080 && Math.max(w, h) <= 4320 ? { w, h, name: "Custom" } : null;
+}
+export const sizeOf = (s) => (Object.hasOwn(SIZES, s) ? SIZES[s] : customSize(s) || SIZES["16:9"]);
+export const isSize = (s) => Object.hasOwn(SIZES, s) || !!customSize(s);
 
 // The eight text styles, as classes in theme.css. size in slide pixels.
 export const TEXT_STYLES = [
@@ -330,21 +336,29 @@ export function untouched(text, layout) {
 
 // ---------- reading a slide: its words in reading order, its placeholders
 
-const LEAFY = (n) => !kids(n).some((k) => k.tag !== "br");
-// [{words, tag, cls, placeholder?, empty?, image?, src?}] in reading order (the order of the file).
+const INLINE = new Set(["br", "span", "a", "b", "strong", "i", "em", "u", "s", "sup", "sub", "small", "mark", "code", "font"]);
+const LEAFY = (n) => kids(n).every((k) => INLINE.has(k.tag) && attrOf(k, "data-oa-placeholder") == null && !/position:\s*absolute/.test(attrOf(k, "style") || "") && LEAFY(k));
+// A chart's kind and numbers, where its picture keeps them (lib/pptx-chart.mjs), or null.
+function chartOfSvg(v) {
+  try { const c = JSON.parse(v); return c && Array.isArray(c.series) ? { type: String(c.type || "chart"), title: String(c.title || ""), labels: c.labels || [], series: c.series.map((s) => ({ name: String(s?.name ?? ""), values: s?.values || [] })) } : null; } catch { return null; }
+}
+// [{words, tag, cls, placeholder?, empty?, missing?, image?, src?, chart?}] in reading order (the order of the file).
 export function slideParts(text) {
   const root = parse(String(text || ""));
   const out = [];
   const walk = (n) => {
-    for (const k of kids(n)) {
+    for (const k of n.children) {
+      if (k.text) { const w = k.raw ? "" : textOf({ children: [k] }, String(text || "")); if (w) out.push({ tag: n.tag, cls: "", words: w }); continue; }
       const ph = attrOf(k, "data-oa-placeholder");
       if (k.tag === "img") { out.push({ tag: "img", image: true, src: attrOf(k, "src") || "", words: attrOf(k, "alt") || "" }); continue; }
       if (k.tag === "video" || k.tag === "iframe") { out.push({ tag: k.tag, image: true, src: attrOf(k, "src") || "", words: "" }); continue; }
       if (attrOf(k, "data-oa-image") != null) { out.push({ tag: k.tag, image: true, empty: true, placeholder: ph || "Image", words: "" }); continue; }
-      if (k.tag === "svg") continue;
+      const chart = attrOf(k, "data-oa-chart") && chartOfSvg(attrOf(k, "data-oa-chart"));
+      if (k.tag === "svg") { if (chart) out.push({ tag: "svg", chart, words: "" }); continue; }
+      if (SKIP.has(k.tag)) continue;
       if (LEAFY(k)) {
         const w = textOf(k);
-        if (w || ph) out.push({ tag: k.tag, cls: attrOf(k, "class") || "", words: w, ...(ph != null ? { placeholder: ph } : {}), ...(!w ? { empty: true } : {}), ...(attrOf(k, "data-oa-shape") ? { shape: attrOf(k, "data-oa-shape") } : {}) });
+        if (w || ph) out.push({ tag: k.tag, cls: attrOf(k, "class") || "", words: w, ...(ph != null ? { placeholder: ph } : {}), ...(!w ? { empty: true } : {}), ...(attrOf(k, "data-oa-missing") != null ? { missing: true, ...(chart ? { chart } : {}) } : {}), ...(attrOf(k, "data-oa-shape") ? { shape: attrOf(k, "data-oa-shape") } : {}) });
         else if (attrOf(k, "data-oa-shape")) out.push({ tag: k.tag, shape: attrOf(k, "data-oa-shape"), words: "" });
       } else walk(k);
     }
@@ -379,6 +393,7 @@ export function rescaleSlide(text, fromSize, toSize) {
           if (v != null) patch[prop] = `${Math.round(v * f)}px`;
         }
         if (Object.keys(patch).length) edits.push({ path: p, tag: k.tag, style: patch });
+        if (attrOf(k, "data-oa-group") != null) walk(k, p);      // a group's things are placed in it
       } else if (k.tag !== "svg" && k.tag !== "table") walk(k, p);
     });
   };

@@ -3,7 +3,7 @@
 // page shows the deck the server answers with. So a person and an agent building the same deck never overwrite each
 // other. Plain JavaScript, runs in Node and in browsers.
 //
-// deck.json: {v: 1, size: "16:9" | "4:3", background, sections: [{id, name}],
+// deck.json: {v: 1, size: "16:9" | "4:3" | "1728x1080" (any, its short side 1080), background, sections: [{id, name}],
 //             slides: [{id, file, section?, notes, skip?, transition?, layout?}]}       slides in order
 //
 //   slide.add      {id?, layout?, text?, html?, file?, after? | before? | index?, notes?, skip?, transition?, section?}
@@ -26,7 +26,7 @@
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, LAYOUT_IDS } from "./slide-layouts.js";
+import { layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
 import { OpError, randomId } from "./canvas-ops.js";
@@ -50,7 +50,7 @@ export function emptyDeck() {
 // The deck in its right shape: what is missing gets its default, slides without a usable file are dropped.
 export function normalizeDeck(raw) {
   const d = isObj(raw) ? clone(raw) : {};
-  const out = { v: 1, size: SIZES[d.size] ? d.size : "16:9", background: typeof d.background === "string" && d.background.trim() ? d.background.trim() : "#ffffff" };
+  const out = { v: 1, size: isSize(d.size) ? d.size : "16:9", background: typeof d.background === "string" && d.background.trim() ? d.background.trim() : "#ffffff" };
   out.sections = (Array.isArray(d.sections) ? d.sections : []).filter((s) => isObj(s) && ID.test(String(s.id || "")))
     .map((s) => ({ id: String(s.id), name: typeof s.name === "string" ? s.name : "" }));
   const secIds = new Set(out.sections.map((s) => s.id));
@@ -133,6 +133,34 @@ function setFields(d, s, op) {
   }
 }
 
+// A slide's speaker-notes asides (one with no class, or with the class notes, as in reveal.js; the board shim never shows
+// them on the slide), taken out: {html without them, notes (their words)}. An aside with another class (a sidebar, a
+// callout) stays on the slide.
+export function liftAside(html) {
+  const notes = [];
+  const out = String(html).replace(/<aside(\s[^>]*)?>([\s\S]*?)<\/aside>\s*/gi, (whole, attrs, inner) => {
+    const cls = /(?:^|\s)class(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?(?=\s|$)/i.exec(attrs || "");
+    if (cls && !(cls[1] ?? cls[2] ?? cls[3] ?? "").split(/\s+/).includes("notes")) return whole;
+    const words = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div)>/gi, "\n").replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+      .split("\n").map((x) => x.trim()).filter(Boolean).join("\n");
+    if (words) notes.push(words);
+    return "";
+  });
+  return { html: out, notes: notes.join("\n\n") };
+}
+
+// A deck's notes with the words of its slides' asides in them: a slide written before asides were notes, or straight on
+// disk, still has one in its file. read: (file) -> its text.
+export function withAsides(deck, read) {
+  for (const s of deck.slides) {
+    const t = read(s.file);
+    const words = t != null && /<aside/i.test(t) ? liftAside(t).notes : "";
+    if (words && !(s.notes || "").includes(words)) s.notes = s.notes ? `${s.notes}\n\n${words}` : words;
+  }
+  return deck;
+}
+
 // Apply ops to a copy of the deck. read(file) gives a slide file's text as it is now (null when unknown: the page,
 // which only shows the deck, passes nothing). Returns {deck, files: {write: Map(file -> text), remove: [file]},
 // results}. All or none: the first bad op throws an OpError.
@@ -156,7 +184,7 @@ export const undoOf = (results) => [...(results || [])].reverse().flatMap((r) =>
 
 function setDeck(d, op, { text, write }) {
   if ("size" in op && op.size != null) {
-    if (!SIZES[op.size]) throw new Error(`size is ${Object.keys(SIZES).join(" or ")}`);
+    if (!isSize(op.size)) throw new Error(`size is ${Object.keys(SIZES).join(" or ")}, or another like 1728x1080 whose short side is 1080`);
     if (op.size !== d.size) {
       for (const s of d.slides) {
         const t = text(s.file);

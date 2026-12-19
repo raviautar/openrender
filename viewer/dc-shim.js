@@ -149,6 +149,19 @@
     else if (/^#[^#\s]+$/.test(href)) post({ type: "navigate", href: href.slice(1), byName: true });
   }, true);
 
+  // Where the page's links are, for the player: it shows the slide under its own clicks, so a click on one is its to take.
+  function linkRects() {
+    var out = [], as = document.querySelectorAll("a[href]");
+    for (var i = 0; i < as.length && out.length < 300; i++) {
+      var href = as[i].getAttribute("href") || "", inner = as[i].querySelectorAll("img, svg, div, video");
+      if (!/^(https?:|mailto:|tel:|#slide-)/i.test(href)) continue;
+      var rs = [].slice.call(as[i].getClientRects());
+      for (var j = 0; j < inner.length && j < 20; j++) rs.push(inner[j].getBoundingClientRect());
+      for (var k = 0; k < rs.length; k++) if (rs[k].width && rs[k].height) out.push({ x: rs[k].left, y: rs[k].top, w: rs[k].width, h: rs[k].height, href: href.slice(0, 4000) });
+    }
+    return out;
+  }
+
   // The colour behind the top of the screen, so the viewer can stand a plain box of it in for the board when it
   // is too small to be worth drawing.
   function background() {
@@ -698,6 +711,7 @@
           break;
         }
         case "magic": out = magicList(); break;
+        case "links": out = linkRects(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;
         case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;

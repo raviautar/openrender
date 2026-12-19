@@ -13,6 +13,12 @@
 - Comment on an area of a whiteboard or a design: with the comment tool on, drag over it (on a phone, hold and then drag). The thread shows the area's outline, moves with the item or artboard it sits on, and tells an agent what is inside.
 - For agents: `turn_into`, the same as `openrender turn-into`, and areas in `list_comments`.
 - Fixed: a whiteboard's picture on its card could come out empty.
+- Import a PowerPoint file as a deck: from New, ⌘K, by dropping it on the home page or a deck, with `import_deck` or `openrender import <file.pptx>`. Slides come in at their own size with text and its styles, bullets, pictures with their crop, shapes, groups, tables, charts drawn from their numbers, backgrounds, theme colours and fonts, notes, sections, hidden slides, links and transitions, all ordinary things to edit. What can't be read is a marked place on its slide and a line in a short report. Nothing in the file runs and nothing it points to is fetched.
+- A deck exported as PowerPoint and imported again looks the same: exports now keep links, sections, dashed lines and arrowheads, freeform shapes, and a shape with its words as one thing.
+- Start a design or a deck on a design system: "With a design system…" in New and ⌘K. Or make one the default for every new design and deck, yours and your agent's, from the system's own menu. The top bar says which one a render uses, with a link. For agents: `design_system` in `create_artifact`, `set_default_design_system`, `openrender new --system` and `ds-default`.
+- Bring a design system in from your code with one command, `openrender ds-sync <folder>` or `sync_design_system`: tokens in CSS, SCSS, Tailwind or JSON, fonts, components and logos. Run it again when the code changed. The design system says where it is synced from. What you edited by hand stays, and where the code changed the same thing it asks first. The folder is only read: nothing in it runs.
+- A link to a render shows what it is: its title, its first words and a picture, and the browser tab has the icon of its kind. Only for whoever may open it.
+- Links on a slide work while presenting: to another slide, or out to the web in a tab of its own.
 - New kind of render: Code. A web page, a React component, an SVG, a Mermaid diagram or a code file in 67 languages, with Preview and Code side by side in one toggle. The editor saves as you type, colours the code, and puts your change and an agent's together when you both edit. Copy, download with the right name, reload, full screen; SVGs and diagrams zoom and download as SVG or PNG.
 - React components run offline with the libraries people use in Claude's (Tailwind classes, shadcn/ui, lucide-react, recharts, d3, three, mathjs and more), compiled on your computer.
 - An error in a render shows in a panel with its line, and "Ask the agent to fix it" puts it in the chat for you to send.
@@ -84,6 +90,9 @@
 - Design systems: edits go on top of what an agent wrote meanwhile and are sent again when a save fails; a slip in tokens.json never empties it; uploaded fonts load at their own weight, and colours and font names come out in a form a browser reads. A dashboard, deck or copy made with one keeps its look.
 - The version history of dashboards, design systems, docs and sheets has one version a minute however steadily you write, so what was written over is still there.
 - The hosted site: a board shows its uploads, its fonts and its design system's look. A render that loads badly, is deleted and brought back, or is saved by two people at once keeps all of it, and one you edit for hours goes on saving. When the site can't reach its storage it says so within seconds and keeps you signed in.
+- Renders made before versions were kept get one: right before their first change, what they were is put in Version history as "Earlier edits", so it can be brought back. Their first change used to write over the only copy.
+- Slides written with speaker notes in an `<aside>`, before those were notes, show the words in their notes. They would have shown nowhere.
+- For agents: when the server restarts, the MCP server waits for it to come back instead of starting one of its own on its port.
 
 ## 0.16.0, 16 December 2026
 

@@ -112,6 +112,14 @@ export const canFullScreen = () => typeof document.documentElement.requestFullsc
 // The presenter window needs a screen beside the one the room sees: a phone opens it as a tab over the slides.
 export const canPresenterView = () => !(matchMedia("(hover: none) and (pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600);
 
+// Where a link on a slide goes: another slide of the show ({slide: its place}), an address opened in a tab of its own
+// ({open}), or nowhere (null). What the slide's frame says is checked here, not believed.
+export function linkGoal(href, list) {
+  const s = /^#slide-([\w-]{1,80})$/.exec(String(href || ""));
+  if (s) { const i = list.findIndex((x) => x.id === s[1] || x.file === `slide-${s[1]}.html`); return i >= 0 ? { slide: i } : null; }
+  try { const u = new URL(String(href)); return /^(https?|mailto|tel):$/.test(u.protocol) ? { open: u.href } : null; } catch { return null; }
+}
+
 // The slides shown when presenting: not the skipped ones.
 const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 
@@ -206,8 +214,21 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     }
     if (shown && shown !== f) shown.classList.remove("on");
     shown = f;
+    links = [];
+    ask(f, "links").then((l) => { if (shown === f && Array.isArray(l)) links = l.slice(0, 300); });
     keep();
     render();
+  }
+
+  // The link under the pointer, if any: the slide's own frame takes no clicks.
+  let links = [];
+  function linkAt(e) {
+    const b = boxEl.getBoundingClientRect(), z = b.width / w || 1, x = (e.clientX - b.left) / z, y = (e.clientY - b.top) / z;
+    const l = links.findLast?.((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
+    return l ? linkGoal(l.href, list) : null;
+  }
+  function follow(to) {
+    if (to.open) window.open(to.open, "_blank", "noopener,noreferrer"); else goTo(to.slide);
   }
 
   function render() {
@@ -235,7 +256,13 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   // The pill fades while the pointer rests.
   let fade = null;
   const wake = () => { root.classList.remove("idle"); clearTimeout(fade); fade = setTimeout(() => root.classList.add("idle"), matchMedia("(hover: none)").matches ? 4000 : 2200); };
-  root.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") wake(); });
+  root.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
+    wake();
+    const to = e.target.closest(".pl-stage") && linkAt(e);
+    stageEl.style.cursor = to ? "pointer" : "";
+    stageEl.title = to?.open || "";
+  });
   wake();
 
   let swiped = -Infinity;
@@ -254,6 +281,8 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       // Where the faded pill is, the first tap brings it back: it was meant for a button.
       const p = root.querySelector(".pl-pill").getBoundingClientRect();
       if (asleep && e.clientX >= p.left - 6 && e.clientX <= p.right + 6 && e.clientY >= p.top - 6 && e.clientY <= p.bottom + 6) return;
+      const to = linkAt(e);
+      if (to) return follow(to);
       if (e.pointerType ? e.pointerType !== "touch" : !matchMedia("(hover: none)").matches) { step(1); return; }
       const third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
       if (third) step(third);

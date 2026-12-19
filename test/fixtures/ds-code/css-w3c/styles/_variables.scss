@@ -1,0 +1,7 @@
+// Brand values, shared
+$accent: #c2410c !default;
+$accent-hover: $accent;
+$gutter-width: 24px;
+$map: (small: 1px, large: 2px);
+$darker: darken($accent, 10%);
+:root { --accent: #{$accent}; --note-bg: rgba(31, 95, 168, 0.1); }

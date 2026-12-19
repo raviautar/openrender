@@ -7,7 +7,8 @@ import {
   themeMenuItems, getTheme, store, promptDialog,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
-import { importItem } from "./design-files.js";
+import { importItems, dropToImport } from "./design-files.js";
+import { systemItem } from "./ds-choose.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 
@@ -493,8 +494,16 @@ function renderTiles() {
   tiles.querySelector(".tile.more").addEventListener("click", (e) => newMenu(e.currentTarget));
 }
 
+// What is imported while in a folder goes in it.
+function intoFolder() { return { folder: S.place.folder && folderOf(S.place.folder) ? S.place.folder : null }; }
 function newMenu(anchor, align = "left") {
-  openMenu(anchor, [...newItems(createAndOpen), "-", importItem()], { align });
+  openMenu(anchor, [...newItems(createAndOpen), "-", systemItem({ open: openMade }), "-", ...importItems(intoFolder)], { align });
+}
+
+// Made while in a folder, it goes in it.
+async function openMade(a) {
+  if (S.place.folder && folderOf(S.place.folder)) await api.patch(a.id, { folder: S.place.folder }).catch(() => {});
+  location.href = a.url;
 }
 
 let creating = false;
@@ -502,10 +511,7 @@ async function createAndOpen(type, kind) {
   if (creating) return;
   creating = true;
   try {
-    const a = await api.create(type, null, kind);
-    // Made while in a folder, it goes in it.
-    if (S.place.folder && folderOf(S.place.folder)) await api.patch(a.id, { folder: S.place.folder }).catch(() => {});
-    location.href = a.url;
+    await openMade(await api.create(type, null, kind));
   } catch (e) {
     toast(e.message, { error: true });
     creating = false;
@@ -639,6 +645,7 @@ function pickFolder({ title, now = null, top, not = [], onPick, onNew = null }) 
 
 // Cards and folders dropped on a folder, on Renders (out of its folder) or on the Archive.
 function bindDrops() {
+  dropToImport(intoFolder);
   const at = (e) => e.target.closest?.("a[data-folder], #side-home, #side-archive");
   const kind = (e) => (e.dataTransfer?.types.includes(DRAG) ? "render" : e.dataTransfer?.types.includes(DRAG_FOLDER) ? "folder" : null);
   const clear = () => document.querySelectorAll(".drop-on").forEach((x) => x.classList.remove("drop-on"));
