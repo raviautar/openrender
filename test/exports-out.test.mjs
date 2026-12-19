@@ -135,3 +135,10 @@ test("a dashboard's source as CSV: numbers without the dust of adding up, and a 
   const r = await fetch(`${S.url}/api/artifacts/${a.id}/export?format=csv`), b = Buffer.from(await r.arrayBuffer()).toString("utf8");
   assert.equal(b, "\ufeffwho,v,n\nZoë,-0.24,12\n");
 });
+
+test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview shows it whole", () => {
+  const item = { kind: "shape", geom: "poly", points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], x: 0, y: 0, w: 200, h: 100, fill: "rgb(1, 2, 3)" };
+  const s = part(pptx({ title: "T", w: 1920, h: 1080, slides: [{ w: 1920, h: 1080, items: [item] }] }), "ppt/slides/slide1.xml");
+  const [, cx, cy] = /<a:ext cx="(\d+)" cy="(\d+)"\/><\/a:xfrm><a:custGeom>/.exec(s);
+  assert.ok(s.includes(`<a:path w="${cx}" h="${cy}">`) && s.includes(`<a:pt x="${cx}" y="${cy / 2}"/>`), s.slice(s.indexOf("<a:custGeom>"), s.indexOf("<a:custGeom>") + 300));
+});
