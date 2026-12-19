@@ -183,7 +183,7 @@ async function start() {
 // Opened from a search: the find bar holds its words, and the page is at the match it was opened for. A dashboard's
 // words are drawn a moment later, from its data.
 function showFound() {
-  const flat = (s) => String(s || "").replace(/\s+/g, " ").toLowerCase();
+  const flat = (s) => String(s || "").replace(/[\s·￼]+/g, " ").trim().toLowerCase();   // a table's cells are joined one way there, another here
   const near = flat(FOUND.near);
   const score = (h) => (near && flat(h.label).includes(near) ? 4 : 0)
     + (FOUND.cell && String(h.label).startsWith(`${FOUND.cell}: `) ? 2 : 0)

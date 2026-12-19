@@ -26,7 +26,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 
 | Feature | Status |
 | --- | --- |
-| Search finds the words inside every type of render, and in comments and chat, with a snippet, the match marked, opening at the match | ✅ on the hosted site it reads the 100 newest renders that can hold the words, and needs the accents as written |
+| Search finds the words inside every type of render, and in comments and chat, with a snippet, the match marked, opening at the match | ✅ a sheet whose formulas take over 0.2 s to work out is searched by what is typed in it; on the hosted site it reads the 100 newest renders that can hold the words, and needs the accents as written |
 | Filters: several types at once, changed today, in 7 or in 30 days. Sort by last used, last opened, last edited or name. The choice is kept | ✅ |
 | Grid or list, kept | ✅ on the hosted site too |
 | Archive: off the home page, kept, still found by search | 🟡 on your own machine; the hosted site needs a column first |

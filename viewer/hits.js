@@ -24,7 +24,7 @@ export function createAsker(ms = 120) {
   let n = 0, timer = null, ctl = null;
   return {
     stop() { n++; clearTimeout(timer); ctl?.abort(); },
-    ask(q, limit = 50) {
+    ask(q, limit = 50, filters = {}) {
       this.stop();
       const mine = n;
       ctl = new AbortController();
@@ -33,7 +33,7 @@ export function createAsker(ms = 120) {
         timer = setTimeout(async () => {
           let r = null;
           try {
-            const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`, { signal });
+            const res = await fetch(`/api/search?${new URLSearchParams({ q, limit, ...filters })}`, { signal });
             r = res.ok ? await res.json() : { failed: true, results: [] };
           } catch { r = { failed: true, results: [] }; }
           resolve(mine === n ? r : null);

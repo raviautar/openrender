@@ -6,7 +6,7 @@ import {
   api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER,
   themeMenuItems, getTheme, store, promptDialog,
 } from "./ui.js";
-import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
+import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 
@@ -108,9 +108,14 @@ function visible() {
 // Asks the server for the words typed, in names and inside.
 async function look() {
   const q = S.query.trim();
-  if (TRASH || !q) { asker.stop(); S.found = null; return; }
-  const r = await asker.ask(q, 100);
+  if (TRASH || !q) { asker.stop(); S.found = null; S.asking = false; return; }
+  S.asking = true;
+  const s = S.show;
+  const r = await asker.ask(q, 100, {
+    ...(s.types.length ? { type: s.types.join(",") } : {}), ...(s.pinned ? { pinned: 1 } : {}), ...(s.mine ? { mine: 1 } : {}), ...(s.within ? { since: since(s.within) } : {}),
+  });
   if (!r || q !== S.query.trim()) return;
+  S.asking = false;
   S.found = r;
   if (S.renaming) { S.dirty = true; return; }
   renderResults();
@@ -180,6 +185,12 @@ function renderResults() {
   box.classList.toggle("asking", asking);
   const list = visible();
   box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : asking ? foundRow(a) : S.view === "grid" ? card(a) : row(a))));
+  if (asking && !S.asking && S.found?.total > S.found?.results.length) {
+    const rest = document.createElement("p");
+    rest.className = "found-rest";
+    rest.textContent = `The best ${S.found.results.length} of ${S.found.total}. One more word narrows it down.`;
+    box.append(rest);
+  }
   // A filter is easy to forget: say it is on.
   const note = $("#filter-note");
   note.hidden = TRASH || !isFiltered(S.show);
@@ -189,7 +200,7 @@ function renderResults() {
   }
   const empty = $("#empty");
   // Nothing is said to be missing while the words inside are still being looked through.
-  empty.hidden = !S.loaded || list.length > 0 || (asking && !S.found);
+  empty.hidden = !S.loaded || list.length > 0 || (asking && (!S.found || S.asking));
   $("#trash-note").hidden = !TRASH || !list.length;
   if (!empty.hidden) empty.innerHTML = emptyText();
   if (S.flash) {
@@ -200,7 +211,7 @@ function renderResults() {
 
 function emptyText() {
   if (S.query.trim()) {
-    const q = esc(S.query.trim()), hid = S.found?.results.length;
+    const q = esc(S.query.trim()), hid = S.found?.all;
     return S.found?.failed ? `<h3>Couldn't look inside your renders just now</h3><p>No name matches “${q}”. Try again in a moment.</p>`
       : `<h3>Nothing matches “${q}”</h3><p>${hid ? `${hid} render${hid === 1 ? " does" : "s do"}, but the filter leaves ${hid === 1 ? "it" : "them"} out.` : "Try another word, or clear the search."}</p>`;
   }
@@ -563,7 +574,7 @@ async function removeFolder(f) {
     toast(`Deleted the folder ${f.name}`, { ms: 10000, action: { label: "Undo", onClick: async () => {
       try {
         await req("POST", "/api/folders", { id: r.id, name: r.name, parent: r.parent, renders: r.renders });
-        for (const x of r.folders) await req("PATCH", `/api/folders/${encodeURIComponent(x)}`, { parent: r.id });
+        for (const x of r.folders) await req("PATCH", `/api/folders/${encodeURIComponent(x)}`, { parent: r.id, ...(r.names[x] ? { name: r.names[x] } : {}) });
         await refresh();
       } catch (e) { toast(e.message, { error: true }); }
     } } });
@@ -716,6 +727,7 @@ function setShow(show) {
   S.show = show;
   store("oa-home-show", JSON.stringify(show));
   syncFilter();
+  if (S.query.trim()) look();
   renderResults();
 }
 

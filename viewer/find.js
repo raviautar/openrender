@@ -26,7 +26,9 @@ export function initFind(source) {
       if (F.hits.length || !F.el || F.q !== q) break;
       if (i + 1 < tries) await new Promise((r) => setTimeout(r, 400));
     }
-    if (!F.el || F.q !== q || !F.hits.length) return;
+    if (!F.el || F.q !== q) return;
+    // Words this page has but can't show (a file behind a dashboard): no bar that says there are none.
+    if (!F.hits.length) { close(); return; }
     let best = 0;
     if (score) F.hits.forEach((h, i) => { if (score(h) > score(F.hits[best])) best = i; });
     F.i = best - 1;

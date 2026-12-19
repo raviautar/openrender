@@ -226,7 +226,6 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
-  const loadStore = () => import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href);
   let searchMod = null;
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
@@ -939,8 +938,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p === "/api/search") {
         if (method !== "GET" && method !== "HEAD") return jsonOut(405, { error: "use GET" });
         if (u.searchParams.has("folder") || u.searchParams.has("archived")) return jsonOut(400, { error: NO_FOLDERS });
-        const { TYPE_ALIASES } = await loadStore();
-        const types = (u.searchParams.get("type") || "").split(",").map((t) => t.trim()).filter(Boolean).map((t) => TYPE_ALIASES[t] || t);
+        let types;
+        try { types = (await loadSearch()).typesOf(u.searchParams.get("type")); } catch (e) { return jsonOut(400, { error: e.message }); }
         const limit = Math.min(200, Number(u.searchParams.get("limit")) || 50);
         return jsonOut(200, await search(supabase, u.searchParams.get("q"), { types, limit, user }));
       }

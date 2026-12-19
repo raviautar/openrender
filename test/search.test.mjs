@@ -225,3 +225,48 @@ test("a copy says what it's based on, with a link while that one is there", asyn
   assert.equal((await call("GET", `/api/artifacts/${a.id}`).catch((e) => e)).status, 404);
   assert.equal((await make("doc", "Fresh")).basedOn, undefined);
 });
+
+test("a type is taken as people write it, and one there isn't is said", async () => {
+  const a = await make("sheet", "Axolotl budget");
+  for (const t of ["sheet", "Sheets", "spreadsheet", "doc, SHEETS"]) assert.equal((await find("axolotl", `&type=${encodeURIComponent(t)}`)).total, 1, t);
+  await assert.rejects(find("axolotl", "&type=banana"), { status: 400, message: /unknown type "banana"; one of design/ });
+  const r = await find("axolotl", "&type=doc");
+  assert.deepEqual([r.total, r.all], [0, 1], "how many there are without the filter");
+  assert.equal((await find("axolotl", "&pinned=1")).total, 0);
+  assert.equal((await find("axolotl", `&since=${Date.now() - 60000}&mine=1`)).total, 1);
+  assert.equal((await find("axolotl", `&since=${Date.now() + 60000}`)).total, 0);
+  await call("DELETE", `/api/artifacts/${a.id}`);
+});
+
+test("a name the page's own find doesn't look at is opened without it", () => {
+  const files = { list: () => ["doc.json"], read: (f) => (f === "doc.json" ? JSON.stringify({ tabs: [{ id: "t1", title: "Start" }, { id: "t2", title: "Pelican" }] }) : f === "doc/t1.md" ? "a pelican here" : "") };
+  const r = searchPassages({ id: "d", type: "doc", title: "D" }, passagesOf({ id: "d", type: "doc", title: "D" }, files), "pelican");
+  assert.deepEqual(r.hits.map((h) => h.url).sort(), ["/a/d#tab=t2", "/a/d?find=pelican&near=a%20pelican%20here#tab=t1"]);
+});
+
+test("a sheet that takes long to work out doesn't hold the server up: its typed words are still found", () => {
+  const cells = { A1: { v: "Kookaburra" } };
+  for (let r = 2; r <= 6000; r++) { cells[`A${r}`] = { v: r }; cells[`B${r}`] = { f: `=SUM(A$2:A${r})` }; cells[`C${r}`] = { f: `=VLOOKUP(A${r},A$2:B$6000,2,FALSE)` }; }
+  const files = { list: () => [], read: (f) => JSON.stringify(f.endsWith("sheet.json") ? { v: 1, sheets: [{ id: "s1", name: "Sheet1" }] } : { cells }) };
+  const t = Date.now();
+  const p = passagesOf({ id: "s", type: "sheet", title: "S" }, files);
+  const took = Date.now() - t;
+  assert.ok(took < 1500, `${took} ms`);
+  assert.equal(searchPassages({ id: "s", type: "sheet", title: "S" }, p, "kookaburra").hits.length, 1);
+});
+
+test("folders: a slash in a name, an id that isn't text, and an undo with a render gone meanwhile", async () => {
+  const a = await make("doc", "One"), b = await make("doc", "Two");
+  const f = await call("POST", "/api/folders", { name: "Q1/Q2", renders: [a.id, b.id] });
+  const child = await call("POST", "/api/folders", { name: "Notes", parent: f.id });
+  await call("POST", "/api/folders", { name: "Notes" });
+  assert.equal((await call("PATCH", `/api/folders/${encodeURIComponent("Q1/Q2")}`, { name: "Q3/Q4" })).id, f.id);
+  await assert.rejects(call("POST", "/api/folders", { name: "Num", id: 7 }), { status: 400 });
+  const gone = await call("DELETE", `/api/folders/${encodeURIComponent("Q3/Q4")}`);
+  assert.deepEqual(gone.names, { [child.id]: "Notes" });
+  assert.equal((await call("GET", "/api/folders")).find((x) => x.id === child.id).name, "Notes 2");
+  await call("DELETE", `/api/artifacts/${b.id}`);
+  await call("POST", "/api/folders", { id: gone.id, name: gone.name, renders: gone.renders });
+  assert.equal((await call("GET", `/api/artifacts/${a.id}`)).folder, f.id);
+  assert.equal((await call("PATCH", `/api/folders/${child.id}`, { parent: f.id, name: gone.names[child.id] })).name, "Notes");
+});

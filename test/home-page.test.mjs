@@ -108,6 +108,20 @@ test("filters: several types at once, pinned, changed within, sort; kept for nex
 
 const menuOf = (id) => { click($(`#results [data-id="${id}"]`).querySelector(".more")); return $(".menu"); };
 
+test("a filter goes with the search, and says what it left out", async () => {
+  click($("#btn-filter"));
+  let p = $("dialog.show-panel");
+  click(button(p, "Sheets"));
+  type($("#search"), "lighthouse");
+  await until(() => !$("#empty").hidden, "the empty note");
+  assert.match($("#empty").textContent, /1 render does, but the filter leaves it out/);
+  click(button(p, "Docs"));
+  await until(() => $$("#results .hits a").length, "the hit, with docs picked too");
+  click(p.querySelector("[data-clear]"));
+  click(p.querySelector("[data-close]"));
+  type($("#search"), "");
+});
+
 test("a render goes in a folder from its menu or by dragging, and the folder has a page", async () => {
   const id = W.made.plan.id;
   click($("#new-folder"));
@@ -196,6 +210,17 @@ test("the palette: recent ones and what to make, then names and the words inside
   d.dispatchEvent(key("Enter", { target: input }));
   assert.match(gone[0], /\/a\/\w+\?find=lighth#tab=t1$/);
   assert.equal($("dialog.palette"), null);
+  // Return before the answer is in waits for it: the render, not a new design.
+  await call("PATCH", `/api/artifacts/${W.made.app.id}`, { title: "Sign-up flow" });
+  open({});
+  const d2 = $("dialog.palette"), box = d2.querySelector("input");
+  assert.equal(d2.querySelector('[aria-selected="true"]'), null, "nothing is picked before the list is in");
+  gone.length = 0;
+  type(box, "sign");
+  d2.dispatchEvent(key("Enter", { target: box }));
+  assert.equal(gone.length, 0);
+  await until(() => gone.length, "the answer");
+  assert.equal(gone[0], `${S.url}/a/${W.made.app.id}`);
   // Making one, and a folder by its name.
   const rows = rowsFor("new she", { news: [{ kind: "new", label: "Sheet" }, { kind: "new", label: "Doc" }], found: { results: [] } });
   assert.deepEqual(rows.map((r) => r.head || r.label), ["New", "Sheet"]);

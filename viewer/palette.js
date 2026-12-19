@@ -101,15 +101,17 @@ export function open(ctx = {}) {
   function draw({ keep = false } = {}) {
     const key = (r) => r && (r.url || r.label), was = keep ? key(S.rows[S.at]) : null;
     S.rows = rowsFor(S.q, { items: S.items, found: S.found, folders: S.folders, here: ctx.here, news, places: S.places });
-    const first = S.rows.findIndex((r) => !r.head);
+    // "New …" isn't picked for someone while what they look for may still come in.
+    const first = S.rows.findIndex((r) => !r.head && (r.kind !== "new" || settled()));
     S.at = was ? S.rows.findIndex((r) => !r.head && key(r) === was) : first;
     if (S.at < 0) S.at = first;
     list.innerHTML = S.rows.map(rowHtml).join("");
     const none = S.q.trim() && !S.rows.some((r) => r.kind === "render");
-    say.textContent = !none ? "" : S.found?.failed ? "Couldn't search just now. Try again." : !S.found ? "Searching…"
+    say.textContent = !none ? (S.q.trim() && S.found?.total > S.found?.results.length ? `The best ${S.found.results.length} of ${S.found.total}. One more word narrows it down.` : "") : S.found?.failed ? "Couldn't search just now. Try again." : !S.found ? "Searching…"
       : S.found.unread ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing holds “${S.q.trim()}”.`;
     point(false);
   }
+  const settled = () => (S.q.trim() ? !!S.found : S.loaded);
   function point(scroll = true) {
     for (const el of list.querySelectorAll(".pal-row")) el.setAttribute("aria-selected", String(Number(el.dataset.i) === S.at));
     const el = list.querySelector(`[data-i="${S.at}"]`);
@@ -125,6 +127,7 @@ export function open(ctx = {}) {
   async function typed() {
     S.q = input.value;
     S.found = null;
+    S.enter = false;
     draw();
     list.scrollTop = 0;
     if (!S.q.trim()) { asker.stop(); return; }
@@ -132,6 +135,7 @@ export function open(ctx = {}) {
     if (!r || D !== d) return;
     S.found = r;
     draw({ keep: S.moved });
+    if (S.enter && S.rows[S.at]) pick(S.rows[S.at]);
   }
 
   input.addEventListener("input", () => { S.moved = false; typed(); });
@@ -142,13 +146,15 @@ export function open(ctx = {}) {
     else if (e.key === "Enter") {
       if (e.target.closest(".pal-close")) return;
       e.preventDefault();
-      const r = S.rows[S.at];
-      if (!r) return;
-      if (r.run) r.run();
-      else if (e.metaKey || e.ctrlKey) { window.open(r.url, "_blank"); d.close(); }
-      else go(r.url);
+      if (S.rows[S.at]) pick(S.rows[S.at], e.metaKey || e.ctrlKey);
+      else if (!settled()) S.enter = true;                 // pressed early: done once the answer is in
     } else if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !(e.ctrlKey && /Mac/.test(navigator.platform))) { e.preventDefault(); d.close(); }
   });
+  function pick(r, tab = false) {
+    if (r.run) r.run();
+    else if (tab) { window.open(r.url, "_blank"); d.close(); }
+    else go(r.url);
+  }
   // The same render at another place only changes the address after #: the page has to be opened again to look there.
   function go(url) {
     const u = new URL(url, location.href);

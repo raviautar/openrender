@@ -353,3 +353,4 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
   .trash-row .restore span { display: none; }
   .trash-row .restore { padding: 0 8px; }
 }
+.found-rest { margin: 14px 8px 0; color: var(--muted); font-size: 13px; }
