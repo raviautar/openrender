@@ -50,11 +50,11 @@ test("a doc: a paragraph joined onto the agent's one is there again when that on
   assert.doesNotMatch(r.text, /Agent/);
 });
 
-test("a doc: words typed after a heading that had been a toggle are asked about, never swallowed by the markup", () => {
+test("a doc: words typed after a heading that had been a toggle stay beside it, never swallowed by the markup", () => {
   const was = "<details><summary>The cost of the week</summary>\n\nInside it.\n\n</details>\n", now = "## Agent title.\n", cur = "## Agent title. Mine\n";
   const r = doc(was, now, cur);
-  assert.match(r.text, /Mine/);
-  assert.equal(r.asks, 1);
+  assert.equal(r.text, `${was}\nMine\n`);
+  assert.equal(r.asks, 0);
 });
 
 test("a doc: a list goes on from its own number, a footnote stays while someone points to it, line ends stay", () => {
