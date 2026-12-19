@@ -299,3 +299,60 @@ test("an earlier version and a draft run their sources with their own filter def
   await b.write([{ ...params("A"), path: `drafts/${draft}/dash/params` }], AS);
   assert.deepEqual((await b.run("s", { from: `draft:${draft}` })).rows, [{ amount: 100 }]);
 });
+
+test("a document whose file is half written: nothing writes over it unseen, its version keeps what it held, and a restore brings that back", async () => {
+  const b = await board("Odd"), at = (p) => path.join(b.project, p);
+  const sales = { title: "Sales", source: { kind: "store", path: "sales" } };
+  await b.write([{ op: "set", path: "dash/params", data: { region: "EMEA", month: "2026-01" } }, { op: "set", path: "datasets/sales", data: sales }, { op: "set", path: "dash/meta", data: { title: "Odd", lang: "de" } }, PAGE("<h1>v1</h1>")]);
+  const v1 = (await b.versions())[0].id, whole = (await b.get()).datasets.sales;
+  b.age(120);
+  const cut = { "dash/params.json": '{"region": "EMEA", "mon', "datasets/sales.json": '{"title": "Sales", "sou', "dash/meta.json": '{"title": "Odd", "la' };
+  for (const [f, text] of Object.entries(cut)) fs.writeFileSync(at(f), text);
+  const same = () => { for (const [f, text] of Object.entries(cut)) assert.equal(fs.readFileSync(at(f), "utf8"), text, f); };
+  const d = await b.get();
+  assert.deepEqual(Object.keys(d.broken).sort(), ["dash/meta", "dash/params", "datasets/sales"]);
+  assert.match(d.broken["dash/params"].why, /isn't valid JSON/);
+  assert.equal(d.bases["dash/params"], undefined);
+  // one filter, a source's title, the dashboard's name: none of them empties the rest
+  for (const w of [{ op: "update", path: "dash/params", data: { region: "APAC" } }, { op: "set", path: "dash/params", data: { region: "APAC" }, base: "none" }, { op: "set", path: "dash/params", data: {} }, { op: "update", path: "datasets/sales", data: { title: "S" } }]) {
+    const r = await b.write([w, PAGE("<h1>no</h1>")]);
+    assert.equal(r.status, 409);
+    assert.match(r.data.error, /Nothing was written: .* is there but can't be read/);
+  }
+  assert.equal((await api("PATCH", `/api/artifacts/${b.id}`, { title: "New name" })).status, 200);
+  same();
+  const run = await b.run("sales");
+  assert.equal(run.status, "error");
+  assert.match(run.message, /datasets\/sales can't be read/);
+  // the page itself can still be written, and the version before holds the source as it was
+  assert.equal((await b.write([PAGE("<h1>v2</h1>")])).status, 200);
+  same();
+  const old = (await b.version(v1)).docs;
+  assert.deepEqual([old.datasets.sales, old.params], [whole, { region: "EMEA", month: "2026-01" }]);
+  assert.equal(old.broken["datasets/sales"].text, cut["datasets/sales.json"]);
+  // an agent that read it puts it right, and what the file held is kept
+  const r = await b.write([{ op: "set", path: "dash/params", data: { region: "APAC" }, base: d.broken["dash/params"].base }], AS);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(S.app.store.keptFiles(b.id).some((k) => k.path === "project/dash/params.json"));
+  assert.equal((await b.restore(v1)).status, 200);
+  const back = await b.get();
+  assert.deepEqual([back.datasets.sales, back.params, back.meta.lang, back.broken], [whole, { region: "EMEA", month: "2026-01" }, "de", {}]);
+});
+
+test("a half-written file of a draft or a saved row: Save, Discard and an update lose nothing of it", async () => {
+  const b = await board();
+  const id = (await b.post("drafts", { kind: "dashboard" })).data.id, f = path.join(b.project, "drafts", id, "datasets", "s.json");
+  await b.write([{ ...PAGE("<p>x</p>"), path: `drafts/${id}/files/index.html` }, { op: "set", path: `drafts/${id}/datasets/s`, data: { title: "S", source: { kind: "store", path: "s" } } }], AS);
+  fs.writeFileSync(f, '{"title": "S", "so');
+  const no = await b.post(`drafts/${id}/save`, {});
+  assert.equal(no.status, 409);
+  assert.match(no.data.error, /drafts\/\w+\/datasets\/s is there but can't be read/);
+  await b.post(`drafts/${id}/discard`, {});
+  assert.equal((await b.post(`drafts/${id}/restore`, {})).status, 200);
+  assert.equal(fs.readFileSync(f, "utf8"), '{"title": "S", "so');
+  await b.rows({ op: "set", path: "notes/x", data: { text: "long words" } });
+  const row = path.join(b.project, "rows", "data", "notes", "x.json");
+  fs.writeFileSync(row, '{"text": "long wor');
+  assert.equal((await b.rows({ op: "update", path: "notes/x", data: { done: true } })).status, 409);
+  assert.equal(fs.readFileSync(row, "utf8"), '{"text": "long wor');
+});

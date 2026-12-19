@@ -108,11 +108,12 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
       const d = await client.call("GET", base(aid));
       // what is shown in full is read: its base is remembered, and listed at the end
       const bases = [];
-      const read = (p, text) => { const h = d.bases?.[p]; if (h) { seen.note(aid, p, h); bases.push(`${p} ${h}`); } return text; };
+      const read = (p, text, h = d.bases?.[p]) => { if (h) { seen.note(aid, p, h); bases.push(`${p} ${h}`); } return text; };
       const out = [`Dashboard “${a.title}” (${aid}) · ${artifactLink(aid)}`, ""];
-      out.push(read("dash/meta", `dash/meta: ${JSON.stringify(d.meta)}`));
-      out.push(read("dash/params", `dash/params: ${JSON.stringify(d.params)}`));
-      out.push(read("dash/look", `dash/look: ${d.look ? JSON.stringify(d.look) : "(none: the default look)"}`));
+      const says = (k, text) => out.push(d.broken?.[`dash/${k}`] ? `dash/${k}: (can't be read, see below)` : read(`dash/${k}`, `dash/${k}: ${text}`));
+      says("meta", JSON.stringify(d.meta));
+      says("params", JSON.stringify(d.params));
+      says("look", `${d.look ? JSON.stringify(d.look) : "(none: the default look)"}`);
       if (d.look?.system?.designSystem) out.push(`Uses the design system ${d.look.system.name || ""} (${d.look.system.designSystem}): ${artifactLink(d.look.system.designSystem)}. The page takes its colours, fonts and corners, and follows edits to it. Read it with get_design_system ${d.look.system.designSystem}.`);
       if (d.settings) out.push(read("dash/settings", `dash/settings: ${JSON.stringify(d.settings)}`));
       const ds = Object.entries(d.datasets);
@@ -120,6 +121,9 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
       for (const [k, v] of ds) out.push(read(`datasets/${k}`, `- datasets/${k}: ${JSON.stringify(v)}`));
       out.push("", `Files: ${Object.keys(d.files).map((f) => `files/${f} (${d.files[f].length} chars)`).join(", ") || "none"}`);
       if (files) for (const [f, t] of Object.entries(d.files)) out.push("", `--- files/${f} ---`, read(`files/${f}`, t));
+      // a document whose file can't be read: its text and base, to set it put right
+      const broken = (x, pre = "") => { for (const [p, b] of Object.entries(x.broken || {})) out.push("", `${pre}${p} can't be read: ${b.why}.${b.text == null ? " Try again in a moment." : ` Nothing writes into it until it is put right: set the whole document with edit_dashboard and this base. Its file holds:`}`, ...(b.text == null ? [] : [read(pre + p, b.text, b.base)])); };
+      broken(d);
       const drafts = Object.entries(d.drafts || {});
       if (drafts.length) {
         out.push("", `Drafts (${drafts.length}), each written beside the page and shown to the person in its place until Save or Discard:`);
@@ -132,6 +136,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
           out.push("", `--- drafts/${draft} (${x.head?.format || x.head?.kind}) ---`, `head: ${JSON.stringify({ ...x.head, base: undefined, merged: undefined })}`);
           for (const [k, v] of Object.entries(x.datasets || {})) out.push(read(`drafts/${draft}/datasets/${k}`, `drafts/${draft}/datasets/${k}: ${JSON.stringify(v)}`));
           if (x.params) out.push(read(`drafts/${draft}/dash/params`, `drafts/${draft}/dash/params: ${JSON.stringify(x.params)}`));
+          broken(x, `drafts/${draft}/`);
           for (const [f, t] of Object.entries(x.files || {})) out.push("", `--- drafts/${draft}/files/${f} ---`, files ? read(`drafts/${draft}/files/${f}`, t) : `(${t.length} chars)`);
         }
       }

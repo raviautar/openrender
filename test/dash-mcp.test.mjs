@@ -3,6 +3,7 @@
 // dashboard as it was, the wrong type refused, and a comment on a figure carrying its source.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { startServer, ROOT } from "./helpers.mjs";
@@ -148,4 +149,20 @@ test("list_versions and restore_version work on a dashboard", async () => {
   assert.ok(vs[0].version);
   const r = await C.ok("restore_version", { id, version: vs[0].version });
   assert.ok(r.restored);
+});
+
+test("a document whose file can't be read: get_dashboard shows its text, and only a set made from that puts it right", async () => {
+  const f = path.join(S.dataDir, "artifacts", id, "project", "dash", "params.json");
+  fs.writeFileSync(f, '{"sport": "Run", "mon');
+  const set = { id, writes: [{ op: "set", path: "dash/params", data: { sport: "Run", month: "2026-01" } }] };
+  const b = await C.tool("edit_dashboard", { id, writes: [{ op: "update", path: "dash/params", data: { sport: "Ride" } }] });
+  assert.ok(b.isError);
+  assert.match(b.text, /dash\/params is there but can't be read.*Call get_dashboard/);
+  assert.ok((await C.tool("edit_dashboard", set)).isError, "not without reading it");
+  assert.equal(fs.readFileSync(f, "utf8"), '{"sport": "Run", "mon');
+  const d = await C.ok("get_dashboard", { id });
+  assert.match(d, /dash\/params can't be read: it isn't valid JSON[^\n]*\n\{"sport": "Run", "mon/);
+  set.writes[0].base = /Bases, .*dash\/params ([0-9a-f]+)/.exec(d)[1];
+  await C.ok("edit_dashboard", set);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, "utf8")), { sport: "Run", month: "2026-01" });
 });
