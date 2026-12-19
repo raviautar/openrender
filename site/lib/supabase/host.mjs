@@ -24,6 +24,10 @@ import { TRASH_DAYS } from "../trash-days.mjs";
 
 export { TRASH_DAYS };
 
+// The folder here is a copy of what the database holds: nothing to flush to the disk, and few kept files to carry.
+process.env.OPENRENDER_FSYNC ??= "0";
+process.env.OPENRENDER_KEPT_MB ??= "5";
+
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
@@ -62,6 +66,9 @@ export function isText(buf) {
   if (buf.length > TEXT_MAX || buf.includes(0)) return false;
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }
+
+// Old versions and kept files: fetched only for a request that needs them.
+const ASIDE = /^\.(versions|kept)\//;
 
 // Search (the words themselves are lib/search.mjs's, as on the laptop): how much of the database one search reads.
 const SEARCH_ROWS = 100;               // renders read for one search, newest first; ones read before don't count
@@ -385,7 +392,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     if (have && have.rev === head.rev && fs.existsSync(dir)) {
       // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS.
-      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !rel.startsWith(".versions/")));
+      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !ASIDE.test(rel)));
       if (again.length) {
         const skipped = new Map(have.skipped);
         for (const [rel] of again) skipped.delete(rel);
@@ -421,7 +428,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const now = [];
     for (const [rel, info] of Object.entries(content.blobs || {})) {
       if (!safePath(rel)) continue;
-      if (!full && rel.startsWith(".versions/")) skipped.set(rel, info);
+      if (!full && ASIDE.test(rel)) skipped.set(rel, info);
       else now.push([rel, info]);
     }
     for (const [rel, info] of await download(supabase, user, row.id, dir, now)) skipped.set(rel, info);
@@ -444,7 +451,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const [rel, buf] of readFolder(dir)) {
       const h = sha(buf);
       snap.set(rel, h);
-      if (isText(buf)) { files[rel] = buf.toString("utf8"); continue; }
+      if (isText(buf) && !rel.startsWith(".kept/")) { files[rel] = buf.toString("utf8"); continue; }
       if (prevSnap?.get(rel) === h && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], size: buf.length, hash: h }; continue; }
       blobs[rel] = { size: buf.length, hash: h };
       if (hashedFiles) {
@@ -846,7 +853,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
         // An export (a POST that only reads) doesn't need them either.
         const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
-        const full = !reads || /\/(versions|v)(\/|$|\?)/.test(url);
+        const full = !reads || /\/(versions|v)(\/|$|\?)|[?&](kept|restore)=/.test(url);
         const row = await ensureLoaded(supabase, user, p, id, { full });
         if (!row) throw new HostError(404, `no artifact ${id}`);
         for (const sys of systemsFor(p, id, body)) await loadAlso(supabase, user, p, sys);

@@ -17,7 +17,7 @@ before(async () => {
   const client = {
     async call(method, p, body, { raw, type } = {}) {
       const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
-      if (raw) return Buffer.from(await res.arrayBuffer());
+      if (raw && res.ok) return Buffer.from(await res.arrayBuffer());
       const text = await res.text();
       let j = text;
       try { j = JSON.parse(text); } catch {}

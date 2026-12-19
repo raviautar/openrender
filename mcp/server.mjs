@@ -128,29 +128,45 @@ function whenReady() {
   return ready;
 }
 
+// The longest one call may take: a server that hangs is said so, not waited for for ever.
+const CALL_MS = Number(process.env.OPENRENDER_CALL_MS) > 0 ? Number(process.env.OPENRENDER_CALL_MS) : 120000;
+const timedOut = (e) => e?.name === "TimeoutError" || e?.cause?.name === "TimeoutError";
+// The connection was never made, so nothing was sent.
+const neverSent = (e) => ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(e?.cause?.code || e?.code);
+const broke = (e, ms = CALL_MS) => (timedOut(e) ? `OpenRender at ${base} gave no answer in ${Math.round(ms / 1000)} seconds` : `the connection to OpenRender at ${base} broke`);
+
 const client = {
-  async call(method, p, body, { raw = false, type } = {}) {
+  async call(method, p, body, { raw = false, type, ms = CALL_MS } = {}) {
     await whenReady();
-    let res;
-    const send = () => fetch(base + p, {
-      method,
-      headers: { ...AUTH, ...(body == null ? {} : { "content-type": type || "application/json" }) },
-      body: body == null ? undefined : (type ? body : JSON.stringify(body)),
-    });
-    try {
-      res = await send();
-    } catch {
-      // The server went away (it was stopped, say): find or start one again, then try once more.
-      ready = null;
-      await whenReady();
-      try { res = await send(); } catch (e) { throw new ToolError(`cannot reach OpenRender at ${base}: ${e.cause?.code || e.message}`); }
+    const send = async () => {
+      const res = await fetch(base + p, {
+        method,
+        headers: { ...AUTH, ...(body == null ? {} : { "content-type": type || "application/json" }) },
+        body: body == null ? undefined : (type ? body : JSON.stringify(body)),
+        signal: AbortSignal.timeout(ms),
+      });
+      if (!res.ok) {
+        let msg = `${res.status} ${res.statusText}`;
+        try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
+        throw Object.assign(new ToolError(msg), { status: res.status });
+      }
+      return raw ? Buffer.from(await res.arrayBuffer()) : await res.json();
+    };
+    try { return await send(); } catch (e) {
+      if (e instanceof ToolError) throw e;
+      // A write that may have reached the server is never sent twice: it could have been done already (a second slide,
+      // a second reply). Only one that never got there, or a read, is.
+      if (!neverSent(e) && method !== "GET") throw new ToolError(`${broke(e, ms)} while it was writing, so the change may or may not have been made. Read it again before you repeat it.`);
+      if (timedOut(e)) throw new ToolError(`${broke(e, ms)}; it may be busy, so try again in a moment.`);
     }
-    if (!res.ok) {
-      let msg = `${res.status} ${res.statusText}`;
-      try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-      throw Object.assign(new ToolError(msg), { status: res.status });
+    // The server went away (it was stopped, say): find or start one again, then try once more.
+    ready = null;
+    await whenReady();
+    try { return await send(); } catch (e) {
+      if (e instanceof ToolError) throw e;
+      throw new ToolError(neverSent(e) ? `cannot reach OpenRender at ${base}: ${e.cause?.code || e.message}`
+        : method === "GET" ? broke(e, ms) : `${broke(e, ms)} while it was writing, so the change may or may not have been made. Read it again before you repeat it.`);
     }
-    return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
   },
 };
 
@@ -195,8 +211,8 @@ async function handle(msg) {
       const name = params?.name;
       if (!tools.has(name)) return error(id, -32602, `unknown tool: ${name}`);
       try {
-        const text = await tools.call(name, params.arguments ?? {});
-        return result(id, { content: [{ type: "text", text }], isError: false });
+        const content = await tools.run(name, params.arguments ?? {});
+        return result(id, { content, isError: false });
       } catch (e) {
         if (!(e instanceof ToolError)) log(e.stack || e);
         return result(id, { content: [{ type: "text", text: e instanceof ToolError ? e.message : `failed: ${e.message}` }], isError: true });

@@ -2,8 +2,10 @@
 // size, background and theme. Every call goes through the server's HTTP API (POST /api/artifacts/<id>/deck/ops),
 // as small operations on the latest deck, so a person editing the same deck keeps their work and sees each change.
 
-import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, TEXT_STYLES } from "../viewer/slide-layouts.js";
-import { textHash } from "../viewer/board-source.js";
+import crypto from "node:crypto";
+import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
+import { contentHash, sameBase } from "../lib/base.mjs";
+import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 
 const enc = encodeURIComponent;
 // How many versions the artifact keeps (list_versions lists them).
@@ -35,12 +37,12 @@ export const SLIDE_TOOLS = [
   {
     name: "write_slide",
     description: "Replace a slide's whole HTML file. Read it first (get_deck with html: true): your write is refused if the slide changed since you read it, so the user's edits are never lost; read it again and redo your change.",
-    inputSchema: obj({ id, slide, html: str("The slide's whole HTML file, or markup for its body.") }, ["id", "slide", "html"]),
+    inputSchema: obj({ id, slide, html: str("The slide's whole HTML file, or markup for its body."), base: baseArg("the slide's html", "get_deck (html: true)") }, ["id", "slide", "html"]),
   },
   {
     name: "update_slide",
     description: "Change a slide's speaker notes, skip it in the presentation, set its transition or its section (a section's name, made when new; \"\" takes it out of its section).",
-    inputSchema: obj({ id, slide, notes: str("Speaker notes."), skip: { type: "boolean", description: "Skip the slide when presenting and exporting." }, transition, section: str("The section's name or id; \"\" for none.") }, ["id", "slide"]),
+    inputSchema: obj({ id, slide, notes: str("Speaker notes: all of them, so start from what get_deck shows."), notes_base: baseArg("the notes, as notes_base", "get_deck"), skip: { type: "boolean", description: "Skip the slide when presenting and exporting." }, transition, section: str("The section's name or id; \"\" for none.") }, ["id", "slide"]),
   },
   {
     name: "move_slide",
@@ -55,7 +57,7 @@ export const SLIDE_TOOLS = [
   {
     name: "set_deck",
     description: "Set the deck's size (16:9 or 4:3; things placed by position move and scale with it), its background (a CSS colour) or its whole theme.css (fonts, colours and the eight text styles .t-display .t-h1 .t-h2 .t-h3 .t-lead .t-eyebrow .t-body .t-caption; every slide uses it).",
-    inputSchema: obj({ id, size: { type: "string", enum: ["16:9", "4:3"] }, background: str("A CSS colour, e.g. #ffffff."), theme_css: str("The deck's whole theme.css.") }, ["id"]),
+    inputSchema: obj({ id, size: { type: "string", enum: ["16:9", "4:3"] }, background: str("A CSS colour, e.g. #ffffff."), theme_css: str("The deck's whole theme.css. Read it first with read_file, project/theme.css."), theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
   },
   {
     name: "turn_into",
@@ -64,7 +66,7 @@ export const SLIDE_TOOLS = [
   },
 ];
 
-export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
+export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const pretty = (v) => JSON.stringify(v, null, 2);
   const base = (aid) => `/api/artifacts/${enc(aid)}`;
 
@@ -89,20 +91,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
     return { after: find(d, ref, "after").id };
   };
   const readSlide = async (aid, file) => (await client.call("GET", `${base(aid)}/files/project/${enc(file)}`, null, { raw: true })).toString("utf8");
-  // The text of each slide as this agent last read it (get_deck with html), so write_slide is refused when the user
-  // changed the slide since.
-  const seen = new Map();
+  const slidePath = (file) => `project/${file}`, notesPath = (sid) => `notes/${sid}`, THEME = "project/theme.css";
   async function ops(aid, list, extra = {}) {
     return client.call("POST", `${base(aid)}/deck/ops`, { ops: list, client: "mcp", as: "agent", name: agent() || "Agent", ...extra });
-  }
-  async function sectionId(aid, d, name, list) {
-    if (name == null) return undefined;
-    if (name === "") return null;
-    const hit = d.deck.sections.find((s) => s.id === name || s.name.toLowerCase() === String(name).toLowerCase());
-    if (hit) return hit.id;
-    const r = await ops(aid, [{ op: "section.add", name }]);
-    list.made = r.results[0].id;
-    return r.results[0].id;
   }
 
   const handlers = {
@@ -113,15 +104,16 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
       const slides = [];
       for (const s of list) {
         const text = await readSlide(aid, s.file).catch(() => "");
-        if (html) seen.set(`${aid}/${s.file}`, textHash(text));
+        const hash = html ? seen.note(aid, slidePath(s.file), contentHash(text)) : null;
+        const notesHash = seen.note(aid, notesPath(s.id), contentHash(s.notes || ""));
         const words = slideParts(text).map((p) => p.image ? (p.empty ? `[picture placeholder]` : `[picture ${p.src}]`)
           : p.shape && !p.words ? `[shape ${p.shape}]` : p.empty ? `[placeholder: ${p.placeholder}]` : p.words);
         const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
         slides.push({
           number: deck.slides.indexOf(s) + 1, id: s.id, file: s.file, ...(layout ? { layout } : {}), words,
-          notes: s.notes || "", ...(s.skip ? { skip: true } : {}), ...(s.transition ? { transition: s.transition } : {}),
+          notes: s.notes || "", ...(s.notes ? { notes_base: notesHash } : {}), ...(s.skip ? { skip: true } : {}), ...(s.transition ? { transition: s.transition } : {}),
           ...(s.section ? { section: deck.sections.find((x) => x.id === s.section)?.name || s.section } : {}),
-          ...(html ? { html: text } : {}),
+          ...(html ? { base: hash, html: text } : {}),
         });
       }
       return pretty({
@@ -143,41 +135,72 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
       if (tr != null) op.transition = tr;
       const r = await ops(aid, [op]);
       const made = r.results[0];
+      const s = r.deck.slides.find((x) => x.id === made.id);
+      if (s) { seen.wrote(aid, slidePath(s.file), r.bases?.[s.file]); seen.wrote(aid, notesPath(s.id), contentHash(s.notes || "")); }
       return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, url: `${artifactLink(aid)}#slide-${made.id}` });
     },
 
-    async write_slide({ id: aid, slide: ref, html }) {
-      const { d } = await deckOf(aid);
+    async write_slide({ id: aid, slide: ref, html, base: given }) {
+      let { d } = await deckOf(aid);
       const s = find(d, ref);
       if (typeof html !== "string" || !html.trim()) throw new ToolError("html is needed: the slide's whole file");
-      // The base is the slide as this agent last read it; unread, it is the slide as it is now.
-      const baseHash = seen.get(`${aid}/${s.file}`) ?? d.hashes[s.file];
-      const l = liftAside(html);
-      const batch = [{ op: "slide.html", slide: s.id, html: l.html, base: baseHash }];
-      if (l.notes) batch.push({ op: "slide.update", slide: s.id, notes: s.notes ? `${s.notes}\n\n${l.notes}` : l.notes });
-      try {
-        await ops(aid, batch);
-        seen.delete(`${aid}/${s.file}`);
-      } catch (e) {
-        if (/changed since/.test(String(e.message))) throw new ToolError(`slide ${s.id} changed while you were writing it; read it again (get_deck with html: true and slide: "${s.id}") and redo your change`);
-        throw e;
+      const how = `Read it with get_deck (html: true, slide: "${s.id}")`;
+      const from = given ?? seen.get(aid, slidePath(s.file));
+      if (from == null) {
+        // Only a slide as its layout left it, or an empty one, has nothing to lose (a chart drawn in svg has no words).
+        const cur = await readSlide(aid, s.file);
+        const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(cur))?.[1];
+        const plain = LAYOUT_IDS.includes(layout) ? layoutHtml(layout) : null;
+        if (cur.trim() && cur !== plain && cur !== layoutHtml("blank")) throw new ToolError(unreadText(`slide ${s.id}`, how, "write_slide"));
       }
-      return pretty({ written: s.id, number: d.deck.slides.indexOf(s) + 1, url: `${artifactLink(aid)}#slide-${s.id}` });
+      const l = liftAside(html);
+      let r;
+      for (let tries = 0; ; tries++) {
+        const notes = d.deck.slides.find((x) => x.id === s.id)?.notes || "";
+        const batch = [{ op: "slide.html", slide: s.id, html: l.html, base: from ?? d.hashes[s.file] }];
+        // Notes written in the slide go after the ones that are there.
+        if (l.notes) batch.push({ op: "slide.update", slide: s.id, notes: notes ? `${notes}\n\n${l.notes}` : l.notes, notesBase: contentHash(notes) });
+        try { r = await ops(aid, batch); break; } catch (e) {
+          if (!isStale(e)) throw e;
+          // Only the notes moved meanwhile: put these after the newest.
+          if (/notes changed/.test(e.message) && tries < 3) { ({ d } = await deckOf(aid)); continue; }
+          throw new ToolError(staleText(`slide ${s.id}`, how, "write_slide"));
+        }
+      }
+      const hash = seen.wrote(aid, slidePath(s.file), r.bases?.[s.file] ?? r.hashes[s.file]);
+      if (l.notes) seen.note(aid, notesPath(s.id), null);
+      return pretty({ written: s.id, number: r.deck.slides.findIndex((x) => x.id === s.id) + 1, base: hash, url: `${artifactLink(aid)}#slide-${s.id}` });
     },
 
-    async update_slide({ id: aid, slide: ref, notes, skip, transition: tr, section }) {
+    async update_slide({ id: aid, slide: ref, notes, notes_base: given, skip, transition: tr, section }) {
       const { d } = await deckOf(aid);
       const s = find(d, ref);
-      const made = {};
-      const sec = await sectionId(aid, d, section, made);
-      const op = { op: "slide.update", slide: s.id };
-      if (notes != null) op.notes = notes;
+      const op = { op: "slide.update", slide: s.id }, batch = [op];
+      const how = `Read them with get_deck (slide: "${s.id}")`;
+      if (notes != null) {
+        const from = given ?? seen.get(aid, notesPath(s.id));
+        if (from == null && s.notes) throw new ToolError(unreadText(`slide ${s.id}'s notes`, how, "update_slide"));
+        op.notes = notes;
+        op.notesBase = from ?? contentHash("");
+      }
       if (skip != null) op.skip = !!skip;
       if (tr != null) op.transition = tr;
-      if (sec !== undefined) op.section = sec;
+      let made = null;
+      if (section === "") op.section = null;
+      else if (section != null) {
+        const hit = d.deck.sections.find((x) => x.id === section || x.name.toLowerCase() === String(section).toLowerCase());
+        // A new section is made in the same write, so a refused change leaves no empty one behind.
+        if (!hit) batch.unshift({ op: "section.add", id: (made = `sec${crypto.randomBytes(5).toString("hex")}`), name: section });
+        op.section = hit ? hit.id : made;
+      }
       if (Object.keys(op).length === 2) throw new ToolError("give notes, skip, transition or section to change");
-      await ops(aid, [op]);
-      return pretty({ updated: s.id, ...(made.made ? { new_section: made.made } : {}) });
+      let r;
+      try { r = await ops(aid, batch); } catch (e) {
+        if (isStale(e)) throw new ToolError(staleText(`slide ${s.id}'s notes`, how, "update_slide"));
+        throw e;
+      }
+      const base = notes != null ? seen.wrote(aid, notesPath(s.id), contentHash(r.deck.slides.find((x) => x.id === s.id)?.notes || "")) : null;
+      return pretty({ updated: s.id, ...(made ? { new_section: made } : {}), ...(base ? { notes_base: base } : {}) });
     },
 
     async move_slide({ id: aid, slide: ref, after, to }) {
@@ -198,9 +221,22 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
       return pretty({ removed: s.id, left: r.deck.slides.length });
     },
 
-    async set_deck({ id: aid, size, background, theme_css }) {
+    async set_deck({ id: aid, size, background, theme_css, theme_base: given }) {
       await deckOf(aid);
       const out = {};
+      const how = "Read it with read_file (path: \"project/theme.css\")";
+      let from = null;
+      if (theme_css != null) {
+        if (typeof theme_css !== "string" || !theme_css.trim()) throw new ToolError("theme_css is the whole theme.css as text");
+        const cur = await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true }).catch((e) => { if (/^no file/.test(e.message)) return null; throw e; });
+        from = given ?? seen.get(aid, THEME);
+        if (from == null) {
+          if (cur != null && cur.toString("utf8").trim() && cur.toString("utf8") !== themeCss()) throw new ToolError(unreadText("the deck's theme.css", how, "set_deck"));
+          from = contentHash(cur);
+        }
+        // Refused before anything else changes.
+        if (!sameBase(from, cur)) throw new ToolError(staleText("the deck's theme.css", how, "set_deck"));
+      }
       if (size != null || background != null) {
         const op = { op: "deck.update" };
         if (size != null) op.size = size;
@@ -209,9 +245,14 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError }) {
         Object.assign(out, { size: r.deck.size, background: r.deck.background });
       }
       if (theme_css != null) {
-        if (typeof theme_css !== "string") throw new ToolError("theme_css is the whole theme.css as text");
-        await client.call("PUT", `${base(aid)}/files/project/theme.css?as=agent&name=${enc(agent() || "Agent")}`, theme_css, { raw: true, type: "text/css" });
+        const q = new URLSearchParams({ as: "agent", name: agent() || "Agent", base: from });
+        try { await client.call("PUT", `${base(aid)}/files/${THEME}?${q}`, theme_css, { raw: true, type: "text/css" }); } catch (e) {
+          const said = Object.keys(out).length ? " (The size and background were set.)" : "";
+          if (isStale(e)) throw new ToolError(staleText("the deck's theme.css", how, "set_deck") + said);
+          throw new ToolError(e.message + said);
+        }
         out.theme = "written";
+        out.theme_base = seen.wrote(aid, THEME, contentHash(theme_css));
       }
       if (!Object.keys(out).length) throw new ToolError("give size, background or theme_css");
       return pretty({ ...out, url: artifactLink(aid) });

@@ -5,11 +5,11 @@
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
-import { parseDoc, plainOf, readText, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
-import { locate, locateSpan, anchorIn, anchorSpan, placeOf, diffBlocks, sgParts } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body) {
@@ -18,6 +18,17 @@ async function req(method, url, body) {
   try { data = await res.json(); } catch {}
   if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
   return data;
+}
+
+// The words selected when the Comment button is pressed, for its click: on a phone the press may take the selection away.
+// take() gives them once. A press dragged off the button and let go elsewhere is no click, and they're forgotten: a later
+// click (the keyboard's has no press) must not comment on them.
+export function wordsAtPress(btn, selected) {
+  let words = null;
+  btn.addEventListener("pointerdown", () => { words = selected(); });
+  document.addEventListener("pointerup", (e) => { if (words && !btn.contains(document.elementFromPoint?.(e.clientX, e.clientY) ?? e.target)) words = null; });
+  document.addEventListener("pointercancel", () => { words = null; });
+  return () => { const w = words; words = null; return w; };
 }
 
 export function initDocSide(ctx) {
@@ -49,22 +60,34 @@ export function initDocSide(ctx) {
     return out.filter((a) => a?.name && a.name !== "You");
   }
   const words = (v) => mentionHtml(esc(v), people);
-  // Where a new comment's words are now. While the page is open it stays by the paragraph it was started in (bid): the
-  // same words elsewhere (a second "step two") aren't it. After a reload (new block ids) its words are looked for.
+  // Where a new comment's words are now. While the page is open they are followed through edits like a posted comment's
+  // (carrySpot), so the same words elsewhere (a second "step two") aren't taken for them; words that went may be in a new
+  // line (cut and pasted). After a reload (new block ids) its words are looked for.
   function draftAt(blocks, d = S.draft) {
-    const at = d ? locateSpan(blocks, d.anchor) : null;
-    // (A Return that split its paragraph may have carried the words to the next line: that's still it.)
-    // (Empty lines between don't count: Return twice before the words still has them.)
-    const home = d?.bid ? blocks.findIndex((b) => b.id === d.bid) : -1;
-    if (at && home >= 0) {
-      let n = 0;
-      for (let k = Math.min(at.bi, home) + 1; k <= Math.max(at.bi, home); k++) if (plainOf(blocks[k]).trim()) n++;
-      if (n > 1) return null;
-    }
-    return at;
+    const was = d && lastAt.get("draft"), near = was ? carrySpot(was, blocks, was.orig) : null;
+    if (near || !d) return near;
+    const at = locateSpan(blocks, d.anchor);
+    return at && was && blocks.some((b) => b.id === was.bid) && was.ids.has(blocks[at.bi].id) ? null : at;
   }
-  // A comment of yours being edited: {tid, mid, text}.
+  // The draft's words as they are now, kept with it: what it is posted on, and what finds it after a reload.
+  function followDraft(blocks, at) {
+    const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end), was = lastAt.get("draft");
+    lastAt.set("draft", { ...spotOf(blocks, at), orig: was?.orig ?? an.quote.length });
+    if (JSON.stringify(an) !== JSON.stringify(S.draft.anchor)) { S.draft.anchor = an; saveDraft(); }
+  }
+  // A comment of yours being edited, in the open thread: {tid, mid, text}. Closing the thread closes the box; words
+  // changed in it are kept (here and across a reload) and the thread opens on them again.
   S.editing = null;
+  const edits = store.map("edit:");
+  function syncEdit() {
+    const open = S.active?.kind === "thread" ? S.active.id : null;
+    if (S.editing && S.editing.tid !== open) {
+      if (edits.has(S.editing.tid)) toast("Edit kept. Open the comment again to finish it.");
+      S.editing = null;
+    }
+    const kept = open && !S.editing ? edits.get(open) : null;
+    if (kept && threads.thread(open)?.messages.some((m) => m.id === kept.mid)) S.editing = { tid: open, mid: kept.mid, text: kept.text };
+  }
 
   // ---------- loading suggestions
 
@@ -86,72 +109,8 @@ export function initDocSide(ctx) {
   // Where each comment sat at the last redraw: its blocks (by id) and their words then. An edit inside a comment's words
   // (a typo fixed, a word changed, a sentence added) carries the comment along, and its anchor is saved with the words
   // as they are now, so it is found again after a reload. Words gone entirely let it go.
+  // (spotOf and carrySpot in doc-edits.js follow it.)
   const lastAt = new Map(), moving = new Map();
-  const common = (a, b) => {
-    let p = 0;
-    while (p < a.length && p < b.length && a[p] === b[p]) p++;
-    let s = 0;
-    while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
-    return { p, s };
-  };
-  // An offset in the old words, in the new: before the change it stays, after it moves with it, inside it goes to its
-  // edge. Words typed right before a comment's start or right after its end stay outside it.
-  function moveOff(x, a, b, isEnd) {
-    const { p, s } = common(a, b);
-    if (!isEnd && x === p && p + s === a.length) return x + b.length - a.length;
-    if (x <= p) return x;
-    if (x >= a.length - s) return x + b.length - a.length;
-    return isEnd ? b.length - s : p;
-  }
-  function kept(x0, x1, a, b) {          // how many of the old words in [x0, x1) of block text a are still there in b
-    const { p, s } = common(a, b);
-    return Math.max(0, Math.min(x1, p) - x0) + Math.max(0, x1 - Math.max(x0, a.length - s));
-  }
-  // A comment goes along only while most of its words are still there; words rewritten or deleted let it go.
-  function carried(id, blocks) {
-    const L = lastAt.get(id);
-    if (!L) return null;
-    const bi = blocks.findIndex((b) => b.id === L.bid), bi2 = blocks.findIndex((b) => b.id === L.bid2);
-    // Its two lines joined into the first (Backspace, or Undo after a Return split them): one line again, the same
-    // words, not the same words somewhere else.
-    if (bi >= 0 && bi2 < 0 && L.bid !== L.bid2) {
-      const t = plainOf(blocks[bi]), rest = t.slice(L.t1.length);
-      if (t.startsWith(L.t1) && (rest === L.t2 || rest === " " + L.t2)) {
-        const at = { bi, start: L.start, bi2: bi, end: L.t1.length + (rest.length - L.t2.length) + L.end };
-        if (at.end > at.start && at.end <= t.length) return { ...at, moved: true };
-      }
-    }
-    if (bi < 0 || bi2 < bi) return null;
-    const t1 = plainOf(blocks[bi]), t2 = plainOf(blocks[bi2]);
-    if (t1 === L.t1 && t2 === L.t2) return { bi, start: L.start, bi2, end: L.end };
-    const one = L.bid === L.bid2;
-    // Return inside the words split the line: its first part stays here, the rest is the next line. The comment
-    // goes over both (it isn't cut short at the split).
-    if (one && t1 !== L.t1 && L.t1.startsWith(t1) && bi + 1 < blocks.length && L.start < L.end) {
-      const nx = plainOf(blocks[bi + 1]), rest = L.t1.slice(t1.length);
-      const gap = rest === nx ? 0 : rest.trimStart() === nx ? rest.length - nx.length : -1;
-      if (gap >= 0 && nx) {
-        const cut = t1.length;
-        const sAt = L.start >= cut ? [bi + 1, Math.max(0, L.start - cut - gap)] : [bi, L.start];
-        const eAt = L.end <= cut ? [bi, L.end] : [bi + 1, Math.max(0, L.end - cut - gap)];
-        let at = { bi: sAt[0], start: sAt[1], bi2: eAt[0], end: eAt[1] };
-        if (at.bi < at.bi2 && at.start >= cut) at = { ...at, bi: at.bi2, start: 0 };
-        if (at.bi < at.bi2 && at.end <= 0) at = { ...at, bi2: at.bi, end: cut };
-        if (at.bi === at.bi2 ? at.end > at.start : true) return { ...at, moved: true };
-      }
-    }
-    const span = one ? L.end - L.start : L.t1.length - L.start + L.end;
-    const left = one ? kept(L.start, L.end, L.t1, t1) : kept(L.start, L.t1.length, L.t1, t1) + kept(0, L.end, L.t2, t2);
-    if (left < Math.min(span, Math.max(4, Math.ceil(span / 2)))) return null;
-    let at = { bi, start: moveOff(L.start, L.t1, t1, false), bi2, end: moveOff(L.end, L.t2, t2, true) };
-    // An edge left at the very end of the first block or the very start of the last moves to the words beside it.
-    const txt = (k) => TEXT_TYPES.includes(blocks[k]?.type);
-    while (at.bi < at.bi2 && (at.start >= plainOf(blocks[at.bi]).length || !txt(at.bi))) at = { ...at, bi: at.bi + 1, start: 0 };
-    while (at.bi2 > at.bi && (at.end <= 0 || !txt(at.bi2))) at = { ...at, bi2: at.bi2 - 1, end: plainOf(blocks[at.bi2 - 1]).length };
-    const now = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
-    if (now < Math.min(L.orig, Math.max(4, Math.ceil(L.orig / 3)))) return null;
-    return { ...at, moved: true };
-  }
   // The comment's anchor as its words are now: used here at once, saved after a pause in the typing.
   function moveAnchor(t, blocks, at) {
     const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end);
@@ -199,23 +158,23 @@ export function initDocSide(ctx) {
       const mine = moving.get(t.id)?.anchor;
       const want = mine || an;
       if (lastAt.get(t.id)?.quote !== want.quote) lastAt.delete(t.id);
-      const near = carried(t.id, blocks);
+      const was = lastAt.get(t.id), near = was ? carrySpot(was, blocks, was.orig) : null;
       const at = near || locateSpan(blocks, want);
       if (!at) { lastAt.delete(t.id); places.push({ kind: "thread", id: t.id, bid: null }); continue; }
       const quote = near?.moved && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
       const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
-      lastAt.set(t.id, { bid: blocks[at.bi].id, bid2: blocks[at.bi2].id, start: at.start, end: at.end, t1: plainOf(blocks[at.bi]), t2: plainOf(blocks[at.bi2]), quote, orig: near ? lastAt.get(t.id)?.orig ?? span : span });
+      lastAt.set(t.id, { ...spotOf(blocks, at), quote, orig: near ? was.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
+    if (!S.draft || (S.draft.tab && S.draft.tab !== tab)) lastAt.delete("draft");
     if (S.draft) {
       // A draft always keeps its card, so its words are never lost: on another tab, or with its words changed by an
       // edit (an agent's), the card sits at the top and says where it is.
       const here = !S.draft.tab || S.draft.tab === tab;
       const gone = !here && !ctx.tabs().some((x) => x.id === S.draft.tab);
       const at = here ? draftAt(blocks) : null;
-      // Found: its paragraph is where it is now (a Return may have moved its words to the next line).
-      if (at) { S.draft.bid = blocks[at.bi].id; markSpan(at, "cm on draft", "draft"); }
+      if (at) { followDraft(blocks, at); markSpan(at, "cm on draft", "draft"); }
       S.draft.lost = !at ? (here ? "Its words have changed" : gone ? "Its tab was deleted" : "On another tab") : "";
       S.draft.gone = gone;
       places.push({ kind: "draft", id: "draft", bid: at ? blocks[at.bi].id : null });
@@ -225,7 +184,7 @@ export function initDocSide(ctx) {
       if (p.kind === "text") {
         const b = blocks[at.bi];
         if (p.quote) deco(b.id).marks.push({ start: at.start, end: at.end, cls: "sg-del" + on + who, data: { sg: s.id } });
-        if (p.text) deco(b.id).inserts.push({ at: at.end, text: p.text, cls: "sg-ins" + on + who, data: { sg: s.id } });
+        if (p.text) deco(b.id).inserts.push({ at: at.end, pure: !p.quote, text: p.text, cls: "sg-ins" + on + who, data: { sg: s.id } });
         return { bid: b.id };
       }
       if (p.kind === "del") {
@@ -254,7 +213,8 @@ export function initDocSide(ctx) {
       }
       places.push({ kind: "sg", id: s.id, bid: first ? first.bid : null, ...(first?.ghost ? { ghost: true } : {}) });
     }
-    for (const d of decos.values()) { d.marks.sort((a, b) => a.start - b.start); if (!d.marks.length) delete d.marks; if (!d.inserts.length) delete d.inserts; }
+    // At one place, words that replace the ones before it come first, then words only added there.
+    for (const d of decos.values()) { d.inserts.sort((a, b) => a.at - b.at || a.pure - b.pure); d.marks.sort((a, b) => a.start - b.start); if (!d.marks.length) delete d.marks; if (!d.inserts.length) delete d.inserts; }
     E.setDecorations(decos);
     E.setGhosts([...ghosts.filter((g) => !g.end), ...ghosts.filter((g) => g.end)]);      // appended blocks last
   }
@@ -273,6 +233,7 @@ export function initDocSide(ctx) {
       if (location.hash === `#comment-${S.active.id}`) history.replaceState(null, "", `#tab=${encodeURIComponent(ctx.tab())}`);
       S.active = null;
     }
+    syncEdit();
     margin.hidden = S.hideMargin && !S.draft && !S.active;
     const tab = ctx.tab();
     const want = [];
@@ -308,11 +269,14 @@ export function initDocSide(ctx) {
       if (el) {
         // A card being typed in keeps its field.
         const ta = document.activeElement?.tagName === "TEXTAREA" && el.contains(document.activeElement) ? document.activeElement : null;
-        if (ta && document.activeElement === ta) { const v = ta.value, s1 = ta.selectionStart; el.replaceWith(fresh); const nt = fresh.querySelector(ta.classList.contains("mc-edit") ? "textarea.mc-edit" : "textarea:not(.mc-edit)"); if (nt) { nt.value = v; nt.focus(); nt.setSelectionRange(s1, s1); grow(nt); } }
-        else el.replaceWith(fresh);
+        if (ta) { const v = ta.value, s1 = ta.selectionStart; el.replaceWith(fresh); const nt = fresh.querySelector(ta.classList.contains("mc-edit") ? "textarea.mc-edit" : "textarea:not(.mc-edit)"); if (nt) { nt.value = v; nt.focus(); nt.setSelectionRange(s1, s1); grow(nt); }
+          // An open list of people (mentions.js) belongs to its box: the old one's goes, the new one opens its own.
+          ta.dispatchEvent(new Event("blur"));
+          nt?.dispatchEvent(new Event("click"));
+        } else el.replaceWith(fresh);
       } else margin.append(fresh);
     }
-    for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) el.remove();
+    for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) { el.remove(); for (const ta of el.querySelectorAll("textarea")) ta.dispatchEvent(new Event("blur")); }
     document.body.classList.toggle("doc-margin-empty", !want.length);
     margin.dataset.tab = tab;
     placeCards();
@@ -429,7 +393,13 @@ export function initDocSide(ctx) {
     if (ed) {
       ed.value = S.editing.text;
       requestAnimationFrame(() => grow(ed));
-      ed.addEventListener("input", () => { grow(ed); if (S.editing) S.editing.text = ed.value; });
+      ed.addEventListener("input", () => { 
+        grow(ed);
+        if (!S.editing) return;
+        S.editing.text = ed.value;
+        const m = t.messages.find((x) => x.id === S.editing.mid);
+        if (ed.value.trim() === (m?.text || "").trim()) edits.delete(t.id); else edits.set(t.id, { mid: S.editing.mid, text: ed.value });
+      });
       mentionBox(ed, people);
       ed.addEventListener("keydown", (e) => {
         e.stopPropagation();
@@ -451,6 +421,7 @@ export function initDocSide(ctx) {
   function cancelEdit() {
     const tid = S.editing?.tid;
     S.editing = null;
+    if (tid) edits.delete(tid);
     refresh();
     margin.querySelector(`[data-key="thread:${CSS.escape(tid || "")}"] .mc-reply textarea`)?.focus({ preventScroll: true });
   }
@@ -461,6 +432,7 @@ export function initDocSide(ctx) {
     const m = threads.thread(e.tid)?.messages.find((x) => x.id === e.mid);
     if (!v) { toast("A comment needs words. Delete it from its ⋯ menu instead."); return; }
     S.editing = null;
+    edits.delete(e.tid);
     const backToReply = () => margin.querySelector(`[data-key="thread:${CSS.escape(e.tid)}"] .mc-reply textarea`)?.focus({ preventScroll: true });
     if (!m || v === m.text.trim()) { refresh(); backToReply(); return; }
     const was = { text: m.text, editedAt: m.editedAt };
@@ -468,7 +440,7 @@ export function initDocSide(ctx) {
     refresh();
     backToReply();
     try { await threads.edit(e.tid, e.mid, v); toast("Comment saved"); }
-    catch (er) { Object.assign(m, was); S.editing = { ...e }; refresh(); toast(er.message, { error: true }); }
+    catch (er) { Object.assign(m, was); edits.set(e.tid, { mid: e.mid, text: e.text }); refresh(); toast(er.message, { error: true }); }
   }
   async function deleteReply(t, m) {
     const ok = await confirmDialog({ title: "Delete this reply?", body: "It goes for good.", confirm: "Delete", danger: true });
@@ -561,8 +533,9 @@ export function initDocSide(ctx) {
       let anchor = d.anchor;
       if (tab === ctx.tab()) {
         const at = draftAt(E.blocks, d);
-        if (!at) { toast("Its words have changed. Select the words it's about and press Comment to put it there."); return; }
-        anchor = anchorSpan(E.blocks, at.bi, at.start, at.bi2, at.end);
+        if (at) followDraft(E.blocks, at);
+        else { toast("Its words have changed. Select the words it's about and press Comment to put it there."); return; }
+        anchor = d.anchor;
       }
       S.draft = null;
       try {
@@ -673,13 +646,17 @@ export function initDocSide(ctx) {
     return el;
   }
 
+  // Text the server writes because the person asked (a suggestion accepted, a version restored) is theirs to undo.
+  const own = ctx.own || ((fn) => fn(() => {}));
+
   async function decide(s, what) {
     await flushSuggestions();
     const real = S.items.find((x) => x === s || x.id === s.id);
-    if (!real || real.id.startsWith("tmp-")) return;
+    if (!real) return;
+    if (real.id.startsWith("tmp-")) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
     await ctx.flush?.();
     try {
-      await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {});
+      await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {}))?.hash));
       S.items = S.items.filter((x) => x.id !== real.id);
       if (S.active?.id === real.id) S.active = null;
       refresh();
@@ -693,9 +670,9 @@ export function initDocSide(ctx) {
     if (deciding) return;
     deciding = true;
     for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = true;
-    try { await decideAllNow(what); } finally { deciding = false; for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = false; }
+    try { await own((made) => decideAllNow(what, made)); } finally { deciding = false; for (const b of document.querySelectorAll(".dp-bulk .btn")) b.disabled = false; }
   }
-  async function decideAllNow(what) {
+  async function decideAllNow(what, made) {
     await flushSuggestions();
     await ctx.flush?.();
     // Added words go in before words are taken out: a word added right after a deleted one still finds its place.
@@ -706,7 +683,7 @@ export function initDocSide(ctx) {
     for (let pass = 0; pass < 2 && list.length; pass++) {
       const failed = [];
       for (const x of list) {
-        try { await req("POST", `${base}/suggestions/${enc(x.id)}/${what}`, {}); S.items = S.items.filter((y) => y.id !== x.id); done++; } catch { failed.push(x); }
+        try { made((await req("POST", `${base}/suggestions/${enc(x.id)}/${what}`, {}))?.hash); S.items = S.items.filter((y) => y.id !== x.id); done++; } catch { failed.push(x); }
       }
       if (failed.length === list.length) { list = failed; break; }
       list = failed;
@@ -790,7 +767,8 @@ export function initDocSide(ctx) {
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
     if (!an.quote.trim()) { toast("Select some words"); return; }
-    S.draft = { anchor: an, tab: ctx.tab(), text: carry, kept: false, bid: B[ia].id };
+    S.draft = { anchor: an, tab: ctx.tab(), text: carry, kept: false };
+    lastAt.set("draft", { ...spotOf(B, { bi: ia, start: s, bi2: ib, end: e }), orig: an.quote.length });
     S.active = null;
     if (S.hideMargin) margin.hidden = false;
     refresh();
@@ -843,16 +821,26 @@ export function initDocSide(ctx) {
     return n;
   }
 
-  // The person's own suggestion that this caret position continues: inside its words, or right after them.
+  // The person's own suggestions in a line, with where they are.
+  function mineIn(bi) {
+    const out = [];
+    for (const s of S.items) {
+      const at = mine(s) && s.kind === "text" && s.tab === ctx.tab() ? located(s) : null;
+      if (at && at.bi === bi) out.push({ s, at });
+    }
+    return out;
+  }
+
+  // The person's own suggestion that this caret position continues: inside its words, right after them or right before
+  // them (off says which), or in words it strikes (what is typed there comes in their place).
   function mineAt(bid, sel) {
     if (sel.a.ins) { const s = S.items.find((x) => x.id === sel.a.ins); if (s && mine(s)) return { s, off: sel.a.insOff }; }
-    const bi = E.indexOf(bid);
-    for (const s of S.items) {
-      if (!mine(s) || s.kind !== "text" || s.tab !== ctx.tab()) continue;
-      const at = located(s);
-      if (at && at.bi === bi && at.end === sel.a.off && s.text) return { s, off: s.text.length };
-    }
-    return null;
+    const off = sel.a.off, list = mineIn(E.indexOf(bid)), here = list.filter(({ s, at }) => s.text && at.end === off).sort((x, y) => !x.s.quote - !y.s.quote);      // as they show
+    const passed = here.filter(({ s }) => sel.a.past?.includes(s.id)).pop();
+    if (passed) return { s: passed.s, off: passed.s.text.length };
+    if (here[0]) return { s: here[0].s, off: 0 };
+    const struck = list.find(({ at }) => at.start < off && off < at.end);
+    return struck ? { s: struck.s, off: 0, struck: true } : null;
   }
 
   function afterChange(s, bid, insOff) {
@@ -873,27 +861,28 @@ export function initDocSide(ctx) {
       return;
     }
     const bi = E.indexOf(b.id);
-    // Words selected inside your own suggested words: typing or deleting changes those words, nothing else.
-    const own = !sel.collapsed && sel.a.ins && sel.a.ins === sel.f.ins ? S.items.find((x) => x.id === sel.a.ins && mine(x)) : null;
-    if (own && (/^(insertText|insertReplacementText|insertFromPaste|insertFromDrop)$/.test(t) || /^delete/.test(t))) {
-      e.preventDefault();
-      const text = /^insert/.test(t) ? (e.data ?? e.dataTransfer?.getData("text/plain") ?? "") : "";
-      const x0 = Math.min(sel.a.insOff, sel.f.insOff), x1 = Math.max(sel.a.insOff, sel.f.insOff);
-      own.text = own.text.slice(0, x0) + text + own.text.slice(x1);
-      if (!own.text && !own.quote) { removeLocal(own); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
-      queue(own);
-      afterChange(own, b.id, x0 + text.length);
-      return;
-    }
-    if (t === "insertText" || t === "insertReplacementText" || t === "insertFromPaste") {
+    // The words from one point to another go, and text comes in their place (suggestSpan): one suggestion, with what is
+    // left of the person's own ones it runs over. caret: where it goes when it isn't after the text.
+    const replace = (a, f, text, { join = false, caret = null } = {}) => {
+      const r = suggestSpan(mineIn(bi), a, f, text, join);
+      if (!r) { toast("Someone else suggested those words. Reject the suggestion to take them out."); return; }
+      const keep = r.used.find((x) => !x.id.startsWith("tmp-")) || r.used[0];
+      for (const x of r.used) if (x !== keep) removeLocal(x);
+      let s = keep;
+      if (r.end === r.start && !r.text) { if (s) removeLocal(s); s = null; }
+      else if (s) { s.text = r.text; setAnchor(s, bi, r.start, r.end); queue(s); }
+      else s = newSuggestion(bi, r.start, r.end, r.text);
+      if (s && r.caret && caret == null) { afterChange(s, b.id, r.caret); return; }
+      decorate();
+      renderMargin();
+      const past = caret == null ? [...(a.past || []), ...(a.insOff > 0 ? [a.ins] : [])] : s ? [s.id] : [];
+      E.setSel({ bid: b.id, off: caret ?? a.off, past });
+    };
+    if (/^insert(Text|ReplacementText|DictationResult|FromYank|FromPaste)$/.test(t)) {
       e.preventDefault();
       const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
       if (!text) return;
-      if (!sel.collapsed && !sel.a.ins) {
-        const s = newSuggestion(bi, sel.a.off, sel.f.off, text);
-        afterChange(s, b.id, text.length);
-        return;
-      }
+      if (!sel.collapsed) { replace(sel.a, sel.f, text); return; }
       const hit = mineAt(b.id, sel);
       if (hit) {
         hit.s.text = hit.s.text.slice(0, hit.off) + text + hit.s.text.slice(hit.off);
@@ -907,76 +896,34 @@ export function initDocSide(ctx) {
     }
     if (/^delete/.test(t)) {
       e.preventDefault();
-      const back = /Backward/.test(t);
-      if (!sel.collapsed && !sel.a.ins) {
-        const s = newSuggestion(bi, sel.a.off, sel.f.off, "");
-        afterChange(s, b.id, 0);
+      if (!sel.collapsed) { replace(sel.a, sel.f, ""); return; }
+      const back = /Backward/.test(t), p = plainOf(b), off = sel.a.off;
+      // A whole word, from i in v: spaces first, then the word.
+      const wordBack = (v, i) => { while (i > 0 && /\s/.test(v[i - 1])) i--; while (i > 0 && !/\s/.test(v[i - 1])) i--; return i; };
+      const wordOn = (v, i) => { while (i < v.length && /\s/.test(v[i])) i++; while (i < v.length && !/\s/.test(v[i])) i++; return i; };
+      // Cmd+Backspace takes the line up to the caret, the person's own suggested words in it too.
+      if (/Line/.test(t)) {
+        if (back ? off > 0 || sel.a.ins || sel.a.past?.length : off < p.length) replace(back ? { off: 0 } : sel.a, back ? sel.a : { off: p.length, past: true }, "", { join: true });
         return;
       }
-      // Option/Ctrl+Backspace takes a word, Cmd+Backspace the line up to the caret: one deletion over all of it
-      // (joined to the person's deletion right next to it), not one letter.
-      if (/Word|SoftLine|HardLine/.test(t) && !sel.a.ins && !(back && /Word/.test(t) && mineAt(b.id, sel)?.off > 0)) {
-        const p = plainOf(b), off = sel.a.off;
-        let a0 = off, a1 = off;
-        if (/Line/.test(t)) { if (back) a0 = 0; else a1 = p.length; }
-        else if (back) { while (a0 > 0 && /\s/.test(p[a0 - 1])) a0--; while (a0 > 0 && !/\s/.test(p[a0 - 1])) a0--; }
-        else { while (a1 < p.length && /\s/.test(p[a1])) a1++; while (a1 < p.length && !/\s/.test(p[a1])) a1++; }
-        if (a1 > a0) {
-          const own = S.items.find((x) => mine(x) && x.kind === "text" && x.tab === ctx.tab() && !x.text && (() => { const at = located(x); return at && at.bi === bi && at.start <= a1 && at.end >= a0; })());
-          if (own) { const at = located(own); setAnchor(own, bi, Math.min(at.start, a0), Math.max(at.end, a1)); queue(own); decorate(); renderMargin(); }
-          else { newSuggestion(bi, a0, a1, ""); decorate(); renderMargin(); }
-          E.setSel({ bid: b.id, off: back ? a0 : a1 });
-          return;
-        }
-      }
+      // In or beside the person's own suggested words: the letter (Option or Ctrl: the word) goes out of those.
       const hit = mineAt(b.id, sel);
-      // Option/Ctrl+Backspace inside or right after your own suggested words takes the word out of them.
-      if (hit && back && /Word/.test(t) && hit.off > 0) {
-        let w = hit.off;
-        while (w > 0 && /\s/.test(hit.s.text[w - 1])) w--;
-        while (w > 0 && !/\s/.test(hit.s.text[w - 1])) w--;
-        hit.s.text = hit.s.text.slice(0, w) + hit.s.text.slice(hit.off);
-        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
+      if (hit && !hit.struck && (back ? hit.off > 0 : hit.off < hit.s.text.length)) {
+        const v = hit.s.text, word = /Word/.test(t);
+        const x0 = back ? (word ? wordBack(v, hit.off) : hit.off - 1) : hit.off, x1 = back ? hit.off : word ? wordOn(v, hit.off) : hit.off + 1;
+        hit.s.text = v.slice(0, x0) + v.slice(x1);
+        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off }); return; }
         queue(hit.s);
-        afterChange(hit.s, b.id, w);
+        afterChange(hit.s, b.id, x0);
         return;
       }
-      // Forward Delete inside your own suggested words takes the letter after the caret out of them.
-      if (hit && !back && sel.a.ins && hit.off < hit.s.text.length) {
-        hit.s.text = hit.s.text.slice(0, hit.off) + hit.s.text.slice(hit.off + 1);
-        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
-        queue(hit.s);
-        afterChange(hit.s, b.id, hit.off);
-        return;
-      }
-      if (hit && back && hit.off > 0) {
-        hit.s.text = hit.s.text.slice(0, hit.off - 1) + hit.s.text.slice(hit.off);
-        if (!hit.s.text && !hit.s.quote) { removeLocal(hit.s); decorate(); renderMargin(); E.setSel({ bid: b.id, off: sel.a.off }); return; }
-        queue(hit.s);
-        afterChange(hit.s, b.id, hit.off - 1);
-        return;
-      }
-      // Strike a character: join the person's deletion next to it, or start one.
-      const len = plainOf(b).length;
-      const off = sel.a.off;
-      const ch = back ? off - 1 : off;
-      if (ch < 0 || ch >= len) return;
-      for (const s of S.items) {
-        if (!mine(s) || s.kind !== "text" || s.tab !== ctx.tab() || s.text) continue;
-        const at = located(s);
-        if (!at || at.bi !== bi) continue;
-        if (back ? at.start === off || (ch >= at.start && ch < at.end) : at.end === off || (ch >= at.start && ch < at.end)) {
-          if (ch >= at.start && ch < at.end) { E.setSel({ bid: b.id, off: back ? at.start : at.end }); return; }
-          setAnchor(s, bi, back ? ch : at.start, back ? at.end : ch + 1);
-          queue(s);
-          decorate(); renderMargin();
-          E.setSel({ bid: b.id, off: back ? ch : ch + 1 });
-          return;
-        }
-      }
-      const s = newSuggestion(bi, ch, ch + 1, "");
-      decorate(); renderMargin();
-      E.setSel({ bid: b.id, off: back ? ch : ch + 1 });
+      // Struck, joined to the person's deletion right next to it: one over all of it, not one a letter. Words already
+      // struck are passed over.
+      const a0 = back ? (/Word/.test(t) ? wordBack(p, off) : off - 1) : off, a1 = back ? off : /Word/.test(t) ? wordOn(p, off) : off + 1;
+      if (a0 < 0 || a1 > p.length || a1 <= a0) return;
+      const done = mineIn(bi).find(({ s, at }) => s.quote && at.start <= a0 && at.end >= a1);
+      if (done) { E.setSel({ bid: b.id, off: back ? done.at.start : done.at.end }); return; }
+      replace({ off: a0, past: true }, { off: a1 }, "", { join: true, caret: back ? a0 : a1 });
       return;
     }
     e.preventDefault();
@@ -992,7 +939,7 @@ export function initDocSide(ctx) {
   }
 
   // Suggestions go to the server a moment after the last keystroke.
-  let syncTimer = null, syncing = null;
+  let syncTimer = null, syncing = null, misses = 0;
   function queue(s) {
     S.sync.set(s.id, s);
     clearTimeout(syncTimer);
@@ -1004,6 +951,7 @@ export function initDocSide(ctx) {
     if (!S.sync.size) return;
     const list = [...S.sync.values()];
     S.sync.clear();
+    const missed = [];
     syncing = (async () => {
       for (const s of list) {
         const body = { tab: s.tab, kind: "text", before: s.before, quote: s.quote, after: s.after, text: s.text, hint: s.hint, blockText: s.blockText };
@@ -1021,10 +969,19 @@ export function initDocSide(ctx) {
             const r = await req("PATCH", `${base}/suggestions/${enc(s.id)}`, body);
             if (r.removed) S.items = S.items.filter((x) => x.id !== s.id);
           }
-        } catch (er) { toast(`Suggestion not saved: ${er.message}`, { error: true }); }
+        } catch (er) {
+          // Offline, or the server is busy: it stays to be sent and is tried again, a little later each time.
+          const no = er.status >= 400 && er.status < 500 && er.status !== 408 && er.status !== 429;
+          if (!no && S.items.includes(s)) missed.push(s);
+          if (no || !misses) toast(no ? `Suggestion not saved: ${er.message}` : "Can't reach OpenRender. Your suggestions are sent once it's back; keep this page open.", { error: true });
+          if (!no) misses++;
+        }
       }
       syncing = null;
+      if (!missed.length) misses = 0;
       if (S.sync.size) queue([...S.sync.values()][0]);
+      for (const s of missed) if (!S.sync.has(s.id)) S.sync.set(s.id, s);
+      if (missed.length) { clearTimeout(syncTimer); syncTimer = setTimeout(flushSuggestions, Math.min(30000, 3000 * misses)); }
       refresh();
     })();
     return syncing;
@@ -1218,7 +1175,7 @@ export function initDocSide(ctx) {
         v, tab, html: E.renderStatic(blocks, (b) => cls.get(b) || ""),
         summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
         restore: async () => {
-          try { await ctx.flush?.(); await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
+          try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
           catch (er) { toast(er.message, { error: true }); }
         },
       });

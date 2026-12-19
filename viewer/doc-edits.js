@@ -1,8 +1,7 @@
 // OpenRender docs: changing a doc. Shared by the page, the server and the tests; no DOM.
 //
 //   runs        slice, splice and mark stretches of a block's text by plain offsets (an atom counts as one)
-//   lcs, merge3 three-way merge at block level: a page whose save was refused (409) applies its block changes since
-//               its base onto the latest; when both sides changed the same blocks, both are kept and flagged
+//   merge3      (doc-merge.js) a page whose save was refused (409) puts its changes since its base onto the latest
 //   applyEdits  an agent's targeted edits on a tab's Markdown: {find, replace}, {after_heading, insert},
 //               {replace_section, markdown}, {append}
 //   suggestions edits as suggestions the person accepts or rejects, anchored by the words around them
@@ -10,6 +9,8 @@
 //               before and after, so they survive edits around them
 
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, ATOM, TEXT_TYPES } from "./doc-md.js";
+import { lcs, merge3, mergeText } from "./doc-merge.js";
+export { lcs, merge3, mergeText };
 
 export class EditError extends Error {}
 
@@ -90,7 +91,7 @@ export function markRuns(runs, a, b, k, v) {
   const i = splitAt(rs, a);
   const j = splitAt(rs, b);
   for (let x = i; x < j; x++) {
-    if (rs[x].atom) continue;
+    if (rs[x].atom && k === "code") continue;
     if (v == null || v === false) delete rs[x][k];
     else rs[x][k] = v;
   }
@@ -98,119 +99,6 @@ export function markRuns(runs, a, b, k, v) {
 }
 
 export const concatRuns = (a, b) => normRuns([...(a || []), ...(b || [])].map((r) => ({ ...r })));
-
-// ---------- longest common subsequence of two key lists: [[i, j], ...]
-
-export function lcs(a, b) {
-  const pairs = [];
-  let s = 0;
-  while (s < a.length && s < b.length && a[s] === b[s]) { pairs.push([s, s]); s++; }
-  let e = 0;
-  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
-  const A = a.slice(s, a.length - e), B = b.slice(s, b.length - e);
-  const n = A.length, m = B.length;
-  if (n && m) {
-    if (n * m > 4e6) {
-      // Too big to compare every pair: match equal keys in order.
-      let j = 0;
-      for (let i = 0; i < n && j < m; i++) {
-        const k = B.indexOf(A[i], j);
-        if (k >= 0) { pairs.push([s + i, s + k]); j = k + 1; }
-      }
-    } else {
-      const W = m + 1;
-      const t = new Uint32Array((n + 1) * W);
-      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-        t[i * W + j] = A[i] === B[j] ? t[(i + 1) * W + j + 1] + 1 : Math.max(t[(i + 1) * W + j], t[i * W + j + 1]);
-      }
-      let i = 0, j = 0;
-      while (i < n && j < m) {
-        if (A[i] === B[j]) { pairs.push([s + i, s + j]); i++; j++; }
-        else if (t[(i + 1) * W + j] >= t[i * W + j + 1]) i++;
-        else j++;
-      }
-    }
-  }
-  for (let k = 0; k < e; k++) pairs.push([a.length - e + k, b.length - e + k]);
-  return pairs;
-}
-
-// ---------- three-way merge of block lists
-
-// base, mine, theirs: block lists. Returns {blocks, conflicts: blocks of theirs kept beside mine}. Blocks from mine
-// are the same objects, so an editor keeps them (and the caret in them).
-export function merge3(base, mine, theirs, key = blockKey) {
-  const kb = base.map(key), km = mine.map(key), kt = theirs.map(key);
-  const pm = new Map(lcs(kb, km)), pt = new Map(lcs(kb, kt));
-  const out = [], conflicts = [];
-  let bi = 0, mi = 0, ti = 0;
-  const same = (x, xa, xb, y, ya, yb) => xb - xa === yb - ya && x.slice(xa, xb).every((k, n) => k === y[ya + n]);
-  const stable = [];
-  for (let k = 0; k < base.length; k++) if (pm.has(k) && pt.has(k)) stable.push(k);
-  stable.push(base.length);
-  let lastM = -1, lastT = -1;
-  for (const k of stable) {
-    const m = k < base.length ? pm.get(k) : mine.length;
-    const t = k < base.length ? pt.get(k) : theirs.length;
-    if (m <= lastM || t <= lastT) continue;          // not in order on both sides: leave it to the next stable point
-    const M = mine.slice(mi, m), T = theirs.slice(ti, t);
-    if (same(km, mi, m, kb, bi, k)) out.push(...T);
-    else if (same(kt, ti, t, kb, bi, k)) out.push(...M);
-    else if (same(km, mi, m, kt, ti, t)) out.push(...M);
-    else {
-      // Both sides changed the same blocks: their words merge when they changed different words (two windows typing
-      // in one paragraph); only the same words changed both ways keep both blocks, one under the other.
-      const merged = key === blockKey ? mergeBlocks(base.slice(bi, k), M, T) : null;
-      if (merged) out.push(...merged);
-      else { out.push(...M, ...T); conflicts.push(...T); }
-    }
-    if (k < base.length) out.push(mine[m]);
-    bi = k + 1; mi = m + 1; ti = t + 1;
-    lastM = m; lastT = t;
-  }
-  return { blocks: out, conflicts };
-}
-
-// Blocks changed on both sides, one for one: each merged word by word, as mine with its id kept; null when they don't
-// pair up or the same words were changed both ways.
-function mergeBlocks(base, mine, theirs) {
-  if (base.length !== mine.length || base.length !== theirs.length) return null;
-  const out = [];
-  for (let i = 0; i < base.length; i++) {
-    const b = base[i], m = mine[i], t = theirs[i];
-    if (!TEXT_TYPES.includes(m.type) || b.type !== m.type || t.type !== m.type || (b.indent || 0) !== (m.indent || 0) || (t.indent || 0) !== (m.indent || 0)) return null;
-    const md = (x) => serializeDoc([{ ...x, indent: 0, raw: null }]);
-    const text = mergeText(md(b), md(m), md(t));
-    if (text == null) return null;
-    const p = parseDoc(text);
-    if (p.length !== 1 || p[0].type !== m.type) return null;
-    out.push(text === md(m) ? m : { ...m, ...p[0], id: m.id, indent: m.indent || 0, raw: null, dirty: true });
-  }
-  return out;
-}
-
-// Three-way merge of a text, character by character: what each side changed since base, both applied. Words both
-// sides added at the same place go theirs first (they were saved first). Null when both changed the same words.
-export function mergeText(base, mine, theirs) {
-  if (mine === theirs || base === theirs) return mine;
-  if (base === mine) return theirs;
-  const b = [...base], m = [...mine], t = [...theirs];
-  if (b.length * Math.max(m.length, t.length) > 4e6) return null;
-  const pm = new Map(lcs(b, m)), pt = new Map(lcs(b, t));
-  let out = "", bi = 0, mi = 0, ti = 0;
-  for (let k = 0; k <= b.length; k++) {
-    if (k < b.length && !(pm.has(k) && pt.has(k))) continue;
-    const me = k < b.length ? pm.get(k) : m.length, te = k < b.length ? pt.get(k) : t.length;
-    const B = b.slice(bi, k).join(""), M = m.slice(mi, me).join(""), T = t.slice(ti, te).join("");
-    if (M === B) out += T;
-    else if (T === B || M === T) out += M;
-    else if (!B) out += T + M;
-    else return null;
-    if (k < b.length) out += b[k];
-    bi = k + 1; mi = me + 1; ti = te + 1;
-  }
-  return out;
-}
 
 // Where an offset in one text is in another, after edits around it: just after the last character before it that
 // both still share.
@@ -334,9 +222,16 @@ export function anchorIn(blocks, bi, start, end) {
 // A comment's anchor over the words from (bi, start) to (bi2, end). In one block it is anchorIn. Over several blocks it
 // is all the words as quote (blocks joined by a line break), the first block's words as head with the words before
 // them, and the last block's words as to {quote, after, hint, blockText}, so each end holds through edits around it.
+// A space at a line's very end or start (what Return in the middle of a sentence leaves) isn't in the saved doc: the
+// anchor ends at the words, or they wouldn't be found after a reload.
 export function anchorSpan(blocks, bi, start, bi2, end) {
+  const p = (k) => plainOf(blocks[k]), has = (k, a, b) => isText(blocks[k]) && p(k).slice(a, b).trim();
+  while (bi < bi2 && !has(bi, start)) { bi++; start = 0; }
+  while (bi2 > bi && !has(bi2, 0, end)) { bi2--; end = p(bi2).length; }
+  if (has(bi2, bi2 === bi ? start : 0, end) && end >= p(bi2).length) end = p(bi2).trimEnd().length;
+  if (has(bi, start, bi2 === bi ? end : undefined) && start < p(bi).length - p(bi).trimStart().length) start = p(bi).length - p(bi).trimStart().length;
   if (bi2 === bi) return anchorIn(blocks, bi, start, end);
-  const first = anchorIn(blocks, bi, start, plainOf(blocks[bi]).length), last = anchorIn(blocks, bi2, 0, end);
+  const first = anchorIn(blocks, bi, start, p(bi).trimEnd().length), last = anchorIn(blocks, bi2, p(bi2).length - p(bi2).trimStart().length, end);
   const mid = blocks.slice(bi + 1, bi2).filter(isText).map((b) => plainOf(b));
   return {
     quote: [first.quote, ...mid, last.quote].join("\n"), before: first.before, after: last.after, hint: bi, blockText: first.blockText,
@@ -404,10 +299,87 @@ export function locate(blocks, an) {
       if (!before && !after && (p === (an.blockText || "") || bi === an.hint)) consider(0);
     }
   });
+  // An insertion point with a change on both sides of it since (the suggestions before and after it in the sentence were
+  // accepted): where the words right beside it still are.
+  if (!best && !quote && (before || after)) blocks.forEach((b, bi) => {
+    if (!isText(b)) return;
+    const p = plainOf(b), here = bi === an.hint;
+    for (let k = 0; k <= p.length; k++) {
+      if (p[k - 1] !== before[before.length - 1] && p[k] !== after[0]) continue;
+      const n = suffixMatch(p.slice(Math.max(0, k - CTX), k), before) + prefixMatch(p.slice(k, k + CTX), after);
+      const edge = here && (!before && !k || !after && k === p.length) ? 4 : 0;          // still the line's very start or end
+      if (n && n + edge >= Math.min(here ? 7 : 10, before.length + after.length) && (!best || n + here > best.score)) best = { bi, start: k, end: k, score: n + here };
+    }
+  });
   if (!best) return null;
   // An insertion with context needs some of it to match.
   if (!quote && (before || after) && best.score < Math.min(4, before.length + after.length)) return null;
   return best;
+}
+
+// ---------- a comment's words through edits, while the page is open
+
+// Where a comment sits, to find it again after the next edit: its lines by id with their words, the line above each, and
+// every line there is (so a line a Return made can be told from one that was there).
+export function spotOf(blocks, { bi, start, bi2, end }) {
+  const above = (k) => (k > 0 ? { id: blocks[k - 1].id, text: plainOf(blocks[k - 1]) } : null);
+  return {
+    bid: blocks[bi].id, bid2: blocks[bi2].id, start, end, t1: plainOf(blocks[bi]), t2: plainOf(blocks[bi2]),
+    up1: above(bi), up2: above(bi2), ids: new Set(blocks.map((b) => b.id)),
+  };
+}
+
+// What became of a line: {at(x, isEnd): where an offset in its old words is now, as {bi, off}; kept(x0, x1): how many of
+// those letters are still there; moved}, or null when the line is gone.
+function lineNow(blocks, id, was, up, ids) {
+  const bi = blocks.findIndex((b) => b.id === id);
+  if (bi < 0) {
+    // Joined to the end of the line above it (Backspace at its start, or Undo after a Return split them).
+    const k = up ? blocks.findIndex((b) => b.id === up.id) : -1, now = k >= 0 ? plainOf(blocks[k]) : "", from = now.length - was.length;
+    if (k < 0 || !was || from < up.text.length || !now.startsWith(up.text) || !now.endsWith(was)) return null;
+    return { at: (x) => ({ bi: k, off: from + x }), kept: (x0, x1) => x1 - x0, moved: true };
+  }
+  const now = plainOf(blocks[bi]);
+  if (now === was) return { at: (x) => ({ bi, off: x }), kept: (x0, x1) => x1 - x0, moved: false };
+  if (was.startsWith(now)) {
+    // A Return inside it: its first words stay, the rest are a line that wasn't there before (words selected when Return
+    // was pressed went).
+    const k = blocks.findIndex((b, i) => i > bi && !ids.has(b.id)), rest = k > 0 ? plainOf(blocks[k]) : "", cut = now.length, from = was.length - rest.length;
+    if (rest && from >= cut && was.endsWith(rest)) {
+      const inn = (x0, x1, a, b) => Math.max(0, Math.min(x1, b) - Math.max(x0, a));
+      return {
+        at: (x, isEnd) => (x < cut || (isEnd && x <= from) ? { bi, off: Math.min(x, cut) } : { bi: k, off: Math.max(0, x - from) }),
+        kept: (x0, x1) => inn(x0, x1, 0, cut) + inn(x0, x1, from, was.length), moved: true,
+      };
+    }
+  }
+  const p = prefixMatch(was, now), s = Math.min(suffixMatch(was.slice(p), now.slice(p)), was.length - p, now.length - p), d = now.length - was.length;
+  return {
+    // Before the change it stays, after it moves along, inside it goes to its edge. Words typed right before a comment's
+    // start or right after its end stay outside it.
+    at: (x, isEnd) => ({ bi, off: !isEnd && x === p && p + s === was.length ? x + d : x <= p ? x : x >= was.length - s ? x + d : isEnd ? now.length - s : p }),
+    kept: (x0, x1) => Math.max(0, Math.min(x1, p) - x0) + Math.max(0, x1 - Math.max(x0, was.length - s)), moved: true,
+  };
+}
+
+// Where a comment's words are after an edit: {bi, start, bi2, end, moved}. It goes along while most of its words are still
+// there (orig: how many it had at first); words rewritten or deleted let it go: null.
+export function carrySpot(spot, blocks, orig = 0) {
+  const one = spot.bid === spot.bid2;
+  const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.ids), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.ids);
+  if (!A || !B) return null;
+  if (!A.moved && !B.moved) { const a = A.at(spot.start), b = B.at(spot.end); return a.bi <= b.bi ? { bi: a.bi, start: a.off, bi2: b.bi, end: b.off } : null; }
+  const span = one ? spot.end - spot.start : spot.t1.length - spot.start + spot.end;
+  const left = one ? A.kept(spot.start, spot.end) : A.kept(spot.start, spot.t1.length) + B.kept(0, spot.end);
+  if (left < Math.min(span, Math.max(4, Math.ceil(span / 2)))) return null;
+  const a = A.at(spot.start, false), b = B.at(spot.end, true), len = (k) => plainOf(blocks[k]).length;
+  let { bi, off: start } = a, { bi: bi2, off: end } = b;
+  // An edge left at the very end of the first line or the very start of the last moves to the words beside it.
+  while (bi < bi2 && (start >= len(bi) || !isText(blocks[bi]))) { bi++; start = 0; }
+  while (bi2 > bi && (end <= 0 || !isText(blocks[bi2]))) { bi2--; end = len(bi2); }
+  const now = bi === bi2 ? end - start : bi < bi2 ? len(bi) - start + end : 0;
+  if (now <= 0 || now < Math.min(orig, Math.max(4, Math.ceil(orig / 3)))) return null;
+  return { bi, start, bi2, end, moved: true };
 }
 
 // ---------- suggestions
@@ -578,6 +550,38 @@ export function placeOf(blocks, s) {
     return null;
   }
   return null;
+}
+
+// Suggesting over selected words: what becomes of the person's own suggestions in the line when the words from point a to
+// point f go and text comes in their place. mine: [{s, at: {start, end}}], their text suggestions in this line with where
+// they are. A point is {off, ins, insOff, past}: off in the doc's words, ins and insOff inside a suggestion's words, past
+// the suggestions whose words it stands after at the same off (true: all of them).
+// Their own suggested words in between go for good and the doc's words are struck, as one suggestion together with the
+// parts of their suggestions left at both ends. join: also the struck words right beside (one letter after another).
+// Returns {start, end, text, caret, used}: the one suggestion that replaces the used ones (start to end struck, text in
+// their place, the caret that far into text); null when there is nothing to take out (someone else's suggested words).
+export function suggestSpan(mine, a, f, text = "", join = false) {
+  const before = (p, s, e) => (p.ins === s.id ? p.insOff : p.off !== e ? (p.off > e ? s.text.length : 0) : p.past === true || p.past?.includes(s.id) ? s.text.length : 0);
+  const list = [...mine].sort((x, y) => x.at.end - y.at.end), cut = (x) => { const n0 = before(a, x.s, x.at.end); return [n0, Math.max(n0, before(f, x.s, x.at.end))]; };
+  let start = a.off, end = f.off;
+  const took = new Set();
+  // One more may stretch the struck words over another: words added in the middle of them go along in the same one (on
+  // their own they'd have no place left once these are accepted).
+  for (let more = true; more;) {
+    more = false;
+    for (const x of list) {
+      if (took.has(x)) continue;
+      const { s, at } = x, [n0, n1] = cut(x);
+      const over = s.quote && (join ? at.start <= f.off && at.end >= a.off : Math.max(at.start, a.off) < Math.min(at.end, f.off));
+      if (n1 === n0 && !over && !(text && a.ins === s.id) && !(start < at.end && at.end < end)) continue;
+      took.add(x); more = true;
+      start = Math.min(start, at.start); end = Math.max(end, at.end);
+    }
+  }
+  let head = "", tail = "";
+  const used = list.filter((x) => took.has(x)).map((x) => { const [n0, n1] = cut(x); head += x.s.text.slice(0, n0); tail += x.s.text.slice(n1); return x.s; });
+  if (!used.length && end <= start && !text) return null;
+  return { start, end, text: head + text + tail, caret: head.length + text.length, used };
 }
 
 // What a suggestion does, for its card: [label, words] pairs in reading order. A replacement names both the words it

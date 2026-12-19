@@ -11,7 +11,7 @@ A doc is text in tabs, written in Markdown. The user types in it while you work.
 
 - `edit_doc` for the part you mean. This is the default.
 - `suggest_doc` when the user wrote the words, or asked for suggestions. It takes the same edits and lands each as a suggestion they accept or reject, made on the tab as it is now.
-- `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in.
+- `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in. It takes the `base` that `get_doc` printed, and is refused when the tab changed since: read it again and redo your change on that.
 
 ## Edits
 

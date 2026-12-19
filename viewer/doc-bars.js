@@ -130,6 +130,7 @@ export function initDocBars(ctx) {
 
   // A footnote: its number at the caret, its text at the end of the tab, the caret in it.
   function addFootnote() {
+    if (E.held("add or change blocks")) return;
     let n = 1;
     const used = new Set();
     for (const b of E.blocks) { for (const r of b.inl || []) if (r.atom === "fn") used.add(r.id); if (b.type === "footnote") used.add(b.fid); }
@@ -808,7 +809,7 @@ export function initDocBars(ctx) {
         }) })) });
       }
       if (b.type === "callout") items.push({ label: "Callout type", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
-      items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
+      items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { if (E.held("duplicate it")) return; const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     }
     const r = hr;
