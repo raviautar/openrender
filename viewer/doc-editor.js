@@ -13,7 +13,9 @@ import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
   headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun,
 } from "./doc-md.js";
-import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
+import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
+import { cloneBlock } from "./doc-merge.js";
+import { createHistory } from "./doc-history.js";
 import { icon } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
@@ -21,13 +23,6 @@ import { isMedia } from "./doc-pictures.js";
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
 export function withIds(blocks) { for (const b of blocks) if (!b.id) b.id = newId(); return blocks; }
-export function cloneBlock(b) {
-  const c = { ...b, attrs: { ...(b.attrs || {}) } };
-  if (b.inl) c.inl = b.inl.map((r) => ({ ...r, ...(r.options ? { options: [...r.options] } : {}) }));
-  if (b.rows) c.rows = b.rows.map((row) => row.map((cell) => cell.map((r) => ({ ...r }))));
-  if (b.aligns) c.aligns = [...b.aligns];
-  return c;
-}
 const isText = (b) => b && TEXT_TYPES.includes(b.type);
 const CHEV = '<svg class="i" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
 const INFO = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/></svg>';
@@ -48,7 +43,7 @@ const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascr
 export function createEditor(root, opts = {}) {
   const E = {
     root, blocks: [], els: new Map(), decos: new Map(), ghosts: [], folded: new Set(),
-    readOnly: !!opts.readOnly, undoStack: [], redoStack: [], lastSel: null, composing: false,
+    readOnly: !!opts.readOnly, hist: createHistory(), lastSel: null, composing: false,
   };
   root.classList.add("doc-blocks");
   root.contentEditable = E.readOnly ? "false" : "true";
@@ -70,7 +65,7 @@ export function createEditor(root, opts = {}) {
   const viewing = () => E.readOnly || !!opts.suggesting?.();
   const isOpen = (b) => here.get(b.id) ?? !!b.open;
   const UNDO = "undo (reject a suggestion to take it back)";
-  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !histPending) E.before = snapshot(); opts.onChange?.(what); };
+  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
 
   // ---------- drawing
 
@@ -578,32 +573,34 @@ export function createEditor(root, opts = {}) {
 
   // ---------- history
 
-  const snapshot = () => ({ blocks: E.blocks.map(cloneBlock), sel: E.lastSel });
-  let histTimer = null, histPending = false;
-  // Group typing into one undo step per pause.
+  const snapshot = () => E.hist.capture(withIds(E.blocks), E.lastSel);
+  let histTimer = null;
+  // Called before a change. Typing is grouped into one undo step per pause.
   function remember(now = false) {
     if (E.readOnly) return;
-    if (!histPending) { E.undoStack.push(E.before || snapshot()); if (E.undoStack.length > 200) E.undoStack.shift(); E.redoStack.length = 0; histPending = true; }
+    E.hist.begin(snapshot, getSel());
     clearTimeout(histTimer);
-    const close = () => { histPending = false; E.before = snapshot(); };
-    if (now) close(); else histTimer = setTimeout(close, 800);
+    if (now) E.hist.settle(snapshot()); else histTimer = setTimeout(() => E.hist.settle(snapshot()), 800);
   }
-  function step(from, to) {
-    if (!from.length) return false;
+  // A change that is not the person's to undo (an agent's words, a toggle opened to show what is in it).
+  function aside(fn) { const was = snapshot(); fn(); E.hist.absorb(was, snapshot()); }
+  function step(which) {
+    if (E.composing) return false;
     clearTimeout(histTimer);
-    histPending = false;
-    to.push(snapshot());
-    const s = from.pop();
-    E.blocks = s.blocks.map(cloneBlock);
-    for (const b of E.blocks) dirty(b);
+    const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
+    const to = E.hist[which](now);
+    if (!to) return false;
+    // Blocks it leaves alone stay as they are, with their own Markdown.
+    E.blocks = to.blocks.map((b) => live.get(b) || cloneBlock(b));
+    if (!E.blocks.length) E.blocks.push({ type: "p", inl: [], indent: 0, attrs: {} });
     reconcile();
-    if (s.sel && byId(s.sel.a.bid)) setSel(s.sel.a, s.sel.f && byId(s.sel.f.bid) ? s.sel.f : s.sel.a);
-    E.before = snapshot();
+    if (to.sel && byId(to.sel.a.bid)) setSel(to.sel.a, to.sel.f && byId(to.sel.f.bid) ? to.sel.f : to.sel.a);
+    to.done(snapshot());
     changed("history");
     return true;
   }
-  const undo = () => step(E.undoStack, E.redoStack);
-  const redo = () => step(E.redoStack, E.undoStack);
+  const undo = () => step("undo");
+  const redo = () => step("redo");
 
   // ---------- changing the model
 
@@ -1153,8 +1150,12 @@ export function createEditor(root, opts = {}) {
       if (e.data) opts.onSuggestCompose(getSel() || at, e.data);
       return;
     }
+    remember();          // the pause that ends a step may have come while composing
     onInput({ inputType: "insertCompositionText" });
   });
+  // What waited for the composing to end (an agent's words to merge in: drawing the line again would break it off).
+  root.addEventListener("compositionend", () => opts.onComposed?.());
+  root.addEventListener("focusout", () => setTimeout(() => { if (E.composing && !root.contains(document.activeElement)) { E.composing = false; opts.onComposed?.(); } }, 0));
   root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
 
   function onInput(e) {
@@ -1373,7 +1374,8 @@ export function createEditor(root, opts = {}) {
   function setOpen(b, open) {
     if (viewing()) { here.set(b.id, open); draw(b); applyVisibility(); return; }
     here.delete(b.id);
-    b.open = open; dirty(b); draw(b); applyVisibility(); changed("toggle");
+    aside(() => { b.open = open; dirty(b); });
+    draw(b); applyVisibility(); changed("toggle");
   }
   function fold(b) {
     if (E.folded.has(b.id)) E.folded.delete(b.id); else E.folded.add(b.id);
@@ -1820,21 +1822,58 @@ export function createEditor(root, opts = {}) {
 
   // ---------- loading and replacing
 
-  function setBlocks(blocks, { keepHistory = false } = {}) {
+  function setBlocks(blocks, { keepHistory = false, history = null } = {}) {
+    clearTimeout(histTimer);
     E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
-    if (!keepHistory) { E.undoStack.length = 0; E.redoStack.length = 0; }
-    E.before = snapshot();
+    if (!keepHistory) E.hist = history || createHistory();
+    if (history) history.absorb(snapshot(), snapshot()); else E.hist.settle(snapshot());
     reconcile();
   }
+  // Another tab is about to be shown: this one's words and its Undo, to put back with setBlocks(blocks, {history}).
+  function leave() {
+    clearTimeout(histTimer);
+    E.hist.leave(snapshot());
+    return { blocks: E.blocks, history: E.hist };
+  }
 
-  // Blocks merged in from elsewhere (an agent's edit): the caret stays where it was, in words.
-  function replaceKeepingCaret(blocks) {
-    const sel = getSel();
-    const hadFocus = root.contains(document.activeElement) || document.activeElement === root;
+  // Blocks merged in from elsewhere (an agent's edit): the caret stays where it was, by the same words, and Undo leaves
+  // them alone. own: the person did it, somewhere else on the page (a suggestion accepted, a version restored), so it
+  // is a step Undo takes back.
+  function replaceKeepingCaret(blocks, { own = false } = {}) {
+    const hadFocus = root.contains(document.activeElement) || document.activeElement === root, shown = hadFocus && getSel();
+    const sel = shown || E.lastSel;          // (out of the doc, the place to go back to)
+    const was = snapshot(), order = E.blocks.map((b) => b.id);
+    if (own) { clearTimeout(histTimer); E.hist.settle(was); E.hist.begin(snapshot, sel); }
+    const cellText = (b, c) => { const runs = b?.rows?.[c[0]]?.[c[1]]; return runs ? plainRuns(runs) : null; };
+    const text = (b, p) => (p.cell ? cellText(b, p.cell) : plainOf(b));
+    const before = new Map([sel?.a, sel?.f].filter(Boolean).map((p) => [p.bid + (p.cell || ""), text(was.blocks.find((b) => b.id === p.bid), p) || ""]));
+    const rowsWere = sel?.a.cell && was.blocks.find((b) => b.id === sel.a.bid)?.rows;
     E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
     reconcile();
-    if (sel && hadFocus && byId(sel.a.bid) && byId(sel.f.bid)) setSel(sel.a, sel.f);
-    E.before = snapshot();
+    if (own) E.hist.settle(snapshot()); else E.hist.absorb(was, snapshot());
+    if (!sel) return;
+    const move = (p) => {
+      let b = byId(p.bid);
+      if (!b) {
+        // Its line is gone: the end of the nearest one above that is still there.
+        for (let i = order.indexOf(p.bid) - 1; i >= 0 && !b; i--) { const x = byId(order[i]); if (x && (isText(x) || x.type === "code")) b = x; }
+        b ||= E.blocks.find((x) => isText(x) || x.type === "code");
+        return b ? { bid: b.id, off: plainOf(b).length } : null;
+      }
+      if (p.cell) {
+        if (!b.rows) return { bid: b.id, off: 0 };
+        // A row put in above the caret's moves it down with its row.
+        let [r, c] = p.cell;
+        const key = (row) => JSON.stringify(row || null);
+        if (key(b.rows[r]) !== key(rowsWere?.[r])) { const at = b.rows.findIndex((row) => key(row) === key(rowsWere?.[r])); if (at >= 0) r = at; }
+        r = Math.min(r, b.rows.length - 1); c = Math.min(c, b.rows[r].length - 1);
+        return { bid: b.id, off: mapOffset(before.get(p.bid + p.cell), cellText(b, [r, c]) || "", p.off), cell: [r, c] };
+      }
+      const from = before.get(p.bid), to = plainOf(b);
+      return from === to ? p : { bid: b.id, off: mapOffset(from, to, p.off) };
+    };
+    const a = move(sel.a), f = move(sel.f);
+    if (!a || !f) { if (!shown) E.lastSel = null; } else if (shown) setSel(a, f); else E.lastSel = { a, f };
   }
 
   function setDecorations(map) {
@@ -1857,7 +1896,7 @@ export function createEditor(root, opts = {}) {
     for (let k = i - 1; k >= 0; k--) {
       const x = E.blocks[k], xi = x.indent || 0;
       if (x.type === "toggle" && xi < need && !isOpen(x)) {
-        if (viewing()) here.set(x.id, true); else { here.delete(x.id); x.open = true; dirty(x); opened = true; }
+        if (viewing()) here.set(x.id, true); else { here.delete(x.id); aside(() => { x.open = true; dirty(x); }); opened = true; }
         draw(x);
       }
       need = Math.min(need, xi);
@@ -1889,8 +1928,8 @@ export function createEditor(root, opts = {}) {
     get blocks() { return E.blocks; }, set readOnly(v) { E.readOnly = !!v; root.contentEditable = v ? "false" : "true"; for (const c of root.querySelectorAll(".cell")) c.contentEditable = v ? "false" : "true"; },
     get readOnly() { return E.readOnly; },
     get lastSel() { return E.lastSel; },
-    get canUndo() { return E.undoStack.length > 0; }, get canRedo() { return E.redoStack.length > 0; },
-    root, byId, indexOf, els: E.els, setBlocks, replaceKeepingCaret, renderAll, reconcile, draw, numberAll,
+    get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
+    root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
