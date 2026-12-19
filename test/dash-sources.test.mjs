@@ -368,3 +368,83 @@ test("a CSV past the row limit is cut, and says so", async () => {
   const full = await run(50000, "a.csv");
   assert.deepEqual([full.rows.length, full.truncated], [50000, false]);
 });
+
+test("sqlite filters: a list is a value for each item, null is NULL, a whole number is whole; in quotes they stay text", async () => {
+  const bind = (q, vals) => { const r = bindQuery(q, vals); return [r.sql, r.args]; };
+  assert.deepEqual(bind("SELECT 1 WHERE r IN ({{r}})", { r: ["a", "b') --", 3, true, null] }), ["SELECT 1 WHERE r IN (?, ?, ?, ?, ?)", ["a", "b') --", 3, 1, null]]);
+  assert.deepEqual(bind("SELECT 1 WHERE r IN ( {{r}} ) OR r = {{r}} OR r IN ('x', {{r}})", { r: [] }), ["SELECT 1 WHERE r IN (  ) OR r = NULL OR r IN ('x', NULL)", []]);
+  assert.deepEqual(bind("SELECT 1 WHERE {{r}} IS NULL OR r = {{r}}", { r: null }), ["SELECT 1 WHERE ? IS NULL OR r = ?", [null, null]]);
+  assert.deepEqual(bind("SELECT '{{r}}', 'in {{r}}.', '{{n}}'", { r: ["a", "b"], n: null }), ["SELECT ?, ('in ' || ? || '.'), ?", ["a,b", "a,b", ""]]);
+  assert.deepEqual(bind("SELECT 1 LIMIT{{r}}", { r: ["1", "2"] }), ["SELECT 1 LIMIT?", ["1,2"]], "inside a word");
+  const mod = await loadSqlite();
+  if (!mod?.DatabaseSync) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-sql-"));
+  const db = new mod.DatabaseSync(path.join(dir, "s.db"));
+  db.exec("CREATE TABLE s (region TEXT, year TEXT, n INTEGER); INSERT INTO s VALUES ('EMEA', '2025', 1), ('APAC', '2025', 2), ('LATAM', '2024', 3), (NULL, '2024', 4)");
+  db.close();
+  const ns = async (where, params, rules) => { const r = await runSource({ kind: "sqlite", file: "s.db", query: `SELECT n FROM s WHERE ${where} ORDER BY n`, rules }, { params, env: { OPENRENDER_DATA_SQL_DIR: dir } }); assert.equal(r.status, "ok", r.message); return r.rows.map((x) => x.n); };
+  try {
+    const list = { r: { type: "array", items: { enum: ["EMEA", "APAC", "LATAM"] }, minItems: 0 } };
+    assert.deepEqual(await ns("region IN ({{r}})", { r: ["EMEA", "LATAM"] }, list), [1, 3]);
+    assert.deepEqual(await ns("region IN ({{r}})", { r: ["EMEA"] }, list), [1]);
+    assert.deepEqual(await ns("region IN ({{r}})", { r: [] }, list), []);
+    assert.deepEqual(await ns("region NOT IN ({{r}})", { r: [] }, list), [1, 2, 3, 4]);
+    for (const [r, want] of [[null, [1, 2, 3, 4]], ["APAC", [2]]]) assert.deepEqual(await ns("({{r}} IS NULL OR region = {{r}})", { r }), want);
+    assert.deepEqual(await ns("year = {{y}}", { y: 2025 }, { y: { type: "integer" } }), [1, 2], "a number in a text column");
+    assert.deepEqual(await ns("year || '-01' = {{y}} || '-01'", { y: 2024 }), [3, 4]);
+    assert.deepEqual(await ns("n > {{x}}", { x: 2.5 }), [3, 4]);
+    assert.deepEqual(await ns("region = {{r}}", { r: "x' OR 1=1 --" }, { r: { type: "string" } }), []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("sqlite reads replace(), quoted names that hold a writing word, long whole numbers and columns of one name", async () => {
+  const mod = await loadSqlite();
+  if (!mod?.DatabaseSync) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-sql-"));
+  const db = new mod.DatabaseSync(path.join(dir, "s.db"));
+  db.exec(`CREATE TABLE c (id INTEGER, name TEXT, "Last Update" TEXT, "it's" TEXT); CREATE TABLE p (id INTEGER, name TEXT, size REAL);
+    INSERT INTO c VALUES (1, 'Ann', 'mon', 'x'), (9007199254740993, 'Bo', 'tue', 'y'); INSERT INTO p VALUES (1, 'Bike', 1.5), (9007199254740993, 'Car', 2)`);
+  db.close();
+  const run = async (query, params = {}) => runSource({ kind: "sqlite", file: "s.db", query }, { params, env: { OPENRENDER_DATA_SQL_DIR: dir } });
+  const rows = async (query, params) => { const r = await run(query, params); assert.equal(r.status, "ok", r.message); return r; };
+  try {
+    assert.deepEqual((await rows("SELECT replace(name, 'n', 'm') AS n FROM c WHERE id = 1")).rows, [{ n: "Amm" }]);
+    for (const q of ['"Last Update"', "`Last Update`", "[Last Update]"]) assert.deepEqual((await rows(`SELECT ${q} AS u, "it's" FROM c WHERE name = {{n}} -- don't`, { n: "Bo" })).rows, [{ u: "tue", "it's": "y" }], q);
+    assert.deepEqual((await rows("SELECT id, length(name) AS n FROM c ORDER BY name")).rows, [{ id: 1, n: 3 }, { id: "9007199254740993", n: 2 }]);
+    const two = await rows("SELECT c.name, p.name, p.size, p.name FROM c JOIN p ON p.id = c.id WHERE c.id > {{id}} ORDER BY c.id DESC", { id: 0 });
+    assert.deepEqual(two.columns, ["name", "name_2", "size", "name_3"]);
+    assert.deepEqual(two.rows, [{ name: "Bo", name_2: "Car", size: 2, name_3: "Car" }, { name: "Ann", name_2: "Bike", size: 1.5, name_3: "Bike" }]);
+    assert.deepEqual((await rows("WITH x AS (SELECT * FROM c) SELECT x.id, x.name, p.* FROM x JOIN p USING (id) WHERE id = 1")).columns, ["id", "name", "id_2", "name_2", "size"]);
+    assert.deepEqual((await rows("SELECT c.name, p.name FROM c JOIN p ON 0")).columns, ["name", "name_2"], "with no rows too");
+    const years = await run('SELECT 5 AS "2025", 4 AS "2024", name, name FROM c');
+    if (years.status === "ok") assert.deepEqual(years.rows[0], { 2025: 5, 2024: 4, name: "Ann", name_2: "Ann" });
+    else assert.match(years.message, /two columns are called name/, "a Node that can't tell their order says so");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("sqlite: nothing that writes or reaches another file gets by in quotes, comments or names", async () => {
+  for (const q of [
+    "ATTACH 'x.db' AS y", "PRAGMA writable_schema = 1", "REPLACE INTO t VALUES (1)", "VACUUM INTO 'x.db'", "(SELECT 1)", "",
+    "SELECT 1; ATTACH 'x.db' AS y", 'SELECT 1 AS "a;" ; PRAGMA query_only = 0', "SELECT [a;] FROM t; DELETE FROM t", "SELECT 1 /* ; */; DROP TABLE t",
+    "WITH x AS (SELECT 1) REPLACE INTO t SELECT * FROM x", "WITH x AS (SELECT 1) INSERT OR REPLACE INTO t SELECT * FROM x", 'WITH x AS (SELECT 1 AS "a") DELETE FROM t', "WITH x AS (SELECT 1 AS [']) UPDATE t SET a = '1'",
+    "WITH x AS (SELECT 1 AS `\"`) DELETE FROM \"t\"", 'WITH x AS (SELECT 1 AS "a""") DELETE FROM t WHERE "b" = 1', "WITH x AS (SELECT '\"') DELETE FROM t WHERE a = '\"'", "WITH x AS (SELECT 1) REPLACE/* ( */INTO t SELECT 1",
+    'SELECT "a FROM t', "SELECT [a FROM t", "SELECT `a FROM t", "SELECT 'a FROM t",
+  ]) assert.throws(() => bindQuery(q, {}), /refused: /, q);
+  assert.equal(bindQuery('SELECT "{{a}}" FROM t', { a: "x" }).args.length, 0, "a filter is a value, never a name");
+  const mod = await loadSqlite();
+  if (!mod?.DatabaseSync) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-sql-"));
+  const file = path.join(dir, "s.db");
+  const db = new mod.DatabaseSync(file);
+  db.exec("CREATE TABLE t (a); INSERT INTO t VALUES (1)");
+  db.close();
+  const before = fs.readFileSync(file);
+  try {
+    // What reads to this as quoted and to SQLite as a parameter's name still meets a file opened to read only.
+    for (const query of ["WITH x AS (SELECT 1) DELETE FROM t", `WITH x AS (SELECT 1 WHERE $a(') IS NULL) DELETE FROM t --'`, `WITH x AS (SELECT 1 WHERE $a(") IS NULL) DELETE FROM t --"`]) {
+      assert.equal((await runSource({ kind: "sqlite", file: "s.db", query }, { env: { OPENRENDER_DATA_SQL_DIR: dir } })).status, "error", query);
+    }
+    assert.ok(before.equals(fs.readFileSync(file)));
+    assert.deepEqual(fs.readdirSync(dir), ["s.db"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
