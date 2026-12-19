@@ -72,6 +72,24 @@ test("the picture's words: no false alarms from tight lines, links that lead now
   await assert.rejects(T.run("look_at", { id: d, board: "Home", tweaks: { nope: 1 } }), /no tweak "nope"; the tweaks are accent/);
 });
 
+test("a board that asks, never ends or is very tall, a page by its name, and a caller who left", { skip, timeout: 240000 }, async () => {
+  const d = await make("design"), board = (name, html, h = 400) => ok("add_board", { id: d, name, w: 390, h, html });
+  await board("Asks", "<h1>Asks</h1><script>alert(1);confirm('x')</script>");
+  await board("Loops", "<h1>Loops</h1><script>setTimeout(() => { for (;;); }, 0)</script>");
+  await board("Tall", "<h1>Tall</h1>", 20000);
+  assert.equal((await T.run("look_at", { id: d, board: "Asks" }))[0].type, "image");
+  // whoever asked has left: its browser stops, and the next one has its turn
+  const t0 = Date.now(), c = new AbortController(), one = fetch(`${S.url}/api/artifacts/${d}/look?board=Loops`, { signal: c.signal }).catch(() => null);
+  await assert.rejects(T.run("look_at", { id: d, board: "Loops" }), /its script never ends/);
+  c.abort(); await one;
+  assert.ok(Date.now() - t0 < 60000);
+  assert.match((await T.run("look_at", { id: d, board: "Tall" }))[1].text, /20000 px tall; only the first 14000/);
+  const w = await make("whiteboard");
+  await ok("add_items", { id: w, items: [{ kind: "sticky", text: "First" }] });
+  await assert.rejects(T.run("look_at", { id: w, page: "nope" }), /no page "nope"; the pages are p1 \(Page 1\)/);
+  assert.match((await T.run("look_at", { id: w, page: "page 1" }))[1].text, /Page 1/);
+});
+
 test("a sheet's picture has its charts on it, by the tab's name", { skip, timeout: 120000 }, async () => {
   const id = await make("sheet");
   await ok("set_cells", { id, at: "A1", values: [["Month", "Sold"], ["Jan", 3], ["Feb", 5]] });
