@@ -87,17 +87,17 @@ fs.writeFileSync(shot, "PICTURE"); process.stderr.write("7 bytes written to file
 }
 
 // As much of Supabase as the host asks of it here: one person's rows, in memory.
-function fakeSupabase() {
+function fakeSupabase(owner) {
   const rows = [];
   const from = () => {
     let op = "select", patch = null, filters = [], one = false;
     const q = {
       select() { return q; }, insert(r) { op = "insert"; patch = r; return q; }, update(r) { op = "update"; patch = r; return q; }, delete() { op = "delete"; return q; },
       eq(k, v) { filters.push((r) => r[k] === v); return q; }, is(k) { filters.push((r) => r[k] == null); return q; }, not(k) { filters.push((r) => r[k] != null); return q; },
-      lt() { return q; }, order() { return q; }, limit() { return q; }, ilike() { return q; }, single() { one = true; return q; }, maybeSingle() { one = true; return q; },
+      lt(k, v) { filters.push((r) => r[k] != null && r[k] < v); return q; }, gt(k, v) { filters.push((r) => r[k] != null && r[k] > v); return q; }, order() { return q; }, limit() { return q; }, ilike() { return q; }, single() { one = true; return q; }, maybeSingle() { one = true; return q; },
       then(ok, bad) {
         let hit;
-        if (op === "insert") { hit = [{ rev: 1, deleted_at: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", opened_at: null, card: null, ...structuredClone(patch) }]; rows.push(...hit); }
+        if (op === "insert") { hit = [{ owner_id: owner, rev: 1, deleted_at: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", opened_at: null, card: null, ...structuredClone(patch) }]; rows.push(...hit); }
         else { hit = rows.filter((r) => filters.every((f) => f(r))); if (op === "update") for (const r of hit) Object.assign(r, structuredClone(patch)); }
         return Promise.resolve({ data: structuredClone(one ? hit[0] ?? null : hit), error: null }).then(ok, bad);
       },
@@ -111,8 +111,8 @@ test("a shared server: one person's board, while it is exported, reaches nothing
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-shared-"));
   const B = standIn(dir);
   const host = createHost({ repoRoot: ROOT, tmpRoot: path.join(dir, "people"), browser: { path: B.path, ready: async () => B.path } });
-  const ann = { supabase: fakeSupabase(), user: { id: "00000000-0000-4000-8000-00000000000a", name: "Ann", email: null } };
-  const bob = { supabase: fakeSupabase(), user: { id: "00000000-0000-4000-8000-00000000000b", name: "Bob", email: null } };
+  const ann = { supabase: fakeSupabase("00000000-0000-4000-8000-00000000000a"), user: { id: "00000000-0000-4000-8000-00000000000a", name: "Ann", email: null } };
+  const bob = { supabase: fakeSupabase("00000000-0000-4000-8000-00000000000b"), user: { id: "00000000-0000-4000-8000-00000000000b", name: "Bob", email: null } };
   const site = (ctx, method, p, body, headers = {}) => host.handle({ method, url: `https://site.example${p}`, headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body ? Buffer.from(JSON.stringify(body)) : null }, ctx);
   try {
     const a = await host.create(ann.supabase, ann.user, { kind: "design", title: "Ann's" });
