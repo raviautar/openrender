@@ -154,6 +154,11 @@ body { overflow-x: hidden; }
 .docsheet .dl-h1 { font-size: 8px; } .docsheet .dl-h2 { font-size: 7px; } .docsheet .dl-h3 { font-size: 6.2px; }
 .docsheet .dl-quote, .docsheet .dl-callout { border-left: 1px solid var(--line-strong); padding-left: 4px; }
 .docsheet .dl-code { font-family: ui-monospace, Menlo, monospace; background: var(--surface-2); }
+.docsheet .dl-art { margin: 3px 0 4px; font-weight: 600; color: var(--ink); }
+.docsheet .dl-art svg { display: block; width: 96px; height: 30px; margin-top: 2px; fill: #3d6df2; }
+.docsheet .dl-art .l { fill: none; stroke: #3d6df2; stroke-width: 1.4; }
+.docsheet .dl-art .b { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.docsheet .dl-art .b + .b + .l { stroke: var(--muted); stroke-width: 1; }
 .docsheet hr { border: 0; border-top: 0.5px solid var(--line-strong); margin: 4px 0; }
 .sheet.dashsheet { display: block; place-items: normal; padding: 12px 12px 0; overflow: hidden; text-align: left; font-size: 5.5px; line-height: 1.45; color: var(--muted); background: var(--stage); }
 .dashsheet .dt { font-size: 9.5px; line-height: 1.2; font-weight: 600; color: var(--ink); margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

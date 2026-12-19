@@ -345,6 +345,13 @@ export function diagramError(said, code) {
 // ---------- a chart's picture
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// A chart in a few numbers for a card: its first series as shares of the largest, and whether they read as bars, a line or
+// dots.
+export function chartMarks(c) {
+  const vs = (chartNumbers(c).ys[0]?.values || []).filter((v) => v != null).slice(0, 12), top = Math.max(...vs.map((v) => Math.abs(v)), 0);
+  return { as: { line: "line", area: "line", scatter: "dots" }[c.type] || "bars", v: top ? vs.map((v) => Math.round((Math.max(0, v) / top) * 100) / 100) : [] };
+}
+
 export const PAPER = { ink: "#1d2433", muted: "#5b6472", line: "#dfe3ea", bg: "#ffffff" };
 // The page's own colours: the picture changes with the theme without being drawn again.
 export const THEMED = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", bg: "var(--surface)" };
