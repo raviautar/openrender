@@ -1,7 +1,7 @@
 // Undo in sheets takes back the person's own change and nothing an agent or someone else did meanwhile.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, shiftUndo, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
+import { applySheetOps, shiftUndo, shiftSteps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 function book() {
@@ -161,4 +161,48 @@ test("undo brings back a removed table whose place another one had taken", () =>
   const done = applySheetOps(m, [{ op: "table.remove", table: "t1" }, { op: "table.update", table: "t2", range: "A1:B3" }]);
   applySheetOps(m, clone(done.undo));
   assert.deepEqual(sorted(m), before);
+});
+
+// Steps of mine with someone else's ops between them, then all of mine undone: what is left is theirs alone.
+function undoneAround(steps, theirs, start = book()) {
+  const m = start, mine = [];
+  for (const ops of steps) mine.push({ undo: applySheetOps(m, ops).undo });
+  const names = new Map(m.book.sheets.map((s) => [s.id, s.name])), at = clone({ book: m.book });
+  const { changed } = applySheetOps(m, theirs);
+  for (const move of [...changed.shifts, ...m.book.sheets.filter((s) => names.has(s.id) && names.get(s.id) !== s.name).map((s) => ({ sheet: s.id, from: names.get(s.id), to: s.name }))]) shiftSteps(at, mine, move);
+  for (const s of mine.reverse()) applySheetOps(m, clone(s.undo));
+  return sorted(m);
+}
+const only = (theirs) => { const m = book(); applySheetOps(m, theirs); return sorted(m); };
+
+test("undo of several steps finds their cells when someone else's rows land below or among rows I put in or took out", () => {
+  const type = [{ op: "cells.set", sheet: "s1", at: "A4", values: [["mine", "=SUM(B2:B3)"]] }];
+  // mine: A4, then a row above it, so it is A5; theirs: a row right below it
+  assert.deepEqual(undoneAround([type, [{ op: "rows.insert", sheet: "s1", at: 1 }]], [{ op: "rows.insert", sheet: "s1", at: 6 }]), only([{ op: "rows.insert", sheet: "s1", at: 5 }]));
+  // mine: A4, then rows 2 and 3 gone, so it is A2; theirs: the row below it gone, or the one above and it
+  const gone = [type, [{ op: "rows.delete", sheet: "s1", at: 2, count: 2 }]];
+  assert.deepEqual(undoneAround(gone, [{ op: "rows.delete", sheet: "s1", at: 3 }]), only([{ op: "rows.delete", sheet: "s1", at: 5 }]));
+  assert.equal(undoneAround(gone, [{ op: "rows.delete", sheet: "s1", at: 1, count: 2 }]).sheets.s1.cells.A1.v, "Mon");
+  // theirs among rows I put in: mine go, theirs stays, also an empty one
+  const three = [[{ op: "rows.insert", sheet: "s1", at: 3, count: 3 }]];
+  const among = undoneAround(three, [{ op: "rows.insert", sheet: "s1", at: 4 }, { op: "cells.set", sheet: "s1", at: "A4", values: [["agent"]] }]);
+  assert.deepEqual([2, 3, 4].map((r) => among.sheets.s1.cells["A" + r].v), ["Mon", "agent", "Tue"]);
+  // one of them taken out by someone else: the other two go
+  assert.deepEqual(undoneAround(three, [{ op: "rows.delete", sheet: "s1", at: 3 }]), only([]));
+});
+
+test("undo after someone else moved rows: frozen rows, a deleted tab's formulas and charts", () => {
+  const rows = [{ op: "rows.insert", sheet: "s1", at: 2 }];
+  assert.deepEqual(undoneAround([[{ op: "freeze", sheet: "s1", rows: 3 }]], rows), only(rows));
+  const m = book();
+  applySheetOps(m, [{ op: "chart.add", sheet: "s2", id: "c9", type: "bar", range: "Sheet1!A1:B4" }]);
+  const want = clone(m);
+  applySheetOps(want, rows);
+  assert.deepEqual(undoneAround([[{ op: "sheet.delete", sheet: "s2" }]], rows, m), sorted(want));
+});
+
+test("undo works after someone else gave a tab another name", () => {
+  const theirs = [{ op: "sheet.rename", sheet: "s1", name: "Log 2" }];
+  assert.deepEqual(undoneAround([[{ op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B2*2"]] }], [{ op: "cells.clear", sheet: "s2", range: "A2" }], [{ op: "name.remove", name: "Runs" }]], theirs), only(theirs));
+  assert.deepEqual(undoneAround([[{ op: "sheet.delete", sheet: "s2" }]], theirs), only(theirs));
 });
