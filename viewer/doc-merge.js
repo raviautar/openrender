@@ -51,7 +51,7 @@ export function sameBlock(a, b) {
 let keys = new WeakMap();          // for one merge: the editor changes its blocks in place
 // In a merge a space at the end of a line is no difference: it's in the block the page has and in no text read back.
 let exact = false;
-const keyOf = (b) => { let k = keys.get(b); if (k == null) { k = blockKey(b); keys.set(b, k = exact ? k : k.replace(/[ \t]+$/gm, "")); } return k; };
+const keyOf = (b) => { let k = keys.get(b); if (k == null) { k = blockKey(b); keys.set(b, k = exact || !isText(b) ? k : k.replace(/[ \t]+$/, "")); } return k; };
 // The same once saved: a block read from the server and the one typed here may hold it a little differently.
 const samePage = (a, b) => sameBlock(a, b) || keyOf(a) === keyOf(b);
 
@@ -571,7 +571,19 @@ function crossed(A, X) {
     for (const [key, n] of hits) { const [i, k] = key.split(" ").map(Number); if (A[i].id !== X[k].id && n * 2 >= Math.min(na.get(i), nx.get(k)) && (n > 1 || !ix.has(A[i].id) || !ia.has(X[k].id))) out.push([i, k]); }
     return true;
   };
-  if (region(0, A.length, 0, X.length)) return out;
+  // A line that moved as well as joined another: its words aren't in order any more, but they are there.
+  const away = () => {
+    const bag = (b) => { const m = new Map(); for (const w of words(plainOf(b))) m.set(w, (m.get(w) || 0) + 1); return m; };
+    const seen = new Set(out.map(([i]) => i)), gone = A.map((_, i) => i).filter((i) => isWords(A[i]) && !ix.has(A[i].id) && !seen.has(i));
+    const into = X.map((_, k) => k).filter((k) => isWords(X[k]) && !(ia.has(X[k].id) && samePage(A[ia.get(X[k].id)], X[k])));
+    if (gone.length * into.length > 1e4) return;
+    const fresh = new Map(into.map((k) => { const m = bag(X[k]); if (ia.has(X[k].id)) for (const [w, n] of bag(A[ia.get(X[k].id)])) m.set(w, (m.get(w) || 0) - n); return [k, m]; }));
+    for (const i of gone) {
+      const mine = bag(A[i]), all = words(plainOf(A[i])).length;
+      for (const k of into) { let n = 0; for (const [w, c] of mine) n += Math.max(0, Math.min(c, fresh.get(k).get(w) || 0)); if (n > 1 && n * 2 >= all) { out.push([i, k]); break; } }
+    }
+  };
+  if (region(0, A.length, 0, X.length)) { away(); return out; }
   // Too much to compare at once: between blocks that are in both as they were, in the same order.
   const pairs = A.map((_, i) => [i, still(i)]).filter(([, k]) => k >= 0), up = rising(pairs.map(([, k]) => k));
   let a0 = 0, x0 = 0;
