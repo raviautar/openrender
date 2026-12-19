@@ -54,6 +54,31 @@ export const loc = (l) => LOCALES[l] || LOCALES["en-US"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
+// ---------- rounding
+
+// |n| in units of 10^-places, rounded "half" (away from zero), "up" or "down", as a BigInt. It rounds the decimal digits
+// a person sees, 15 of them as spreadsheets count (1.005 is 1.005, not the 1.00499999999999989 it is stored as), or
+// every digit the number has where the 15 end before the place. ROUND and what a format shows both come from here.
+function roundUnits(n, places, how = "half") {
+  const a = Math.abs(n);
+  let [m, e] = a.toExponential(14).split("e");
+  if (Number(e) + places + 1 >= 15) [m, e] = a.toExponential().split("e");
+  const ds = m.replace(".", ""), keep = Number(e) + places + 1;
+  const rest = keep < 0 ? "0" + ds : ds.slice(keep);
+  const more = how === "half" ? rest[0] >= "5" : how === "up" && /[1-9]/.test(rest);
+  return BigInt(keep > 0 ? ds.slice(0, keep).padEnd(keep, "0") : "0") + (more ? 1n : 0n);
+}
+export function roundTo(n, places, how = "half") {
+  if (!n || !Number.isFinite(n) || places > 330) return n;
+  if (places < -310) return 0;
+  return Math.sign(n) * Number(`${roundUnits(n, places, how)}e${-places}`) || 0;
+}
+// |n| times 10^shift with this many decimals, as [whole digits, decimal digits].
+function fixedDigits(n, decs, shift = 0) {
+  const s = String(roundUnits(n, decs + shift)).padStart(decs + 1, "0");
+  return [s.slice(0, s.length - decs), s.slice(s.length - decs)];
+}
+
 // ---------- General: no format
 
 export function displayGeneral(n, locale) {
@@ -124,17 +149,17 @@ function numberPart(n, s, L) {
     if (ch === "%") pct++;
     pat += ch;
   }
-  n *= Math.pow(100, pct);
   // scientific
   const sci = /([0#?.,]+)E([+-])([0#]+)/i.exec(pat);
   let body;
   if (sci) {
     const mant = sci[1];
     const decs = (mant.split(".")[1] || "").replace(/[^0#?]/g, "").length;
-    const exp = n === 0 ? 0 : Math.floor(Math.log10(Math.abs(n)));
-    const m = n / Math.pow(10, exp);
-    let es = String(Math.abs(exp)).padStart(sci[3].length, "0");
-    body = pat.replace(sci[0], Math.abs(m).toFixed(decs).replace(".", L.dec) + "E" + (exp < 0 ? "-" : sci[2] === "+" ? "+" : "") + es);
+    let exp = n === 0 ? 0 : Number(n.toExponential(14).split("e")[1]) + 2 * pct;
+    let [is, ds] = fixedDigits(n, decs, 2 * pct - exp);
+    if (is === "10") { exp++; is = "1"; }
+    const es = String(Math.abs(exp)).padStart(sci[3].length, "0");
+    body = pat.replace(sci[0], is + (decs ? L.dec + ds : "") + "E" + (exp < 0 ? "-" : sci[2] === "+" ? "+" : "") + es);
   } else {
     const m = /[0#?][0#?,]*(?:\.[0#?]*)?|\.[0#?]+/.exec(pat);
     if (!m) body = pat;
@@ -146,10 +171,8 @@ function numberPart(n, s, L) {
       while (ip.endsWith(",")) { scale++; ip = ip.slice(0, -1); }
       const grouping = ip.includes(",");
       ip = ip.replace(/,/g, "");
-      const v = Math.abs(n) / Math.pow(1000, scale);
       const decs = dp.length;
-      let fixed = v.toFixed(decs);
-      let [is, ds = ""] = fixed.split(".");
+      let [is, ds] = fixedDigits(n, decs, 2 * pct - 3 * scale);
       // optional decimals (#) drop trailing zeros
       if (decs) {
         let keep = decs;

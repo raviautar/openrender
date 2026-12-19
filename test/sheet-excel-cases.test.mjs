@@ -1,0 +1,63 @@
+// Functions and number formats against what Excel gives, as tables: each row is a formula or a value in a format, and
+// what must come out. Blanks, errors, numbers kept as text and mixed kinds sit in the data on purpose.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { addr, parseAddr } from "../viewer/sheet-formula.js";
+import { formatValue } from "../viewer/sheet-format.js";
+
+const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
+
+// rows of values: a formula starts with =, null is an empty cell, {v, fmt} or {f, fmt} is a cell as it is stored
+function sheet(rows, locale = "en-US") {
+  const cells = {};
+  rows.forEach((row, r) => row.forEach((x, c) => {
+    if (x == null) return;
+    cells[addr(r, c)] = typeof x === "object" ? x : typeof x === "string" && x.startsWith("=") ? { f: x } : { v: x };
+  }));
+  return createEngine({ book: { sheets: [{ id: "s1", name: "Sheet1" }], names: {}, locale, timeZone: "UTC" }, sheets: { s1: { cells } } }, { now: () => NOW });
+}
+// a formula's value far from the data; an array as its rows
+function calc(e, f) {
+  const model = e.evalText(f, "s1", 5000, 50);
+  return model && model.error ? model.error : model;
+}
+const near = (got, want, what) => (typeof want === "number" && typeof got === "number" ? assert.ok(Math.abs(got - want) <= 1e-9 * Math.max(1, Math.abs(want)), `${what}: ${got}, not ${want}`) : assert.deepEqual(got, want, what));
+const table = (rows, cases, locale) => { const e = sheet(rows, locale); for (const [f, want] of cases) near(calc(e, f), want, f); };
+const shown = (rows, cases, locale) => { const e = sheet(rows, locale); for (const [a, want] of cases) { const p = parseAddr(a); assert.equal(e.show("s1", p.r, p.c).text, want, `${a}: ${JSON.stringify(rows[p.r][p.c])}`); } };
+const formats = (cases, locale) => { for (const [v, fmt, want] of cases) assert.equal(formatValue(v, fmt, locale).text, want, `${v} in ${fmt}`); };
+
+test("a format rounds halves away from zero on the digits a person sees", () => formats([
+  [1.005, "0.00", "1.01"],
+  [-1.005, "0.00", "-1.01"],
+  [2.675, "$#,##0.00", "$2.68"],
+  [-2.675, "$#,##0.00;($#,##0.00)", "($2.68)"],
+  [2.6749999, "0.00", "2.67"],
+  [2.67499999999, "0.00", "2.67"],
+  [0.285, "0%", "29%"],
+  [0.01115, "0.00%", "1.12%"],
+  [1234567.005, "#,##0.00", "1,234,567.01"],
+  [1.005e6, "0.00E+00", "1.01E+06"],
+  [9.999e6, "0.00E+00", "1.00E+07"],
+  [0.00012345, "0.00E+00", "1.23E-04"],
+  [0.5, "0", "1"],
+  [0.49999, "0", "0"],
+  [-0.004, "0.00", "0.00"],
+  [1.1 * 1.15, "0.000", "1.265"],
+  [12345678901234.56, "0.00", "12345678901234.56"],
+  [1e22, "#,##0", "10,000,000,000,000,000,000,000"],
+]));
+
+test("ROUND, ROUNDUP and ROUNDDOWN, and a format agrees with ROUND", () => {
+  table([[1]], [
+    ["=ROUND(1.005,2)", 1.01], ["=ROUND(-2.5,0)", -3], ["=ROUND(2.6749999,2)", 2.67], ["=ROUND(1234567,-2)", 1234600],
+    ["=ROUND(5,-1)", 10], ["=ROUND(4,-1)", 0], ["=ROUND(626.3,-3)", 1000], ["=ROUND(1.98,-1)", 0], ["=ROUND(-50.55,-2)", -100],
+    ["=ROUNDUP(3.2,0)", 4], ["=ROUNDUP(-3.14159,1)", -3.2], ["=ROUNDUP(31415.92654,-2)", 31500], ["=ROUNDUP(0.07*100,0)", 7],
+    ["=ROUNDDOWN(76.9,0)", 76], ["=ROUNDDOWN(-3.14159,3)", -3.141], ["=ROUNDDOWN(1.15*100,0)", 115],
+  ]);
+  const e = sheet([[1]]);
+  assert.equal(calc(e, "=ROUND(9007199254740991,0)"), 9007199254740991);
+  for (let k = 1; k < 4000; k += 7) for (const n of [k / 1000, -k / 1000, (k + 0.5) / 100, k * 1.1]) {
+    assert.equal(Number(formatValue(n, "0.00").text), calc(e, `=ROUND(${n},2)`), String(n));
+  }
+});

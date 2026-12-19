@@ -6,7 +6,7 @@
 //   X.read(ref) -> 2D array of the cells' values, X.cellOf(ref) -> one value, X.now() -> a serial, X.locale,
 //   X.here {sheet, r, c}
 
-import { formatValue, parseNumber, parseDate, toSerial, fromSerial, displayGeneral } from "./sheet-format.js";
+import { formatValue, parseNumber, parseDate, toSerial, fromSerial, displayGeneral, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -233,13 +233,6 @@ def("SUMPRODUCT", "array1, [array2, …]", "Multiplies the arrays item by item a
   for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { let p = 1; for (const x of arrs) { const v = x[r][c]; if (isErr(v)) return v; p *= typeof v === "number" ? v : 0; } s += p; }
   return s;
 });
-const roundTo = (n, d, how) => {
-  const f = Math.pow(10, d);
-  const x = n * f;
-  const fix = (y) => Number(y.toPrecision(15));
-  const r = how === "up" ? (x < 0 ? -Math.ceil(fix(-x)) : Math.ceil(fix(x))) : how === "down" ? Math.trunc(fix(x)) : Math.sign(x) * Math.round(fix(Math.abs(x)));
-  return r / f;
-};
 def("ROUND", "value, [places]", "Rounds to a number of decimal places.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "half"); }, 2));
 def("ROUNDUP", "value, [places]", "Rounds away from zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "up"); }, 2));
 def("ROUNDDOWN", "value, [places]", "Rounds toward zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "down"); }, 2));
