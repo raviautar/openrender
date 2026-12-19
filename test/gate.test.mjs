@@ -156,7 +156,7 @@ test("a board's frame loads its files, uploads and the system's tokens, and noth
     assert.equal(r.status, 403, p);
     assert.equal(r.headers["access-control-allow-origin"], undefined, p);
   }
-  for (const p of [`/a/${id}/v/v1/files/project/canvas.json`, "/c/demo/project/canvas.json", "/c/demo/source.json"]) assert.equal((await ask("GET", p, { headers: framed() })).status, 403, p);
+  for (const p of [`/a/${id}/v/v1/files/project/canvas.json`, "/c/demo/project/canvas.json", "/c/demo/source.json", "/c/demo//project/canvas.json", "/c/demo/project//canvas.json", "/c/demo//source.json", "/c/demo/./source.json"]) assert.equal((await ask("GET", p, { headers: framed() })).status, 403, p);
 });
 
 // ---------- everyone who must get in
@@ -222,6 +222,31 @@ test("a render's HTML, SVG and XML run in a sandbox of their own; everything say
   assert.match(again.headers["content-security-policy"], /^sandbox /);
 });
 
+test("a file deleted or closed to us while it is being sent never takes the server down", async () => {
+  const f = path.join(S.dataDir, "artifacts", id, "assets", "closed.png");
+  fs.writeFileSync(f, "x");
+  fs.chmodSync(f, 0);
+  if (process.getuid?.() !== 0) assert.equal((await ask("GET", `/a/${id}/files/assets/closed.png`)).status, 404);
+  for (let i = 0; i < 15; i++) {
+    await ask("PUT", `/api/artifacts/${id}/files/assets/race.png`, { body: "x".repeat(1000) });
+    await Promise.all([...Array(12).keys()].map((n) => ask("GET", `/a/${id}/files/assets/race.png`, { headers: n % 2 ? { range: "bytes=1-9" } : {} }).catch(() => null)).concat(ask("DELETE", `/api/artifacts/${id}/files/assets/race.png`)));
+  }
+  assert.equal((await ask("GET", "/api/info")).status, 200);
+});
+
+test("a forwarded port that is listed works for its own pages; settings written loosely are understood", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-gate-"));
+  const app = createApp({ root: ROOT, dataDir: dir, canvasesDir: path.join(dir, "none"), watch: false, browser: null, env: { OPENRENDER_ALLOWED_HOSTS: "localhost:8080, https://lab.example.test/", OPENRENDER_PUBLIC_URL: "render.example.test" } });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const post = (host, origin) => ask("POST", "/api/artifacts", { at: app.server.address().port, host, headers: { ...J, origin, "sec-fetch-site": "same-origin" }, body: '{"type":"doc"}' }).then((r) => r.status);
+  try {
+    assert.equal(await post("localhost:8080", "http://localhost:8080"), 201);
+    assert.equal(await post("localhost:8080", "http://localhost:8081"), 403);
+    assert.equal(await post("lab.example.test", "https://lab.example.test"), 201);
+    assert.equal(await post("render.example.test", "https://render.example.test"), 201);
+  } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("a link out of a render's folder is not followed, to read or to write", async () => {
   const root = path.join(S.dataDir, "artifacts", id), out = path.join(S.base, "outside");
   fs.mkdirSync(out, { recursive: true });
@@ -282,6 +307,8 @@ test("an access token: everyone shows it, a browser once; frames get files by a 
     assert.equal((await go("GET", "/api/artifacts", { headers: { cookie: c2 } })).status, 401, "the frames' cookie opens no API");
     assert.equal((await go("GET", `/a/${made.id}/files/assets/a.png`, { headers: { ...framed(), cookie: c2 } })).status, 200);
     assert.equal((await go("GET", `/a/${made.id}/files/artifact.json`, { headers: { cookie: c2 } })).status, 401);
+    assert.equal((await go("GET", `/a/${made.id}/files/fonts/x.woff2`, { headers: framed() })).status, 404, "a frame's font comes without any cookie: not refused");
+    assert.equal((await go("GET", `/a/${made.id}/files/assets/a.png`, { headers: framed() })).status, 401);
     assert.equal((await go("GET", "/api/artifacts", { headers: { cookie: c1, ...evil() } })).status, 403, "the cookie doesn't help another site");
   } finally { await app.close(); fs.rmSync(dir, { recursive: true, force: true }); }
   assert.throws(() => accessToken({ OPENRENDER_ACCESS_TOKEN: "short" }), /too short/);
@@ -292,6 +319,7 @@ test("small parts: kinds of paths, hosts, the way back", () => {
   assert.equal(kindOf("/a/x/files/assets/a.png"), "file");
   assert.equal(kindOf("/a/x/files/project/Home.dc.html"), "text");
   assert.equal(kindOf("/a/x/files/../../api"), "private");
+  for (const p of ["doc/hero.png", "project/report/chart.png", "project/rows/a.js", "project/source.json"]) assert.equal(kindOf(`/a/x/files/${p}`), "file", `${p}: a board's own folder may be called that`);
   assert.equal(kindOf("/anything/else"), "private");
   assert.deepEqual(splitHost("[::1]:80"), { name: "[::1]", port: "80" });
   for (const bad of ["a b", "a/b", "u@h", "", null, "x:y"]) assert.equal(splitHost(bad), null);

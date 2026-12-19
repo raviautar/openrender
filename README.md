@@ -156,7 +156,7 @@ flowchart LR
 | `OPENRENDER_ACCESS_TOKEN` | | A token (16 characters or more) everyone has to show. Browsers ask for it once; give the MCP server and the CLI the same variable. |
 | `OPENRENDER_DATA_HOSTS`, `OPENRENDER_DATA_SQL_DIR` | | Private hosts and the SQLite folder dashboard sources may read. Anything else is refused. |
 
-The server only listens on 127.0.0.1, and other websites open in your browser can't read or change your renders. To open it from another device, put a reverse proxy in front that keeps the `Host` header, and set `OPENRENDER_PUBLIC_URL`. Whoever reaches that address can read and change everything, so if that is more than you, set `OPENRENDER_ACCESS_TOKEN` too, and use https.
+The server only listens on 127.0.0.1, and other websites open in your browser can't read or change your renders. To open it from another device, put a reverse proxy in front that keeps the `Host` header, and set `OPENRENDER_PUBLIC_URL`. Whoever reaches that address can read and change everything, so if that is more than you, set `OPENRENDER_ACCESS_TOKEN` too, and use https: over plain http a browser keeps boards from loading their pictures. With a token set, a board's own `fetch()` and module scripts don't load.
 
 ## Tests
 
