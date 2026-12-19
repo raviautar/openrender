@@ -425,9 +425,11 @@ export function shownRight() {
 }
 // The left of a selection's bar, w wide and wanted at x, on the stage: in sight beside a side panel.
 export const barLeft = (x, w, stage) => Math.max(8, Math.min(Math.min(stage.clientWidth, shownRight() - stage.getBoundingClientRect().left) - w - 8, x));
-// fn runs when a side panel opened or closed.
+// fn runs when a side panel opened or closed. (Not for a toast or a menu, which are put in the page too.)
 export function onPanels(fn) {
-  if (typeof MutationObserver !== "undefined") new MutationObserver(fn).observe(document.body, { childList: true, attributes: true, attributeFilter: ["class"] });
+  let right = null;
+  const look = () => { const now = shownRight(); if (now !== right) { right = now; fn(); } };
+  if (typeof MutationObserver !== "undefined") new MutationObserver(look).observe(document.body, { childList: true, attributes: true, attributeFilter: ["class"] });
 }
 
 // The bottom of what can be seen: above a phone's keyboard when one is up (iPhone Safari also counts its keyboard's

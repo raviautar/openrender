@@ -40,3 +40,23 @@ test("the tool bar moves aside for a panel on designs and whiteboards too", () =
   assert.match(css, /:is\(\.chat-open, \.vh-open\) \.toolbar \{ left: max\(50% - 180px/);
   assert.match(css, /\.side-open \.toolbar \{ left: max\(50% - 150px/);
 });
+
+test("the bar is placed again when a panel opens or closes, not for a toast, a menu or what it draws itself", async () => {
+  globalThis.innerWidth = 1200;
+  const { onPanels } = await import("../viewer/ui.js");
+  let seen = null, n = 0;
+  globalThis.MutationObserver = class { constructor(fn) { seen = fn; } observe() {} };
+  onPanels(() => { n++; });
+  seen();
+  const start = n;
+  document.body.append(document.createElement("div"));
+  seen(); seen();
+  assert.equal(n, start);
+  const chat = panel("chat-panel", 840, 360);
+  seen(); seen();
+  assert.equal(n, start + 1);
+  chat.remove();
+  seen();
+  assert.equal(n, start + 2);
+  delete globalThis.MutationObserver;
+});
