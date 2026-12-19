@@ -618,3 +618,28 @@ test("a dashboard's saved row an agent replaces or deletes is kept", async () =>
   await api("POST", `/api/artifacts/${id}/files?restore=${kept.find((k) => k.why === "replaced").key}`);
   assert.match(disk(id, kept[0].path), /By hand/);
 });
+
+test("several suggestions in one sentence are accepted one after another, in any order", async () => {
+  let seed = 5;
+  const R = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const { anchorIn } = await import("../viewer/doc-edits.js");
+  const { parseDoc } = await import("../viewer/doc-md.js");
+  const id = await make("doc"), base = "to be or to be or to be";
+  for (let run = 0; run < 40; run++) {
+    await person.tab(id, base + "\n");
+    const blocks = parseDoc(base + "\n"), cuts = [...new Set(Array.from({ length: 6 }, () => R(base.length + 1)))].sort((a, b) => a - b), made = [];
+    for (let k = 0; k + 1 < cuts.length; k += 2) {
+      const [a, b] = [cuts[k], R(3) ? cuts[k + 1] : cuts[k]], text = a === b ? "new" : ["", "X", "to"][R(3)];
+      const r = await api("POST", `/api/artifacts/${id}/doc/suggestions`, { tab: "t1", kind: "text", ...anchorIn(blocks, 0, a, b), text });
+      made.push({ id: r.body.id, a, b, text });
+    }
+    let want = base;
+    for (const m of [...made].reverse()) want = want.slice(0, m.a) + m.text + want.slice(m.b);
+    while (made.length) {
+      const m = made.splice(R(made.length), 1)[0];
+      const r = await api("POST", `/api/artifacts/${id}/doc/suggestions/${m.id}/accept`, {});
+      assert.equal(r.status, 200, `run ${run}: ${r.text}`);
+    }
+    assert.equal(disk(id, "doc/t1.md").trim().replace(/\s+/g, " "), want.trim().replace(/\s+/g, " "), `run ${run}`);
+  }
+});
