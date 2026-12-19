@@ -65,3 +65,14 @@ test("a picture's alt and title, a link's title, and an address with spaces or b
 test("a date, a dropdown or a footnote keeps the bold, the link and the colour around it", () => {
   for (const md of ["**due @2026-12-10 ok**\n", "[see @2026-12-10](https://e.com)\n", "[a [[select: A | *B]] b]{color=red}\n", "~~x[^1]~~\n\n[^1]: n\n"]) assert.equal(canon(md), md);
 });
+
+test("a picture from a file named video.png stays a picture; videos stay videos, and keep their description", () => {
+  const pic = (src, alt, video = false) => ({ type: "image", src, alt, video, indent: 0 });
+  for (const b of [pic("assets/video.png", "video"), pic("assets/VIDEO.JPG", "Video"), pic("https://e.com/i/123", "video"), pic("assets/clip.mp4", "video", true), pic("https://e.com/v/9", "video", true), pic("assets/a.webm", "My clip", true)]) {
+    const md = serializeDoc([b]);
+    const [x] = parseDoc(md);
+    assert.deepEqual([x.type, x.src, x.alt, x.video], [b.type, b.src, b.alt, b.video], md);
+  }
+  assert.equal(canon("![video](assets/clip.mp4)\n"), "![video](assets/clip.mp4)\n");
+  assert.equal(parseDoc("![video](assets/video.png)\n")[0].video, false);
+});

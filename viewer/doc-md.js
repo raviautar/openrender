@@ -34,7 +34,12 @@ const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "fon
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
 const TABLE_ATTRS = ["header", "borders", "width"];
 const PUNCT = /[!-/:-@[-`{-~]/;
-const VIDEO = /\.(mp4|webm|mov|m4v|ogv)(\?.*)?$/i;
+const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#].*)?$/i;
+const PICTURE = /\.(png|jpe?g|jfif|gif|webp|svg|avif|apng|bmp|ico|hei[cf]|tiff?)([?#].*)?$/i;
+const namedVideo = (alt) => String(alt || "").trim().toLowerCase() === "video";
+// What a file is goes by its ending. ![video](..) says so only for an address that doesn't tell: a picture whose
+// description is "video" (uploaded from video.png) stays a picture.
+const isVideo = (src, alt) => VIDEO.test(src) || (namedVideo(alt) && !PICTURE.test(src));
 
 // ---------- small helpers
 
@@ -712,7 +717,7 @@ function parseLines(lines, from, to, base, top) {
     }
     if ((m = t.startsWith("![") ? readPicture(t, 0) : null) && m.end === t.length - 1) {
       const { end, ...pic } = m;
-      add({ type: "image", ...pic, video: pic.alt.toLowerCase() === "video" || VIDEO.test(pic.src) }, start, ++i);
+      add({ type: "image", ...pic, video: isVideo(pic.src, pic.alt) }, start, ++i);
       levels = [];
       continue;
     }
@@ -892,7 +897,9 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
     case "image": {
       // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same.
       if ((b.width || b.float) && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}"${b.width ? ` width="${b.width}%"` : ""}${b.float ? ` align="${b.float}"` : ""}${b.title ? ` title="${escHtml(b.title)}"` : ""}>`;
-      return picMd(b.video ? { ...b, alt: "video" } : b);
+      if (b.video) return picMd(VIDEO.test(b.src) && b.alt ? b : { ...b, alt: "video" });
+      // (A picture with no file ending described as "video" would come back as one: as an <img> it doesn't.)
+      return isVideo(b.src, b.alt) ? `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt)}"${b.title ? ` title="${escHtml(b.title)}"` : ""}>` : picMd(b);
     }
     case "footnote": return `[^${b.fid}]: ${inlineText(b.inl).replace(/\\\n/g, "\\\n  ")}`.replace(/ +$/, "");
     case "table": {
