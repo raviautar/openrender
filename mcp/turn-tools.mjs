@@ -32,7 +32,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
       const r = await client.call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, ...(params ? { params } : {}), as: "agent", name: agent() || "Agent" });
       return say({
         id: r.id, type: r.type, title: r.title, url: artifactLink(r.id), ...(r.left?.length ? { left: r.left } : {}),
-        tell: `Give the user this link${r.left?.length ? ", and say what was left out (left)" : ""}. The original is unchanged. Look at the new one before you call it done.`,
+        tell: `Give the user this link${r.left?.length ? `, and say what was left out (left: ${r.type === "slides" ? "also on a skipped slide at the end" : "the new one doesn't say it"})` : ""}. The original is unchanged. Look at the new one before you call it done.`,
       });
     },
   } };
