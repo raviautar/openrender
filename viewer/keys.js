@@ -76,9 +76,27 @@ const DOC = [
 // A doc you can only read.
 const DOC_READ = [["General", [["Keyboard shortcuts", "⌘/", "?"], ["Select all", "⌘A"], ["Find", "⌘F"], ["Search every render", "⌘K"]]]];
 
-const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl" };
+const SHEET = [
+  ["General", [["Undo", "⌘Z"], ["Redo", "⇧⌘Z", "⌘Y"], ["Cut", "⌘X"], ["Copy", "⌘C"], ["Paste", "⌘V"], ["Paste the values only", "⇧⌘V"], ["Find", "⌘F"],
+    ["Search every render", "⌘K"], ["Comment on the cell", "⌥⌘M"], ["Keyboard shortcuts", "⌘/"]]],
+  ["Format", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"]]],
+  ["Cells", [["Change the cell", "↵", "F2"], ["Done, and down or right", "↵", "⇥"], ["New line in the cell", "⌥↵"], ["Leave the cell as it was", "Esc"],
+    ["Clear", "⌫"], ["Fill down", "⌘D"], ["Fill right", "⌘R"], ["A date, person or render", "@"], ["Fix a reference in a formula ($A$1)", "F4"]]],
+  ["Moving and selecting", [["To the edge of the data", "⌘→"], ["Select more", "⇧→"], ["Start or end of the row", "Home", "End"], ["To A1", "⌘Home"],
+    ["A screen down or up", "Page Down", "Page Up"], ["The whole row", "⇧Space"], ["The whole column", "⌃Space"], ["Select all", "⌘A"]]],
+];
+const DASH = [
+  ["Tools", [["Select", "V"], ["Pencil, to change words", "E"], ["Close a comment or put the pencil down", "Esc"]]],
+  ["General", [["Print or save as PDF", "⌘P"], ["Post a comment", "⌘↵"], ["Search every render", "⌘K"], ["Keyboard shortcuts", "⌘/", "?"]]],
+];
+const SYSTEM = [
+  ["Values", [["Save what is typed", "↵"], ["Leave it as it was", "Esc"]]],
+  ["General", [["Post a comment", "⌘↵"], ["Search every render", "⌘K"], ["Keyboard shortcuts", "⌘/", "?"]]],
+];
+
+const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl", "⌃": "Ctrl" };
 function caps(k) {
-  if (/^(Space|Page Down|Page Up|1–9|Esc|F6)$/.test(k)) return `<kbd class="wide">${esc(k)}</kbd>`;
+  if (/^(Space|Page Down|Page Up|Home|End|1–9|Esc|F[246])$/.test(k)) return `<kbd class="wide">${esc(k)}</kbd>`;
   const mods = [], rest = [];
   for (const c of k) (MOD_NAMES[c] ? mods : rest).push(c);
   const parts = [...mods.map((m) => (IS_MAC ? m : MOD_NAMES[m])), rest.join("")];
@@ -94,34 +112,37 @@ const CODE = [
   ["Code", [["Save now", "⌘S"], ["Undo", "⌘Z"], ["Redo", "⇧⌘Z"], ["Find and replace", "⌘F"], ["Leave the editor with Tab", "Esc Tab"], ["Keyboard shortcuts", "⌘/", "?"]]],
   ["Render", [["Comment", "C"], ["Zoom a drawing", "+", "-"], ["Fit a drawing", "0"], ["Leave full screen", "Esc"]]],
 ];
+const LISTS = { design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, code: CODE, doc: DOC, sheet: SHEET, data: DASH, "design-system": SYSTEM };
+
 // The key that opens the list: ⌘/, or ? while nobody types and nothing else is open (a menu, a dialog, Play, the show, an
-// old version). Only for the kinds that have a list here; a doc listens itself (doc-keys.js).
+// old version). A doc listens itself (doc-keys.js); in a sheet a ? goes in the cell, and the field that takes the grid's
+// keys is no field to type in.
 export function asksShortcuts(e, kind) {
-  if (!["design", "whiteboard", "slides", "code"].includes(kind) || e.target.closest?.("input, textarea, select, [contenteditable], dialog")) return false;
+  if (kind === "doc" || !LISTS[kind] || e.target.closest?.("input, textarea:not(.sx-sink), select, [contenteditable], dialog")) return false;
   const mod = e.metaKey || e.ctrlKey;
   if (e.key === "/" && mod) return true;
-  return e.key === "?" && !mod && !e.altKey && !e.defaultPrevented && singleKeys()
+  return e.key === "?" && kind !== "sheet" && !mod && !e.altKey && !e.defaultPrevented && singleKeys()
     && !document.querySelector(".menu, .player, dialog[open], .play-open, .vh-viewing");
 }
 
 export function openShortcuts(kind = "design", { readOnly = false } = {}) {
   document.querySelector(".keys-dialog")?.close();
-  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : kind === "code" ? CODE : kind === "doc" ? (readOnly ? DOC_READ : DOC) : readOnly ? readOnlyDesignKeys() : DESIGN;
+  const groups = readOnly && kind === "doc" ? DOC_READ : readOnly && kind === "design" ? readOnlyDesignKeys() : LISTS[kind];
   const d = document.createElement("dialog");
   d.className = "oa-dialog keys-dialog";
   d.setAttribute("aria-labelledby", "keys-title");
   const col = (gs) => gs.map(([g, rows]) => `<section><h3>${esc(g)}</h3>${rows.map(([name, ...keys]) =>
     `<div class="krow"><span>${esc(name)}</span><span class="kk">${keys.map(caps).join('<span class="or">or</span>')}</span></div>`).join("")}</section>`).join("");
-  const half = kind === "doc" ? 3 : kind === "design" && !readOnly ? 4 : 2;
+  const half = kind === "doc" ? 3 : kind === "design" && !readOnly ? 4 : groups.length < 3 ? 1 : 2;
   d.innerHTML = `<div class="sh-head"><h2 id="keys-title">Keyboard shortcuts</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     <div class="kcols"><div>${col(groups.slice(0, half))}</div><div>${col(groups.slice(half))}</div></div>
-    <label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" ? "? opens this list while you aren’t typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
-      <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>`;
+    ${kind === "sheet" ? "" : `<label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" || kind === "design-system" ? "? opens this list while you aren’t typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
+      <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>`}`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
   d.addEventListener("close", () => d.remove());
-  d.querySelector(".kswitch input").addEventListener("change", (e) => setSingleKeys(e.target.checked));
+  d.querySelector(".kswitch input")?.addEventListener("change", (e) => setSingleKeys(e.target.checked));
   d.showModal();
   d.querySelector(".sh-close").focus();
   return d;

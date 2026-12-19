@@ -12,7 +12,7 @@ import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, ope
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
-import { K } from "./keys.js";
+import { K, singleKeys } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { own } from "./own.js";
@@ -611,8 +611,8 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("keydown", (e) => {
     if (e.target.closest?.("input, textarea, [contenteditable], select") || e.metaKey || e.ctrlKey || e.altKey || bare) return;
-    if (e.key === "v" || e.key === "V") setTool("select");
-    else if (e.key === "e" || e.key === "E") setTool("pencil");
+    if ((e.key === "v" || e.key === "V") && singleKeys()) setTool("select");
+    else if ((e.key === "e" || e.key === "E") && singleKeys()) setTool("pencil");
     else if (e.key === "Escape") { if (!card.hidden) closeCard(); else if (S.tool === "pencil") setTool("select"); }
   });
   const showUndo = () => { const u = $(".dx-undo"); if (u) u.hidden = !S.undo.length; };

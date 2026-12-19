@@ -31,7 +31,11 @@ test("? asks for the list of keys, not while typing, with the switch off, over a
   const at = (target, o = {}) => ({ key: "?", shiftKey: true, target, ...o });
   for (const kind of ["design", "whiteboard", "slides", "code"]) assert.equal(keys.asksShortcuts(at(stage), kind), true, kind);
   assert.equal(keys.asksShortcuts({ key: "/", metaKey: true, target: stage }, "design"), true);
-  for (const kind of ["doc", "sheet", "data", "design-system"]) assert.equal(keys.asksShortcuts({ key: "/", metaKey: true, target: stage }, kind), false, kind);
+  assert.equal(keys.asksShortcuts({ key: "/", metaKey: true, target: stage }, "doc"), false, "a doc listens itself");
+  const sink = document.createElement("textarea");
+  sink.className = "sx-sink";
+  assert.equal(keys.asksShortcuts({ key: "/", metaKey: true, target: sink }, "sheet"), true, "with the grid focused too");
+  assert.equal(keys.asksShortcuts(at(sink), "sheet"), false, "a ? goes in the cell");
   assert.equal(keys.asksShortcuts(at(stage, { defaultPrevented: true }), "design"), false, "it went into a text");
   const field = document.createElement("input"), menu = document.createElement("div");
   document.body.append(field);
@@ -45,4 +49,15 @@ test("? asks for the list of keys, not while typing, with the switch off, over a
   assert.equal(keys.asksShortcuts({ key: "/", ctrlKey: true, target: stage }, "design"), true);
   keys.setSingleKeys(true);
   assert.equal(net.posts.length, 0);
+});
+
+test("each kind's list holds its own keys, a sheet's and a dashboard's too", () => {
+  const proto = Object.getPrototypeOf(stage); proto.showModal ||= () => {}; proto.close ||= () => {};
+  const says = (kind, o) => { const d = keys.openShortcuts(kind, o), t = d.textContent; d.close(); d.remove(); return t; };
+  assert.match(says("sheet"), /Fill down/);
+  assert.doesNotMatch(says("sheet"), /Artboard|Single-key/);
+  assert.match(says("data"), /Pencil/);
+  assert.match(says("design-system"), /Save what is typed/);
+  for (const kind of ["data", "design-system", "sheet", "slides", "code", "whiteboard"]) assert.doesNotMatch(says(kind), /Artboard/, kind);
+  assert.match(says("design"), /Artboard/);
 });
