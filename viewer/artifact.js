@@ -11,6 +11,7 @@ import { initChat } from "./chat.js";
 import { initPanel } from "./panel.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
+import { turnItems } from "./turn-menu.js";
 import { openShortcuts, guidesOn, setGuides, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { initTimer } from "./timer.js";
@@ -454,10 +455,11 @@ async function moreMenu(anchor) {
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
       agentChanges: live?.has ? () => live.openChanges() : null,
+      turnItems: (more) => turnItems(A, { chat: () => chat, ...more }),
     });
   }
   // As on Claude: when, (our) Version history, Export and hand-off, Edit and View, then Pin, Rename,
-  // Duplicate, Turn into (a deck), Refresh (not a deck), Details, and Delete.
+  // Duplicate, Turn into (turn-menu.js), Refresh (not a deck), Details, and Delete.
   const items = [];
   const when = relTime(A.updatedAt);
   if (A.updatedAt) items.push({ head: `Edited ${when === "now" ? "just now" : when}` });
@@ -480,10 +482,7 @@ async function moreMenu(anchor) {
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
-  if (A.type === "slides" && design) items.push({ label: "Turn into", icon: "turnInto", items: [
-    { label: "Doc", icon: "doc", onSelect: () => turnInto("doc") },
-    { label: "Design", icon: "design", onSelect: () => turnInto("design") },
-  ] });
+  if (design) items.push(...turnItems(A, { chat: () => chat }));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
   if (design) items.push({ label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: pinsHidden, set: hidePins }, toolbar: true,
     // Copy link and Open chat under Details, as in every other kind's ···
@@ -539,16 +538,6 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
-
-// Turn into ▸ Doc or Design: a new artifact beside the deck (lib/turn-into.mjs), opened; the deck stays as it is.
-async function turnInto(to) {
-  const busy = toast(to === "doc" ? "Making a doc from the slides…" : "Making a design from the slides…", { ms: 30000 });
-  try {
-    const r = await api.turnInto(A.id, to);
-    busy.remove();
-    location.href = r.url;
-  } catch (e) { busy.remove(); toast(e.message, { error: true }); }
-}
 
 async function copyArtifactLink() {
   const pub = (await (await fetch("/api/info").catch(() => null))?.json().catch(() => null)) || {};

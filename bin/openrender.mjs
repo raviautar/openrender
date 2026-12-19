@@ -80,7 +80,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender undo <id> [change] [--keep | --undo-theirs]   take back just that change (OPENRENDER_AGENT's latest when none is
                                            named) and keep everything done since. Where someone edited the same place after
                                            it, nothing is written until --keep (leave those parts) or --undo-theirs
-  openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
+  openrender turn-into <id> <type>         a new render of another type made from this one, which stays: slides into doc or
+                                           design, doc into slides, whiteboard into doc or slides, sheet into data (a
+                                           dashboard), data into doc or slides. Prints its id and URL, and what was left out
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
   openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
@@ -240,6 +242,14 @@ const codeRefused = (e) => (e.status === 409 && !/isn't in the code/.test(e.mess
 
 const AGENT = (process.env.OPENRENDER_AGENT || "").trim() || "Agent";
 
+// A comment on an area: its size and what is in it.
+function areaWords(an) {
+  if (!an?.area) return "";
+  const names = (an.inside || []).map((x) => (typeof x === "string" ? x : `${x.kind || "artboard"} ${x.title || (x.text ? `“${x.text.slice(0, 40)}”` : x.item || x.note || x.board)}`));
+  const rest = names.length - 8 + (an.more || 0);
+  return `area ${Math.round(an.area.w)} × ${Math.round(an.area.h)}${names.length ? `, holding ${names.slice(0, 8).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}` : ""}`;
+}
+
 function threadLines(list) {
   if (!list.length) return "no comments";
   return list.map((t) => {
@@ -247,7 +257,7 @@ function threadLines(list) {
       : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element && JSON.stringify(t.anchor.element)].filter(Boolean).join(" · "))
       : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
       : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
-        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
+        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas"), areaWords(t.anchor)].filter(Boolean).join(" · ");
     const head = `${t.artifact.id}  ${t.thread}  [${t.status}]  ${t.artifact.title} · ${where}`;
     const msgs = t.messages.map((m) => `    ${m.from}${m.kind === "agent" ? " (agent)" : ""}: ${m.text.replace(/\n/g, "\n      ")}`);
     return [head, ...msgs, `    ${LINK}${t.link}`].join("\n");
@@ -605,11 +615,10 @@ async function main(argv) {
     }
 
     case "turn-into": {
-      need(args, 2, "openrender turn-into <id> doc|design");
+      need(args, 2, "openrender turn-into <id> doc|slides|design|data");
       const [id, to] = args;
-      if (to !== "doc" && to !== "design") throw new CliError("turn a deck into doc or design: oa turn-into <id> doc|design");
-      const r = await call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, as: "agent", name: AGENT });
-      return show({ ...r, url: LINK + r.url }, `${r.id}\t${r.title}\t${LINK}${r.url}`);
+      const r = await call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to: to === "dashboard" ? "data" : to, as: "agent", name: AGENT });
+      return show({ ...r, url: LINK + r.url }, [`${r.id}\t${r.title}\t${LINK}${r.url}`, ...(r.left || []).map((t) => `left out: ${t}`)].join("\n"));
     }
 
     case "sheet": {

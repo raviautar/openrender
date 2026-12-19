@@ -1849,6 +1849,8 @@ export function initBoardEdit(D) {
     // The wheel moved the view: a right press held meanwhile (a two-finger press on a trackpad) has panned.
     scrolled: () => panner.scrolled(),
     hit(w) { const id = hitTest(w); return id ? { item: id } : null; },
+    // A finger in comment mode: it pans when it moves, and onTap() runs when it lifts where it was.
+    panTap(e, onTap) { touchPan(e, onTap); },
     rendered() { renderOverlay(!E.act); },
     viewChanged() { if (E.sel.size || E.ghost) renderOverlay(false); },
     pageChanged() {

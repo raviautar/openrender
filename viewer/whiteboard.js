@@ -587,6 +587,10 @@ export function commentHost() {
       return { x: box.x, y: box.y, box, kind: it.kind, shape: it.shape, text: it.text || it.title || it.label || "", page: pageOf(it) };
     },
     hit: (w) => E?.hit(w) ?? null,
+    // What a comment's area can sit on, from back to front; an arrow is its ends'.
+    areas: () => idsOnPage().filter((id) => S.shown.items[id].kind !== "connector").map((id) => ({ item: id, box: itemBox(id), in: S.shown.items[id].parent || null })).filter((x) => x.box),
+    panTap: (e, onTap) => E?.panTap(e, onTap),
+    endPan: () => E?.cancel(),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => false,

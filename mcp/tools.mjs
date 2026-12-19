@@ -14,6 +14,7 @@ import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
 import { CHANGE_TOOLS, makeChangeTools } from "./change-tools.mjs";
 import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
+import { TURN_TOOLS, makeTurnTools } from "./turn-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
@@ -235,6 +236,7 @@ export const TOOLS = [
   ...DOC_TOOLS,
   ...CHANGE_TOOLS,
   ...SLIDE_TOOLS,
+  ...TURN_TOOLS,
   ...SHEET_TOOLS,
   ...DASH_TOOLS,
   ...DS_TOOLS,
@@ -711,6 +713,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);

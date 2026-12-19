@@ -149,6 +149,11 @@ Put `data-read` on one element (an `<article>` around the text, say) and give th
 
 The check covers the formats' markup too: chapters and captions that don't pair up, a focusable element in a chapter, a hidden caption, a Scrollyteller without steps or a figure, more than one `data-read`.
 
+## From a sheet, and into a doc or slides
+
+- `turn_into {id: <sheet>, to: "data"}` makes a dashboard of a sheet, with `files/parts.js` holding the functions that draw it (`chart`, `figure`, `rowsInto`). Build on it: change what `files/index.html` asks of them, or write your own drawing.
+- `turn_into {id, to: "doc" | "slides", params?}` reads this page once its data is in and keeps what it shows: the words, figures, charts (as drawings) and tables, each tab in turn. The numbers are those of that moment. It needs Chrome or Chromium on the computer.
+
 ## Good to know
 
 - A comment's `anchor` has `el` (the element's id, or `page`), `source`, `field`, `row`, `value` and `what`. Work it as the comments skill says.

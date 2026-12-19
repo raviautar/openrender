@@ -59,11 +59,6 @@ export const SLIDE_TOOLS = [
     description: "Set the deck's size (16:9 or 4:3; things placed by position move and scale with it), its background (a CSS colour) or its whole theme.css (fonts, colours and the eight text styles .t-display .t-h1 .t-h2 .t-h3 .t-lead .t-eyebrow .t-body .t-caption; every slide uses it).",
     inputSchema: obj({ id, size: { type: "string", enum: ["16:9", "4:3"] }, background: str("A CSS colour, e.g. #ffffff."), theme_css: str("The deck's whole theme.css. Read it first with read_file, project/theme.css."), theme_base: baseArg("project/theme.css", "read_file") }, ["id"]),
   },
-  {
-    name: "turn_into",
-    description: "Make a new doc or design from a deck, beside it; the deck stays as it is. A doc gets one section per slide (the title as a heading, the words as paragraphs and lists, tables, pictures, the speaker notes quoted under Notes; skipped slides left out). A design gets one artboard per slide at the deck's size, in rows, each a copy of the slide, titled “Slide n: <title>”. Returns the new artifact's id and link.",
-    inputSchema: obj({ id, to: { type: "string", enum: ["doc", "design"], description: "doc or design." } }, ["id", "to"]),
-  },
 ];
 
 export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
@@ -256,13 +251,6 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       }
       if (!Object.keys(out).length) throw new ToolError("give size, background or theme_css");
       return pretty({ ...out, url: artifactLink(aid) });
-    },
-
-    async turn_into({ id: aid, to }) {
-      await deckOf(aid);
-      if (to !== "doc" && to !== "design") throw new ToolError("to is doc or design");
-      const r = await client.call("POST", `${base(aid)}/turn-into`, { to, as: "agent", name: agent() || "Agent" });
-      return pretty({ id: r.id, type: r.type, title: r.title, url: artifactLink(r.id), tell: "Give the user this link. The deck is unchanged." });
     },
   };
   return { handlers };

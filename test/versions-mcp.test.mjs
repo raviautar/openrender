@@ -133,8 +133,8 @@ test("turn_into makes a doc and a design beside the deck and leaves the deck as 
   assert.ok(Object.values(c.boards).every((b) => b.w === 1920 && b.h === 1080));
   assert.ok(c.versions >= 1, "the new design starts its history");
   assert.deepEqual((await http("GET", `/api/artifacts/${k}/deck`)).hashes, before.hashes, "the deck is unchanged");
-  await assert.rejects(T.call("turn_into", { id: k, to: "sheet" }), /doc or design/);
-  await assert.rejects(T.call("turn_into", { id: doc.id, to: "design" }), /works on slides/);
+  await assert.rejects(T.call("turn_into", { id: k, to: "sheet" }), /a doc or a design/);
+  await assert.rejects(T.call("turn_into", { id: doc.id, to: "design" }), /A doc can be turned into slides/);
 });
 
 test("open_url gives a play link for a board", async () => {

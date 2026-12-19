@@ -37,7 +37,7 @@ const deckState = () => {
   return JSON.stringify({ rev: d.rev, hashes: d.hashes, files: srv.app.store.listFiles(deckId) });
 };
 
-test("turn into doc: a section per slide, lists, a table, a picture, notes quoted, the skipped slide left out", () => {
+test("turn into doc: a section per slide, lists, a table, a picture, notes quoted, the skipped slide at the end", () => {
   const before = deckState();
   const r = T.turnInto(deckId, "doc");
   assert.equal(r.type, "doc");
@@ -46,7 +46,7 @@ test("turn into doc: a section per slide, lists, a table, a picture, notes quote
   assert.notEqual(r.id, deckId);
   const md = srv.app.docs.readTab(r.id, null).markdown;
   const heads = md.split("\n").filter((l) => l.startsWith("## "));
-  assert.deepEqual(heads, ["## Training plan", "## Key points", "## Weekly load", "## The route"]);
+  assert.deepEqual(heads, ["## Training plan", "## Key points", "## Weekly load", "## The route", "## Skipped slides"]);
   assert.match(md, /Twelve weeks to a marathon/);
   assert.doesNotMatch(md, /Caption/);
   assert.match(md, /- Long run on \*\*Sunday\*\*\n- Easy swim on Monday/);
@@ -57,7 +57,9 @@ test("turn into doc: a section per slide, lists, a table, a picture, notes quote
   assert.deepEqual(fs.readFileSync(path.join(srv.app.store.rootOf(r.id), "assets", "route.png")), PNG);
   assert.match(md, /\*\*Notes\*\*\n\n> Say the long run is on Sunday\./);
   assert.match(md, /\*\*Notes\*\*\n\n> Point at the hill\.\n\n> Then the river\./);
-  assert.doesNotMatch(md, /Spare slide|Not shown/);
+  assert.match(md, /## Skipped slides\n\n### Spare slide\n\nNot shown anywhere/);
+  assert.deepEqual(r.left, []);
+  assert.deepEqual(srv.app.store.get(r.id).origin, { duplicatedFrom: deckId, title: "Training plan" });
   // In slide order: the list before the table before the picture.
   assert.ok(md.indexOf("Long run") < md.indexOf("| Week") && md.indexOf("| Week") < md.indexOf("![Route"));
   assert.equal(srv.app.docs.versions(r.id).length, 1);
@@ -113,10 +115,23 @@ test("turn a deck on a design system into a design: the boards hold the colours 
   }
 });
 
-test("turn into: only a deck, only doc or design", async () => {
+test("turn into doc: a drawing on a slide comes along as a picture, an embedded page is listed at the end", async () => {
+  const id = (await call("POST", "/api/artifacts", { type: "slides", title: "Drawn" })).id;
+  await call("POST", `/api/artifacts/${id}/deck/ops`, { ops: [{ op: "slide.add", html: '<h2 class="t-h2">Growth</h2>\n<svg viewBox="0 0 10 10" aria-label="A rising line"><path d="M0 9L9 0" stroke="var(--accent)"/></svg>\n<iframe src="https://example.com/map"></iframe>' }] });
+  const r = T.turnInto(id, "doc");
+  const md = srv.app.docs.readTab(r.id, null).markdown;
+  assert.match(md, /!\[A rising line\]\(assets\/slide-1-drawing-1\.svg\)/);
+  const svg = fs.readFileSync(path.join(srv.app.store.rootOf(r.id), "assets", "slide-1-drawing-1.svg"), "utf8");
+  assert.match(svg, /^<svg xmlns=/);
+  assert.doesNotMatch(svg, /var\(/, "the deck's colours are in the file");
+  assert.equal(r.left.length, 1);
+  assert.match(md, /### Not in this doc[\s\S]*An embedded page \(https\\?:\/\/example\.com\/map\) on slide 1/);
+});
+
+test("turn into: only what can be made, in words that say what can", async () => {
   const doc = (await call("POST", "/api/artifacts", { type: "doc" })).id;
-  assert.throws(() => T.turnInto(doc, "design"), (e) => e.status === 400 && /only a deck of slides/.test(e.message));
-  assert.throws(() => T.turnInto(deckId, "sheet"), (e) => e.status === 400 && /"doc" or "design"/.test(e.message));
+  assert.throws(() => T.turnInto(doc, "design"), (e) => e.status === 400 && /A doc can be turned into slides, not a design/.test(e.message));
+  assert.throws(() => T.turnInto(deckId, "sheet"), (e) => e.status === 400 && /Slides can be turned into a doc or a design, not a sheet/.test(e.message));
   const empty = (await call("POST", "/api/artifacts", { type: "slides" })).id;
   assert.throws(() => T.turnInto(empty, "doc"), (e) => e.status === 400 && /no slides/.test(e.message));
   assert.throws(() => T.turnInto("nope", "doc"), (e) => e.status === 404);

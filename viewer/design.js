@@ -1714,6 +1714,15 @@ export function commentHost() {
       return { x: n.x, y: n.y, box: noteBox(n, S.notes.get(id)?.el || null), kind: kindOf(n), text: n.text || "", page: pageOf(n) };
     },
     hit: (w) => E?.hit(w) ?? null,
+    // What a comment's area can sit on, from back to front: this page's boards, then its notes.
+    areas() {
+      const out = [];
+      for (const [file, b] of Object.entries(S.shown.boards)) if (pageOf(b) === S.pageId) out.push({ board: file, box: { x: b.x, y: b.y, w: b.w, h: b.h } });
+      for (const [id, n] of Object.entries(S.shown.notes)) if (pageOf(n) === S.pageId) out.push({ note: id, box: noteBox(n, S.notes.get(id)?.el || null) });
+      return out;
+    },
+    describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),
+    endPan: () => E?.cancel(),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => !!P?.file,

@@ -139,7 +139,7 @@ export async function startDash(A, ctx = {}) {
     setVals: {}, tool: "select", panel: null, frame: null, next: null, versionFrame: null, cache: new Map(), results: new Map(), panelAsked: new Map(),
     calcs: [], report: null, pick: null, undo: [], printing: false, finds: new Map(), embed: null, pinsHidden: false,
   };
-  const [d3, runtime, formats, bridge] = await libs();
+  let [d3, runtime, formats, bridge] = await libs();
   async function followSystem(send = true) {
     const id = S.docs.look?.system?.designSystem;
     if (!id) return;
@@ -148,9 +148,15 @@ export async function startDash(A, ctx = {}) {
   }
   await followSystem(false);
   const H = new URLSearchParams(location.search);
+  // ?take=<filters as JSON>: the server's browser reads out what the page shows, for Turn into (lib/turn-page.mjs). What
+  // the frame answers is put on this page as text, and nothing the dashboard does then is saved.
+  const taking = bare && H.has("take");
+  if (taking) {
+    try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
+    formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
+  }
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
-  void H;
 
   // ---------- the page's parts
 
@@ -420,6 +426,7 @@ export async function startDash(A, ctx = {}) {
         f.ready = true; f.embeddable = m.embeddable || [];
         if (f === S.next) swapIn(f);
         if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode() }); }
+        if (taking) post(f, { t: "take" });
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info); break;
@@ -449,7 +456,8 @@ export async function startDash(A, ctx = {}) {
       case "params": f.vals = { ...(m.params || {}) }; if (f === S.frame) S.setVals = f.vals; paramsChanged(f, m.names || []); break;
       case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
       case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
-      case "rpc": rpc(f, m); break;
+      case "taken": if (taking && !document.getElementById("oa-taken")) document.body.append(Object.assign(document.createElement("script"), { type: "application/json", id: "oa-taken", textContent: safeJson({ page: m.page || null, error: m.error || null }) })); break;
+      case "rpc": if (taking) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
       case "key": onFrameKey(m); break;
       case "openthread": openThread(m.id); break;
       case "printready": doPrint(f, m.height); break;
@@ -1535,6 +1543,7 @@ export async function startDash(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
+      ...(Hh.turnItems?.({ info: Hh.info, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
