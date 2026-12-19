@@ -70,12 +70,15 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 #page-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #page-list {
-  position: absolute; top: calc(100% + 4px); left: 0; min-width: 280px; max-width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow: auto; z-index: 40;
+  position: absolute; top: calc(100% + 4px); left: 0; min-width: 280px; max-width: min(420px, calc(100vw - 24px)); overflow: auto; overscroll-behavior: contain; z-index: 40;
+  /* down to just above the bottom tool bar, which sits over it, or to a phone's keyboard */
+  max-height: calc(100vh - var(--bars-h) - 72px); max-height: calc(100dvh - var(--bars-h) - max(72px, var(--kb, 0px) + 12px));
+ 
   margin: 0; padding: 5px; list-style: none; background: var(--surface); border-radius: 11px; box-shadow: var(--shadow-menu);
 }
 #page-list li {
   display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 7px; cursor: pointer; white-space: nowrap;
-  user-select: none; -webkit-user-select: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 #page-list li input { user-select: text; -webkit-user-select: text; }
 #page-list li.pdragging { opacity: .5; }
@@ -106,7 +109,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 
 #stage {
   position: fixed; inset: var(--bars-h) 0 0 0; overflow: hidden; outline: none;
-  background: var(--stage); cursor: default; touch-action: none; user-select: none; -webkit-user-select: none;
+  background: var(--stage); cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 #stage:focus-visible { box-shadow: none; }
 #stage.hand { cursor: grab; }
@@ -455,11 +458,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* A toast sits above the bottom tool bar, not over its tools ("Locked: unlock it to move it", "Moved to …"). */
 body:has(.toolbar) .toasts { bottom: 68px; }
-/* Touch screens: fields at 16px, so a phone doesn't zoom in on them (and a finger can hit them); the buttons that show on
+/* Touch screens (fields at 16 px: theme.css): the buttons that show on
    hover are always there, as there is no hover (a first tap would only reveal them). */
-@media (pointer: coarse) {
-  .label-input, .page-input, .title-input, #find-bar input, dialog.oa-dialog .oa-field input { font-size: 16px; }
-}
 @media (hover: none) {
   #page-list li .pmore, #page-list li .padd, .board-label .more { visibility: visible; }
 }

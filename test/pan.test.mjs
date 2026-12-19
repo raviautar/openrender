@@ -528,13 +528,17 @@ const tDown = (x, y) => fire(stage, "pointerdown", { pointerType: "touch", butto
 const tMove = (x, y) => fire(stage, "pointermove", { pointerType: "touch", button: -1, buttons: 1, clientX: x, clientY: y, pointerId: lastId });
 const tUp = (x, y) => fire(stage, "pointerup", { pointerType: "touch", button: 0, clientX: x, clientY: y, pointerId: lastId });
 
+// A finger's pan starts where it had gone 8 px, so the view moves by the rest and doesn't jump there.
+const pans = (...ways) => ways.reduce(([x, y], [dx, dy]) => { const k = 1 - 8 / Math.hypot(dx, dy); return [x + dx * k, y + dy * k]; }, [0, 0]);
+const near = (a, b, msg) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1e-6), `${msg || "the view"}: ${a} is not ${b}`);
 test("design, touch: a drag pans (even from a board), a still tap selects, a tap on empty canvas clears", () => {
   const { S, E, calls } = designCanvas();
   tDown(200, 150); tMove(203, 152);
   assert.deepEqual([S.tx, S.ty], [0, 0], "under the slop: nothing yet");
   tMove(260, 190); assert.equal(stage.classList.contains("panning"), true);
   tUp(260, 190);
-  assert.deepEqual([S.tx, S.ty], [60, 40]);
+  near([S.tx, S.ty], pans([60, 40]));
+  S.tx = 60; S.ty = 40;
   assert.equal(stage.classList.contains("panning"), false);
   assert.deepEqual(E.selection(), []);
   assert.equal(calls.previews.length + calls.commits.length, 0);
@@ -553,7 +557,7 @@ test("design, touch: a drag from a selected note moves it, from a selected board
   tDown(200, 150); tUp(200, 150); assert.deepEqual(E.selection(), ["b:home.dc.html"]);
   tDown(200, 150); tMove(260, 190); tUp(260, 190);
   assert.equal(calls.commits.length, 1, "the board didn't move");
-  assert.deepEqual([S.tx, S.ty], [60, 40], "the design panned");
+  near([S.tx, S.ty], pans([60, 40]), "the design panned");
   tDown(1000, 600); tMove(1030, 600);
   fire(stage, "pointercancel", { pointerType: "touch", pointerId: lastId });
   assert.equal(stage.classList.contains("panning"), false);
@@ -565,7 +569,7 @@ test("design, touch: read-only, a drag from what is selected still pans", () => 
   const { S, E, calls } = designCanvas({ readOnly: true });
   tDown(150, 430); tUp(150, 430); assert.deepEqual(E.selection(), ["n:s1"]);
   tDown(150, 430); tMove(210, 470); tUp(210, 470);
-  assert.deepEqual([S.tx, S.ty], [60, 40]); assert.equal(calls.commits.length, 0);
+  near([S.tx, S.ty], pans([60, 40])); assert.equal(calls.commits.length, 0);
 });
 
 test("design: Option held when a drag lets go leaves the original and puts a copy there", async () => {

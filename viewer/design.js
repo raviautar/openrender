@@ -28,6 +28,7 @@ import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
 import { applyEdits, undoOp } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
+import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initInspect } from "./inspect.js";
 import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
@@ -198,8 +199,8 @@ function showBoard(file) {
   const it = S.items.get(file);
   if (!it) return;
   const { b } = it;
-  const pad = 80, vw = stage.clientWidth, vh = stage.clientHeight;
-  const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - 2 * pad) / b.h);
+  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const z = zoomFor(b.w, b.h, vw, vh, 80, 1, MIN_Z);
   setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z);
   it.el.classList.remove("flash");
   void it.el.offsetWidth;
@@ -220,7 +221,7 @@ function boardsFor(pageId, c = S.shown) {
 }
 
 function showPage(page) {
-  if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   S.pageId = page?.id ?? null;
   world.replaceChildren();
   labelsEl.replaceChildren();
@@ -237,7 +238,7 @@ function showPage(page) {
   render();
   if (!page) return;
 
-  const saved = S.views[page.id];
+  const saved = S.views[page.id] && recentred(S.views[page.id], sizeNow());
   if (saved) setView(saved.z, saved.tx, saved.ty, true);
   // A view kept from before, on a spot where nothing is any more (moved meanwhile, another window size): fitted.
   if (saved && !somethingInView()) openView();
@@ -776,7 +777,7 @@ export async function refresh() {
   S.ackSeq = 0;
   S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
   await loadData();
-  const view = { z: S.z, tx: S.tx, ty: S.ty };
+  const view = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   const id = S.pageId;
   S.pageId = null;
   S.views = { ...S.views, [id]: view };
@@ -1084,14 +1085,14 @@ function restoreViews() {
   try {
     const v = JSON.parse(sessionStorage.getItem(viewKey()) || "null");
     if (v && typeof v === "object") for (const [id, w] of Object.entries(v)) {
-      if (w && [w.z, w.tx, w.ty].every(Number.isFinite) && !S.views[id]) S.views[id] = { z: w.z, tx: w.tx, ty: w.ty };
+      if (w && [w.z, w.tx, w.ty].every(Number.isFinite) && !S.views[id]) S.views[id] = { z: w.z, tx: w.tx, ty: w.ty, w: w.w, h: w.h };
     }
   } catch {}
 }
 addEventListener("pagehide", () => {
   if (!S.a || EXPORTING || SHOWN_VERSION) return;
   const views = { ...S.views };
-  if (S.pageId) views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty };
+  if (S.pageId) views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   try { sessionStorage.setItem(viewKey(), JSON.stringify(views)); } catch {}
 });
 const editHistory = { undo: () => undo(), redo: () => redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };
@@ -1119,6 +1120,15 @@ function setView(z, tx, ty, now = false) {
   frame(now);
 }
 
+// A phone turned, or a window made wider or narrower: what was in the middle stays in the middle.
+const sizeNow = () => ({ w: stage.clientWidth, h: stage.clientHeight });
+let shownAt = null;      // the stage's size the view was last placed for
+function keepCentre() {
+  const was = shownAt, now = shownAt = sizeNow();
+  if (!was || !was.w || !now.w || was.w === now.w) return;      // (only the height: a phone's bars or keyboard)
+  const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now);
+  setView(v.z, v.tx, v.ty, true);
+}
 let frameReq = 0;
 function frame(now = false) {
   if (now) { cancelAnimationFrame(frameReq); frameReq = 0; onFrame(); return; }
@@ -1180,7 +1190,7 @@ function pageBounds() {
 function zoomToBox(b, pad = 80, max = 1) {
   if (!b || !(b.w > 0) || !(b.h > 0)) return;
   const vw = stage.clientWidth, vh = stage.clientHeight;
-  const z = Math.min(pad ? max : MAX_Z, (vw - 2 * pad) / b.w, (vh - 2 * pad) / b.h);
+  const z = zoomFor(b.w, b.h, vw, vh, pad, pad ? max : MAX_Z, MIN_Z);
   setView(z, vw / 2 - (b.x + b.w / 2) * z, vh / 2 - (b.y + b.h / 2) * z, true);
 }
 
@@ -1236,7 +1246,7 @@ function openView() {
   const it = !EXPORTING && vw < NARROW && vh > 240 && matchMedia("(pointer: coarse)").matches ? firstBoard() : null;
   if (!it) return fit();
   const { b } = it, pad = 12, top = 56;   // room for the board's name above it
-  const z = Math.min(1, (vw - 2 * pad) / b.w, (vh - top - 96) / b.h);
+  const z = Math.min(1, Math.max(MIN_Z, Math.min((vw - 2 * pad) / b.w, (vh - top - 96) / b.h)));
   setView(z, vw / 2 - (b.x + b.w / 2) * z, top - b.y * z, true);
 }
 
@@ -1247,7 +1257,7 @@ function fit() {
   const pad = EXPORTING ? 40 : Math.min(80, Math.max(24, Math.round(stage.clientWidth * 0.06)));
   const tb = $("#toolbar"), below = !EXPORTING && tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
   const vw = stage.clientWidth, vh = stage.clientHeight - below;
-  const z = Math.min(1, (vw - 2 * pad) / Math.max(1, x1 - x0), (vh - 2 * pad) / Math.max(1, y1 - y0));
+  const z = zoomFor(Math.max(1, x1 - x0), Math.max(1, y1 - y0), vw, vh, pad, 1, MIN_Z);
   setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
 }
 
@@ -1424,8 +1434,11 @@ function togglePages(open) { pageList().toggle(open); }
 // The board files, for undoing their removal.
 async function boardHtmls(files) {
   const out = {};
+  // One that can't be read (the server away) stops it: undone, the artboard would come back empty.
   await Promise.all(files.map(async (f) => {
-    try { const r = await fetch(boardUrl(f)); if (r.ok) out[f] = await r.text(); } catch {}
+    let r;
+    try { r = await fetch(boardUrl(f), { cache: "no-store" }); } catch { throw new Error("OpenRender can't be reached"); }
+    if (r.ok) out[f] = await r.text(); else if (r.status !== 404) throw new Error(`an artboard could not be read (${r.status})`);
   }));
   return out;
 }
@@ -1476,12 +1489,16 @@ function bindUi() {
   });
   playMore.addEventListener("click", () => openMenu(playMore, playMenuItems(allBoards(), (f) => P.open(f), pageName), { align: "right" }));
 
-  window.addEventListener("resize", () => { S.lz = null; frame(); });
+  const resized = () => { keepCentre(); S.lz = null; frame(); };
+  window.addEventListener("resize", resized);
+  if (typeof ResizeObserver === "function") new ResizeObserver(resized).observe(stage);
+  keepCentre();
 
   // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => setView(z, tx, ty), zoomAt, min: MIN_Z, max: MAX_Z,
-    skip: ".note-edit, .pop, .menu, input, textarea, [contenteditable]",
+    // (Not the note being typed in: one finger there is the text's, its press goes on to it; two zoom.)
+    skip: ".pop, .menu, input, textarea:not(.note-edit), [contenteditable]",
   });
 
   // Wheel: scroll pans; pinch, or ctrl or cmd with the wheel, zooms around the pointer.
@@ -1489,7 +1506,7 @@ function bindUi() {
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1;
     const r = stage.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * unit * 0.01));
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, wheelZoom(e, stage.clientHeight));
     else setView(S.z, S.tx - e.deltaX * unit, S.ty - e.deltaY * unit);
     E?.scrolled?.();
   }, { passive: false });
@@ -1517,6 +1534,8 @@ function bindUi() {
       return;
     }
     if (mod || e.altKey) return;
+    // Single-key shortcuts turned off: the zoom keys wait for Cmd or Ctrl too; Page Up and Down aren't letters.
+    if (!singleKeys() && e.key !== "PageDown" && e.key !== "PageUp") return;
     if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
     else if (e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); }
     else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
