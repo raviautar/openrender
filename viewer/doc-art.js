@@ -18,14 +18,15 @@
 // A chart: settings, one a line (type, title, line, caption, alt, width, id), an empty line, then its table as CSV: a first row
 // of names, a first column of labels. type is bar, stacked, column (bars across), line, area, pie or scatter (whose first
 // column is the x of each point). line names the columns drawn as a line over upright bars (a target): "Target", or
-// several with commas. Cells are kept as typed ("$1,200", "12%"). Tabs or a Markdown table are read as well.
+// several with commas. Cells are kept as typed ("$1200", "12%"), in quotes when there is a comma in them ("$1,200"). A scatter's
+// x may be dates (2026-01-31). Tabs or a Markdown table are read as well.
 // A diagram: Mermaid, with our settings as Mermaid comments above it.
 // width is a share of the page in percent. id, when there is one, is how a comment and a merge know the block again;
 // alt is what a screen reader says instead of the words made from the block itself.
 //
 // In the model a block is {type: "chart" | "diagram", text}: text is everything between the fences.
 
-import { PALETTE, CHART_LABELS, chartSvg } from "./chart-draw.js";
+import { PALETTE, CHART_LABELS, chartSvg, withUnit, dayOf } from "./chart-draw.js";
 
 export const ART_LANG = { chart: "chart", diagram: "mermaid" };
 export const artType = (lang) => ({ chart: "chart", mermaid: "diagram" })[String(lang || "").toLowerCase()] || null;
@@ -138,6 +139,7 @@ export function readChart(text) {
     else c.more.push(l.trim());
   }
   const body = lines.slice(i).filter((l) => l.trim());
+  let wide = "";
   if (body.length) {
     const first = body[0];
     const sep = /^\s*\|/.test(first) ? "|" : first.includes("\t") ? "\t" : !first.includes(",") && first.includes(";") ? ";" : !first.includes(",") && first.includes("|") ? "|" : ",";
@@ -145,7 +147,12 @@ export function readChart(text) {
     const rows = rowsIn(body.filter((l, k) => !(sep === "|" && k === 1 && /^[\s|:-]+$/.test(l) && l.includes("-"))), sep).map((l) => cellsOf(l, sep));
     const n = rows.reduce((x, r) => Math.max(x, r.length), 0);
     if (rows.length > MAX.rows || n > MAX.cols || rows.length * n > MAX.cells) { c.big = true; c.rows = rows; c.problem ||= `This chart is too big to draw: at most ${MAX.rows.toLocaleString("en-US")} rows, ${MAX.cols} columns and ${MAX.cells.toLocaleString("en-US")} cells. Put the numbers in a sheet, or fewer of them here.`; }
-    else c.rows = rows.map((r) => Array.from({ length: n }, (_, k) => r[k] ?? ""));
+    else {
+      // A number past the last name: an amount cut at its comma, or a first row without its corner.
+      const names = rows[0].length, over = rows.find((r, i) => i && r.some((v, k) => k >= names && cellNumber(v)));
+      if (over) wide = `“${cut(over.join(sep), 40)}” has ${over.length} cells and the first row ${names}, so numbers may stand under the wrong name. ${sep === "," ? 'Put quotes around a number with a comma in it ("1,200"), and give' : "Give"} every column a name in the first row, the column of labels too.`;
+      c.rows = rows.map((r) => Array.from({ length: n }, (_, k) => r[k] ?? ""));
+    }
   }
   if (!c.problem) {
     const d = chartNumbers(c);
@@ -157,9 +164,33 @@ export function readChart(text) {
       else if (missing.length) c.problem = `“line: ${c.line}” names no column of numbers called ${list(missing.map((n) => `“${n}”`))}. There ${d.series.length > 1 ? "are" : "is"} ${said}.`;
       else if (c.type !== "line" && names.size === d.series.length) c.problem = `“line: ${c.line}” leaves no bars. Use type: line, or name fewer columns.`;
     }
+    if (!c.problem) { const said = [wide, ...misread(c, d)].filter(Boolean); if (said.length) c.problem = said.join(" "); }
   }
   return c;
 }
+
+// What a chart that draws doesn't show as it is meant, in words.
+function misread(c, d) {
+  const out = [];
+  if (c.type === "pie") {
+    const low = belowZero(d);
+    if (low.length) out.push(`Not in the picture: ${few(low.map(([l, v]) => `${l}, ${v}`))}. A pie can't show a number below zero.`);
+  }
+  for (const s of c.type === "pie" ? d.ys.slice(0, 1) : d.ys) {
+    const units = new Set(s.signs.filter(Boolean));
+    if (units.size > 1) out.push(`“${s.name}” has ${list([...units])} in one column, so its numbers are drawn without a sign.`);
+    const bare = units.size === 1 && units.has("%") ? s.values.flatMap((v, i) => (!s.signs[i] && Math.abs(v || 0) > 1 ? [[v, i]] : [])) : [];
+    if (bare.length) out.push(`“${s.name}” is in percent, and these cells have no % sign: ${few(bare.map(([n, i]) => `${d.labels[i]}, drawn as ${withUnit(n, "%")}`))}.`);
+  }
+  if (c.type !== "pie") {
+    const top = (s) => s.values.reduce((x, v) => Math.max(x, Math.abs(v || 0)), 0), shares = d.ys.filter((s) => s.unit === "%"), rest = d.ys.filter((s) => s.unit !== "%");
+    if (shares.length && rest.length && Math.max(...shares.map(top)) * 10 < Math.max(...rest.map(top))) out.push(`${list(shares.map((s) => `“${s.name}”`))} ${shares.length > 1 ? "are" : "is"} in percent and lie${shares.length > 1 ? "" : "s"} flat beside ${list(rest.map((s) => `“${s.name}”`))}: a chart has one scale. Draw the percents in a chart of their own.`);
+  }
+  return out;
+}
+const few = (xs, n = 5) => (xs.length > n ? `${xs.slice(0, n).join("; ")} and ${xs.length - n} more` : xs.join("; "));
+// A pie's numbers below zero, with their names, as typed.
+const belowZero = (d) => (d.ys[0]?.values || []).flatMap((v, i) => (v < 0 ? [[d.labels[i], d.ys[0].cells[i]]] : []));
 
 // The columns that line names (either case), as they are called in the table, and the names that are none of them.
 function linesOf(c, series) {
@@ -179,8 +210,8 @@ export function writeChart(c) {
   return out.join("\n") + (c.rows?.length ? `\n\n${csvOf(c.rows).join("\n")}` : "");
 }
 
-// A cell as a number with its unit: "$1,200" is 1200 in $, "12%" is 0.12 in %, "1.5M" is 1500000; null when it is none.
-export function cellNumber(s) {
+// A cell taken apart: {digits, neg, unit, k: what they are times}. "($1.5M)" is 1.5, below zero, in $, times a million.
+function apart(s) {
   let t = String(s ?? "").length > 60 ? "" : one(s);
   if (!t) return null;
   let neg = false, unit = "";
@@ -191,28 +222,48 @@ export function cellNumber(s) {
   if (cur) { unit = cur[0]; t = t.replace(cur[0], "").trim(); sign(); }
   if (/%$/.test(t)) { unit = "%"; t = t.slice(0, -1).trim(); }
   let k = 1;
-  const big = /\d\s*(k|m|bn?)$/i.exec(t);
-  if (big) { k = { k: 1e3, m: 1e6, b: 1e9 }[big[1][0].toLowerCase()]; t = t.slice(0, -big[1].length).trim(); }
-  if (/^\d{1,3}([,\u00a0\u202f '’]\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/[,\u00a0\u202f '’]/g, "");
-  else if (/^\d{1,3}(\.\d{3})+,\d+$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
-  else if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(",", ".");
+  const big = /\d(\s*)(k|m|bn?)$/i.exec(t);
+  // (800 m are metres or minutes; 800 M, 800m and €3 m are millions.)
+  if (big) { k = big[2] === "m" && big[1] && !cur ? 1 : { k: 1e3, m: 1e6, b: 1e9 }[big[2][0].toLowerCase()]; t = t.slice(0, -big[2].length).trim(); }
+  return { digits: t, neg, unit, k };
+}
+// Which of "," and "." is the decimal sign: the one that cells show which can be read no other way ("1.234,50", "2,5",
+// "0,125"), when no cell shows the opposite. "1,200" and "1.200" alone show nothing.
+const COMMA = /^\d{1,3}([.\u00a0\u202f '’]\d{3})+,\d+$|^\d+,\d{1,2}$|^\d{1,3},\d{4,}$|^0+,\d+$|^\d{1,3}(\.\d{3}){2,}$/;
+const POINT = /^\d{1,3}([,\u00a0\u202f '’]\d{3})+\.\d+$|^\d+\.\d{1,2}$|^\d+\.\d{4,}$|^0*\.\d+$|^\d{1,3}(,\d{3}){2,}$/;
+const commaIn = (cells) => cells.some((c) => c && COMMA.test(c.digits)) && !cells.some((c) => c && POINT.test(c.digits));
+function numberOf(c, comma) {
+  if (!c) return null;
+  let t = c.digits;
+  if (comma && /^\d{1,3}([.\u00a0\u202f '’]\d{3})+(,\d+)?$|^\d+,\d+$/.test(t)) t = t.replace(/[.\u00a0\u202f '’]/g, "").replace(",", ".");
+  else if (/^(?!0,)\d{1,3}([,\u00a0\u202f '’]\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/[,\u00a0\u202f '’]/g, "");
+  else if (/^\d{1,3}([.\u00a0\u202f '’]\d{3})+,\d+$/.test(t)) t = t.replace(/[.\u00a0\u202f '’]/g, "").replace(",", ".");
+  else if (/^\d+,\d{1,2}$|^0+,\d+$/.test(t)) t = t.replace(",", ".");
   if (!/^(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(t)) return null;
-  const n = Number(t) * k * (neg ? -1 : 1) * (unit === "%" ? 0.01 : 1);
-  return Number.isFinite(n) ? { n, unit } : null;
+  const n = Number(t) * c.k * (c.neg ? -1 : 1) * (c.unit === "%" ? 0.01 : 1);
+  return Number.isFinite(n) ? { n, unit: c.unit } : null;
+}
+// A cell as a number with its unit: "$1,200" is 1200 in $, "12%" is 0.12 in %, "1.5M" is 1500000; null when it is none.
+export const cellNumber = (s) => columnNumbers([s])[0];
+// A column's cells as numbers: one that can be read two ways ("1.200") is read as the others in its column are written.
+export function columnNumbers(cells) {
+  const all = cells.map(apart), comma = commaIn(all);
+  return all.map((c) => numberOf(c, comma));
 }
 
-// The chart's table as the drawing takes it: {labels, series: [{name, values, unit, line?: true}], xNumbers, unit}.
+// The chart's table as the drawing takes it: {labels, series: [{name, values, unit, line?: true, signs, col, cells}], xNumbers, unit,
+// ys: the series without the x}. signs: each value's own unit; col: its column in the table; cells: as typed.
 export function chartNumbers(c) {
   const [head = [], ...rows] = c.big ? [] : c.rows || [];
   const n = head.length;
-  const col = (k) => rows.map((r) => cellNumber(r[k]));
+  const col = (k) => columnNumbers(rows.map((r) => r[k]));
   const labels = rows.map((r, i) => (n > 1 ? one(r[0]) : "") || String(i + 1));
   const series = [];
   for (let k = n > 1 ? 1 : 0; k < n; k++) {
     const vs = col(k);
     if (!vs.some(Boolean)) continue;
     const units = new Set(vs.filter(Boolean).map((v) => v.unit).filter(Boolean));
-    series.push({ name: one(head[k]) || `Series ${series.length + 1}`, values: vs.map((v) => (v ? v.n : null)), unit: units.size === 1 ? [...units][0] : "" });
+    series.push({ name: one(head[k]) || `Series ${series.length + 1}`, values: vs.map((v) => (v ? v.n : null)), unit: units.size === 1 ? [...units][0] : "", signs: vs.map((v) => v?.unit || ""), col: k, cells: rows.map((r) => one(r[k])) });
   }
   if (c.line && (c.type === "bar" || c.type === "stacked")) {
     const { names } = linesOf(c, series);
@@ -398,7 +449,7 @@ export function artAlt(b) {
   }
   const d = chartNumbers(a), kind = `${KIND_LABELS[a.type]} chart`, head = a.title ? `${kind}: ${a.title}.` : `${kind}.`;
   if (!d.ys.length) return head;
-  const at = (s, i) => { const k = a.rows[0].findIndex((h, j) => j && one(h) === s.name); return one(a.rows[i + 1]?.[k > 0 ? k : a.rows[0].length - 1]) || "nothing"; };
+  const at = (s, i) => s.cells[i] || "nothing";
   const shown = a.type === "pie" ? d.ys.slice(0, 1) : d.ys;
   if (d.labels.length * shown.length <= 24) {
     const rows = d.labels.map((l, i) => `${l} ${list(shown.map((s) => at(s, i)))}`);
@@ -406,7 +457,8 @@ export function artAlt(b) {
   }
   return cut(`${head} ${shown.map((s) => {
     const vs = s.values.map((v, i) => [v, i]).filter(([v]) => v != null), lo = vs.reduce((x, y) => (y[0] < x[0] ? y : x)), hi = vs.reduce((x, y) => (y[0] > x[0] ? y : x));
-    return `${s.name} goes from ${at(s, lo[1])} (${d.labels[lo[1]]}) to ${at(s, hi[1])} (${d.labels[hi[1]]})`;
+    const say = ([, i]) => `${at(s, i)} (${d.labels[i]})`;
+    return `${s.name} starts at ${say(vs[0])}, ends at ${say(vs.at(-1))}, lowest ${say(lo)}, highest ${say(hi)}`;
   }).join("; ")}.`, 1000);
 }
 
@@ -487,7 +539,7 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
   }
   // Bars across need room for every label.
   const plot = c.type === "column" ? Math.max(180, Math.min(640, 60 + d.labels.length * Math.max(26, 14 * d.ys.length + 10))) : Math.round(Math.max(190, Math.min(380, w * 0.52)));
-  const svg = chartSvg({ type: c.type, title: "", legend: false }, d, { w, h: plot, font, ...theme });
+  const svg = chartSvg({ type: c.type, title: "", legend: false, quiet: true }, d, { w, h: plot, font, ...theme });
   out.push(svg.replace("<svg ", `<svg x="0" y="${y}" `));
   y += plot;
   // The key: as many rows as it needs, so nothing is cut off on a phone.
@@ -508,12 +560,15 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
   return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${esc(font)}"><rect width="${w}" height="${h}" fill="${theme.bg}"/>${out.join("")}</svg>` };
 }
 
-// The cells of a chart that its picture can't show, as words for an export: "Q2, Note: late". ("n/a" and dashes say nothing.)
+// The cells of a chart that its picture can't show, as words for an export: "Q2, Note: late", and what a pie leaves out because
+// it is below zero. ("n/a" and dashes say nothing.)
 export function undrawn(a) {
   if (a.big || !a.rows.length) return "";
-  const out = [], xy = a.type === "scatter";
-  a.rows.slice(1).forEach((r, i) => r.forEach((v, k) => {
-    if ((!k && !xy) || cellNumber(v) || !/[\p{L}\p{N}]/u.test(v) || /^(n\/?a|none|null|-)$/i.test(one(v))) return;
+  const out = [], xy = a.type === "scatter", rows = a.rows.slice(1), cols = a.rows[0].map((_, k) => columnNumbers(rows.map((r) => r[k])));
+  const dates = xy && cols[0].filter(Boolean).length * 2 < rows.length && rows.filter((r) => dayOf(r[0]) != null).length * 2 >= rows.length, low = a.type === "pie" ? chartNumbers(a).ys[0] : null;
+  rows.forEach((r, i) => r.forEach((v, k) => {
+    if (low?.col === k && low.values[i] < 0) { out.push(`${[one(r[0]), one(a.rows[0][k])].filter(Boolean).join(", ")}: ${one(v)}`); return; }
+    if ((!k && (!xy || (dates && dayOf(v) != null))) || cols[k][i] || !/[\p{L}\p{N}]/u.test(v) || /^(n\/?a|none|null|-)$/i.test(one(v))) return;
     out.push(`${[k ? one(r[0]) : `Row ${i + 1}`, one(a.rows[0][k])].filter(Boolean).join(", ")}: ${one(v)}`);
   }));
   return out.length ? `Not in the picture: ${out.join("; ")}.` : "";
