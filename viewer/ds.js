@@ -13,6 +13,7 @@ import {
 } from "./ds-compile.js";
 import { parseDoc, serializeDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
+import { artAsCode } from "./doc-art.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { typedHref } from "./links.js";
@@ -271,7 +272,7 @@ export async function startDs(A, ctx = {}) {
         onSelection: (sel) => textBar(E, el, sel),
         onToast: (t, err) => toast(t, { error: !!err }),
       });
-      E.setBlocks(parseDoc(md));
+      E.setBlocks(artAsCode(parseDoc(md)));
       if (p === "README.md") el.classList.add(ro() ? "ds-ro" : "ds-book");
       editors.set(p, { E, saved: md });
     }

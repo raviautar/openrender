@@ -198,6 +198,33 @@ export function writeDiagram(d) {
 export const readArt = (b) => (b.type === "chart" ? readChart(b.text) : readDiagram(b.text));
 export const writeArt = (type, a) => (type === "chart" ? writeChart(a) : writeDiagram(a));
 // A block's text with one or more settings changed, the rest left as it is.
+// Blocks put in again (a paste, a copy) beside the ones they came from: an id that is taken gets a new one.
+export function freshArt(blocks, others) {
+  const taken = new Set(others.filter(isArt).map((b) => readArt(b).id).filter(Boolean));
+  for (const b of blocks) {
+    if (!isArt(b)) continue;
+    const id = readArt(b).id;
+    if (id && taken.has(id)) { b.text = setArt(b, { id: newArtId() }); b.raw = null; b.dirty = true; }
+    taken.add(readArt(b).id);
+  }
+  return blocks;
+}
+// As plain code, where nothing draws or edits them (a design system's pages): the file stays the same either way.
+export const artAsCode = (blocks) => blocks.map((b) => { if (!isArt(b)) return b; const { type, ...rest } = b; return { ...rest, type: "code", lang: ART_LANG[type] }; });
+// A new one, to start from.
+export const START = {
+  chart: () => writeChart({ type: "bar", title: "", id: newArtId(), rows: [["", "2025", "2026"], ["Q1", "12", "18"], ["Q2", "15", "21"], ["Q3", "14", "24"]] }),
+  diagram: () => writeDiagram({ id: newArtId(), code: EXAMPLES[0][1] }),
+  timeline: () => writeDiagram({ id: newArtId(), code: EXAMPLES[1][1] }),
+};
+export const EXAMPLES = [
+  ["Flowchart", "flowchart LR\n  A[Order comes in] --> B{In stock?}\n  B -->|Yes| C[Send it]\n  B -->|No| D[Order more]"],
+  ["Timeline", "timeline\n  title Launch\n  March : First version\n  April : Try it with five teams : Fix what they find\n  June : Open to everyone"],
+  ["Gantt chart", "gantt\n  title Plan\n  dateFormat YYYY-MM-DD\n  section Build\n  Design : a1, 2026-03-02, 10d\n  Make it : a2, after a1, 15d\n  section Launch\n  Try it : 2026-04-06, 12d"],
+  ["Sequence", "sequenceDiagram\n  participant U as You\n  participant S as Server\n  U->>S: Save\n  S-->>U: Saved"],
+  ["Mind map", "mindmap\n  root((Trip))\n    Pack\n      Tickets\n      Charger\n    Book\n      Train\n      Room"],
+  ["States", "stateDiagram-v2\n  [*] --> Draft\n  Draft --> Review\n  Review --> Draft: Changes asked\n  Review --> Done\n  Done --> [*]"],
+];
 export function setArt(b, patch) { return writeArt(b.type, { ...readArt(b), ...patch }); }
 
 const DIAGRAMS = [
@@ -376,7 +403,7 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
 // ---------- in HTML: the export, the printout and the clipboard
 
 export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-// pictures: {text of a diagram: {svg, w, h}}, drawn by a browser (lib/doc-art-export.mjs). A diagram nobody has drawn
+// pictures: {a diagram's code: {svg, w, h}}, drawn by a browser (lib/doc-art-export.mjs). A diagram nobody has drawn
 // yet shows its code. as: "words" for the clipboard, where other apps take a table or code but no drawing.
 export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } = {}) {
   const a = readArt(b), alt = artAlt(b);
@@ -388,7 +415,7 @@ export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } 
     const rows = a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("");
     return `${a.title ? `<p><strong>${esc(a.title)}</strong></p>` : ""}${rows ? `<table>${rows}</table>` : ""}${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
   }
-  const p = as === "words" ? null : pictures?.get(b.text);
+  const p = as === "words" ? null : pictures?.get(a.code);
   if (p?.svg) return `${open("diagram")}<img src="${svgUrl(p.svg)}" width="${Math.round(p.w)}" height="${Math.round(p.h)}" alt="${esc(alt)}">${cap}</figure>`;
   return `<pre><code class="language-mermaid">${esc(a.code)}</code></pre>${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
 }

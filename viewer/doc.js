@@ -15,6 +15,7 @@ import { createSync } from "./doc-sync.js";
 import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
+import { initDocArt } from "./doc-art-panel.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -84,6 +85,7 @@ export async function startDoc(A, ctx) {
   D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
 
   const E = createEditor(stage.querySelector(".doc-editor"), {
+    art: true, onDrawn: () => art.drawn(),
     assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
@@ -91,10 +93,10 @@ export async function startDoc(A, ctx) {
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel) => bars.slashTyped(sel),
     onKey: (e) => {
-      if (bars.slashKey(e)) return true;
+      if (bars.slashKey(e) || art.key(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
-      if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); side.startComment(); return true; }
+      if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
     },
@@ -126,7 +128,8 @@ export async function startDoc(A, ctx) {
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
-      comment: () => side.startComment(),
+      comment: (bid) => comment(bid),
+      get art() { return art; },
       ask: () => askAgent(),
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
@@ -135,6 +138,10 @@ export async function startDoc(A, ctx) {
       headingName: (slug) => headings(E.blocks).find((x) => x.slug === slug)?.text || "",
     },
   });
+
+  // Charts and diagrams: picked, edited and resized in the page (doc-art-panel.js).
+  const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, menu: (bid, anchor) => bars.blockMenu(bid, anchor) } });
+  const comment = (bid = art.picked()) => side.startComment(bid);
 
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
@@ -579,7 +586,7 @@ export async function startDoc(A, ctx) {
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
     // A menu or a small card opened before the switch goes with it.
-    bars.hideBar(); bars.closeSlash(); bars.closeCard();
+    bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close();
     bars.handle.hidden = true;
     if (!quiet) toast(m === "suggest" ? "Suggesting: your edits become suggestions" : "Editing: you change the text directly");
   }
@@ -599,7 +606,7 @@ export async function startDoc(A, ctx) {
   const pressed = wordsAtPress(cBtn, () => { const s = E.getSel(); return s && !s.collapsed ? s : null; });
   cBtn.addEventListener("click", () => {
     const at = pressed(), sel = E.getSel() || at;
-    if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } side.startComment(); return; }
+    if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } comment(); return; }
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
   });

@@ -85,7 +85,7 @@ def(Elem, {
   before(c) { this.parentNode.insertBefore(c, this); },
   insertAdjacentHTML(where, html) { const d = document.createElement("div"); d.innerHTML = html; const first = this.childNodes[0] || null; for (const c of [...d.childNodes]) where === "afterbegin" ? this.insertBefore(c, first) : where === "afterend" ? this.after(c) : this.appendChild(c); },
   outerHTML: { get: Object.getOwnPropertyDescriptor(Elem, "outerHTML").get, set(v) { const d = document.createElement("div"); d.innerHTML = v; this.replaceWith(d.childNodes[0]); } },
-  focus() { if (!document.contains(this)) return; const was = document.activeElement; active = this; if (was !== this) { was.dispatchEvent({ type: "blur", bubbles: false }); this.dispatchEvent({ type: "focus", bubbles: false }); } },
+  focus() { if (!document.contains(this)) return; const was = document.activeElement; active = this; if (was !== this) { was.dispatchEvent({ type: "blur", bubbles: false }); this.dispatchEvent({ type: "focus", bubbles: false }); if (this.closest(".art-panel")) this.dispatchEvent({ type: "focusin", bubbles: true }); } },
   blur() { if (active === this) { active = null; this.dispatchEvent({ type: "blur", bubbles: false }); } },
   click() { fire(this, "click"); },
   selectionStart: { get() { return this._s ?? this.value.length; }, set(v) { this._s = v; } },
@@ -106,7 +106,7 @@ Object.assign(globalThis, {
   location: { hash: "", href: "http://localhost/a/x", origin: "http://localhost", pathname: "/a/x", search: "" },
   history: { replaceState() {} }, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   getComputedStyle: () => ({ lineHeight: "24px", overflowY: "visible", getPropertyValue: () => "" }),
-  requestAnimationFrame: (fn) => { realTimeout(fn, 0).unref?.(); return 0; }, setInterval: () => 0,
+  cancelAnimationFrame() {}, requestAnimationFrame: (fn) => { realTimeout(fn, 0).unref?.(); return 0; }, setInterval: () => 0,
   setTimeout: (fn, ms, ...a) => { const t = realTimeout(fn, ms, ...a); t.unref?.(); return t; },
   localStorage: { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) },
   Event: class { constructor(t, o = {}) { this.type = t; this.bubbles = !!o.bubbles; } },
@@ -118,7 +118,7 @@ export const tick = (ms = 0) => new Promise((r) => realTimeout(r, ms));
 export function fire(target, type, o = {}) {
   const e = {
     type, bubbles: true, defaultPrevented: false, isComposing: false, button: 0, clientX: 0, clientY: 0,
-    preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() {}, ...o,
+    preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this._stopped ||= 1; }, stopImmediatePropagation() { this._stopped = 2; }, ...o,
   };
   target.dispatchEvent(e);
   return e;
@@ -127,6 +127,7 @@ export function fire(target, type, o = {}) {
 const { createEditor } = await import("../viewer/doc-editor.js");
 const { initDocSide } = await import("../viewer/doc-side.js");
 const { initDocBars } = await import("../viewer/doc-bars.js");
+const { initDocArt } = await import("../viewer/doc-art-panel.js");
 const { parseDoc, plainOf } = await import("../viewer/doc-md.js");
 
 // A doc open on the page, written by "Me". reload: what this browser kept (drafts) stays.
@@ -145,16 +146,18 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     moveAnchor: async (id, an) => { sent.push([id, an]); threads.thread(id).anchor = an; }, reply: async () => ({}), edit: async () => ({}),
     resolve: async (id, v) => { threads.thread(id).resolved = v; }, subscribe: (fn) => subs.push(fn), load: async () => {},
   };
-  let side = null, bars = null;
+  let side = null, bars = null, art = null;
+  const comment = (bid = art.picked()) => side.startComment(bid);
   const E = createEditor(root, {
     onChange: () => { D.saves++; side.refresh(); },
     onSelection: (s) => { bars.showBar(s); bars.slashTyped(s); }, onSlash: (p) => bars.openSlash(p), onTyped: (s) => bars.slashTyped(s),
-    onKey: (e) => bars.slashKey(e), onAtom: (...a) => bars.atomCard(...a), onCodeLang: (...a) => bars.codeLang(...a),
+    onKey: (e) => bars.slashKey(e) || art.key(e), art: true, onDrawn: () => art?.drawn(), onAtom: (...a) => bars.atomCard(...a), onCodeLang: (...a) => bars.codeLang(...a),
     onLink: (el, h) => bars.linkPeek(el, h), openLink() {}, onToast: (t) => toasts.push(t),
     uploadFile: async (f) => "assets/" + f.name, suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, s) => side.onSuggestInput(e, s), onSuggestTyped: (s) => side.onSuggestTyped(s), onSuggestCompose: (s, t) => side.onSuggestCompose(s, t),
   });
-  bars = initDocBars({ E, stage, page: { origin: () => "", readOnly: () => false, suggesting: () => D.mode === "suggest", fonts: () => ({ headings: "serif", body: "sans" }), setFonts() {}, comment: () => side.startComment(), ask() {}, upload() {}, canComment: () => true } });
+  bars = initDocBars({ E, stage, page: { origin: () => "", readOnly: () => false, suggesting: () => D.mode === "suggest", fonts: () => ({ headings: "serif", body: "sans" }), setFonts() {}, comment: (bid) => comment(bid), get art() { return art; }, ask() {}, upload() {}, canComment: () => true } });
+  art = initDocArt({ E, stage, page: { readOnly: () => false, menu: (bid, a) => bars.blockMenu(bid, a) } });
   side = initDocSide({ E, threads, id: "x", margin, stage, tab: () => D.tab, tabs: () => [{ id: "t1", title: "One" }, { id: "t2", title: "Two" }], tabTitle: () => "One", goTab: async (t) => { D.tab = t; }, onPanel() {}, flush: async () => {} });
   E.setBlocks(parseDoc(md));
   side.refresh();
@@ -170,7 +173,7 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     return last ? [last, last.data.length] : [txEl(i), 0];
   };
   const doc = {
-    E, side, bars, S, D, root, margin, stage, threads, posted, sent,
+    E, side, bars, art, S, D, root, margin, stage, threads, posted, sent,
     notify: () => subs.forEach((f) => f()),
     // What the page said since it was last asked.
     said() { const out = [...toasts.splice(0), ...document.querySelectorAll(".toast").map((t) => { t.remove(); return t.childNodes[0]?.data || ""; })]; return out; },

@@ -114,9 +114,10 @@ class Element0 extends Node0 {
   get hidden() { return this.getAttribute("hidden") !== null; }
   set hidden(v) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
   blur() {}
-  addEventListener(t, fn) { if (!this._listeners.has(t)) this._listeners.set(t, []); this._listeners.get(t).push(fn); }
+  // (Those that ask for the capture phase come before the others of the same element.)
+  addEventListener(t, fn, o) { if (!this._listeners.has(t)) this._listeners.set(t, []); const l = this._listeners.get(t); if (o === true || o?.capture) { fn._first = true; l.splice(l.filter((f) => f._first).length, 0, fn); } else l.push(fn); }
   removeEventListener(t, fn) { const l = this._listeners.get(t); if (l) this._listeners.set(t, l.filter((x) => x !== fn)); }
-  dispatchEvent(e) { e.target = e.target || this; for (let n = this; n; n = n.parentNode) { e.currentTarget = n; for (const fn of n._listeners?.get(e.type) || []) fn.call(n, e); if (!e.bubbles) break; } return true; }
+  dispatchEvent(e) { e.target = e.target || this; for (let n = this; n; n = n.parentNode) { e.currentTarget = n; for (const fn of n._listeners?.get(e.type) || []) { fn.call(n, e); if (e._stopped === 2) return true; } if (!e.bubbles || e._stopped) break; } return true; }
   cloneNode(deep) {
     const c = new Element0(this.ownerDocument, this.localName, this.namespaceURI);
     c.attributes = this.attributes.map((a) => ({ ...a }));

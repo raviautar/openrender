@@ -19,6 +19,8 @@ import { createHistory } from "./doc-history.js";
 import { icon } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
+import { isArt, freshArt } from "./doc-art.js";
+import { drawArt } from "./doc-art-view.js";
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
@@ -37,7 +39,7 @@ export const CALLOUT_ICONS = {
   caution: svg16('<path d="M8.3 3.5h7.4l5.3 5.3v7.4l-5.3 5.3H8.3L3 16.2V8.8z"/><path d="M12 8v5M12 15.8v.2"/>'),
 };
 const TICK = '<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
+export const PLACEHOLDER = { p: "", h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", h4: "Heading 4", h5: "Heading 5", h6: "Heading 6", bullet: "List", number: "List", check: "To-do", toggle: "Toggle", quote: "Quote", callout: "Type a note", footnote: "Footnote" };
 const LANGS = ["auto", "bash", "c", "cpp", "css", "go", "html", "java", "javascript", "json", "kotlin", "markdown", "python", "ruby", "rust", "sql", "swift", "typescript", "yaml"];
 
 export function createEditor(root, opts = {}) {
@@ -231,6 +233,7 @@ export function createEditor(root, opts = {}) {
         { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
         break;
       }
+      case "chart": case "diagram": drawArt(el, b, { deco, readOnly: E.readOnly || E.still || !opts.art }); break;
       default: el.innerHTML = tx();
     }
     const t = el.querySelector(":scope > .tx");
@@ -251,6 +254,7 @@ export function createEditor(root, opts = {}) {
     if (old && old.parentNode === root) old.replaceWith(el);
     E.els.set(b.id, el);
     if (had && byId(had.a.bid) && byId(had.f.bid)) setSel(had.a, had.f);
+    opts.onDrawn?.();
     return el;
   }
 
@@ -341,6 +345,7 @@ export function createEditor(root, opts = {}) {
     placeGhosts();
     applyVisibility();
     emptyState();
+    opts.onDrawn?.();
   }
 
   function emptyState() {
@@ -765,6 +770,11 @@ export function createEditor(root, opts = {}) {
       caret(prev.id, at);
     } else if (prev.type === "table") {
       if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
+    } else if (isArt(prev)) {
+      // A chart or a diagram is picked first, so one press too many doesn't take it away (an empty line under it goes).
+      const nx = E.blocks[i + 1];
+      if (!textOf(b).length && nx && (isText(nx) || nx.type === "code")) { E.blocks.splice(i, 1); reconcile(); }
+      setSel({ bid: prev.id, off: 0 });
     } else if (prev.type === "image" && !textOf(b).length) {
       // An empty line under a picture goes, not the picture: the caret moves up to the words above it. The last line
       // of the doc (or one before another picture or a table) stays: it's the only place to type after the picture.
@@ -796,6 +806,9 @@ export function createEditor(root, opts = {}) {
       E.blocks.splice(i + 1, 1);
       reconcile();
       caret(b.id, at);
+    } else if (isArt(next)) {
+      if (isText(b) && !textOf(b).length) { E.blocks.splice(i, 1); reconcile(); }
+      setSel({ bid: next.id, off: 0 });
     } else if (!isText(next) && next.type !== "code" && next.type !== "table") {
       E.blocks.splice(i + 1, 1);
       reconcile();
@@ -886,7 +899,7 @@ export function createEditor(root, opts = {}) {
   // ---------- Markdown as you type
 
   const SHORTCUTS = [
-    [/^#\s$/, "h1"], [/^##\s$/, "h2"], [/^###\s$/, "h3"], [/^[-*+]\s$/, "bullet"], [/^1[.)]\s$/, "number"],
+    [/^#\s$/, "h1"], [/^##\s$/, "h2"], [/^###\s$/, "h3"], [/^####\s$/, "h4"], [/^#####\s$/, "h5"], [/^######\s$/, "h6"], [/^[-*+]\s$/, "bullet"], [/^1[.)]\s$/, "number"],
     [/^\[\s?\]\s$/, "check"], [/^\[x\]\s$/i, "check", { checked: true }], [/^>\s$/, "quote"], [/^```$/, "code"], [/^---$/, "divider"],
     [/^>>\s$/, "toggle"], [/^!\s$/, "callout"],
   ];
@@ -1206,7 +1219,7 @@ export function createEditor(root, opts = {}) {
     if (opts.suggesting?.()) {
       const what = mod && !e.altKey && (k === "z" || k === "y") ? UNDO
         : mod && !e.shiftKey && !e.altKey && /^[biue]$/.test(k) || mod && e.shiftKey && k === "x" ? "change the style"
-        : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-3]$/.test(e.code) ? "change the kind of line"
+        : mod && e.shiftKey && /^Digit[789]$/.test(e.code) || mod && e.altKey && /^Digit[0-6]$/.test(e.code) ? "change the kind of line"
         : mod && k === "enter" && byId(getSel()?.a.bid)?.type === "check" ? "tick it"
         : e.key === "Tab" && !getSel()?.a.cell ? "indent" : null;
       if (what) { e.preventDefault(); opts.onToast?.(`Switch to Editing to ${what}`); return; }
@@ -1221,7 +1234,7 @@ export function createEditor(root, opts = {}) {
     if (mod && e.shiftKey && (e.code === "Digit8" || k === "8" || k === "*")) { e.preventDefault(); toggleList("bullet"); return; }
     if (mod && e.shiftKey && (e.code === "Digit7" || k === "7" || k === "&")) { e.preventDefault(); toggleList("number"); return; }
     if (mod && e.shiftKey && (e.code === "Digit9" || k === "9" || k === "(")) { e.preventDefault(); toggleList("check"); return; }
-    if (mod && e.altKey && /^Digit[0-3]$/.test(e.code)) { e.preventDefault(); setType(e.code === "Digit0" ? "p" : "h" + e.code[5]); return; }
+    if (mod && e.altKey && /^Digit[0-6]$/.test(e.code)) { e.preventDefault(); setType(e.code === "Digit0" ? "p" : "h" + e.code[5]); return; }
     if (mod && k === "enter") {
       const s = getSel();
       const b = s && byId(s.a.bid);
@@ -1643,7 +1656,7 @@ export function createEditor(root, opts = {}) {
     const single = frag.length === 1 && frag[0].type === "p" || (frag.length === 1 && (tr?.sel || sel).a.bid === (tr?.sel || sel).f.bid && isText(frag[0]));
     const md = single ? serializeInline(frag[0].inl || []) : serializeDoc(frag).trimEnd();
     e.clipboardData.setData("text/plain", md);
-    e.clipboardData.setData("text/html", docHtml(frag, { assetUrl }));
+    e.clipboardData.setData("text/html", docHtml(frag, { assetUrl, art: { as: "words" } }));
     e.clipboardData.setData("application/x-oa-doc", serializeDoc(frag));
     e.preventDefault();
     if (cut && !E.readOnly) {
@@ -1689,7 +1702,7 @@ export function createEditor(root, opts = {}) {
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
     if (!sel.collapsed) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
-    const list = parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true }));
+    const list = freshArt(parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true })), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
@@ -1951,11 +1964,12 @@ export function createEditor(root, opts = {}) {
   // Blocks drawn for reading only (a version in the history), with a class per block.
   function staticHtml(blocks, cls = () => "") {
     const saved = E.blocks, savedDecos = E.decos;
+    E.still = true;
     E.blocks = withIds(blocks);
     E.decos = new Map();
     numberAll();
     const out = blocks.map((b) => { const el = renderBlock(b); const c = cls(b); const mk = el.querySelector(":scope > .mk.num"); if (mk) mk.textContent = E.numLabels.get(b.id) || ""; if (c) el.classList.add(...c.split(" ")); el.contentEditable = "false"; for (const x of el.querySelectorAll("[contenteditable]")) x.contentEditable = "false"; return el.outerHTML; }).join("");
-    E.blocks = saved; E.decos = savedDecos;
+    E.blocks = saved; E.decos = savedDecos; E.still = false;
     numberAll();
     return out;
   }
@@ -2005,7 +2019,7 @@ export function htmlToMarkdown(html) {
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
       if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
-      if (/^H[1-6]$/.test(tag)) blocks.push({ type: "h" + Math.min(3, Number(tag[1])), inl: inline(c), indent: 0, attrs: {} });
+      if (/^H[1-6]$/.test(tag)) blocks.push({ type: tag.toLowerCase(), inl: inline(c), indent: 0, attrs: {} });
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
       else if (tag === "PRE") blocks.push({ type: "code", text: c.textContent.replace(/\n$/, ""), lang: "", indent });
