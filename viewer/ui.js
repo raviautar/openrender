@@ -180,11 +180,13 @@ export function newItems(make) {
     ...(t === "code" ? { items: codeItems(make) } : { onSelect: () => make(t) }),
   }));
 }
-// The New menu of a render's own page: makes one and opens it. more: what that page adds under the types.
+// The New menu of a render's own page: makes one and opens it. alsoNew(() => items): what the page adds under the types.
 export async function makeNew(type, kind) {
   try { location.href = (await api.create(type, null, kind)).url; } catch (e) { toast(e.message, { error: true }); }
 }
-export const openNewMenu = (anchor, more = []) => openMenu(anchor, [...newItems(makeNew), ...more]);
+let moreNew = () => [];
+export const alsoNew = (items) => { moreNew = items; };
+export const openNewMenu = (anchor) => openMenu(anchor, [...newItems(makeNew), ...moreNew()]);
 export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
 export function typeMark(type, size = 22, iconSize = 14) {
@@ -203,7 +205,7 @@ async function req(method, url, body) {
   });
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data?.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status });
   return data;
 }
 const enc = encodeURIComponent;
@@ -221,7 +223,7 @@ export function takePrefetch(key) {
 export const api = {
   list: () => req("GET", "/api/artifacts"),
   get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
-  create: (type, title, kind) => req("POST", "/api/artifacts", { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}) }),
+  create: (type, title, kind, more = {}) => req("POST", "/api/artifacts", { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...more }),
   patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
   remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
   duplicate: (id) => req("POST", `/api/artifacts/${enc(id)}/duplicate`),
@@ -229,7 +231,7 @@ export const api = {
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
-  turnInto: (id, to) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { to }),
+  turnInto: (id, to, more = {}) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { ...more, to }),
 };
 
 // ---------- ?version=<v>: the page shows that version of a design, a whiteboard or a deck, read-only (versions.js

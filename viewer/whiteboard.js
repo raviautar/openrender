@@ -67,7 +67,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   E = initBoardEdit(api);
   bindUi();
   // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
-  if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => E.finishTyping(), draft: () => E.typedOps() });
+  if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
   if (missed) sync.reread();
   addEventListener("pagehide", () => sync.saveHistory());
   if (new URLSearchParams(location.search).has("perf")) startPerf();
@@ -587,6 +587,10 @@ export function commentHost() {
       return { x: box.x, y: box.y, box, kind: it.kind, shape: it.shape, text: it.text || it.title || it.label || "", page: pageOf(it) };
     },
     hit: (w) => E?.hit(w) ?? null,
+    // What a comment's area can sit on, from back to front; an arrow is its ends'.
+    areas: () => idsOnPage().filter((id) => S.shown.items[id].kind !== "connector").map((id) => ({ item: id, box: itemBox(id), in: S.shown.items[id].parent || null })).filter((x) => x.box),
+    panTap: (e, onTap) => E?.panTap(e, onTap),
+    endPan: () => E?.cancel(),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => false,
@@ -596,6 +600,8 @@ export function commentHost() {
 
 // Edits of this page on their way to the server (agent-live.js waits for them before it undoes anything).
 export const saving = () => S.pending.length > 0 || S.sending;
+// What was just typed is saved: turn-menu.js waits for it.
+export const settled = () => { if (!S.readOnly) { E.finishTyping(); PL?.finishTyping(); } return sync.Q.settled(); };
 
 // What the side panel (panel.js) and the title menu work with.
 const editHistory = { undo: () => sync.undo(), redo: () => sync.redo(), get canUndo() { return S.undo.length > 0 && !S.readOnly; }, get canRedo() { return S.redo.length > 0 && !S.readOnly; } };

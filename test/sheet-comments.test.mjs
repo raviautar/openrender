@@ -15,7 +15,7 @@ const at = (m, v) => Object.keys(m.sheets.s1.cells).find((a) => m.sheets.s1.cell
 test("a comment follows its cell; on a row that is deleted it waits for the undo, also when more goes around it", () => {
   const m = model(9, 3);
   let an = { sheet: "s1", cell: "B5" };
-  const go = (...ops) => { const out = applySheetOps(m, ops, { undo: true }); an = followAnchor(an, out.changed.trail); return out.undo; };
+  const go = (...ops) => { const out = applySheetOps(m, ops, { undo: true }); an = followAnchor(an, out.changed.moves); return out.undo; };
   go({ op: "rows.insert", at: 2, count: 2 });
   assert.equal(an.cell, "B7");
   go({ op: "cols.move", at: "B", to: "E" });
@@ -40,7 +40,7 @@ test("random histories: a comment is always on the cell it was made on, back and
     const m = model(8, 5), tags = ["B2", "A1", "C5", "E8", "D4", "B7"];
     let ans = tags.map((cell) => ({ sheet: "s1", cell })), undo = [], redo = [];
     const log = [];
-    const run = (ops) => { const out = applySheetOps(m, ops, { undo: true }); ans = ans.map((a) => followAnchor(a, out.changed.trail)); return out.undo; };
+    const run = (ops) => { const out = applySheetOps(m, ops, { undo: true }); ans = ans.map((a) => followAnchor(a, out.changed.moves)); return out.undo; };
     for (let i = 0; i < 14; i++) {
       const k = rnd(9), ax = rnd(2) ? "rows" : "cols", line = (n) => (ax === "rows" ? n + 1 : colName(n));
       try {
@@ -99,6 +99,6 @@ test("on the page: marks and the comment being written go along with rows moved 
 });
 
 test("rows sorted in columns that lie apart take along only the comments in those columns", () => {
-  const trail = [{ sheet: "s1", at: 1, count: 2, c1: 0, c2: 2, cols: [0, 2], order: [1, 0] }], to = (cell) => followAnchor({ sheet: "s1", cell }, trail).cell;
+  const trail = [[0, 0], [2, 2]].map(([c1, c2]) => ({ sheet: "s1", at: 1, count: 2, c1, c2, order: [1, 0] })), to = (cell) => followAnchor({ sheet: "s1", cell }, trail).cell;
   assert.deepEqual([to("A2"), to("B2"), to("C3")], ["A3", "B2", "C2"]);
 });

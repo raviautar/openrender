@@ -1,0 +1,1 @@
+{ "name": "sizes", "version": "1.0.0", "spacing": { "inset": { "small": 8, "large": "2rem" } }, "borderRadius": { "pill": 999 } }

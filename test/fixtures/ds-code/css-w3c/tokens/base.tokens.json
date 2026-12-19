@@ -1,0 +1,16 @@
+{
+  "$schema": "https://example.com/schema.json",
+  "palette": {
+    "$type": "color",
+    "blue": { "500": { "$value": "#1f5fa8", "$description": "The brand <b>blue</b>" }, "300": { "$value": { "colorSpace": "srgb", "components": [0.4, 0.65, 0.9], "alpha": 0.5 } } },
+    "white": { "$value": "#ffffff" }, "black": { "$value": "black" }
+  },
+  "action": { "$type": "color", "primary": { "$value": "{palette.blue.500}", "$description": "One per screen" } },
+  "space": { "$type": "dimension", "1": { "$value": { "value": 4, "unit": "px" } }, "1.5": { "$value": "6px" }, "page": { "$value": "{space.1}" } },
+  "radius": { "$type": "dimension", "card": { "$value": "12px" } },
+  "font": { "family": { "body": { "$type": "fontFamily", "$value": ["North Sans", "Helvetica Neue", "sans-serif"] } }, "weight": { "strong": { "$type": "fontWeight", "$value": "semi-bold" } } },
+  "type": { "heading": { "$type": "typography", "$value": { "fontFamily": "{font.family.body}", "fontSize": { "value": 32, "unit": "px" }, "lineHeight": 1.2, "fontWeight": 600, "letterSpacing": "-1%" } } },
+  "elevation": { "$type": "shadow", "low": { "$value": { "color": "{palette.black}", "offsetX": "0px", "offsetY": { "value": 1, "unit": "px" }, "blur": "3px", "spread": "0px" } } },
+  "motion": { "quick": { "$type": "duration", "$value": { "value": 120, "unit": "ms" } }, "curve": { "$type": "cubicBezier", "$value": [0.2, 0, 0, 1] } },
+  "edge": { "thin": { "$type": "border", "$value": { "color": "#000", "width": "1px", "style": "solid" } } }
+}

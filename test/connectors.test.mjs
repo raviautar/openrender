@@ -67,7 +67,7 @@ test("undo puts the arrow back where it was, still stuck", () => {
   const inv = invertOps(c0, ops);
   const c1 = applyOps(c0, ops).canvas;
   const back = applyOps(c1, followOps(c1, inv)).canvas;
-  assert.deepEqual(back.notes, c0.notes);
+  assert.deepEqual({ ...back.notes }, c0.notes);
 });
 
 test("a locked arrow and a removed thing are left alone; ops without moves pass through as they are", () => {

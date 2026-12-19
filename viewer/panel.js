@@ -12,7 +12,7 @@
 
 import { icon, esc, toast, placeUnder } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
-import { cssOf, valueOf } from "./tweaks.js";
+import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
 
 const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "Georgia", "Times New Roman", "ui-monospace", "Menlo"];
@@ -612,7 +612,7 @@ export function initPanel(host, hooks = {}) {
         const now = P.tweaks || T;
         now.values = { ...now.values, [t.id]: nv };
         inside.setTweaks(cssOf(now.tweaks, now.values));
-        if (save) saveTweak(t.id, nv);
+        if (save) saveTweaks({ values: { [t.id]: nv } });
       };
       let ctl;
       if (t.type === "color") ctl = colorIn(v, (nv) => { set(nv); render(); }, ro);
@@ -656,29 +656,23 @@ export function initPanel(host, hooks = {}) {
     reset.className = "text-btn";
     reset.textContent = "Reset";
     reset.disabled = ro || !changed;
-    reset.addEventListener("click", async () => {
+    reset.addEventListener("click", () => {
       T.values = {};
       inside.setTweaks(cssOf(T.tweaks, T.values));
       render();
-      await patchTweaks({ reset: true });
+      saveTweaks({ reset: true });
     });
     foot.append(reset);
     body.append(wrap, foot);
   }
 
-  const tweakTimers = new Map();
-  function saveTweak(id, v) {
-    clearTimeout(tweakTimers.get(id));
-    tweakTimers.set(id, setTimeout(() => patchTweaks({ values: { [id]: v } }), 250));
-  }
-  async function patchTweaks(body) {
-    try {
-      const res = await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/tweaks`, {
-        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, client: D.CLIENT }),
-      });
-      const j = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(j?.error || res.statusText);
-    } catch (e) { toast(`Not saved: ${e.message}`, { error: true }); }
+  let saver = null;
+  function saveTweaks(body) {
+    if (!saver) {
+      saver = tweakSaver({ url: `/api/artifacts/${encodeURIComponent(D.id)}/tweaks`, client: D.CLIENT, say: (m) => toast(m, { error: true }) });
+      addEventListener("pagehide", saver.leave);
+    }
+    saver.save(body);
   }
 
   // ---------- small form parts

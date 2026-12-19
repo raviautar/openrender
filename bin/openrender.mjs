@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { contentHash } from "../lib/base.mjs";
 import { overlapText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
+import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
@@ -31,7 +32,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender rename <id> <title>           a new title
   openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
   openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
-  openrender storage-set <id> <key> [file|-] [--shared]   save text under a key, as the render's own code would
+  openrender storage-set <id> <key> [file|-] [--shared] [--base b]   save text under a key, as the render's own code would.
+                                           Over a key that holds something, give the base storage printed (stderr): saved
+                                           data has no versions. --force writes over it, --empty saves an empty text
   openrender storage-clear <id> personal|shared|all   delete what it saved (only when the user asks)
   openrender folders                       the folders on the home page: id, how many are in it, name
   openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
@@ -44,7 +47,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-  openrender import <file.zip> [title]     a design from a .zip that export source made; prints its id and URL
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), or a design from a .zip that export
+                                           source made; prints its id, its URL and what didn't come along
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
@@ -80,7 +84,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender undo <id> [change] [--keep | --undo-theirs]   take back just that change (OPENRENDER_AGENT's latest when none is
                                            named) and keep everything done since. Where someone edited the same place after
                                            it, nothing is written until --keep (leave those parts) or --undo-theirs
-  openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
+  openrender turn-into <id> <type>         a new render of another type made from this one, which stays: slides into doc or
+                                           design, doc into slides, whiteboard into doc or slides, sheet into data (a
+                                           dashboard), data into doc or slides. Prints its id and URL, and what was left out
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas] [--view v]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
   openrender sheet-fill <id> <url|file> [--sheet s] [--at A1] [--over]   fill a range from a web address or a .csv, .tsv or
@@ -97,6 +103,12 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender dash-upload <id> <file>       store a file a dataset can name; prints its url (/_blob/<hash>)
   openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
                                            skipped (--json for every file); with a path, that file under project/
+  openrender ds-sync <folder> [--title t] [--id id] [--mine | --code]
+                                           bring a design system in from a code folder (tokens in CSS, a Tailwind config or
+                                           JSON, fonts, components), and again when the code changed. Edits made here stay;
+                                           where both changed the same thing it writes nothing and says what, unless --mine
+                                           keeps yours or --code takes the code's
+  openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
                                            "bases": {"README.md": "<the base ds <id> README.md printed>"}}
@@ -146,6 +158,7 @@ async function call(method, p, body, { raw = false, type, file = false } = {}) {
     });
   } catch (e) {
     if (e.name === "TimeoutError") throw new CliError(`OpenRender at ${BASE} gave no answer in ${Math.round(CALL_MS / 1000)} seconds${method === "GET" ? "" : "; the change may or may not have been made, so look before you repeat it"}`);
+    if (method !== "GET" && !/^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)$/.test(e.cause?.code || "")) throw new CliError(`the connection to OpenRender at ${BASE} was lost (${e.cause?.code || e.message}); the change may or may not have been made, so look before you repeat it`);
     throw new CliError(`cannot reach OpenRender at ${BASE} (${e.cause?.code || e.message}); ${LOCAL ? "start it with: node server.mjs (or openrender)" : "check OPENRENDER_URL and your connection"}`);
   }
   if (!res.ok) {
@@ -245,6 +258,14 @@ const codeRefused = (e) => (e.status === 409 && !/isn't in the code/.test(e.mess
 
 const AGENT = (process.env.OPENRENDER_AGENT || "").trim() || "Agent";
 
+// A comment on an area: its size and what is in it.
+function areaWords(an) {
+  if (!an?.area) return "";
+  const names = (an.inside || []).map((x) => (typeof x === "string" ? x : `${x.kind || "artboard"} ${x.title || (x.text ? `“${x.text.slice(0, 40)}”` : x.item || x.note || x.board)}`));
+  const rest = names.length - 8 + (an.more || 0);
+  return `area ${Math.round(an.area.w)} × ${Math.round(an.area.h)}${names.length ? `, holding ${names.slice(0, 8).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}` : ""}`;
+}
+
 function threadLines(list) {
   if (!list.length) return "no comments";
   return list.map((t) => {
@@ -252,7 +273,7 @@ function threadLines(list) {
       : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element && JSON.stringify(t.anchor.element)].filter(Boolean).join(" · "))
       : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
       : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
-        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
+        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas"), areaWords(t.anchor)].filter(Boolean).join(" · ");
     const head = `${t.artifact.id}  ${t.thread}  [${t.status}]  ${t.artifact.title} · ${where}`;
     const msgs = t.messages.map((m) => `    ${m.from}${m.kind === "agent" ? " (agent)" : ""}: ${m.text.replace(/\n/g, "\n      ")}`);
     return [head, ...msgs, `    ${LINK}${t.link}`].join("\n");
@@ -272,14 +293,14 @@ async function main(argv) {
     case "list": case "ls": {
       const list = await call("GET", "/api/artifacts");
       if (asJson) return out(JSON.stringify(list.map(({ preview, ...a }) => a), null, 2));
-      if (!list.length) return out("no artifacts yet; make one with: oa new design");
+      if (!list.length) return out("no artifacts yet; make one with: openrender new design");
       return out(list.map((a) => [a.id, a.type, (a.updatedAt || "").slice(0, 16).replace("T", " "),
         a.title + (a.readOnly ? " (read-only)" : "") + (a.pinned ? " (pinned)" : "")].join("\t")).join("\n"));
     }
 
     case "new": {
-      const language = option(args, "--language");
-      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l]");
+      const language = option(args, "--language"), system = option(args, "--system");
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
       const [type, ...rest] = args;
       const body = { type };
       if (language != null) {
@@ -291,7 +312,9 @@ async function main(argv) {
         if (type === "code") body.kind = "code";
       }
       if (rest.length) body.title = rest.join(" ");
-      const a = await call("POST", "/api/artifacts", body);
+      if (system != null) body.designSystem = system === "none" ? null : system;
+      let a = await call("POST", "/api/artifacts", body);
+      if (body.designSystem && a.designSystem !== body.designSystem) a = await call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: body.designSystem });
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
     }
 
@@ -412,21 +435,25 @@ async function main(argv) {
     }
 
     case "storage": case "storage-set": case "storage-clear": {
+      const from = cmd === "storage-set" ? option(args, "--base") : null;
+      const force = cmd === "storage-set" && option(args, "--force", { flag: true }), empty = cmd === "storage-set" && option(args, "--empty", { flag: true });
       const shared = args.includes("--shared");
       const a = args.filter((x) => x !== "--shared");
       const base = `/api/artifacts/${enc(a[0] || "")}/runtime/storage`;
       const scope = shared ? "shared" : "personal";
       if (cmd === "storage") {
         need(a, 1, "openrender storage <id> [key] [--shared]");
-        if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); return show(r, r.value); }
+        if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); sayBase(r.hash, "storage-set"); return show(r, r.value); }
         const all = shared ? [await call("GET", `${base}?scope=shared`)] : [await call("GET", `${base}?scope=personal`), await call("GET", `${base}?scope=shared`)];
         const rows = all.flatMap((l) => l.entries.map((e) => ({ scope: l.shared ? "shared" : "personal", ...e })));
         return show(rows, rows.length ? rows.map((e) => `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`).join("\n") : "nothing saved");
       }
       if (cmd === "storage-set") {
         need(a, 2, "openrender storage-set <id> <key> [file|-] [--shared]");
-        const value = fs.readFileSync(a[2] && a[2] !== "-" ? a[2] : 0, "utf8");
-        const r = await call("PUT", base, { scope, key: a[1], value });
+        const value = (await input(a[2] || "-", { empty })).toString("utf8");
+        const r = await call("PUT", base, { scope, key: a[1], value, ...(force ? {} : { base: from ?? "none" }) }).catch((e) => {
+          throw !from && /changed since it was read/.test(e.message) ? new CliError(`not saved: ${a[1]} holds something already, and it would be gone for good. Read it (openrender storage ${a[0]} ${a[1]}${shared ? " --shared" : ""}) and give its base, or add --force`) : e;
+        });
         return show(r, `${r.key}\tsaved`);
       }
       need(a, 2, "openrender storage-clear <id> personal|shared|all");
@@ -458,7 +485,7 @@ async function main(argv) {
     }
 
     case "import": {
-      need(args, 1, "openrender import <file.zip> [title]");
+      need(args, 1, "openrender import <file> [title]");
       let body;
       try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
       const r = await call("POST", importUrl(args.slice(1).join(" "), args[0], AGENT), body, { type: "application/zip" });
@@ -610,11 +637,10 @@ async function main(argv) {
     }
 
     case "turn-into": {
-      need(args, 2, "openrender turn-into <id> doc|design");
+      need(args, 2, "openrender turn-into <id> doc|slides|design|data");
       const [id, to] = args;
-      if (to !== "doc" && to !== "design") throw new CliError("turn a deck into doc or design: oa turn-into <id> doc|design");
-      const r = await call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, as: "agent", name: AGENT });
-      return show({ ...r, url: LINK + r.url }, `${r.id}\t${r.title}\t${LINK}${r.url}`);
+      const r = await call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to: to === "dashboard" ? "data" : to, as: "agent", name: AGENT });
+      return show({ ...r, url: LINK + r.url }, [`${r.id}\t${r.title}\t${LINK}${r.url}`, ...(r.left || []).map((t) => `left out: ${t}`)].join("\n"));
     }
 
     case "sheet": {
@@ -727,6 +753,22 @@ async function main(argv) {
       return out(`${a.title} (${id}) · ${LINK}/a/${enc(id)}\n\n${text}`);
     }
 
+    case "ds-default": {
+      const d = args.length ? await call("PUT", "/api/defaults", { designSystem: args[0] === "none" ? null : args[0] }) : await call("GET", "/api/defaults");
+      return show(d, d.designSystem ? `${d.designSystem.id}\t${d.designSystem.title}` : "none: new designs and decks start plain");
+    }
+
+    case "ds-sync": {
+      const title = option(args, "--title"), id = option(args, "--id"), mine = option(args, "--mine", { flag: true }), code = option(args, "--code", { flag: true });
+      need(args, 1, "openrender ds-sync <folder> [--title t] [--id id] [--mine | --code]");
+      if (mine && code) throw new CliError("--mine or --code, not both");
+      let r;
+      try { r = await syncFolder({ call, folder: args[0], title, id, edits: mine ? "mine" : code ? "code" : "ask", who: { as: "agent", name: AGENT } }); } catch (e) {
+        throw new CliError(String(e.message || e).replace('Sync again with edits "mine" to keep what is here in those places, or "code" to take the code\'s', "Run it again with --mine to keep what is here in those places, or --code to take the code's"));
+      }
+      return show(r, syncLines(r, LINK + `/a/${r.id}`, { again: `openrender ds-sync ${/^[\w./~-]+$/.test(args[0]) ? args[0] : JSON.stringify(args[0])}` }).join("\n"));
+    }
+
     case "ds-write": {
       const force = option(args, "--force", { flag: true });
       need(args, 1, "openrender ds-write <id> [file|-] [--force]");
@@ -774,11 +816,11 @@ async function main(argv) {
     }
 
     case "code-write": {
-      const base = option(args, "--base"), kind = option(args, "--kind");
+      const base = option(args, "--base"), kind = option(args, "--kind"), empty = option(args, "--empty", { flag: true });
       let language = option(args, "--language");
       need(args, 1, "openrender code-write <id> [file|-] [--base h] [--kind k] [--language l]");
       const [id, from = "-"] = args;
-      const text = await readText(from);
+      const text = (await input(from, { empty })).toString("utf8");
       let note = "";
       const { guessKind, KINDS, kindOf } = await import("../viewer/code-kinds.js");
       const { languageOf } = await import("../viewer/code-langs.js");
@@ -939,7 +981,7 @@ async function main(argv) {
     }
 
     default:
-      throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: oa help`);
+      throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: openrender help`);
   }
 }
 

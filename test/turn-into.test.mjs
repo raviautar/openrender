@@ -37,7 +37,7 @@ const deckState = () => {
   return JSON.stringify({ rev: d.rev, hashes: d.hashes, files: srv.app.store.listFiles(deckId) });
 };
 
-test("turn into doc: a section per slide, lists, a table, a picture, notes quoted, the skipped slide left out", () => {
+test("turn into doc: a section per slide, lists, a table, a picture, notes quoted, the skipped slide at the end", () => {
   const before = deckState();
   const r = T.turnInto(deckId, "doc");
   assert.equal(r.type, "doc");
@@ -46,7 +46,7 @@ test("turn into doc: a section per slide, lists, a table, a picture, notes quote
   assert.notEqual(r.id, deckId);
   const md = srv.app.docs.readTab(r.id, null).markdown;
   const heads = md.split("\n").filter((l) => l.startsWith("## "));
-  assert.deepEqual(heads, ["## Training plan", "## Key points", "## Weekly load", "## The route"]);
+  assert.deepEqual(heads, ["## Training plan", "## Key points", "## Weekly load", "## The route", "## Skipped slides"]);
   assert.match(md, /Twelve weeks to a marathon/);
   assert.doesNotMatch(md, /Caption/);
   assert.match(md, /- Long run on \*\*Sunday\*\*\n- Easy swim on Monday/);
@@ -57,7 +57,9 @@ test("turn into doc: a section per slide, lists, a table, a picture, notes quote
   assert.deepEqual(fs.readFileSync(path.join(srv.app.store.rootOf(r.id), "assets", "route.png")), PNG);
   assert.match(md, /\*\*Notes\*\*\n\n> Say the long run is on Sunday\./);
   assert.match(md, /\*\*Notes\*\*\n\n> Point at the hill\.\n\n> Then the river\./);
-  assert.doesNotMatch(md, /Spare slide|Not shown/);
+  assert.match(md, /## Skipped slides\n\n### Spare slide\n\nNot shown anywhere/);
+  assert.deepEqual(r.left, []);
+  assert.deepEqual(srv.app.store.get(r.id).origin, { duplicatedFrom: deckId, title: "Training plan" });
   // In slide order: the list before the table before the picture.
   assert.ok(md.indexOf("Long run") < md.indexOf("| Week") && md.indexOf("| Week") < md.indexOf("![Route"));
   assert.equal(srv.app.docs.versions(r.id).length, 1);
@@ -74,8 +76,12 @@ test("turn into design: an artboard per slide in rows at the deck's size, each a
   assert.deepEqual(files, ["Slide-1.dc.html", "Slide-2.dc.html", "Slide-3.dc.html", "Slide-4.dc.html", "Slide-5.dc.html"]);
   const b = (n) => canvas.boards[`Slide-${n}.dc.html`];
   assert.deepEqual([b(1).w, b(1).h], [1920, 1080]);
-  assert.deepEqual([b(1).x, b(1).y, b(2).x, b(4).x, b(5).x, b(5).y], [0, 0, 2000, 6000, 0, 1200]);
-  assert.deepEqual(files.map((f) => canvas.boards[f].title), ["Slide 1: Training plan", "Slide 2: Key points", "Slide 3: Weekly load", "Slide 4: The route", "Slide 5: Spare slide"]);
+  assert.deepEqual([b(1).x, b(1).y, b(2).x, b(4).x, b(5).x], [0, 0, 2000, 6000, 0]);
+  // Their speaker notes are stickies under them, so the second row starts further down.
+  const notes = Object.values(canvas.notes);
+  assert.ok(notes.some((n) => /long run is on Sunday/.test(n.text)));
+  assert.ok(notes.every((n) => n.y > 1080 && (n.y >= b(5).y || n.y < b(5).y - 120)) && b(5).y > 1200);
+  assert.deepEqual(files.map((f) => canvas.boards[f].title), ["Slide 1: Training plan", "Slide 2: Key points", "Slide 3: Weekly load", "Slide 4: The route", "Slide 5 (skipped): Spare slide"]);
   const root = srv.app.store.rootOf(r.id);
   const read = (n) => fs.readFileSync(path.join(root, "project", `Slide-${n}.dc.html`), "utf8");
   const words = ["Twelve weeks to a marathon", "Easy swim on Monday", "<td>35</td>", "The route", "Not shown anywhere"];
@@ -113,11 +119,38 @@ test("turn a deck on a design system into a design: the boards hold the colours 
   }
 });
 
-test("turn into: only a deck, only doc or design", async () => {
+test("turn into doc: a drawing on a slide comes along as a picture, an embedded page is listed at the end", async () => {
+  const id = (await call("POST", "/api/artifacts", { type: "slides", title: "Drawn" })).id;
+  await call("POST", `/api/artifacts/${id}/deck/ops`, { ops: [{ op: "slide.add", html: '<h2 class="t-h2">Growth</h2>\n<svg viewBox="0 0 10 10" aria-label="A rising line"><path d="M0 9L9 0" stroke="var(--accent)"/></svg>\n<iframe src="https://example.com/map"></iframe>' }] });
+  const r = T.turnInto(id, "doc");
+  const md = srv.app.docs.readTab(r.id, null).markdown;
+  assert.match(md, /!\[A rising line\]\(assets\/slide-1-drawing-1\.svg\)/);
+  const svg = fs.readFileSync(path.join(srv.app.store.rootOf(r.id), "assets", "slide-1-drawing-1.svg"), "utf8");
+  assert.match(svg, /^<svg xmlns=/);
+  assert.doesNotMatch(svg, /var\(/, "the deck's colours are in the file");
+  assert.equal(r.left.length, 1);
+  assert.match(md, /### Not in this doc[\s\S]*An embedded page \(https\\?:\/\/example\.com\/map\) on slide 1/);
+});
+
+test("turn into: only what can be made, in words that say what can", async () => {
   const doc = (await call("POST", "/api/artifacts", { type: "doc" })).id;
-  assert.throws(() => T.turnInto(doc, "design"), (e) => e.status === 400 && /only a deck of slides/.test(e.message));
-  assert.throws(() => T.turnInto(deckId, "sheet"), (e) => e.status === 400 && /"doc" or "design"/.test(e.message));
+  assert.throws(() => T.turnInto(doc, "design"), (e) => e.status === 400 && /A doc can be turned into slides, not a design/.test(e.message));
+  assert.throws(() => T.turnInto(deckId, "sheet"), (e) => e.status === 400 && /Slides can be turned into a doc or a design, not a sheet/.test(e.message));
   const empty = (await call("POST", "/api/artifacts", { type: "slides" })).id;
   assert.throws(() => T.turnInto(empty, "doc"), (e) => e.status === 400 && /no slides/.test(e.message));
   assert.throws(() => T.turnInto("nope", "doc"), (e) => e.status === 404);
+});
+
+test("the same request again gives the same render, at the same moment or later, and a new one once the deck was changed", async () => {
+  const ask = (mid, to = "doc") => call("POST", `/api/artifacts/${deckId}/turn-into`, { to, ...(mid ? { mid } : {}) });
+  const [a, b] = await Promise.all([ask("turn-00001"), ask("turn-00001")]);
+  assert.equal(a.id, b.id);
+  assert.equal((await ask("turn-00001")).id, a.id);
+  assert.notEqual((await ask("turn-00002")).id, a.id);
+  assert.notEqual((await ask()).id, (await ask()).id);
+  await new Promise((r) => setTimeout(r, 5));
+  await call("POST", `/api/artifacts/${deckId}/deck/ops`, { ops: [{ op: "slide.update", slide: "s1", notes: "New words" }] });
+  const c = await ask("turn-00001");
+  assert.notEqual(c.id, a.id);
+  assert.match(srv.app.docs.readTab(c.id, srv.app.docs.info(c.id).tabs[0].id).markdown, /New words/);
 });

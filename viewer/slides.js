@@ -12,7 +12,7 @@ import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
-import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, sizeOf, untouched } from "./slide-layouts.js";
+import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { singleKeys, K } from "./keys.js";
 import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
@@ -132,7 +132,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (now === html) { need = false; return null; }
       const f = S.frames.get(s.file);
       if (f) loadFrame(f);
-      const both = from != null && tries < 3 ? bothChanges(from, now, html) : null;
+      const both = from != null && tries < 3 ? B.bothChanges(from, now, html) : null;
       if (both) return [{ op: "slide.html", slide: s.id, html: both, base: B.textHash(now) }];
       say = "Someone changed this slide while your words were on their way. Yours are on the slide after it.";
       return [{ op: "slide.add", html, after: s.id }];
@@ -266,7 +266,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         const w = Q.pending.filter((b) => b.meta.file === file).pop();
         if (w?.meta.html === html) return ok({});
         // Made from the same text as a write still on its way: both changes in one, on top of that one.
-        const both = w?.meta.base === base && from != null ? bothChanges(from, w.meta.html, html) : null;
+        const both = w?.meta.base === base && from != null ? B.bothChanges(from, w.meta.html, html) : null;
         if (both) { html = both; base = B.textHash(w.meta.html); }
       }
       const b = send([{ op: "slide.html", slide: file, html, base }], { file, html, base, from });
@@ -416,6 +416,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     for (const file of [...S.frames.keys()]) if (!keep.has(file) && file !== inside.state.file && !typing.has(file)) dropFrame(file);
     for (const file of keep) frameFor(file);
     for (const f of S.frames.values()) f.frame.classList.toggle("on", f.file === curFile());
+    box.classList.toggle("unsent", unsent.has(curFile()));
+    // Known here, so a slide can be deleted or duplicated (and come back) while the server is away.
+    if (!readOnly) for (const file of keep) if (!S.known.has(file)) textOf(file).catch(() => {});
   }
 
   // ---------- the view: the slide fitted in the stage
@@ -731,16 +734,24 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function textOf(file, { fresh = false, ms = READ_MS } = {}) {
     if (onTheWay.has(file)) return onTheWay.get(file).meta.html;
     if (!fresh && S.texts.has(file)) return S.texts.get(file);
+    if (Q.state.state === "waiting" && S.known.has(file)) return S.known.get(file);
     const n = S.reads;
-    let res = null, t;
+    let res = null, t, status = 0;
     try {
       res = await fetch(fileUrl(file), { cache: "no-store", signal: AbortSignal.timeout?.(ms) });
       await checkFile(res, file);
       t = await res.text();
-    } catch { /* t stays undefined */ }
-    if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status: res?.ok ? 0 : res?.status || 0 });
+    } catch (e) { status = e.status || 0; /* t stays undefined */ }
+    if (t === undefined) throw Object.assign(new Error("the slide can't be read right now. Try again in a moment."), { status });
     if (n === S.reads) { S.texts.set(file, t); S.known.set(file, t); }
     return t;
+  }
+  // The same for Delete, Duplicate and Copy: as the server has it, or, when it can't be reached at all, as this page knows it.
+  async function textNow(file) {
+    try { return await textOf(file, { fresh: true, ms: S.known.has(file) ? READ_AGAIN_MS : READ_MS }); } catch (e) {
+      if (e.status || !S.known.has(file)) throw e;
+      return S.known.get(file);
+    }
   }
   function forget(file) { S.reads++; if (file) S.texts.delete(file); else S.texts.clear(); }
   async function renderLayoutBar() {
@@ -918,8 +929,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     ops = ops.map((o) => ({ ...o, undo: true, ...(o.id ? {} : o.op === "slide.add" ? { id: randomId(8) } : o.op === "section.add" ? { id: "sec-" + randomId(6) } : {}) }));
     const before = S.deck;
     const b = send(ops);
-    let j = await b.done;
-    if (!j) { toast(`${refused}: ${b.meta.refused.message}`, { error: true }); await reload(); return null; }
+    let j = await answerTo(b);
+    if (j === LATE && !b.meta.refused) j = goAhead(b, ops, refused) || await b.done;
+    if (j?.ahead) return j;
+    if (!j || j === LATE) { toast(`${refused}: ${b.meta.refused.message}`, { error: true }); await reload(); return null; }
     // Applied, and the answer that said how was lost: the same ops on the deck as this page had it.
     if (j.repeated) {
       try {
@@ -929,7 +942,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }
     j = { ...j, undo: undoOf(j.results) };
     took(j);
-    for (const p of j.files || []) {
+    freshen(j.files);
+    return j;
+  }
+  function freshen(files) {
+    for (const p of files || []) {
       const file = p.replace(/^project\//, "");
       forget(file);
       markDirty(file);
@@ -937,13 +954,42 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (f) loadFrame(f);
     }
     render();
+  }
+  // The server can't be reached, and has the ops when it is back: the deck shows them now. A slide whose file isn't
+  // there yet shows when it is. -> what the server would answer, or null when only it can say.
+  const unsent = new Set();        // files of slides added meanwhile
+  function goAhead(b, ops, refused) {
+    let g;
+    try { g = applyDeckOps(S.deck, ops, { read: (f) => S.known.get(f) ?? null }); } catch { return null; }
+    const j = { deck: g.deck, results: g.results, undo: undoOf(g.results), files: [...g.files.write.keys(), ...g.files.remove], ahead: true };
+    for (const [f, html] of g.files.write) { S.texts.set(f, html); S.known.set(f, html); unsent.add(f); }
+    took(j, (d) => d);           // made on what already went ahead
+    b.meta.ahead = true;
+    render();
+    b.done.then((r) => {
+      for (const f of g.files.write.keys()) unsent.delete(f);
+      if (r) {
+        // What the server took out is what Undo puts back: someone may have written on it meanwhile.
+        if (j.entry && r.results && !r.repeated) j.entry.ops = undoOf(r.results);
+        took(r); freshen(j.files); return;
+      }
+      S.undo = S.undo.filter((e) => e !== j.entry);
+      S.redo = S.redo.filter((e) => e !== j.entry);
+      toast(`${refused}: ${b.meta.refused.message}`, { error: true, ms: 15000 });
+      reload();
+    });
     return j;
   }
-  function took(j) {
+  // The deck as the server has it, with what went ahead of it on top.
+  function withAhead(deck) {
+    for (const b of Q.pending) if (b.meta.ahead) try { deck = applyDeckOps(deck, b.ops, { read: (f) => S.known.get(f) ?? null }).deck; } catch {}
+    return deck;
+  }
+  function took(j, all = withAhead) {
     const id = current()?.id;
     const bg = S.deck?.background;
     S.answers++;
-    S.deck = normalizeDeck(j.deck);
+    S.deck = all(normalizeDeck(j.deck));
     for (const s of slides()) if (typedNotes.has(s.id)) s.notes = typedNotes.get(s.id).value;
     // A new background (here, by undo, or from someone else): every slide loads again with it, and the light or
     // dark text that goes with it; the thumbnails follow.
@@ -975,7 +1021,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (e.ops) {
         // Notes typed here on a slide just added go with it, and come back with it.
         const j = await apply(e.ops.map((o) => (o.op === "undo.added" && myNotes.has(o.slide) ? { ...o, notes: myNotes.get(o.slide) } : o)), `Can't ${verb} that`);
-        if (j?.undo.length) S[to].push({ label: e.label, ops: j.undo });
+        if (j?.undo.length) S[to].push((j.entry = { label: e.label, ops: j.undo }));
         const back = j && e.ops.find((o) => o.op === "undo.removed");
         if (back) go(indexOf(back.slide.id));
       } else {
@@ -1019,7 +1065,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const j = await run(async () => {
       const s = slides()[indexOf(from)];
       if (!s) return null;
-      const html = await textOf(s.file, { fresh: true });
+      const html = await textNow(s.file);
       return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
     }, "Duplicate slide", { refused: "Slide not duplicated" });
     if (j) go(indexOf(id));
@@ -1033,7 +1079,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (!s) return null;
       n = k + 1;
       // Deleted only when its words are known, for Undo. A slide whose file is gone has none.
-      try { await textOf(s.file, { fresh: true }); } catch (e) { if (e.status !== 404) throw e; }
+      try { await textNow(s.file); } catch (e) { if (e.status !== 404) throw e; }
       return [{ op: "slide.remove", slide: id }];
     }, "Delete slide", { refused: "Slide not deleted" });
     if (!j) return;
@@ -1047,7 +1093,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const s = slides()[i];
     let html;
     await finishTyping();
-    try { html = await textOf(s.file, { fresh: true }); } catch (e) { toast(`Slide not copied: ${e.message}`, { error: true }); return; }
+    try { html = await textNow(s.file); } catch (e) { toast(`Slide not copied: ${e.message}`, { error: true }); return; }
     try { localStorage.setItem(CLIP, JSON.stringify({ html, notes: s.notes, layout: s.layout || null })); } catch {}
     try { await navigator.clipboard.writeText(html); } catch {}
     toast(`Slide ${i + 1} copied`);
@@ -1287,6 +1333,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const f = e.dataTransfer?.files?.[0];
     if (!f || !current() || readOnly) return;
     e.preventDefault();
+    if (canImport(f)) return void importFile(f);      // a PowerPoint file is a deck of its own
     if (/^image\//.test(f.type)) addMedia(f, "image"); else if (/^video\//.test(f.type)) addMedia(f, "video");
   });
 
@@ -1687,6 +1734,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     present,
     current: () => current(),
     saving: () => Q.size > 0,
+    // What was just typed is saved: turn-menu.js waits for it.
+    settled: () => { saveNotes(); return Q.settled(); },
     get deck() { return S.deck; },
     // The side panel: the slide's elements, and with nothing selected the deck's size, the slide's transition and
     // the background.
@@ -1700,7 +1749,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       nothing(body, ui) {
         const s = current();
         const p = ui.section("Presentation");
-        p.append(ui.field("Size", ui.select([["Widescreen 16:9", "16:9"], ["Standard 4:3", "4:3"]], S.deck.size, (v) => run([{ op: "deck.update", size: v }], "Slide size"), readOnly)));
+        p.append(ui.field("Size", ui.select([["Widescreen 16:9", "16:9"], ["Standard 4:3", "4:3"], ...(Object.hasOwn(SIZES, S.deck.size) ? [] : [[`Custom ${S.w} × ${S.h}`, S.deck.size]])], S.deck.size, (v) => run([{ op: "deck.update", size: v }], "Slide size"), readOnly)));
         if (s) {
           const t = ui.section("Slide");
           t.append(ui.field("Transition", ui.select([["None", "none"], ["Fade", "fade"], ["Push", "push"], ["Magic move", "magic"]], s.transition || "none", (v) => run([{ op: "slide.update", slide: s.id, transition: v }], "Transition"), readOnly)));
@@ -1756,17 +1805,5 @@ function el(tag, attrs = {}, html = "") {
   if (html) e.innerHTML = html;
   return e;
 }
-// Two changes made from the same text, in different places, as one; null when they touch.
-export function bothChanges(from, a, b) {
-  const part = (t) => {
-    let i = 0, j = 0;
-    while (i < from.length && i < t.length && from[i] === t[i]) i++;
-    while (j < from.length - i && j < t.length - i && from[from.length - 1 - j] === t[t.length - 1 - j]) j++;
-    return { at: i, end: from.length - j, put: t.slice(i, t.length - j) };
-  };
-  const [x, y] = [part(a), part(b)].sort((p, q) => p.at - q.at || p.end - q.end);
-  return x.end < y.at ? from.slice(0, x.at) + x.put + from.slice(x.end, y.at) + y.put + from.slice(y.end) : null;
-}
-
 function pref(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }
 function setPref(k, v) { try { localStorage.setItem(k, v); } catch {} }

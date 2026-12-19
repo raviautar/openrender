@@ -20,7 +20,7 @@ function story(first, ...batches) {
 function go(m, undo, batches, coms = []) {
   for (const [who, ...ops] of batches) {
     const out = applySheetOps(m, clone(ops));
-    for (const c of coms) c.anchor = followAnchor(c.anchor, out.changed.trail);
+    for (const c of coms) c.anchor = followAnchor(c.anchor, out.changed.moves);
     if (who === "agent") undo = [...clone(out.undo), ...undo];
     else for (const s of out.changed.shifts) undo = movedBy(m, undo, s);
   }
@@ -36,7 +36,7 @@ function takeBack({ m, undo }, answer = "keep") {
   const steps = clone(m);
   for (const op of ops) applySheetOps(steps, [clone(op)]);
   assert.deepEqual(sorted(after), sorted(steps));
-  return { m: after, S: after.sheets.s1, asked: asked.map((o) => o.label), notes, back: out.undo, trail: out.changed.trail };
+  return { m: after, S: after.sheets.s1, asked: asked.map((o) => o.label), notes, back: out.undo, trail: out.changed.moves };
 }
 const set = (at, v, sheet = "s1") => ({ op: "cells.set", sheet, at, values: Array.isArray(v) ? v : [[v]] });
 const GRID = [set("A1", [["h", "n"], ["a", 1], ["b", 2], ["c", 3]])];

@@ -112,7 +112,13 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
     if (a.type !== "sheet") throw new ToolError(`${aid} is a ${a.type}; this tool works on sheets`);
     return a;
   }
-  const ops = (aid, list) => client.call("POST", `${base(aid)}/ops`, { ops: list, client: "mcp", ...as() });
+  // How far this agent has read each sheet. Someone who put in, took out or sorted rows after that moved the cells it
+  // knows, and the cell it wrote to may be another one than it meant: the answer says so.
+  const read = new Map(), me = `mcp-${Math.random().toString(36).slice(2, 10)}`;
+  async function ops(aid, list) {
+    const since = read.get(aid), r = await client.call("POST", `${base(aid)}/ops`, { ops: list, client: me, ...(since ? { since } : {}), ...as() });
+    return { ...r, note: r.moved ? "Someone put in, took out or sorted rows or columns here after you last read the sheet, so the cells you named may not be the ones you meant. Read it with get_sheet and put right what went to the wrong place." : "" };
+  }
   const values = (aid, q) => client.call("GET", `${base(aid)}/values?${new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([, v]) => v != null && v !== false).map(([k, v]) => [k, String(v === true ? 1 : v)])))}`);
 
   const handlers = {
@@ -125,6 +131,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
     async get_sheet({ id: aid, sheet: s, range, formulas, formats, view }) {
       const a = await sheetOf(aid);
       const v = await values(aid, { sheet: s, range, formulas, formats, view });
+      if (v.run) read.set(aid, { seq: v.seq, run: v.run });
       const sheets = v.sheets.map((x) => `${x.id} “${x.name}”${x.id === v.sheet.id ? " (this one)" : ""}${x.hidden ? " (hidden)" : ""}`).join(", ");
       const out = [
         `Sheet “${a.title}” (${aid}) · ${artifactLink(aid)}`,
@@ -167,7 +174,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       const r = await ops(aid, [{ op: "cells.set", ...(s ? { sheet: s } : {}), at, values: vals, ...(raw ? { raw: true } : {}) }]);
       const range = r.results[0].range;
       const v = await values(aid, { sheet: r.results[0].sheet, range });
-      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}. It shows:\n${sheetTable(v)}\n${artifactLink(aid)}`;
+      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}. It shows:\n${sheetTable(v)}\n${r.note ? `${r.note}\n` : ""}${artifactLink(aid)}`;
     },
 
     async format_cells(args) {
@@ -186,8 +193,8 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       if (f.style || "fmt" in f || "type" in f || "options" in f) list.push(f);
       if (args.borders) list.push({ op: "cells.borders", ...(s ? { sheet: s } : {}), range, kind: args.borders, ...(args.borderColor ? { color: args.borderColor } : {}), ...(args.borderStyle ? { style: args.borderStyle } : {}) });
       if (!list.length) throw new ToolError("nothing to change: give fmt, a style, borders or a type");
-      await ops(aid, list);
-      return `Formatted ${range}. ${artifactLink(aid)}`;
+      const r = await ops(aid, list);
+      return `Formatted ${range}. ${r.note ? `${r.note} ` : ""}${artifactLink(aid)}`;
     },
 
     async fill_from_source({ id: aid, sheet: s, url, path: file, at, source, format, over }) {
@@ -211,7 +218,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       const r = await ops(aid, list);
       const made = r.results.map((x, i) => (x && x.formula ? `${list[i].op}: ${x.at} on ${x.name ? `“${x.name}” (${x.sheet})` : x.sheet} ${x.formula}`
         : x && (x.id || x.range) ? `${list[i].op}: ${x.id ? x.id : ""}${x.name ? ` “${x.name}”` : ""}${x.range ? ` ${x.range}` : ""}`.trim() : null)).filter(Boolean);
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), changed_sheets: r.sheets, url: artifactLink(aid), next: "get_sheet shows the result" });
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), changed_sheets: r.sheets, ...(r.note ? { note: r.note } : {}), url: artifactLink(aid), next: "get_sheet shows the result" });
     },
   };
   return { handlers };

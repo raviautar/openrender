@@ -382,13 +382,14 @@ test("hosted: a save that fails, or loses to others twice, is not said or known 
   }
 });
 
-test("hosted sheet: rows put in by a save that lost are listed once, under a new run, so undo on a page moves by them once", async (t) => {
+test("hosted sheet: rows put in by a save that lost are listed once, so undo on a page moves by them once", async (t) => {
   const { newHost, person } = setup(t), ann = person("ann"), two = newHost(), one = newHost(), K = KINDS.find((k) => k.type === "sheet");
   const at = `/api/artifacts/${(await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Plan" }, two)).body.id}/sheet`;
   const before = (await ann.call("GET", at, null, one)).body;
   const between = saveAfter(ann.ctx, async (k) => { if (!k) await send(two, ann.ctx, `${at}/ops`, { ops: K.theirs }); });
   const r = await send(one, between, `${at}/ops`, { ops: K.mine, batch: "mine-00001" });
-  assert.notEqual(r.body.run, before.run);
+  assert.equal(r.body.run, before.run);
+  assert.equal(r.body.seq, before.seq + 2);          // theirs and ours, as the row holds them
   const now = (await ann.call("GET", at, null, one)).body;
   assert.equal(now.run, r.body.run);
   assert.equal(now.moves.length, 1);

@@ -15,6 +15,7 @@ import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
+import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
@@ -139,7 +140,7 @@ export async function startDash(A, ctx = {}) {
     setVals: {}, tool: "select", panel: null, frame: null, next: null, versionFrame: null, cache: new Map(), results: new Map(), panelAsked: new Map(),
     calcs: [], report: null, pick: null, undo: [], printing: false, finds: new Map(), embed: null, pinsHidden: false,
   };
-  const [d3, runtime, formats, bridge] = await libs();
+  let [d3, runtime, formats, bridge] = await libs();
   async function followSystem(send = true) {
     const id = S.docs.look?.system?.designSystem;
     if (!id) return;
@@ -148,9 +149,15 @@ export async function startDash(A, ctx = {}) {
   }
   await followSystem(false);
   const H = new URLSearchParams(location.search);
+  // ?take=<filters as JSON>: the server's browser reads out what the page shows, for Turn into (lib/turn-page.mjs). What
+  // the frame answers is put on this page as text, and nothing the dashboard does then is saved.
+  const taking = bare && H.has("take");
+  if (taking) {
+    try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
+    formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
+  }
   const hash = decodeURIComponent(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
-  void H;
 
   // ---------- the page's parts
 
@@ -340,7 +347,7 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- data: the frame asks, the server runs the source
 
-  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = n in f.vals ? f.vals[n] : f.docs.params?.[n] ?? null; return o; };
+  const valsFor = (f, source) => { const o = {}; for (const n of blanksOf(source)) o[n] = Object.hasOwn(f.vals, n) ? f.vals[n] : own(f.docs.params, n) ?? null; return o; };
   const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
@@ -420,6 +427,7 @@ export async function startDash(A, ctx = {}) {
         f.ready = true; f.embeddable = m.embeddable || [];
         if (f === S.next) swapIn(f);
         if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode() }); }
+        if (taking) post(f, { t: "take" });
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info); break;
@@ -449,7 +457,8 @@ export async function startDash(A, ctx = {}) {
       case "params": f.vals = { ...(m.params || {}) }; if (f === S.frame) S.setVals = f.vals; paramsChanged(f, m.names || []); break;
       case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
       case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
-      case "rpc": rpc(f, m); break;
+      case "taken": if (taking && !document.getElementById("oa-taken")) document.body.append(Object.assign(document.createElement("script"), { type: "application/json", id: "oa-taken", textContent: safeJson({ page: m.page || null, error: m.error || null }) })); break;
+      case "rpc": if (taking) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
       case "key": onFrameKey(m); break;
       case "openthread": openThread(m.id); break;
       case "printready": doPrint(f, m.height); break;
@@ -618,6 +627,11 @@ export async function startDash(A, ctx = {}) {
     pencilBusy++;
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
+  }
+  // Are the words written with the pencil saved? Waits for them, 5 s at most.
+  async function pencilSaved() {
+    await Promise.race([pencilQ, new Promise((r) => setTimeout(r, 5000))]);
+    return !pencilBusy && !S.unsaved;
   }
   async function putWords(f, edits) {
     // with the ones that couldn't be saved before
@@ -1007,13 +1021,13 @@ export async function startDash(A, ctx = {}) {
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
     if (src.kind === "sqlite") lines.push(`<div class="dx-kv"><span>File</span><code>${esc(src.file)}</code></div>`, `<div class="dx-code"><pre><code>${esc(src.query)}</code></pre></div>`);
-    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(src.artifact)}</a></div>`, src.sheet ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><code>${esc(src.range)}</code></div>` : "");
+    if (src.kind === "sheet") lines.push(`<div class="dx-kv"><span>Sheet</span><a href="/a/${enc(src.artifact)}" target="_blank">${esc(src.artifact)}</a></div>`, src.sheet && !/^s\d+[a-z0-9]*$/.test(src.sheet) ? `<div class="dx-kv"><span>Tab</span><code>${esc(src.sheet)}</code></div>` : "", src.range ? `<div class="dx-kv"><span>Range</span><code>${esc(src.range)}</code></div>` : "");
     if (src.kind === "store") lines.push(`<div class="dx-kv"><span>Path</span><code>${esc(src.path)}</code></div>`);
     const names = blanksOf(src);
     if (names.length) {
       lines.push(`<div class="dx-gh sub">Filters</div>`);
       for (const n of names) {
-        const v = n in S.setVals ? S.setVals[n] : S.docs.params?.[n];
+        const v = Object.hasOwn(S.setVals, n) ? S.setVals[n] : own(S.docs.params, n);
         const rule = src.rules?.[n];
         lines.push(`<div class="dx-kv"><span>${esc(n)}</span><code>${esc(JSON.stringify(v ?? null))}</code>${rule ? `<em>${esc(ruleText(rule))}</em>` : `<em class="dx-muted">no rule</em>`}</div>`);
       }
@@ -1535,6 +1549,7 @@ export async function startDash(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
+      ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [

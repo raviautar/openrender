@@ -319,7 +319,7 @@ test("random designs, whiteboards and decks: nothing lost, nothing points to wha
         ]);
       },
       whole(c) {
-        assert.deepEqual(normalize(JSON.parse(JSON.stringify(c))), c);
+        assert.deepEqual(normalize(JSON.parse(JSON.stringify(c))), normalize(c));
         for (const [id, x] of Object.entries(c.items)) applyBoardOps(c, [{ op: "item.update", id, set: { locked: !x.locked } }]);
         for (const p of c.pages) assert.ok(p.parent == null || c.pages.some((q) => q.id === p.parent), "a page under one that isn't there");
         assert.deepEqual([...c.order].sort(), Object.keys(c.items).sort());

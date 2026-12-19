@@ -1,0 +1,218 @@
+// A PowerPoint file as a deck: the safe XML reader, what each part of a file becomes (lib/pptx-read.mjs), what is marked
+// and told, the design made from it (lib/deck-in.mjs), and the ways in: HTTP, the MCP tool and the CLI.
+// test/fixtures/every-kind.pptx was made for this with python-pptx: no one's own deck.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { startServer, ROOT } from "./helpers.mjs";
+import { zip, unzip } from "../lib/zip.mjs";
+import { readXml, kid, within, XmlError } from "../lib/xml-read.mjs";
+import { readPptx } from "../lib/pptx-read.mjs";
+import { isPptx } from "../lib/deck-in.mjs";
+import { findBrowser } from "../lib/thumbs.mjs";
+import { makeFileTools } from "../mcp/file-tools.mjs";
+import { linkGoal } from "../viewer/present.js";
+import { rescaleSlide, isSize, sizeOf } from "../viewer/slide-layouts.js";
+
+const FILE = path.join(ROOT, "test", "fixtures", "every-kind.pptx"), every = fs.readFileSync(FILE);
+
+// ---------- a small deck to say one thing with
+
+const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const rels = (list) => `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map(([id, type, to, out]) => `<Relationship Id="${id}" Type="${REL}/${type}" Target="${to}"${out ? ' TargetMode="External"' : ""}/>`).join("")}</Relationships>`;
+// slides: the shapes' XML of each, or {xml, rels, notes, hidden, after}. files: more of them.
+function deck(slides, files = {}, { size = [12192000, 6858000], pres = "" } = {}) {
+  const f = {
+    "_rels/.rels": rels([["rId1", "officeDocument", "ppt/presentation.xml"]]),
+    "ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="s${i + 1}"/>`).join("")}</p:sldIdLst><p:sldSz cx="${size[0]}" cy="${size[1]}"/>${pres}</p:presentation>`,
+    "ppt/_rels/presentation.xml.rels": rels(slides.map((_, i) => [`s${i + 1}`, "slide", `slides/slide${i + 1}.xml`])),
+  };
+  slides.forEach((s, i) => {
+    const o = typeof s === "string" ? { xml: s } : s;
+    f[`ppt/slides/slide${i + 1}.xml`] = `<p:sld ${NS}${o.hidden ? ' show="0"' : ""}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${o.xml}</p:spTree></p:cSld>${o.after || ""}</p:sld>`;
+    if (o.rels) f[`ppt/slides/_rels/slide${i + 1}.xml.rels`] = rels(o.rels);
+  });
+  return zip(Object.entries({ ...f, ...files }).map(([name, data]) => ({ name, data: Buffer.from(data) })), { deflate: true });
+}
+const at = (x, y, w, h, more = "") => `<a:xfrm${more}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
+const box = (text, pr = "", nv = "") => `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box">${nv}</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at(635000, 635000, 1270000, 635000)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${pr}</p:spPr><p:txBody><a:bodyPr/>${text}</p:txBody></p:sp>`;
+const one = (...a) => readPptx(deck(...a)), body = (d, n = 0) => d.slides[n].html.replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/g, "");
+
+// ---------- the XML
+
+test("XML: prefixes are the known ones whatever the file calls them; entities and a DOCTYPE are refused", () => {
+  const t = readXml('<x:a xmlns:x="http://schemas.openxmlformats.org/drawingml/2006/main" k="1 &lt; 2 &#x41;"><x:b>Hi &amp; bye</x:b><!-- no --><x:b><![CDATA[<i>]]></x:b></x:a>');
+  assert.deepEqual([t.n, t.a.k, kid(t, "a:b").t, within(t, "a:b").length], ["a:a", "1 < 2 A", "Hi & bye", 2]);
+  assert.equal(within(t, "a:b")[1].t, "<i>");
+  for (const bad of ['<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>', "<a><b></a>", "<a", ""]) assert.throws(() => readXml(bad), XmlError, bad);
+});
+
+// ---------- what a file becomes
+
+test("a whole deck: slides in order, notes, a hidden slide, its theme, its pictures and charts, and what it says is missing", () => {
+  const d = readPptx(every);
+  assert.deepEqual([d.size, d.slides.length, d.slides.map((s) => !!s.skip).lastIndexOf(true)], ["16:9", 7, 6]);
+  assert.equal(d.slides[0].notes, "Say hello.\nThen the numbers.");
+  assert.match(body(d), /<h1 class="t-display"[^>]*>Quarterly review<\/h1>/);
+  assert.match(d.theme, /--accent: #4f81bd/);
+  const bullets = body(d, 1);
+  assert.equal((bullets.match(/oa-bullet/g) || []).length, 5);
+  assert.match(bullets, /margin-left: 117px[^>]*>A level below/);
+  assert.match(bullets, /<span style="color: #c80000">red <\/span>/);
+  assert.match(bullets, /<a href="https:\/\/example\.com\/a\?b=1&amp;c=2" target="_blank" rel="noopener"/);
+  assert.match(body(d, 4), /<td[^>]* colspan="2"|<td colspan="2"/);
+  const charts = [...body(d, 5).matchAll(/data-oa-chart="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&")));
+  assert.deepEqual(charts.map((c) => c.type).slice(0, 5), ["bar", "column", "line", "pie", "stacked"]);
+  assert.deepEqual(charts[0].series[0], { name: "2025", values: [12.5, 8, 15, 6], unit: "" });
+  // a radar chart has no kind here: a marked place that says so, its numbers kept, and a line in the report
+  assert.match(body(d, 5), /<div class="t-caption oa-missing" data-oa-missing data-oa-placeholder="Radar chart: OpenRender has no radar chart" data-oa-chart="/);
+  assert.deepEqual(d.skipped, ["Slide 6: a radar chart isn't drawn: OpenRender has no radar chart"]);
+  assert.equal(d.media.size, 1, "one picture used three times is kept once");
+  assert.match(body(d, 6), /overflow: hidden"><img src="\.\.\/assets\/\w+\.png"/, "a crop about one side");
+  for (const s of d.slides) assert.doesNotMatch(s.html, /NaN|undefined|Infinity|\[object/);
+});
+
+test("words: styles, a break, levels and numbers; places and sizes in slide pixels", () => {
+  const p = (pr, r) => `<a:p>${pr}${r}</a:p>`, r = (t, pr = "") => `<a:r><a:rPr lang="en"${pr}/><a:t>${t}</a:t></a:r>`;
+  const d = one([box(p("", r("Plain ") + r("bold", ' b="1"') + "<a:br/>" + r("a &lt;b&gt; tag", ' i="1" u="sng" sz="4000"')) + p('<a:pPr algn="r"><a:buAutoNum type="arabicPeriod"/></a:pPr>', r("One")) + p('<a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr>', r("Two")))]);
+  const h = body(d);
+  assert.match(h, /left: 100px; top: 100px; width: 200px/);
+  assert.match(h, /<span style="[^"]*font-weight: 700[^"]*">bold<\/span><br>/);
+  assert.match(h, /<p style="font-size: 80px; font-style: italic[\s\S]*<span style="text-decoration: underline">a &lt;b&gt; tag<\/span>/);
+  assert.match(h, /text-align: right[^"]*"[^>]*>One/);
+  assert.deepEqual(d.skipped, []);
+});
+
+test("shapes, a line with an arrow, a group turned and stretched, a hidden thing, a link to a slide", () => {
+  const shape = (x, kind, more = "") => `<p:sp><p:nvSpPr><p:cNvPr id="3" name="S"${more}/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at(x, 0, 635000, 635000)}<a:prstGeom prst="${kind}"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></p:spPr></p:sp>`;
+  const d = one([{
+    xml: `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="9" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="1270000" y="1270000"/><a:ext cx="2540000" cy="635000"/><a:chOff x="0" y="0"/><a:chExt cx="1270000" cy="635000"/></a:xfrm></p:grpSpPr>${shape(0, "ellipse")}${shape(635000, "star5")}</p:grpSp>${shape(0, "rect", ' hidden="1"')}
+      <p:cxnSp><p:nvCxnSpPr><p:cNvPr id="4" name="L"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${at(0, 3175000, 1270000, 0)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="38100"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>`
+      + box("<a:p><a:r><a:t>Next</a:t></a:r></a:p>", "", '<a:hlinkClick r:id="j" action="ppaction://hlinksldjump"/>'),
+    rels: [["j", "slide", "slide2.xml"]],
+  }, ""]);
+  const h = body(d);
+  assert.match(h, /<div data-oa-group style="position: absolute; left: 200px; top: 200px; width: 400px; height: 100px">\n\s*<div data-oa-shape="ellipse" style="position: absolute; left: 0px; top: 0px; width: 200px; height: 100px/);
+  assert.match(h, /data-oa-shape="star5" style="[^"]*clip-path: polygon\(/);
+  assert.match(h, /data-oa-shape="(line|arrow)"|<svg/);
+  assert.doesNotMatch(h, /data-oa-shape="rect"/);
+  assert.match(h, /<a href="#slide-s2"/);
+});
+
+test("what can't be read is a marked place and a line, never silence; the file's own size is kept", () => {
+  const pic = (id) => `<p:pic><p:nvPicPr><p:cNvPr id="5" name="P" descr="Our plan"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${id}"/></p:blipFill><p:spPr>${at(0, 0, 6350000, 635000)}</p:spPr></p:pic>`;
+  const d = one([{ xml: pic("a") + pic("b") + pic("c"), rels: [["a", "image", "../media/x.emf"], ["b", "image", "https://example.com/x.png", true], ["c", "image", "../media/none.png"]] }], { "ppt/media/x.emf": "\x01\0\0\0EMF" }, { size: [6858000, 9144000] });
+  const h = body(d);
+  assert.equal((h.match(/data-oa-missing/g) || []).length, 3);
+  assert.match(h, /data-oa-placeholder="Picture “Our plan”: /);
+  assert.doesNotMatch(h, /<img|example\.com/);
+  assert.equal(d.skipped.length >= 2, true, d.skipped.join("\n"));
+  for (const s of d.skipped) assert.match(s, /^Slide 1: /);
+  assert.equal(d.size, "1080x1440");
+  assert.ok(isSize(d.size));
+  assert.deepEqual([sizeOf(d.size).w, sizeOf(d.size).h], [1080, 1440]);
+});
+
+test("files that aren't one are refused in words a person can act on", () => {
+  assert.throws(() => readPptx(zip([{ name: "word/document.xml", data: Buffer.from("<a/>") }])), /PowerPoint/);
+  assert.equal(isPptx(every), true);
+  assert.equal(isPptx(zip([{ name: "canvas.json", data: Buffer.from("{}") }])), false);
+  assert.equal(isPptx(Buffer.from("hello")), false);
+  const old = Buffer.alloc(600); old.writeUInt32BE(0xd0cf11e0, 0);
+  assert.equal(isPptx(old), true);
+  assert.throws(() => readPptx(old), /\.pptx/);
+});
+
+// ---------- the deck's own parts
+
+test("a group's things go along when the deck changes shape", () => {
+  const h = '<body class="slide"><div data-oa-group style="position: absolute; left: 960px; top: 100px; width: 400px; height: 100px"><div style="position: absolute; left: 200px; top: 0px; width: 100px; height: 100px"></div></div></body>';
+  assert.match(rescaleSlide(h, "16:9", "4:3"), /left: 720px; top: 100px; width: 300px[\s\S]*left: 150px; top: 0px; width: 75px/);
+});
+
+test("a link while presenting: a slide of the show, an address, or nowhere", () => {
+  const list = [{ id: "a", file: "slide-a.html" }, { id: "b", file: "slide-b.html" }];
+  assert.deepEqual(linkGoal("#slide-b", list), { slide: 1 });
+  assert.equal(linkGoal("#slide-zz", list), null);
+  assert.deepEqual(linkGoal("https://example.com/x", list), { open: "https://example.com/x" });
+  for (const bad of ["javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "/a/x", "", null, {}]) assert.equal(linkGoal(bad, list), null, String(bad));
+});
+
+// ---------- the ways in
+
+let S;
+before(async () => { S = await startServer({ watch: false }); });
+after(async () => { await S.stop(); });
+const post = (buf, q = "file=Review.pptx") => fetch(`${S.url}/api/artifacts/import?${q}`, { method: "POST", headers: { "content-type": "application/zip" }, body: buf });
+
+test("the same import sent again gives the same deck with its report, in the folder it was made for; without an id it is another one", async () => {
+  const f = await (await fetch(`${S.url}/api/folders`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Talks" }) })).json();
+  const q = `file=Review.pptx&mid=import-0001&folder=${f.id}`, a = await (await post(every, q)).json(), b = await (await post(every, q)).json();
+  assert.equal(b.id, a.id);
+  assert.deepEqual([b.url, b.skipped, b.slides], [a.url, a.skipped, a.slides]);
+  assert.equal((await (await fetch(`${S.url}/api/artifacts/${a.id}`)).json()).folder, f.id);
+  assert.notEqual((await (await post(every)).json()).id, a.id);
+  await fetch(`${S.url}/api/artifacts/${a.id}`, { method: "DELETE" });
+  assert.notEqual((await (await post(every, q)).json()).id, a.id, "deleted since: made again");
+});
+
+test("over HTTP: an ordinary deck that takes ops, undoes and exports; refused whole, with nothing left behind", async () => {
+  const res = await post(every), r = await res.json();
+  assert.equal(res.status, 201);
+  assert.deepEqual([r.type, r.title, r.slides, r.skipped.length], ["slides", "Review", 7, 1], "the file's name, where its title is only PowerPoint's");
+  assert.equal((await (await post(every, "title=Mine&file=x.pptx")).json()).title, "Mine");
+  const d = await (await fetch(`${S.url}/api/artifacts/${r.id}/deck`)).json();
+  assert.deepEqual(d.deck.slides.map((s) => s.id), ["s1", "s2", "s3", "s4", "s5", "s6", "s7"]);
+  const ops = await fetch(`${S.url}/api/artifacts/${r.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "slide.move", slide: "s7", to: 0 }, { op: "deck.update", size: "4:3" }] }) });
+  assert.equal(ops.status, 200, await ops.text());
+  const lame = await (await post(deck([box("<a:p/>"), box("<a:p><a:r><a:t>Two</a:t></a:r></a:p>")], { "ppt/slides/slide1.xml": "<!DOCTYPE a><a/>" }))).json();
+  assert.deepEqual([lame.slides, lame.skipped.length > 0 && /^Slide 1: /.test(lame.skipped[0])], [2, true], "one slide that can't be read is said, and the rest comes in");
+  const count = async () => Object.values(await (await fetch(`${S.url}/api/artifacts`)).json()).flat().length, before = await count();
+  assert.ok(before > 1);
+  const bad = await post(deck([box("<a:p/>")], { "ppt/presentation.xml": "<!DOCTYPE a><a/>" }));
+  assert.equal(bad.status, 400);
+  assert.match((await bad.json()).error, /^Can't (read|import) this file: /);
+  assert.equal(await count(), before);
+});
+
+test("an exported deck comes back the same", { skip: !findBrowser() && "no Chrome on this computer" }, async () => {
+  const json = (m, p, b) => fetch(S.url + p, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((x) => x.json());
+  const a = await json("POST", "/api/artifacts", { type: "slides", title: "There and back" });
+  await json("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [
+    { op: "slide.add", id: "one", layout: "title", text: { title: "Hello", subtitle: "And more" }, notes: "Say it\ntwice", transition: "magic" },
+    { op: "slide.add", id: "two", layout: "bullets", text: { title: "Why", points: ["First", "Second"] }, transition: "fade" },
+    { op: "slide.add", id: "three", html: '<p class="t-body">See <a href="https://example.com/">the site</a> or <a href="#slide-one">the start</a></p><div data-oa-shape="rounded" style="position: absolute; left: 200px; top: 400px; width: 300px; height: 200px; background: #ff0000; display: flex; align-items: center; justify-content: center">In it</div>' },
+    { op: "section.add", name: "Opening", slides: ["one", "two"] }] });
+  const out = Buffer.from(await (await fetch(`${S.url}/api/artifacts/${a.id}/export?format=pptx`)).arrayBuffer());
+  const r = await (await post(out, "file=Other%20name.pptx")).json();
+  assert.equal(r.title, "There and back");
+  assert.deepEqual(r.skipped, []);
+  const was = (await (await fetch(`${S.url}/api/artifacts/${a.id}/deck`)).json()).deck.slides.filter((s) => ["one", "two", "three"].includes(s.id));
+  const d = (await (await fetch(`${S.url}/api/artifacts/${r.id}/deck`)).json()).deck, mine = d.slides.slice(-3);
+  assert.deepEqual(mine.map((s) => [s.notes || "", s.transition || "none"]), was.map((s) => [s.notes || "", s.transition || "none"]));
+  assert.deepEqual(d.sections.map((s) => s.name).includes("Opening"), true);
+  const read = async (s) => (await fetch(`${S.url}/api/artifacts/${r.id}/files/project/${s.file}`)).text();
+  assert.match(await read(mine[0]), /class="t-display"[^>]*>Hello</);
+  assert.match(await read(mine[1]), /oa-bullet[\s\S]*First[\s\S]*oa-bullet[\s\S]*Second/);
+  const h = await read(mine[2]);
+  assert.match(h, /href="https:\/\/example\.com\/"/);
+  assert.match(h, new RegExp(`href="#slide-${mine[0].id}"`));
+  assert.match(h, /<div[^>]*data-oa-shape="rounded"[^>]*left: 200px; top: 400px; width: 300px; height: 200px[^>]*background: #ff0000[^>]*>In it<\/div>/);
+});
+
+test("for agents: import_deck and openrender import say what came and what differs", async () => {
+  const client = { call: (m, p, b) => fetch(S.url + p, { method: m, body: b }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }) };
+  const make = (platform) => makeFileTools({ client, link: (u) => `http://or.test${u}`, agent: () => "Codex", platform, ToolError: Error }).handlers;
+  const said = await make().import_deck({ path: FILE });
+  assert.match(said, /^Made the deck "every-kind" \(\w+\): 7 slides\nhttp:\/\/or\.test\/a\/\w+\nWhat differs from the file[^\n]*\n- Slide 6: a radar chart/);
+  await assert.rejects(make().import_deck({ path: path.join(S.base, "none.pptx") }), /cannot read/);
+  await assert.rejects(make("hosted").import_deck({ path: FILE }), /New, Import a PowerPoint/);
+  const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), "import", FILE, "From a shell"], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "" } });
+  let out = "";
+  p.stdout.on("data", (x) => (out += x));
+  assert.equal(await new Promise((r) => p.on("close", r)), 0);
+  assert.match(out, /^Made the deck "From a shell" \(\w+\): 7 slides\n/);
+});

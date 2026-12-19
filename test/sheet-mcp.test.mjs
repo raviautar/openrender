@@ -249,3 +249,18 @@ test("an agent fills a range from a file, refreshes it, is told what it would wr
   assert.match(c.err, /say which/);
   fs.rmSync(dir, { recursive: true });
 });
+
+test("an agent that writes after someone moved the rows it read is told so, and only then", async () => {
+  const a = await C.ok("create_artifact", { type: "sheet", title: "Moved" });
+  await C.ok("set_cells", { id: a.id, at: "A1", values: [["Tea"], ["Milk"]] });
+  await C.ok("get_sheet", { id: a.id });
+  await C.ok("edit_sheet", { id: a.id, ops: [{ op: "rows.insert", at: 1 }] });
+  assert.doesNotMatch(await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] }), /may not be the ones/, "its own");
+  await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "C1", values: [["x"]] }], client: "page" });
+  assert.doesNotMatch(await C.ok("set_cells", { id: a.id, at: "B2", values: [[3]] }), /may not be the ones/, "a cell written moves nothing");
+  await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "rows.insert", at: 2, count: 2 }], client: "page" });
+  assert.match(await C.ok("set_cells", { id: a.id, at: "B3", values: [[4]] }), /may not be the ones you meant/);
+  assert.match((await C.ok("edit_sheet", { id: a.id, ops: [{ op: "cells.clear", range: "B3" }] })).note, /Read it with get_sheet/);
+  await C.ok("get_sheet", { id: a.id });
+  assert.doesNotMatch(await C.ok("set_cells", { id: a.id, at: "B5", values: [[4]] }), /may not be the ones/);
+});

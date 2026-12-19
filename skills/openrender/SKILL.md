@@ -31,11 +31,19 @@ The user edits while you work, and other agents may too. Read again before each 
 - Folders and the archive keep the user's home page tidy: `list_folders`, `edit_folder {action: create | update | delete}`, and `organize_artifact {id, folder, archived, pinned}` (a folder by id or name; `folder: null` takes it out). Deleting a folder keeps what's in it. Move, archive or pin only what the user asked you to. The hosted site has no folders or archive yet and says so.
 - The user sees you work: who is writing and where, what just changed, and then a card with your name on it ("Claude changed this") and Undo. Your writes less than a minute apart are one change there, so make an edit in one go, not spread over minutes.
 - Got something wrong, or the user says undo that? `undo_change {id}` takes back just your last change and keeps everything the user did since; `list_changes {id}` shows your changes, each with its text before and after. When the user edited the same place since, nothing is undone and you get the list: ask them, then call again with `overlaps`. Don't undo by writing the old text back, and don't restore a version for it: both lose what came after.
-- `export_artifact {id, format}` saves an artifact as a file (HTML, PDF, PowerPoint, Word, Excel and so on, whatever its type has) and `import_design {path}` makes a design from a .zip. Tell the user what the answer says could not come along.
+- `export_artifact {id, format}` saves an artifact as a file (HTML, PDF, PowerPoint, Word, Excel and so on, whatever its type has) and `import_design {path}` makes a design from a .zip and `import_deck {path}` a deck from a PowerPoint file. Tell the user what the answer says could not come along.
 - `rename_artifact`, `duplicate_artifact`; `delete_artifact` only when the user asks.
 - `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`. Comments, suggestions and the timer are kept by OpenRender: they have their own tools and can't be written as files.
 - A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill. It also covers reading, loading and clearing what a render saved.
 - When the user asks you to look at their comments or chat, work through them as the comments skill says.
+
+## Turn one render into another
+
+`turn_into {id, to}` makes a new render beside the original, offline, from what is there: slides to a doc or a design, a doc to slides, a whiteboard to a doc or slides, a sheet to a dashboard (`to: "data"`, its numbers live from the sheet), a dashboard to a doc or slides (`params` for its filters). It rewrites nothing. `left` lists what had no place; the new one lists it at its end too. The original is never changed.
+
+- Use it when the person wants the same content in another form, or a first draft fast. Then read the new one, and fix what reads badly: a slide that is a wall of text, a heading that only labels, a chart nobody needs.
+- Write the new render yourself, from the original, when it has to be told another way: a pitch from a long doc, a plan from a messy board, a summary for someone else, slides in their design system. The result of `turn_into` is the content, not the story.
+- Say what was left out, and give the link.
 
 ## Good to know
 

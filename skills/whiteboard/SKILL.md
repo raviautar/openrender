@@ -76,6 +76,10 @@ Every call is one batch: it lands whole or not at all, and an error says which i
 
 A comment on a whiteboard can sit on an item: `anchor.item` with its `kind`, `text` and `section` (see the comments skill).
 
+## Into a doc or slides
+
+`turn_into {id, to: "doc" | "slides"}` keeps a board's sections, its flows (on slides as boxes and arrows; in a doc a plain flow becomes a Mermaid diagram, one whose arrows go round a drawing and a list of steps), its tables and its votes. It works best on a board with titled sections and arrows that are tied to items (`from` and `to`); loose stickies come out as one list. When the person wants the outcome of a workshop and not its stickies, read the board and write the doc yourself.
+
 ## The file
 
 `whiteboard.json`: `{v: 2, pages: [{id, name, parent?}], items: {id: item}, order: [ids, back to front]}`. Write it through ops when the user may be editing.

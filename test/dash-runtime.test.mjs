@@ -333,3 +333,16 @@ test("muted chart marks are a colour whatever way the look writes it", async () 
   assert.equal(muted("#5b6880"), "#5b688099");
   for (const c of ["#567", "#5b6880ff", "oklch(0.5 0.02 250)", "gray"]) assert.equal(muted(c), `color-mix(in srgb, ${c} 60%, transparent)`);
 });
+
+test("a source, a filter and a field called constructor are there only when the page has them", async () => {
+  const dom = page(`<b data-source="sales" data-row="0" data-field="constructor">7</b><i data-source="toString" data-field="a">1</i>`, { datasets: { sales: {} } });
+  dom.run(`dash.setParams({ constructor: null, valueOf: null });`);
+  await tick();
+  assert.deepEqual(sent(dom, "need").flatMap((m) => plain(m.ids)), ["sales"], "only the source there is, is asked for");
+  assert.equal(sent(dom, "params").length, 0, "a filter nobody set isn't there to clear");
+  dom.win.send({ t: "data", results: { sales: ok([{ amount: 7 }]) } });
+  await tick(500);
+  const said = lastReport(dom).check.page.map((p) => p.what);
+  assert.ok(said.some((p) => /sales has no field constructor/.test(p)), said.join());
+  assert.ok(said.some((p) => /"toString" names no dataset or calc/.test(p)), said.join());
+});

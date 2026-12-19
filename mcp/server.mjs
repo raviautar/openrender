@@ -126,8 +126,19 @@ async function ensureServer() {
   linkBase = publicBase(own.port);
 }
 
-function whenReady() {
-  if (!ready) ready = ensureServer().catch((e) => { ready = null; throw e; });
+// A server that was there and stopped is most likely being started again (an update, a restart): wait for it rather than
+// take its port, maybe over another data folder than its own, and keep it from coming back. How long: BACK_MS, more than
+// the 10 s a service manager leaves between two starts. An access token it asks for, or another answer, ends the wait.
+const BACK_MS = process.env.OPENRENDER_BACK_MS ? Number(process.env.OPENRENDER_BACK_MS) : 15000;
+async function comesBack() {
+  for (const end = Date.now() + BACK_MS; Date.now() < end; await sleep(200)) {
+    try { await (await fetch(base + "/api/info", { signal: AbortSignal.timeout(2000), headers: AUTH })).arrayBuffer(); return; } catch {}
+    if (liveOwner(defaultDataDir())?.url) return;        // it runs elsewhere now: ensureServer() finds it
+  }
+}
+
+function whenReady(again = false) {
+  if (!ready) ready = (again && !own ? comesBack() : Promise.resolve()).then(ensureServer).catch((e) => { ready = null; throw e; });
   return ready;
 }
 
@@ -143,6 +154,7 @@ const SESSION = "s" + crypto.randomBytes(8).toString("hex");
 const client = {
   async call(method, p, body, { raw = false, type, file = false, ms = CALL_MS } = {}) {
     await whenReady();
+    const was = ready;
     const send = async () => {
       const res = await fetch(base + p, {
         method,
@@ -166,8 +178,9 @@ const client = {
       if (timedOut(e)) throw new ToolError(`${broke(e, ms)}; it may be busy, so try again in a moment.`);
     }
     // The server went away (it was stopped, say): find or start one again, then try once more.
-    ready = null;
-    await whenReady();
+    // Calls that ran into it together wait for the same one.
+    if (ready === was) ready = null;
+    await whenReady(true);
     try { return await send(); } catch (e) {
       if (e instanceof ToolError) throw e;
       throw new ToolError(neverSent(e) ? `cannot reach OpenRender at ${base}: ${e.cause?.code || e.message}`

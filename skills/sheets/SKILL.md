@@ -111,6 +111,10 @@ The first argument is the column field's range, or empty. Then pairs of a kind a
 
 Build one with `pivot.add` rather than typing the formula: it finds fields by header text (or column letter), checks them, and puts the pivot on its own sheet. Change it with `pivot.update`. `get_sheet` on that sheet lists each pivot under "Pivot tables" with where it sits, what it spills over, its data, fields and formula. In Excel a pivot goes out as its values; a file with a PIVOT formula opens as a working pivot.
 
+## Into a dashboard
+
+`turn_into {id, to: "data"}` makes a dashboard that reads this sheet live: the totals of the main table against the period before or with the highest, the sheet's own charts (or one its columns ask for), filters on columns whose words repeat, every row, and loose cells at the end. It needs a row of names over each table. Then check that the sentence at the top says what matters, and change it with the data skill when it doesn't.
+
 ## Good to know
 
 - A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill. A comment goes along when its row or column moves or is sorted. `gone: true` means its row or column was deleted.

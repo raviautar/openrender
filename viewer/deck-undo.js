@@ -18,6 +18,7 @@
 
 import { textHash } from "./board-source.js";
 import { rescaleSlide } from "./slide-layouts.js";
+import { dict } from "./own.js";
 
 const SINCE = "it was changed since";
 const FIELDS = ["notes", "skip", "transition", "section", "layout"];
@@ -36,7 +37,9 @@ function findPlace(list, near) {
   return j >= 0 ? j : Math.max(0, Math.min(list.length, near.index || 0));
 }
 
-export const sectionsNow = (d) => ({
+// {sections, assign}, looked up by the ids of sections and slides alone.
+const byId = (x) => ({ sections: dict({ ...x?.sections }), assign: dict({ ...x?.assign }) });
+export const sectionsNow = (d) => byId({
   sections: Object.fromEntries(d.sections.map((s, at) => [s.id, { name: s.name, at }])),
   assign: Object.fromEntries(d.slides.map((s) => [s.id, s.section ?? null])),
 });
@@ -114,20 +117,20 @@ export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, c
       return { id: s.id, index, undo: [{ op: "undo.moved", slide: s.id, near: left, left: placeNear(d, s) }] };
     }
     case "undo.sections": {
-      const before = sectionsNow(d), was = op.was || {}, now = op.now || {};
+      const before = sectionsNow(d), was = byId(op.was), now = byId(op.now);
       const kept = new Set();       // sections that were added and are someone else's too by now
       const has = (id) => d.sections.some((x) => x.id === id);
-      for (const [id, w] of Object.entries(was.sections || {}).sort((a, b) => (a[1]?.at ?? 0) - (b[1]?.at ?? 0))) {
-        const n = now.sections?.[id] || null, i = d.sections.findIndex((x) => x.id === id);
+      for (const [id, w] of Object.entries(was.sections).sort((a, b) => (a[1]?.at ?? 0) - (b[1]?.at ?? 0))) {
+        const n = now.sections[id] || null, i = d.sections.findIndex((x) => x.id === id);
         if (!w) {
           if (i < 0) continue;
-          if (d.sections[i].name !== n?.name || d.slides.some((s) => s.section === id && now.assign?.[s.id] !== id)) kept.add(id);
+          if (d.sections[i].name !== n?.name || d.slides.some((s) => s.section === id && now.assign[s.id] !== id)) kept.add(id);
           else d.sections.splice(i, 1);
         } else if (!n) { if (i < 0) d.sections.splice(Math.min(w.at ?? d.sections.length, d.sections.length), 0, { id, name: w.name }); }
         else if (i >= 0 && d.sections[i].name === n.name) d.sections[i].name = w.name;
       }
       for (const s of d.slides) {
-        if (!(s.id in (was.assign || {})) || (s.section ?? null) !== (now.assign?.[s.id] ?? null) || kept.has(s.section)) continue;
+        if (!(s.id in was.assign) || (s.section ?? null) !== (now.assign[s.id] ?? null) || kept.has(s.section)) continue;
         const to = was.assign[s.id];
         if (to != null && has(to)) s.section = to; else if (to == null) delete s.section;
       }

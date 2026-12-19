@@ -1,0 +1,121 @@
+// OpenRender sheets: what each field of a cell, a column, a table, a chart may hold. An op's cells go through here, and
+// one of the wrong kind is refused in words; a file written by hand or by an agent skips the ops, so what can't be read
+// in it is left out and everything after (the engine, the grid, the Excel and CSV files) finds the kinds it knows.
+//
+//   fitCell(cell, bad)           the cell with every field of its kind ("14" as a size is 14), the same object when it
+//                                is. bad(words) is told of a field that doesn't fit, which is then left out
+//   fitOptions(list, bad)        a dropdown's options: [{label, color?}], from names alone too
+//   fitSizes, fitFrozen, fitTable, fitChart, fitRule      the parts of a sheet's file
+
+import { parseAddr, addr, colIndex, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { own } from "./own.js";
+
+export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "scatter"];
+export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
+const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br"];
+
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const numOf = (v) => { const n = typeof v === "string" && v.trim() ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) ? n : null; };
+const wordOf = (v) => (typeof v === "string" ? v : numOf(v) != null ? String(v) : null);
+const quiet = () => {};
+// o with some of its fields as given here, undefined for one that goes; o itself when that changes nothing.
+function withFields(o, fields) {
+  const diff = Object.entries(fields).filter(([k, v]) => (v === undefined ? Object.hasOwn(o, k) : own(o, k) !== v));
+  if (!diff.length) return o;
+  const out = { ...o };
+  for (const [k, v] of diff) if (v === undefined) delete out[k]; else out[k] = v;
+  return out;
+}
+
+// ---------- a cell
+
+function fitStyle(s, bad) {
+  if (!isObj(s)) return bad('s is an object: {b: true, fill: "#fde68a", ...}');
+  const out = {};
+  for (const k of FLAGS) if (own(s, k) != null) {
+    if (![true, false, 1, 0].includes(s[k])) bad(`${k} is true or false`);
+    out[k] = s[k] ? true : undefined;
+  }
+  for (const k of TEXTS) if (own(s, k) != null && typeof s[k] !== "string") out[k] = bad(`${k} is text`);
+  if (own(s, "size") != null) { const n = numOf(s.size); out.size = n > 0 ? clamp(n, 1, 409) : bad("size is a number"); }
+  return withFields(s, out);
+}
+export function fitOptions(list, bad = quiet) {
+  if (!Array.isArray(list)) return bad("options is a list: [{label, color}]");
+  const out = list.map((o) => {
+    const label = wordOf(isObj(o) ? o.label ?? "" : o);
+    if (label == null) { bad("options is a list: [{label, color}]"); return null; }
+    if (isObj(o) && o.color != null && typeof o.color !== "string") bad("an option's color is text");
+    return isObj(o) && typeof o.label === "string" ? withFields(o, { color: typeof o.color === "string" && o.color ? o.color : undefined }) : { label };
+  }).filter((o) => o?.label);
+  return out.length === list.length && out.every((o, i) => o === list[i]) ? list : out;
+}
+export function fitCell(cell, bad = quiet) {
+  // a value alone
+  if (!isObj(cell)) return Array.isArray(cell) || cell == null ? null : typeof cell === "string" && /^=./.test(cell) ? { f: cell } : { v: cell };
+  const out = {}, has = (k) => own(cell, k) != null;
+  if (has("v") && !["string", "boolean"].includes(typeof cell.v) && numOf(cell.v) == null) {
+    bad("v is a number, text, or true or false");
+    out.v = typeof cell.v === "object" ? (typeof cell.v.error === "string" ? cell.v.error : JSON.stringify(cell.v)) : undefined;
+  }
+  if (has("f") && !(typeof cell.f === "string" && /^=./.test(cell.f))) {
+    bad("f is a formula that starts with =");
+    out.f = typeof cell.f === "string" && /^[^=]/.test(cell.f) ? `=${cell.f}` : undefined;
+  }
+  if (has("fmt") && typeof cell.fmt !== "string") out.fmt = bad("fmt is a number format like 0.00 or yyyy-mm-dd");
+  if (has("s")) out.s = fitStyle(cell.s, bad);
+  if (has("type") && !CELL_TYPES.includes(cell.type)) out.type = bad(`type is one of ${CELL_TYPES.join(", ")}`);
+  if (has("options")) out.options = fitOptions(cell.options, bad);
+  if (has("protected") && cell.protected !== true) out.protected = cell.protected ? true : undefined;
+  return withFields(cell, out);
+}
+
+// ---------- the rest of a sheet's file
+
+// {B: {w, hidden?}} or {"2": {h, hidden?}}; a size alone is the width or the height.
+export function fitSizes(bag, axis) {
+  const out = {}, size = axis === "cols" ? "w" : "h";
+  for (const [k, v] of Object.entries(isObj(bag) ? bag : {})) {
+    const i = axis === "cols" ? (/^[A-Za-z]{1,3}$/.test(k) ? colIndex(k) : -1) : /^\d{1,7}$/.test(k) ? Number(k) - 1 : -1;
+    if (i < 0 || i >= (axis === "cols" ? MAX_COLS : MAX_ROWS)) continue;
+    const o = isObj(v) ? v : { [size]: v };
+    const px = (n) => (n > 0 ? clamp(n, 1, 2000) : undefined);
+    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") ? true : undefined });
+    if (Object.keys(fit).length) out[axis === "cols" ? colName(i) : String(i + 1)] = fit;
+  }
+  return out;
+}
+export function fitFrozen(f) {
+  const whole = (v, max) => clamp(Math.floor(numOf(v) ?? 0), 0, max - 1);
+  return { rows: whole(f?.rows, MAX_ROWS), cols: whole(f?.cols, MAX_COLS) };
+}
+
+const idOf = (x) => wordOf(own(x, "id")) ?? undefined;
+export function fitTable(t) {
+  const filters = {};
+  for (const [k, f] of Object.entries(isObj(t.filters) ? t.filters : {})) {
+    if (!/^\d{1,5}$/.test(k) || !isObj(f)) continue;
+    const values = Array.isArray(f.values) ? f.values.map((v) => (v == null ? "" : wordOf(v) ?? String(v))) : undefined;
+    const fit = withFields(f, { values: values && f.values.every((v, i) => v === values[i]) ? f.values : values, op: typeof f.op === "string" ? f.op : undefined, value: wordOf(f.value) == null ? undefined : f.value, value2: wordOf(f.value2) == null ? undefined : f.value2 });
+    if (fit.values || fit.op) filters[k] = fit;
+  }
+  return { ...withFields(t, { id: idOf(t), name: wordOf(t.name) || undefined, query: wordOf(t.query) || undefined, filters: undefined }), ...(Object.keys(filters).length ? { filters } : {}) };
+}
+export function fitChart(c) {
+  const at = typeof c.at === "string" ? parseAddr(c.at) : null, flag = (v) => (typeof v === "boolean" ? v : undefined);
+  return {
+    ...withFields(c, {
+      id: idOf(c), type: CHART_TYPES.includes(c.type) ? c.type : "bar", range: typeof c.range === "string" ? c.range : "", at: at ? addr(at.r, at.c) : "A1",
+      title: wordOf(c.title) || undefined, legend: flag(c.legend), head: flag(c.head), labels: flag(c.labels), stacked: c.stacked ? true : undefined, byRows: c.byRows ? true : undefined,
+    }),
+    dx: numOf(c.dx) ?? 0, dy: numOf(c.dy) ?? 0, w: clamp(numOf(c.w) ?? 400, 160, 2400), h: clamp(numOf(c.h) ?? 240, 120, 1600),
+  };
+}
+// A conditional format's rule.
+export function fitRule(rule, bad = quiet) {
+  const out = {};
+  for (const k of ["value", "value2", "min", "max", "mid"]) if (own(rule, k) != null && !["string", "number", "boolean"].includes(typeof rule[k])) out[k] = bad(`the rule's ${k} is a number or text`);
+  for (const k of ["fill", "color"]) if (own(rule, k) != null && typeof rule[k] !== "string") out[k] = bad(`the rule's ${k} is text`);
+  return withFields(rule, out);
+}

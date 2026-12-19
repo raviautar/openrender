@@ -14,6 +14,7 @@ import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
 import { CHANGE_TOOLS, makeChangeTools } from "./change-tools.mjs";
 import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
+import { TURN_TOOLS, makeTurnTools } from "./turn-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
@@ -24,7 +25,7 @@ import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { contentHash } from "../lib/base.mjs";
-import { BLANK_BOARD } from "../viewer/canvas-ops.js";
+import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
 
 export class ToolError extends Error {}
@@ -95,6 +96,7 @@ export const TOOLS = [
       title: str("The title. Optional."),
       kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"], description: "With type code: its kind. A code file when left out." },
       language: str("With type code: a code file's language, as a name or an extension (python, .py)."),
+      design_system: { type: ["string", "null"], description: "With type design or slides: the id of the design system it uses. Left out, the user's default if they set one; null for none." },
     }, ["type"]),
   },
   {
@@ -235,6 +237,7 @@ export const TOOLS = [
   ...DOC_TOOLS,
   ...CHANGE_TOOLS,
   ...SLIDE_TOOLS,
+  ...TURN_TOOLS,
   ...SHEET_TOOLS,
   ...DASH_TOOLS,
   ...DS_TOOLS,
@@ -308,12 +311,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (e instanceof ToolError) throw e;
       throw new ToolError(`${index} in ${aid} is not valid JSON: ${e.message}`);
     }
-    c.pages = Array.isArray(c.pages) ? c.pages : [];
-    c.boards = c.boards && typeof c.boards === "object" ? c.boards : {};
-    c.order = Array.isArray(c.order) ? c.order : [];
-    c.notes = c.notes && typeof c.notes === "object" ? c.notes : {};
-    c.noteOrder = Array.isArray(c.noteOrder) ? c.noteOrder : [];
-    if (!c.pages.length) c.pages.push({ id: "p1", name: "Page 1" });
+    c = normalize(c);
     const dir = index.includes("/") ? index.slice(0, index.lastIndexOf("/") + 1) : "";
     return { a, c, dir, index, raw };
   }
@@ -427,17 +425,18 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       })));
     },
 
-    async create_artifact({ type, title, kind, language }) {
+    async create_artifact({ type, title, kind, language, design_system: system }) {
       need(type, "type");
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
-      const a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }) });
+      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
         return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with write_code and this hash as base." });
       }
-      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work." });
+      if (system && a.designSystem !== system) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: system });      // a server that makes renders its own way
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens and type classes.` } : {}), tell: "Give the user this link; the page updates live while you work." });
     },
 
     async get_artifact({ id: aid }) {
@@ -711,11 +710,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }

@@ -1342,6 +1342,7 @@ export async function startDs(A, ctx = {}) {
       "-",
       { label: "Export", icon: "download", items: exportItems() },
       handoffItem(A),
+      ...(H.systemItems?.length ? ["-", ...H.systemItems] : []),
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),

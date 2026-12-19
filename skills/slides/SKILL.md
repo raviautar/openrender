@@ -1,11 +1,11 @@
 ---
 name: slides
-description: Build and change slide decks in OpenRender while the user edits and presents them. Use for slides, a deck, a presentation, a pitch or a talk in OpenRender, comments on a slide, or exporting a deck to PDF, PNG or PowerPoint.
+description: Build and change slide decks in OpenRender while the user edits and presents them. Use for slides, a deck, a presentation, a pitch or a talk in OpenRender, comments on a slide, or exporting a deck to PDF, PNG or PowerPoint, or bringing a PowerPoint file in.
 ---
 
 # Slides in OpenRender
 
-A deck is a row of slides. Each slide is one HTML file, 1920 × 1080 (16:9) or 1440 × 1080 (4:3), that loads the deck's `theme.css`. The user types on slides, adds and reorders them, writes notes and presents while you work.
+A deck is a row of slides. Each slide is one HTML file, 1920 × 1080 (16:9), 1440 × 1080 (4:3) or, in an imported deck, the file's own shape with 1080 on its short side (`size` in `get_deck`), that loads the deck's `theme.css`. The user types on slides, adds and reorders them, writes notes and presents while you work.
 
 Follow the loop in the openrender skill. Here you read with `get_deck` (each slide's number, id, layout, words in reading order and notes) before every change, and write with `add_slide`, `write_slide`, `update_slide`, `move_slide`, `remove_slide` and `set_deck`.
 
@@ -49,9 +49,18 @@ Other classes the theme has: `oa-bullet` (a bullet point on a `<p>`), `oa-cols` 
 
 For Magic move, set `transition: "magic"` on the second of two slides. An element both slides show moves and resizes from where it was (and stays put when its box is the same); the rest fade in. Elements are matched by the same `id`; without one, a text or a table by the same words, and shapes and pictures by the same kind or source in the same order (the second ellipse with the second ellipse). A duplicated slide matches everything, so move what should move.
 
+## From a PowerPoint file
+
+`import_deck {path, title?}` (or `openrender import <file.pptx>`) makes a deck from a .pptx on this computer: ordinary slides, placed as they were, with words, styles, bullets, pictures, shapes, tables, notes, sections, skipped slides, links and transitions. On the hosted site the user imports it: New, Import a PowerPoint.
+
+- Tell the user what the answer lists: what differs from the file, and on which slide.
+- `data-oa-missing` marks a place where something couldn't be read; its words say what was there. It shows while editing and is left out of presenting and exports. Make the thing again in that place, or remove the element.
+- A chart is a drawn `<svg>` with its numbers in `data-oa-chart` (`{type, labels, series, unit, colours}`). To change it, draw a new one from those numbers and keep the attribute up to date.
+- `href="#slide-<id>"` on a link goes to that slide when presenting; web, mail and phone links open in a tab of their own.
+
 ## Using a design system
 
-`use_design_system {id, system}` makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
+`use_design_system {id, system}` (or `design_system` in `create_artifact`; left out, the user's default if there is one) makes the deck use a design system: its tokens.css loads first in every slide, and the deck takes its ground, ink, accent, lines and body font. Read it with `get_design_system`, then use `var(--name)` and its type classes in your own html. `get_deck` names it as `designSystem`.
 
 ## Changing slides
 
@@ -59,7 +68,7 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 - `update_slide {id, slide, notes?, skip?, transition?, section?}`: speaker notes, skip when presenting and exporting, the transition (`none`, `fade`, `push`, `magic`), the section by name (made when new; `""` takes it out).
 - `move_slide {id, slide, after | to}`, `remove_slide {id, slide}`.
 - `set_deck {id, size?, background?, theme_css?}`: 16:9 or 4:3 (placed things move and scale), the slide background, or the whole `theme.css`. Change `theme.css` for the whole deck rather than one slide's styles.
-- `turn_into {id, to: "doc"}` makes a new doc "<deck title> (doc)": a section per slide that isn't skipped, titled by the slide's heading, with its lists, tables and pictures, and the notes quoted under a bold Notes line. `to: "design"` makes "<deck title> (design)", one board per slide at the deck's size, four to a row, titled "Slide n: <title>". The deck is not changed; give the user the new link.
+- `turn_into {id, to: "doc"}` makes a doc with a section per slide: its heading, lists, tables, pictures and drawings, the notes quoted under a bold Notes line, skipped slides last. `to: "design"` makes one board per slide, four to a row. The deck is not changed; give the user the new link. When to use it and when to write the new one yourself: the openrender skill. A doc, a whiteboard or a dashboard turned into slides lands here as a first draft: give each slide a heading that says its point, cut what can go in the notes, and look at every slide.
 
 A slide is named by its id, its file or its number (`"3"`).
 

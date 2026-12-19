@@ -11,6 +11,7 @@
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
 
 import { DEFAULT_LOOK } from "./dash-looks.js";
+import { dict } from "./own.js";
 
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 export const CAPS = { themes: 8, colors: 600, fonts: 4096, families: 12, groups: 12, styles: 80, other: 60, otherFamilies: 12, note: 400, usage: 1000, sample: 200 };
@@ -276,7 +277,7 @@ function checkPlain(v) {
 export function parseTokens(input) {
   const drops = [], notes = [];
   const out = {
-    name: null, themes: [], colors: [], type: { fonts: [], families: {}, groups: [] }, spacing: [], radius: [],
+    name: null, themes: [], colors: [], type: { fonts: [], families: dict({}), groups: [] }, spacing: [], radius: [],
     shadow: null, others: [], drops, notes, error: null,
   };
   let t = input;
@@ -323,7 +324,7 @@ export function parseTokens(input) {
     if (used.has(name)) { drop("color", name, "this name is already used by another token"); continue; }
     if (raw.length >= CAPS.colors) { drop("color", name, `past ${CAPS.colors} colours; kept in the file, not shown`, { kept: true }); used.add(name); continue; }
     used.add(name);
-    const per = {};
+    const per = dict({});
     const v = tk.value;
     const take = (th, x) => {
       if (typeof x === "string" && /^\{[^{}]+\}$/.test(x.trim())) {
@@ -492,7 +493,7 @@ export function parseTokens(input) {
         if (!name) { drop("shadow", tk?.name, "a name is letters, digits, _ . -"); continue; }
         if (used.has(name)) { drop("shadow", name, "this name is already used by another token"); continue; }
         if (out.shadow.tokens.length >= CAPS.other) { drop("shadow", name, `past ${CAPS.other} tokens; kept in the file`, { kept: true }); used.add(name); continue; }
-        const per = {};
+        const per = dict({});
         const take = (th, x) => { const c = checkShadow(x); if (c.css) per[th] = c.css; else drop("shadow", name, c.reason, { theme: th, value: typeof x === "string" ? x.slice(0, 80) : x }); };
         if (typeof tk.value === "string") take(first, tk.value);
         else if (isObj(tk.value)) for (const [k, x] of Object.entries(tk.value)) { const th = k.toLowerCase(); if (themes.some((z) => z.id === th)) take(th, x); else drop("shadow", name, `no theme "${k}" in color.themes`, { theme: k }); }
@@ -771,7 +772,7 @@ export function componentsOf(files, index = {}) {
 // Asset groups: paths under assets/, the first folder their group (directly under assets/: Other), in the index's order.
 export function assetsOf(paths, index = {}) {
   const groups = new Map();
-  const ig = isObj(index.assetGroups) ? index.assetGroups : {};
+  const ig = dict({ ...(isObj(index.assetGroups) ? index.assetGroups : {}) });
   const order = Array.isArray(index.groups) ? index.groups.filter((g) => typeof g === "string") : [];
   // index.groups orders component groups and asset sets alike: a name there is a set only when assetGroups names it
   // or a file lives under assets/<name>/.
@@ -909,13 +910,15 @@ export function propsOf(dts, comp) {
   return out;
 }
 
-export function componentCard(c, { namespace, dts = "" } = {}) {
+// source: its own file where the system has no bundle (one brought in from code: lib/ds-from-code.mjs); then that is what to use.
+export function componentCard(c, { namespace, dts = "", source = null } = {}) {
   const ns = namespace || "DS";
   const props = propsOf(dts, c.name);
   const L = [`# ${c.name}`, "", c.summary || "(no usage notes yet)", ""];
   if (c.group) L.push(`Group: ${c.group}`, "");
-  L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
-  L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
+  if (source) L.push("## Use", "", `This system has no bundle to load. Its source is \`project/${source}\`: in the codebase it came from, import it; elsewhere, build from it with the tokens.`, "");
+  else L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
+  if (!source) L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
   if (props.length) {
     L.push("## Props", "", "| Prop | Type | Note |", "|---|---|---|");
     for (const p of props) L.push(`| \`${p.name}\`${p.optional ? "" : " (required)"} | \`${mdEsc(p.type)}\` | ${mdEsc(p.note)} |`);

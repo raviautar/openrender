@@ -166,3 +166,12 @@ test("two people's words in two cells of one table at the same time both land", 
   await saved();
   assert.deepEqual(net.board.items.tb.rows, [["A", "agent"], ["mine", "row"]]);
 });
+
+test("what Turn into reads has the words still open on the board", async () => {
+  theirs({ op: "item.add", id: "new", item: { kind: "sticky", page: "p1", x: 1500, y: 0, w: 180, h: 180, text: "" } });
+  await page.refresh();
+  dbl(1520, 20);
+  type("just typed");
+  assert.equal(await page.settled(), true);
+  assert.equal(net.board.items.new.text, "just typed");
+});

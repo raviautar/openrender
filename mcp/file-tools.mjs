@@ -1,8 +1,8 @@
-// OpenRender MCP tools for files: a render exported to a file on this computer, and a design brought in from a .zip.
+// OpenRender MCP tools for files: a render exported to a file on this computer, a design brought in from a .zip and a deck from PowerPoint.
 // Used by mcp/tools.mjs; the CLI's export and import commands use the same parts (bin/openrender.mjs).
 //
-// On the hosted site there is no disk to write to: export_artifact gives a link the person opens, and import_design says
-// where to import.
+// On the hosted site there is no disk to write to: export_artifact gives a link the person opens, and the import tools
+// say where to import.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -14,13 +14,13 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 
 const FORMATS = {
   design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip"], whiteboard: ["png"],
-  doc: ["docx", "pdf", "html", "md"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
+  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
 };
 
 export const FILE_TOOLS = [
   {
     name: "export_artifact",
-    description: "Save an artifact as a file the user can send or open elsewhere, and get its path (on the hosted site: a link the user opens to download it). A design: html (one file that opens with no network, pictures and fonts inside and links between artboards working; the whole design, one page or one board), source (a .zip import_design brings back as the same design), pptx (one slide per artboard, text you can edit, notes in the speaker notes), pdf (a page each) or png (one board or one page). Slides: pdf, pptx, png (one slide) or zip (every slide as PNG). A whiteboard: png. A doc: docx, pdf, html or md. A sheet: xlsx, csv or tsv. A design system: zip or css. The answer also lists what could not come along: tell the user.",
+    description: "Save an artifact as a file the user can send or open elsewhere, and get its path (on the hosted site: a link the user opens to download it). A design: html (one file that opens with no network, pictures and fonts inside and links between artboards working; the whole design, one page or one board), source (a .zip import_design brings back as the same design), pptx (one slide per artboard, text you can edit, notes in the speaker notes), pdf (a page each) or png (one board or one page). Slides: pdf, pptx, png (one slide) or zip (every slide as PNG). A whiteboard: png. A doc: docx, pdf, html, md or txt (plain text). A sheet: xlsx, csv or tsv. A design system: zip or css. The answer also lists what could not come along: tell the user.",
     inputSchema: obj({
       id: str("The artifact's id."),
       format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The kind of file; which ones depends on the artifact (see above). The first one listed for its type when left out." },
@@ -37,6 +37,11 @@ export const FILE_TOOLS = [
     name: "import_design",
     description: "Make a new design from a .zip on this computer: one that export_artifact made with format source, or a folder of .dc.html artboards (with a canvas.json, if it has one) zipped by hand. Its pages, artboards, notes, pictures, tweaks and design system come in; anything that can't is listed.",
     inputSchema: obj({ path: str("The .zip file's path."), title: str("The design's title, when the .zip doesn't have one.") }, ["path"]),
+  },
+  {
+    name: "import_deck",
+    description: "Make a deck from a PowerPoint file (.pptx) on this computer. Its slides come in order as ordinary slides to edit: words with their styles, bullets, pictures, shapes, tables, charts drawn from their numbers, backgrounds, theme colours and fonts, speaker notes, sections, hidden slides, links and transitions. The answer lists what differs from the file; where something couldn't be read, the slide has a marked place (data-oa-missing) that presenting and exporting leave out: replace or remove it. Tell the user what is listed.",
+    inputSchema: obj({ path: str("The .pptx file's path."), title: str("The deck's title. The file's name when left out.") }, ["path"]),
   },
 ];
 
@@ -94,6 +99,14 @@ export function saveAs(buf, name, to = null) {
 
 export function makeFileTools({ client, link, agent, platform, ToolError }) {
   const hosted = platform === "hosted";
+  async function bring(from, title, what, item) {
+    if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on their OpenRender page: New, Import ${item}`);
+    if (!from) throw new ToolError(`path is needed: ${what}`);
+    let buf;
+    try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
+    const r = await client.call("POST", importUrl(title, from, agent() || "Agent"), buf, { type: "application/zip" });
+    return imported(r, link(r.url));
+  }
   return {
     handlers: {
       async export_artifact({ id, path: to, ...opt }) {
@@ -107,16 +120,14 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
         return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB)`, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
       },
-      async import_design({ path: from, title }) {
-        if (hosted) throw new ToolError("a file can't be read from here; the user imports it on their OpenRender page: New, Import a design");
-        if (!from) throw new ToolError("path is needed: the .zip file");
-        let buf;
-        try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
-        const r = await client.call("POST", importUrl(title, from, agent() || "Agent"), buf, { type: "application/zip" });
-        return imported(r, link(r.url));
-      },
+      import_design: ({ path: from, title }) => bring(from, title, "the .zip file", "a design"),
+      import_deck: ({ path: from, title }) => bring(from, title, "the PowerPoint file", "a PowerPoint"),
     },
   };
 }
-export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ title: title || path.basename(String(from)).replace(/\.zip$/i, ""), as: "agent", name })}`;
-export const imported = (r, url) => [`Made the design "${r.title}" (${r.id}): ${r.boards} artboard${r.boards === 1 ? "" : "s"} on ${r.pages} page${r.pages === 1 ? "" : "s"}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])].join("\n");
+export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;
+const n = (k, what) => `${k} ${what}${k === 1 ? "" : "s"}`;
+// What an import made, for an agent: a deck says how its slides differ from the file, and where.
+export const imported = (r, url) => (r.type === "slides"
+  ? [`Made the deck "${r.title}" (${r.id}): ${n(r.slides, "slide")}`, url, ...(r.skipped.length ? ["What differs from the file (a marked place on the slide where something is missing). Tell the user:", ...r.skipped.map((s) => `- ${s}`)] : ["Everything in the file came in."])]
+  : [`Made the design "${r.title}" (${r.id}): ${n(r.boards, "artboard")} on ${n(r.pages, "page")}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])]).join("\n");

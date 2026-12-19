@@ -2,7 +2,8 @@
 
 What Claude Artifacts can do, written from walking it in the browser and from the data formats, and how far
 OpenRender has come. OpenRender copies the behaviour and the layout, never the code, in its own blue and
-purple theme. Every feature can be driven by an agent as well as by hand (see [AGENTS.md](../AGENTS.md)).
+purple theme. An agent can drive nearly all of it as well as a person (see [AGENTS.md](../AGENTS.md)); what it has no tool
+or command for is under Agents.
 
 Status: ✅ done · 🟡 partly · ⬜ not yet
 
@@ -38,8 +39,9 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Feature | Status |
 | --- | --- |
 | Top bar: home, type icon, title, the ... menu (export, edit details, duplicate, pin, refresh, delete), Hand off to an agent, Details (Activity, Storage, hide the header, comment pins or the bottom toolbar) | ✅ |
+| The page as it is sent has the render's own title, first words, picture and a tab icon of its kind, so a tab, a bookmark and a pasted link show them | ✅ on your own machine; someone without access gets none of it. The icon goes by kind, you can't pick one. On the hosted site a render's page still says OpenRender until sharing is there; its public pages have their own |
 | Second bar: page picker; Play, tweaks, comments and Share on the right | ✅ |
-| Chat with the agent beside the artifact | ✅ a chat panel that reaches the connected agent |
+| Chat with the agent beside the artifact | 🟡 a chat panel. The agent reads it when you ask it to, and answers there; a message doesn't wake it |
 | Share and a share link | 🟡 copy link and export; no invites (a local app) |
 | Versions (go back to an earlier state) | ✅ on every type: docs, sheets, dashboards and code as on Claude, and also designs, whiteboards and decks (Claude has none there), one a minute naming every author, read-only view, restore as a new version |
 | See the agent working | ✅ on every type: who is writing and where in the top bar, gone seconds after its last write, and what it just changed outlined for a moment (a doc's block, cells, a slide, an artboard, note or item, a dashboard's figure, a design system's row) |
@@ -61,10 +63,11 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Edit text inside an artboard, with a text toolbar | ✅ |
 | Properties panel: layers, text, size, layout; Code and Tweaks tabs | ✅ drag, resize and snap inside boards too |
 | Play a prototype on the canvas or full window | ✅ Play ▾ lists Prototypes and Static artboards; play mode with Screens, Fill or Fit, links between boards and browser back |
-| Comments pinned to an artboard or a point, threads, resolve, send to the agent | ✅ |
+| Comments pinned to an artboard, a point or an area you drag over, threads, resolve, send to the agent | 🟡 all but the sending: the agent reads them when you ask it to. An area's thread shows its outline, and the agent reads what is inside |
 | Undo and redo | ✅ |
 | Export as one HTML file: an artboard, a page or the whole design, with links between artboards, pictures and fonts inside, working with no network | ✅ the dialog and the file say what couldn't come along |
 | Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI; up to 5,000 files and 300 MB unpacked, 500 and 40 MB on the hosted site |
+| Import a PowerPoint file as a deck you can edit | ✅ from home, New, ⌘K, by dropping it, an agent or the CLI: text, pictures, shapes, tables, charts, notes, hidden slides, links and theme; what can't be read is a marked place on its slide and a line in a report. Animations, video links and drawings made with a pen don't come along |
 | Export as PowerPoint, a slide per artboard, with text you can edit and notes | ✅ what PowerPoint can't draw goes in as a picture; no Google Slides |
 | Drop, paste or pick a picture onto a design or into an artboard | ✅ up to 20 MB (4 MB on the hosted site, larger ones are made smaller) |
 | A broken artboard says so, with Ask the agent to fix it | ✅ slides and dashboards too; never in Play, Present or an export |
@@ -82,7 +85,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Pictures and video | ✅ |
 | Text toolbar: size, bold, italic, underline, colour, list, align, link, lock, comment | ✅ |
 | Group, lock, tidy up, find, fit the board | ✅ |
-| Comments, a shared timer, votes with stickers | ✅ |
+| Comments (on a spot or an area), a shared timer, votes with stickers | ✅ nothing counts the votes on the board itself; they are counted when it is turned into a doc or slides |
 | Export to PNG | ✅ |
 
 ## Later types
@@ -90,10 +93,13 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Type | Status |
 | --- | --- |
 | Docs | ✅ editor, tabs, comments on words, suggestions, versions, charts and diagrams (Mermaid, also timelines), `@` for dates, people, tabs and renders, `:` for emoji, headings 1 to 6, a wide page, its own shortcuts list, export to Word, PDF, HTML, Markdown and plain text |
-| Slides | ✅ Turn into a doc or a design (ours: Claude hands the deck to a chat), ten layouts, text styles, notes, grid with sections, Play with fade, push and Magic move and a presenter window, comments, export to PDF, PNG and PowerPoint |
+| Slides | ✅ ten layouts, text styles, notes, grid with sections, Play with fade, push and Magic move and a presenter window, links that work while presenting, comments, export to PDF, PNG and PowerPoint, PowerPoint import |
 | Sheets | ✅ formulas (508 functions, with LET, LAMBDA and names for formulas; spills), find and replace, fill handle, formats and cell types, tables with sort and filter for everyone or just for you, saved views, groups that fold, rows and columns moved by dragging, charts, pivot tables (from the cell menu or an agent), comments on cells that go along with their rows and columns, ranges that fill from a web address or a file with a refresh button, version history, Excel and CSV import and export (charts go out as Excel charts and come back; pivots as values), an agent writing beside you |
 | Data (dashboards) | ✅ file, sheet, web address, SQLite and saved-row sources; filters with rules; calcs; every figure shows its source; Sources panel; the pencil for words; three looks, light and dark; comments on figures, cells and charts; history and restore; print, HTML and CSV; embedded cards; the page reports back to the agent; the Dashboard, Scrollyteller, Visual short and Visual analysis formats tried as a draft first (Save or Discard), remix from an earlier version, Listen reads the page aloud. Not here: live sources through claude.ai connectors |
+| Turn one kind into another | ✅ slides into a doc or a design, a doc into slides, a whiteboard or a dashboard into a doc or slides, a sheet into a dashboard. Made on your computer from what is there, without Claude; "Ask the agent to do it" writes the request for you to send. Claude hands it to a chat. Not from a design, a design system or code. On the hosted site a dashboard can't be turned into anything yet, though its menu offers it |
 | Design systems | ✅ brand book and cover, colours in themes with contrast checks and a picker, type with uploaded fonts, spacing, radii, shadows and other token families, components with live previews in each theme, assets, the Files panel, comments, version history, export as .zip or tokens.css; dashboards, decks and designs take a system's look and follow its edits live. Ours also keeps versions, which Claude's design systems don't show |
+| Start a design or a deck on a design system, or set one for every new one | ✅ "With a design system…" in New and ⌘K, "Use for new designs and decks" on the system itself, `create_artifact` and `openrender new` for agents. The render says which one it uses. With no default, nothing changes. Not on the hosted site yet: there you pick one per render |
+| Bring a design system in from a code folder, and again when the code changed | ✅ `sync_design_system` or `openrender ds-sync <folder>`: tokens from CSS, SCSS, Tailwind 3 and 4 and JSON, fonts, components, logos. Marked as synced from that folder. Hand edits stay, and it asks before the code replaces one. Component previews are made afterwards; configs made by code, Less and JS themes aren't read |
 
 ## Code
 
@@ -136,7 +142,7 @@ browser yet.
 | Use MCP servers, each server and tool after a yes | 🟡 servers on this computer that the person lists in a file; no page to add one, no servers on the web, none of claude.ai's connectors |
 | Permission the first time, remembered for that render, taken back in Details | ✅ ours ends when somebody else changes the code; Claude documents that only for installed apps |
 | Duplicating a render's saved data | ✅ shared data comes along, personal data never (Claude copies what the person could see) |
-| Agents read, load and clear what a render saved | ✅ MCP tools and the CLI |
+| Agents read, load and clear what a render saved | ✅ MCP tools and the CLI; a write over what the person changed since is refused |
 | On dashboards | 🟡 Claude only, next to their own saved rows |
 
 ## Agents
@@ -147,5 +153,6 @@ browser yet.
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact` and `import_design`, or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact`, `import_design` and `import_deck`, or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies and resolves; nothing sends them to it yet |
+| Everything a person can do | 🟡 no tool or command yet to make or reopen a comment, to list the trash and bring something back, or to put an Excel or CSV file into a sheet (the HTTP API does all of these). The CLI alone also can't change the design system of a design or deck that is there, or run a dashboard's source. Code and dashboards can't be saved as a file by `export_artifact` |

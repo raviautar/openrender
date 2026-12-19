@@ -1,7 +1,8 @@
 // OpenRender: a design as a file and back, in the app: one .html that works on its own, its source as a .zip, PowerPoint
-// (lib/design-files.mjs makes them), and "Import a design…" in the New menus.
+// (lib/design-files.mjs makes them), and importing a file from the New menus, Cmd+K and by dropping it (lib/deck-in.mjs reads PowerPoint).
 
 import { icon, esc, toast } from "./ui.js";
+import { idOf, forget } from "./asked-once.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
 export function leftOut(res) {
@@ -47,37 +48,89 @@ export function designFileItems(ctx, i, get) {
   return items;
 }
 
-// Pick a .zip and open the design it holds.
-export function importDesign() {
+// ---------- in: a .zip with a design's source, or a PowerPoint file as a deck
+
+const KINDS = { deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed" };
+const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm)$/i;
+export const canImport = (file) => IN.test(file?.name || "");
+
+// What didn't come along, before its page opens.
+function report(r) {
+  const deck = r.type === "slides", many = r.skipped.length, d = document.createElement("dialog");
+  d.className = "oa-dialog";
+  d.setAttribute("aria-label", "Imported");
+  d.innerHTML = `<h2>Imported, but not all of it</h2><p>${deck ? `${r.slides} slide${r.slides === 1 ? "" : "s"} came in. What differs from the file, with a marked place on the slide where something is missing:` : "These parts were left out:"}</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>
+    <div class="actions"><button type="button" class="btn primary">Open the ${deck ? "deck" : "design"}</button></div>`;
+  document.body.append(d);
+  const go = () => { location.href = r.url; };
+  d.querySelector("button").addEventListener("click", go);
+  d.addEventListener("close", go);
+  d.showModal();
+}
+
+let busy = false;
+// A file to a render of its own, and its page. folder: the one it goes in.
+export async function importFile(file, { folder } = {}) {
+  if (!file || busy) return;
+  if (!canImport(file)) { toast(/\.(ppt|key|odp)$/i.test(file.name) ? "Save it as a PowerPoint file (.pptx) first, then import that" : "Only a PowerPoint file (.pptx) or a design's .zip can be imported", { error: true, ms: 6000 }); return; }
+  busy = true;
+  // One whose answer never came keeps its id in this tab, so the same file imported again is there once.
+  const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
+  let status = 0;
+  const note = toast(`Importing ${file.name}…`, { ms: 300000 });
+  try {
+    const res = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    status = res.status;
+    const r = await res.json().catch(() => null);
+    if (res.ok ? r : res.status < 500) forget(key);
+    if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : res.statusText));
+    note.remove();
+    if (r.skipped.length) report(r); else location.href = r.url;
+  } catch (e) { note.remove(); toast(status ? `Not imported: ${e.message}` : "OpenRender didn't answer. The file may have been imported all the same: import it again to open it, it isn't made twice.", { error: true, ms: 10000 }); }
+  busy = false;
+}
+
+function pickFile(kind, opt) {
   const input = document.createElement("input");
   input.type = "file";
-  input.accept = ".zip,application/zip,application/x-zip-compressed";
+  input.accept = KINDS[kind];
   input.hidden = true;
-  input.addEventListener("change", async () => {
-    const file = input.files[0];
-    input.remove();
-    if (!file) return;
-    const busy = toast("Importing…", { ms: 120000 });
-    try {
-      const res = await fetch(`/api/artifacts/import?title=${encodeURIComponent(file.name.replace(/\.zip$/i, ""))}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
-      const r = await res.json().catch(() => null);
-      if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : res.statusText));
-      if (!r.skipped.length) { location.href = r.url; return; }
-      busy.remove();
-      const d = document.createElement("dialog");
-      d.className = "oa-dialog";
-      d.setAttribute("aria-label", "Imported");
-      d.innerHTML = `<h2>Imported, but not all of it</h2><p>These parts were left out:</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${r.skipped.length > 40 ? `<li>and ${r.skipped.length - 40} more</li>` : ""}</ul>
-        <div class="actions"><button type="button" class="btn primary">Open the design</button></div>`;
-      document.body.append(d);
-      const go = () => { location.href = r.url; };
-      d.querySelector("button").addEventListener("click", go);
-      d.addEventListener("close", go);
-      d.showModal();
-    } catch (e) { busy.remove(); toast(`Not imported: ${e.message}`, { error: true, ms: 6000 }); }
-  });
+  input.addEventListener("change", () => { input.remove(); importFile(input.files[0], opt?.()); });
   input.addEventListener("cancel", () => input.remove());
   document.body.append(input);      // Safari opens the picker only for an input on the page
   input.click();
 }
-export const importItem = () => ({ label: "Import a design…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: importDesign });
+// The New menus' rows. opt(): importFile's options, asked when the file is picked.
+export const importItems = (opt) => [
+  { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
+  { label: "Import a design…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
+];
+
+// A file dropped anywhere on the page is imported, with a sign over the page while it hangs there.
+export function dropToImport(opt) {
+  const holds = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const sign = document.createElement("div");
+  sign.className = "import-drop";
+  sign.hidden = true;
+  sign.innerHTML = "<div>Drop a PowerPoint file or a design's .zip to import it</div>";
+  document.body.append(sign);
+  let off = 0;
+  document.addEventListener("dragover", (e) => {
+    if (!holds(e)) return;
+    e.preventDefault();      // else the browser opens the file in place of the page
+    const blocked = document.querySelector("dialog[open]");
+    e.dataTransfer.dropEffect = blocked ? "none" : "copy";
+    sign.hidden = !!blocked;
+    clearTimeout(off);
+    off = setTimeout(() => { sign.hidden = true; }, 250);      // a drag that left the window says nothing more
+  });
+  document.addEventListener("drop", (e) => {
+    if (!holds(e)) return;
+    e.preventDefault();
+    sign.hidden = true;
+    if (document.querySelector("dialog[open]")) return;
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) { toast("One file at a time", { error: true }); return; }
+    importFile(files[0], opt?.());
+  });
+}

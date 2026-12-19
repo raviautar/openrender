@@ -171,6 +171,18 @@ test("a code render's file keeps its own rules when a design names it, and the o
   } finally { await s.close(); }
 });
 
+test("a web font an artboard's own style imports is inside, and not said to be missing", async () => {
+  const s = await startServer({ webFetch: web, browser: null });
+  try {
+    const d = (await s.call("POST", "/api/artifacts", { type: "design", title: "Font" })).body;
+    await s.call("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300 }, html: board("<p>Hello</p>", `@import url("https://fonts.googleapis.com/css2?family=Inter"); p{font-family:'Inter'}`) }] });
+    const r = await fetch(`${s.base}/api/artifacts/${d.id}/export?format=html`);
+    assert.equal(r.status, 200);
+    assert.match(opened(await r.text()).doc("A.dc.html"), /data:font\/woff2;base64/, "the font is inside");
+    assert.doesNotMatch(decodeURIComponent(r.headers.get("x-openrender-left-out") || ""), /Inter/);
+  } finally { await s.close(); }
+});
+
 test("stylesheets that import each other end, and an @import keeps its layer, supports and media", async () => {
   const s = await startServer({ webFetch: web, browser: null });
   try {
@@ -392,6 +404,7 @@ test("PowerPoint from a real browser: words stay words, a drawing is a picture, 
 
 test("agents: the address per kind, what a kind doesn't have, and never over a file that is there", () => {
   assert.equal(exportUrl({ id: "a", type: "design" }, {}).url, "/api/artifacts/a/export?format=html");
+  assert.match(exportUrl({ id: "a", type: "doc" }, { format: "txt" }).url, /doc\/export\?format=txt/);
   assert.equal(exportUrl({ id: "a", type: "design" }, { format: "png", board: "H.dc.html" }).url, "/api/artifacts/a/export?board=H.dc.html");
   assert.equal(exportUrl({ id: "a", type: "sheet" }, { format: "csv" }).url, "/api/artifacts/a/sheet/export?format=csv");
   assert.throws(() => exportUrl({ id: "a", type: "design" }, { format: "docx" }), /exports as html/);

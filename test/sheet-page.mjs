@@ -24,7 +24,7 @@ Object.assign(Element.prototype, {
 document.activeElement = document.body;
 document.visibilityState = "visible";
 document.removeEventListener ||= () => {};
-const realFetch = fetch;
+export const realFetch = fetch;
 // gate(url, options, go): the answer to a request; go() makes it.
 export const net = { gate: null };
 let s = null;
