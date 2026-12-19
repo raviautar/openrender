@@ -62,6 +62,7 @@ function slideFrame(page, frame) {
   let body = null, loads = 0;
   const at = (path) => path.reduce((n, i) => n && B.kids(n)[i], body);
   const wordsAt = (path) => { const n = at(path); return n ? (win.words.get(String(path)) ?? B.textOf(n)) : null; };
+  const named = (path) => { const n = at(path); return n ? win.words.get(String(path)) ?? (B.kids(n).length ? B.kids(n).map((_, i) => named([...path, i])).join(" ") : B.textOf(n)) : null; };
   const post = (m) => page.later(() => { if (frame.isConnected) page.fire("message", { source: win, data: { source: "oa-board", board: decodeURIComponent(win.src.split("?")[0].split("/").pop()), ...m } }); });
   const info = (path) => {
     const n = at(path);
@@ -84,6 +85,7 @@ function slideFrame(page, frame) {
     if (m.type === "tree") out = B.kids(body).map(tree);
     else if (m.type === "info") out = info(m.path);
     else if (m.type === "rects") out = m.paths.map((p) => info(p)?.rect || null);
+    else if (m.type === "words") out = m.paths.map(named);
     else if (m.type === "hit") out = [0];
     else if (m.type === "apply") { if (m.change.text != null) win.words.set(String(m.path), m.change.text); out = info(m.path); }
     else if (m.type === "edit") { stop(); win.editing = { path: m.path, before: wordsAt(m.path) || "" }; if (m.initial) win.type(m.initial); out = true; }

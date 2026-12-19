@@ -546,6 +546,19 @@ test("a deck that can't be read stays as it is, and is read again", async () => 
   done(p);
 });
 
+test("words typed in an element name the ones around it in the layers too, and an undo names them back", async () => {
+  const p = await deck([{ op: "slide.add", id: "a", html: "<section><div><h1>Old name</h1><p>Two</p></div></section>" }]);
+  const named = async () => { const [s] = await p.in(() => p.deck.editorApi.inside.layers("slide-a.html")); return [s.words, s.kids[0].words, s.kids[0].kids[0].words]; };
+  const f = await p.type([0, 0, 0], "New name");
+  p.in(() => f.blur());
+  await until(async () => /New name/.test(await p.file("slide-a.html")), "saved");
+  await until(async () => (await named())[0] === "New name Two", "the section's words");
+  assert.deepEqual(await named(), ["New name Two", "New name Two", "New name"]);
+  p.undo();
+  await until(async () => (await named()).join() === "Old name Two,Old name Two,Old name", "named back");
+  done(p);
+});
+
 test("with single-key shortcuts off, Shift+0 and Shift+2 leave a deck's zoom alone", async () => {
   const p = await deck();
   const z = () => p.deck.commentHost().z();

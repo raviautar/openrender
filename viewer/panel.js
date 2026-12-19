@@ -19,7 +19,7 @@ const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "
 const WEIGHTS = [["Thin", 100], ["Extra light", 200], ["Light", 300], ["Regular", 400], ["Medium", 500], ["Semibold", 600], ["Bold", 700], ["Extra bold", 800], ["Black", 900]];
 const NOTE_NAMES = { title1: ["Title", "text"], sticky: ["Sticky note", "sticky"], pen: ["Drawing", "draw"], rect: ["Rectangle", "rect"], oval: ["Ellipse", "ellipse"], arrow: ["Arrow", "arrow"], line: ["Line", "line"], image: ["Picture", "image"] };
 const ITEM_NAMES = { sticky: ["Sticky note", "sticky"], text: ["Text", "text"], shape: ["Shape", "shape"], section: ["Section", "frame"], connector: ["Connector", "connector"], stroke: ["Drawing", "draw"], sticker: ["Sticker", "sticker"], image: ["Picture", "image"] };
-const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input" };
+const ROLE_ICONS = { Heading: "text", Text: "text", Button: "button", Image: "image", Row: "row", Column: "column", Frame: "frame", List: "list", Link: "link", Input: "input", Table: "table", Rows: "column" };
 const MAX_ROWS = 1500;
 
 // A board's common sizes (Properties > Board > Size).
@@ -140,9 +140,6 @@ export function initPanel(host, hooks = {}) {
     if (!rows && !(slides && !P.layers.get(host.file()))) list.append(note(slides ? "Nothing on this slide yet" : "Nothing on this page yet", 0));
     list.addEventListener("click", onLayerClick);
     body.append(list);
-    if (scroll != null) list.scrollTop = scroll;
-    const onRow = list.querySelector(".layer.on");
-    if (onRow && P.scrollTo) { onRow.scrollIntoView({ block: "nearest" }); P.scrollTo = false; }
     // What is selected.
     if (design && inside.active) { list.classList.add("short"); renderElement(body); }
     else if (slides) { list.classList.add("short"); host.nothing(body, { section: (t) => section(body, t), field, select, colorIn, textOut }); }
@@ -157,6 +154,13 @@ export function initPanel(host, hooks = {}) {
         body.append(p);
       }
     }
+    // The row of what was selected comes in sight, once the list has the height it gets above.
+    if (scroll != null) list.scrollTop = scroll;
+    const now = [...sel].join(" ");
+    if (now && now !== P.selWas) P.scrollTo = true;
+    P.selWas = now;
+    const onRow = P.scrollTo && list.querySelector(".layer.on");
+    if (onRow) { onRow.scrollIntoView({ block: "nearest" }); P.scrollTo = false; }
   }
 
   function addNode(n, depth, add, sel) {
