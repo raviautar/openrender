@@ -66,8 +66,8 @@
   background: transparent; color: var(--ink); font: 14px/1.4 var(--sans);
 }
 .c-compose textarea::placeholder { color: var(--faint); }
-.c-compose textarea:focus-visible, .c-edit:focus-visible, .chat-box textarea:focus-visible, .c-item:focus-visible { box-shadow: none; }
-.c-item:focus-visible { background: var(--hover); }
+.c-compose textarea:focus-visible, .c-edit:focus-visible, .chat-box textarea:focus-visible { box-shadow: none; }
+.c-item:focus-visible { background: var(--hover); box-shadow: inset 0 0 0 2px var(--accent); }
 .c-row { display: flex; align-items: center; gap: 4px; padding: 4px 8px 8px 10px; }
 .c-row .grow, .c-panel-head .grow, .chat-head .grow { flex: 1; }
 .c-send {

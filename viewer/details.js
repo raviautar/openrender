@@ -6,10 +6,9 @@
 // dotted line shows the views per day over the last 30 days. Storage is what the artifact's folder holds.
 
 import { icon, esc, toast, store, confirmDialog } from "./ui.js";
+import { K, pressed } from "./keys.js";
 
 const enc = encodeURIComponent;
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const K = (s) => (IS_MAC ? s : s.replace("⌥", "Alt+").replace("⌘", "Ctrl+"));
 
 let infoP = null;
 const info = () => (infoP ||= fetch("/api/info").then((r) => r.json()).catch(() => ({})));
@@ -222,7 +221,7 @@ export function initToolbarToggle(type) {
   tbType = type;
   if (store(tbKey(type)) === "1") hideToolbar(true, { quiet: true });
   addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.altKey && (e.key === "." || e.key === "≥" || e.code === "Period")) { e.preventDefault(); hideToolbar(!toolbarHidden()); }
+    if (pressed(type, e).has("toolbar")) { e.preventDefault(); hideToolbar(!toolbarHidden()); }
   });
 }
 

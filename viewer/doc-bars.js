@@ -3,7 +3,7 @@
 //
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
-import { icon, esc, openMenu, closeMenu, toast, shownBottom } from "./ui.js";
+import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide } from "./ui.js";
 import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES } from "./doc-md.js";
 import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
@@ -604,7 +604,7 @@ export function initDocBars(ctx) {
     }
     if (atom.atom === "fn") {
       const def = E.blocks.find((x) => x.type === "footnote" && x.fid === atom.id);
-      if (def) { E.caret(def.id, plainOf(def).length); E.els.get(def.id)?.scrollIntoView({ block: "center", behavior: "smooth" }); }
+      if (def) { E.caret(def.id, plainOf(def).length); E.els.get(def.id)?.scrollIntoView({ block: "center", behavior: glide() }); }
     }
   }
 

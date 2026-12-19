@@ -32,7 +32,9 @@ import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { checkFile, isLater } from "./save-wait.js";
 import { initInspect } from "./inspect.js";
-import { singleKeys, guidesOn, setGuides, K } from "./keys.js";
+import { pressed, guidesOn, setGuides, K } from "./keys.js";
+import { initKeyboard } from "./keyboard.js";
+import { inRows } from "./walk.js";
 import { createDesignSave } from "./design-save.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
@@ -125,6 +127,7 @@ export async function startDesign(artifact) {
   api.E = E;
   // After the editor's own (inspect.js): the words being typed in an artboard are in the queue by then.
   if (save) bindSaveQueue(save.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
+  if (!EXPORTING) keyboard();
   if (!S.readOnly && !EXPORTING) restoreHistory().catch(() => {});
   bindUi();
   P = initPlay(api);
@@ -421,13 +424,13 @@ function makeLabel(file, b) {
   el.title = b.title || file;
   // As on Claude: a prototype (is_interactive) shows download, reload, play and full window; a static board expand
   // and download (and reload when it runs code of its own). Our board menu comes last.
-  const btn = (act, ic, label) => `<button type="button" class="dl" data-act="${act}" aria-label="${label}" title="${label}">${icon(ic, 14)}</button>`;
+  const btn = (act, ic, label) => `<button type="button" class="dl" data-act="${act}" aria-label="${label}" title="${label}" tabindex="-1">${icon(ic, 14)}</button>`;
   el.innerHTML = '<span class="name"></span><span class="icon">'
     + (b.locked ? `<span class="lock" title="Locked">${icon("lock", 12)}</span>` : "")
     + (b.is_interactive
       ? btn("export", "download", "Download as PNG") + btn("reload", "refresh", "Restart") + btn("play", "play", "Play") + btn("open", "expand", "Open full window")
       : btn("open", "expand", "Open full window") + btn("export", "download", "Download as PNG") + (S.scripted[file] ? btn("reload", "refresh", "Restart") : ""))
-    + `<button type="button" class="more" data-act="menu" aria-label="Artboard options">${icon("more", 15)}</button></span>`;
+    + `<button type="button" class="more" data-act="menu" aria-label="Artboard options" tabindex="-1">${icon("more", 15)}</button></span>`;
   el._name = el.firstChild.textContent = b.title || file.replace(/\.dc\.html$/, "");
   el.addEventListener("pointerdown", (e) => {
     // A right press pans from the name's buttons too; a left one is theirs.
@@ -690,6 +693,7 @@ export function onChange(path, evt = {}) {
     clearTimeout(dataTimer);
     dataTimer = setTimeout(reloadData, 40);
     for (const f of evt.files || []) boardFileChanged(f);
+    KB?.speaker.because("Changed by someone else");
     return;
   }
   boardFileChanged(path);
@@ -886,6 +890,7 @@ async function undoNow() {
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
+  KB?.speaker.note(said("Undid", e.label));
   if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
   const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops, S.pageId)], { record: false, step: e });
@@ -905,6 +910,7 @@ async function redoNow() {
   const e = S.redo.pop();
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
+  KB?.speaker.note(said("Redid", e.label));
   if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
   const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse, S.pageId)], { record: false, step: e });
@@ -914,6 +920,8 @@ async function redoNow() {
   if (out.kept.length) toast(KEPT);
   revealChange(out.ops, before, "Redid", e.label);
 }
+
+const said = (verb, label) => `${verb} ${label ? `“${label}”` : "a change"}`;
 
 // An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
 // next Cmd+Z takes back the one before it instead of failing on this one again.
@@ -1192,8 +1200,7 @@ function zoomToSelection() {
 }
 
 // N and ⇧N (Page Down and Page Up): the next or the previous board on the page, in reading order.
-const boardsInOrder = () => S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean)
-  .sort((a, b) => (Math.abs(a.b.y - b.b.y) > 200 ? a.b.y - b.b.y : a.b.x - b.b.x));
+const boardsInOrder = () => inRows(S.boardsOnPage.map((it) => it.b && { file: it.file, b: it.b }).filter(Boolean), (x) => x.b);
 
 function stepBoard(d) {
   const list = boardsInOrder();
@@ -1201,16 +1208,42 @@ function stepBoard(d) {
   const sel = (E?.selection() || []).find((k) => k.startsWith("b:"))?.slice(2) || (api.inside?.active ? api.inside.state.file : null);
   let i = list.findIndex((x) => x.file === sel);
   if (i < 0) {
-    // None selected: the one nearest the middle of the view counts as the current one.
+    // None selected: the first one in sight (back: the last), else the one nearest the middle of the view.
+    const seen = list.filter((x) => within(x.b, -0.02));
+    let best = list.indexOf(d > 0 ? seen[0] : seen.at(-1)), bd = Infinity;
     const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
-    let best = 0, bd = Infinity;
-    list.forEach((x, j) => { const dd = Math.hypot(x.b.x + x.b.w / 2 - cx, x.b.y + x.b.h / 2 - cy); if (dd < bd) { bd = dd; best = j; } });
+    if (best < 0) list.forEach((x, j) => { const dd = Math.hypot(x.b.x + x.b.w / 2 - cx, x.b.y + x.b.h / 2 - cy); if (dd < bd) { bd = dd; best = j; } });
     i = best - (d > 0 ? 1 : -1);
   }
   const next = list[(i + d + list.length) % list.length];
   api.inside?.exit();
   E?.select(["b:" + next.file]);
   showBoard(next.file);
+}
+
+// ---------- by keyboard (keyboard.js): the artboards and notes of the page (edit.js), and the elements inside an artboard
+// (inspect.js)
+
+let KB = null;
+function keyboard() {
+  const I = api.inside, w = E.walk;
+  const inOr = (inner, outer) => (...a) => (I.active ? inner : outer)(...a);
+  api.leftBoard = (file) => { if (S.shown.boards[file]) E.select(["b:" + file]); };
+  KB = api.keyboard = initKeyboard({
+    kind: "design", stage,
+    off: () => !!P?.file || E.dragging() || document.body.classList.contains("vh-viewing"),
+    typing: () => I.state.editing || E.typing(),
+    level: async () => (I.active ? { ...((await I.level()) || { items: [], at: -1 }), round: true } : w.level()),
+    pick: (it) => (it.run ? I.select(I.state.file, it.run) : w.pick(it)),
+    into: inOr(I.into, w.into), up: inOr(I.levelUp, w.up), menu: inOr(I.menuHere, w.menu), order: inOr(I.order, w.order), comment: inOr(I.comment, w.comment),
+    holds: () => I.active || E.selection().length > 0,
+    tell: () => I.tell() || w.tell(),
+    quiet: () => !!S.previewOps || E.dragging() || !!I.state.editing || !!I.state.dragging || E.typing(),
+  });
+  I.onChange(KB.speaker.update);
+  on("select", KB.speaker.update);
+  on("render", ({ moving } = {}) => { if (!moving) KB.speaker.update(); });
+  on("area", (d) => KB.nextArea(d));
 }
 
 // On a phone the whole page shrinks to a few per cent, so it opens on its first board instead (the top row's
@@ -1432,6 +1465,7 @@ function toggleZoomMenu(open) {
   open = open ?? m.hidden;
   m.hidden = !open;
   $("#zoom-button").setAttribute("aria-expanded", String(open));
+  if (open && $("#zoom-button").matches(":focus-visible")) m.querySelector("button")?.focus();
 }
 
 function bindUi() {
@@ -1510,26 +1544,18 @@ function bindUi() {
     // A letter typed on a selected text of an artboard goes into it (edit.js), and is no shortcut here as well.
     // (edit.js may have taken it already: it is editing by now, and said so with preventDefault.)
     if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && (e.defaultPrevented || typingInto())) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey) {
-      if (e.key === "0" || e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
-      else if (e.key === "=" || e.key === "+") { e.preventDefault(); zoomTo(S.z * 1.25); }
-      else if (e.key === "-" || e.key === "_") { e.preventDefault(); zoomTo(S.z / 1.25); }
-      else if (e.key === "Enter") { e.preventDefault(); const t = playStart(); if (t) P.open(t); }
-      else if (e.key === "\\") { e.preventDefault(); document.body.classList.toggle("panels-hidden"); S.lz = null; frame(); }
-      return;
-    }
-    if (mod || e.altKey) return;
-    // Single-key shortcuts turned off: the zoom keys wait for Cmd or Ctrl too; Page Up and Down aren't letters.
-    if (!singleKeys() && e.key !== "PageDown" && e.key !== "PageUp") return;
-    if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
-    else if (e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); }
-    else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
-    else if (e.key === "+" || e.key === "=") zoomTo(S.z * 1.25);
-    else if (e.key === "-") zoomTo(S.z / 1.25);
-    else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); stepBoard(e.key === "PageDown" ? 1 : -1); }
-    else if ((e.key === "n" || e.key === "N") && singleKeys() && !api.inside?.active) { e.preventDefault(); stepBoard(e.shiftKey ? -1 : 1); }
-    else if (e.shiftKey && e.code === "KeyG" && singleKeys()) { e.preventDefault(); setGuides(!guidesOn()); toast(guidesOn() ? "Layout guides on" : "Layout guides off"); fire("view"); }
+    const is = pressed("design", e), take = (fn) => { e.preventDefault(); fn(); };
+    if (is.has("zoom100")) take(() => zoomTo(1));
+    else if (is.has("zoomIn")) take(() => zoomTo(S.z * 1.25));
+    else if (is.has("zoomOut")) take(() => zoomTo(S.z / 1.25));
+    else if (is.has("fit")) take(fit);
+    else if (is.has("zoomSel")) take(zoomToSelection);
+    else if (is.has("play")) take(() => { const t = playStart(); if (t) P.open(t); });
+    else if (is.has("panels")) take(() => { document.body.classList.toggle("panels-hidden"); S.lz = null; frame(); });
+    else if (is.has("nextBoard") || is.has("prevBoard")) {
+      // (N inside an artboard is nothing; Page Up and Down go on to the next one from there too.)
+      if (e.key.length > 1 || !api.inside?.active) take(() => stepBoard(is.has("nextBoard") ? 1 : -1));
+    } else if (is.has("guides")) take(() => { setGuides(!guidesOn()); toast(guidesOn() ? "Layout guides on" : "Layout guides off"); fire("view"); });
   });
 }
 
@@ -1563,6 +1589,7 @@ function stats() {
 // ---------- what the editor works with
 
 const api = {
+  kind: "design",
   S, stage, world, labelsEl, CLIENT, hooks,
   get readOnly() { return S.readOnly; },
   toWorld(cx, cy) {
