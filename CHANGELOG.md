@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A full disk damages nothing: what is refused is not in, a version is put back whole or not at all, a failed import or copy leaves nothing behind, and the server stays up. Everything goes through when there is room again.
+- `openrender room` says what takes the room on the disk. `--free cards`, `--free trash` or `--free pictures` gives back what no render, version or comment uses. What a killed server left, and card pictures nobody looked at for a month, are cleared by themselves.
+- A page whose connection died while the computer slept notices within seconds and reads what it missed. When the disk with the renders is pulled out, that is what it says, and it goes on when the disk is back.
+- Two servers that start at the same moment on one folder: only one gets it. A whiteboard file with another version number keeps its items.
+- A server that is up for months holds only the sheets used last in memory.
 - What you send looks right to who gets it. The picture that goes with a shared link shows no comments or suggestions. A dashboard's PDF has all of it, with no row or line cut at a page's end, and one saved as a page takes only the sources it uses. Shadows and soft colours are no grey blocks in Preview, Mail and on an iPhone.
 - Docs as files: Hebrew and Arabic stand from the right, highlights have their own colour, a wide table fits the page, Word gets every picture, and no link names this computer.
 - Sheets as files: a CSV keeps every digit and opens in Excel with its € signs, codes like 0031 come in as they are, a table's filter goes to Excel and back, and what is hidden in the file is said. Designs and whiteboards: pictures have even margins, a design's PDF is twice as sharp, and a small picture no longer takes a minute and a half to fail.
