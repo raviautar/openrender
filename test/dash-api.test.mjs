@@ -188,6 +188,21 @@ test("the report: nobody open, then a page says hello and reports after the agen
   assert.equal(r.page.html, "<h1>Sales</h1>");
 });
 
+test("a dashboard deleted while its report is waited for: the wait is refused, and the server stays up", async () => {
+  const gone = (await api("POST", "/api/artifacts", { type: "dashboard" })).data.id;
+  const waiting = api("GET", `/api/artifacts/${gone}/dash/report?wait=1`);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal((await api("DELETE", `/api/artifacts/${gone}`)).status, 200);
+  const r = await waiting;
+  assert.equal(r.status, 404);
+  assert.match(r.data.error, /no artifact/);
+  // a wait that was answered is over: nothing reads the dashboard again when the browser is done with it
+  const other = (await api("POST", "/api/artifacts", { type: "dashboard" })).data.id, stop = new AbortController();
+  await S.app.dash.waitReport(other, { ms: 20, signal: stop.signal });
+  await api("DELETE", `/api/artifacts/${other}`);
+  assert.doesNotThrow(() => stop.abort());
+});
+
 test("a write reaches every open page as a changed event with the paths and the writer's client", async () => {
   const { events } = await collectEvents(S.url, (ev) => ev.some((e) => e.type === "changed" && e.id === id), 3000);
   await new Promise((r) => setTimeout(r, 100));

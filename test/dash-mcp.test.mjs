@@ -123,11 +123,23 @@ test("the report: nobody open, then what the page reported, with where", async (
     runs: { sources: { rides: { status: "ok", rows: 3 } }, errors: [], marks: [] },
     page: { html: "<h1>Club rides</h1>", width: 1200 },
   });
-  const r = await C.ok("get_dashboard_report", { id, wait_s: 1 });
+  const r = await C.ok("get_dashboard_report", { id, wait_s: 1, page: true });
   assert.match(r, /check: failed/);
   assert.match(r, /drawing chart threw: x is undefined \(where: data-draw="chart" in #card-km\)/);
   assert.match(r, /rides: ok, 3 rows/);
   assert.match(r, /<h1>Club rides<\/h1>/);
+});
+
+test("a report from before the last write never reads as passed, and files: false says a write still needs the files read", async () => {
+  const seq = (await api("GET", `/api/artifacts/${id}/dash/report?wait=0`)).seq;
+  await api("POST", `/api/artifacts/${id}/dash/report`, { seq, check: { state: "passed", page: [] }, runs: null });
+  assert.match(await C.ok("get_dashboard", { id }), /check: passed/);
+  await C.ok("edit_dashboard", { id, writes: [{ op: "update", path: "dash/params", data: { sport: "Ride" } }] });
+  const r = await C.ok("get_dashboard_report", { id, wait_s: 0 });
+  assert.match(r, /^check: not checked since your last write .*The check before that write, at [^ ]+, passed\./);
+  assert.match(await C.ok("get_dashboard", { id }), /Last report:\ncheck: not checked since your last write/);
+  assert.match(await C.ok("get_dashboard", { id, files: false }), /files\/index\.html \(\d+ chars\) \(not read: to replace one, call get_dashboard without files: false first/);
+  assert.doesNotMatch(await C.ok("get_dashboard", { id }), /not read:/);
 });
 
 test("a comment on a figure reaches the agent with its source, field and value", async () => {

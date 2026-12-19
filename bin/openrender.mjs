@@ -33,7 +33,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
-  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json]
+  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]
                                            a picture of it as the user sees it, to check your work: prints the picture's path,
                                            and on an artboard or a slide which words are cut off or on top of each other
   openrender edit <id> <path> [file|-]     change part of a file (an artboard, a slide, theme.css), from JSON: [{"find": "old",
@@ -365,7 +365,9 @@ async function main(argv) {
       if (option(args, "--dark", { flag: true })) o.dark = true;
       const tweaks = option(args, "--tweaks");
       if (tweaks != null) { try { o.tweaks = JSON.parse(tweaks); } catch { throw new CliError(`--tweaks is JSON, e.g. '{"theme": "dark"}'`); } }
-      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json]");
+      const params = option(args, "--params");
+      if (params != null) { try { o.params = JSON.parse(params); } catch { throw new CliError(`--params is a dashboard's filters as JSON, e.g. '{"region": "EMEA"}'`); } }
+      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]");
       return out(await runTool("look_at", { id: args[0], ...o }));
     }
 
@@ -769,8 +771,8 @@ async function main(argv) {
       lines.push(`files: ${Object.entries(d.files || {}).map(([k, t]) => `${k} (${t.length} chars)`).join(", ") || "none"}`);
       const rep = r || d.report || {};
       if (rep.check) {
-        lines.push(`check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}`);
-        for (const e of rep.check.page || []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
+        lines.push((r ? r.fresh : d.checked !== false) ? `check: ${rep.check.state}${rep.check.at ? ` at ${rep.check.at}` : ""}` : `check: not checked since the last write by an agent (before it: ${rep.check.state})`);
+        for (const e of (r ? r.fresh : d.checked !== false) ? rep.check.page || [] : []) lines.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       } else lines.push(r && !r.open ? "check: none (nobody has the page open)" : "check: none yet");
       return out(lines.join("\n"));
     }

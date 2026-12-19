@@ -14,8 +14,8 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
 3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch.
-4. `get_dashboard_report {id}` runs the page (on the user's open page, or in OpenRender's own browser) and says what threw or looks wrong. Fix it and read it again until the check passes.
-5. `look_at {id}`, and with `width: 390` for a phone. A check that passes says nothing about how it looks.
+4. `get_dashboard_report {id}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
+5. `look_at {id}` (`params` too), and `width: 390` for a phone. A check says nothing of how it looks.
 
 New numbers next week: `upload_dashboard_file` the new file, then `update` `datasets/<id>` with `{"source": {"url": "<the new url>"}}`. Keep the columns' names.
 
@@ -57,7 +57,7 @@ Start with `<meta name="dash-one-writer">`. One writer per part: words you know 
 Scripts get `d3` and `dash`:
 
 - `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error.
-- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out a value once its inputs are loaded (`fn` gets their rows, never a half-loaded one) and again when they change, and of the filters when `fn` reads `dash.params()`; `dash.data(id)` reads it like a dataset, and Sources lists it with its code. Put every number you work out in a calc, not inline in a drawing.
+- `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing.
 - `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
 - `dash.onData(fn)` runs before the drawings on every load. `dash.colors` is the look's eight chart colours as `var(--dash-chart-N)`.

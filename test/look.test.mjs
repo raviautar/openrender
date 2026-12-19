@@ -95,6 +95,66 @@ test("a dashboard nobody has open is run by OpenRender itself, and its report sa
   assert.equal(jpeg(pic.data).w, 390);
 });
 
+test("a report asked for right after a write is of that write, also when the run of an older one isn't over; a copy has none", { skip, timeout: 180000 }, async () => {
+  const id = await make("dashboard");
+  const write = (text) => ok("edit_dashboard", { id, writes: [{ op: "set", path: "files/index.html", data: { text } }] });
+  await write("<h1>One</h1>");
+  // the browser isn't done with the first text yet when its report is in and the second is written
+  assert.match(await ok("get_dashboard_report", { id }), /check: passed/);
+  await write("<h1>Two</h1><script>throw new Error('second text')</script>");
+  const t0 = Date.now(), text = await ok("get_dashboard_report", { id });
+  assert.match(text, /check: failed/);
+  assert.match(text, /second text/);
+  assert.ok(Date.now() - t0 < 40000, "no waiting for a report nobody sends");
+  assert.doesNotMatch(text, /<h1>Two/, "the markup only when asked for");
+  assert.match(await ok("get_dashboard_report", { id, page: true }), /<h1>Two<\/h1>/);
+  const copy = await (await fetch(`${S.url}/api/artifacts/${id}/duplicate`, { method: "POST" })).json();
+  assert.equal((await (await fetch(`${S.url}/api/artifacts/${copy.id}/dash`)).json()).report.check, undefined);
+  assert.doesNotMatch(await ok("get_dashboard", { id: copy.id }), /Last report/);
+});
+
+test("a dashboard with other filters: its picture and its report, which isn't kept as its own", { skip, timeout: 180000 }, async () => {
+  const id = await make("dashboard");
+  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "dash/params", data: { region: "All" } },
+    { op: "set", path: "files/index.html", data: { text: "<div data-draw=\"x\" style=\"font-size:60px\"></div><script>dash.draw('x', (el) => { const r = dash.params().region; el.textContent = r; if (r === 'APAC') throw new Error('nothing for ' + r); });</script>" } }] });
+  assert.match(await ok("get_dashboard_report", { id }), /check: passed/);
+  const other = await ok("get_dashboard_report", { id, params: { region: "APAC" } });
+  assert.match(other, /check: failed .*with \{"region":"APAC"\}/);
+  assert.match(other, /nothing for APAC/);
+  assert.match(await ok("get_dashboard_report", { id }), /check: passed/, "its own report stays");
+  const [was] = await T.run("look_at", { id }), [now, said] = await T.run("look_at", { id, params: { region: "EMEA" } });
+  assert.match(said.text, /The dashboard with \{"region":"EMEA"\}/);
+  assert.notEqual(now.data, was.data);
+  await assert.rejects(T.run("look_at", { id, params: { regoin: "EMEA" } }), /no filter "regoin"; the filters are region/);
+});
+
+test("how high what is on a board is, a table past its slide's margin, and dark where there is none", { skip, timeout: 240000 }, async () => {
+  const d = await make("design");
+  const board = async (name, h, html) => { await ok("add_board", { id: d, name, w: 390, h, html: `<style>body{margin:0}</style>${html}` }); return (await T.run("look_at", { id: d, board: name }))[1].text; };
+  const long = await board("Long", 800, `<div style="height:1000px;background:#eee">Top</div><p style="margin:0;height:100px">Below it all</p>`);
+  assert.match(long, /- what is on it is 1100 high, the board 800: from “Below it all” on it is below the edge/);
+  assert.match(await board("Cut", 800, `<div style="height:800px;overflow:hidden"><div style="height:900px">Top</div><p style="margin:0;line-height:40px">Below it all</p></div>`), /what is on it is 9\d\d high, the board 800/);
+  assert.match(await board("Short", 1000, `<div style="height:400px;background:#eee">Top</div>`), /- what is on it is 400 high, the board 1000: its lower 60% is empty/);
+  assert.doesNotMatch(await board("Full", 1000, `<div style="height:400px">Top</div><div style="position:absolute;bottom:0;height:60px">Bar</div>`), /what is on it/);
+  assert.doesNotMatch(await board("Middle", 1000, `<div style="position:absolute;top:470px">Alone in the middle</div>`), /what is on it/);
+
+  const s = await make("slides"), cells = (n, w) => `<table style="width:${w}px"><tr>${"<td>Cell</td>".repeat(n)}</tr></table>`;
+  await ok("add_slide", { id: s, html: `<h2>Wide</h2>${cells(4, 1750)}<p>x</p>` });
+  await ok("add_slide", { id: s, html: `<h2>Fits</h2>${cells(4, 1600)}<p>x</p>` });
+  assert.match((await T.run("look_at", { id: s, slide: 1 }))[1].text, /the table from “Cell” runs 86 px past the slide's right margin: it is 1750 wide, the room for it 1664/);
+  assert.doesNotMatch((await T.run("look_at", { id: s, slide: 2 }))[1].text, /the table/);
+
+  assert.match((await T.run("look_at", { id: s, dark: true }))[1].text, /dark did nothing: only a dashboard/);
+  const ds = await make("design-system");
+  const system = (themes) => ok("write_design_system", { id: ds, files: { "tokens.json": JSON.stringify({ name: "X", color: { themes: themes.map((id) => ({ id, name: id })), tokens: [{ name: "ground", value: themes.length > 1 ? { light: "#ffffff", dark: "#101010" } : "#ffffff" }] } }), "components/Button/preview.html": "<!-- @dsCard height=120 --><body style=\"background:var(--ground)\"><button>Go</button>" } });
+  await system(["light"]);
+  assert.match((await T.run("look_at", { id: ds, dark: true }))[1].text, /this design system has no dark theme/);
+  await system(["light", "dark"]);
+  const [light] = await T.run("look_at", { id: ds }), [dark, said] = await T.run("look_at", { id: ds, dark: true });
+  assert.doesNotMatch(said.text, /did nothing/);
+  assert.notEqual(dark.data, light.data);
+});
+
 test("a web page nobody has open is run too: without errors, or with them", { skip, timeout: 180000 }, async () => {
   const good = await ok("create_code", { kind: "html", title: "Good", code: "<!doctype html><h1>Hello</h1><script>document.title = 'x'</script>" });
   const bad = await ok("create_code", { kind: "html", title: "Bad", code: "<!doctype html><h1>Hello</h1>\n<script>nope()</script>" });
@@ -144,7 +204,7 @@ test("the shell has the same: every op in --help, any tool, a part of a file, a 
   const ds = (await cli(["new", "design-system", "Brand"])).out.split("\n")[0];
   assert.equal((await cli(["ds-use", made.id, ds])).code, 0);
   assert.equal((await (await fetch(`${S.url}/api/artifacts/${made.id}`)).json()).designSystem, ds);
-  assert.match((await cli(["list", "--type", "design-system"])).out, /^\S+\tdesign-system\t[^\n]*Brand$/);
+  assert.match((await cli(["list", "--type", "design-system"])).out, /^\S+\tdesign-system\t[^\n]*Brand$/m);
 });
 
 test("a new design system's first cut lands in one or more calls: its own starter file is nobody's work", async () => {
