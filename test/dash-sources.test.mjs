@@ -393,6 +393,7 @@ test("sqlite filters: a list is a value for each item, null is NULL, a whole num
     assert.deepEqual(await ns("year = {{y}}", { y: 2025 }, { y: { type: "integer" } }), [1, 2], "a number in a text column");
     assert.deepEqual(await ns("year || '-01' = {{y}} || '-01'", { y: 2024 }), [3, 4]);
     assert.deepEqual(await ns("n > {{x}}", { x: 2.5 }), [3, 4]);
+    assert.deepEqual(await ns("n / {{x}} = 1.5 OR {{x}} / n = 0.5", { x: 2 }), [3, 4], "a division keeps its decimals");
     assert.deepEqual(await ns("region = {{r}}", { r: "x' OR 1=1 --" }, { r: { type: "string" } }), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
