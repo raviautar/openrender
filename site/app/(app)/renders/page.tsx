@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { io } from "next/cache";
 import { personAndClient, theHost } from "@/lib/supabase/hosted";
 import { Banner } from "../banner";
+import { TRASH_DAYS } from "@/lib/trash-days.mjs";
+import { safeNext } from "@/lib/supabase/next-path.mjs";
 import { RendersList, type Render } from "./renders-list";
 
 export const metadata: Metadata = { title: "Your renders" };
@@ -39,11 +41,14 @@ async function List({ searchParams }: { searchParams: Query }) {
   const error = q.error === "create_failed" ? "That one didn't take. Try again?"
     : q.error === "delete_failed" ? "Hmm, that one wouldn't budge. Try deleting it again."
     : q.error ? "Hmm, that didn't work. Mind trying again?" : null;
+  const onward = safeNext(q.next, "");
   const renders = (await theHost().list(supabase, user)) as Render[];
   return (
     <>
       {error && <p className="app-error" role="alert">{error}</p>}
-      {q.deleted && <p className="app-note" role="status">In the Trash. It waits there 30 days, just in case: <a href="/trash" className="app-side-link">open the Trash</a>.</p>}
+      {q.account === "switched" && <p className="app-note" role="status">That link signed you in as <b>{user.email}</b>, not the account you were in. <a href={onward || "/signout"} className="app-side-link">{onward ? "Carry on" : "Not you? Sign out"}</a>.</p>}
+      {q.account === "same" && <p className="app-note" role="status">That link was already used or went stale. You&apos;re still signed in as <b>{user.email}</b>.</p>}
+      {q.deleted && <p className="app-note" role="status">In the Trash. It waits there {TRASH_DAYS} days, just in case: <a href="/trash" className="app-side-link">open the Trash</a>.</p>}
       <RendersList initial={renders} now={Date.now()} />
     </>
   );

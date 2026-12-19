@@ -9,6 +9,8 @@ import { Sweep, type SweepCard } from "@/components/Sweep";
 import { Icon } from "@/components/Icon";
 import { posts } from "@/lib/posts";
 import { GITHUB } from "@/lib/site";
+import { TRASH_DAYS } from "@/lib/trash-days.mjs";
+import { AccountGone } from "@/components/AccountGone";
 
 const agents = ["Claude Code", "Claude Desktop", "Cursor", "Codex", "Windsurf", "Zed", "Any MCP client", "A shell script", "Plain HTTP"];
 
@@ -29,12 +31,13 @@ const faq = [
   { q: "Does it cost anything?", a: "Local is free forever under the MIT licence. Hosted is free while it's in beta. No card, no catch." },
   { q: "Is this made by Anthropic?", a: "Nope. Claude agents built it by studying how Claude Artifacts behaves and writing their own version from scratch. None of it is Anthropic's code." },
   { q: "Can I take my work with me?", a: "Any time. Every type exports to the usual formats, and underneath it's all plain JSON, HTML and Markdown." },
-  { q: "Oops, I deleted something.", a: "Breathe. Deleted renders hang out in the trash for 30 days, so you can bring them back from the Trash, right under Your renders." },
+  { q: "Oops, I deleted something.", a: `Breathe. Deleted renders hang out in the trash for ${TRASH_DAYS} days, so you can bring them back from the Trash, right under Your renders.` },
 ];
 
 export default function Home() {
   return (
     <>
+      <AccountGone />
       {/* ---------- hero ---------- */}
       <section className="hero">
         <span className="orbit" style={{ left: "6%", top: "36%", ["--tilt" as string]: "-6deg" }}>
