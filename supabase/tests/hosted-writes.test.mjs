@@ -267,3 +267,25 @@ test("too many refreshes from the site's address is no answer either: the sessio
 test("the page is told whose account answers", async () => {
   assert.deepEqual(ok(await ask(one, "GET", "/api/info"), "info").user, { id: user.id, email: user.email });
 });
+
+test("docs and sheets over two instances: a suggestion sent twice is one, and a sheet's versions are all there", async () => {
+  const d = await one.create(client, user, { kind: "doc", title: "Plan" }), doc = `/api/artifacts/${d.id}/doc`, tab = `${doc}/tabs/t1`;
+  const t = ok(await ask(one, "GET", tab), "tab");
+  ok(await ask(one, "PUT", tab, { markdown: "One line.\n", base: t.hash }), "typed");
+  const sg = { cid: "s-0123456789ab", tab: "t1", kind: "text", text: " More.", quote: "", before: "One line.", after: "" };
+  const a = await ask(one, "POST", `${doc}/suggestions`, sg), b = await ask(two, "POST", `${doc}/suggestions`, sg);
+  ok(a, "suggested"); ok(b, "sent again elsewhere");
+  assert.equal(b.data.id, a.data.id);
+  assert.equal(ok(await ask(two, "GET", `${doc}/suggestions`), "list").items.length, 1);
+  ok(await ask(two, "POST", `${doc}/suggestions/${a.data.id}/accept`, {}), "accepted");
+  assert.match(ok(await ask(one, "GET", tab), "tab after").markdown, /One line\. ?More\./);
+
+  const s = await one.create(client, user, { kind: "sheet", title: "Sums" }), sheet = `/api/artifacts/${s.id}/sheet`;
+  const put = (host, v) => ask(host, "POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[v]] }] });
+  ok(await put(one, "mine"), "cell");
+  ok(await ask(two, "POST", `${sheet}/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["the agent's"]] }], as: "agent", name: "Writer" }), "an agent, elsewhere");
+  const list = ok(await ask(one, "GET", `${sheet}/versions`), "versions"), old = (list.versions || list).at(-1);
+  ok(await ask(two, "POST", `${sheet}/versions/${old.id}/restore`, {}), "restored elsewhere");
+  const after = ok(await ask(one, "GET", `${sheet}/versions`), "versions after");
+  assert.equal((after.versions || after).length, (list.versions || list).length + 1);
+});
