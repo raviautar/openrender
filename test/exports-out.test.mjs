@@ -254,6 +254,21 @@ test("a CSV has every digit of a number its cell shows short", async () => {
   const a = await api("POST", "/api/artifacts", { type: "sheet", title: "S" });
   await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [[12345678901234, 0.123456789012, 1234.5]] }, { op: "cells.format", range: "C1", fmt: "#,##0" }] });
   assert.equal(S.app.sheets.exportFile(a.id, "csv").body.toString().trim(), '12345678901234,0.123456789012,"1,235"');
+  // The dust of adding up isn't a digit of it; what somebody typed is.
+  const b = await api("POST", "/api/artifacts", { type: "sheet", title: "D" });
+  await api("POST", `/api/artifacts/${b.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["=42505406.7099999*1", 42505406.7099999, "=1/3"]] }] });
+  assert.equal(S.app.sheets.exportFile(b.id, "csv").body.toString().trim(), "42505406.71,42505406.7099999,0.333333333333333");
+});
+
+test("Excel: a chart's description is its title, and it comes back as the same chart", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "sheet", title: "S" });
+  await api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Who", "n"], ["Ann", 1], ["Bo", 2]] }, { op: "chart.add", type: "column", range: "A1:B3", title: "Rent & dues" }] });
+  const charts = (id) => Object.values(S.app.sheets.read(id).sheets).flatMap((x) => x.charts || []), was = charts(a.id)[0];
+  const x = S.app.sheets.exportFile(a.id, "xlsx").body;
+  assert.match(part(x, "xl/drawings/drawing1.xml"), /descr="Rent &amp; dues"/);
+  const b = await api("POST", "/api/artifacts", { type: "sheet", title: "Back" });
+  S.app.sheets.importFile(b.id, x, { format: "xlsx", name: "x" });
+  assert.deepEqual(charts(b.id).map((c) => [c.id, c.title]), [[was.id, "Rent & dues"]]);
 });
 
 test("a dashboard saved as a page takes only the sources the page uses", () => {
