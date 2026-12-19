@@ -161,3 +161,15 @@ test("a finger held on the selected note opens its menu, and the lift doesn't st
   assert.equal(doc.querySelectorAll(".menu").length, 1, "the menu stays");
   assert.deepEqual(D.commits, []);
 });
+
+test("a design with one page: Move to page opens, and New page takes what is selected there", () => {
+  const { S } = design();
+  down(50, 50); up(50, 50);
+  fire(stage, "contextmenu", { clientX: 50, clientY: 50, button: 2 });
+  const doc = globalThis.document;
+  const row = (name) => [...doc.querySelectorAll(".menu button")].find((b) => b.textContent.includes(name));
+  fire(row("Move to page"), "click");
+  fire(row("New page"), "click");
+  assert.equal(S.data.pages.length, 2);
+  assert.equal(S.data.notes.s1.page, S.data.pages[1].id);
+});

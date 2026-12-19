@@ -1329,7 +1329,7 @@ export function initEdit(D) {
   }
 
   const pageItems = () => cur().pages.filter((p) => p.id !== S.pageId).map((p) => ({ label: p.name, onSelect: () => moveToPage(p.id) }))
-    .concat(["-", { label: "New page", icon: "plus", onSelect: () => {
+    .concat([...(cur().pages.length > 1 ? ["-"] : []), { label: "New page", icon: "plus", onSelect: () => {
       const names = new Set(cur().pages.map((p) => p.name));
       let n = cur().pages.length + 1;
       while (names.has(`Page ${n}`)) n++;
@@ -1596,7 +1596,7 @@ export function initEdit(D) {
         "-",
         copyAs,
         "-",
-        { label: "Move to page", icon: "layers", items: pageItems(), disabled: cur().pages.length < 2 },
+        { label: "Move to page", icon: "layers", items: pageItems() },
         "-",
         { label: "Rename", icon: "rename", hint: "F2", disabled: many, onSelect: () => rename(file) },
         { label: "Set as thumbnail", icon: "image", disabled: many, onSelect: () => D.hooks.setThumbnail?.(file) },
@@ -1626,7 +1626,7 @@ export function initEdit(D) {
       { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⇧⌘L"), onSelect: toggleLock },
       groupItem(),
       "-",
-      { label: "Move to page", icon: "layers", items: pageItems(), disabled: cur().pages.length < 2 },
+      { label: "Move to page", icon: "layers", items: pageItems() },
       { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
       { label: "Send to back", icon: "sendBack", onSelect: () => reorder(false) },
       "-",
