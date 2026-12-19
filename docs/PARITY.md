@@ -146,6 +146,7 @@ Short animations made from code. This section says what OpenRender does, and was
 | Stage, play and pause, scrubbing, full screen, a timeline with scenes and a row for each element | ✅ |
 | Drag a scene's edge (with Alt it is stretched), a whole scene, an element, a keyframe, a caption, a sound | ✅ they hold on to frames and to one another |
 | Edit a text where it stands; move and size things on the stage; fields for what is selected, with keyframes | ✅ a phone edits words, scrubs, watches and comments |
+| By keyboard and screen reader: Tab along the things in a scene, the scenes, captions and sounds on the timeline, what is selected read out | ✅ as in designs |
 | Comments at a time and a place, versions, undo, search, folders, trash, a card picture | ✅ |
 | Your own pictures, videos (with their sound) and sound files | ✅ as files of the render, up to 50 MB each |
 | Recording the screen, a camera or a voice in the page | ⬜ |
