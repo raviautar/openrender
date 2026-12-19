@@ -38,7 +38,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
   const base = (aid) => { if (aid == null || aid === "") throw new ToolError("id is needed"); return `/api/artifacts/${enc(aid)}/agent`; };
   const pretty = (v) => JSON.stringify(v, null, 2);
   const brief = (c) => ({
-    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary,
+    change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was",
     ...(c.undoes ? { undoes: c.undoes } : {}), ...(c.again ? { putBack: c.again } : {}),
     ...(c.undone ? { undone: `by ${c.undone.by.name}, ${c.undone.at}` } : {}), ...(c.lost ? { cannotBeUndone: c.lost } : {}),
   });

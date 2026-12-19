@@ -174,3 +174,16 @@ test("many writes in one change: the last ones come apart, the whole still goes 
   await tool("undo_change", { id });
   assert.equal(await text(id), "Line 0.\n");
 });
+
+test("what was put back on the way isn't counted as changed", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "doc" });
+  await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "One.\n\nTwo.\n" });
+  clock += 10 * 60000;
+  const edit = (find, replace) => T.call("edit_doc", { id, edits: [{ find, replace }] });
+  await edit("One.", "Uno."); await edit("Two.", "Due."); await edit("Uno.", "One.");
+  const [c] = await tool("list_changes", { id });
+  assert.deepEqual([c.what, c.writes], ["1 paragraph changed", 3]);
+  assert.deepEqual((await tool("list_changes", { id, change: c.change })).parts.map((p) => [p.before, p.after]), [["Two.", "Due."]]);
+  await edit("Due.", "Two.");
+  assert.match((await tool("list_changes", { id }))[0].what, /back as it was/);
+});
