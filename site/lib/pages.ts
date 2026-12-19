@@ -1,5 +1,6 @@
 import type { Block, Hero } from "@/components/Blocks";
 import { GITHUB, STORY } from "./site";
+import { TRASH_DAYS } from "./trash-days.mjs";
 
 // agent: show the line to paste to an agent and Copy page as Markdown under the hero.
 export type Page = { title: string; description: string; hero: Hero; blocks: Block[]; agent?: boolean };
@@ -277,7 +278,7 @@ export const pages: Record<string, Page> = {
         { q: "I can't sign in.", a: "Check the inbox you used and ask for a fresh link: they expire after a while. Still stuck? Open an issue on GitHub and we'll dig in. No password ever needed." },
         { q: "My agent can't see OpenRender.", a: "Hosted: check the token in your agent's config is the one on Connect your agent. Local: make sure the server runs on port 4321, or let the Claude Code plugin start it. Then restart your agent." },
         { q: "Can I move renders between hosted and local?", a: "Yep. They use the same formats. Export from one, import into the other." },
-        { q: "I deleted something by accident.", a: "Phew moment: deleted renders wait in the trash for 30 days. Open the Trash (in the sidebar of Your renders) and press Restore." },
+        { q: "I deleted something by accident.", a: `Phew moment: deleted renders wait in the trash for ${TRASH_DAYS} days. Open the Trash (in the sidebar of Your renders) and press Restore.` },
       ] },
     ],
   },
@@ -369,7 +370,7 @@ export const pages: Record<string, Page> = {
         { title: "How it's locked", html: "<p>Every render belongs to one account. Row level security in the database means a request for a render you don't own returns nothing, even with its link. Agent tokens act on your behalf and reach only your renders.</p>", means: "Nobody else can open your renders, not even with the link." },
         { title: "What we don't do", html: "<p>This site runs no analytics, advertising or third-party tracking scripts. It sets one cookie, to keep you signed in. We don't sell or share your data.</p>", means: "No tracking, no ads, one cookie (not the tasty kind)." },
         { title: "Who processes it", html: "<p>Vercel hosts the site and runs its code. Supabase stores accounts and renders and sends the sign-in emails.</p>", means: "Two companies help run it, and they only touch what that needs." },
-        { title: "Your choices", html: "<p>Every render exports to its own formats. Deleted renders stay in a trash for 30 days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href=\"/local\">Run it locally</a>: it binds to 127.0.0.1 and sends nothing anywhere.</p>", means: "Take your work with you or delete it, any time." },
+        { title: "Your choices", html: `<p>Every render exports to its own formats. Deleted renders stay in a trash for ${TRASH_DAYS} days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href="/local">Run it locally</a>: it binds to 127.0.0.1 and sends nothing anywhere.</p>`, means: "Take your work with you or delete it, any time." },
       ] },
     ],
   },
@@ -394,7 +395,7 @@ export const pages: Record<string, Page> = {
     blocks: [
       { type: "grid", cols: 3, title: "What you", italic: "can do", items: [
         { icon: "export", title: "Export", body: "Every render exports to its own formats: HTML, JSON, Markdown, PDF and more.", href: "/renders" },
-        { icon: "file", title: "Delete a render", body: "It goes to the Trash for 30 days in case you change your mind, then it's gone for good.", href: "/trash" },
+        { icon: "file", title: "Delete a render", body: `It goes to the Trash for ${TRASH_DAYS} days in case you change your mind, then it's gone for good.`, href: "/trash" },
         { icon: "users", title: "Delete your account", body: "Your account, renders, files and agent tokens all go together. Sad, but your call.", href: "/account/delete" },
       ] },
     ],

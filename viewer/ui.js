@@ -184,7 +184,7 @@ export const openNewMenu = (anchor) => openMenu(anchor, newItems(makeNew));
 export const codeItems = (make) => KIND_ORDER.map((k) => ({ label: KINDS[k].one, desc: KINDS[k].about, onSelect: () => make("code", k) }));
 
 export function typeMark(type, size = 22, iconSize = 14) {
-  return `<span class="type-mark" data-type="${type}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
+  return `<span class="type-mark" data-type="${esc(type)}" style="width:${size}px;height:${size}px">${icon(type, iconSize)}</span>`;
 }
 
 export function esc(s) {

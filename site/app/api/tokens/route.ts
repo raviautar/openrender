@@ -14,11 +14,17 @@ export async function GET() {
   return json(200, { tokens: data });
 }
 
+// Plenty for every machine and agent someone has; a loop stops here.
+const MAX_TOKENS = 25;
+
 export async function POST(request: Request) {
   const { supabase, user } = await personAndClient();
   if (!user || !supabase) return json(401, { error: "Sign in again to make a token." });
   const body = await request.json().catch(() => ({}));
   const name = String(body?.name || "").trim().slice(0, 80) || "My agent";
+  const { count, error: uncounted } = await supabase.from("agent_tokens").select("id", { count: "exact", head: true });
+  if (uncounted) return json(500, { error: "Couldn't make a token just now. Try again." });
+  if ((count ?? 0) >= MAX_TOKENS) return json(409, { error: `You've got ${MAX_TOKENS} tokens, which is the most you can have. Revoke one you don't use first.` });
   const t = newToken();
   const { data, error } = await supabase.from("agent_tokens")
     .insert({ name, token_hash: t.hash, prefix: t.prefix })

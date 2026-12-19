@@ -2,11 +2,13 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Instrument_Serif } from "next/font/google";
 import "./globals.css";
 import { AUTH_COOKIE } from "@/lib/supabase/env";
+import { safeNext } from "@/lib/supabase/next-path.mjs";
 
 const sans = Geist({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif", display: "swap" });
 
-const HEAD_SCRIPT = `(function(){var d=document.documentElement;d.classList.add('js');if(!/(?:^|;\\s*)${AUTH_COOKIE}(?:\\.0)?=/.test(document.cookie))return;d.classList.add('authed');var p=location.pathname,q=new URLSearchParams(location.search);if((p==='/signin'||p==='/signup')&&!q.has('error')){var n=q.get('next')||'';location.replace(/^\\/(?![\\/\\\\])/.test(n)?n:'/renders')}})()`;
+// (safeNext goes in as its own text: the same check the server runs.)
+const HEAD_SCRIPT = `(function(){var d=document.documentElement;d.classList.add('js');if(!/(?:^|;\\s*)${AUTH_COOKIE}(?:\\.0)?=/.test(document.cookie))return;d.classList.add('authed');var p=location.pathname,q=new URLSearchParams(location.search);if((p==='/signin'||p==='/signup')&&!q.has('error')){location.replace((${safeNext})(q.get('next')))}})()`;
 
 const site = process.env.NEXT_PUBLIC_SITE_URL || "https://openrender-site.vercel.app";
 

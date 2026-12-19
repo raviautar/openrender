@@ -11,7 +11,7 @@
 // hooks: {onPanel(which), duplicate(), ask(text), exportBoard(file)}
 
 import { icon, esc, toast } from "./ui.js";
-import { TEXT_STYLES, colorPicker, toHex } from "./inspect.js";
+import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
 
@@ -467,7 +467,7 @@ export function initPanel(host, hooks = {}) {
     href.value = info.attrs?.href || "";
     href.disabled = ro || info.tag !== "a";
     href.setAttribute("aria-label", "Destination");
-    onCommit(href, () => inside.commit({ attrs: { href: href.value.trim() || null } }, "Link"));
+    onCommit(href, () => { const to = linkTyped(href.value); if (to === false) href.value = info.attrs?.href || ""; else inside.commit({ attrs: { href: to } }, "Link"); });
     ln.append(field("Destination", href));
 
     // Export

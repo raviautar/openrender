@@ -20,15 +20,18 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
+import { TRASH_DAYS } from "../trash-days.mjs";
+
+export { TRASH_DAYS };
 
 export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
 const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
 const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
-export const TRASH_DAYS = 30;          // a deleted render can be brought back this long
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
@@ -48,6 +51,10 @@ export function safePath(rel) {
   if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
   return rel;
 }
+
+// Where a render's binary file lives in the bucket: under a name nobody else writes to or takes away (info.key), or,
+// without one, under its path.
+const blobPath = (userId, id, rel, info) => `${userId}/${id}/${info?.key && safePath(info.key) ? info.key : rel}`;
 
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
 
@@ -136,13 +143,79 @@ async function runApp(app, method, url, headers, body) {
 
 const jsonOut = (status, obj, extra = {}) => ({ status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra }, body: Buffer.from(JSON.stringify(obj)) });
 
+// ---------- for good
+
+// A trashed render on its way out carries this date: it can't be restored and isn't listed any more, and it stays in
+// the table until its files are out of the bucket, so a failure there is tried again instead of losing their names.
+const GOING = "1971-01-01T00:00:00Z", GOING_AT = "1970-01-01T00:00:00Z";
+
+// Every file under a folder of the bucket, however deep. Folders come back from list() without an id, and the
+// storage server may hand their names back in lower case.
+export async function filesUnder(storage, prefix) {
+  const out = [];
+  for (let offset = 0; ; offset += 1000) {
+    const { data, error } = await storage.list(prefix, { limit: 1000, offset });
+    if (error) throw error;
+    for (const e of data) {
+      const p = `${prefix}/${e.name}`;
+      if (e.id) out.push(p);
+      else out.push(...(await filesUnder(storage, p)));
+    }
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
+// Where a render's files are in the bucket, from its row's content.blobs.
+export const blobPaths = (userId, id, blobs) => Object.entries(blobs || {}).map(([rel, info]) => blobPath(userId, id, rel, info));
+
+// A render, its files and then its row. false: it isn't there (or, trashedOnly, not in the trash; before: not trashed
+// before that time, so one restored a moment ago stays).
+export async function purgeRow(supabase, ownerId, id, { trashedOnly = false, before = null } = {}) {
+  let q = supabase.from("renders").update({ deleted_at: GOING_AT }).eq("id", id).eq("owner_id", ownerId);
+  if (before) q = q.lt("deleted_at", before);
+  else if (trashedOnly) q = q.not("deleted_at", "is", null);
+  const { data, error } = await q.select("id, blobs:content->blobs");
+  if (error) throw new HostError(502, error.message);
+  if (!data?.length) return false;
+  const storage = supabase.storage.from(BUCKET);
+  const all = new Set([...blobPaths(ownerId, id, data[0].blobs), ...(await filesUnder(storage, `${ownerId}/${id}`))]);
+  const list = [...all];
+  for (let i = 0; i < list.length; i += 500) {
+    const { error: left } = await storage.remove(list.slice(i, i + 500));
+    if (left) throw new HostError(502, `its files are still there: ${left.message}`);
+  }
+  const { error: stays } = await supabase.from("renders").delete().eq("id", id).eq("owner_id", ownerId).lt("deleted_at", GOING);
+  if (stays) throw new HostError(502, stays.message);
+  return true;
+}
+
+// Every render in the trash for more than TRASH_DAYS (one person's, or with ownerId null everyone's, for the daily
+// job with the service key), for good; one that fails is logged and left for the next time. Answers their ids.
+export async function purgeExpired(supabase, ownerId = null, { limit = 200, until = Infinity } = {}) {
+  const before = new Date(Date.now() - TRASH_DAYS * 86400000).toISOString();
+  let q = supabase.from("renders").select("id, owner_id").lt("deleted_at", before);
+  if (ownerId) q = q.eq("owner_id", ownerId);
+  const { data, error } = await q.order("deleted_at", { ascending: false }).limit(limit);
+  if (error) throw new HostError(502, error.message);
+  const gone = [];
+  for (const r of data || []) {
+    if (Date.now() > until) break;
+    try { if (await purgeRow(supabase, r.owner_id, r.id, { before })) gone.push(r.id); } catch (e) { console.error("renders: purge", r.id, e.message); }
+  }
+  return gone;
+}
+
 // ---------- the host
 
 // browser: {path, ready()} for a Chromium the person's app starts for PNG and PDF exports and board pictures (ready()
 // resolves once it can run, e.g. unpacked), or null for none. With one, each person's app also listens on 127.0.0.1,
 // so the browser can open their boards as it does on the laptop.
+// hashedFiles: new binary files are stored under a name of their own (blobPath) instead of their path, so two instances
+// saving one file at once can't mix their bytes. Reading such a row always works here, but a version of this code from
+// before it can't, so it's switched on only once that version is no longer what a rollback would bring back.
 // offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
-export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser } = {}) {
+export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser, hashedFiles = false } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
@@ -257,52 +330,61 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return run;
   }
 
-  async function fetchRow(supabase, id) {
-    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).is("deleted_at", null).maybeSingle();
+  // Only ever the person's own row: a file pass comes with a client that row level security doesn't hold back.
+  async function fetchRow(supabase, user, id) {
+    const { data, error } = await supabase.from("renders").select(COLUMNS).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
 
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
-  async function fetchHead(supabase, id) {
-    const { data, error } = await supabase.from("renders").select("id, rev, kind").eq("id", id).is("deleted_at", null).maybeSingle();
+  async function fetchHead(supabase, user, id) {
+    const { data, error } = await supabase.from("renders").select("id, rev, kind").eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
   }
 
   // Binary files from the bucket into a render's folder, BLOB_PARALLEL at a time: a big design has hundreds, and one
   // by one takes minutes.
-  async function download(supabase, user, id, dir, rels) {
+  // Answers the ones it couldn't get, [rel, info]: they're still the render's.
+  async function download(supabase, user, id, dir, blobs) {
+    const missing = [];
     let next = 0;
     const worker = async () => {
-      while (next < rels.length) {
-        const rel = rels[next++];
-        const { data, error } = await supabase.storage.from(BUCKET).download(`${user.id}/${id}/${rel}`);
-        if (error || !data) continue;   // a missing asset shows as missing, the render still opens
+      while (next < blobs.length) {
+        const [rel, info] = blobs[next++];
+        const { data, error } = await supabase.storage.from(BUCKET).download(blobPath(user.id, id, rel, info));
+        if (error || !data) { missing.push([rel, info]); continue; }   // it shows as missing, the render still opens
         const f = path.join(dir, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
       }
     };
-    await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, rels.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, blobs.length) }, worker));
+    return missing;
   }
 
   // The render's folder in this instance, current with its row. A version's binary files (.versions/) wait until a
   // request needs them (full): opening a design reads none of them, and a big one has hundreds.
   async function ensureLoaded(supabase, user, p, id, { full = true } = {}) {
-    const head = await fetchHead(supabase, id);
+    const head = await fetchHead(supabase, user, id);
     if (!head) { drop(p, id); return null; }
     const have = p.loaded.get(id);
     const dir = path.join(p.dataDir, "artifacts", id);
     if (have && have.rev === head.rev && fs.existsSync(dir)) {
-      if (full && have.skipped?.size) {
-        await download(supabase, user, id, dir, [...have.skipped.keys()]);
-        p.loaded.set(id, { rev: have.rev, snap: snapshot(dir), skipped: new Map() });
+      // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS.
+      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !rel.startsWith(".versions/")));
+      if (again.length) {
+        const skipped = new Map(have.skipped);
+        for (const [rel] of again) skipped.delete(rel);
+        const missing = await download(supabase, user, id, dir, again);
+        for (const [rel, info] of missing) skipped.set(rel, info);
+        p.loaded.set(id, { ...have, snap: snapshot(dir), skipped, retryAt: Date.now() + RETRY_MS });
       }
       return head;
     }
-    const row = await fetchRow(supabase, id);
+    const row = await fetchRow(supabase, user, id);
     if (!row) { drop(p, id); return null; }
     await hydrate(supabase, user, p, row, { full });
     return row;
@@ -320,17 +402,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.writeFileSync(f, text);
     }
     const skipped = new Map();
-    const rels = [];
+    const now = [];
     for (const [rel, info] of Object.entries(content.blobs || {})) {
       if (!safePath(rel)) continue;
       if (!full && rel.startsWith(".versions/")) skipped.set(rel, info);
-      else rels.push(rel);
+      else now.push([rel, info]);
     }
-    await download(supabase, user, row.id, dir, rels);
+    for (const [rel, info] of await download(supabase, user, row.id, dir, now)) skipped.set(rel, info);
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
-    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), skipped });
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), skipped, blobs: content.blobs || {}, retryAt: Date.now() + RETRY_MS });
   }
 
   function snapshot(dir) {
@@ -340,15 +422,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // The folder as a row's content; binary and big files uploaded to the bucket.
-  async function pack(supabase, user, id, dir, prevSnap) {
+  async function pack(supabase, user, id, dir, prevSnap, prevBlobs = {}) {
     const files = {}, blobs = {}, snap = new Map();
+    const keys = new Map(Object.values(prevBlobs).filter((b) => b?.key && b.hash).map((b) => [b.hash, b.key]));   // the same bytes again: the same file
     for (const [rel, buf] of readFolder(dir)) {
       const h = sha(buf);
       snap.set(rel, h);
       if (isText(buf)) { files[rel] = buf.toString("utf8"); continue; }
+      if (prevSnap?.get(rel) === h && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], size: buf.length, hash: h }; continue; }
       blobs[rel] = { size: buf.length, hash: h };
-      if (prevSnap?.get(rel) === h) continue;
-      const { error } = await supabase.storage.from(BUCKET).upload(`${user.id}/${id}/${rel}`, buf, { upsert: true, contentType: "application/octet-stream" });
+      if (hashedFiles) {
+        if (keys.has(h)) { blobs[rel].key = keys.get(h); continue; }
+        keys.set(h, (blobs[rel].key = `.blobs/${h}-${crypto.randomBytes(4).toString("hex")}`));
+      }
+      const { error } = await supabase.storage.from(BUCKET).upload(blobPath(user.id, id, rel, blobs[rel]), buf, { upsert: true, contentType: "application/octet-stream" });
       if (error) throw new HostError(502, `could not store ${rel}: ${error.message}`);
     }
     let meta = {};
@@ -368,8 +455,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dir = path.join(p.dataDir, "artifacts", id);
     if (!have || !fs.existsSync(dir)) return true;
     if (!changed(have.snap, snapshot(dir))) return true;
-    const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap);
-    // Version files this instance never fetched are still the render's: they stay in the row and the bucket.
+    const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap, have.blobs);
+    // Files this instance never fetched (versions it had no need of, one that did not come down) are still the render's: they stay in the row and the bucket.
     const skipped = new Map();
     for (const [rel, info] of have.skipped || []) {
       if (rel in content.files || rel in content.blobs) continue;
@@ -383,10 +470,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const { data, error } = await supabase.from("renders").update(patch).eq("id", id).eq("rev", have.rev).select("rev");
     if (error) throw new HostError(502, `could not save the render: ${error.message}`);
     if (!data?.length) return false;
-    // Blobs no longer in the folder leave the bucket.
-    const gone = [...have.snap.keys()].filter((rel) => !snap.has(rel) && !(rel in content.files)).map((rel) => `${user.id}/${id}/${rel}`);
-    if (gone.length) await supabase.storage.from(BUCKET).remove(gone);
-    p.loaded.set(id, { rev: have.rev + 1, snap, skipped });
+    // Files the row no longer names leave the bucket.
+    const kept = new Set(Object.entries(content.blobs).map(([rel, info]) => blobPath(user.id, id, rel, info)));
+    const gone = Object.entries(have.blobs || {}).map(([rel, info]) => blobPath(user.id, id, rel, info)).filter((f) => !kept.has(f));
+    if (gone.length) {
+      const { error: left } = await supabase.storage.from(BUCKET).remove([...new Set(gone)]);
+      if (left) console.error("renders: old files stayed", left.message);   // gone with the render (purge reads the folder)
+    }
+    p.loaded.set(id, { rev: have.rev + 1, snap, skipped, blobs: content.blobs, retryAt: have.retryAt });
     await saveCard(supabase, p, id);
     return true;
   }
@@ -406,7 +497,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         .insert({ id, kind, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
       if (error) { fs.rmSync(dir, { recursive: true, force: true }); throw new HostError(502, `could not save the new render: ${error.message}`); }
-      p.loaded.set(id, { rev: data.rev, snap, skipped: new Map() });
+      p.loaded.set(id, { rev: data.rev, snap, skipped: new Map(), blobs: content.blobs, retryAt: 0 });
       await saveCard(supabase, p, id);
       made.push(id);
     }
@@ -444,7 +535,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // The trash, last deleted first: what can still come back, and the day it goes for good.
   async function trashed(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
-    const { data, error } = await supabase.from("renders").select("id, kind, title, deleted_at").not("deleted_at", "is", null).order("deleted_at", { ascending: false });
+    const { data, error } = await supabase.from("renders").select("id, kind, title, deleted_at").gt("deleted_at", GOING).order("deleted_at", { ascending: false });
     if (error) throw new HostError(502, error.message);
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, deletedAt: r.deleted_at, goesAt: new Date(new Date(r.deleted_at).getTime() + TRASH_DAYS * 86400000).toISOString() }));
   }
@@ -469,9 +560,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   async function purgeOld(supabase, user) {
-    const before = new Date(Date.now() - TRASH_DAYS * 86400000).toISOString();
-    const { data } = await supabase.from("renders").select("id").not("deleted_at", "is", null).lt("deleted_at", before);
-    for (const r of data || []) await purge(supabase, user, people.get(user.id), r.id);
+    for (const id of await purgeExpired(supabase, user.id)) forgetCopy(people.get(user.id), id);
   }
 
   // Into the trash: out of the list and not found at once, back with restore() for TRASH_DAYS.
@@ -479,31 +568,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const { data, error } = await supabase.from("renders").update({ deleted_at: new Date().toISOString() }).eq("id", id).is("deleted_at", null).select("id");
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id}`);
-    if (p) {
-      fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
-      p.loaded.delete(id);
-    }
+    forgetCopy(p, id);
   }
+  const forgetCopy = (p, id) => { if (p) drop(p, id); };
 
   async function restore(supabase, user, id) {
-    const { data, error } = await supabase.from("renders").update({ deleted_at: null }).eq("id", id).not("deleted_at", "is", null).select("id");
+    const { data, error } = await supabase.from("renders").update({ deleted_at: null }).eq("id", id).gt("deleted_at", GOING).select("id");
     if (error) throw new HostError(502, error.message);
     if (!data?.length) throw new HostError(404, `no artifact ${id} in the trash`);
   }
 
   // For good: the row and its files.
   async function purge(supabase, user, p, id, { trashedOnly = false } = {}) {
-    let q = supabase.from("renders").delete().eq("id", id);
-    if (trashedOnly) q = q.not("deleted_at", "is", null);   // in one step: a render restored meanwhile stays
-    const { data, error } = await q.select("id, content");
-    if (error) throw new HostError(502, error.message);
-    if (!data?.length) throw new HostError(404, `no artifact ${id}`);
-    const blobs = Object.keys(data[0].content?.blobs || {}).map((rel) => `${user.id}/${id}/${rel}`);
-    if (blobs.length) await supabase.storage.from(BUCKET).remove(blobs);
-    if (p) {
-      fs.rmSync(path.join(p.dataDir, "artifacts", id), { recursive: true, force: true });
-      p.loaded.delete(id);
-    }
+    if (!(await purgeRow(supabase, user.id, id, { trashedOnly }))) throw new HostError(404, `no artifact ${id}`);
+    forgetCopy(p, id);
   }
 
   // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
@@ -652,12 +730,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (method !== "POST") return jsonOut(405, { error: "use POST" });
     let b = {};
     try { b = JSON.parse(body?.toString() || "{}") || {}; } catch {}
-    const viewer = typeof b.viewer === "string" && b.viewer.trim() ? b.viewer : (knows(user) && user.name) || people.get(user.id)?.app.comments.user.name || "You";
+    // A render opens only for its owner here, so the name is theirs: not whatever a request says, which would grow the list.
+    const viewer = (knows(user) && user.name) || people.get(user.id)?.app.comments.user.name || "You";
     const { data, error } = await supabase.rpc("record_view", { render_id: id, viewer });
     if (error) {
       // Views aren't counted where the database doesn't keep them yet (migration 20261218150000); the page opens anyway.
       console.error("renders: record_view", error.message);
-      if (!(await fetchHead(supabase, id))) return jsonOut(404, { error: `no artifact ${id}` });
+      if (!(await fetchHead(supabase, user, id))) return jsonOut(404, { error: `no artifact ${id}` });
       return jsonOut(200, { ok: false, id });
     }
     if (!data) return jsonOut(404, { error: `no artifact ${id}` });
@@ -721,7 +800,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
         if (p.startsWith("/a/") && (!m[2] || m[2] === "/") && (method === "GET" || method === "HEAD")) {
-          const head = await fetchHead(supabase, id);
+          const head = await fetchHead(supabase, user, id);
           if (!head) return jsonOut(404, { error: `no artifact ${id}` });
           const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
           return method === "GET" && r.status === 200 ? withHeadStart(r, id, head.kind, u.searchParams) : r;
@@ -731,7 +810,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let { data, error } = await supabase.from("renders").select("activity").eq("id", id).is("deleted_at", null).maybeSingle();
           if (error) {   // no activity column yet (migration 20261218150000): no views to show
             console.error("renders: activity", error.message);
-            data = (await fetchHead(supabase, id)) && { activity: {} };
+            data = (await fetchHead(supabase, user, id)) && { activity: {} };
           }
           if (!data) return jsonOut(404, { error: `no artifact ${id}` });
           const person = await personOf(user);

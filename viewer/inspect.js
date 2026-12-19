@@ -12,6 +12,7 @@
 
 import { icon, esc, toast } from "./ui.js";
 import * as B from "./board-source.js";
+import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
@@ -494,7 +495,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       const input = el.querySelector("input");
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") { closePop(); commit({ attrs: { href: input.value.trim() || null } }, "Link"); }
+        if (e.key === "Enter") { const to = linkTyped(input.value); if (to === false) return; closePop(); commit({ attrs: { href: to } }, "Link"); }
         if (e.key === "Escape") closePop();
       });
     });
@@ -943,6 +944,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // ---------- the element menu, tables, moving and sizing (inspect-more.js)
 
   more = initInspectMore({
+    linkTyped,
     D, I, readOnly, marks, overlay, ask, model, models, frameReady, select, selectBySrc, exit, draw, emit, commit,
     commitEdits, write, liveApply, fetchText, textual, refuse, describe, pop, closePop, popItem,
     reselect: () => reselect(),
@@ -1003,6 +1005,14 @@ export function initInspect(D, { readOnly = false } = {}) {
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     pageChanged() { exit(); models.clear(); },
   };
+}
+
+// The address typed for a board's or a slide's link: null takes the link off, false is refused (and says so).
+export function linkTyped(v) {
+  const typed = String(v || "").trim(), to = htmlHref(typed);
+  if (!typed || to) return to;
+  toast("That is not a web address", { error: true });
+  return false;
 }
 
 // A grid of swatches, a hex field and "None".

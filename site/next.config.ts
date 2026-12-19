@@ -1,6 +1,18 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
+// On every answer: types are what we say they are, and another site learns no more than this one's address from a link.
+const SECURE = [
+  { key: "x-content-type-options", value: "nosniff" },
+  { key: "referrer-policy", value: "strict-origin-when-cross-origin" },
+  { key: "permissions-policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+// On every page and API answer: only this site's own pages may frame it. A render's own files (/a/<id>/files/ and the
+// like) are left out: a board's sandboxed frame has no origin, and a board may frame another file of its render.
+// No script-src: Next's inline scripts would need a nonce, which a static page can't have.
+const FRAMES = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
+const framed = (csp: string) => [{ key: "x-frame-options", value: "SAMEORIGIN" }, { key: "content-security-policy", value: csp }];
+
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
@@ -29,7 +41,13 @@ const nextConfig: NextConfig = {
     };
   },
   async headers() {
-    return [{ source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] }];
+    return [
+      { source: "/:path*", headers: SECURE },
+      { source: "/:path((?!a/).*)", headers: framed(`${FRAMES}; form-action 'self'`) },
+      // A render's page: its frames inherit its policy, and a form in a dashboard may post elsewhere.
+      { source: "/a/:id", headers: framed(FRAMES) },
+      { source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] },
+    ];
   },
   // Teams, Pricing and Lab are gone for good: their old addresses go home instead of a 404.
   async redirects() {

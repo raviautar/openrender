@@ -16,7 +16,8 @@
 //              <oa-keep n> for a drawing (its stored text goes back) and <oa-el n>…</oa-el> for an element that stays
 //              (its own start tag goes back round its edited words)
 
-import { parse } from "./board-source.js";
+import { parse, badUrl } from "./board-source.js";
+import { runsScript } from "./links.js";
 
 const DROP = new Set(["iframe", "object", "embed", "base", "frame", "frameset", "applet", "portal"]);
 const UNWRAP = new Set(["html", "head", "body"]);
@@ -59,7 +60,7 @@ export function preparePage(html, files = {}) {
     let t = "";
     let at = node.start;
     for (const a of node.attrs) {
-      const kill = /^on/.test(a.name) || ((a.name === "href" || a.name === "src" || a.name === "action" || a.name === "formaction") && /^\s*javascript:/i.test(a.value)) || a.name === "data-oa-n";
+      const kill = /^on/.test(a.name) || (/^(href|xlink:href|src|action|formaction|data)$/.test(a.name) && runsScript(a.value)) || a.name === "data-oa-n";
       if (!kill) continue;
       t += s.slice(at, a.start);
       at = a.end;
@@ -197,7 +198,8 @@ export function pencilEdits(text, edits) {
   for (const e of Array.isArray(edits) ? edits : []) {
     if (!e || typeof e.old !== "string" || !e.old || !Number.isInteger(e.n)) throw new PencilError("each edit is {n, old, inner}");
     // a hand edit is words and inline marks: no scripts, frames, styles or on…= handlers of its own
-    if (/<\s*(script|iframe|object|embed|base|link|style|meta)\b|\son[a-z]+\s*=|javascript:/i.test(String(e.inner ?? ""))) throw new PencilError("a hand edit holds words and inline marks, not scripts or handlers");
+    if (/<\s*(script|iframe|object|embed|base|link|style|meta)\b|\son[a-z]+\s*=|javascript:/i.test(String(e.inner ?? ""))
+      || numbered(parse(String(e.inner ?? ""))).some((n) => n.attrs.some((a) => /^on/i.test(a.name) || badUrl(a.name, a.value ?? "")))) throw new PencilError("a hand edit holds words and inline marks, not scripts or handlers");
     const at = locate(t, e.old, Number(e.at) || 0);
     if (at < 0) throw new PencilError("those words changed since the page showed them; it shows the newest now");
     const { inner, self } = expandInner(e.inner, e.old, e.n);

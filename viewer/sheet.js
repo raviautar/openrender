@@ -1305,7 +1305,7 @@ export async function startSheet(A, ctx) {
     const { rows, vals } = blockOf(g);
     const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
     const S = G.sheet();
-    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(g.r1 + i, g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${css}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(g.r1 + i, g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${esc(css)}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
     clip = { sid: G.sid, g, cut, tsv, vals };
     G.copied = { sid: G.sid, g };
     if (ev) { ev.clipboardData.setData("text/plain", tsv); ev.clipboardData.setData("text/html", html); }
