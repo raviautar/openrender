@@ -369,6 +369,36 @@ test("a comment and a source's request being written stay when the agent writes"
   assert.equal(p.q(".sx-card").hidden, false);
 });
 
+test("a comment's words and a reply's are there again after Escape, not after Cancel or once posted", async () => {
+  const d = await board([html(WORDS)]), kept = new Map();
+  let p = await openPage(d, { kept });
+  const on = (elId) => p.fire("message", { source: p.st.frame.el.contentWindow, data: { oa: "dash", t: "bar", action: "comment", info: { elId, kind: "element" } } });
+  const box = () => p.q(".sx-card textarea"), esc = () => box().dispatchEvent({ type: "keydown", key: "Escape", bubbles: true, stopPropagation() {}, preventDefault() {} });
+  on("p"); p.input(box(), "Half a thought"); esc();
+  assert.equal(p.q(".sx-card").hidden, true);
+  on("q"); assert.equal(box().value || "", "", "another part has none");
+  on("p"); assert.equal(box().value, "Half a thought");
+  p.close();
+  p = await openPage(d, { kept });      // loaded again
+  on("p"); assert.equal(box().value, "Half a thought");
+  p.q('.sx-card [data-k="cancel"]').click();
+  on("p"); assert.equal(box().value || "", "", "cancelled");
+
+  const t = { id: "t1", anchor: { el: "p" }, messages: [{ text: "Why?", author: { name: "You" } }] };
+  p.threads.thread = (id) => (id === "t1" ? t : null);
+  p.threads.create = async ({ text }) => { if (text === "fails") throw new Error("no"); return t; };
+  p.threads.reply = async () => {};
+  p.input(box(), "fails"); p.q('.sx-card [data-k="post"]').click(); await sleep(10);
+  esc(); on("p"); assert.equal(box().value, "fails", "not posted: still there");
+  p.input(box(), "Why?"); p.q('.sx-card [data-k="post"]').click(); await sleep(10);
+  p.input(box(), "Because"); esc();
+  p.fire("message", { source: p.st.frame.el.contentWindow, data: { oa: "dash", t: "openthread", id: "t1" } });
+  assert.equal(box().value, "Because", "the reply");
+  p.q('.sx-card [data-k="reply"]').click(); await sleep(10);
+  assert.equal(box().value || "", "", "sent");
+  assert.equal([...kept.keys()].filter((k) => /drafts/.test(k)).length, 0, "nothing kept once posted");
+});
+
 test("a pencil edit the server never answers is sent again, and the ones after it are saved too", async () => {
   const d = await board([html(WORDS)]);
   const p = await openPage(d);

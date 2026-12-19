@@ -70,7 +70,7 @@ function browser() {
   document.createRange = () => { let n = null; return { setStart() {}, setEnd(x) { n = x; }, cloneContents: () => n.cloneNode(true), toString: () => n.textContent }; };
   const at = () => ({ commonAncestorContainer: caret.node, startContainer: caret.node, endContainer: caret.node, startOffset: caret.node.data.length, endOffset: caret.node.data.length, collapsed: true, getBoundingClientRect: () => box });
   const listeners = new Map();
-  const store = { getItem: () => null, setItem() {}, removeItem() {} };
+  const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) };
   for (const [k, v] of Object.entries({
     document, window: g, localStorage: store, sessionStorage: store, innerWidth: 1200, innerHeight: 800,
     location: { href: "/a/x", origin: server.url, pathname: "/a/x", search: "", hash: "" }, history: { replaceState() {} },
@@ -365,6 +365,31 @@ test("a note's box stays open with its words until they are saved, and going els
   for (const fn of p.document._listeners.get("pointerdown")) fn(p.ev("pointerdown", { target: p.document.body }));
   assert.ok(!p.$(".ds-pop"), "the box closes");
   await until(() => notes() === "# Button\n\nNewer notes.\n", "the words to be saved");
+});
+
+test("a comment's words and a reply's are there again after Escape, not after Cancel or once posted", async () => {
+  const p = await open();
+  const row = (n) => p.click(p.$(`[data-act="comment"][data-name="${n}"]`));
+  const box = () => p.$(".ds-tcard textarea"), type = (v) => { box().value = v; p.fire(box(), "input"); }, esc = () => p.fire(box(), "keydown", { key: "Escape" });
+  const press = async (k) => { p.click(p.$(`.ds-tcard [data-k="${k}"]`)); await sleep(10); };
+  row("ink"); type("Half a thought"); esc();
+  assert.equal(p.$(".ds-tcard").hidden, true);
+  row("sea"); assert.equal(box().value || "", "", "another color has none");
+  row("ink"); assert.equal(box().value, "Half a thought");
+  await press("cancel");
+  row("ink"); assert.equal(box().value || "", "", "cancelled");
+  const t = { id: "t1", anchor: { ds: "colors", name: "ink" }, messages: [{ text: "Why?", author: { name: "You" } }] };
+  const own = { ...threads };
+  Object.assign(threads, { thread: () => t, create: async () => t, reply: async () => {} });
+  try {
+    type("Why?"); await press("post");
+    type("Because"); esc();
+    row("ink"); assert.equal(box().value || "", "", "posted");
+    type("Why too?"); await press("post");
+    assert.equal(box().value, "Because", "the reply");
+    await press("reply");
+    assert.equal(box().value || "", "", "sent");
+  } finally { for (const k of ["thread", "create", "reply"]) delete threads[k]; Object.assign(threads, own); }
 });
 
 test("a save the server never answers is sent again, with what was changed after it", async () => {

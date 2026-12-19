@@ -24,6 +24,7 @@ import { artAsCode } from "./doc-art.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { typedHref } from "./links.js";
+import { draftStore, keepTyping } from "./comment-drafts.js";
 import { jsonFrom } from "./save-wait.js";
 import { detailsItems, handoffItem } from "./details.js";
 
@@ -560,6 +561,10 @@ export async function startDs(A, ctx = {}) {
   cardEl.hidden = true;
   document.body.append(cardEl);
   let cardFor = null;
+  // what was typed in a card and isn't posted yet: back in the box when the card opens there again
+  const drafts = draftStore(A.id).map("ds:");
+  const partKey = (a) => `new ${JSON.stringify([a.ds, a.name, a.theme])}`;
+  const keepCard = () => keepTyping(cardEl.querySelector("textarea"), drafts, cardFor.new ? partKey(cardFor.new) : cardFor.thread);
   function placeCard(anchorEl) {
     cardEl.style.visibility = "hidden"; cardEl.hidden = false;
     const r = anchorEl?.getBoundingClientRect() || { left: innerWidth / 2 - 160, bottom: 120, top: 120 };
@@ -573,6 +578,7 @@ export async function startDs(A, ctx = {}) {
     cardFor = { new: anchor, el };
     cardEl.innerHTML = `<div class="mc-quote">${esc(quoteOf(anchor))}</div><div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
+    keepCard();
     placeCard(el);
     cardEl.querySelector("textarea").focus();
   }
@@ -592,6 +598,7 @@ export async function startDs(A, ctx = {}) {
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+    keepCard();
     placeCard(cardFor.el && document.contains(cardFor.el) ? cardFor.el : null);
   }
   function closeCard() { cardEl.hidden = true; cardFor = null; }
@@ -601,19 +608,22 @@ export async function startDs(A, ctx = {}) {
     if (!b) return;
     const k = b.dataset.k;
     try {
+      if (k === "cancel" && cardFor?.new) drafts.delete(partKey(cardFor.new));
       if (k === "cancel" || k === "close") { closeCard(); return; }
       if (k === "post") {
-        const text = cardEl.querySelector("textarea").value.trim();
+        const text = cardEl.querySelector("textarea").value.trim(), was = cardFor;
         if (!text) return;
-        const t = await threads.create({ text, anchor: cardFor.new, page: cardFor.new.ds });
-        cardFor = { thread: t.id, el: cardFor.el };
+        const t = await threads.create({ text, anchor: was.new, page: was.new.ds });
+        if (drafts.get(partKey(was.new))?.trim() === text) drafts.delete(partKey(was.new));
+        if (cardFor !== was) return;     // closed, or another one opened meanwhile
+        cardFor = { thread: t.id, el: was.el };
         renderCard();
         return;
       }
       const t = threads.thread(cardFor.thread);
-      if (k === "reply") { const text = cardEl.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); renderCard(); } }
+      if (k === "reply") { const text = cardEl.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); drafts.delete(t.id); if (cardFor?.thread === t.id) renderCard(); } }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
-      if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); closeCard(); }
+      if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); drafts.delete(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
   });
   let pinTimer = null;
