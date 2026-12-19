@@ -438,7 +438,7 @@ export function keyboardBar() {
   const address = window.screen?.height > window.screen?.width && innerWidth <= 500 && window.screen.height - vv.height * (vv.scale || 1) > 440;
   return address ? 0 : 60;
 }
-if (typeof window !== "undefined") window.addEventListener?.("resize", () => keyboardUp());
+if (typeof window !== "undefined" && typeof innerWidth !== "undefined") { keyboardUp(); window.addEventListener?.("resize", () => keyboardUp()); }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
@@ -478,7 +478,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   const vv = window.visualViewport;
   if (vv) {
     // The keyboard's room comes in after iOS may already have scrolled: the hand-over is tried again once it's there.
-    const kb = () => { document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px"); requestAnimationFrame(handOff); };
+    // While iPhone Safari has the page scrolled up it may say the window is only as tall as what shows, and no room is
+    // left out: it's measured as it will be with the page back first (a chat's box then moves up and lets it go back).
+    const room = (px) => document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(px)) + "px");
+    const kb = () => {
+      const pushed = window.scrollY > 0 && keyboardUp();
+      room(pushed ? tall.h - vv.height + keyboardBar() : innerHeight - shownBottom());
+      requestAnimationFrame(() => { handOff(); if (pushed && window.scrollY > 0) room(innerHeight - shownBottom()); });
+    };
     vv.addEventListener("resize", kb);
     vv.addEventListener("scroll", kb);
   }
