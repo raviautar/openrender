@@ -5,7 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { claimsSoon } from "./claims.mjs";
+import { authFetch, claimsSoon } from "./claims.mjs";
 import { NO_ANSWER } from "./no-answer.mjs";
 import { AUTH_COOKIE, isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { FILE_PASS, PASS_BLOB, PASS_HOURS, PASS_PATH, makePass, readPass } from "./file-pass.mjs";
@@ -21,6 +21,7 @@ export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
   if (!isConfigured()) return response;
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {
+    global: { fetch: authFetch },
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list, headers) => {

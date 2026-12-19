@@ -121,7 +121,8 @@ async function personForPass(request: Request, url: URL): Promise<Person> {
   if (!pass) return nobody;
   service ||= createServiceClient(supabaseUrl(), secret, { auth: { persistSession: false, autoRefreshToken: false } });
   if (m) {
-    const { data } = await service.from("renders").select("owner_id").eq("id", m[1] || m[2]).is("deleted_at", null).maybeSingle();
+    const { data, error } = await service.from("renders").select("owner_id").eq("id", m[1] || m[2]).is("deleted_at", null).maybeSingle();
+    if (error) throw new HostError(503, NO_ANSWER);
     if (!data || data.owner_id !== pass.userId) return nobody;
   }
   return { supabase: service, user: { id: pass.userId, email: null, name: null } };   // name: what their session said

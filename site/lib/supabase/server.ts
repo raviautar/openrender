@@ -5,7 +5,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
 import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
-import { claimsSoon } from "./claims.mjs";
+import { authFetch, claimsSoon } from "./claims.mjs";
 import { nameAndPhoto } from "./person";
 
 export type SiteUser = { id: string; email: string | null; name: string; avatar: string | null };
@@ -13,6 +13,7 @@ export type SiteUser = { id: string; email: string | null; name: string; avatar:
 export async function createClient() {
   const jar = await cookies();
   return createServerClient(supabaseUrl(), supabaseAnonKey(), {
+    global: { fetch: authFetch },
     cookies: {
       getAll: () => jar.getAll(),
       setAll: (list) => {
