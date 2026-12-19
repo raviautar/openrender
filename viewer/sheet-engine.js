@@ -19,7 +19,7 @@
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick } from "./sheet-funcs.js";
-import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, isPercentFormat, loc } from "./sheet-format.js";
+import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
 const BLOCK = 256;
@@ -29,6 +29,8 @@ const TIMES_FNS = new Set(["SUMPRODUCT", "PRODUCT"]);
 const ROWS_OF_FNS = new Set(["SORT", "FILTER", "UNIQUE", "INT"]);
 const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "IFNA", "CHOOSE", "PMT", "IPMT", "PPMT", "PV", "FV", "NPV"]);
 const RATE_FNS = new Set(["RATE", "IRR"]);
+const LOAN_FNS = new Set(["PMT", "IPMT", "PPMT", "PV", "FV", "NPV"]);
+const WHOLE_MONEY = /^([$€£¥]#,##0|#,##0 [€£])$/;      // an amount without cents
 // These ask where a range is and how big, not what is in it: they don't depend on its cells, so a range around the
 // formula's own cell is no loop. A whole column or row counts as far as the sheet is filled, so that one is read.
 const SHAPE_FNS = new Set(["ROWS", "COLUMNS", "ROW", "COLUMN"]);
@@ -39,16 +41,20 @@ const pickArgs = (...at) => (a) => at.map((i) => a[i]);
 // in the formula, an empty cell, words). Money wins over the rest, a percent only when all of them are: money + percent of
 // money is money, and a percent plus a plain number is a plain number, as in other spreadsheets.
 const isMoney = (f) => !!f && !dateKind(f) && (/\p{Sc}|\[\$/u.test(f) || /"[^"]*\b(USD|EUR|GBP|CHF|SEK|NOK|DKK|PLN|CZK|JPY|INR|CAD|AUD|kr|zł)\b[^"]*"/i.test(f));
+// Of two that differ only in decimals, the one that has them: $9,200 + $350.75 shows its cents.
+const withDecimals = (list, f) => list.find((x) => finer(f, x)) || f;
 function blend(list) {
   const said = list.filter((f) => f !== undefined), plain = said.find((f) => f && !isPercentFormat(f));
   if (!said.length) return undefined;
-  if (plain) return dateKind(plain) ? plain : said.find(isMoney) || plain;
-  return said.every(Boolean) ? said[0] : null;
+  if (plain) return dateKind(plain) ? plain : withDecimals(said, said.find(isMoney) || plain);
+  return said.every(Boolean) ? withDecimals(said, said[0]) : null;
 }
 // Times: money times anything is money; what else has a format (1,200 · 3) goes without, as it may hide decimals.
 function times(list) {
   const said = list.filter((f) => f !== undefined);
-  return !said.length ? undefined : said.find(isMoney) || (said.every((f) => f && isPercentFormat(f)) ? said[0] : null);
+  if (!said.length) return undefined;
+  const money = said.find(isMoney);
+  return money ? withDecimals(said, money) : said.every((f) => f && isPercentFormat(f)) ? withDecimals(said, said[0]) : null;
 }
 // Divided: money by money (or a percent by a percent) is a plain number, money by a number is money.
 const divided = (a, b) => (b && (isMoney(b) || isPercentFormat(b)) && !(isMoney(a) && isPercentFormat(b)) ? null : times([a, b]));
@@ -86,6 +92,8 @@ export function createEngine(model, opts = {}) {
     const sid = sheetName ? byName.get(sheetName.toLowerCase()) : model.book?.sheets?.[0]?.id;
     return sid ? { sid, ...g } : null;
   }
+
+  let standing = { sheet: null, r: 0, c: 0 };
 
   function rebuild() {
     sheets.clear();
@@ -246,7 +254,9 @@ export function createEngine(model, opts = {}) {
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
-    here: { sheet: null, r: 0, c: 0 },
+    // the cell whose formula is worked out: text in it reads in this workbook's locale
+    get here() { return standing; },
+    set here(v) { standing = v; readAs(X.locale); },
     // the number format of a column's data (below its header), for what a pivot table adds up
     fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }) || null,
   };
@@ -525,7 +535,17 @@ export function createEngine(model, opts = {}) {
   // A formula with no format of its own takes a date, currency or percent format from the cells its result comes from.
   function autoFmt(rec, depth = 0) {
     if (rec.raw?.fmt) return rec.raw.fmt;
-    return (rec.ast && nodeFmt(rec.ast, rec, depth)) || null;
+    return rec.ast ? withCents(rec, nodeFmt(rec.ast, rec, depth) || null) : null;
+  }
+  // Money without cents has them where a bare number it is worked out from does: $4 and 3.5 are $7.50.
+  function withCents(rec, f) {
+    if (!WHOLE_MONEY.test(f || "") || !Number.isFinite(rec.v) || Number.isInteger(rec.v)) return f;
+    const bare = rec.deps.some((d) => {
+      const S = sheets.get(d.sid);
+      for (let r = d.r1; S && r <= Math.min(d.r2, d.r1 + 50, S.maxR); r++) for (let c = d.c1; c <= Math.min(d.c2, d.c1 + 10, S.maxC); c++) { const p = S.cells.get(KEY(r, c)); if (p && !p.raw.fmt && typeof p.lit === "number" && !Number.isInteger(p.lit)) return true; }
+      return false;
+    });
+    return bare ? f.replace("#,##0", "#,##0.00") : f;
   }
   function nodeFmt(n, rec, depth) {
     const of = (x) => (x ? nodeFmt(x, rec, depth) : undefined);
@@ -543,7 +563,9 @@ export function createEngine(model, opts = {}) {
         if (g) return fmtAtDep(g, depth);
         const f = blend((FMT_ARGS[n.name] || ((a) => a))(n.args).map(of));
         // times that are added up run past 24 hours
-        return /^SUM/.test(n.name) && dateKind(f) === "time" ? elapsedFormat(f) : f;
+        if (/^SUM/.test(n.name) && dateKind(f) === "time") return elapsedFormat(f);
+        // a payment on a loan of $80,000 has cents all the same, as in Excel
+        return LOAN_FNS.has(n.name) && WHOLE_MONEY.test(f || "") ? f.replace("#,##0", "#,##0.00") : f;
       }
       if (ROWS_OF_FNS.has(n.name)) return n.name === "INT" ? undated(of(n.args[0])) : of(n.args[0]);
       return TIMES_FNS.has(n.name) ? times(n.args.map((x) => undated(of(x)))) : null;      // a count, a year, a text: no format of its cells
@@ -590,19 +612,23 @@ export function createEngine(model, opts = {}) {
   function fmtAtDep(d, depth = 0) {
     const S = sheets.get(d.sid);
     if (!S) return null;
-    let asked = false, percent = null, plain = false;
+    let asked = false, out = null, percent = null, plain = false;
     const r2 = Math.min(d.r2, d.r1 + 50, S.maxR), c2 = Math.min(d.c2, d.c1 + 10, S.maxC);
     for (let r = d.r1; r <= r2; r++) for (let c = d.c1; c <= c2; c++) {
       const p = S.cells.get(KEY(r, c));
       if (!p) continue;
       const own = p.raw?.fmt;
       let f = own && own !== "General" && own !== "@" ? own : null;
-      if (!f && p.f && !own && !p.arr && depth < 4 && !asked) { asked = true; f = autoFmt(p, depth + 1); if (!f && typeof p.v === "number") plain = true; }
-      if (f && !isPercentFormat(f)) return f;
+      if (!f && !out && p.f && !own && !p.arr && depth < 4 && !asked) { asked = true; f = autoFmt(p, depth + 1); if (!f && typeof p.v === "number") plain = true; }
+      if (f && !isPercentFormat(f)) {      // an amount without cents: a later one may have them
+        if (!out) out = f; else if (finer(out, f)) return f;
+        if (!/^\D?#,##0( \D)?$/.test(out)) return out;
+        continue;
+      }
       if (f) percent ||= f;
       else if (p.lit && typeof p.lit === "number") plain = true;
     }
-    return percent && !plain ? percent : percent || plain ? null : undefined;
+    return out || (percent && !plain ? percent : percent || plain ? null : undefined);
   }
 
   function show(sid, r, c) {

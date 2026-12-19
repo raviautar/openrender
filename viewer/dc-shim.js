@@ -207,9 +207,21 @@
     }
     return el === document.body ? out : null;
   }
+  // An element's words, n letters at most. Parts that aren't letters in a line (cells, paragraphs) have a space between.
+  var INLINE = /^(a|abbr|b|bdi|bdo|cite|code|em|font|i|kbd|mark|q|s|samp|small|span|strike|strong|sub|sup|time|u|var)$/;
   function words(el, n) {
-    var t = (el.textContent || "").replace(/\s+/g, " ").trim();
-    return t.length > n ? t.slice(0, n) : t;
+    var t = "";
+    var add = function (s) { s = s.replace(/\s+/g, " "); t += !t || t.charAt(t.length - 1) === " " ? s.replace(/^ /, "") : s; };
+    var walk = function (p) {
+      for (var c = p.firstChild; c && t.length <= n; c = c.nextSibling) {
+        if (c.nodeType === 3) add(c.nodeValue);
+        if (c.nodeType !== 1 || /^(script|style)$/.test(tagOf(c))) continue;
+        var gap = INLINE.test(tagOf(c)) ? "" : " ";
+        add(gap); walk(c); add(gap);
+      }
+    };
+    walk(el);
+    return t.slice(0, n).trim();
   }
   function ownText(el) {
     for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && /\S/.test(c.nodeValue)) return true;
@@ -634,8 +646,11 @@
       var cs = getComputedStyle(ks[i]);
       out.push({ rect: rectOf(ks[i]), z: parseInt(cs.zIndex, 10) || 0, position: cs.position, display: cs.display });
     }
+    // Where left: 0 and top: 0 are for it: the inner corner of the nearest box things are placed against.
+    var o = el.offsetParent, or = o && o !== document.body ? rectOf(o) : null;
+    if (o === document.body && getComputedStyle(o).position !== "static") or = rectOf(o);
     return {
-      index: ks.indexOf(el), kids: out, parent: { rect: rectOf(p), display: pcs.display, dir: pcs.flexDirection, wrap: pcs.flexWrap,
+      index: ks.indexOf(el), kids: out, from: or ? { x: or.x + o.clientLeft, y: or.y + o.clientTop } : { x: 0, y: 0 }, parent: { rect: rectOf(p), display: pcs.display, dir: pcs.flexDirection, wrap: pcs.flexWrap,
         padding: [pcs.paddingTop, pcs.paddingRight, pcs.paddingBottom, pcs.paddingLeft].map(parseFloat),
         border: [pcs.borderTopWidth, pcs.borderLeftWidth].map(parseFloat), cols: pcs.gridTemplateColumns },
     };
@@ -703,6 +718,7 @@
         case "tree": out = tree(); break;
         case "info": out = info(m.path); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
+        case "words": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? words(el, 48) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
         case "edit": softKeys = !!m.keepFocus; out = edit(m.path, m.initial, m.at, m.since, m.end); break;
         case "type": {

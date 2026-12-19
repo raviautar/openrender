@@ -6,7 +6,7 @@
 // Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
 // are drawn again only when they change. ?perf shows frames per second.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
@@ -170,7 +170,7 @@ function assetUrl(src) {
 
 // #page-<id> opens a page; #item-<id> opens the page an item is on and centres it.
 function fromHash(first) {
-  const h = decodeURIComponent(location.hash || "");
+  const h = decoded(location.hash || "");
   let m = h.match(/^#page-(.+)$/);
   if (m) return go(m[1], false);
   if (/^#(comment-.+|chat)$/.test(h)) { if (first || !S.pageId) go(null, false, true); return; }
@@ -400,7 +400,7 @@ function updateEmpty(n) {
   const any = Object.keys(S.shown.items).length > 0;
   el.className = "stage-empty wb-empty";
   el.innerHTML = any
-    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    ? `<div class="card"><p>Nothing on this page yet.</p>${S.readOnly ? "" : "<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>"}</div>`
     : `<div class="card">${typeMark("whiteboard", 40, 22)}<h2>This whiteboard is empty</h2>${S.readOnly ? "" : `<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>
        <p class="tip"><span>Tip</span> Ask your agent to lay it out: “map our launch plan as a flow on this whiteboard”.</p>`}</div>`;
 }

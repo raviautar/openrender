@@ -46,6 +46,7 @@ test("the keys round every page ask the list: find, the list itself, the bottom 
   const artifact = read("artifact.js"), details = read("details.js"), comments = read("comments.js");
   assert.match(artifact, /pressed\(A\.type, e\)\.has\("find"\)/);
   assert.match(artifact, /pressed\(A\.type, e\)\.has\("help"\)/);
+  assert.match(artifact, /textarea:not\(\.sx-sink\)/, "also with a sheet's grid in focus");
   assert.match(details, /pressed\(type, e\)\.has\("toolbar"\)/);
   assert.match(comments, /pressed\(host\.kind \|\| "design", e\)\.has\("comment"\)/);
   for (const kind of KINDS) for (const id of ["find", "help", "search"]) assert.ok(rowsOf(kind).some((r) => r.id === id), `${kind} lists ${id}`);

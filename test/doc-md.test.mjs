@@ -254,3 +254,15 @@ test("a picture set left or right keeps its side (GitHub's align) and its width"
   assert.equal(parseDoc('<img src="a.png" align="center">\n')[0].float, undefined);
   assert.match(docHtml(parseDoc(md), { title: "t" }) || "", /float:right/);
 });
+
+test("a table's settings count right under it and after one empty line; other words in braces stay words", () => {
+  const T = "| A | B |\n| --- | --- |\n| 1 | 2 |\n", sets = (md) => { const [t, ...rest] = parseDoc(md); return [t.header, t.borders, t.width, rest.map((b) => b.type).join()]; };
+  for (const gap of ["", "\n"]) assert.deepEqual(sets(`${T}${gap}{header=off borders=rows width=full}\n\nAfter.\n`), [false, "rows", "full", "p"]);
+  assert.deepEqual(sets(`${T}\n{header=on borders=rows width=full}\n`), [true, "rows", "full", ""]);
+  for (const words of ["{borders=thick}", "{name=x}", "{header=on} and more", "Words.\n\n{header=off}"]) assert.deepEqual(sets(`${T}\n${words}\n`).slice(0, 3), [true, "all", ""], words);
+  assert.deepEqual(sets(`${T}\n\n{header=off}\n`).slice(0, 1), [true], "two empty lines apart are two things");
+  const blocks = parseDoc(`${T}\nx\n`);
+  Object.assign(blocks[1], { inl: [{ text: "{header=off}" }], raw: null, dirty: true });
+  const back = parseDoc(serializeDoc(blocks));
+  assert.deepEqual([back[0].header, plainOf(back[1])], [true, "{header=off}"], "typed under a table, they are words");
+});

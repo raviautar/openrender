@@ -28,11 +28,18 @@ export function askedIn(before) {
   return m ? { kind: "at", q: m[1], len: m[1].length + 1 } : null;
 }
 
+// The list open at the caret, told to a screen reader while the words keep the focus: which one it is and which of its
+// rows is marked. Without el it is closed.
+export function listAt(root, el = null, row = null) {
+  for (const [k, v] of [["aria-controls", el?.id], ["aria-activedescendant", row?.id]]) if (v) root.setAttribute(k, v); else root.removeAttribute(k);
+}
+
 // ---------- days
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// A day as the docs write it, in the time of the one who writes.
+export const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const on = (y, m, d) => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? x : null; };
 // The days q may mean: [{label, value}]. Days without a year are the next ones to come.
 export function daysFor(q, now = new Date()) {
@@ -119,6 +126,7 @@ export function initDocAt({ E, id, page }) {
     let n = -1;
     M.el.innerHTML = M.rows.map((r) => (r.head ? `<div class="menu-head">${esc(r.head)}</div>` : `<button type="button" role="option" data-n="${++n}" id="da-${n}" aria-selected="${n === M.i}" class="${n === M.i ? "key" : ""}">${mark(r)}<span class="label">${esc(r.label)}</span>${r.hint ? `<span class="hint">${esc(r.hint)}</span>` : ""}</button>`)).join("");
     M.el.querySelector(".key")?.scrollIntoView?.({ block: "nearest" });
+    listAt(E.root, M.el, M.el.querySelector(".key"));
     put();
   }
   function put() {
@@ -133,6 +141,7 @@ export function initDocAt({ E, id, page }) {
   function open(kind, hit, spot) {
     const el = document.createElement("div");
     el.className = `menu doc-slash doc-at ${kind}`;
+    el.id = "doc-at-list";
     el.setAttribute("role", "listbox");
     el.setAttribute("aria-label", kind === "at" ? "Dates, people, tabs and renders" : "Emoji");
     el.addEventListener("mousedown", (e) => e.preventDefault());
@@ -142,7 +151,7 @@ export function initDocAt({ E, id, page }) {
     if (kind === "at") load();
     rowsNow(); draw();
   }
-  function close() { M?.el.remove(); M = null; }
+  function close() { if (M) listAt(E.root); M?.el.remove(); M = null; }
 
   // After each change to the words, and when the caret moves. fresh: words were typed (only that opens a list).
   function typed(sel, fresh = false) {

@@ -86,6 +86,7 @@ function useRunning(url, port) {
 }
 
 async function ensureServer() {
+  if (TOKEN && !local && wanted.protocol === "http:") throw new ToolError(`OPENRENDER_ACCESS_TOKEN goes with an https address; set OPENRENDER_URL to that of ${wanted.host}`);
   if (await answers(base)) {
     linkBase = (process.env.OPENRENDER_PUBLIC_URL || "").trim().replace(/\/+$/, "")
       || (local ? `http://localhost:${wanted.port || 80}` : wanted.origin);

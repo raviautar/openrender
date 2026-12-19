@@ -9,7 +9,7 @@
 //
 //   parse(text) -> root node                  nodes: {tag, attrs, start, openEnd, innerEnd, end, children, parent}
 //   bodyOf(root), kids(node), nodeAt(root, path), pathOf(node)
-//   textOf(node), styleOf(node) -> [[prop, value]], isLeaf(node)
+//   textOf(node), nameWords(node), styleOf(node) -> [[prop, value]], isLeaf(node)
 //   applyChange(text, change) -> text         change: {path, tag, style?: {prop: value | null}, css?, text?, attrs?}
 //   inverseChange(text, change) -> change      what puts the element back as it is in text
 //   roleOf({tag, display, dir, kids, text, attrs}) -> "Heading" | "Text" | ...;  layerName(role, words)
@@ -241,6 +241,13 @@ export function textOf(node, s = rootText(node)) {
   };
   walk(node);
   return out.replace(/[ \t\r\n\f]+/g, " ").replace(BR_RE, "\n").trim();
+}
+// The same as a name: in one line, with a space between parts that aren't letters in a line (cells, paragraphs).
+const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "code", "em", "font", "i", "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "sup", "time", "u", "var"]);
+export function nameWords(node, s = rootText(node)) {
+  const walk = (n) => n.children.map((c) => (c.text ? (c.raw ? "" : decode(s.slice(c.start, c.end))) : c.tag === "br" ? " "
+    : SKIP.has(c.tag) || c.tag === "svg" ? "" : INLINE.has(c.tag) ? walk(c) : ` ${walk(c)} `)).join("");
+  return walk(node).replace(/\s+/g, " ").trim();
 }
 const BR = String.fromCharCode(1), BR_RE = new RegExp(" ?" + BR + " ?", "g");
 function rootText(n) { while (n.parent) n = n.parent; return n.text || ""; }
@@ -576,6 +583,8 @@ export function applyEdits(s, edits) {
 const IMAGE = new Set(["img", "svg", "picture", "video", "canvas", "iframe", "object"]);
 const TEXTY = new Set(["p", "span", "label", "small", "strong", "em", "b", "i", "u", "s", "code", "pre", "blockquote", "figcaption", "cite", "q", "time", "mark", "sup", "sub", "abbr", "dt", "dd", "td", "th", "caption", "legend"]);
 
+const TABLE = { table: "Table", thead: "Rows", tbody: "Rows", tfoot: "Rows", tr: "Row", td: "Cell", th: "Cell" };
+
 // n: {tag, display?, dir?, kids (element children), text (has words), attrs?: {type, role}}
 export function roleOf(n) {
   const tag = n.tag;
@@ -586,6 +595,7 @@ export function roleOf(n) {
   if (tag === "input" || tag === "textarea" || tag === "select") return "Input";
   if (IMAGE.has(tag)) return "Image";
   if (tag === "ul" || tag === "ol") return "List";
+  if (Object.hasOwn(TABLE, tag)) return TABLE[tag];
   // A slide's placeholder (viewer/slide-layouts.js): words go in it, empty or not; its empty picture is a picture.
   if (n.attrs?.img || n.attrs?.["data-oa-image"] != null) return "Image";
   if ((n.attrs?.ph || n.attrs?.["data-oa-placeholder"] != null) && !n.kids) return "Text";

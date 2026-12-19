@@ -67,10 +67,10 @@ const boardFields = {
 const noteFields = {
   page: str("A page id; the first when left out."),
   x: num("Left edge, or where an arrow or line starts."), y: px,
-  text: str("sticky, title. In a sticky, lines starting with \"• \" are bullets."),
+  text: str("sticky, title; rect, oval: a label in the middle. In a sticky, lines starting with \"• \" are bullets."),
   w: num("sticky (240), rect, oval, image."), h: num("rect, oval, image."),
   src: str("image: assets/<name>, put there with write_file."), alt: str("image: what it shows."),
-  size: num("Text size: sticky 16, title 75."), maxW: num("title: where it wraps."),
+  size: num("Text size: sticky 16, title 75, label 20."), maxW: num("title: where it wraps."),
   fill: str(`sticky: ${STICKY_FILLS.join(", ")}. rect, oval: those or a CSS colour.`),
   x2: num("arrow, line: the end; an arrow's head is here."), y2: px,
   from: str("arrow, line: what the start sticks to and follows: \"n:<note id>\" or \"b:<board file>\"."), to: str("The same for the end."),
@@ -475,7 +475,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const k of ["from", "to"]) if (args[k] != null) n[k] = String(args[k]);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "rect" || kind === "oval") {
-      set("w", args.w); set("h", args.h); set("fill", args.fill);
+      set("w", args.w); set("h", args.h); set("fill", args.fill); set("text", args.text); set("size", args.size);
       if (args.color != null) css().stroke = String(args.color);
       if (args.width != null) css()["stroke-width"] = String(args.width);
     } else if (kind === "image") {

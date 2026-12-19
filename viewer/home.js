@@ -12,6 +12,8 @@ import { systemItem } from "./ds-choose.js";
 import { groupsOf, togetherUrl } from "./together.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
+import { saveName, withName } from "./names.js";
+import { stickerSvg } from "./stickers.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -67,12 +69,14 @@ function scheduleRefresh() {
   refreshTimer = setTimeout(refresh, 120);
 }
 
+const renderAt = (id) => `/api/artifacts/${encodeURIComponent(id)}`, folderAt = (id) => `/api/folders/${encodeURIComponent(id)}`;
+
 async function refresh() {
   try {
     const [items, trash, folders] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash), req("GET", "/api/folders").catch(() => S.folders)]);
-    S.items = items;
-    S.groups = groupsOf(items);
-    S.folders = folders;
+    S.items = items.map((a) => withName(renderAt(a.id), a));
+    S.groups = groupsOf(S.items);
+    S.folders = folders.map((f) => withName(folderAt(f.id), f));
     S.trash = trash;
     S.loaded = true;
   } catch (e) {
@@ -350,6 +354,11 @@ async function restore(a) {
   } catch (e) { toast(e.message, { error: true }); }
 }
 
+// Edits a page of it kept in this browser (save-queue.js) have nowhere to go now.
+function dropUnsaved(id) {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(`oa-unsaved:${id}:`)) localStorage.removeItem(k); } catch {}
+}
+
 async function purge(a) {
   const ok = await confirmDialog({
     title: `Delete “${a.title}” for good?`,
@@ -359,6 +368,7 @@ async function purge(a) {
   if (!ok) return;
   try {
     await api.purge(a.trashId);
+    if (!S.items.some((x) => x.id === a.id)) dropUnsaved(a.id);
     toast(`Deleted “${a.title}” for good`);
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
@@ -412,6 +422,10 @@ function thumb(a) {
       parts.push(b.kind === "oval"
         ? `<ellipse cx="${b.x + b.w / 2}" cy="${b.y + b.h / 2}" rx="${b.w / 2}" ry="${b.h / 2}" fill="${fill}"/>`
         : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`);
+    } else if (b.kind === "sticker") {
+      parts.push(stickerSvg(b.name, "").replace("<svg ", `<svg x="${Number(b.x)}" y="${Number(b.y)}" width="${Number(b.w)}" height="${Number(b.h)}" `));
+    } else if (b.kind === "line" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
+      parts.push(`<path d="${b.d}" fill="none" stroke="var(--canvas-arrow)" stroke-width="0.8" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "arrow" || b.kind === "line") {
       parts.push(`<line x1="${b.x}" y1="${b.y}" x2="${b.x2}" y2="${b.y2}" stroke="var(--canvas-arrow)" stroke-width="0.8" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "stroke" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
@@ -601,6 +615,14 @@ async function newFolder({ parent = null, renders } = {}) {
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
+async function renameFolder(f, name) {
+  const had = f.name, saving = saveName(folderAt(f.id), { name });
+  f.name = name;
+  render();
+  try { await saving; } catch (e) { f.name = had; toast(e.message, { error: true }); }
+  await refresh();
+}
+
 async function changeFolder(f, patch, said) {
   try { const r = await req("PATCH", `/api/folders/${encodeURIComponent(f.id)}`, patch); if (said) toast(said(r)); await refresh(); } catch (e) { toast(e.message, { error: true }); }
 }
@@ -629,7 +651,7 @@ async function removeFolder(f) {
 
 function folderMenu(f, anchor, x, y) {
   openMenu(anchor, [
-    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) changeFolder(f, { name }); } },
+    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) renameFolder(f, name); } },
     { label: "New folder inside", icon: "folderPlus", onSelect: () => newFolder({ parent: f.id }) },
     { label: "Move to folder", icon: "folder", onSelect: () => pickFolder({ title: `Move “${f.name}”`, now: f.parent, top: "Renders (no folder)", not: under(S.folders, f.id), onPick: (id) => changeFolder(f, { parent: id }, () => `Moved ${f.name}`) }) },
     "-",
@@ -752,11 +774,14 @@ function startRename(id) {
     if (done) return;
     done = true;
     const v = input.value.trim();
-    if (save && v && v !== a.title) {
-      try { await api.patch(id, { title: v }); a.title = v; } catch (e) { toast(e.message, { error: true }); }
-    }
     S.renaming = null;
     S.dirty = false;
+    if (save && v && v !== a.title) {
+      const had = a.title, saving = saveName(renderAt(id), { title: v });
+      a.title = v;
+      render();
+      try { await saving; } catch (e) { a.title = had; toast(e.message, { error: true }); }
+    }
     await refresh();
   };
   input.addEventListener("keydown", (e) => {

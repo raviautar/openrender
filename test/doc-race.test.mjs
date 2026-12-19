@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { startServer } from "./helpers.mjs";
+import { startServer, ageLastVersion } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { plainOf } from "../viewer/doc-md.js";
 
@@ -302,6 +302,30 @@ test("a draft of a tab that was deleted before the page opened again goes on in 
   assert.equal(Object.keys(await D.all()).length, 2);
 });
 
+test("words saved in a tab, the answer lost, and the tab deleted after: they don't come back as a new tab, at the next visit or on the open page", async () => {
+  const D = await make("One.\n", "Two.\n"), d = await open(D, { tab: "t2" });
+  net = (c) => { if (c.method === "PUT") c.lost = true; };
+  d.write(0, " Mine.");
+  await until(async () => (await D.text("t2")) === "Two. Mine.\n");
+  await notSaved();
+  hear("pagehide");
+  deaf = true; net = offline;
+  await api("DELETE", `${D.base}/tabs/t2`);
+  await open(D, { again: true });
+  await tick(80);
+  assert.deepEqual(await D.all(), { "Tab 1": "One.\n" });
+  assert.ok(!/was deleted/.test(document.querySelectorAll(".toast").map((t) => t.textContent).join(" ")));
+  // The open page: the same, heard while it shows the tab.
+  const B = await make("One.\n", "Two.\n"), b = await open(B, { tab: "t2" });
+  net = (c) => { if (c.method === "PUT") c.lost = true; };
+  b.write(0, " Mine.");
+  await until(async () => (await B.text("t2")) === "Two. Mine.\n");
+  await notSaved();
+  await api("DELETE", `${B.base}/tabs/t2`);
+  await until(() => b.page.currentTab() === "t1");
+  assert.deepEqual(await B.all(), { "Tab 1": "One.\n" });
+});
+
 test("a draft kept by the version before this one (one for all windows) is read too", async () => {
   const D = await make("One.\n\nTwo.\n"), { hashText } = await import("../viewer/doc-md.js");
   await open(D);
@@ -470,4 +494,15 @@ test("a comment or a reply on its way when the page goes is a draft again, unles
     page.side.state.draft = null;
     page.side.state.replies.delete(t0.id);
   }
+});
+
+test("the version list says what each version changed", async () => {
+  const D = await make("One.\n\nTwo.\n", "Notes.\n");
+  ageLastVersion(S.dataDir, D.id, "doc/.history");
+  await api("PUT", `${D.base}/tabs/t2`, { markdown: "Notes, more.\n\nNew.\n" });
+  ageLastVersion(S.dataDir, D.id, "doc/.history");
+  await api("POST", `${D.base}/tabs`, { title: "Later" });
+  const d = await open(D);
+  await d.page.openHistory();
+  assert.deepEqual(document.querySelectorAll(".dp-item.ver .ver-what").map((x) => x.textContent), ["tab “Later” added", "1 line changed · 1 line added, in Tab 2", "1 line added, in Tab 2", "First version"]);
 });

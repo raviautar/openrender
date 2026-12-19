@@ -168,7 +168,7 @@ function checkNote(i, op, c, n) {
   for (const k of NUM_KEYS) if (k in n && !isNum(n[k])) fail(i, op, `${k} must be a number`);
   if (!isNum(n.x) || !isNum(n.y)) fail(i, op, "a note needs x and y");
   if ("kind" in n && !NOTE_KINDS.includes(n.kind)) fail(i, op, `kind is one of ${NOTE_KINDS.join(", ")} (a sticky has none)`);
-  for (const k of ["text", "fill", "color", "d"]) if (k in n && typeof n[k] !== "string") fail(i, op, `${k} must be text`);
+  for (const k of ["text", "fill", "color", "ink", "d"]) if (k in n && typeof n[k] !== "string") fail(i, op, `${k} must be text`);
   // An arrow's or a line's ends stuck to a note or a board (viewer/connectors.js).
   for (const k of ["from", "to"]) if (k in n && (typeof n[k] !== "string" || !/^[nb]:./.test(n[k]))) fail(i, op, `${k} is "n:<note id>" or "b:<board file>"`);
   for (const k of ["bold", "italic", "locked"]) if (k in n && typeof n[k] !== "boolean") fail(i, op, `${k} must be true or false`);

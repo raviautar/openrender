@@ -119,7 +119,7 @@ export function areaSpot(r, { w, h }, { W, H, Y0 = 0 }, gap = 10) {
 
 // ---------- what is inside
 
-const HOLDS = new Set(["Column", "Row", "Frame", "List"]);
+const HOLDS = new Set(["Column", "Row", "Rows", "Frame", "List"]);
 const most = (box, area) => size(box) > 0 && shared(box, area) >= size(box) * 0.5;
 
 // nodes: an artboard's elements, {path, role, words, kids, rect}. Each is named once: a button, not also its words.
@@ -131,7 +131,7 @@ export function insideWords(nodes, area, max = 24) {
     if (taken.some((p) => p.length < n.path.length && p.every((x, i) => x === n.path[i]))) continue;
     const words = String(n.words || "").replace(/\s+/g, " ").trim();
     if (HOLDS.has(n.role) || (n.role === "Text" && n.kids && !words)) continue;
-    if (!words && n.role === "Text") continue;
+    if (!words && (n.role === "Text" || n.role === "Cell")) continue;
     taken.push(n.path);
     if (out.length < max) out.push(words ? `${n.role} "${words.length > 60 ? words.slice(0, 59) + "…" : words}"` : n.role);
   }

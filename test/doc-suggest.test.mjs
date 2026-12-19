@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDoc, fire, tick } from "./doc-dom.mjs";
 import { acceptInto, placeOf, suggestSpan } from "../viewer/doc-edits.js";
-import { parseDoc, plainOf } from "../viewer/doc-md.js";
+import { parseDoc, serializeDoc, plainOf } from "../viewer/doc-md.js";
 
 const suggesting = (md) => openDoc(md, { suggest: true });
 // What the first line reads once every suggestion is accepted, and the doc must still be as it was.
@@ -46,7 +46,7 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
   // Every function the editor hands out is either one of these, which change nothing, or is called below.
   const SAFE = {
     byId: 1, indexOf: 1, markdown: 1, getSel: 1, setSel: 1, caret: 1, caretRect: 1, restoreSel: 1, plainLen: 1, readRuns: 1, txOf: 1, state: 1, span: 1,
-    selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1,
+    selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1, renameMark: 1,
     // Loading a tab or an edit from elsewhere, and the plumbing around a change.
     setBlocks: 1, leave: 1, leave: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, changed: 1,
   };
@@ -376,6 +376,39 @@ test("Android: composing that began with no known caret is still a suggestion, a
   fire(d.root, "compositionend", { data: "" });
   assert.equal(d.md(), "hello\n");
 });
+test("Android: a word being composed stays when the save of the words before it comes back", async () => {
+  const d = suggesting("Say\n");
+  d.caret(0, 3); d.type(" "); d.compose(0, 4, 4, ["hey"]); d.type(" ");
+  await d.compose(0, 8, 8, ["y", "yo"], { during: () => d.side.flushSuggestions() });
+  assert.deepEqual([d.shown(), d.suggestions(), d.caretAt()], ["Say[ hey yo]", [["", " hey yo"]], 10]);
+});
+test("a word being composed stays when a comment or a suggestion lands on its line, and they show once it is done", () => {
+  for (const suggest of [false, true]) {
+    const d = openDoc("Say hello\n\nNext\n", { suggest });
+    d.caret(0, 9);
+    d.compose(0, 9, 9, [" yo"], { during: () => {
+      d.threads.comments().push({ id: "c9", resolved: false, messages: [{ id: "m", author: { name: "Bo", kind: "person" }, text: "hm" }], anchor: { tab: "t1", quote: "Say", before: "", after: " hello" } });
+      d.theirs({ text: " well", before: "Say", after: " hello" });
+      d.theirs({ text: " one", before: "Next", after: "" });
+      assert.equal(d.shown(1), "Next[ one]", "another line shows it at once");
+    } });
+    assert.equal(d.shown(), suggest ? "Say[ well] hello[ yo]" : "Say[ well] hello yo");
+    assert.ok(d.root.querySelector("[data-thread=c9]"));
+    assert.equal(d.md(), suggest ? "Say hello\n\nNext\n" : "Say hello yo\n\nNext\n");
+  }
+});
+test("Android: typing over words selected across paragraphs changes nothing, shows them all and says why", () => {
+  const md = "One two three\n\nFour five six\n\nSeven eight\n\nLast\n", d = suggesting(md);
+  d.composeOver(0, 4, 2, 5, "x");
+  assert.deepEqual([0, 1, 2, 3].map((i) => d.shown(i)), ["One two three", "Four five six", "Seven eight", "Last"]);
+  assert.deepEqual([d.root.querySelectorAll(".blk").length, d.suggestions(), d.md()], [4, [], md]);
+  assert.deepEqual(d.said(), ["In Suggesting mode, select words in one paragraph"]);
+  const s = d.E.getSel();
+  assert.deepEqual([d.E.indexOf(s.a.bid), s.a.off, d.E.indexOf(s.f.bid), s.f.off], [0, 4, 2, 5], "the words stay selected");
+  // A triple click ends at the start of the next line: that is one line.
+  d.composeOver(1, 0, 2, 0, "x");
+  assert.deepEqual([d.shown(1), d.shown(2)], ["~Four five six~[x]", "Seven eight"]);
+});
 
 // ---------- any order of typing, deleting and selecting: the line without its struck words reads as if it had been
 // edited directly, the doc stays as it was, and accepting everything gives what shows
@@ -472,4 +505,30 @@ test("a suggestion made offline isn't lost: it is sent once the server is back, 
     await d.side.flushSuggestions();
     assert.equal(got.length, 1, "and only once");
   } finally { globalThis.fetch = was; }
+});
+
+test("accepting a suggestion over styled words keeps their style, and over an address its link goes where it says", () => {
+  const take = (md, from, to, text) => {
+    const d = suggesting(md);
+    d.select(0, from, 0, to); d.type(text);
+    const blocks = parseDoc(md);
+    for (const s of d.S.items) acceptInto(blocks, s);
+    return serializeDoc(blocks).trim();
+  };
+  assert.equal(take("Some *slanted* word\n", 5, 12, "leaning"), "Some _leaning_ word");
+  assert.equal(take("Some **bold** word\n", 5, 9, "strong"), "Some **strong** word");
+  assert.equal(take("**bold** word\n", 0, 4, "strong"), "**strong** word");
+  assert.equal(take("See [the docs](https://a.b/c) now\n", 4, 12, "our guide"), "See [our guide](https://a.b/c) now");
+  assert.equal(take("**bold** word\n", 5, 9, "text"), "**bold** text", "plain after bold stays plain");
+  assert.equal(take("See https://old.com/docs now\n", 12, 15, "new"), "See https://new.com/docs now");
+  assert.equal(take("See https://old.com/docs now\n", 4, 24, "https://new.com"), "See https://new.com now");
+  assert.equal(take("Some *slanted* word\n", 12, 12, "er"), "Some _slanteder_ word", "words only added go on in the style before them");
+});
+test("typing over words in two paragraphs takes the style of the first of them", () => {
+  const d = openDoc("Some *slanted* word\n\nNext one\n");
+  d.select(0, 5, 1, 4); d.input("insertText", "X");
+  assert.equal(d.md(), "Some _X_ one\n");
+  const e = openDoc("See [docs](https://a.b)\n\nNext one\n");
+  e.select(0, 4, 1, 4); e.input("insertText", "X");
+  assert.equal(e.md(), "See X one\n", "a link only from inside it");
 });

@@ -5,7 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -15,6 +15,7 @@ import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
 import { openShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
+import { saveName, withName } from "./names.js";
 import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
@@ -24,7 +25,7 @@ import { initTogether } from "./together.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
-const id = decodeURIComponent(location.pathname.split("/")[2] || "");
+const id = decoded(location.pathname.split("/")[2] || "");
 // ?export: the page alone, for the server's picture of it (lib/export.mjs).
 const EXPORTING = new URLSearchParams(location.search).has("export");
 // ?embed=1: the page alone, for a picture of it: a dashboard's or a code render's card, the one that goes with a link
@@ -35,7 +36,7 @@ const FOUND = (() => {
   const u = new URL(location.href), q = u.searchParams.get("find");
   if (!q) return null;
   const out = { q, cell: u.searchParams.get("cell"), near: u.searchParams.get("near") };
-  const m = /^#(artboard|slide)-(.+)$/.exec(decodeURIComponent(u.hash));
+  const m = /^#(artboard|slide)-(.+)$/.exec(decoded(u.hash));
   if (m) out[m[1]] = m[2];
   // The link is for opening it once: a reload, or the address copied on, is the render itself.
   for (const k of ["find", "cell", "near"]) u.searchParams.delete(k);
@@ -239,7 +240,7 @@ function showFound() {
 // ?version=<v>: this page in versions.js's frame, showing that version read-only.
 async function startVersionView() {
   // The page asked for, read before the design opens (it puts the page it shows in the address).
-  const want = decodeURIComponent(location.hash || "").match(/^#page-(.+)$/)?.[1];
+  const want = decoded(location.hash || "").match(/^#page-(.+)$/)?.[1];
   document.body.classList.add("version-view");
   A.readOnly = true;
   if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
@@ -546,8 +547,8 @@ function viewItems() {
   const wb = A.type === "whiteboard";
   const out = [
     { el: row },
-    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
-    { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    { label: wb ? "Fit the board" : "Fit artboards", hint: K("⇧1"), onSelect: () => v.fit() },
+    { label: "100%", hint: K("⌘0"), onSelect: () => v.zoomTo(1) },
     ...(full ? [full.item()] : []),
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
@@ -566,7 +567,7 @@ try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.
 
 // ⌘/: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
 document.addEventListener("keydown", (e) => {
-  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea:not(.sx-sink), [contenteditable]")) return;   // (.sx-sink: a sheet's grid, where nobody types yet)
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
@@ -603,8 +604,13 @@ function startRename() {
     input.hidden = true;
     btn.hidden = false;
     if (save && v && v !== A.title) {
-      try { Object.assign(A, (await api.patch(A.id, { title: v }))); } catch (e) { toast(e.message, { error: true }); }
+      const had = A.title, saving = saveName(nameAt, { title: v });
+      A.title = v;
       renderBar();
+      btn.focus();
+      try { Object.assign(A, await saving); } catch (e) { A.title = had; toast(e.message, { error: true }); }
+      if (input.hidden) renderBar();
+      return;
     }
     btn.focus();
   };
@@ -647,10 +653,11 @@ async function remove() {
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
 
+const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, { uses: undefined, synced: undefined }, await api.get(id));
+    Object.assign(A, { uses: undefined, synced: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
   } catch (e) {

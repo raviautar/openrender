@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Nothing typed is lost in more places: a title, a folder's or a tab's name typed while the server is away is kept and saved later; words on a slide somebody just deleted go on a new slide; letters you are still composing in a doc stay when a comment or a save comes in; a render whose record was left blank by a power cut opens again.
+- Docs: dictated words and a spell checker's word go in over a selection across paragraphs, an accepted suggestion keeps bold, italic and links, a comment whose words are deleted says so and comes back with Undo, and a deleted tab doesn't come back by itself. While suggesting, adding, naming and deleting tabs wait for Editing.
+- Docs: the version list says what each version changed. There is one Outline button, and Escape closes its list. A screen reader hears headings and list items as such.
+- A doc's Markdown export is plain Markdown: dates and choices as words, no settings in braces, and one title at the top when there are several tabs.
+- Sheets: undo gives a range back the rows it had, also when two people deleted parts of it, and never reads another tab that took a deleted one's name. The first edit in a copied or older sheet keeps how it was as its first version. Rows frozen stay frozen when someone puts rows in above.
+- Sheets: `25:30` is a length of time, `(500)` is a negative amount, `$9,200` shows no cents, a text like `2,5` counts as two and a half in a Dutch, German or French sheet, fractions show as fractions, and months in a pivot table are in the year's order. A filter leaves a table's Total row alone.
+- Sheets: tables go out to Excel as tables and come back. A CSV can have up to 500,000 cells. A screen reader hears the cell you are on and what it shows.
+- Designs: rectangles and ellipses take a label, any fill and a border colour. A table you drag is as wide as the drag, and a click with the artboard tool makes the size you used last. A bar over a selection stays clear of Chat and the side panel. Resolve can be undone.
+- Designs and whiteboards: one click beside the words you type ends the typing. A whiteboard's card on the home page shows its connectors, stickers, tables and videos.
+- Slides: changing the slide size and back moves nothing. A show of slides nobody wrote on says why it was blank.
+- Chat says when a message waits for your agent, and its button has a mark when an answer came while it was closed.
+- New, Duplicate and a design system from code: done again after a lost answer, they don't make a second one; a file that can't be read for a moment doesn't count as deleted; a sync you took back stays taken back.
+- For agents: a write to cells whose rows or columns moved since they were read is refused before anything is written (`base` on `set_cells`, `format_cells` and `edit_sheet`); shapes on a design take `text` and `size`.
 - Agents see their own work: `look_at` (`openrender look <id>`) gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc, a design system or a code render, and names words that are cut off or on top of each other and links that lead nowhere. A dashboard or a web page nobody has open is run by OpenRender itself, so an agent knows whether it works.
 - Agents change a part of a file instead of the whole (`edit_file`), undo only their last write or only one board, sticky, item or slide of a change, and see everything they did in the last day. They are told when you typed in between, and when another agent is at the same comments.
 - An agent's mistakes get an answer it can act on: an argument under another name is taken as meant or refused before anything happens, words for a slide never get lost, and a text that isn't there comes with the nearest that is. A picture, a font or a data file goes in by its path.

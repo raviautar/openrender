@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { spawn } from "node:child_process";
@@ -174,4 +175,19 @@ for (const busy of [false, true]) test(`the MCP server waits for a server that i
     assert.doesNotMatch(err, /OpenRender on /);
     assert.equal(fs.existsSync(path.join(other.dataDir, "artifacts")), false, "nothing was started over the other folder");
   } finally { p.stdin.end(); await new Promise((r) => p.on("exit", r)); await s?.close(); dirs.cleanup(); other.cleanup(); }
+});
+
+test("with an access token, another computer is asked over https", async () => {
+  const asked = [], web = http.createServer((req, res) => { asked.push(req.headers.authorization); res.setHeader("content-type", "application/json"); res.end("[]"); });
+  await new Promise((r) => web.listen(0, "0.0.0.0", r));
+  const dirs = tempDirs();
+  const p = spawn(process.execPath, [path.join(ROOT, "mcp", "server.mjs")], {
+    env: { ...process.env, OPENRENDER_URL: `http://0.0.0.0:${web.address().port}`, OPENRENDER_ACCESS_TOKEN: "a-long-enough-token-0123456789", OPENRENDER_DATA: dirs.dataDir, OPENRENDER_CANVASES: dirs.canvasesDir, OPENRENDER_PUBLIC_URL: "", OPENRENDER_BROWSER: "none" }, stdio: ["pipe", "pipe", "ignore"],
+  });
+  try {
+    const said = new Promise((r) => { let s = ""; p.stdout.on("data", (d) => { s += d; if (s.includes("\n")) r(s); }); });
+    p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_artifacts", arguments: {} } }) + "\n");
+    assert.match(await said, /goes with an https address/);
+    assert.deepEqual(asked, []);
+  } finally { p.stdin.end(); p.kill(); web.closeAllConnections(); web.close(); dirs.cleanup(); }
 });

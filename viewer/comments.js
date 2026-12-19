@@ -15,7 +15,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
-import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
@@ -152,7 +152,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       if (!n) return "Note";
       if (n.kind === "sticky") return n.text ? `Sticky note “${n.text.split("\n")[0].slice(0, 24)}”` : "Sticky note";
       if (n.kind === "title1") return n.text ? `“${n.text.slice(0, 24)}”` : "Text";
-      return { rect: "Rectangle", oval: "Ellipse", arrow: "Arrow", line: "Line", pen: "Drawing", image: "Picture" }[n.kind] || "Note";
+      const shape = { rect: "Rectangle", oval: "Ellipse", arrow: "Arrow", line: "Line", pen: "Drawing", image: "Picture" }[n.kind] || "Note";
+      return n.text ? `${shape} “${n.text.split("\n")[0].slice(0, 24)}”` : shape;
     }
     if (a.item) {
       const it = host.item?.(a.item);
@@ -214,6 +215,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const p = t && pointOf(t);
       if (p) spots.push([el, host.toScreen(p.x, p.y)]);
     }
+    const at = C.draft && draftPoint(), ds = at && host.toScreen(at.x, at.y);
+    if (ds) spots.push([C.draft.pin, ds]);
     // A pin that would stand on an artboard's name (its point near the board's top, zoomed out) hangs below its
     // point instead, inside the board, so the name stays readable.
     const names = spots.length ? [...document.querySelectorAll(".board-label")].filter((l) => l.style.display !== "none").map((l) => l.getBoundingClientRect()) : [];
@@ -225,12 +228,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       el.style.transform = `translate(${x}px, ${below ? Math.round(s.y) : top}px)`;
     }
     if (C.draft) {
-      const p = draftPoint();
-      const s = host.toScreen(p.x, p.y);
       const dp = draftPage(C.draft);
       C.draft.pin.hidden = dp != null && dp !== host.pageId();
-      C.draft.pin.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
-      if (!C.draft.kept) placeCard(C.draft.card, s, areaOf(C.draft));
+      if (!C.draft.kept) placeCard(C.draft.card, ds, areaOf(C.draft));
     }
     if (C.pop) {
       const t = threads.thread(C.pop.tid);
@@ -644,7 +644,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     layer.append(card);
     // An edit left unfinished on this thread opens again where it was.
     const ed = edits.get(tid);
-    const editing = ed && t.messages.some((m) => m.id === ed.mid) ? ed.mid : null;
+    // (One on its way to be saved isn't unfinished.)
+    const editing = ed && !ed.sending && t.messages.some((m) => m.id === ed.mid) ? ed.mid : null;
     C.pop = { tid, card, box, editing };
     renderPop();
     renderPins();
@@ -737,7 +738,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
           // (Only this edit's own words: a newer edit started in the thread meanwhile is left as it is.)
           const mine = () => { const k = edits.get(t.id); return k?.mid === mid && k.text.trim() === v; };
           if (!v) edits.delete(t.id);
-          else threads.edit(t.id, mid, v).then(() => { if (mine()) edits.delete(t.id); }, (er) => {
+          else edits.set(t.id, { mid, text: v, sending: true });
+          if (v) threads.edit(t.id, mid, v).then(() => { if (mine()) edits.delete(t.id); }, (er) => {
             if (!edits.get(t.id) || mine()) edits.set(t.id, { mid, text: v });
             if (C.pop?.tid === t.id && !C.pop.editing) { C.pop.editing = mid; renderPop(); }
             toast(er.message, { error: true });
@@ -799,7 +801,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (b.classList.contains("c-close")) closePop();
     else if (b.classList.contains("c-resolve")) {
       const was = !!t.resolved;
-      threads.resolve(t.id, !was).then(() => { if (!was) { toast("Resolved"); closePop(); } }).catch((er) => toast(er.message, { error: true }));
+      const tid = t.id, set = (on) => threads.resolve(tid, on).catch((er) => { toast(er.message, { error: true }); throw er; });
+      set(!was).then(() => {
+        if (was) return;
+        if (C.pop?.tid === tid) closePop();
+        toast("Resolved", { ms: 6000, action: { label: "Undo", onClick: () => set(false).catch(() => {}) } });
+      }, () => {});
     } else if (b.classList.contains("c-more")) {
       const m = t.messages.find((x) => x.id === b.dataset.m);
       if (!m) return;
@@ -997,7 +1004,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
 
   function fromHash() {
-    const m = decodeURIComponent(location.hash || "").match(/^#comment-(.+)$/);
+    const m = decoded(location.hash || "").match(/^#comment-(.+)$/);
     if (m) focusThread(m[1]);
   }
   window.addEventListener("hashchange", fromHash);

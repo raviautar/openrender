@@ -249,7 +249,7 @@ body.wb-tray-open .wb-toolbar [data-tip]::after { display: none !important; }
   background: var(--surface-2); color: var(--muted);
 }
 .wb-st-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font-size: 13.5px; }
-.wb-st-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.wb-st-grid { min-height: 166px; align-content: start; display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
 .wb-st { display: grid; place-items: center; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; }
 .wb-st svg { width: 32px; height: 32px; }
 .wb-st:hover, .wb-st:focus-visible { background: var(--hover); }
