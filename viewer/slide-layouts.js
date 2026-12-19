@@ -378,6 +378,8 @@ export function rescaleSlide(text, fromSize, toSize) {
   const a = sizeOf(fromSize), b = sizeOf(toSize);
   if (a.w === b.w && a.h === b.h) return text;
   const fx = b.w / a.w, fy = b.h / a.h;
+  // Hundredths are kept, so the way back gives the whole pixels it started from.
+  const near = (v) => (Math.abs(v - Math.round(v)) < 0.02 ? Math.round(v) : Math.round(v * 100) / 100);
   const root = parse(text);
   const edits = [];
   const walk = (n, path) => {
@@ -390,7 +392,7 @@ export function rescaleSlide(text, fromSize, toSize) {
         const px = (v) => { const r = /^(-?[\d.]+)px$/.exec(String(v || "").trim()); return r ? Number(r[1]) : null; };
         for (const [prop, f] of [["left", fx], ["width", fx], ["right", fx], ["top", fy], ["height", fy], ["bottom", fy]]) {
           const v = px(m[prop]);
-          if (v != null) patch[prop] = `${Math.round(v * f)}px`;
+          if (v != null) patch[prop] = `${near(v * f)}px`;
         }
         if (Object.keys(patch).length) edits.push({ path: p, tag: k.tag, style: patch });
         if (attrOf(k, "data-oa-group") != null) walk(k, p);      // a group's things are placed in it

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyDeckOps, undoOf, normalizeDeck, emptyDeck } from "../viewer/deck-ops.js";
-import { layoutHtml } from "../viewer/slide-layouts.js";
+import { layoutHtml, rescaleSlide } from "../viewer/slide-layouts.js";
 
 // ---------- undo ops
 
@@ -27,6 +27,16 @@ function deckWith(ops) {
   return d;
 }
 const abc = () => deckWith(["a", "b", "c"].map((id) => ({ op: "slide.add", id, layout: "title" })));
+
+test("another slide size and back leaves everything where it was, to the pixel", () => {
+  const html = (n) => `<!doctype html><html><head></head><body>${n.map((x) => `<p style="position: absolute; left: ${x}px; top: ${x}px; width: ${x + 7}px">w</p>`).join("")}</body></html>`;
+  const all = html(Array.from({ length: 700 }, (_, i) => i));
+  for (const [a, b] of [["16:9", "4:3"], ["4:3", "16:9"]]) {
+    const there = rescaleSlide(all, a, b);
+    assert.notEqual(there, all);
+    assert.equal(rescaleSlide(there, b, a), all);
+  }
+});
 
 test("undo and redo give the deck back, for every op", () => {
   for (const op of [
