@@ -458,3 +458,58 @@ test("hosted, with a browser: board pictures are taken after the response, kept 
   await one.close();
   await two.close();
 });
+
+test("hosted: a render being loaded is nobody else's: another request ending meanwhile neither stores nor clears its folder", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h20a") }), two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h20b") });
+  const ctx = { supabase: A.client, user: A.user };
+  const d = await one.create(A.client, A.user, { kind: "design", title: "Pictures" }), doc = await one.create(A.client, A.user, { kind: "doc", title: "Other tab" });
+  const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title: "Home" }, html: "<h1>Hi</h1>\n" }];
+  assert.equal((await one.handle(req("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops }), ctx)).status, 200);
+  const pic = (i) => ({ method: "PUT", url: `http://localhost:3000/api/artifacts/${d.id}/files/project/assets/p${i}.png`, headers: {}, body: Buffer.from([137, 80, 78, 71, 0, 255, i]) });
+  for (let i = 0; i < 3; i++) assert.ok((await one.handle(pic(i), ctx)).status < 300);
+  // The second instance opens the design; its pictures come down slowly, and another tab asks about the doc meanwhile.
+  const slow = Object.create(A.client, { storage: { value: { from: (b) => {
+    const real = A.client.storage.from(b);
+    return new Proxy(real, { get: (t, k) => (k === "download" ? async (...a) => { await new Promise((r) => setTimeout(r, 600)); return t.download(...a); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+  } } } });
+  await two.handle(req("GET", `/api/artifacts/${doc.id}`), ctx);
+  const opening = two.handle(req("GET", `/api/artifacts/${d.id}/canvas`), { supabase: slow, user: A.user });
+  await new Promise((r) => setTimeout(r, 200));
+  for (let i = 0; i < 3; i++) assert.equal((await two.handle(req("GET", `/api/artifacts/${doc.id}/comments`), ctx)).status, 200, "the other tab's own request");
+  const saved = await two.handle(req("POST", `/api/artifacts/${doc.id}/comments`, { text: "hi" }), ctx);
+  assert.equal(saved.status, 201);
+  const canvas = await opening;
+  assert.equal(canvas.status, 200, canvas.body.toString());
+  assert.equal((await two.handle(req("POST", `/api/artifacts/${d.id}/comments`, { text: "keep it" }), ctx)).status, 201);
+  const { files } = (await A.client.from("renders").select("content").eq("id", d.id).single()).data.content;
+  assert.ok(files["project/Home.dc.html"] && files["project/canvas.json"], Object.keys(files).join());
+  // And one being made while the other tab asks.
+  const [made, ...rest] = await Promise.all([two.create(A.client, A.user, { kind: "doc", title: "New" }), ...Array.from({ length: 6 }, () => two.handle(req("GET", `/api/artifacts/${doc.id}/comments`), ctx))]);
+  assert.deepEqual(rest.map((r) => r.status), rest.map(() => 200));
+  for (const id of [d.id, doc.id, made.id]) await one.purge(A.client, A.user, id);
+  await one.close();
+  await two.close();
+});
+
+test("hosted: home's live cards, all asked for at once from a fresh instance, leave every render whole", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h23") }), ctx = { supabase: A.client, user: A.user }, ids = [];
+  for (const title of ["One", "Two", "Three"]) {
+    const d = await one.create(A.client, A.user, { kind: "design", title });
+    ids.push(d.id);
+    const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title }, html: `<h1>${title}</h1>\n` }];
+    assert.equal((await one.handle(req("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops }), ctx)).status, 200);
+    for (let i = 0; i < 8; i++) await one.handle({ method: "PUT", url: `http://localhost:3000/api/artifacts/${d.id}/files/project/assets/p${i}.png`, headers: {}, body: Buffer.concat([Buffer.from([137, 80, 78, 71, 0, 255, i]), crypto.randomBytes(200000)]) }, ctx);
+  }
+  for (let round = 0; round < 3; round++) {
+    const fresh = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, `h24-${round}`) });
+    const cards = await Promise.all(ids.map((id) => fresh.handle(req("GET", `/a/${id}/files/project/Home.dc.html`), ctx)));
+    assert.deepEqual(cards.map((r) => r.status), [200, 200, 200]);
+    for (const id of ids) assert.equal((await fresh.handle(req("GET", `/api/artifacts/${id}/canvas`), ctx)).status, 200, "it opens with its boards");
+    assert.equal((await fresh.handle(req("POST", `/api/artifacts/${ids[round]}/comments`, { text: "hi" }), ctx)).status, 201);
+    const { files } = (await A.client.from("renders").select("content").eq("id", ids[round]).single()).data.content;
+    assert.ok(files["project/Home.dc.html"] && files["project/canvas.json"], Object.keys(files).join());
+    await fresh.close();
+  }
+  for (const id of ids) await one.purge(A.client, A.user, id);
+  await one.close();
+});
