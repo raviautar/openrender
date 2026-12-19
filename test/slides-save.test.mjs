@@ -532,6 +532,8 @@ test("words that could not reach the server go on the slide next to what an agen
 
 test("words of an earlier visit that an agent wrote over come back once, on one slide after it", async () => {
   const p = await deck();
+  await p.frame();
+  await p.in(() => p.deck.editorApi.inside.select("slide-a.html", [0]));   // the slide is read before the server goes
   p.net = "down";
   for (const [path, words] of [[0, "One"], [1, "Two"]]) {
     const f = await p.type([path], words);
