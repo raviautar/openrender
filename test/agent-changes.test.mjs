@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { startServer, collectEvents } from "./helpers.mjs";
+import { zip } from "../lib/zip.mjs";
 import { createApp } from "../lib/http.mjs";
 import { ROOT } from "./helpers.mjs";
 
@@ -369,4 +370,58 @@ test("a copy carries no changes of the original, and its folder says Versions in
   assert.ok(st.parts.some((p) => p.label === "Versions"));
   const c = await ok("POST", `${A.at}/duplicate`, {});
   assert.deepEqual((await ok("GET", `/api/artifacts/${c.id}/agent`)).changes, []);
+});
+
+test("a design an agent brings in from a file is new, not a change: no card, and the agent's first edit of it is", async () => {
+  const canvas = { v: 2, pages: [{ id: "p1", name: "Page 1" }], boards: { "A.dc.html": { page: "p1", x: 0, y: 0, w: 400, h: 300 }, "B.dc.html": { page: "p1", x: 500, y: 0, w: 400, h: 300 } }, notes: {} };
+  const html = "<!doctype html><html><head></head><body><p>Hello</p></body></html>";
+  const body = zip([{ name: "project/canvas.json", data: JSON.stringify(canvas) }, { name: "project/A.dc.html", data: html }, { name: "project/B.dc.html", data: html }]);
+  const r = await fetch(`${S.url}/api/artifacts/import?as=agent&name=Claude`, { method: "POST", body }), made = await r.json();
+  assert.equal(r.status, 201, JSON.stringify(made));
+  const A = { id: made.id, at: `/api/artifacts/${made.id}` };
+  assert.deepEqual(await changes(A), []);
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "note.add", id: "n1", note: { page: "p1", x: 0, y: 400, w: 200, h: 100, text: "by the agent" } }], ...AG });
+  assert.equal((await changes(A)).length, 1);
+  assert.equal((await undo(A)).status, 200);
+  const c = await ok("GET", `${A.at}/canvas`);
+  assert.deepEqual([Object.keys((c.canvas || c).boards).sort(), Object.keys((c.canvas || c).notes)], [["A.dc.html", "B.dc.html"], []]);
+});
+
+test("a deck an agent turns into a doc or a design is new too: the copy has no card", async () => {
+  const A = await make("slides");
+  await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.add", id: "one", layout: "title" }] });
+  for (const to of ["doc", "design"]) {
+    const made = await ok("POST", `${A.at}/turn-into`, { to, ...AG });
+    assert.deepEqual((await ok("GET", `/api/artifacts/${made.id}/agent`)).changes, [], to);
+  }
+});
+
+test("pictures on a design: the agent's go with its undo, a person's stays, and so does the file when a person's artboard shows it by then", async () => {
+  const A = await make("design");
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const src = "assets/0123456789abcdef0123456789abcdef.png", file = `${S.url}${A.at}/files/${src}`;
+  const canvas = async () => { const c = await ok("GET", `${A.at}/canvas`); return c.canvas || c; };
+  const page = (await canvas()).pages[0].id;
+  const pic = (id, x, alt) => ({ op: "note.add", id, note: { kind: "image", src, page, x, y: 0, w: 100, h: 80, ...(alt ? { alt } : {}) } });
+  assert.ok((await fetch(`${file}?as=agent&name=Claude`, { method: "PUT", body: png })).ok);
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [pic("theirs", 200, "A red dot"), pic("plain", 400)], ...AG });
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [pic("mine", 0), { op: "board.add", file: "M.dc.html", html: `<!doctype html><html><head></head><body><img src="${src}"></body></html>`, entry: { page, x: 0, y: 300, w: 200, h: 200 } }] });
+  const [c] = await changes(A);
+  assert.deepEqual(c.places.filter((p) => p.note).map((p) => p.label).sort(), ["a picture", "the picture “A red dot”"]);
+  const r = await undo(A);
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  const now = await canvas();
+  assert.deepEqual([Object.keys(now.notes), Object.keys(now.boards)], [["mine"], ["M.dc.html"]]);
+  assert.ok(png.equals(Buffer.from(await (await fetch(file)).arrayBuffer())), "the file is still there");
+});
+
+test("a picture the agent replaced comes back on undo, where the person moved it to since", async () => {
+  const A = await make("design");
+  const c0 = await ok("GET", `${A.at}/canvas`), page = (c0.canvas || c0).pages[0].id;
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "note.add", id: "p", note: { kind: "image", src: "assets/one.png", alt: "One", page, x: 0, y: 0, w: 100, h: 80 } }] });
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "note.update", id: "p", set: { src: "assets/two.png", alt: "Two" } }], ...AG });
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "note.update", id: "p", set: { x: 300 } }] });
+  assert.equal((await undo(A)).status, 200);
+  const c = await ok("GET", `${A.at}/canvas`), n = (c.canvas || c).notes.p;
+  assert.deepEqual([n.src, n.alt, n.x], ["assets/one.png", "One", 300]);
 });
