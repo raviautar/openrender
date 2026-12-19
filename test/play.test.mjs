@@ -363,3 +363,19 @@ test("no Full screen button where the browser has none (an iPhone)", async () =>
   assert.ok(w.$('[data-a="exit"]'));
   p.close();
 });
+
+test("the presenter window blocked: the notes show in this window, and it says why", async () => {
+  const w = show({ popup: null });
+  const p = play({ mode: "presenter" });
+  await until(() => w.count() === "1 / 5");
+  assert.equal(w.$(".pl-notes").hidden, false);
+  assert.equal(w.$(".pl-notes").textContent, "Notes a");
+  assert.equal(w.$('[data-a="notes"]').getAttribute("aria-pressed"), "true");
+  assert.match(w.$(".pl-say").textContent, /blocked the presenter window/);
+  p.close();
+  const ok = show();
+  const q = play({ mode: "presenter" });
+  await until(() => ok.count() === "1 / 5");
+  assert.deepEqual([ok.$(".pl-notes").hidden, ok.$(".pl-say")], [true, null]);
+  q.close();
+});

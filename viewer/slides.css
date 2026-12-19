@@ -232,6 +232,10 @@ body.notes-off #slide-notes { display: none; }
   background: #111; color: #e8eaf0; font: 18px/1.55 var(--sans); white-space: pre-wrap; border-top: 1px solid #222;
 }
 .player .pl-notes.empty { color: #7d8394; }
+.player .pl-say {
+  position: absolute; left: 50%; top: 16px; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px);
+  padding: 10px 16px; border-radius: 10px; background: rgba(28, 30, 36, 0.94); color: #fff; font: 14px/1.45 var(--sans); pointer-events: none;
+}
 .player .pl-pill {
   position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; height: 44px; padding: 0 6px;
   border-radius: 22px; background: rgba(28, 30, 36, 0.88); color: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);

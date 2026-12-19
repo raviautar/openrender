@@ -221,6 +221,12 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   const walk = walker({ count: list.length, at, show });
   const step = (d) => walk.step(d), goTo = (i) => walk.to(i);
 
+  function showNotes(on) {
+    root.classList.toggle("with-notes", on);
+    root.querySelector('[data-a="notes"]').setAttribute("aria-pressed", String(on));
+    render();
+  }
+
   // The pill fades while the pointer rests.
   let fade = null;
   const wake = () => { root.classList.remove("idle"); clearTimeout(fade); fade = setTimeout(() => root.classList.add("idle"), matchMedia("(hover: none)").matches ? 4000 : 2200); };
@@ -247,7 +253,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     const a = b.dataset.a;
     if (a === "prev") step(-1);
     else if (a === "next") step(1);
-    else if (a === "notes") { root.classList.toggle("with-notes"); b.setAttribute("aria-pressed", String(root.classList.contains("with-notes"))); render(); }
+    else if (a === "notes") showNotes(!root.classList.contains("with-notes"));
     else if (a === "full") toggleFull();
     else if (a === "exit") close();
   });
@@ -314,7 +320,15 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   if (mode === "full" && canFullScreen()) root.requestFullscreen().catch(() => {});
   if (mode === "presenter") {
     const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
-    if (!win) notesEl.hidden = false;
+    if (!win || win.closed) {
+      showNotes(true);
+      const say = document.createElement("div");
+      say.className = "pl-say";
+      say.setAttribute("role", "status");
+      say.textContent = "The browser blocked the presenter window, so the notes are here. Allow pop-ups for this site to get the window.";
+      root.append(say);
+      setTimeout(() => say.remove(), 10000);
+    }
   }
   root.focus({ preventScroll: true });
   walk.start();
