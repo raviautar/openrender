@@ -73,13 +73,16 @@ export function plainText(title, blocks) {
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
-// Links for a file that leaves OpenRender: one to another render gets this server's address; one to a person, or to
-// a tab of this doc, goes nowhere there and is only words.
-export function outwardLinks(blocks, origin = "") {
+// Links for a file that leaves OpenRender: one to another render gets this server's address; one to a tab goes to its heading
+// where the file has every tab (tabAt: Map(tab id -> that heading's slug)); one to a person, or to a tab that isn't there,
+// is only words.
+export function outwardLinks(blocks, origin = "", tabAt = new Map()) {
   const fix = (list) => (list || []).map((r) => {
     if (!r.link) return r;
     const ours = /^\/(?!\/)/.test(r.link);
     if (ours && origin) return { ...r, link: origin.replace(/\/$/, "") + r.link };
+    const there = /^#tab=/.test(r.link) && tabAt.get(new URLSearchParams(r.link.slice(1)).get("tab"));
+    if (there) return { ...r, link: `#${encodeURIComponent(there)}` };
     if (ours || /^#(person|tab)=/.test(r.link)) { const { link, tip, ...rest } = r; return rest; }
     return r;
   });
