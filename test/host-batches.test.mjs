@@ -211,7 +211,7 @@ async function run(t, kind, seed) {
     return new Response(JSON.stringify(r.body), { status: r.status });
   };
   const pages = [1, 2, 3].map((n) => createSaveQueue({ url: `/api/artifacts/${id}/${K.url}`, client: `page${n}`, together: n !== 3, again: [409], ...FAST, timeout: () => 400, fetch: send, onRefused: (m, list) => { for (const b of list) told.push({ m, text: JSON.stringify(b.ops) }); } }));
-  for (let n = 1; n <= 24; n++) { const word = `e${n}x`; made.push(word); pick(pages).add(K.ops(word)); if (R() < 0.6) await sleep(R() * 10); }
+  for (let n = 1; n <= 24; n++) { const word = `edit no ${n}.`; made.push(word); pick(pages).add(K.ops(word)); if (R() < 0.6) await sleep(R() * 10); }
   await sleep(60);
   calm = true;
   await until(() => pages.every((q) => !q.size), `seed ${seed}: all sent`, 60000);
