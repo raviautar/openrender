@@ -124,8 +124,14 @@ class CapturedResponse extends Writable {
   body() { return Buffer.concat(this.chunks); }
 }
 
+// Each app's secret: the app answers nothing without it, on its port or here. Only this file and the proxy the app's own
+// export browser goes through (lib/egress.mjs) have it.
+const SECRET_HEADER = "x-openrender-secret";
+const secrets = new WeakMap();
+const newSecret = () => crypto.randomBytes(32).toString("base64url");
+
 async function runApp(app, method, url, headers, body) {
-  const req = nodeRequest(method, url, headers, body);
+  const req = nodeRequest(method, url, { ...headers, [SECRET_HEADER]: secrets.get(app) }, body);
   const res = new CapturedResponse();
   app.server.emit("request", req, res);
   await res.done;
@@ -172,7 +178,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.rmSync(dataDir, { recursive: true, force: true });   // a fresh instance starts from what Supabase holds
       fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
       const { createApp } = await loadHttp();
-      const app = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: user.name || user.email || "You" });
+      const secret = newSecret();
+      const app = createApp({ root: repoRoot, dataDir, secret, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: user.name || user.email || "You" });
+      secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
       const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
@@ -747,7 +755,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const dataDir = path.join(tmpRoot, "_anon");
     fs.mkdirSync(path.join(dataDir, "artifacts"), { recursive: true });
     const { createApp } = await loadHttp();
-    anon = createApp({ root: repoRoot, dataDir, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null, keep: keepOf(null) });
+    const secret = newSecret();
+    anon = createApp({ root: repoRoot, dataDir, secret, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: null, keep: keepOf(null) });
+    secrets.set(anon, secret);
     return anon;
   }
 
