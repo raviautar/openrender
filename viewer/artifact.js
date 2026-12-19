@@ -93,6 +93,7 @@ async function start() {
   if (EXPORTING) {
     if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
     else if (A.type === "whiteboard") { design = await import("./whiteboard.js"); await design.startWhiteboard(A, {}); }
+    document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
     return;
   }
   bindBar();

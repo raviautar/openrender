@@ -18,6 +18,7 @@ import { docsToSend } from "../viewer/dash-page.js";
 import { docHtml, parseDoc, isRtl } from "../viewer/doc-md.js";
 import { outwardLinks } from "../viewer/doc-text.js";
 import { unzip } from "../lib/zip.mjs";
+import { imageSize } from "../lib/pptx.mjs";
 
 let S;
 before(async () => { S = await startServer({ env: {} }); });
@@ -370,4 +371,10 @@ test("the picture that goes with a link shows no comment and no suggestion", chr
     made.push(await bytes(`/a/${a.id}/picture.jpg`));
   }
   assert.ok(made[0].length > 5000 && made[0].equals(made[1]), "the same picture with them and without");
+});
+
+test("a whiteboard's link picture is twice as sharp, so its thin lines hold", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "whiteboard", title: "Board" });
+  const b = await bytes(`/a/${a.id}/picture.jpg`);
+  assert.deepEqual(imageSize(b), { w: 2400, h: 1260 });
 });
