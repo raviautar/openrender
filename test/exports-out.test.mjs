@@ -2,9 +2,13 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import zlib from "node:zlib";
 import { startServer } from "./helpers.mjs";
-import { findBrowser } from "../lib/thumbs.mjs";
+import { findBrowser, launchArgs, sweep } from "../lib/thumbs.mjs";
+import { openCdp } from "../lib/cdp.mjs";
 import { docx } from "../lib/docx.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { pdfOfPngs } from "../lib/pdf-images.mjs";
@@ -156,9 +160,25 @@ test("a dashboard's source as CSV: numbers without the dust of adding up, and a 
   const a = await api("POST", "/api/artifacts", { type: "data", title: "D" });
   const up = await (await fetch(`${S.url}/api/artifacts/${a.id}/dash/upload?name=r.json`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: JSON.stringify([{ who: "Zoë", v: 0.1 + 0.2 - 0.54, n: 12 }]) })).json();
   await api("POST", `/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "datasets/r", data: { title: "R", source: { kind: "file", url: up.url, name: "r.json", format: "json" } } }] });
-  const r = await fetch(`${S.url}/api/artifacts/${a.id}/export?format=csv`), b = Buffer.from(await r.arrayBuffer()).toString("utf8");
+  const r = await fetch(`${S.url}/api/artifacts/${a.id}/dash/source/r?format=csv`), b = Buffer.from(await r.arrayBuffer()).toString("utf8");
   assert.equal(b, "\ufeffwho,v,n\nZoë,-0.24,12\n");
 });
+
+// What "Save as PDF" makes of a page somebody presses ⌘P on.
+async function printed(url) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-test-print-")), b = openCdp(findBrowser(), launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--use-mock-keychain", "--disable-features=IsolateSandboxedIframes", `--user-data-dir=${dir}`]));
+  try {
+    const { sessionId } = await b.page(1280, 900, 1);
+    await b.load(sessionId, url, { timeout: 30000, settle: 0 });
+    const r = await b.send("Runtime.evaluate", { awaitPromise: true, returnByValue: true, expression: `new Promise((done, no) => {
+      window.print = () => { clearInterval(again); done(true); };
+      const again = setInterval(() => { if (!document.body.classList.contains("dx-printing")) dispatchEvent(new KeyboardEvent("keydown", { key: "p", code: "KeyP", metaKey: true, ctrlKey: !/Mac/.test(navigator.platform), bubbles: true })); }, 300);
+      setTimeout(() => no(new Error("it never printed")), 30000);
+    })` }, sessionId);
+    assert.ok(r.result?.value, JSON.stringify(r).slice(0, 300));
+    return Buffer.from((await b.send("Page.printToPDF", { printBackground: true }, sessionId)).data, "base64");
+  } finally { b.close(); await sweep([dir]); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+}
 
 test("a dashboard's PDF has its last words, no row cut in two, no grey blocks, and all of what is wider than the paper", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "data", title: "Plan now" });
@@ -166,7 +186,7 @@ test("a dashboard's PDF has its last words, no row cut in two, no grey blocks, a
   const words = "Most of the growth came from the two northern quays that opened in spring. ".repeat(12);
   const html = `<style>body{padding:20px}.c{box-shadow:0 8px 24px rgba(0,0,0,.3);background:#fff}table{border-collapse:collapse;width:1000px}td{padding:0;height:31px}td i{display:block;height:31px;width:50px;background:rgb(0,0,255)}</style><h1>T</h1><p>${words}</p><p>${words}</p><p>${words}</p><div class="c"><table><thead><tr><th>Head</th><th></th></tr></thead><tbody>${"<tr><td><i></i></td><td style=\"background:rgb(0,255,0)\"></td></tr>".repeat(90)}</tbody></table></div><svg width="300" height="80"><defs><linearGradient id="g"><stop offset="0" stop-color="red" stop-opacity=".5"/><stop offset="1" stop-color="red" stop-opacity="0"/></linearGradient></defs><rect width="300" height="80" fill="url(#g)"/></svg><div style="width:60px;height:17px;background:rgb(255,0,0)">z</div>`;
   await api("POST", `/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: html } }] });
-  const b = await bytes(`/api/artifacts/${a.id}/export?format=pdf`), raw = b.toString("latin1");
+  const b = await printed(`${S.url}/a/${a.id}`), raw = b.toString("latin1");
   assert.doesNotMatch(raw, /\/S \/Luminosity/, "a mask Preview draws as a grey block");
   assert.match(raw, /\/Title\s*\(Plan now\)/, "its own title, without the app's name");
   // Every page's drawing: where the page starts in the doc, and the boxes of one colour on it, from its top.
