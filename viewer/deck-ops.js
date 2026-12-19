@@ -133,6 +133,34 @@ function setFields(d, s, op) {
   }
 }
 
+// A slide's speaker-notes asides (one with no class, or with the class notes, as in reveal.js; the board shim never shows
+// them on the slide), taken out: {html without them, notes (their words)}. An aside with another class (a sidebar, a
+// callout) stays on the slide.
+export function liftAside(html) {
+  const notes = [];
+  const out = String(html).replace(/<aside(\s[^>]*)?>([\s\S]*?)<\/aside>\s*/gi, (whole, attrs, inner) => {
+    const cls = /(?:^|\s)class(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?(?=\s|$)/i.exec(attrs || "");
+    if (cls && !(cls[1] ?? cls[2] ?? cls[3] ?? "").split(/\s+/).includes("notes")) return whole;
+    const words = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div)>/gi, "\n").replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+      .split("\n").map((x) => x.trim()).filter(Boolean).join("\n");
+    if (words) notes.push(words);
+    return "";
+  });
+  return { html: out, notes: notes.join("\n\n") };
+}
+
+// A deck's notes with the words of its slides' asides in them: a slide written before asides were notes, or straight on
+// disk, still has one in its file. read: (file) -> its text.
+export function withAsides(deck, read) {
+  for (const s of deck.slides) {
+    const t = read(s.file);
+    const words = t != null && /<aside/i.test(t) ? liftAside(t).notes : "";
+    if (words && !(s.notes || "").includes(words)) s.notes = s.notes ? `${s.notes}\n\n${words}` : words;
+  }
+  return deck;
+}
+
 // Apply ops to a copy of the deck. read(file) gives a slide file's text as it is now (null when unknown: the page,
 // which only shows the deck, passes nothing). Returns {deck, files: {write: Map(file -> text), remove: [file]},
 // results}. All or none: the first bad op throws an OpError.

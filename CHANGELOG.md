@@ -90,6 +90,9 @@
 - Design systems: edits go on top of what an agent wrote meanwhile and are sent again when a save fails; a slip in tokens.json never empties it; uploaded fonts load at their own weight, and colours and font names come out in a form a browser reads. A dashboard, deck or copy made with one keeps its look.
 - The version history of dashboards, design systems, docs and sheets has one version a minute however steadily you write, so what was written over is still there.
 - The hosted site: a board shows its uploads, its fonts and its design system's look. A render that loads badly, is deleted and brought back, or is saved by two people at once keeps all of it, and one you edit for hours goes on saving. When the site can't reach its storage it says so within seconds and keeps you signed in.
+- Renders made before versions were kept get one: right before their first change, what they were is put in Version history as "Earlier edits", so it can be brought back. Their first change used to write over the only copy.
+- Slides written with speaker notes in an `<aside>`, before those were notes, show the words in their notes. They would have shown nowhere.
+- For agents: when the server restarts, the MCP server waits for it to come back instead of starting one of its own on its port.
 
 ## 0.16.0, 16 December 2026
 

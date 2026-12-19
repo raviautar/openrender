@@ -139,3 +139,35 @@ test("the MCP server waits for a slow server rather than start a second one", as
     assert.equal(fs.existsSync(lockPath(dirs.dataDir)), false);
   } finally { slow.closeAllConnections?.(); slow.close(); dirs.cleanup(); }
 });
+
+test("the MCP server waits for a server that is started again, rather than take its port over another data folder", async () => {
+  const dirs = tempDirs(), other = tempDirs();
+  let s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+  const port = s.port;
+  const p = spawn(process.execPath, [path.join(ROOT, "mcp", "server.mjs")], {
+    env: { ...process.env, OPENRENDER_URL: s.url, OPENRENDER_DATA: other.dataDir, OPENRENDER_CANVASES: other.canvasesDir, OPENRENDER_PUBLIC_URL: "", OPENRENDER_BROWSER: "none" }, stdio: ["pipe", "pipe", "pipe"],
+  });
+  let out = "", err = "", id = 0;
+  p.stdout.on("data", (d) => (out += d));
+  p.stderr.on("data", (d) => (err += d));
+  const call = (name, args) => { p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method: "tools/call", params: { name, arguments: args } }) + "\n"); return id; };
+  const answer = async (n) => {
+    for (const end = Date.now() + 25000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+      const m = out.split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((x) => x.id === n);
+      if (m) return m.result;
+    }
+    throw new Error(`no answer\n${err}`);
+  };
+  try {
+    assert.equal((await answer(call("list_artifacts", {}))).isError, false);
+    await s.close();
+    s = null;
+    const two = [call("create_artifact", { type: "doc", title: "While it was away" }), call("list_artifacts", {})];
+    await new Promise((r) => setTimeout(r, 1200));
+    s = await start({ port, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
+    for (const n of two) { const r = await answer(n); assert.equal(r.isError, false, r.content[0].text); }
+    assert.equal(s.store.list().filter((a) => a.title === "While it was away").length, 1, "made once, on the server that came back");
+    assert.doesNotMatch(err, /OpenRender on /);
+    assert.equal(fs.existsSync(path.join(other.dataDir, "artifacts")), false, "nothing was started over the other folder");
+  } finally { p.stdin.end(); await new Promise((r) => p.on("exit", r)); await s?.close(); dirs.cleanup(); other.cleanup(); }
+});

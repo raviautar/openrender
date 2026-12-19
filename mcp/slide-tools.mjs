@@ -4,6 +4,8 @@
 
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
+import { liftAside } from "../viewer/deck-ops.js";
+export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 
@@ -257,18 +259,4 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     },
   };
   return { handlers };
-}
-
-// A slide's speaker-notes asides (a bare <aside>, or <aside class="notes">, as in reveal.js), taken out:
-// {html without them, notes (their words)}. An aside with another class (a sidebar, a callout) stays on the slide.
-export function liftAside(html) {
-  const notes = [];
-  const out = String(html).replace(/<aside(?:\s+class\s*=\s*(["'])(?:[^"']*\s)?notes(?:\s[^"']*)?\1)?\s*>([\s\S]*?)<\/aside>\s*/gi, (_, q, inner) => {
-    const words = inner.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|div)>/gi, "\n").replace(/<[^>]+>/g, "")
-      .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
-      .split("\n").map((x) => x.trim()).filter(Boolean).join("\n");
-    if (words) notes.push(words);
-    return "";
-  });
-  return { html: out, notes: notes.join("\n\n") };
 }
