@@ -303,3 +303,18 @@ test("comment mode drops the selection, and leaves Escape in a field to that fie
   input.remove();
   delete host.clearSelection;
 });
+
+test("Resolve closes the thread and offers Undo, which opens it again in the list", async () => {
+  const said = [];
+  threads.resolve = async (id, on) => { said.push([id, on]); T.resolved = on; };
+  if (!globalThis.document.querySelector(".c-thread")) fire(globalThis.document.querySelector('.pin[data-thread="t1"]'), "click");
+  fire(globalThis.document.querySelector(".c-thread .c-resolve"), "click");
+  await new Promise((r) => realTimeout(r, 0));
+  assert.equal(globalThis.document.querySelector(".c-thread"), null);
+  const undo = globalThis.document.querySelectorAll(".toast button").find((b) => b.textContent === "Undo");
+  assert.ok(undo, "the toast has Undo");
+  fire(undo, "click");
+  await new Promise((r) => realTimeout(r, 0));
+  assert.deepEqual(said, [["t1", true], ["t1", false]]);
+  assert.equal(T.resolved, false);
+});
