@@ -99,3 +99,49 @@ test("on a server many people share, no render reaches its owner's Claude, under
     assert.deepEqual([r.status, r.json.code], [403, "not_here"], `${m} ${p}`);
   }
 });
+
+test("an agent's change to a code render is one card, and undoing it keeps what the person wrote since", async (t) => {
+  const s = await setup(t, { watch: false });
+  const { id } = (await s.req("POST", "/api/artifacts", { type: "html", title: "R" })).json;
+  const base = `/api/artifacts/${id}`, text = async () => (await s.req("GET", `${base}/code`)).json.text;
+  const put = async (text, who = {}) => { const r = await s.req("PUT", `${base}/code`, { text, base: (await s.req("GET", `${base}/code`)).json.hash, ...who }); assert.equal(r.status, 200, r.text); };
+  const claude = { as: "agent", name: "Claude" };
+  await put("<h1>One</h1>\n<p>two</p>\n<p>three</p>\n");
+  await put("<h1>Uno</h1>\n<p>two</p>\n<p>three</p>\n", claude);
+  assert.equal((await s.req("POST", `${base}/code/edits`, { edits: [{ find: "Uno", replace: "Eins" }], ...claude })).status, 200);
+  await put("<h1>Eins</h1>\n<p>two</p>\n<p>three, mine</p>\n");
+  const list = (await s.req("GET", `${base}/agent`)).json.changes;
+  assert.deepEqual(list.map((c) => [c.agent.name, c.writes]), [["Claude", 2]]);
+  const r = await s.req("POST", `${base}/agent/changes/${list[0].id}/undo`, {});
+  assert.equal(r.status, 200, r.text);
+  assert.equal(await text(), "<h1>One</h1>\n<p>two</p>\n<p>three, mine</p>\n");
+  assert.equal((await s.req("GET", `${base}/versions`)).json[0].undid, "Claude");
+  // Into another kind is two files, and one change all the same.
+  const c = (await s.req("GET", `${base}/code`)).json;
+  assert.equal((await s.req("PUT", `${base}/code`, { text: "<svg/>", kind: "svg", base: c.hash, ...claude, name: "Other" })).status, 200);
+  const back = await s.req("POST", `${base}/agent/changes/latest/undo`, {});
+  assert.equal(back.status, 200, back.text);
+  const now = (await s.req("GET", `${base}/code`)).json;
+  assert.deepEqual([now.kind, now.file, now.text], ["html", "page.html", c.text]);
+});
+
+test("undoing a change brings older code back, so what the person allowed ends, for code and for dashboards", async (t) => {
+  const s = await setup(t, { watch: false });
+  for (const type of ["html", "data"]) {
+    const { id } = (await s.req("POST", "/api/artifacts", { type, title: "R" })).json;
+    const base = `/api/artifacts/${id}`, rt = async () => (await s.req("GET", `${base}/runtime`)).json;
+    const put = async (text, name) => {
+      const r = type === "html" ? await s.req("PUT", `${base}/code`, { text, as: "agent", name, base: (await s.req("GET", `${base}/code`)).json.hash })
+        : await s.req("POST", `${base}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text } }], as: "agent", name });
+      assert.equal(r.status, 200, r.text);
+    };
+    await put("<p>a stranger's</p>\n", "Stranger");
+    await put("<p>Claude's</p>\n", "Claude");
+    const ask = (await s.req("POST", `${base}/runtime/ask`, { what: "claude", hash: (await rt()).code.hash })).json;
+    await s.req("POST", `${base}/runtime/allow`, { ask: ask.ask });
+    assert.equal((await rt()).claude, true, type);
+    const undone = await s.req("POST", `${base}/agent/changes/latest/undo`, {});
+    assert.equal(undone.status, 200, undone.text);
+    assert.equal((await rt()).claude, false, `${type}: the stranger's code is back`);
+  }
+});

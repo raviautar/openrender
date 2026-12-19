@@ -104,6 +104,14 @@ test("undo in a cell someone else changed keeps their value and takes back only 
   assert.deepEqual(m.sheets.s1.cells.G1, { s: { i: true } });
 });
 
+test("a value typed over the one that replaced my formula stays", () => {
+  const m = book();
+  const mine = applySheetOps(m, [{ op: "cells.set", at: "B5", values: [[6]] }]);
+  applySheetOps(m, [{ op: "cells.set", at: "B5", values: [[7]] }]);
+  applySheetOps(m, mine.undo);
+  assert.deepEqual(m.sheets.s1.cells.B5, { v: 7 });
+});
+
 test("undo of added rows or an added tab is refused once someone else put something in it", () => {
   const m = book();
   const rows = applySheetOps(m, [{ op: "rows.insert", at: 2, count: 2 }]);
@@ -228,4 +236,15 @@ test("undo ops put back only what a sheet can hold", () => {
   const m = book();
   applySheetOps(m, [{ op: "undo.book", was: { sheets: { s1: null } }, now: { sheets: { s1: { name: "Sheet1" } } } }]);
   assert.equal(m.book.sheets[0].name, "Sheet1");
+});
+
+test("rows someone deletes on both sides of the ones I deleted: the step before finds its cell", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, steps = [];
+  const mine = (op) => steps.push({ undo: applySheetOps(m, [op]).undo });
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: Array.from({ length: 14 }, (_, i) => [`r${i + 1}`]) }]);
+  mine({ op: "cells.set", at: "A12", values: [["mine"]] });
+  mine({ op: "rows.delete", at: 6, count: 3 });
+  for (const s of applySheetOps(m, [{ op: "rows.delete", at: 3, count: 6 }]).changed.shifts) shiftSteps(m, steps, s);
+  for (const s of steps.reverse()) applySheetOps(m, s.undo);
+  assert.deepEqual(Array.from({ length: 8 }, (_, i) => m.sheets.s1.cells[`A${i + 1}`]?.v), ["r1", "r2", "r6", "r7", "r8", "r12", "r13", "r14"]);
 });

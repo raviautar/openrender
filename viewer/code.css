@@ -108,3 +108,4 @@ body.cv-filled #code-stage { inset: 0 !important; z-index: 60; }
   .cv-gap { padding-left: 54px; }
 }
 @media (max-width: 640px) and (hover: none) { body.is-code #new-btn { display: none !important; } .btn.small { height: 36px; } }
+body.is-code #code-stage.al-mark { border-radius: 0; outline-offset: -3px; }

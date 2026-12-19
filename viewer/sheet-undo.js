@@ -11,7 +11,10 @@
 //                                       locale, timeZone}
 //   undo.shift {sheet, axis, at, count} inserted rows or columns go (count < 0; refused when they hold something now),
 //                                       deleted ones come back
-//   undo.added {sheet, sum}             an added sheet goes; refused when it was worked in since (sum: sheetSum)
+//   undo.sort {sheet, at, c1, c2, order}  the sorted rows go back, with what is in them now: the one at at + i to at + order[i]
+//   undo.added {sheet, sum, entry}      an added sheet goes; refused when it was worked in since (sum: sheetSum) or
+//                                       renamed, hidden or protected (entry: how it was in the book). data: what it
+//                                       holds, when it has formulas or charts; sum follows it
 //   undo.deleted {sheet, entry, after, data}   a deleted sheet comes back
 // Undoing one gives the ops that do it again, so redo is as careful.
 
@@ -41,11 +44,11 @@ export function revert(cur, was, now) {
 // A cell: what it holds (a value or a formula) is one thing, its format and style are others.
 function revertCell(cur, was, now) {
   if (same(cur, now)) return clone(was);
-  const part = (c) => { const { v, f, ...rest } = c || {}; return { holds: v == null && f == null ? null : { v, f }, ...rest }; };
+  const part = (c) => { const { v, f, ...rest } = c || {}; return { holds: v == null && f == null ? null : [v ?? null, f ?? null], ...rest }; };
   const a = part(cur), b = part(was), c = part(now);
   for (const x of [a, b, c]) if (!x.s) x.s = {};
   const { holds, s, ...rest } = revert(a, b, c);
-  const out = { ...(holds?.f != null ? { f: holds.f } : holds?.v != null ? { v: holds.v } : {}), ...rest, ...(s && Object.keys(s).length ? { s } : {}) };
+  const out = { ...(holds?.[1] != null ? { f: holds[1] } : holds?.[0] != null ? { v: holds[0] } : {}), ...rest, ...(s && Object.keys(s).length ? { s } : {}) };
   return Object.keys(out).length ? out : null;
 }
 

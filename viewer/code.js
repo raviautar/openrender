@@ -605,7 +605,8 @@ export async function startCode(A, ctx = {}) {
   function moreMenu(anchor, H) {
     const phone = matchMedia("(max-width: 640px)").matches;
     const items = [{ head: `${K1().one} · Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)}` },
-      { label: "Version history", icon: "history", onSelect: () => ctx.versions?.()?.open() }, "-",
+      { label: "Version history", icon: "history", onSelect: () => ctx.versions?.()?.open() },
+      ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []), "-",
       { label: "Export", icon: "download", items: exportItems() },
       { label: "Copy the code", icon: "copy", onSelect: copyCode },
       handoffItem(A), "-",
@@ -678,6 +679,7 @@ export async function startCode(A, ctx = {}) {
     onChange, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
     closePanels() {}, refocus() {},
     view: () => S.view,
+    flush, unsaved: () => S.dirty || !!S.saving || !!S.conflict,       // agent-live.js waits for them before it undoes anything
     history: { get canUndo() { return !!S.ed?.canUndo(); }, get canRedo() { return !!S.ed?.canRedo(); }, undo: () => S.ed?.undo(), redo: () => S.ed?.redo() },
     _state: S,
   };

@@ -705,7 +705,7 @@ export function initDocBars(ctx) {
     if (!touch.matches) return;
     const blk = e.target.closest?.(".blk");
     // (A tap in words is the caret's block: the selectionchange above puts the handle there.)
-    if (blk && /^(image|divider|toc)$/.test(blk.dataset.type)) touchHandle(blk);
+    if (blk && /^(image|divider|toc|pending)$/.test(blk.dataset.type)) touchHandle(blk);
     else if (!blk && !e.target.closest?.(".cell")) handle.hidden = true;
   });
 

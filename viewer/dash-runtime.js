@@ -869,6 +869,19 @@
     if (!source) return;
     for (const el of document.querySelectorAll(`#dash-root [data-source="${cssEsc(source)}"]`)) el.classList.add("oa-hl");
   }
+  // What an agent just changed: outlined for a moment (agent-live.js).
+  let agentT = null;
+  function agentMarks({ sources = [], ids = [], all = false, ms = 2600, go = false }) {
+    for (const el of document.querySelectorAll(".oa-agent")) el.classList.remove("oa-agent");
+    clearTimeout(agentT);
+    const els = new Set();
+    for (const s of sources) for (const el of document.querySelectorAll(`#dash-root [data-source="${cssEsc(s)}"]`)) els.add(el);
+    for (const i of ids) { const el = document.getElementById(i); if (el && el.id !== "dash-root") els.add(el); }
+    if (all && !els.size) { const el = document.getElementById("dash-root"); if (el) els.add(el); }
+    for (const el of els) el.classList.add("oa-agent");
+    if (go) [...els][0]?.scrollIntoView({ block: "center" });
+    agentT = setTimeout(() => { for (const el of document.querySelectorAll(".oa-agent")) el.classList.remove("oa-agent"); }, ms);
+  }
   function threadMarks(list) {
     for (const el of document.querySelectorAll(".oa-pin")) el.remove();
     for (const t of list || []) {
@@ -901,6 +914,7 @@
       case "clear": select(null, { quiet: true }); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "hl": hl(m.source); break;
+      case "agent": agentMarks(m); break;
       case "show-off": { const el = document.querySelector(`[data-oa-wrong="${Number(m.k)}"]`); if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "threads": pins = m.list || []; threadMarks(pins); break;
       case "print": printOn(); break;

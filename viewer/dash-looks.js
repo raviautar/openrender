@@ -146,6 +146,8 @@ html.oa-sources td.oa-cell{cursor:pointer}
 [data-oa-wrong]{text-decoration:underline wavy var(--color-bad,#d92d20)!important;text-decoration-thickness:1.5px!important;text-underline-offset:4px!important;text-decoration-skip-ink:none}
 [data-oa-wrong]::after{content:"!";display:inline-grid;place-items:center;width:15px;height:15px;margin-left:5px;vertical-align:super;border-radius:50%;background:var(--color-bad,#d92d20);color:#fff;font:700 10px/1 "Public Sans",system-ui,sans-serif;text-decoration:none}
 .oa-hl{outline:1.5px solid var(--oa-accent)!important;outline-offset:2px}
+.oa-agent{outline:1.5px solid var(--oa-agent,#7b61ff)!important;outline-offset:3px;border-radius:4px}
+@media print{.oa-agent{outline:0!important}}
 html.oa-pencil .oa-edit{outline:none;cursor:text;text-decoration-line:underline;text-decoration-style:solid;text-decoration-thickness:1.15em;text-underline-offset:-0.92em;text-decoration-color:var(--oa-edit-tint);text-decoration-skip-ink:none}
 html.oa-pencil .oa-edit:focus{text-decoration-color:transparent}
 html.oa-pencil .oa-edit span[data-draw],html.oa-pencil .oa-edit b[data-draw],html.oa-pencil .oa-edit strong[data-draw],html.oa-pencil .oa-edit em[data-draw],html.oa-pencil .oa-edit i[data-draw]{display:inline-block}

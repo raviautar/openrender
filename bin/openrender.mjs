@@ -3,6 +3,7 @@
 
 import fs from "node:fs";
 import { contentHash } from "../lib/base.mjs";
+import { overlapText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 
@@ -63,13 +64,19 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender doc-edit <id> [--tab t] [--suggest] [file|-]
                                            targeted edits from JSON: [{"find": "old", "replace": "new"},
                                            {"after_heading": "Risks", "insert": "- more"}, {"replace_section": "Goals",
-                                           "markdown": "..."}, {"append": "..."}]; --suggest makes them suggestions
+                                           "markdown": "..."}, {"fill": "Goals", "markdown": "..."} (a placeholder,
+                                           [[pending: Goals: ...]]), {"append": "..."}]; --suggest makes them suggestions
   openrender deck <id>                     a deck's slides, one per line: number, id, layout, words (--json for deck.json)
   openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
                                            (the ops are listed at the top of viewer/deck-ops.js; slide.html takes the base
                                            that get printed)
   openrender versions <id>                 an artifact's versions, newest first: id, when, who (any type)
   openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks; a code render needs --base <hash>)
+  openrender changes <id> [change]         what agents changed, newest first (writes less than a minute apart are one);
+                                           with a change's id, each part before and after
+  openrender undo <id> [change] [--keep | --undo-theirs]   take back just that change (OPENRENDER_AGENT's latest when none is
+                                           named) and keep everything done since. Where someone edited the same place after
+                                           it, nothing is written until --keep (leave those parts) or --undo-theirs
   openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
@@ -134,9 +141,9 @@ async function call(method, p, body, { raw = false, type, file = false } = {}) {
     throw new CliError(`cannot reach OpenRender at ${BASE} (${e.cause?.code || e.message}); ${LOCAL ? "start it with: node server.mjs (or openrender)" : "check OPENRENDER_URL and your connection"}`);
   }
   if (!res.ok) {
-    let msg = `${res.status} ${res.statusText}`;
-    try { const j = await res.json(); if (j.error) msg = j.error; } catch {}
-    throw Object.assign(new CliError(msg), { status: res.status });
+    let data = null, msg = `${res.status} ${res.statusText}`;
+    try { data = await res.json(); if (data.error) msg = data.error; } catch {}
+    throw Object.assign(new CliError(msg), { status: res.status, data });
   }
   if (file) return { body: Buffer.from(await res.arrayBuffer()), ...downloaded(res.headers) };
   return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
@@ -553,7 +560,31 @@ async function main(argv) {
       need(args, 1, "openrender versions <id>");
       const list = await call("GET", `/api/artifacts/${enc(args[0])}/versions`);
       const by = (v) => (v.authors?.length ? v.authors : v.author ? [v.author] : []).map((a) => a.name + (a.kind === "agent" ? " (agent)" : "")).join(", ");
-      return show(list, list.length ? list.map((v) => `${v.id}\t${v.at}\t${by(v)}${v.current ? "\tcurrent" : ""}${v.restoredFrom ? `\trestored from ${v.restoredFrom}` : ""}`).join("\n") : "no versions yet");
+      return show(list, list.length ? list.map((v) => `${v.id}\t${v.at}\t${by(v)}${v.current ? "\tcurrent" : ""}${v.restoredFrom ? `\trestored from ${v.restoredFrom}` : v.undid ? `\tundid ${v.undid}'s change` : v.putBack ? `\tput back ${v.putBack}'s change` : ""}`).join("\n") : "no versions yet");
+    }
+
+    case "changes": {
+      need(args, 1, "openrender changes <id> [change]");
+      const [id, c] = args;
+      if (c) {
+        const one = await call("GET", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}`);
+        return show(one, [`${one.id}\t${one.agent.name}\t${one.at}\t${one.summary}${one.undone ? `\tundone by ${one.undone.by.name}` : ""}`, ...one.parts.map((p) => `\n${p.noun} ${p.what}: ${p.label}${p.before != null ? `\n- ${p.before.replace(/\n/g, "\n- ")}` : ""}${p.after != null ? `\n+ ${p.after.replace(/\n/g, "\n+ ")}` : ""}`), ...(one.overlaps.length ? [`\nedited since: ${one.overlaps.map((o) => o.label).join("; ")}`] : [])].join("\n"));
+      }
+      const list = (await call("GET", `/api/artifacts/${enc(id)}/agent`)).changes;
+      return show(list, list.length ? list.map((x) => `${x.id}\t${x.at}\t${x.agent.name}\t${x.undoes ? `undid ${x.undoes}` : x.summary}${x.undone ? `\tundone by ${x.undone.by.name}` : ""}`).join("\n") : "no agent changed this yet");
+    }
+
+    case "undo": {
+      const keep = option(args, "--keep", { flag: true }), all = option(args, "--undo-theirs", { flag: true });
+      need(args, 1, "openrender undo <id> [change] [--keep | --undo-theirs]");
+      const [id, c = "latest"] = args;
+      try {
+        const r = await call("POST", `/api/artifacts/${enc(id)}/agent/changes/${enc(c)}/undo`, { as: "agent", name: AGENT, client: "cli", ...(keep || all ? { overlaps: all ? "undo" : "keep" } : {}) });
+        return show(r, [`undone ${r.undone}${r.version ? `: a new version ${r.version}` : ""}${r.change ? ` (openrender undo ${id} ${r.change} puts it back)` : ""}`, ...(r.kept.length ? [`kept as edited since: ${r.kept.join("; ")}`] : []), ...r.notes].join("\n"));
+      } catch (e) {
+        if (!e.data?.overlaps) throw e;
+        throw new CliError(`${e.message}:\n${overlapText(e.data.overlaps)}\n--keep leaves those parts as they are now, --undo-theirs undoes them too (ask the user)`);
+      }
     }
 
     case "restore": {
