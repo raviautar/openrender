@@ -111,9 +111,10 @@ export function drawNote(id, n, urlOf = (src) => src) {
     place(el, n.x, n.y, Number(n.w), Number(n.h));
     el.alt = n.alt || "";
     el.draggable = false;
-    el.decoding = "async";
+    el.decoding = "sync";          // there in an export's picture
     el.style.objectFit = "cover";
     el.style.borderRadius = (Number(n.radius) || 0) + "px";
+    el.onerror = () => el.classList.add("gone");
     el.src = urlOf(n.src || "");
     return el;
   }
