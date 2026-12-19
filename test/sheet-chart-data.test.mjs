@@ -16,3 +16,9 @@ test("a % that is only words behind the number is no unit: 45 stays 45", () => {
     assert.equal(data(m, { range: "A1:B3", type: "bar" }).unit, unit, fmt);
   }
 });
+
+test("years out of order are labels under a word like Year, and numbers without it", () => {
+  const rows = [[2026, 3], [2024, 1], [2025, 2]];
+  for (const name of ["Year", "Jaar", "Fiscal year"]) { const d = data(sheet([[name, "Sales"], ...rows]), { range: "A1:B4", type: "bar" }); assert.deepEqual([d.labels, series(d)], [["2026", "2024", "2025"], { Sales: [3, 1, 2] }], name); }
+  assert.deepEqual(Object.keys(series(data(sheet([["Pieces", "Sales"], [2010, 3], [1950, 1], [1999, 2]]), { range: "A1:B4", type: "bar" }))), ["Pieces", "Sales"]);
+});

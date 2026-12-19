@@ -37,6 +37,7 @@ function vectorsOf(engine, sid, parts, byRows) {
 }
 
 // Years in order, at least two: 2024, 2025, 2026.
+const YEAR = /(^|[^\p{L}])(years?|yr|fy|jaar|jaartal|boekjaar|jahr|geschäftsjahr|années?|exercice)($|[^\p{L}])/iu;
 const runs = (list) => list.length > 1 && list.every((x, i) => Number.isInteger(x) && x >= 1900 && x <= 2100 && (!i || (x - list[i - 1]) * (list[1] - list[0]) > 0));
 
 // {labels: [text], series: [{name, values: [number|null], vec, col}], vecs, head, labelCol, corner, xNumbers?: [number],
@@ -94,8 +95,8 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       const filled = [];
       for (let i = i0; i < n; i++) { const v = val(first, i); if (v == null || v === "") continue; filled.push(i); if (isText(v) || isDate(first, i) || (typeof v === "number" && /[\/-]|[a-z]{3}/i.test(txt(first, i)) && !/^-?[\d.,]+$/.test(txt(first, i)))) text++; }
       labelCol = filled.length > 0 && text >= filled.length / 2;
-      // ...or years one after the other (a scatter plots them as its x)
-      if (!labelCol && chart.type !== "scatter") labelCol = runs(filled.map((i) => val(first, i))) && filled.every((i) => /^\d{4}$/.test(txt(first, i).trim()));
+      // ...or years one after the other, in any order under a word like Year (a scatter plots them as its x)
+      if (!labelCol && chart.type !== "scatter") labelCol = (runs(filled.map((i) => val(first, i))) || (head && filled.length > 0 && YEAR.test(txt(first, 0)) && filled.every((i) => isYear(val(first, i))))) && filled.every((i) => /^\d{4}$/.test(txt(first, i).trim()));
     }
   }
   const hid = byRows ? null : first.sid === sid ? hidden : hidden && sheets?.[first.sid] ? filteredRows(sheets[first.sid], first.sid, engine.show, own ? sheets[first.sid].mine : null) : null;
