@@ -1,0 +1,207 @@
+// Where features built apart meet: undo, copies, versions, search and Turn into on what the others added.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { startServer, collectEvents } from "./helpers.mjs";
+
+let S, clock = Date.now();
+before(async () => { S = await startServer({ watch: false, browser: null, versionClock: () => clock }); });
+after(async () => { await S.stop().catch(() => {}); });
+
+async function j(method, p, body) {
+  const r = await fetch(S.url + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text();
+  let v; try { v = JSON.parse(t); } catch { v = t; }
+  return { status: r.status, v };
+}
+async function ok(method, p, body) { const r = await j(method, p, body); assert.ok(r.status < 300, `${method} ${p}: ${r.status} ${JSON.stringify(r.v).slice(0, 400)}`); return r.v; }
+const AG = { as: "agent", name: "Claude" };
+const make = async (type, more = {}) => { const a = await ok("POST", "/api/artifacts", { type, title: `T ${type}`, ...more }); clock += 10 * 60000; return { id: a.id, at: `/api/artifacts/${a.id}` }; };
+const undo = (A, c = "latest", body = {}) => j("POST", `${A.at}/agent/changes/${c}/undo`, body);
+const changes = async (A) => (await ok("GET", `${A.at}/agent`)).changes;
+const file = (A, rel) => { try { return fs.readFileSync(path.join(S.app.store.rootOf(A.id), rel), "utf8"); } catch { return null; } };
+const turn = async (A, to) => { const r = await ok("POST", `${A.at}/turn-into`, { to }); return { id: r.id, at: `/api/artifacts/${r.id}`, left: r.left }; };
+const docText = async (A) => (await ok("GET", `${A.at}/doc/tabs/t1`)).markdown;
+const deck = async (A) => { const d = (await ok("GET", `${A.at}/deck`)).deck; return d.slides.map((s) => ({ html: file(A, `project/${s.file}`), notes: s.notes || "", skip: !!s.skip })); };
+const find = async (q) => (await ok("GET", `/api/search?q=${encodeURIComponent(q)}`)).results.flatMap((r) => r.hits.map((h) => ({ id: r.id, text: h.text })));
+
+// ---------- undo
+
+test("undo of an agent's new tab: a tab the person added stays without a question, and the next tab gets an id of its own", async () => {
+  const A = await make("doc");
+  await ok("POST", `${A.at}/doc/tabs`, { title: "Theirs", ...AG });
+  await ok("PUT", `${A.at}/doc/tabs/t2`, { markdown: "The agent's words.\n", ...AG });
+  clock += 120000;
+  await ok("POST", `${A.at}/doc/tabs`, { title: "Mine" });
+  const r = await undo(A);
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  assert.deepEqual((await ok("GET", `${A.at}/doc`)).tabs.map((t) => t.title), ["Tab 1", "Mine"]);
+});
+
+test("a tab's id isn't given out again after an undo, and Put back brings the agent's tab back", async () => {
+  const A = await make("doc");
+  await ok("POST", `${A.at}/doc/tabs`, { title: "Theirs", ...AG });
+  await ok("PUT", `${A.at}/doc/tabs/t2`, { markdown: "The agent's words.\n", ...AG });
+  const r = await undo(A);
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  clock += 120000;
+  const mine = await ok("POST", `${A.at}/doc/tabs`, { title: "Mine" });
+  assert.notEqual(mine.tab ?? mine.id, "t2");
+  assert.ok(!(await ok("GET", `${A.at}/doc`)).tabs.some((t) => t.id === "t2"));
+  const back = await undo(A, r.v.change);
+  assert.equal(back.status, 200, JSON.stringify(back.v));
+  assert.ok(!back.v.unchanged);
+  assert.equal((await ok("GET", `${A.at}/doc/tabs/t2`)).markdown, "The agent's words.\n");
+  assert.deepEqual((await ok("GET", `${A.at}/doc`)).tabs.map((t) => t.title).sort(), ["Mine", "Tab 1", "Theirs"]);
+});
+
+test("a code render the person made another language since: the agent's line goes back where the code is now", async () => {
+  const A = await make("code", { kind: "code", language: "python" });
+  const code = () => ok("GET", `${A.at}/code`);
+  await ok("PUT", `${A.at}/code`, { text: "a = 1\nb = 2\n", base: (await code()).hash });
+  clock += 120000;
+  await ok("POST", `${A.at}/code/edits`, { edits: [{ find: "a = 1", replace: "a = 'agent'" }], base: (await code()).hash, ...AG });
+  const old = (await code()).file;
+  clock += 120000;
+  await ok("PUT", `${A.at}/code`, { language: "javascript", base: (await code()).hash });
+  assert.notEqual((await code()).file, old);
+  const r = await undo(A);
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  assert.equal((await code()).text, "a = 1\nb = 2\n");
+  assert.equal(file(A, `project/${old}`), null, "no second file beside it");
+});
+
+test("undo of an agent's tweaks, and a version restored without them: they go, and an open page is told", async () => {
+  const tweak = { tweaks: [{ id: "c", label: "Colour", type: "color", value: "#ff0000" }] };
+  for (const how of ["undo", "restore"]) {
+    const A = await make("design");
+    await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "note.add", note: { x: 0, y: 0, text: "x" } }] });
+    const v = (await ok("GET", `${A.at}/versions`))[0].id;
+    clock += 120000;
+    await ok("PUT", `${A.at}/tweaks`, { ...tweak, ...AG });
+    const heard = await collectEvents(S.url, (evts) => evts.some((e) => e.id === A.id && e.path === "project/tweaks.json"), 3000);
+    if (how === "undo") { const r = await undo(A); assert.equal(r.status, 200, JSON.stringify(r.v)); } else {
+      const r = await ok("POST", `${A.at}/versions/${v}/restore`);
+      assert.deepEqual(r.removed, ["project/tweaks.json"]);
+    }
+    assert.deepEqual((await ok("GET", `${A.at}/tweaks`)).tweaks, [], how);
+    assert.ok((await heard.events).some((e) => e.id === A.id && e.path === "project/tweaks.json"), how);
+  }
+});
+
+// ---------- copies and search
+
+test("a copy of a dashboard has the shared rows, nobody's own; search finds nobody's own either", async () => {
+  const A = await make("data");
+  await ok("POST", `${A.at}/dash/rows`, { op: "set", path: "data/shared/one", data: { text: "sharedquokka" } });
+  await ok("POST", `${A.at}/dash/rows`, { op: "set", path: "data/users/me/notes/one", data: { text: "privatequokka" } });
+  await ok("POST", `${A.at}/dash/rows`, { op: "set", path: "data/users/me/notes/two", data: { text: "annasquokka" }, as: "agent", name: "Anna" });
+  const C = await ok("POST", `${A.at}/duplicate`);
+  assert.equal(fs.existsSync(path.join(S.app.store.rootOf(C.id), "project/rows/data/users")), false);
+  assert.match(file(C, "project/rows/data/shared/one.json"), /sharedquokka/);
+  assert.ok((await find("sharedquokka")).length >= 1);
+  assert.deepEqual(await find("privatequokka"), []);
+  assert.deepEqual(await find("annasquokka"), []);
+});
+
+test("a copy of a design keeps its cover and starts no timer", async () => {
+  const A = await make("design");
+  await ok("POST", `${A.at}/canvas/ops`, { ops: [{ op: "board.add", file: "One.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 844 }, html: "<p>One</p>" }, { op: "board.add", file: "Two.dc.html", entry: { page: "p1", x: 500, y: 0, w: 390, h: 844 }, html: "<p>Two</p>" }] });
+  await ok("PATCH", A.at, { thumbnail: "Two.dc.html" });
+  await ok("POST", `${A.at}/timer`, { action: "set", ms: 300000 });
+  await ok("POST", `${A.at}/timer`, { action: "start" });
+  const C = await ok("POST", `${A.at}/duplicate`);
+  assert.equal(S.app.store.get(C.id).thumbnail, "Two.dc.html");
+  assert.equal(file(C, "timer.json"), null);
+});
+
+test("search reads a page that holds a big picture, and an SVG's words as they read", async () => {
+  const A = await make("code", { kind: "html" });
+  const png = "A".repeat(2.3 * 1048576);
+  await ok("PUT", `${A.at}/code`, { text: `<!doctype html><img src="data:image/png;base64,${png}"><p>Wombatpage words</p>`, base: (await ok("GET", `${A.at}/code`)).hash });
+  assert.equal((await find("wombatpage")).length, 1);
+  const B = await make("code", { kind: "svg" });
+  await ok("PUT", `${B.at}/code`, { text: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><text>Tomwombat &amp; Co</text></svg>`, base: (await ok("GET", `${B.at}/code`)).hash });
+  assert.equal((await find("tomwombat"))[0].text, "Tomwombat & Co");
+});
+
+// ---------- Turn into: nothing goes missing without a word
+
+test("a whiteboard's table, page card and video with arrows to them keep their words in the doc and on the slides; votes are told on a text and a table", async () => {
+  const A = await make("whiteboard");
+  await ok("POST", `${A.at}/board/ops`, { ops: [
+    { op: "page.add", page: { id: "p2", name: "Budget page" } },
+    { op: "item.add", id: "s", item: { kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: "Costs" } },
+    { op: "item.add", id: "t", item: { kind: "table", x: 400, y: 0, w: 400, h: 120, rows: [["Place", "Price"], ["Harbour", "180"]] } },
+    { op: "item.add", id: "g", item: { kind: "pagecard", x: 400, y: 300, w: 240, h: 160, target: "p2" } },
+    { op: "item.add", id: "c1", item: { kind: "connector", from: { item: "s" }, to: { item: "t" } } },
+    { op: "item.add", id: "c2", item: { kind: "connector", from: { item: "s" }, to: { item: "g" } } },
+    { op: "item.add", id: "w", item: { kind: "text", x: 0, y: 900, w: 400, text: "A plain line to vote on" } },
+    { op: "item.add", id: "v1", item: { kind: "sticker", x: 20, y: 905, size: 20, name: "heart" } },
+    { op: "item.add", id: "v2", item: { kind: "sticker", x: 500, y: 40, size: 20, name: "star" } },
+  ] });
+  const md = await docText(await turn(A, "doc"));
+  for (const w of [/\| Harbour \| 180 \|/, /Budget page/, /1 heart/, /1 star/]) assert.match(md, w);
+  assert.doesNotMatch(md, /an empty shape/);
+  const slides = (await deck(await turn(A, "slides"))).map((s) => s.html + s.notes).join("\n");
+  for (const w of [/Harbour/, /180/, /Budget page/, /1 heart/, /1 star/]) assert.match(slides, w);
+  assert.doesNotMatch(slides, /an empty shape/);
+});
+
+test("slides into a design: the notes are stickies under their boards, rows make room for them, a skipped slide says so", async () => {
+  const A = await make("slides");
+  const ops = Array.from({ length: 5 }, (_, i) => ({ op: "slide.add", html: `<div><h1>Number ${i + 1}</h1></div>`, ...(i === 0 ? { notes: "Say this.\n\n" + "A long sentence to say out loud. ".repeat(40) } : {}), ...(i === 4 ? { skip: true, notes: "Kept back" } : {}) }));
+  const first = (await ok("GET", `${A.at}/deck`)).deck.slides.map((s) => ({ op: "slide.remove", slide: s.id }));
+  await ok("POST", `${A.at}/deck/ops`, { ops: [...ops, ...first] });
+  const { canvas } = await ok("GET", `${(await turn(A, "design")).at}/canvas`);
+  const notes = Object.values(canvas.notes), b = (n) => canvas.boards[`Slide-${n}.dc.html`];
+  assert.equal(notes.length, 2);
+  const one = notes.find((n) => /Say this/.test(n.text));
+  assert.ok(one.y > b(1).y + b(1).h && one.x === b(1).x);
+  assert.ok(b(5).y > one.y + 100, "the next row starts under the notes");
+  assert.match(b(5).title, /\(skipped\)/);
+  assert.ok(notes.some((n) => n.text === "Kept back"));
+});
+
+test("a doc into slides: footnotes on the title and beside a picture are in the notes, a toggle's chart is drawn, a picture inside a line is named", async () => {
+  const A = await make("doc");
+  const long = "Long footnote words, " + "and more of them ".repeat(15) + "to the very end.";
+  fs.mkdirSync(path.join(S.app.store.rootOf(A.id), "assets"), { recursive: true });
+  fs.writeFileSync(path.join(S.app.store.rootOf(A.id), "assets", "p.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  await ok("PUT", `${A.at}/doc/tabs/t1`, { markdown: `# Plan\n\nThe first line.[^a]\n\n## Beside\n\nA short text.[^b]\n\n![Big](assets/p.png)\n\n## Long\n\nOne more.[^c]\n\nWith a ![](assets/p.png) inside.\n\n## Folded\n\n<details><summary>Open me</summary>\n\n\`\`\`chart\ntype: bar\ntitle: Foldedchart\n\nQuarter,2025\nQ1,12\nQ2,15\n\`\`\`\n\n</details>\n\n[^a]: The title's footnote.\n[^b]: The footnote beside.\n[^c]: ${long}\n` });
+  const T = await turn(A, "slides"), all = await deck(T), words = all.map((s) => s.html + "\n" + s.notes).join("\n");
+  for (const w of ["The title's footnote.", "The footnote beside.", "to the very end."]) assert.ok(words.includes(w) || words.includes(w.replace("'", "&#39;")), w);
+  assert.ok(all.some((s) => /<svg[\s\S]*Foldedchart/.test(s.html)), "the chart in the toggle is drawn");
+  assert.ok(T.left.some((x) => /picture inside a line/.test(x)), JSON.stringify(T.left));
+});
+
+test("slides into a doc: code keeps its lines", async () => {
+  const A = await make("slides");
+  await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.add", html: "<div><h1>Code</h1><pre>def f(x):\n    return x &lt; 1\n\nprint(f(2))</pre></div>" }] });
+  assert.match(await docText(await turn(A, "doc")), /```\ndef f\(x\):\n    return x < 1\n\nprint\(f\(2\)\)\n```/);
+});
+
+test("a dashboard made from a sheet still reads it after its tab is renamed", async () => {
+  const A = await make("sheet");
+  await ok("POST", `${A.at}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Sales"], ["Jan", 10], ["Feb", 20], ["Mar", 30]] }] });
+  const T = await turn(A, "data");
+  const name = (await ok("GET", `${A.at}/sheet`)).book.sheets[0].name;
+  await ok("POST", `${A.at}/sheet/ops`, { ops: [{ op: "sheet.rename", sheet: name, name: "Renamed" }] });
+  const sets = Object.keys((await ok("GET", `${T.at}/dash`)).datasets);
+  assert.ok(sets.length);
+  for (const d of sets) {
+    const r = await ok("GET", `${T.at}/dash/source/${d}`);
+    assert.ok(r.rows?.length, JSON.stringify(r).slice(0, 300));
+  }
+});
+
+test("a title cut where an emoji stands keeps whole letters, and a code render is called by its name", async () => {
+  const A = await make("doc");
+  await ok("PATCH", A.at, { title: "x".repeat(178) + "🎉" + "y".repeat(10) });
+  await ok("PUT", `${A.at}/doc/tabs/t1`, { markdown: "Some words.\n" });
+  const T = await turn(A, "slides"), title = S.app.store.get(T.id).title;
+  assert.ok(title.isWellFormed ? title.isWellFormed() : encodeURIComponent(title));
+  const B = await make("code", { kind: "html" });
+  assert.match((await j("POST", `${B.at}/turn-into`, { to: "doc" })).v.error, /^A code render can't be turned into/);
+});
