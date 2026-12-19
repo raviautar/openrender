@@ -3,6 +3,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -326,6 +327,25 @@ test("a design's PDF is twice as sharp as the screen", chrome, async () => {
   const pdf = (await bytes(`/api/artifacts/${a.id}/export?format=pdf`)).toString("latin1");
   const w = Number(/\/Subtype \/Image \/Width (\d+)/.exec(pdf)[1]), paper = Number(/MediaBox \[0 0 ([\d.]+)/.exec(pdf)[1]);
   assert.equal(Math.round(w / (paper / 0.75)), 2);
+});
+
+test("a page's picture is as big as the page, with even margins, and a web page inside an artboard fills its frame in a page's picture", chrome, async () => {
+  const other = http.createServer((q, r) => r.writeHead(200, { "content-type": "text/html" }).end('<body style="margin:0;background:rgb(0,200,0)">')).listen(0, "127.0.0.1");
+  await new Promise((r) => other.once("listening", r));
+  try {
+    const a = await api("POST", "/api/artifacts", { type: "design", title: "Frame" });
+    S.app.store.writeFile(a.id, "project/Home.dc.html", `<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc><div style="width:400px;height:300px;background:#fff"><iframe src="http://localhost:${other.address().port}/" style="border:0;width:400px;height:300px;display:block"></iframe></div></x-dc></body></html>`);
+    const c = S.app.store.readCanvas(a.id).canvas;
+    S.app.store.writeFile(a.id, "project/canvas.json", JSON.stringify({ ...c, boards: { "Home.dc.html": { x: 0, y: 0, w: 400, h: 300, title: "Home", page: c.pages[0].id } }, order: ["Home.dc.html"] }));
+    const p = pixels(await bytes(`/api/artifacts/${a.id}/export?format=png`));
+    const at = [];
+    for (let i = 0; i < p.px.length; i += 4) if (p.px[i] < 60 && p.px[i + 1] > 150 && p.px[i + 2] < 60) at.push(i / 4);
+    const xs = at.map((i) => i % p.w), left = xs.reduce((a, b) => Math.min(a, b)), right = xs.reduce((a, b) => Math.max(a, b));
+    const top = Math.floor(at[0] / p.w), bottom = Math.floor(at.at(-1) / p.w);
+    assert.ok(at.length > 0.9 * 400 * 300 * 4, `${at.length} of ${400 * 300 * 4}`);
+    // The page is as big as it is, with the same room on every side.
+    assert.deepEqual([p.w, p.h, left, p.w - 1 - right, top, p.h - 1 - bottom].map((n) => Math.round(n / 40) * 40), [960, 760, 80, 80, 80, 80]);
+  } finally { other.close(); }
 });
 
 test("a picture of an artboard is the same on a computer in dark mode", chrome, async () => {

@@ -56,6 +56,9 @@ const NEAR = 0.5, FAR = 1.5;    // load within half a view of the edges, unload 
 const CLIENT = "tab-" + randomId(8);
 // ?export: the page as a picture for lib/export.mjs: every board live, no bars, fitted to the window.
 const EXPORTING = new URLSearchParams(location.search).has("export");
+// ?export=<w>x<h>: the size of the picture. Chrome opens the page in a lower window than it was asked for and makes it that
+// size only for the picture, when the page has been fitted already.
+const [EXPORT_W, EXPORT_H] = (new URLSearchParams(location.search).get("export") || "").split("x").map(Number);
 
 const S = {
   a: null, readOnly: true, index: "", boardDir: "",
@@ -1273,7 +1276,7 @@ function fit() {
   // The page in the room the bars leave: a narrow window pads less, and the bottom tool bar's strip is not room.
   const pad = EXPORTING ? 40 : Math.min(80, Math.max(24, Math.round(stage.clientWidth * 0.06)));
   const tb = $("#toolbar"), below = !EXPORTING && tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
-  const vw = stage.clientWidth, vh = stage.clientHeight - below;
+  const vw = EXPORT_H ? EXPORT_W : stage.clientWidth, vh = EXPORT_H || stage.clientHeight - below;
   const z = zoomFor(Math.max(1, x1 - x0), Math.max(1, y1 - y0), vw, vh, pad, 1, MIN_Z);
   setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
 }

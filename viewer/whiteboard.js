@@ -28,6 +28,9 @@ const stage = $("#stage"), world = $("#world");
 const MIN_Z = 0.05, MAX_Z = 6;
 const CLIENT = "tab-" + randomId(8);
 const EXPORTING = new URLSearchParams(location.search).has("export");
+// ?export=<w>x<h>: the size of the picture. Chrome opens the page in a lower window than it was asked for and makes it that
+// size only for the picture, when the page has been fitted already.
+const [EXPORT_W, EXPORT_H] = (new URLSearchParams(location.search).get("export") || "").split("x").map(Number);
 const GRID = 24;
 
 const S = {
@@ -498,7 +501,7 @@ function pageBounds() {
 const READABLE = 0.5;
 function fit(now = true, { open = false } = {}) {
   const u = pageBounds();
-  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const vw = EXPORT_H ? EXPORT_W : stage.clientWidth, vh = EXPORT_H || stage.clientHeight;
   if (!u) { setView(1, vw / 2, vh / 2 - 40, now); return; }
   // ?export (lib/export.mjs): the page alone, fitted to the window with a small margin.
   const exp = EXPORTING, narrow = !exp && vw < 640;
