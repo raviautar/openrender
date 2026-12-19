@@ -5,6 +5,7 @@
 // put on the page as text, never as HTML. Opening a link or saving a file for it waits for the person's yes.
 
 import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
+import { errorBox, copyErrors, fixText } from "./broken.js";
 import { serverInfo } from "./share.js";
 import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K } from "./keys.js";
@@ -21,7 +22,6 @@ const CI = {
   code: '<path d="m8.5 7.5-4.5 4.5 4.5 4.5M15.5 7.5l4.5 4.5-4.5 4.5"/>',
   eye: '<path d="M3.5 12s3-6 8.5-6 8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   diff: '<path d="M8 4.5v7M4.5 8h7M4.5 18h7M15 5.5h4.5M15 18.5h4.5M15 12h4.5"/>',
-  warn: '<path d="M12 4.5 21 19.5H3z"/><path d="M12 10v4.5M12 17v.3"/>',
 };
 const svg = (d, n = 16) => `<svg class="i" width="${n}" height="${n}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 
@@ -69,7 +69,7 @@ export async function startCode(A, ctx = {}) {
   stage.id = "code-stage";
   stage.setAttribute("aria-label", "Render");
   stage.innerHTML = `<div class="cv-preview"></div><div class="cv-code" hidden></div><div class="cv-changes" hidden></div><div class="cv-shield"></div>
-    <div class="cv-note" role="status" hidden></div><section class="cv-problem" role="alert" hidden></section>
+    <div class="cv-note" role="status" hidden></div><section class="broken cv-problem" role="alert" hidden></section>
     <div class="cv-zoom" hidden><button type="button" class="icon-btn" data-z="out" aria-label="Zoom out">${icon("minus", 15)}</button><button type="button" class="cv-zval" data-z="fit" aria-label="Fit the window" data-tip="Fit the window">100%</button><button type="button" class="icon-btn" data-z="in" aria-label="Zoom in">${icon("plus", 15)}</button></div>
     <button type="button" class="icon-btn cv-unfull" aria-label="Leave full screen" hidden>${icon("x", 18)}</button>`;
   body.insertBefore(stage, $("#toolbar"));
@@ -453,31 +453,23 @@ export async function startCode(A, ctx = {}) {
       send({ hash: S.c.hash, errors });
     }, bare ? 0 : 250);
   }
-  const whereText = (e) => (e.line ? `Line ${e.line}` : "");
   function showProblem() {
     const all = S.c.problem ? [{ ...S.c.problem }] : S.errors;
     const hard = all.find((e) => e.kind !== "blocked"), e = hard || all[0];
     const key = e && `${S.c.hash}:${e.message}`;
     problem.hidden = bare || !e || S.hidden.has(key) || S.view === "changes" || (S.view === "code" && !hard);
     if (problem.hidden) return;
-    const more = all.filter((x) => x !== e && (x.kind !== "blocked") === !!hard).length;
+    const same = [e, ...all.filter((x) => x !== e && (x.kind !== "blocked") === !!hard)];
     const title = e.kind === "compile" ? (kind() === "react" ? "The code doesn't compile" : "The code has a mistake in it") : e.kind === "blocked" ? "Something was blocked" : e.kind === "load" ? "Part of it didn't load" : "This render stopped with an error";
     problem.classList.toggle("soft", e.kind === "blocked");
-    problem.innerHTML = `<span class="cv-pic">${svg(CI.warn, 18)}</span><div class="cv-pt"><strong>${esc(title)}</strong><p class="cv-msg"></p></div>
-      <div class="cv-pa">${threads && !ro() ? `<button type="button" class="btn small primary" data-p="fix">${icon("sparkle", 14)}Ask the agent to fix it</button>` : ""}${S.view === "preview" || e.line ? `<button type="button" class="btn small" data-p="code">${e.line ? `Go to line ${e.line}` : "Show the code"}</button>` : ""}<button type="button" class="btn small" data-p="copy">Copy</button></div>
-      <button type="button" class="icon-btn cv-px" data-p="x" aria-label="Close">${icon("x", 15)}</button>`;
-    $(".cv-msg", problem).textContent = [e.message, more ? `(and ${more} more)` : ""].filter(Boolean).join(" ");
+    problem.innerHTML = errorBox({ title, errors: same, say: !!threads && !ro(), actions: S.view === "preview" || e.line ? [["code", e.line ? `Go to line ${e.line}` : "Show the code"]] : [] });
     problem.onclick = async (ev) => {
       const p = ev.target.closest("[data-p]")?.dataset.p;
       if (p === "x") { S.hidden.add(key); showProblem(); }
-      if (p === "copy") { const t = [whereText(e), e.message].filter(Boolean).join(": "); try { await navigator.clipboard.writeText(t); toast("Copied"); } catch { toast(t, { ms: 8000 }); } }
+      if (p === "copy") copyErrors(same);
       if (p === "code") { await setView("code"); if (e.line) S.ed.goTo(e.line, e.col || 1); }
       // Into the chat's box, not sent: the words came from the render, so the person reads them first.
-      if (p === "fix") {
-        // On one line and in quotes: a message made to read like the person's own words stays a quote.
-        const list = all.filter((x) => (x.kind !== "blocked") === !!hard).slice(0, 5).map((x) => `- ${[whereText(x), JSON.stringify(x.message.replace(/\s+/g, " ").slice(0, 500))].filter(Boolean).join(": ")}`);
-        ctx.chat?.()?.open(`Fix this ${K1().one === "SVG" ? "SVG" : K1().one.toLowerCase()}. This is what it reported when it ran:\n${list.join("\n")}\n`);
-      }
+      if (p === "fix") ctx.chat?.()?.open(fixText({ noun: K1().one === "SVG" ? "SVG" : K1().one.toLowerCase(), errors: same }));
     };
   }
 

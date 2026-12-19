@@ -35,19 +35,11 @@ body.is-code .subbar .icon-btn:disabled, .cv-lang:disabled { opacity: 0.4; curso
 .cv-lang:disabled { opacity: 1; }
 
 /* ---------- what went wrong, and other words over the render */
-.cv-problem {
-  position: absolute; left: 50%; bottom: 16px; z-index: 5; transform: translateX(-50%); box-sizing: border-box; width: min(760px, calc(100% - 32px));
-  display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; padding: 12px 12px 12px 14px; border-radius: 12px;
-  background: var(--surface); color: var(--ink); box-shadow: var(--shadow-menu); border-left: 3px solid var(--danger);
-}
-.cv-problem.soft { border-left-color: var(--accent); }
-.cv-problem .cv-pic { color: var(--danger); padding-top: 1px; }
-.cv-problem.soft .cv-pic { color: var(--accent); }
-.cv-problem .cv-msg {
-  margin: 3px 0 0; max-height: 132px; overflow: auto; color: var(--ink-2); font: 12.5px/1.5 ui-monospace, Menlo, Consolas, monospace;
-  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
-}
-.cv-problem .cv-pa { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* The panel broken.js draws on an artboard, a slide or a dashboard (artifact.css), in a place of its own. */
+.broken.cv-problem { left: 50%; bottom: 16px; z-index: 5; transform: translateX(-50%); width: min(760px, calc(100% - 32px)); }
+.broken.cv-problem .bk-box { position: static; }
+.cv-problem.soft .bk-box { border-left-color: var(--accent); }
+.cv-problem.soft .bk-pic { color: var(--accent); }
 .btn.small { height: 28px; padding: 0 10px; font-size: 12.5px; }
 .cv-note {
   position: absolute; left: 50%; top: 12px; z-index: 6; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
@@ -108,7 +100,7 @@ body.cv-filled #code-stage { inset: 0 !important; z-index: 60; }
   .cv-seg button > svg { display: none; }
   .cv-seg.small button { height: 30px; padding: 0 9px; }
   .cv-code .cm-scroller { font-size: 16px; }                /* iPhone Safari zooms into smaller text boxes */
-  .cv-problem { bottom: 10px; width: calc(100% - 20px); }
+  .broken.cv-problem { bottom: 10px; width: calc(100% - 20px); }
   .cv-zoom { bottom: max(12px, env(safe-area-inset-bottom)); }
   .cv-zoom .icon-btn, .cv-zval { width: 40px; height: 40px; }
   .cv-l { grid-template-columns: 0 34px 16px minmax(0, 1fr); }
