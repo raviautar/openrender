@@ -209,6 +209,10 @@ body.chat-open .sx-pivot { right: 374px; }
   font-size: 13.5px;
 }
 .sx-card[hidden] { display: none; }
+@media (max-width: 640px) {
+  .sx-card { width: calc(100vw - 16px); overflow: auto; }
+  body.is-sheet .toasts { bottom: 106px; }
+}
 .sx-card .mc-head .icon-btn { width: 26px; height: 26px; }
 .sx-card .mc-quote { margin-top: 0; }
 .sx-card .mc-foot .btn { height: 30px; }
@@ -285,3 +289,4 @@ dialog.oa-dialog .actions .grow { flex: 1; }
   .sx-version { left: 8px; right: 8px; transform: none; flex-wrap: wrap; white-space: normal; }
   .sx-version > span:first-child { flex: 1 0 100%; }
 }
+.sx-comment-cell { margin: 0 10px; }

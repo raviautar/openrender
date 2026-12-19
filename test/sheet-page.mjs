@@ -51,7 +51,7 @@ export async function openSheet(ops, { before = () => {} } = {}) {
   await before(a, post);
   const { startSheet } = await import("../viewer/sheet.js");
   const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, state: { user: { name: "You" }, threads: [] } };
-  const page = await startSheet({ ...a }, { threads, user: "You" });
+  const page = await startSheet({ ...a }, { threads, user: "You", onPanel() {} });
   return {
     page, at, post, stop: () => s.stop(),
     agent: async (list) => { const r = await post(`${at}/ops`, { ops: list, as: "agent", name: "A", client: "agent" }); return { r, hear: (x = {}) => page.onChange("project/sheet.json", { seq: r.seq, run: r.run, sheets: r.sheets, client: "agent", ...x }) }; },

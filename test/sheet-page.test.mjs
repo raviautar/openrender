@@ -153,3 +153,22 @@ test("Turn into, with a cell still open: what is typed in it is saved first", as
   net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
   await done();
 });
+
+const press = (el) => { for (const fn of el._listeners.get("click") || []) fn({ target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} }); };
+
+test("on a phone the empty list of comments takes one on the cell that is picked", async () => {
+  await open([{ op: "cells.set", at: "B2", values: [["x"]] }]);
+  const mm = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+  try {
+    press($("#sx-comments"));
+    const panel = document.body.querySelector(".sx-panel");
+    assert.doesNotMatch(panel.innerHTML, /Right-click/);
+    const b = panel.querySelector(".sx-comment-cell");
+    assert.match(b.innerHTML, /Comment on [A-Z]\d/);
+    press(b);
+    assert.equal(document.body.querySelector(".sx-panel"), null);
+    assert.equal($(".sx-card").hidden, false);
+  } finally { globalThis.matchMedia = mm; }
+  await done();
+});
