@@ -102,7 +102,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // Words typed and not posted, kept in this browser across a reload: the new comment's draft ("new": {anchor, page,
   // text}), replies by thread, and an edit to a message by thread ({mid, text}).
   const store = draftStore(threads.state.id);
-  const replies = store.map("reply:"), edits = store.map("edit:");
+  const replies = store.map("reply:"), edits = store.map("edit:"), replying = new Map();
   const btn = document.querySelector("#comments-btn"), more = document.querySelector("#comments-more");
 
   // ---------- where a thread sits
@@ -546,7 +546,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const box = composer({
       placeholder: "Reply", reply: true,
       onPost: async (text, rest) => {
-        const r = await threads.reply(tid, text);
+        // (Closed and opened again while it sent, and Enter once more: the same words go once.)
+        const was = replying.get(tid), p = was?.text === text ? was.p : threads.reply(tid, text);
+        replying.set(tid, { text, p });
+        let r;
+        try { r = await p; } finally { if (replying.get(tid)?.p === p) replying.delete(tid); }
         // Closed and opened again while it sent: that box holds the words now. Else this one, open or closed.
         const now = C.pop?.tid === tid && C.pop.box !== box ? C.pop.box.ta : null;
         if (now) { now.value = leftOver(text, now.value); now.dispatchEvent(new Event("input")); return r; }
@@ -672,9 +676,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // The message being edited was deleted elsewhere: the box goes, and its words can be copied.
   function lostEdit(tid) {
     const words = (C.pop.card.querySelector(".c-edit")?.value ?? edits.get(tid)?.text ?? "").trim();
+    const own = C.pop.editing === dropping;
     C.pop.editing = null;
     edits.delete(tid);
-    toldGone("The comment you were editing was deleted", words);
+    if (!own) toldGone("The comment you were editing was deleted", words);
   }
   function toldGone(text, words) {
     toast(text, words ? { ms: 10000, action: { label: "Copy your words", onClick: () => { navigator.clipboard?.writeText(words).catch((er) => toast(er.message, { error: true })); } } } : {});
@@ -682,22 +687,31 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   // A thread and its replies go for good, so it asks first (as in a doc).
   async function deleteThread(t) {
-    const n = t.messages.length - 1;
-    const yes = await confirmDialog({
-      title: "Delete this comment?", body: n ? `The comment and its ${n} repl${n === 1 ? "y" : "ies"} go for good.` : "It goes for good.",
-      confirm: "Delete", danger: true,
-    });
-    if (!yes) return;
+    // (A reply that came in while it asked: it asks again, with that one counted.)
+    for (let n = -1, now; (now = threads.thread(t.id)) && now.messages.length - 1 > n;) {
+      n = now.messages.length - 1;
+      const yes = await confirmDialog({
+        title: "Delete this comment?", body: n ? `The comment and its ${n} repl${n === 1 ? "y" : "ies"} go for good.` : "It goes for good.",
+        confirm: "Delete", danger: true,
+      });
+      if (!yes) return;
+    }
+    if (!threads.thread(t.id)) return;      // gone meanwhile
     if (C.pop?.tid === t.id) C.pop.deleting = true;
     try { await threads.removeThread(t.id); } catch (er) { if (C.pop) C.pop.deleting = false; throw er; }
     replies.delete(t.id);
     edits.delete(t.id);
     if (C.pop?.tid === t.id) closePop();
   }
+  let dropping = null;
   async function deleteReply(t, m) {
     if (!(await confirmDialog({ title: "Delete this reply?", body: "It goes for good.", confirm: "Delete", danger: true }))) return;
-    if (C.pop?.editing === m.id) { C.pop.editing = null; edits.delete(t.id); }
-    await threads.removeMessage(t.id, m.id);
+    if (!threads.thread(t.id)?.messages.some((x) => x.id === m.id)) return;      // gone meanwhile
+    // An edit of it goes with it, once it is deleted: if it can't be, the words are still there.
+    dropping = m.id;
+    try { await threads.removeMessage(t.id, m.id); } finally { dropping = null; }
+    if (edits.get(t.id)?.mid === m.id) edits.delete(t.id);
+    if (C.pop?.editing === m.id) { C.pop.editing = null; renderPop(); }
   }
 
   layer.addEventListener("click", (e) => {

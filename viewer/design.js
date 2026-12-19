@@ -26,7 +26,7 @@ import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
 import { initEdit } from "./edit.js";
 import { followOps, isLine, shownEnds } from "./connectors.js";
-import { applyEdits, undoOp, withoutGone } from "./canvas-undo.js";
+import { applyEdits, followsOn, undoOp, withoutGone } from "./canvas-undo.js";
 import { rightPress } from "./pan.js";
 import { wheelZoom, zoomFor, recentred } from "./view.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
@@ -814,7 +814,7 @@ function commit(ops, { record = true, html = {}, label, merge = null, step = nul
   if (record) {
     const last = S.undo.at(-1), now = performance.now();
     // Capped well under applyOps' limit, so the whole run can be undone in one go.
-    if (merge && last && !last.custom && last.merge === merge && now - last.at < MERGE_MS && !S.redo.length
+    if (merge && last && !last.custom && last.merge === merge && followsOn(last.ops, inverse) && now - last.at < MERGE_MS && !S.redo.length
       && last.ops.length + ops.length <= 1000 && last.inverse.length + inverse.length <= 1000) {
       // Each part is its own save: one the server refuses leaves the step, the others can still be undone.
       batch.part = { ops, inverse };
@@ -849,8 +849,9 @@ function dropBatch(batch) {
   S.redo = S.redo.filter((x) => x !== e);
 }
 
+// The same id goes along each time, so one that went through before its answer was lost is not done twice (lib/batches.mjs).
 const postOps = (batch) => {
-  const body = JSON.stringify({ ops: batch.ops, base: S.rev, client: CLIENT });
+  const body = JSON.stringify({ ops: batch.ops, batch: (batch.id ||= "b" + randomId(16)), base: S.rev, client: CLIENT });
   return fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/canvas/ops`, {
     method: "POST", headers: { "content-type": "application/json" }, body,
     keepalive: body.length < 30000,      // it goes on when the page closes (a browser allows 64 KB of these at once)
@@ -889,31 +890,25 @@ async function send() {
         await waitABit(batch, j?.error);
         continue;
       }
-      let landed = res.ok;
-      if (res.status === 400 && !batch.again) {
+      if (res.status === 400 && !batch.undoing && !batch.again) {
         batch.again = true;
         await reloadData();
-        const sent = !!batch.tries, left = batch.undoing ? batch.ops : withoutGone(S.server, batch.ops, { sent });
-        // Sent before, and nothing of it is left to do: it had gone through, only its answer was lost.
-        if (sent && (batch.undoing || !left.length)) landed = true;
-        else if (left.length && left.length < batch.ops.length) {
+        const left = withoutGone(S.server, batch.ops);
+        if (left.length && left.length < batch.ops.length) {
           batch.ops = left;
           batch.sent = false;
-          if (!sent) toast("Part of that was deleted meanwhile; the rest is saved");
+          toast("Part of that was deleted meanwhile; the rest is saved");
           continue;
         }
       }
       S.pending.splice(S.pending.indexOf(batch), 1);
       for (const f of batch.files) S.waiting.delete(f);
-      if (landed && !res.ok) {
-        keepHistory();
-        await reloadData();
-        for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
-      } else if (landed) {
+      if (res.ok) {
         S.ackSeq = Math.max(S.ackSeq, j.seq || 0);
         S.rev = j.rev;
         keepHistory();
-        try { S.server = applyEdits(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
+        if (j.repeated) await reloadData();      // it went through before, and others may have gone on since
+        else try { S.server = applyEdits(S.server, batch.ops, { defaultPage: S.pageId }).canvas; } catch {}
         // The server left something as it is that this page took for its own: an agent wrote it a moment before.
         if (batch.undoing && (j.kept || []).some((k) => !batch.kept.includes(k))) { toast(KEPT); await reloadData(); }
         for (const f of batch.files) { const it = S.items.get(f); if (it) reloadFrame(it); }
@@ -925,7 +920,7 @@ async function send() {
         fire("undo");
         await reloadData();
       }
-      if (!S.pending.length) waitOver(landed);
+      if (!S.pending.length) waitOver(res.ok);
     }
   } finally {
     S.sending = false;
@@ -961,7 +956,7 @@ async function undoNow() {
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
   if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
-  const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops)], { record: false, step: e });
+  const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops, S.pageId)], { record: false, step: e });
   if (!out) { toast("Can't undo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
   S.redo.push(e);
   fire("undo");
@@ -980,7 +975,7 @@ async function redoNow() {
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
   const before = S.data;
-  const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse)], { record: false, step: e });
+  const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse, S.pageId)], { record: false, step: e });
   if (!out) { toast("Can't redo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
   S.undo.push(e);
   fire("undo");

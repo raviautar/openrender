@@ -158,6 +158,67 @@ test("deleting a reply asks too", async () => {
   away();
 });
 
+test("the reply you are editing can't be deleted just now: your words are still in its box; deleted, it goes without news", async () => {
+  reset();
+  open();
+  choose("m2", /Edit/);
+  type($(".c-edit"), "Second, longer");
+  const real = threads.removeMessage;
+  threads.removeMessage = async () => { throw new Error("no connection"); };
+  choose("m2", /Delete/);
+  answer("yes");
+  await tick();
+  assert.equal($(".c-edit")?.value, "Second, longer");
+  threads.removeMessage = real;
+  const before = toasts().length;
+  choose("m2", /Delete/);
+  answer("yes");
+  await tick();
+  assert.ok($(".c-edit") === null);
+  assert.ok(!toasts().slice(before).some((t) => /was deleted/.test(t)));
+  away();
+});
+
+test("Delete thread: a reply that comes in while it asks is asked about; gone elsewhere meanwhile, nothing is sent", async () => {
+  reset();
+  calls.length = 0;
+  open();
+  choose("m1", /Delete thread/);
+  const asked = dialogs.length;
+  list[0].messages.push(msg("m3", "Done", "agent"));
+  notify();
+  answer("yes");
+  await tick();
+  assert.deepEqual(calls, []);
+  assert.equal(dialogs.length, asked + 1);
+  assert.match(dialogs.at(-1).textContent, /2 replies/);
+  list = [];
+  notify();
+  answer("yes");
+  await tick();
+  assert.deepEqual(calls, []);
+  away();
+});
+
+test("a reply sent, its thread closed and opened, and Enter again while it is still on its way: it goes once", async () => {
+  reset();
+  open();
+  let done, n = 0;
+  const real = threads.reply;
+  threads.reply = () => { n++; return new Promise((r) => { done = r; }); };
+  const enter = () => fire($(".c-thread textarea"), "keydown", { key: "Enter", bubbles: false });
+  type($(".c-thread textarea"), "Once");
+  enter();
+  open();
+  enter();
+  done({});
+  await tick();
+  assert.equal(n, 1);
+  assert.equal($(".c-thread textarea").value, "");
+  threads.reply = real;
+  away();
+});
+
 test("a thread deleted elsewhere while you write a reply: it says so, not that the reply is kept", () => {
   reset();
   open();

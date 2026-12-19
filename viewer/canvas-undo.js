@@ -15,7 +15,7 @@
 // An update's fields go back where they still are as the step left them; a thing's place and size go back together or
 // not at all. A thing the step added goes only if nobody changed it since. One that can't be done at all is an OpError.
 
-import { applyOps, applyInPlace, normalize, pageOfItem, OpError, BLANK_BOARD } from "./canvas-ops.js";
+import { applyOps, applyInPlace, normalize, pageOfItem, siblingIndex, siblingsOf, OpError, BLANK_BOARD } from "./canvas-ops.js";
 import { followOps, isLine } from "./connectors.js";
 import { textHash } from "./board-source.js";
 
@@ -31,12 +31,23 @@ function same(a, b) {
   return true;
 }
 
-export function undoOp(ops, left) {
-  return { op: "undo.step", ops, left: left.map((o) => {
+// page: where a thing comes back whose own page is gone, the one being looked at.
+export function undoOp(ops, left, page = null) {
+  return { op: "undo.step", ops, ...(page != null ? { page } : {}), left: left.map((o) => {
     if (o.op !== "board.add" && o.op !== "board.html") return o;
     const { html, ...rest } = o;
     return { ...rest, hash: textHash(typeof html === "string" ? html : BLANK_BOARD) };
   }) };
+}
+
+// Whether an edit (its inverse) started from what the ops before it left, so the two can be undone as one: a nudge after
+// someone else moved the thing is a step of its own.
+export function followsOn(ops, inverse) {
+  const L = leftBy(ops);
+  return inverse.every((o) => {
+    const was = L.things.get(keyOf(o))?.vals;
+    return !was || !isObj(o.set) || Object.keys(o.set).every((f) => !(f in was) || same(o.set[f], was[f]));
+  });
 }
 
 // The key of the thing an op is about, or null.
@@ -51,7 +62,7 @@ const pageName = (set) => (typeof set?.name === "string" ? { ...set, name: set.n
 
 // What a list of ops left: key -> {vals: the fields it set, whole: all of them (it made the thing), hash?}.
 function leftBy(ops) {
-  const L = { things: new Map(), order: null, noteOrder: null };
+  const L = { things: new Map(), at: new Map(), order: null, noteOrder: null };
   for (const o of ops) take(L, o);
   return L;
 }
@@ -68,15 +79,16 @@ function take(L, o) {
       break;
     }
     case "board.html": { const t = T.get(k) || { whole: false, vals: {} }; t.hash = o.hash; T.set(k, t); break; }
-    case "order.set": if (o.order) L.order = o.order; if (o.noteOrder) L.noteOrder = o.noteOrder; break;
+    case "page.move": L.at.set(o.id, o.at); break;
+    case "order.set": if (Array.isArray(o.order)) L.order = o.order; if (Array.isArray(o.noteOrder)) L.noteOrder = o.noteOrder; break;
   }
 }
 
 // Whether a thing the step made is still as it left it.
 function untouched(now, was, { hashOf, file } = {}) {
   if (!was?.whole) return false;
-  // An arrow stuck to something goes where that goes: its place is not its own.
-  const skip = isLine(now) && (now.from || now.to) ? new Set(PLACE) : null;
+  // An arrow's end stuck to something goes where that goes: its place is not its own.
+  const skip = isLine(now) ? new Set([...(now.from ? ["x", "y"] : []), ...(now.to ? ["x2", "y2"] : [])]) : null;
   for (const k of new Set([...Object.keys(now), ...Object.keys(was.vals)])) {
     if (skip?.has(k) || (k === "page" && was.vals.page === undefined)) continue;
     if (!same(now[k], was.vals[k])) return false;
@@ -89,6 +101,12 @@ function sameFile(was, hashOf, file) {
   return h == null || h === was.hash;
 }
 
+// The list a step had, with what came in since where it is now: after the same one as it is.
+function putBack(now, want) {
+  const there = new Set(now), given = new Set(want), out = want.filter((x) => there.has(x));
+  now.forEach((x, i) => { if (!given.has(x)) out.splice(i ? out.indexOf(now[i - 1]) + 1 : 0, 0, x); });
+  return out;
+}
 // Two lists name the things they share in the same order.
 function sameOrder(now, was) {
   const a = new Set(now), b = new Set(was);
@@ -97,8 +115,25 @@ function sameOrder(now, was) {
 
 function expandStep(c, op, ctx, { defaultPage, hashOf }) {
   if (!Array.isArray(op.ops) || !Array.isArray(op.left)) throw new OpError("undo.step needs ops and left, lists of ops");
+  if (![...op.ops, ...op.left].every(isObj)) throw new OpError("undo.step's ops and left are lists of ops");
   const L = leftBy(op.left), out = [], kept = new Set();
   const hasPage = (id) => c.pages.some((p) => p.id === id);
+  const home = () => [op.page, defaultPage].find((id) => id != null && hasPage(id)) ?? c.pages[0].id;
+  const thing = (o) => (o.op === "note.update" ? c.notes[o.id] : o.op === "board.update" ? c.boards[o.file] : c.pages.find((p) => p.id === o.id));
+  // Locked by someone since: it stays where it is.
+  const lockedSince = (it, set, was) => it.locked && !("locked" in was && same(it.locked, was.locked)) && !("locked" in set && Object.keys(set).length === 1);
+  const placeKept = (it, set, was) => {
+    const place = Object.keys(set).filter((f) => PLACE.includes(f));
+    return place.length > 0 && (place.some((f) => f in was && !same(it[f], was[f])) || !!lockedSince(it, set, was));
+  };
+  // What stays where it is now (someone moved, locked or deleted it): an arrow that had only gone along with it stays too.
+  const stay = new Set(), met = new Set();
+  for (const o of op.ops) {
+    if ((o.op !== "note.update" && o.op !== "board.update") || !isObj(o.set) || met.has(keyOf(o))) continue;
+    met.add(keyOf(o));
+    const it = thing(o);
+    if (!it || placeKept(it, o.set, L.things.get(keyOf(o))?.vals || {})) stay.add(keyOf(o));
+  }
   const put = (o, k) => {
     try { applyInPlace(c, o, ctx); } catch (e) { if (!(e instanceof OpError)) throw e; kept.add(k); return false; }
     out.push(o);
@@ -108,20 +143,21 @@ function expandStep(c, op, ctx, { defaultPage, hashOf }) {
     const k = keyOf(o);
     switch (o?.op) {
       case "note.update": case "board.update": case "page.update": {
-        const it = o.op === "note.update" ? c.notes[o.id] : o.op === "board.update" ? c.boards[o.file] : c.pages.find((p) => p.id === o.id);
+        const it = thing(o);
         if (!it || !isObj(o.set)) { kept.add(k); break; }
         const was = L.things.get(k)?.vals || {};
         const theirs = (f) => f in was && !same(it[f], was[f]);
         const set = { ...o.set };
         const place = Object.keys(set).filter((f) => PLACE.includes(f));
-        // Locked by someone since: it stays where it is.
-        const locked = it.locked && !("locked" in was && same(it.locked, was.locked)) && !("locked" in set && Object.keys(set).length === 1);
-        if (place.some(theirs) || (locked && place.length)) { for (const f of place) delete set[f]; kept.add(k); }
+        if (placeKept(it, set, was)) { for (const f of place) delete set[f]; kept.add(k); }
         for (const f of Object.keys(set)) if (!place.includes(f) && theirs(f)) { delete set[f]; kept.add(k); }
         // Back to a page that is gone: it stays on the one it is on.
         if (set.page != null && !hasPage(set.page)) { delete set.page; kept.add(k); }
+        if (o.op === "note.update" && isLine(it)) for (const [end, ...at] of [["from", "x", "y"], ["to", "x2", "y2"]]) {
+          if (stay.has(it[end]) && !(end in set) && at.some((f) => f in set)) { for (const f of at) delete set[f]; kept.add(k); }
+        }
         if (Object.keys(set).length) put({ ...o, set }, k);
-        take(L, o);
+        take(L, { ...o, set });      // (what stays as someone else has it stays so for the rest of the step)
         break;
       }
       case "note.remove": case "board.remove": {
@@ -136,8 +172,11 @@ function expandStep(c, op, ctx, { defaultPage, hashOf }) {
       case "note.add": case "board.add": {
         const what = o.op === "note.add" ? "note" : "entry", there = o.op === "note.add" ? c.notes[o.id] : c.boards[o.file];
         if (there || !isObj(o[what])) { kept.add(k); break; }
-        const pg = o[what].page;
-        put(pg != null && !hasPage(pg) ? { ...o, [what]: { ...o[what], page: hasPage(defaultPage) ? defaultPage : c.pages[0].id } } : o, k);
+        const pg = o[what].page, { html, ...bare } = o, h = html != null && hashOf ? hashOf(o.file) : null;
+        // A file of that name written meanwhile: the board comes back with that, not with the old one over it.
+        const back = h != null && h !== textHash(html) ? bare : o;
+        if (back !== o) kept.add(k);
+        put(pg != null && !hasPage(pg) ? { ...back, [what]: { ...o[what], page: home() } } : back, k);
         break;
       }
       case "board.html": {
@@ -158,12 +197,19 @@ function expandStep(c, op, ctx, { defaultPage, hashOf }) {
         break;
       }
       case "page.add": if (hasPage(o.page?.id)) kept.add(k); else put(o, k); break;
-      case "page.move": if (hasPage(o.id)) put(o, k); break;
+      case "page.move": {
+        if (!hasPage(o.id)) break;
+        const was = L.at.get(o.id);
+        if (was != null && siblingIndex(c.pages, o.id) !== Math.max(0, Math.min(was, siblingsOf(c.pages, o.id).length - 1))) { kept.add(k); break; }
+        put(o, k);
+        take(L, o);
+        break;
+      }
       case "order.set": {
         const n = { op: "order.set" };
         for (const list of ["order", "noteOrder"]) {
           if (!Array.isArray(o[list])) continue;
-          if (!L[list] || sameOrder(c[list], L[list])) n[list] = o[list]; else kept.add("order");
+          if (!L[list] || sameOrder(c[list], L[list])) n[list] = putBack(c[list], o[list]); else kept.add("order");
         }
         if (n.order || n.noteOrder) put(n, "order");
         take(L, o);
@@ -188,14 +234,11 @@ export function expandUndo(canvas, ops, { defaultPage, hashOf } = {}) {
 }
 
 // The ops left when those on a note or a board that isn't there any more go (an agent deleted one of five things being
-// moved): the other four still move. sent: these went to the server before and its answer was lost, so what they add and
-// is there already went through (an id is random: it is this one).
-export function withoutGone(canvas, ops, { sent = false } = {}) {
+// moved): the other four still move.
+export function withoutGone(canvas, ops) {
   const has = { note: new Set(Object.keys(canvas.notes || {})), board: new Set(Object.keys(canvas.boards || {})) };
-  const was = { note: new Set(has.note), board: new Set(has.board), page: new Set((canvas.pages || []).map((p) => p.id)) };
   return ops.filter((o) => {
     const [kind, what] = String(o?.op).split(".");
-    if (sent && what === "add" && was[kind]?.has(kind === "page" ? o.page?.id : kind === "note" ? o.id : o.file)) return false;
     if (!has[kind]) return true;
     const name = kind === "note" ? o.id : o.file;
     if (what === "add") { has[kind].add(name); return true; }

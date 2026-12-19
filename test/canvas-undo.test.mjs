@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { applyOps, invertOps, normalize, duplicatePageOps, BLANK_BOARD } from "../viewer/canvas-ops.js";
-import { applyEdits, undoOp, withoutGone } from "../viewer/canvas-undo.js";
+import { applyEdits, followsOn, undoOp, withoutGone } from "../viewer/canvas-undo.js";
 
 const base = () => normalize({
   pages: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }],
@@ -202,18 +202,20 @@ function sender(server, answer) {
   const from = src.indexOf("const postOps = "), to = src.indexOf("// Only what the step itself did is taken back");
   assert.ok(from > 0 && to > from);
   const S = { a: { id: "x" }, pending: [], waiting: new Set(), ackSeq: 0, server: base(), items: new Map(), pageId: "p1", sending: false };
-  const t = { S, posts: [], said: [], dropped: [], waits: [], on: {}, typed: 0, kept: [] };
+  const t = { S, posts: [], said: [], dropped: [], waits: [], on: {}, typed: 0, kept: [], through: new Set() };
   const fetch = async (_, { body, keepalive }) => {
-    const { ops } = JSON.parse(body);
+    const { ops, batch } = JSON.parse(body);
+    assert.match(batch, /^b/);
     t.posts.push(ops);
     t.kept.push(keepalive);
-    const other = await answer?.(ops, t.posts.length);
+    const other = await answer?.(ops, t.posts.length, batch, t);
     if (other) return other;
-    try { server.c = applyEdits(server.c, ops).canvas; return { ok: true, status: 200, json: async () => ({ seq: t.posts.length, rev: "r" }) }; }
+    if (t.through.has(batch)) return { ok: true, status: 200, json: async () => ({ seq: t.posts.length, rev: "r", repeated: true }) };
+    try { server.c = applyEdits(server.c, ops).canvas; t.through.add(batch); return { ok: true, status: 200, json: async () => ({ seq: t.posts.length, rev: "r" }) }; }
     catch (e) { return { ok: false, status: 400, json: async () => ({ error: e.message }) }; }
   };
   const env = {
-    S, fetch, withoutGone, applyEdits, CLIENT: "me", KEPT: "", keepHistory() {}, fire() {}, scheduleLive() {}, reloadFrame() {},
+    S, fetch, withoutGone, applyEdits, randomId: () => "0123456789abcdef".slice(0, 12) + t.posts.length + Math.random().toString(36).slice(2, 6), CLIENT: "me", KEPT: "", keepHistory() {}, fire() {}, scheduleLive() {}, reloadFrame() {},
     toast: (text) => { t.said.push(text); return { remove() {} }; }, dropBatch: (b) => t.dropped.push(b), reloadData: async () => { S.server = server.c; },
     setTimeout: (f, ms) => { t.waits.push(ms); queueMicrotask(f); return 0; }, clearTimeout() {},
     addEventListener: (type, f) => { t.on[type] = f; }, E: { finishTyping: () => t.typed++ },
@@ -250,15 +252,46 @@ test("the server is away for a while: the edits stay, in order, and are saved wh
   assert.match(t.said.at(-1), /^Saved/);
 });
 
-test("an edit that went through, with its answer lost, isn't done twice or called not saved", async () => {
+test("an edit that went through, with its answer lost, isn't done twice: what an agent wrote since stays", async () => {
   const server = { c: base() };
-  const t = sender(server, (ops, n) => { if (n === 1) { server.c = applyEdits(server.c, ops).canvas; throw new TypeError("gone"); } return null; });
-  t.add({ op: "note.add", id: "n9", note: { text: "New", x: 1, y: 1, page: "p1" } });
-  t.add(move("n9", 5));
+  const t = sender(server, (ops, n, batch, t) => {
+    if (n !== 1) return null;
+    server.c = agent(applyEdits(server.c, ops).canvas, { op: "note.update", id: "n1", set: { text: "The agent's" } });
+    t.through.add(batch);
+    throw new TypeError("gone");
+  });
+  t.add({ op: "note.update", id: "n1", set: { text: "Mine" } });
   await t.send();
-  assert.equal(server.c.notes.n9.x, 5);
+  assert.equal(server.c.notes.n1.text, "The agent's");
+  assert.equal(t.S.server.notes.n1.text, "The agent's", "and shows");
   assert.deepEqual(t.dropped, []);
-  assert.ok(!t.said.some((x) => /^Not saved:/.test(x)));
+  assert.match(t.said.at(-1), /^Saved/);
+});
+
+test("an undo made while the server was away, of something an agent changed meanwhile: it says it couldn't", async () => {
+  const c = base(), st = step(c, [{ op: "note.update", id: "n1", set: { text: "Mine" } }]), server = { c: st.after };
+  const t = sender(server, (ops, n) => { if (n === 1) { server.c = agent(server.c, { op: "note.update", id: "n1", set: { text: "The agent's" } }); throw new TypeError("down"); } return null; });
+  Object.assign(t.add(undoOp(st.inverse, st.ops)), { undoing: true, kept: [] });
+  await t.send();
+  assert.equal(server.c.notes.n1.text, "The agent's");
+  assert.equal(t.dropped.length, 1);
+  assert.match(t.said.at(-1), /Couldn't undo/);
+  assert.ok(!t.said.some((x) => /^Saved/.test(x)));
+});
+
+test("the server does a batch that is sent twice once", async () => {
+  const s = await startServer();
+  try {
+    const call = async (method, p, b) => (await fetch(s.url + p, { method, headers: { "content-type": "application/json" }, ...(b ? { body: JSON.stringify(b) } : {}) })).json();
+    const { id } = await call("POST", "/api/artifacts", { type: "design", title: "Twice" });
+    const url = `/api/artifacts/${id}/canvas/ops`;
+    await call("POST", url, { ops: [{ op: "note.add", id: "n1", note: { text: "", x: 0, y: 0 } }] });
+    const mine = { ops: [{ op: "note.update", id: "n1", set: { text: "Mine" } }], batch: "b123456789" };
+    assert.ok(!(await call("POST", url, mine)).repeated);
+    await call("POST", url, { ops: [{ op: "note.update", id: "n1", set: { text: "The agent's" } }] });
+    assert.equal((await call("POST", url, mine)).repeated, true);
+    assert.equal((await call("GET", `/api/artifacts/${id}/canvas`)).canvas.notes.n1.text, "The agent's");
+  } finally { await s.stop(); }
 });
 
 test("a server that breaks on an edit every time is asked a few times, then it is said and the next ones go on", async () => {
@@ -281,4 +314,75 @@ test("closing the page writes the words being typed and sends what has not gone,
   let asked = 0;
   t.on.beforeunload({ preventDefault: () => asked++ });
   assert.equal(asked, 1);
+});
+
+// ---------- what a separate read of it broke
+
+test("a nudge after an agent moved the note is a step of its own: undo puts it back where the agent had it", () => {
+  const nudge = (x) => [{ op: "note.update", id: "n1", set: { x } }];
+  const c = base(), first = step(c, nudge(11)), moved = agent(first.after, { op: "note.update", id: "n1", set: { x: 500, y: 500 } });
+  const second = step(moved, nudge(501));
+  assert.equal(followsOn(first.ops, second.inverse), false);
+  assert.equal(followsOn(first.ops, step(first.after, nudge(12)).inverse), true);
+  // A run of 10, 60, 70 with the agent's 60 in between: undone, the agent's place stays.
+  const a = step(c, nudge(60)), b = step(a.after, nudge(70)), run = undoOp([...b.inverse, ...a.inverse], [...a.ops, ...b.ops]);
+  const now = agent(b.after, { op: "note.update", id: "n1", set: { x: 60 } });
+  assert.throws(() => applyEdits(now, [run]), /changed since/);
+});
+
+test("undo of a page's move leaves an agent's later move of it alone; one with nobody in between goes back", () => {
+  const c = normalize({ ...base(), pages: ["p1", "p2", "p3", "p4"].map((id) => ({ id, name: id })) });
+  const st = step(c, [{ op: "page.move", id: "p4", at: 0 }]);
+  assert.deepEqual(st.undo(st.after).canvas.pages, c.pages);
+  const now = agent(st.after, { op: "page.move", id: "p4", at: 2 });
+  assert.throws(() => st.undo(now), /changed since/);
+});
+
+test("undo of a move whose note was locked or deleted since leaves the arrow stuck to it as it is", () => {
+  const c = base(), st = step(c, [{ op: "note.update", id: "n1", set: { x: 110 } }]);
+  const locked = agent(st.after, { op: "note.update", id: "n1", set: { locked: true } });
+  assert.throws(() => st.undo(locked), /changed since/);
+  const both = step(c, [{ op: "note.update", id: "n1", set: { x: 110 } }, { op: "note.update", id: "n2", set: { x: 150 } }]);
+  const now = agent(both.after, { op: "note.update", id: "n1", set: { locked: true } }), out = both.undo(now);
+  assert.equal(out.canvas.notes.n2.x, 50);
+  assert.deepEqual(out.canvas.notes.a1, now.notes.a1);
+});
+
+test("an agent's change to the free end of an arrow I added, or its page, keeps the arrow when I undo adding it", () => {
+  const c = base(), st = step(c, [{ op: "note.add", id: "a9", note: { kind: "arrow", x: 20, y: 20, x2: 90, y2: 90, from: "n:n1", page: "p1" } }]);
+  for (const set of [{ x2: 400 }, { to: "n:n2" }, { page: "p2" }]) {
+    assert.throws(() => st.undo(agent(st.after, { op: "note.update", id: "a9", set })), /changed since/, JSON.stringify(set));
+  }
+  const carried = agent(st.after, { op: "note.update", id: "n1", set: { x: 60 } });
+  assert.ok(!st.undo(carried).canvas.notes.a9, "carried along with its note it is as it was made");
+});
+
+test("a note comes back on the page being looked at when its own is gone, on the server as on the page", () => {
+  const c = normalize({ ...base(), pages: ["p1", "p2", "p3"].map((id) => ({ id, name: id })) });
+  const st = step(c, [{ op: "note.remove", id: "n2" }]), now = agent(st.after, { op: "page.remove", id: "p1", force: true });
+  const op = undoOp(st.inverse, st.ops, "p3");
+  for (const defaultPage of ["p3", "p2", undefined]) assert.equal(applyEdits(now, [op], { defaultPage }).canvas.notes.n2.page, "p3");
+});
+
+test("undo of a board's delete when an agent wrote a file of that name since: the board is back with the agent's file", () => {
+  const c = base(), st = step(c, [{ op: "board.remove", file: "A.dc.html" }], { "A.dc.html": "<p>old</p>" });
+  const out = st.undo(st.after, { hashOf: () => "another" });
+  assert.ok(out.canvas.boards["A.dc.html"]);
+  assert.equal(out.files.write.get("A.dc.html") ?? null, null);
+  assert.deepEqual(out.kept, ["b:A.dc.html"]);
+  assert.equal(st.undo(st.after, { hashOf: () => null }).files.write.get("A.dc.html"), "<p>old</p>");
+});
+
+test("undo of bring to front keeps a note that came in since where it is in the stack", () => {
+  const c = base(), st = step(c, [{ op: "order.set", noteOrder: ["n2", "a1", "n1"] }]);
+  const now = agent(st.after, { op: "note.add", id: "n5", note: { text: "", x: 0, y: 0, page: "p1" }, at: 0 });
+  assert.deepEqual(st.undo(now).canvas.noteOrder, ["n5", "n1", "n2", "a1"]);
+});
+
+test("undo of a page's delete brings back notes its file never listed in the order", () => {
+  const c = base();
+  c.noteOrder = ["n1", "a1"];
+  const inverse = invertOps(c, [{ op: "page.remove", id: "p1", force: true }], () => "<p></p>");
+  const back = applyOps(applyOps(c, [{ op: "page.remove", id: "p1", force: true }]).canvas, inverse).canvas;
+  assert.equal(back.notes.n2?.text, "Other");
 });

@@ -18,7 +18,7 @@
 //   order.set    {order?, noteOrder?}      stacking, bottom to top; names that aren't there are skipped,
 //                                           ones left out keep their place after the given ones
 //
-//   undo.step    {ops, left}               a page's undo or redo, which leaves what others changed since (canvas-undo.js)
+//   undo.step    {ops, left, page?}        a page's undo or redo, which leaves what others changed since (canvas-undo.js)
 //
 // Boards and notes with the same `group` (any text) are selected and moved together; ungrouping removes it.
 // A locked board or note (locked: true) can't be moved, resized or removed: an update that touches its place
@@ -460,6 +460,9 @@ export function invertOps(canvas, ops, htmlOf = () => undefined) {
         for (const k of c.noteOrder.filter((k) => held.notes.includes(k))) {
           inv.push({ op: "note.add", id: k, note: { ...clone(c.notes[k]), page: op.id }, at: c.noteOrder.indexOf(k) });
         }
+        // (Ones a file written by hand doesn't list in its order.)
+        for (const f of held.boards) if (!c.order.includes(f)) { const { at, ...back } = boardBack(c, f, htmlOf, op.id); inv.push(back); }
+        for (const k of held.notes) if (!c.noteOrder.includes(k)) inv.push({ op: "note.add", id: k, note: { ...clone(c.notes[k]), page: op.id } });
         break;
       }
       case "page.move": inv.push({ op: "page.move", id: op.id, at: siblingIndex(c.pages, op.id) }); break;
