@@ -19,7 +19,7 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
@@ -179,7 +179,7 @@ async function loadBackgrounds() {
 
 // #page-<id> opens a page; #artboard-<file> opens the page a board is on and centres it.
 function fromHash(first) {
-  const h = decodeURIComponent(location.hash || "");
+  const h = decoded(location.hash || "");
   const played = P && playTargetOf(location.hash, S.shown.boards);
   if (played) {
     if (S.pageId !== pageOf(S.shown.boards[played]) || first) go(pageOf(S.shown.boards[played]), false, true);
@@ -402,7 +402,7 @@ function updateEmpty() {
   el.classList.toggle("plain", !!anything);
   const draw = S.readOnly ? "" : "<p>Draw with the tools below, or ask your agent to build it.</p>";
   el.innerHTML = anything
-    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    ? `<div class="card"><p>Nothing on this page yet.</p>${draw}</div>`
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
         <p class="how-connect">Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p></div>`;
   if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
@@ -891,7 +891,7 @@ async function undoNow() {
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   // An edit inside a board shows its own selection there: what was selected on the design lets go.
   KB?.speaker.note(said("Undid", e.label));
-  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.redo.push(e); E?.select([]); showBoardOf(e, "Undid"); dropIfRefused(e.custom.undo(), S.redo, e, S.undo); fire("undo"); keepHistory(); return; }
   const before = S.data, was = S.pageId;
   const out = !!e.inverse?.length && commit([undoOp(e.inverse, e.ops, S.pageId)], { record: false, step: e });
   if (!out) { toast("Can't undo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
@@ -911,7 +911,7 @@ async function redoNow() {
   if (!e) return;
   fire("undid");      // inspect-more.js: a nudge goes on from where the board says it is
   KB?.speaker.note(said("Redid", e.label));
-  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e); fire("undo"); keepHistory(); return; }
+  if (e.custom) { S.undo.push(e); E?.select([]); showBoardOf(e, "Redid"); dropIfRefused(e.custom.redo(), S.undo, e, S.redo); fire("undo"); keepHistory(); return; }
   const before = S.data;
   const out = !!e.ops?.length && commit([undoOp(e.ops, e.inverse, S.pageId)], { record: false, step: e });
   if (!out) { toast("Can't redo that: it was changed since", { error: true }); fire("undo"); keepHistory(); return; }
@@ -924,12 +924,13 @@ async function redoNow() {
 const said = (verb, label) => `${verb} ${label ? `“${label}”` : "a change"}`;
 
 // An undo or redo inside a board that was refused (what it would change was changed since): the step goes, so the
-// next Cmd+Z takes back the one before it instead of failing on this one again.
-function dropIfRefused(p, list, e) {
+// next Cmd+Z takes back the one before it instead of failing on this one again. One that couldn't be read or written
+// right now ("kept") goes back where it was (from).
+function dropIfRefused(p, list, e, from) {
   insideWrites = Promise.resolve(p).then((ok) => {
-    if (ok !== false) return;
+    if (ok !== false && ok !== "kept") return;
     const i = list.lastIndexOf(e);
-    if (i >= 0) { list.splice(i, 1); fire("undo"); keepHistory(); }
+    if (i >= 0) { list.splice(i, 1); if (ok) from.push(e); fire("undo"); keepHistory(); }
   }, () => {});
 }
 
@@ -1344,7 +1345,7 @@ window.addEventListener("message", (ev) => {
   if (m.type === "navigate") {
     if (P?.navigate(ev.source, String(m.href))) return;
     let target = String(m.href);
-    try { target = decodeURIComponent(target.split("/").pop()); } catch {}
+    target = decoded(target.split("/").pop());
     // A board on this page first: a duplicated page's boards keep the titles of the ones they copy.
     const here = Object.fromEntries(Object.entries(S.shown.boards).filter(([, b]) => pageOf(b) === S.pageId));
     target = boardNamed(target, here) || boardNamed(target, S.shown.boards) || target;
@@ -1658,7 +1659,7 @@ export function commentHost() {
     pages: () => S.shown.pages,
     // A comment opened from a link (#comment-…) keeps that address; one opened from the list or a pin on another
     // page moves the address to that page, so a reload or a copied link lands there.
-    go: (pageId) => go(pageId, true, /^#(comment-|chat$)/.test(decodeURIComponent(location.hash || ""))),
+    go: (pageId) => go(pageId, true, /^#(comment-|chat$)/.test(decoded(location.hash || ""))),
     centerOn(x, y, z = S.z) { setView(z, r().width / 2 - x * z, r().height / 2 - y * z, true); },
     board(file) {
       const b = S.shown.boards[file];

@@ -111,6 +111,13 @@ test("a filter by value, by condition and by text hides the rows that don't matc
   assert.throws(() => applySheetOps(m, [{ op: "filter.set", table: t.id, col: "B", test: "bigger" }]), /test is gt/);
 });
 
+test("a filter leaves the total at the bottom of its table", () => {
+  const m = book([["Region", "Sales"], ["West", 1], ["East", 2], ["West", 3], ["Total", "=SUM(B2:B4)"]]);
+  applySheetOps(m, [{ op: "table.add", id: "t1", range: "A1:B5" }, { op: "filter.set", table: "t1", col: "A", values: ["West"] }]);
+  const e = createEngine(m);
+  assert.deepEqual([...filteredRows(m.sheets.s1, "s1", e.show)], [2]);
+});
+
 test("merges, freeze, sizes, cell types and protection", () => {
   const m = book(DATA);
   applySheetOps(m, [

@@ -158,6 +158,8 @@ export function dateKind(fmt) {
   const s = bare(compile(fmt).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h");
   return /[yd]/i.test(s) || !/[hs]/i.test(s) && !/\[m+\]/i.test(s) ? "date" : "time";
 }
+// b is the format a with decimals: $#,##0 and $#,##0.00.
+export const finer = (a, b) => b !== a && typeof b === "string" && b.replace(/0\.0+/g, "0") === a;
 // The format for a time taken from another, both with a time in them ([h]:mm, with seconds when one shows them), or null.
 export function elapsedFormat(a, b = a) {
   const parts = [a, b].map((f) => (dateKind(f) ? bare(compile(f).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h") : ""));
@@ -170,8 +172,8 @@ export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).repl
 // between them (000-00-0000), and what is left over goes into the first place.
 function numberPart(n, s, locale) {
   const L = loc(locale);
-  // a fraction (# ?/?) shows its number: the value is right, where digits in its places would not be
-  if (/[0#?]\s*\/\s*[0-9#?]/.test(s.replace(/"[^"]*"|\\./g, ""))) return { text: displayGeneral(Math.abs(n), locale), zero: n === 0 };
+  const at = fractionAt(s);
+  if (at) return fractionPart(Math.abs(n), s.slice(0, at.index), at[2], s.slice(at.index + at[0].length), locale);
   const ps = [];
   let shift = 0;
   for (let i = 0; i < s.length; i++) {
@@ -223,6 +225,22 @@ function numberPart(n, s, locale) {
   decs.forEach((p, k) => { p.lit = k < keep ? ds[k] : ""; });
   if (dot >= 0) ps[dot].lit = (whole.length ? "" : is) + (keep ? L.dec : "");
   return { text: show(), zero };
+}
+
+// where the fraction stands in a section, with its text in quotes blanked out
+const fractionAt = (s) => /([0#?]+)\s*\/\s*([0-9#?]+)/.exec(s.replace(/"[^"]*"|\\./g, (t) => "\0".repeat(t.length)));
+// |n| as a fraction: # ?/? the nearest with as many digits below the line as places (up to 3), # ?/8 in eighths. Whole
+// numbers go before it when the format has a place for them, and a whole number shows no fraction.
+function fractionPart(n, before, below, after, locale) {
+  const mixed = /[0#?]/.test(before.replace(/"[^"]*"|\\./g, "")), set = /[1-9]/.test(below) ? Number(below.replace(/[#?]/g, "0")) : 0;
+  let whole = mixed ? Math.floor(n) : 0, rest = n - whole, d = set || 1, up = Math.round(rest * d);
+  if (!set) for (let x = 2, most = 10 ** Math.min(3, below.length) - 1; x <= most; x++) {
+    const u = Math.round(rest * x);
+    if (Math.abs(rest - u / x) < Math.abs(rest - up / d) - 1e-12) { d = x; up = u; }
+  }
+  if (mixed && up === d) { whole++; up = 0; }
+  const lead = numberPart(whole, mixed && !whole && !up ? before.replace(/[#?](?=[^0#?]*$)/, "0") : before, locale).text;
+  return { text: ((mixed && !up ? lead.trimEnd() : lead + up + "/" + d) + numberPart(0, after, locale).text).trim(), zero: !whole && !up };
 }
 
 function datePart(n, s) {
@@ -348,6 +366,7 @@ export function changeDecimals(fmt, by, value) {
   }
   if (isDateFormat(fmt)) return fmt;
   return splitSections(fmt).map((full) => {
+    if (fractionAt(full)) return full;
     const tail = /E[+-][0#]+.*$/is.exec(full)?.[0] || "";      // the exponent has no decimals
     const sec = full.slice(0, full.length - tail.length), at = (t) => t + tail;
     const last = sec.search(/[0#](?!.*[0#])/s);
@@ -359,6 +378,27 @@ export function changeDecimals(fmt, by, value) {
     const decs = last - dot;
     return at(sec.slice(0, decs <= 1 ? dot : last) + sec.slice(last + 1));
   }).join(";");
+}
+
+// Names of months, or of days of the week, all of them: -> a compare that puts them in the year's or the week's order,
+// else null. In English and in the sheet's own language, short or in full.
+const calendars = new Map();
+function calendar(locale) {
+  if (calendars.has(locale)) return calendars.get(locale);
+  const lists = [new Map(), new Map()], key = (s) => s.toLowerCase().replace(/\.$/, "");
+  for (const l of ["en-US", locale]) for (const style of ["short", "long"]) try {
+    const name = (what, t) => key(new Intl.DateTimeFormat(l, { [what]: style, timeZone: "UTC" }).format(t));
+    for (let m = 0; m < 12; m++) lists[0].set(name("month", Date.UTC(2026, m, 15)), m);
+    for (let d = 0; d < 7; d++) lists[1].set(name("weekday", Date.UTC(2026, 0, 4 + d)), locale === "en-US" ? d : (d + 6) % 7);      // 4 January 2026 is a Sunday
+  } catch {}
+  lists[0].set("sept", 8);
+  calendars.set(locale, lists);
+  return lists;
+}
+export function calendarOrder(labels, locale = "en-US") {
+  const at = (list, v) => (typeof v === "string" ? list.get(v.trim().toLowerCase().replace(/\.$/, "")) : undefined);
+  const list = labels.length > 1 ? calendar(locale).find((x) => labels.every((v) => at(x, v) != null)) : null;
+  return list ? (a, b) => at(list, a) - at(list, b) : null;
 }
 
 // ---------- what a typed value means
@@ -382,6 +422,8 @@ export function parseDate(s, locale = "en-US") {
   const t = String(s).trim();
   const L = loc(locale);
   let m, y, mo, d, H = 0, M = 0, S = 0, hasTime = false, hasDate = false, fmt = null;
+  // 24 hours and more is a length of time, not a clock's: 25:30 is a day and an hour and a half
+  if ((m = /^(\d{2,4}):([0-5]\d)(?::([0-5]\d))?$/.exec(t)) && m[1] >= 24) return { v: (m[1] * 3600 + m[2] * 60 + Number(m[3] || 0)) / 86400, fmt: m[3] ? "[h]:mm:ss" : "[h]:mm" };
   const time = /(?:\s+|T)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(t);
   let datePart = t;
   if (time) {
@@ -411,7 +453,10 @@ export function parseDate(s, locale = "en-US") {
 }
 
 // What a person typed: {f} for a formula, {v, fmt?} for a value. Text that starts with ' stays text.
-export function parseInput(text, locale = "en-US") {
+// No locale given: that of the sheet whose formula is being worked out (sheet-engine.js says which).
+let reading = "en-US";
+export const readAs = (locale) => { reading = locale || "en-US"; };
+export function parseInput(text, locale = reading) {
   const s = String(text ?? "");
   if (s === "") return { v: null };
   if (s.startsWith("=") && s.length > 1) return { f: s };
@@ -428,17 +473,24 @@ export function parseInput(text, locale = "en-US") {
     return { v: n, fmt: decs ? "#,##0." + "0".repeat(Math.min(decs, 10)) : "#,##0" };
   }
   let m;
+  // an amount of money typed without cents has none
+  const cents = (s) => (s.includes(L.dec) || !Number.isInteger(n) ? ".00" : "");
   if ((m = /^([+-]?)(.*?)\s*%$/.exec(t)) && (n = parseNumber(m[2], locale)) != null) {
     const decs = (m[2].split(L.dec)[1] || "").length;
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
   if ((m = /^(-?)\s*([$€£¥])\s*(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[3], locale)) != null) {
     const neg = m[1] === "-" || n < 0;
-    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0.00` };
+    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0${cents(m[3])}` };
   }
-  if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0.00 ${m[2]}` };
+  if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
   const d = parseDate(t, locale);
   if (d) return d;
+  // an amount in brackets is a negative one, as in bookkeeping: (500), ($1,200.50), $(40)
+  if ((m = /^([$€£¥]?)\s*\(([^()+-]*\d[^()+-]*)\)\s*([€£]?)$/.exec(t))) {
+    const p = parseInput(`${m[1]}${m[2]}${m[3]}`, locale);
+    if (typeof p.v === "number" && !isDateFormat(p.fmt)) return { ...p, v: p.v && -p.v };
+  }
   return { v: s };
 }
 
@@ -451,7 +503,10 @@ export function editText(cell, locale = "en-US") {
   if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
   if (typeof v === "number") {
     if (cell.fmt && isDateFormat(cell.fmt)) {
-      if (dateKind(cell.fmt) === "time" && (v < 0 || v >= 1)) return fullNumber(v, locale);      // no clock shows it
+      if (dateKind(cell.fmt) === "time" && (v < 0 || v >= 1)) {      // no clock shows it
+        const s = Math.round(v * 86400), p = (n) => String(n).padStart(2, "0");
+        return v >= 1 && /\[h+\]/i.test(cell.fmt) && s < 36e6 && Math.abs(v * 86400 - s) < 1e-4 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}${s % 60 ? `:${p(s % 60)}` : ""}` : fullNumber(v, locale);
+      }
       const t = fromSerial(v);
       const hasTime = Math.abs(v - Math.floor(v)) > 1e-9;
       const ds = cell.fmt.match(/[hs]/i) && !cell.fmt.match(/[yd]/i) ? "" : formatValue(v, "yyyy-mm-dd").text;

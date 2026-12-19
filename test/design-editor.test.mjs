@@ -161,3 +161,90 @@ test("a finger held on the selected note opens its menu, and the lift doesn't st
   assert.equal(doc.querySelectorAll(".menu").length, 1, "the menu stays");
   assert.deepEqual(D.commits, []);
 });
+
+test("a design with one page: Move to page opens, and New page takes what is selected there", () => {
+  const { S } = design();
+  down(50, 50); up(50, 50);
+  fire(stage, "contextmenu", { clientX: 50, clientY: 50, button: 2 });
+  const doc = globalThis.document;
+  const row = (name) => [...doc.querySelectorAll(".menu button")].find((b) => b.textContent.includes(name));
+  fire(row("Move to page"), "click");
+  fire(row("New page"), "click");
+  assert.equal(S.data.pages.length, 2);
+  assert.equal(S.data.notes.s1.page, S.data.pages[1].id);
+});
+
+const { drawNote, inkOn } = await import("../viewer/notes.js");
+const { closeMenu } = await import("../viewer/ui.js");
+
+test("a shape takes a label: Enter or a double-click writes it, emptied it is a shape again, and it goes dark or white by the fill", () => {
+  closeMenu();
+  const { S, D, E } = design();
+  E.select(["n:s2"]);
+  key("Enter");
+  const field = () => globalThis.document.querySelector("textarea.note-edit");
+  assert.ok(field().className.includes("is-label"));
+  field().value = "Step one";
+  E.finishTyping();
+  assert.equal(S.data.notes.s2.text, "Step one");
+  assert.equal(drawNote("s2", S.data.notes.s2).textContent, "Step one");
+  fire(stage, "dblclick", { clientX: 350, clientY: 50 });
+  field().value = "";
+  E.finishTyping();
+  assert.equal("text" in S.data.notes.s2, false);
+  assert.ok(S.data.notes.s2, "the shape stays");
+  assert.deepEqual([undefined, "#1b2a4a", "#fff", "blue", "transparent"].map((fill) => drawNote("x", { kind: "rect", x: 0, y: 0, w: 9, h: 9, text: "A", fill }).style.color),
+    ["var(--note-ink)", "#ffffff", "var(--note-ink)", "var(--note-ink)", "var(--canvas-title)"]);
+  assert.equal(drawNote("x", { kind: "oval", x: 0, y: 0, w: 9, h: 9, text: "A", fill: "#1b2a4a", ink: "#f5b800" }).style.color, "#f5b800");
+  assert.equal(inkOn("rebeccapurple"), "var(--note-ink)");
+  assert.equal(D.commits.length, 2);
+});
+
+test("a shape's fill can be any colour, dark ones and white a click away, and its border has a colour too", () => {
+  const { S, E } = design();
+  const press = (el) => el.dispatchEvent({ type: "click", bubbles: true, target: el, preventDefault() {}, stopPropagation() {} });
+  const $ = (s) => globalThis.document.querySelector(s);
+  E.select(["n:s2"]);
+  press($('#float-bar [data-b="shapefill"]'));
+  press($('.pop [data-c="#111827"]'));
+  assert.equal(S.data.notes.s2.fill, "#111827");
+  press($('#float-bar [data-b="shapefill"]'));
+  const hex = $(".pop .hex");
+  hex.value = "8a1c3f";
+  hex.dispatchEvent({ type: "keydown", key: "Enter", target: hex, stopPropagation() {}, preventDefault() {} });
+  assert.equal(S.data.notes.s2.fill, "#8a1c3f");
+  press($('#float-bar [data-b="border"]'));
+  press($('.pop [data-c="#e5484d"]'));
+  assert.deepEqual(S.data.notes.s2.css, { stroke: "#e5484d", "stroke-width": "2" });
+});
+
+test("a press beside the words being typed ends the typing and is a click like any other; a finger only lets go", () => {
+  for (const touch of [false, true]) {
+    const { S, E } = design(touch ? "touch" : "mouse");
+    closeMenu();
+    const words = (t) => { fire(stage, "dblclick", { clientX: 50, clientY: 50 }); globalThis.document.querySelector("textarea.note-edit").value = t; };
+    words("Typed");
+    down(900, 600); up(900, 600);
+    assert.equal(S.data.notes.s1.text, "Typed");
+    assert.deepEqual(E.selection(), [], "nothing under it: nothing selected");
+    words("Again");
+    down(350, 50); up(350, 50);
+    assert.equal(S.data.notes.s1.text, "Again");
+    assert.deepEqual(E.selection(), touch ? ["n:s1"] : ["n:s2"]);
+  }
+});
+
+test("a click with the artboard tool makes one of the size the last one made by hand has, a phone's at first; a table is as wide as it was dragged", () => {
+  const { S, D, E } = design();
+  closeMenu();
+  const made = () => { key("a"); down(900, 300); up(900, 300); return S.data.boards[E.selection()[0].slice(2)]; };
+  assert.deepEqual([made().w, S.data.boards[E.selection()[0].slice(2)].h], [390, 844]);
+  D.commit([{ op: "board.update", file: E.selection()[0].slice(2), set: { w: 1280, h: 800 } }]);
+  const b = made();
+  assert.deepEqual([b.w, b.h], [1280, 800]);
+  const tables = [];
+  D.inside = { exit() {}, takeKey: () => false, addTable: (...a) => tables.push(a) };
+  key("T", { shiftKey: true }); down(620, 20); move(780, 90); up(780, 90);
+  key("T", { shiftKey: true }); down(620, 20); up(620, 20);
+  assert.deepEqual(tables.map(([file, , wide]) => [file, wide]), [["a.dc.html", 160], ["a.dc.html", null]]);
+});

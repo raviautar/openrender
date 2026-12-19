@@ -158,6 +158,7 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     onLink: (el, h) => bars.linkPeek(el, h), openLink() {}, onToast: (t) => toasts.push(t),
     uploadFile: async (f) => "assets/" + f.name, suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, s) => side.onSuggestInput(e, s), onSuggestTyped: (s) => side.onSuggestTyped(s), onSuggestCompose: (s, t) => side.onSuggestCompose(s, t),
+    onComposed: (late) => { if (late) side.refresh(); },
   });
   bars = initDocBars({ E, stage, page: { origin: () => "", readOnly: () => false, suggesting: () => D.mode === "suggest", fonts: () => ({ headings: "serif", body: "sans" }), setFonts() {}, comment: (bid) => comment(bid), get art() { return art; }, get at() { return at; }, ask() {}, upload() {}, canComment: () => true } });
   art = initDocArt({ E, stage, page: { readOnly: () => false, menu: (bid, a) => bars.blockMenu(bid, a) } });
@@ -207,8 +208,9 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
     replaceWord(i, n, m, text) { const [a, ao] = point(i, n, true), [f, fo] = point(i, m); return doc.input("insertReplacementText", text, { getTargetRanges: () => [{ startContainer: a, startOffset: ao, endContainer: f, endOffset: fo }] }); },
     // Gboard composing in line i: the letters from n to m as they show are the word being composed, and each step is
     // what that word reads next. The browser writes every step itself; nothing can be refused before compositionend.
+    // during: what happens on the page before the composing ends (a promise is waited for).
     // Letters both readings share stay in the text they were in; caret: where in the word the caret ends (its end).
-    compose(i, n, m, steps, { caret } = {}) {
+    compose(i, n, m, steps, { caret, during } = {}) {
       fire(root, "compositionstart", { data: "" });
       const nodes = () => { const w = document.createTreeWalker(txEl(i)), out = []; for (let x = w.nextNode(); x; x = w.nextNode()) out.push(x); return out; };
       const cut = (a, b) => { let pos = 0; for (const t of nodes()) { const len = t.data.length, lo = Math.max(0, a - pos), hi = Math.min(len, b - pos); if (hi > lo) t.data = t.data.slice(0, lo) + t.data.slice(hi); pos += len; } };
@@ -228,7 +230,21 @@ export function openDoc(md, { suggest = false, comments: list = [], reload = fal
         fire(root, "input", { inputType: "insertCompositionText", data: text, isComposing: true });
         was = text;
       }
-      fire(root, "compositionend", { data: steps.at(-1) });
+      const end = () => fire(root, "compositionend", { data: steps.at(-1) }), p = during?.();
+      if (p?.then) return p.then(end);
+      end();
+    },
+    // The same over a selection from line i to line j: the browser joins them into the first, around what is composed.
+    composeOver(i, n, j, m, text) {
+      doc.select(i, n, j, m);
+      fire(root, "compositionstart", { data: "" });
+      fire(root, "beforeinput", { inputType: "insertCompositionText", data: text, isComposing: true });
+      const first = txEl(i), head = first.textContent.slice(0, n);
+      first.textContent = head + text + txEl(j).textContent.slice(m);
+      for (let k = j; k > i; k--) E.els.get(E.blocks[k].id).remove();
+      selection.setBaseAndExtent(first.childNodes[0], n + text.length, first.childNodes[0], n + text.length);
+      fire(root, "input", { inputType: "insertCompositionText", data: text, isComposing: true });
+      fire(root, "compositionend", { data: text });
     },
   };
   return doc;

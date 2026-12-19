@@ -30,6 +30,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 | `dash/meta` | `{title, lang?}`. The title is the artifact's title. |
 | `dash/params` | `{filter: default}`, each a plain value or a list. |
 | `dash/look` | `{system: {name}}` (Harbor, Iris or Sky; none is the default), or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners, and the person's `tweaks`. Change it only when asked. |
+| `dash/settings` | `{refresh: {minutes}}`: the open page loads its sources again after that many whole minutes (1 to 1440; 0: only when it opens). The person picks it beside "Updated"; set it, with `update`, only when they ask. The page waits while it is hidden or something on it is being edited. |
 | `datasets/<id>` | `{title, description?, link?, source, fixed?}`. id: up to 64 letters, digits, `_` and `-`. |
 | `files/index.html` | `{text}`: the page. Other `.js` and `.css` files load when the page names them (`<script src="chart.js">`). |
 | `data/<collection>/<doc>` | A saved row. People add these from the page; you seldom write them. |

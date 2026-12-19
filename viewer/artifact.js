@@ -5,7 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -15,13 +15,17 @@ import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
 import { openShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
+import { saveName, withName } from "./names.js";
 import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
+import { installItems, initApp, serverState } from "./install.js";
+import { initTogether } from "./together.js";
+import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
-const id = decodeURIComponent(location.pathname.split("/")[2] || "");
+const id = decoded(location.pathname.split("/")[2] || "");
 // ?export: the page alone, for the server's picture of it (lib/export.mjs).
 const EXPORTING = new URLSearchParams(location.search).has("export");
 // ?embed=1: the page alone, for a picture of it: a dashboard's or a code render's card, the one that goes with a link
@@ -32,7 +36,7 @@ const FOUND = (() => {
   const u = new URL(location.href), q = u.searchParams.get("find");
   if (!q) return null;
   const out = { q, cell: u.searchParams.get("cell"), near: u.searchParams.get("near") };
-  const m = /^#(artboard|slide)-(.+)$/.exec(decodeURIComponent(u.hash));
+  const m = /^#(artboard|slide)-(.+)$/.exec(decoded(u.hash));
   if (m) out[m[1]] = m[2];
   // The link is for opening it once: a reload, or the address copied on, is the render itself.
   for (const k of ["find", "cell", "near"]) u.searchParams.delete(k);
@@ -53,6 +57,8 @@ let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
+let together = null;     // what was made in the same agent session (together.js)
+let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
@@ -94,6 +100,8 @@ async function start() {
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
+  if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
+  if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
   if (A.type !== "design-system" && A.type !== "code") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
@@ -105,7 +113,7 @@ async function start() {
     });
     threads.load();
     timer?.load();
-  });
+  }, (there) => { if (!HOSTED) serverState(there); });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -213,6 +221,7 @@ async function start() {
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
   if (design) live = initAgentLive(A, { design });
+  if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
 }
@@ -231,7 +240,7 @@ function showFound() {
 // ?version=<v>: this page in versions.js's frame, showing that version read-only.
 async function startVersionView() {
   // The page asked for, read before the design opens (it puts the page it shows in the address).
-  const want = decodeURIComponent(location.hash || "").match(/^#page-(.+)$/)?.[1];
+  const want = decoded(location.hash || "").match(/^#page-(.+)$/)?.[1];
   document.body.classList.add("version-view");
   A.readOnly = true;
   if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }
@@ -473,6 +482,7 @@ async function moreMenu(anchor) {
       systemItems: defaults ? [defaultItem(A, defaults)] : [],
       info: await serverInfo(), find: () => find?.open(), duplicate, togglePin, remove,
       refresh: () => design.refresh().then(() => toast("Refreshed")),
+      fullItem: full?.item(),
       agentChanges: live?.has ? () => live.openChanges() : null,
       turnItems: (more) => turnItems(A, { chat: () => chat, ...more }),
     });
@@ -496,7 +506,10 @@ async function moreMenu(anchor) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !h?.canRedo, onSelect: () => h.redo() },
         { label: "Find", hint: K("⌘F"), disabled: !find, onSelect: () => find?.open() },
       ],
-    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() }, "-");
+    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() });
+    const voted = design.voteRows?.() || [];      // a whiteboard people voted on
+    if (voted.length) items.push({ label: "Votes", icon: "sticker", items: [{ head: "Votes on this page" }, ...voted] });
+    items.push("-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
@@ -534,8 +547,9 @@ function viewItems() {
   const wb = A.type === "whiteboard";
   const out = [
     { el: row },
-    { label: wb ? "Fit the board" : "Fit artboards", hint: wb ? K("⌘0") : K("⇧1"), onSelect: () => v.fit() },
-    { label: "100%", hint: wb ? K("⇧0") : K("⌘0"), onSelect: () => v.zoomTo(1) },
+    { label: wb ? "Fit the board" : "Fit artboards", hint: K("⇧1"), onSelect: () => v.fit() },
+    { label: "100%", hint: K("⌘0"), onSelect: () => v.zoomTo(1) },
+    ...(full ? [full.item()] : []),
   ];
   if (touchOnly()) return out;   // a phone: no layout guides to drag against, no keyboard
   if (!wb) out.push("-", { label: "Layout guides", checked: guidesOn(), hint: K("⇧G"), onSelect: () => { setGuides(!guidesOn()); design?.editorApi?.fire?.("view"); } });
@@ -553,7 +567,7 @@ try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.
 
 // ⌘/: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
 document.addEventListener("keydown", (e) => {
-  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea:not(.sx-sink), [contenteditable]")) return;   // (.sx-sink: a sheet's grid, where nobody types yet)
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
@@ -590,8 +604,13 @@ function startRename() {
     input.hidden = true;
     btn.hidden = false;
     if (save && v && v !== A.title) {
-      try { Object.assign(A, (await api.patch(A.id, { title: v }))); } catch (e) { toast(e.message, { error: true }); }
+      const had = A.title, saving = saveName(nameAt, { title: v });
+      A.title = v;
       renderBar();
+      btn.focus();
+      try { Object.assign(A, await saving); } catch (e) { A.title = had; toast(e.message, { error: true }); }
+      if (input.hidden) renderBar();
+      return;
     }
     btn.focus();
   };
@@ -634,10 +653,11 @@ async function remove() {
   } catch (e) { deleting = false; toast(e.message, { error: true }); }
 }
 
+const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, { uses: undefined, synced: undefined }, await api.get(id));
+    Object.assign(A, { uses: undefined, synced: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
   } catch (e) {
@@ -685,6 +705,7 @@ async function pushSystem() {
 }
 
 function onEvent(evt) {
+  together?.onEvent(evt);
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();

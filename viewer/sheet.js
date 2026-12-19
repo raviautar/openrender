@@ -9,19 +9,20 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, filteredRows, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
+import { shown } from "./threads.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -437,6 +438,7 @@ export async function startSheet(A, ctx) {
     for (const m of moves) {
       if (m.of) continue;
       if (m.back) { clearUndo(); continue; }
+      if (!names.some((s) => s.id === m.sheet)) continue;      // a tab made since: no step knows it
       if (m.order) { for (const steps of [U.undo, U.redo]) sortSteps(steps, m, { sheets: names }); followSorted(m); continue; }
       for (const steps of [U.undo, U.redo]) {
         shiftSteps({ book: { sheets: names } }, steps, m);
@@ -445,6 +447,8 @@ export async function startSheet(A, ctx) {
       if (m.axis) followShift(m);
       else for (const s of names) if (s.id === m.sheet) s.name = m.to;
     }
+    // What a step says of a tab that is gone is #REF!, as it is in the cells: another tab can have its name by now.
+    for (const s of names) if (!d.book.sheets.some((x) => x.id === s.id)) for (const steps of [U.undo, U.redo]) shiftSteps({ book: { sheets: names } }, steps, { sheet: s.id, gone: true });
   }
   // Rows or columns someone else put in or took out: the cell being typed in, the selection and what was copied go
   // along with their cells.
@@ -526,6 +530,8 @@ export async function startSheet(A, ctx) {
     if (!out) return;
     if (!changes(out)) { toast(`Can't ${verb} that: it was changed since`, { error: true }); return; }
     to.push({ undo: out.undo, sid: e.sid, sel: e.sel, batch: out.batch });
+    // A tab that is back under another name: the steps before it mean it by that one.
+    e.undo.forEach((o, i) => { const name = out.results[i]?.name; if (o.op === "undo.deleted" && name !== o.entry.name) shiftSteps(G.model, from, { sheet: o.sheet, from: o.entry.name, to: name }); });
     restoreSel(e.sel);
   }
   function undo() {
@@ -579,6 +585,19 @@ export async function startSheet(A, ctx) {
     if (!keepRun) G.run = null;
     updateBars();
     grid.schedule();
+    tellSel();
+  }
+  // For a screen reader, once the selection rests: the cell and what it shows, or how big the range is.
+  let telling = null;
+  function tellSel() {
+    clearTimeout(telling);
+    telling = setTimeout(() => {
+      if (G.editing || document.activeElement !== sink) return;
+      const g = selRange(), n = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), one = n === 1 || mergeAt(G.sheet(), g.r1, g.c1)?.r2 === g.r2 && mergeAt(G.sheet(), g.r1, g.c1)?.c2 === g.c2;
+      if (!one) { say(g.r2 >= FULL_R || g.c2 >= FULL_C ? rangeName(g) : `${rangeName(g)}, ${n} cells`); return; }
+      const text = String(G.engine.show(G.sid, g.r1, g.c1).text ?? "").slice(0, 300), f = G.sheet().cells[addr(g.r1, g.c1)]?.f;
+      say(`${addr(g.r1, g.c1)}, ${text || "empty"}${f ? ", formula" : ""}`);
+    }, 150);
   }
   function selRange() { return G.sel.ranges[G.sel.ranges.length - 1]; }
   function selRanges() { return G.sel.ranges; }
@@ -888,6 +907,8 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
+    // a formula finished on the tab it pointed at: back to its own first
+    if (E.sid !== G.sid && G.model.sheets[E.sid]) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     let ok = true;
     if (!G.model.sheets[E.sid]) {
       if (text !== E.orig) toast(`Not saved: that tab was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 });
@@ -905,7 +926,6 @@ export async function startSheet(A, ctx) {
         if (ok) afterTyped(E.sid, E.r, E.c);
       }
     }
-    if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     focusSink();
     return ok;
@@ -941,6 +961,7 @@ export async function startSheet(A, ctx) {
     if (sid !== G.sid) return;
     const S = G.sheet();
     widen(S, r, c);
+    showLines(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
     const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
@@ -953,6 +974,14 @@ export async function startSheet(A, ctx) {
     if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
   }
   X.afterTyped = afterTyped;
+
+  // Text typed with a line break (Alt+Enter) wraps, in a row high enough for its lines when nobody sized that, as in Excel.
+  function showLines(S, r, c) {
+    const a = addr(r, c), cell = S.cells[a];
+    if (typeof cell?.v !== "string" || !cell.v.includes("\n") || cell.s?.wrap) return;
+    applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
+    if (S.rows?.[r + 1]?.h == null) applyMore([{ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }]);
+  }
 
   // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
   function widen(S, r, c) {
@@ -1578,7 +1607,7 @@ export async function startSheet(A, ctx) {
       rows = parseTsv(t);
     }
     if (!rows.length) return;
-    const w = Math.max(...rows.map((r) => r.length));
+    const w = widthOf(rows);
     const to = { r1: at.r, c1: at.c, r2: at.r + rows.length - 1, c2: at.c + w - 1 };
     if (!(await guard([to]))) return;
     const vals = rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null ? "" : r[j])).map((x) => (x === "" ? null : x)));
@@ -1629,7 +1658,7 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(v.author?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
       if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); }

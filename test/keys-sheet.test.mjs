@@ -39,6 +39,6 @@ test("every key of the list does something in a sheet, and no other key does", a
     press("Escape");         // (what was copied is let go, or its moving border keeps the test going)
     same(unlisted, [], "done and not listed");
     // (Copy, cut and paste come as the browser's own events; the rest are the page's round the sheet.)
-    same(silent, ["copy ⌘C", "cut ⌘X", "paste ⌘V", "pasteValues ⇧⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "help ⌘/", "toolbar ⌥⌘."], "listed and silent");
+    same(silent, ["copy ⌘C", "cut ⌘X", "paste ⌘V", "pasteValues ⇧⌘V", "find ⌘F", "search ⌘K", "search ⇧⌘K", "help ⌘/", "toolbar ⌥⌘.", "full ⇧⌘F"], "listed and silent");
   } finally { await s.stop(); }
 });

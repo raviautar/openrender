@@ -41,7 +41,7 @@ export async function syncFolder({ call, folder, id = null, title = null, edits 
   const made = !id;
   if (made) id = (await call("POST", "/api/artifacts", { type: "design-system", title: title || read.title })).id;
   try {
-    const r = await call("POST", `/api/artifacts/${enc(id)}/ds/sync`, { files, source, edits, client: "mcp", ...who });
+    const r = await call("POST", `/api/artifacts/${enc(id)}/ds/sync`, { files, source, ...(read.unread.length ? { unread: read.unread } : {}), edits, client: "mcp", ...who });
     return { ...r, id, made, title: r.title || title || read.title, found: f, notes: read.notes, name: source.name };
   } catch (e) {
     if (made) await call("DELETE", `/api/artifacts/${enc(id)}`).catch(() => {});      // all of it or nothing

@@ -14,11 +14,27 @@ import { mapOffset } from "./doc-edits.js";
 
 const size = (b) => 200 + plainOf(b).length + (b.raw?.length || 0);
 
+// How often each word is in these blocks, added to bag (or taken off it).
+function count(blocks, bag = new Map(), by = 1) { for (const b of blocks) for (const w of plainOf(b).match(/[\p{L}\p{N}]+/gu) || []) bag.set(w, (bag.get(w) || 0) + by); return bag; }
+const apart = (a, b) => { const had = new Set(b); return a.filter((x) => !had.has(x)); };
+// Whether most of the words a step put in are still there after it was taken back (now: before that): someone moved them
+// to other lines or wrote those lines anew, and what they wrote isn't picked apart.
+function wordsStay(step, now, blocks) {
+  const put = new Map(), gone = count(apart(blocks, now), count(apart(now, blocks)), -1);
+  for (const { before: a, after: b } of step.parts) count(apart(a.blocks, b.blocks), count(apart(b.blocks, a.blocks), put), -1);
+  const mine = [...put].filter(([, n]) => n > 0), all = mine.reduce((s, [, n]) => s + n, 0);
+  if (all < 2 || mine.every(([w, n]) => (gone.get(w) || 0) >= n)) return false;
+  const was = count(step.parts[0].before.blocks), is = count(blocks);
+  const stay = mine.reduce((s, [w, n]) => s + Math.max(0, Math.min(n - (gone.get(w) || 0), (is.get(w) || 0) - (was.get(w) || 0))), 0);
+  return stay > 1 && stay * 2 >= all;
+}
+
 export function createHistory({ steps = 200, chars = 2e7 } = {}) {
   const undo = [], redo = [];          // steps {parts: [{before, after}], cost}; the last one's end may still be open
   let mark = null;                     // the text where the next step starts
   let typing = false;                  // a step that typing goes on in
   let shared = new Map();
+  let stayed = false;                  // the last Undo left words of the step where they are
 
   // The text as it is now, kept.
   function capture(blocks, sel = null) {
@@ -40,10 +56,12 @@ export function createHistory({ steps = 200, chars = 2e7 } = {}) {
   }
   function take(from, to, now) {
     typing = false;
+    stayed = false;
     seal(now);
     for (let s; (s = from.pop());) {
       let blocks = now.blocks;
       for (let i = s.parts.length - 1; i >= 0; i--) blocks = revert(s.parts[i].before.blocks, s.parts[i].after.blocks, blocks).blocks;
+      stayed ||= from === undo && wordsStay(s, now.blocks, blocks);
       if (blocks.length === now.blocks.length && blocks.every((b, i) => b === now.blocks[i])) continue;          // nothing of it left
       return { blocks, sel: place(s.parts[0].before, blocks, now), done(after) { to.push({ parts: [{ before: now, after }] }); mark = after; } };
     }
@@ -72,7 +90,7 @@ export function createHistory({ steps = 200, chars = 2e7 } = {}) {
   return {
     capture,
     get canUndo() { return undo.length > 0; }, get canRedo() { return redo.length > 0; },
-    get typing() { return typing; },
+    get typing() { return typing; }, get stayed() { return stayed; },
     // A change is about to be made (now: the text as it is, sel: where the caret is). While typing, it is the same step.
     begin(now, sel) {
       if (typing) return;

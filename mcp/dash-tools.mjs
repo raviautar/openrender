@@ -13,6 +13,34 @@ const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
 
+// What a whole replace can lose: the page's files, a dataset, the look.
+const WHOLE = /^(drafts\/[^/]+\/)?(files|datasets)\/[^/]+$|^dash\/look$/;
+const pathOf = (w) => String(w?.path || "").replace(/^\/+|\/+$/g, "");
+
+// Each write that replaces something, with the base it stands on: the one given, else known(path), what the writer last
+// read. With neither, a document that is there already is unread, and one that isn't must still not be there when the
+// write lands. read: gives the dashboard as it is, when that is needed.
+export async function basedWrites(writes, { known = () => null, read }) {
+  let d = null;
+  const made = new Set();   // set earlier in this same batch
+  const out = [], unread = [];
+  for (const w of writes) {
+    const p = pathOf(w);
+    if (!w || typeof w !== "object" || !replaces(w) || made.has(p)) { out.push(w); continue; }
+    made.add(p);
+    if (w.base != null) { out.push(w); continue; }
+    const h = known(p);
+    if (h || !WHOLE.test(p)) { out.push(h ? { ...w, base: h } : w); continue; }
+    d ||= await read();
+    const now = d.bases?.[p];
+    if (!now) { out.push(d.bases ? { ...w, base: "none" } : w); continue; }
+    const text = p.startsWith("files/") ? d.files[p.slice(6)] : null;
+    if (text != null && (!text.trim() || (p === "files/index.html" && isStarterPage(text)))) { out.push({ ...w, base: now }); continue; }
+    unread.push(p);
+  }
+  return { writes: out, unread };
+}
+
 export const DASH_TOOLS = [
   {
     name: "get_dashboard",
@@ -78,31 +106,10 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     return out.join("\n");
   }
 
-  // What a whole replace can lose: the page's files, a dataset, the look.
-  const WHOLE = /^(drafts\/[^/]+\/)?(files|datasets)\/[^/]+$|^dash\/look$/;
-  const pathOf = (w) => String(w?.path || "").replace(/^\/+|\/+$/g, "");
   const readCall = (aid, p) => { const m = /^drafts\/([^/]+)\//.exec(p); return `get_dashboard ${JSON.stringify({ id: aid, ...(m ? { draft: m[1] } : {}) })}`; };
 
-  // Each write that replaces something, with the base it stands on: the one given, else what this agent last read. With neither, a
-  // document that is there already is refused, and one that isn't must still not be there when the write lands.
   async function based(aid, writes) {
-    let d = null;
-    const made = new Set();   // set earlier in this same batch
-    const out = [], unread = [];
-    for (const w of writes) {
-      const p = pathOf(w);
-      if (!w || typeof w !== "object" || !replaces(w) || made.has(p)) { out.push(w); continue; }
-      made.add(p);
-      if (w.base != null) { out.push(w); continue; }
-      const known = seen.get(aid, p);
-      if (known || !WHOLE.test(p)) { out.push(known ? { ...w, base: known } : w); continue; }
-      d ||= await client.call("GET", base(aid));
-      const now = d.bases?.[p];
-      if (!now) { out.push(d.bases ? { ...w, base: "none" } : w); continue; }
-      const text = p.startsWith("files/") ? d.files[p.slice(6)] : null;
-      if (text != null && (!text.trim() || (p === "files/index.html" && isStarterPage(text)))) { out.push({ ...w, base: now }); continue; }
-      unread.push(p);
-    }
+    const { writes: out, unread } = await basedWrites(writes, { known: (p) => seen.get(aid, p), read: () => client.call("GET", base(aid)) });
     if (unread.length) throw new ToolError(`Nothing was written: ${unread.join(", ")} ${unread.length > 1 ? "are" : "is"} there already and you haven't read ${unread.length > 1 ? "them" : "it"} on this connection, so the user's own changes could be lost. Call ${readCall(aid, unread[0])}, make your change in what it shows, and write again with the base it lists for ${unread.length > 1 ? "each" : "it"}: {"op": "set", "path": "${unread[0]}", "base": "…", "data": …}`);
     return out;
   }
