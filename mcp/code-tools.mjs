@@ -34,8 +34,8 @@ export const CODE_TOOLS = [
   },
   {
     name: "write_code",
-    description: "Replace a render's whole text. Refused when somebody changed it since base. For part of it: edit_code.",
-    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash from get_code or your last write."), kind, language }, ["id", "code", "base"]),
+    description: "Replace a render's whole text, or with kind or language alone only what it is. Refused when somebody changed it since base. For part of it: edit_code.",
+    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash from get_code or your last write."), kind, language }, ["id"]),
   },
   {
     name: "edit_code",
@@ -104,7 +104,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       ...(r.refused?.length ? { blocked_hosts: r.refused } : {}),
       url: artifactLink(aid),
       next: r.problem ? "It doesn't run like this. Fix the problem and write it again."
-        : runs ? "check_code says whether it ran without errors on the user's open page."
+        : runs ? "check_code runs it and says whether it did without errors."
         : r.language === "text" ? "It is kept as plain text. If it is in a language, write_code with language names it." : "Say in a line what changed.",
     });
   }
@@ -159,6 +159,11 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
 
     async write_code({ id: aid, code, base: b, kind: k, language: l }) {
       await codeOf(aid);
+      if (code == null && (k != null || l != null)) {
+        // Only what it is: the text stays as it is now, whoever wrote it last.
+        const now = await client.call("GET", base(aid));
+        try { return written(aid, await client.call("PUT", base(aid), { base: now.hash, ...(k != null ? { kind: k } : {}), ...(l != null ? { language: l } : {}), ...as() })); } catch (e) { throw refused(e); }
+      }
       text(code, "code");
       const body = { text: code, ...as() };
       if (b != null && b !== "") body.base = String(b);

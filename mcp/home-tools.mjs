@@ -35,6 +35,7 @@ export const HOME_TOOLS = [
       action: { type: "string", enum: ["create", "update", "delete"] },
       folder: str("update, delete: its id or name."), name: str("create, or a new name."),
       parent: { type: ["string", "null"], description: "The folder to put it in, by id or name; null for the top." },
+      artifacts: { type: "array", items: { type: "string" }, description: "create: the ids to put in it." },
     }, ["action"]),
   },
   {
@@ -113,10 +114,10 @@ export function makeHomeTools({ client, link, ToolError }) {
       return pretty({ id: a.id, type: a.type, title: a.title, url: link(a.url), ...(a.id !== same[0].id ? { note: `its own id was taken, so it has a new one; it was ${same[0].id}` } : {}) });
     },
     async list_folders() { return pretty(await folders()); },
-    async edit_folder({ action, folder, name, parent }) {
+    async edit_folder({ action, folder, name, parent, artifacts }) {
       if (action === "create") {
         if (!name) throw new ToolError("name is needed");
-        return pretty(await client.call("POST", "/api/folders", { name, ...(parent != null ? { parent } : {}) }));
+        return pretty(await client.call("POST", "/api/folders", { name, ...(parent != null ? { parent } : {}), ...(artifacts?.length ? { renders: artifacts } : {}) }));
       }
       if (action !== "update" && action !== "delete") throw new ToolError("action is create, update or delete");
       if (!folder) throw new ToolError("folder is needed: its id or name, as list_folders gives it");
@@ -125,15 +126,17 @@ export function makeHomeTools({ client, link, ToolError }) {
         return pretty(await client.call("PATCH", `/api/folders/${enc(folder)}`, { ...(name != null ? { name } : {}), ...(parent !== undefined ? { parent } : {}) }));
       }
       const r = await client.call("DELETE", `/api/folders/${enc(folder)}`);
-      return `Deleted the folder “${r.name}”. Nothing in it was deleted: ${r.renders.length} artifact${r.renders.length === 1 ? "" : "s"} and ${r.folders.length} folder${r.folders.length === 1 ? "" : "s"} moved ${r.parent ? "to the folder above it" : "out of it"}.`;
+      return `Deleted the folder “${r.name}”. Nothing in it was deleted: ${r.renders.length} artifact${r.renders.length === 1 ? "" : "s"} and ${r.folders.length} folder${r.folders.length === 1 ? "" : "s"} moved ${r.parent ? "to the folder above it" : "out of it"}.`
+        + ` To undo: edit_folder ${JSON.stringify({ action: "create", name: r.name, ...(r.parent ? { parent: r.parent } : {}), ...(r.renders.length ? { artifacts: r.renders } : {}) })}${r.folders.length ? `, then update ${r.folders.join(", ")} with it as parent` : ""}.`;
     },
     async organize_artifact({ id, folder, archived, pinned }) {
       if (!id) throw new ToolError("id is needed");
       const patch = { ...(folder !== undefined ? { folder } : {}), ...(archived != null ? { archived } : {}), ...(pinned != null ? { pinned } : {}) };
       if (!Object.keys(patch).length) throw new ToolError("give folder, archived or pinned");
-      const a = await client.call("PATCH", `/api/artifacts/${enc(id)}`, patch);
+      const was = await client.call("GET", `/api/artifacts/${enc(id)}`), a = await client.call("PATCH", `/api/artifacts/${enc(id)}`, patch);
+      const before = Object.fromEntries(Object.keys(patch).map((k) => [k, k === "archived" ? !!was.archivedAt : was[k] ?? (k === "pinned" ? false : null)]));
       const f = a.folder ? (await folders()).find((x) => x.id === a.folder) : null;
-      return pretty({ id: a.id, title: a.title, folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, url: link(`/a/${enc(a.id)}`) });
+      return pretty({ id: a.id, title: a.title, folder: f ? { id: f.id, name: f.name } : null, archived: !!a.archivedAt, pinned: a.pinned, was: before, url: link(`/a/${enc(a.id)}`) });
     },
   };
   return { handlers };

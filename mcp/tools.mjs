@@ -541,8 +541,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async rename_artifact({ id: aid, title }) {
       need(aid, "id"); need(title, "title");
-      const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { title });
-      return pretty({ id: a.id, title: a.title, url: artifactLink(a.id) });
+      const was = (await getArtifact(aid)).title, a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { title });
+      return pretty({ id: a.id, title: a.title, was, url: artifactLink(a.id) });
     },
 
     async duplicate_artifact({ id: aid, title }) {
@@ -883,7 +883,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
     const given = readArgs(byName.get(name), args, ToolError);
-    const r = await seen.call(() => h(given));
+    const r = await seen.call(() => h(given)).catch((e) => { if (e instanceof ToolError) e.message = otherType(e.message); throw e; });
     if (r?.content) return r.content;
     return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
   }
@@ -904,6 +904,10 @@ const LIST = TOOLS.map((t) => ({ ...t, inputSchema: lean(t.inputSchema) }));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take.
 const HOSTED = JSON.parse(JSON.stringify(LIST).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them.")).map((t) => { if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete t.inputSchema.properties.from; return t; });
+
+// A tool used on another type of artifact: what that one is, in words, and the tool that reads it.
+const KIND = { data: ["dashboard", "get_dashboard"], code: ["code render", "get_code"], slides: ["deck of slides", "get_deck"], design: ["design", "get_canvas"], whiteboard: ["whiteboard", "get_whiteboard"], doc: ["doc", "get_doc"], sheet: ["sheet", "get_sheet"], "design-system": ["design system", "get_design_system"] };
+const otherType = (m) => m.replace(/^(\S+) is an? (data|code|slides|design|whiteboard|doc|sheet|design-system); (this [^.]*)$/, (all, aid, t, rest) => `${aid} is a ${KIND[t][0]}; ${rest}. ${KIND[t][1]} reads it`);
 
 // ---------- board files
 

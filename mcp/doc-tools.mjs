@@ -93,7 +93,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
   async function docOf(aid) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
-    if (a.type !== "doc") throw new ToolError(`${aid} is a ${a.type}; this tool works on docs (get_canvas and get_whiteboard read the others)`);
+    if (a.type !== "doc") throw new ToolError(`${aid} is a ${a.type}; this tool works on docs`);
     return a;
   }
 

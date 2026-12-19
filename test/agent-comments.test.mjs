@@ -176,3 +176,20 @@ test("words are found across blocks, spaces and all", () => {
   assert.deepEqual(placesOf(b, "A title"), [[0, 0, 0, 7]]);
   assert.deepEqual(placesOf(b, "six"), []);
 });
+
+test("small things around an artifact: what it was called, a folder back with what was in it, only the language of a code file, another type's tool", async () => {
+  const { id } = await ok("create_artifact", { type: "doc", title: "One" });
+  assert.equal((await ok("rename_artifact", { id, title: "Two" })).was, "One");
+  const f = await ok("edit_folder", { action: "create", name: "Trips", artifacts: [id] });
+  assert.equal((await ok("organize_artifact", { id, pinned: true })).was.pinned, false);
+  const said = await T.call("edit_folder", { action: "delete", folder: f.id });
+  await ok("edit_folder", JSON.parse(/To undo: edit_folder (\{.*\})\.$/.exec(said)[1]));
+  assert.equal((await ok("list_folders", {})).find((x) => x.name === "Trips").renders, 1);
+  const c = await ok("create_code", { kind: "code", language: "text", title: "x", code: "a = 1\n" });
+  const w = await ok("write_code", { id: c.id, language: "python" });
+  assert.deepEqual([w.language, w.lines], ["python", 1]);
+  await refused("write_code", { id: c.id }, /code is needed/);
+  await refused("get_doc", { id: c.id }, /is a code render; this tool works on docs. get_code reads it/);
+  const d = await ok("create_artifact", { type: "dashboard", title: "x" });
+  await refused("get_canvas", { id: d.id }, /is a dashboard; .*get_dashboard reads it/);
+});

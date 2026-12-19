@@ -117,7 +117,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            JSON, fonts, components), and again when the code changed. Edits made here stay;
                                            where both changed the same thing it writes nothing and says what, unless --mine
                                            keeps yours or --code takes the code's
-  openrender ds-use <id> <system|none>     the design system a design, a deck or a dashboard uses
+  openrender ds-use <id> <system|none>     the design system a design or a deck uses
   openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
