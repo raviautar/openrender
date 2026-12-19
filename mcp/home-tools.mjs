@@ -19,6 +19,11 @@ export const HOME_TOOLS = [
     }, ["query"]),
   },
   {
+    name: "restore_artifact",
+    description: "Bring an artifact back from the trash, as it was. Without id: what is in the trash. Only what you deleted yourself, or when the user asks. Deleting for good is the user's, on the Trash page.",
+    inputSchema: obj({ id: str("Its id; or its trashId when it was deleted more than once.") }),
+  },
+  {
     name: "list_folders",
     description: "The folders on the user's home page: id, name, parent, and how many artifacts are in each.",
     inputSchema: obj({}),
@@ -94,6 +99,18 @@ export function makeHomeTools({ client, link, ToolError }) {
           ...(a.more ? { moreHits: a.more } : {}),
         })),
       });
+    },
+    async restore_artifact({ id }) {
+      const all = await client.call("GET", "/api/trash"), brief = (x) => ({ id: x.id, trashId: x.trashId, type: x.type, title: x.title, deletedAt: x.deletedAt });
+      if (id == null || id === "") return all.length ? pretty(all.map(brief)) : "The trash is empty.";
+      const same = all.filter((x) => x.trashId === id || x.id === id);
+      if (!same.length) {
+        const there = await client.call("GET", `/api/artifacts/${enc(id)}`).catch(() => null);
+        throw new ToolError(there ? `${id} (“${there.title}”) isn't in the trash: it's on the home page, ${link(there.url)}` : `nothing in the trash has the id ${id}; without an id this lists what is there`);
+      }
+      if (same.length > 1) throw new ToolError(`${id} was deleted ${same.length} times; give the trashId of the one to bring back:\n${pretty(same.map(brief))}`);
+      const a = await client.call("POST", `/api/trash/${enc(same[0].trashId)}/restore`, {});
+      return pretty({ id: a.id, type: a.type, title: a.title, url: link(a.url), ...(a.id !== same[0].id ? { note: `its own id was taken, so it has a new one; it was ${same[0].id}` } : {}) });
     },
     async list_folders() { return pretty(await folders()); },
     async edit_folder({ action, folder, name, parent }) {

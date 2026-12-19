@@ -30,6 +30,7 @@ import { localFile } from "./local-file.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
+import { COMMENT_TOOLS, makeCommentTools } from "./comment-tools.mjs";
 
 export class ToolError extends Error {}
 
@@ -251,6 +252,7 @@ export const TOOLS = [
   ...CODE_TOOLS,
   ...HOME_TOOLS,
   ...FILE_TOOLS,
+  ...COMMENT_TOOLS,
   {
     name: "list_comments",
     description: "Comments the user pinned on artifacts, and chat messages: each with where it sits, its messages, its status (open; answered: your reply was last; resolved) and a link. Read them when the user asks: for each, read where it sits, make the change, then reply_to_comment.",
@@ -263,8 +265,8 @@ export const TOOLS = [
   },
   {
     name: "resolve_comment",
-    description: "Resolve a comment once its change is made.",
-    inputSchema: obj({ id, thread: { type: "string" } }, ["id", "thread"]),
+    description: "Resolve a comment once its change is made, or open it again.",
+    inputSchema: obj({ id, thread: { type: "string" }, resolved: { type: "boolean", description: "false opens it again." } }, ["id", "thread"]),
   },
 ];
 
@@ -553,7 +555,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     async delete_artifact({ id: aid }) {
       need(aid, "id");
       await client.call("DELETE", `/api/artifacts/${enc(aid)}`);
-      return `Moved ${aid} to the trash.`;
+      return `Moved ${aid} to the trash. restore_artifact {id: "${aid}"} brings it back.`;
     },
 
     async open_url({ id: aid, page, board, play, open }) {
@@ -810,6 +812,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
+  Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
@@ -865,10 +868,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty({ thread: t.id, resolved: t.resolved, messages: t.messages.length, link: artifactLink(aid, t.kind === "chat" ? "#chat" : `#comment-${enc(t.id)}`) });
     },
 
-    async resolve_comment({ id: aid, thread }) {
+    async resolve_comment({ id: aid, thread, resolved = true }) {
       need(aid, "id"); need(thread, "thread");
-      const t = await client.call("PATCH", `/api/artifacts/${enc(aid)}/comments/${enc(thread)}`, { resolved: true, ...as() });
-      return `Resolved thread ${t.id}.`;
+      const t = await client.call("PATCH", `/api/artifacts/${enc(aid)}/comments/${enc(thread)}`, { resolved, ...as() });
+      return `${resolved ? "Resolved" : "Opened"} thread ${t.id}${resolved ? "" : " again"}.`;
     },
   });
 
