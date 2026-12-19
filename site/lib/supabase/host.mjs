@@ -447,7 +447,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // Requests that start the browser: they wait for it to be ready (a serverless Chromium unpacks on first use).
-  const NEEDS_BROWSER = /^\/api\/artifacts\/[^/]+\/(export|thumbs|look|doc\/export|doc\/tabs\/[^/]+\/check)(\/|$)/;
+  const NEEDS_BROWSER = /^\/api\/artifacts\/[^/]+\/(export|thumbs|look|turn-into|doc\/export|doc\/tabs\/[^/]+\/check)(\/|$)/;
 
   // One request at a time per render in this instance.
   function serial(key, fn) {
