@@ -147,7 +147,7 @@ export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () =
     };
   }
   function size(k) { S.k = k; const [W, H] = S.m.size, w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; } }
-  function paint(to, k, t, o) { return drawFrame(to, S.m, t, { k, res: resFor(k, to.canvas.width, to.canvas.height), layout: S.L, ...o }); }
+  function paint(to, k, t, o) { return drawFrame(to, S.m, t, { k, ky: to.canvas.height / S.m.size[1], res: resFor(k, to.canvas.width, to.canvas.height), layout: S.L, ...o }); }
 
   function draw(t, { playing = false, skip = null, captions = true } = {}) {
     if (!S.m) return [];
@@ -162,6 +162,9 @@ export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () =
     return S.boxes;
   }
   const settled = async () => { for (let i = 0; i < 50 && S.waiting.size; i++) await after(Promise.all([...S.waiting]), 20000); };
+  // One at a time: two frames share each video, and one asked for while another waits would turn it to its own time.
+  let line = Promise.resolve();
+  const inTurn = (fn) => { const p = line.then(fn); line = p.catch(() => {}); return p; };
   // Draws once to see what is needed, then again with all of it there.
   async function exactOn(to, k, t, o) {
     await settled();
@@ -181,14 +184,14 @@ export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () =
     }
     return boxes;
   }
-  const exact = async (t, o = {}) => (S.boxes = await exactOn(ctx, S.k, t, { captions: true, ...o }));
+  const exact = async (t, o = {}) => inTurn(async () => (S.boxes = await exactOn(ctx, S.k, t, { captions: true, ...o })));
   const aside = make();
-  async function picture1(t, { w, h = null, captions = true } = {}) {
+  const picture1 = (t, { w, h = null, captions = true } = {}) => inTurn(async () => {
     const [W, H] = S.m.size, cw = Math.max(2, Math.round(w)), ch = Math.max(2, Math.round(h ?? (cw * H) / W));
     if (aside.width !== cw || aside.height !== ch) { aside.width = cw; aside.height = ch; }
     await exactOn(aside.getContext("2d"), cw / W, t, { captions });
     return aside;
-  }
+  });
 
   for (const [src, f] of Object.entries(data.files || {})) S.files.set(src, f);
   set({ vars: data.vars, fonts: data.fonts, motion: data.motion });

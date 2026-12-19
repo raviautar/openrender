@@ -39,7 +39,7 @@ export function createProps({ root, get, act }) {
       "Animation",
       pick("size", "Size", size, withOwn(SIZES.map(([n, w, h]) => [`${w}x${h}`, `${n}, ${w} × ${h}`]), size), (v) => doc({ size: v.split("x").map(Number) })),
       pick("fps", "Frames a second", m.fps, FPS.map((f) => [f, String(f)]), (v) => doc({ fps: Number(v) })),
-      colour("background", "Background", m.background ?? "", (v, live) => doc({ background: v || null }, live && "background")),
+      colour("background", "Background", m.background ?? "var(--ground)", (v, live) => doc({ background: v || null }, live && "background")),
       "Colours and type",
       ...["ink", "muted", "accent", "ground"].map((k) => colour(`theme-${k}`, COLOURS[k], th[k] ?? vars[k] ?? THEME_DEFAULT[k], theme(k), { plain: true })),
       pick("heading", "Headings", th.heading ?? vars.heading ?? "system-ui", withOwn(FONTS.map((f) => [f, f]), th.heading ?? vars.heading), theme("heading")),

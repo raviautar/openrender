@@ -2,8 +2,8 @@
 // file that plays by itself all draw with this, so they are the same picture. Runs in browsers; Node tests give it a
 // canvas that writes down what it is told.
 //
-//   drawFrame(ctx, m, t, {k, res, skip?, captions?}) -> [{id, place, type, m: [a, b, c, d, e, f], x, y, w, h, o}]
-//     k: canvas pixels to one frame pixel. skip: an element that isn't drawn (its words are being typed over).
+//   drawFrame(ctx, m, t, {k, ky?, res, skip?, captions?}) -> [{id, place, type, m: [a, b, c, d, e, f], x, y, w, h, o}]
+//     k: canvas pixels to one frame pixel; ky: the same down, where a size in whole pixels is a hair off. skip: an element that isn't drawn (its words are being typed over).
 //     What comes back is where each thing is, in frame pixels: x, y, w, h its box before the matrix m.
 //   res: {colour(c), font(name), image(el) -> {img, w, h} | null, video(el, seconds) -> the same, code(el, state, lt, p, w, h) -> a
 //        canvas or null, layer() -> an empty ctx as big as the canvas, free(ctx)}
@@ -195,11 +195,11 @@ function drawPicture(g, el, s, b, pic) {
 
 // ---------- a frame
 
-export function drawFrame(ctx, m, t, { k = 1, res, skip = null, captions = true, layout = null } = {}) {
+export function drawFrame(ctx, m, t, { k = 1, ky = k, res, skip = null, captions = true, layout = null } = {}) {
   const [W, H] = m.size, L = layout || layoutOf(m), now = momentAt(m, t, L), out = [];
   const g = {
     ctx, res, k, alpha: 1, M: move(0, 0), stack: [],
-    apply() { const a = g.M; g.ctx.setTransform(a[0] * k, a[1] * k, a[2] * k, a[3] * k, a[4] * k, a[5] * k); },
+    apply() { const a = g.M; g.ctx.setTransform(a[0] * k, a[1] * ky, a[2] * k, a[3] * ky, a[4] * k, a[5] * ky); },
     push(o = 1) { g.ctx.save(); g.stack.push([g.M, g.alpha]); g.alpha *= o; g.ctx.globalAlpha = g.alpha; },
     pop() { g.ctx.restore(); [g.M, g.alpha] = g.stack.pop(); },
     add(q) { g.M = mul(g.M, q); g.apply(); },
@@ -316,9 +316,9 @@ export function drawFrame(ctx, m, t, { k = 1, res, skip = null, captions = true,
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
-  ctx.clearRect(0, 0, Math.ceil(W * k), Math.ceil(H * k));
+  ctx.clearRect(0, 0, Math.ceil(W * k), Math.ceil(H * ky));
   g.apply();
-  back(m.background ?? "#000");
+  back(m.background ?? "var(--ground)");
   all("under");
   if (now.at && !now.before) draw(now.at);
   else if (now.at) {
@@ -327,8 +327,8 @@ export function drawFrame(ctx, m, t, { k = 1, res, skip = null, captions = true,
     // Each scene is cut to its own frame on the way: a picture wider than that doesn't lie over the other one.
     const going = (fn, v) => cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, fn), move(X(v), Y(v)));
     if (tr.type === "push") { going(a, p); going(b, p - 1); }
-    else if (tr.type === "slide") { a(); cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, () => { if (!solid) back(m.background ?? "#000"); b(); }), move(X(p - 1), Y(p - 1))); }
-    else if (tr.type === "wipe") { const full = (q) => (dx ? [dx < 0 ? W * (1 - q) : 0, 0, W * q, H] : [0, dy < 0 ? H * (1 - q) : 0, W, H * q]); a(); cutTo(...full(p), () => { if (!solid) { back(m.background ?? "#000"); const n = out.length; all("under"); out.length = n; } b(); }); }
+    else if (tr.type === "slide") { a(); cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, () => { if (!solid) back(m.background ?? "var(--ground)"); b(); }), move(X(p - 1), Y(p - 1))); }
+    else if (tr.type === "wipe") { const full = (q) => (dx ? [dx < 0 ? W * (1 - q) : 0, 0, W * q, H] : [0, dy < 0 ? H * (1 - q) : 0, W, H * q]); a(); cutTo(...full(p), () => { if (!solid) { back(m.background ?? "var(--ground)"); const n = out.length; all("under"); out.length = n; } b(); }); }
     else if (tr.type === "dip") { (p < 0.5 ? a : b)(); g.push(1 - Math.abs(p * 2 - 1)); back(tr.color ?? "#000"); g.pop(); }
     else if (solid) { a(); g.sheet(b, { o: p }); }
     else { g.sheet(a, { o: 1 - p }); g.sheet(b, { o: p }); }

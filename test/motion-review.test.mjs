@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { checkMotion, normalize, writeMotion, applyOps, nameOf, warnings } from "../viewer/motion-ops.js";
 import { layoutOf, momentAt } from "../viewer/motion-time.js";
 import { drawFrame } from "../viewer/motion-draw.js";
-import { codeFault, compileCode } from "../viewer/motion-stage.js";
+import { codeFault, compileCode, createStage } from "../viewer/motion-stage.js";
 import { createMp4 } from "../viewer/motion-mp4.js";
 import { holdDown, createSound } from "../viewer/motion-sound.js";
 import { gifWidths } from "../viewer/motion-edit.js";
@@ -144,4 +144,36 @@ test("in a push each scene stays inside its own frame", () => {
   drawFrame(ctx, m, 2.5, { res: fakeRes({}, []) });
   assert.ok(cuts.some(([x, w]) => Math.abs(x + 500) < 1 && w === 1000), `the one that leaves ends in the middle: ${JSON.stringify(cuts)}`);
   assert.ok(cuts.some(([x]) => Math.abs(x - 500) < 1));
+});
+
+test("without a background of its own the ground is the theme's", () => {
+  const log = [], m = one([], { theme: { ground: "#fafafa", ink: "#111111" } });
+  drawFrame(fakeCtx(1920, 1080, log), m, 0, { res: fakeRes({ ground: "#fafafa" }, log) });
+  assert.equal(log.find((l) => l[0] === "fillRect").at(-1).fill, "#fafafa");
+});
+
+test("a frame fills its canvas to the last row, also where half a size isn't whole", () => {
+  const ctx = fakeCtx(540, 676, []), seen = [];
+  const set = ctx.setTransform; let M;
+  ctx.setTransform = (...a) => { M = a; set(...a); };
+  ctx.fillRect = (x, y, w, h) => seen.push((y + h) * M[3]);
+  const canvas = Object.assign(ctx.canvas, { getContext: () => ctx });
+  const stage = createStage({ canvas, data: { motion: checkMotion({ size: [1080, 1350], fps: 30, scenes: [{ id: "a", length: 1, elements: [] }] }) }, make: () => canvas });
+  stage.size(0.5);
+  ctx.canvas.height = 676;
+  stage.draw(0);
+  assert.equal(Math.round(seen[0] * 1000) / 1000, 676);
+});
+
+test("two frames asked for at once don't turn each other's video", async () => {
+  const asked = [], video = () => { const v = { videoWidth: 16, videoHeight: 9, duration: 10, paused: true, t: 0, pause() {}, removeAttribute() {}, set src(x) { setTimeout(() => v.onloadeddata(), 1); }, get currentTime() { return v.t; }, set currentTime(x) { v.t = x; setTimeout(() => v.onseeked?.(), 5); } }; asked.push(v); return v; };
+  const was = globalThis.document, shown = [];
+  globalThis.document = { createElement: video };
+  try {
+    const make = () => { const c = fakeCtx(100, 100, []); c.drawImage = (img) => { if (img.videoWidth) c.last = img.currentTime; }; return Object.assign(c.canvas, { getContext: () => c, c }); };
+    const stage = createStage({ canvas: make(), make, data: { files: { "assets/v.mp4": "data:," }, motion: checkMotion({ size: [200, 200], fps: 25, scenes: [{ id: "a", length: 9, elements: [{ id: "v", type: "video", src: "assets/v.mp4", w: 10, h: 10 }] }] }) } });
+    stage.size(0.5);
+    await Promise.all([1, 6].map((t) => stage.picture(t, { w: 100 }).then((c) => shown.push(c.c.last))));
+    assert.deepEqual(shown.map(Math.floor), [1, 6]);
+  } finally { globalThis.document = was; }
 });

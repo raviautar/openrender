@@ -604,7 +604,7 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
       if (e.w && b.widest > e.w * 1.02) add(at, `a word is wider (about ${size(b.widest)}) than its w (${e.w})`);
       const r = { l: s.x - b.ax * b.w * s.scale, t: s.y - b.ay * b.h * s.scale, w: b.w * s.scale, h: b.h * s.scale }, cam = p.scene?.camera;
       if (!cam && s.opacity > 0.05 && (r.l < 0 || r.t < 0 || r.l + r.w > W || r.t + r.h > H)) { const past = [["left", -r.l], ["top", -r.t], ["right", r.l + r.w - W], ["bottom", r.t + r.h - H]].sort((x, y) => y[1] - x[1])[0]; add(at, `its text runs about ${size(past[1])} past the ${past[0]} edge at ${sayT(p.start + rest)}${e.w ? "" : "; give it a w to wrap in"}`); }
-      const ink = s.color && rgba(resolve(s.color, vars)), ground = rgba(resolve(p.scene?.background ?? m.background ?? "#000", vars));
+      const ink = s.color && rgba(resolve(s.color, vars)), ground = rgba(resolve(p.scene?.background ?? m.background ?? "var(--ground)", vars));
       if (ink && ground && ink[3] > 0.5 && list.filter((x) => x.type !== "text").every((x) => list.indexOf(x) > list.indexOf(e)) && contrast(ink, ground) < 2.5) add(at, "its colour is hard to tell from the background");
       boxes.push({ e, r, from: w.in.end, to: sp.leave });
     }
