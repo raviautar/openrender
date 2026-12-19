@@ -83,6 +83,8 @@ test("design_ops: refused before anything is written, with what an op takes", as
   await no({ op: "page.remove", id: "p1" }, /remove_page does that/);
   await no({ op: "board.add", file: "X" }, /add_board does that/);
   await no({ op: "undo.step", ops: [], left: [] }, /unknown op; the ops are board\.update/);
+  await no({ op: "constructor" }, /op 2 \(constructor\): unknown op/);
+  await no({ op: "note.update", id: "__proto__", set: { x: 1 } }, /no note "__proto__"/);
   await no({ op: "group", ids: [a] }, /two or more/);
   await no({ op: "order.set", ids: [a], to: "top" }, /to: "front" or "back"/);
   await refused("design_ops", { id, ops: [] }, /at least one op/);

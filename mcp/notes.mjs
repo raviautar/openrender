@@ -21,6 +21,7 @@ export const kindName = (kind) => { const k = kind === "title1" ? "title" : kind
 // What given sets on a note of a kind: the set of a note.update, where null takes a field off. was: the note as it is.
 // more: fields every kind has too. fail(message) throws.
 export function noteSet(kind, given, was, fail, more = []) {
+  if (!Object.hasOwn(HAS, kind)) fail(`a note of kind ${kind} can only be removed`);      // a file written by hand
   const takes = [...HAS[kind], "x", "y", "page", ...more], set = {}, css = { ...(was.css || {}) };
   // A stroke's colour and width are in css; a sticky's and a title's colour is their words'.
   const drawn = !HAS[kind].includes("text");

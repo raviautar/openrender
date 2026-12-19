@@ -67,7 +67,7 @@ async function walk(list, all, tool, ToolError, each) {
   for (const [i, given] of list.entries()) {
     const name = given?.op, takes = Object.hasOwn(all, String(name)) ? all[name] : null;
     const fail = (m, more = true) => { throw new ToolError(`Nothing was done: op ${i + 1} (${name ?? "?"}): ${m}${more && takes ? `. ${name} takes ${takes[0]}` : ""}`); };
-    if (!takes) fail(OTHER[name] ? `${OTHER[name]} does that` : `unknown op; the ops are ${Object.keys(all).join(", ")}`);
+    if (!takes) fail(Object.hasOwn(OTHER, String(name)) ? `${OTHER[name]} does that` : `unknown op; the ops are ${Object.keys(all).join(", ")}`);
     const op = {}, also = ALSO[name.split(".")[0]] || {}, knows = [...takes[1], ...(takes[2] || [])];
     for (const [k, v] of Object.entries(given)) {
       if (k === "op" || v === undefined) continue;
