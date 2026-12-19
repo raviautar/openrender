@@ -376,6 +376,7 @@ export async function startDoc(A, ctx) {
   let savedTimer = null;
   function setSaved(t) {
     saved.textContent = t;
+    saved.classList.toggle("waiting", !!t && !/^Sav/.test(t));      // the words that matter on a phone's one bar
     clearTimeout(savedTimer);
     if (t === "Saved") savedTimer = setTimeout(() => { saved.textContent = ""; }, 1500);
   }
