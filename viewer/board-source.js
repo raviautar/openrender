@@ -626,3 +626,11 @@ export function textHash(text) {
   }
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
+
+// Whether a board's message really comes from that board's frame: another board, or a window that opened this page,
+// can write any name in it, and what it says is saved. A frame taken away as its last words arrive has no window any
+// more: those are kept only for the board being typed in.
+export function saidByBoard(ev, board, frame, typingIn = null) {
+  if (typeof board !== "string" || !board) return false;
+  return ev.source ? ev.source === frame : board === typingIn;
+}

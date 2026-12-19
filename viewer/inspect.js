@@ -62,7 +62,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   window.addEventListener("message", (ev) => {
     const m = ev.data;
     if (!m || m.source !== "oa-board") return;
-    if (m.type === "reply" && waits.has(m.req)) { waits.get(m.req)(m.data); waits.delete(m.req); }
+    if (m.type === "reply") { const w = waits.get(m.req); if (w && ev.source === w.win) { waits.delete(m.req); w.done(m.data); } return; }
+    if (!B.saidByBoard(ev, m.board, D.frameWindow(m.board), I.editing ? I.file : draft?.file)) return;
     if (m.type === "edited") onEdited(m);
     // The words of the element being typed in, as they are now: saved at once if the page is left meanwhile.
     if (m.type === "typing" && m.board === I.file) { draft = { file: m.board, path: m.path, text: String(m.text) }; reframe(); }
@@ -75,7 +76,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     const req = ++reqN;
     return new Promise((resolve) => {
       const t = setTimeout(() => { waits.delete(req); resolve(null); }, ms);
-      waits.set(req, (v) => { clearTimeout(t); resolve(v); });
+      waits.set(req, { win, done: (v) => { clearTimeout(t); resolve(v); } });
       try { win.postMessage({ source: "oa-host", type, req, ...data }, "*"); } catch { clearTimeout(t); resolve(null); }
     });
   }
