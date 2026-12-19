@@ -46,29 +46,29 @@ const LONG = 400;
 export const DASH_TOOLS = [
   {
     name: "get_dashboard",
-    description: "A dashboard as it stands: its documents (dash/meta, dash/params, dash/look), datasets, the page's files, how it last ran, and each document's base. Read it before you change one: the person edits its words and look, and saves rows.",
-    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only, so none counts as read." }, draft: str("A draft's id (the Drafts line): its page, sources and defaults too."), version: str("An earlier version's documents instead, from list_versions.") }, ["id"]),
+    description: "A dashboard as it stands: its documents (dash/meta, dash/params, dash/look), datasets, the page's files, how it last ran, and each document's base. The person edits its words and look, and saves rows.",
+    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only, so none counts as read." }, draft: str("A draft's id (the Drafts line): its page, sources and defaults too."), version: str("An earlier version's documents instead.") }, ["id"]),
   },
   {
     name: "edit_dashboard",
-    description: "Write a dashboard's documents, all or none. Paths and their data:\nfiles/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one: project/files/index.html)\ndatasets/<id> {title, description?, link?, source}: source is {kind: \"file\", url, name, format: csv|tsv|json|text} (upload_dashboard_file gives the url), {kind: \"sheet\", artifact, sheet?, range?}, {kind: \"url\", url, format?, headers?}, {kind: \"sqlite\", file, query} or {kind: \"store\", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}\ndash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}\ndata/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...\ndrafts/<draft>/files|datasets|dash/params: the same in a draft, which the person sees in the page's place and saves or discards; new_draft starts one, and paths without drafts/ then go into it\nset replaces a document, update merges at every depth ({\"__delete__\": true} takes a key off). The person edits too: read with get_dashboard what you replace; when it changed since, nothing is written. Then get_dashboard_report says how the page ran.",
-    inputSchema: obj({ id, writes: { type: "array", items: obj({ op: { type: "string", enum: ["set", "update", "delete"] }, path: { type: "string" }, data: { type: "object" }, base: str("The document's base from get_dashboard, when another connection read it."), merged: str("In a draft: the base of the dashboard's own document whose changes this one now holds.") }, ["op", "path"]) },
-      new_draft: { type: "object", description: "{kind: dashboard, scrollyteller, visual-short or visual-analysis, from?: a version to remix}. To propose another form, or a big change, and leave the page as it is." } }, ["id"]),
+    description: "Write a dashboard's documents, all or none. Paths and their data:\nfiles/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one: project/files/index.html)\ndatasets/<id> {title, description?, link?, source}: source is {kind: \"file\", url, name, format: csv|tsv|json|text} (upload_dashboard_file gives the url), {kind: \"sheet\", artifact, sheet?, range?}, {kind: \"url\", url, format?, headers?}, {kind: \"sqlite\", file, query} or {kind: \"store\", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}\ndash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}\ndata/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...\ndrafts/<draft>/files|datasets|dash/params: the same in a draft, which the person sees in the page's place and saves or discards; new_draft starts one, and paths without drafts/ then go into it\nset replaces a document, update merges at every depth ({\"__delete__\": true} takes a key off). Read what you replace: when it changed since, nothing is written. Then get_dashboard_report says how the page ran.",
+    inputSchema: obj({ id, writes: { type: "array", items: obj({ op: { type: "string", enum: ["set", "update", "delete"] }, path: { type: "string" }, data: { type: "object" }, base: str("From get_dashboard."), merged: str("In a draft: the base of the dashboard's own document it now holds.") }, ["op", "path"]) },
+      new_draft: { type: "object", description: "{kind: dashboard, scrollyteller, visual-short or visual-analysis, from?: a version to remix}. To propose another form or a big change." } }, ["id"]),
   },
   {
     name: "upload_dashboard_file",
-    description: "Store a data file and get its url for a dataset's source; write the dataset with edit_dashboard.",
-    inputSchema: obj({ id, name: str("E.g. sales.csv."), text: str("A CSV, TSV, JSON or text file."), from: str("Instead of text: the file's path on this computer."), base64: str("Any other file's bytes.") }, ["id"]),
+    description: "Store a data file and get its url for a dataset's source.",
+    inputSchema: obj({ id, name: str("E.g. sales.csv."), text: str("A CSV, TSV, JSON or text file."), from: str("Or the file's path on this computer."), base64: str("Any other file's bytes.") }, ["id"]),
   },
   {
     name: "query_source",
-    description: "The rows a dataset gives the page, with its columns, to look at the data before you draw it.",
-    inputSchema: obj({ id, dataset: { type: "string" }, source: { type: "object", description: "Try this source instead of the saved one, before you write it." }, params: { type: "object", description: "Filters, e.g. {\"region\": \"EMEA\"}; their defaults when left out." }, limit: { type: "number", description: "Rows to show (20, at most 500)." }, offset: { type: "number", description: "Rows to skip." } }, ["id", "dataset"]),
+    description: "The rows a dataset gives the page, with its columns.",
+    inputSchema: obj({ id, dataset: { type: "string" }, source: { type: "object", description: "Try this source instead, before you write it." }, params: { type: "object", description: "Filters, e.g. {\"region\": \"EMEA\"}." }, limit: { type: "number", description: "20; at most 500." }, offset: { type: "number" } }, ["id", "dataset"]),
   },
   {
     name: "get_dashboard_report",
-    description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where (the nearest data-draw or id), sources that failed, marks that disagree with their data. With nobody's page open, OpenRender's own browser runs it. Use it before you hand one over; look_at shows it.",
-    inputSchema: obj({ id, params: { type: "object", description: "Run it with these filters, e.g. {\"region\": \"EMEA\"}." }, draft: { type: "string", description: "Run this draft instead." }, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "The page's markup as it shows too (long)." } }, ["id"]),
+    description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where, sources that failed, marks that disagree with their data. Use it before you hand one over; look_at shows it.",
+    inputSchema: obj({ id, params: { type: "object", description: "Filters to run it with." }, draft: { type: "string", description: "This draft instead." }, wait_s: { type: "number", description: "For a fresh report: 20, at most 120." }, page: { type: "boolean", description: "Its markup as it shows too (long)." } }, ["id"]),
   },
 ];
 

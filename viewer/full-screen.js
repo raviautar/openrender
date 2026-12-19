@@ -2,7 +2,7 @@
 // tools stay (a sheet keeps its formula bar), and the whole page goes full screen, so menus, dialogs and messages still show
 // over it. Where a page can't go full screen (Safari on an iPhone, or a browser that refuses), it fills the window.
 // Escape, the key again or the small button at the top ends it, at the place in the render where it began unless the
-// person moved on meanwhile. Code renders and decks have their own: the render alone, and Present.
+// person moved on meanwhile. Code renders, animations and decks have their own: the render alone, and Present.
 
 import { icon } from "./ui.js";
 import { K, pressed } from "./keys.js";
@@ -10,7 +10,7 @@ import { K, pressed } from "./keys.js";
 const SCROLLERS = "#doc-stage, .ds-scroll, .sg-scroll";
 const OPEN = ".menu, .sx-pop, .c-card, dialog[open]";      // Escape closes one of these first
 
-export const canFill = (type) => type !== "slides" && type !== "code";
+export const canFill = (type) => !["slides", "code", "motion"].includes(type);
 
 export function initFullScreen(type) {
   const root = document.documentElement, body = document.body;

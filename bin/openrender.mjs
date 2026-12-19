@@ -12,7 +12,7 @@ import { GENERATED } from "../viewer/ds-compile.js";
 import { asMeant } from "../viewer/deck-ops.js";
 import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
-import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
+import { exportUrl, getExport, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 import { isSheetFile, importSheet, sheetImported } from "../mcp/sheet-file.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
@@ -34,13 +34,14 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender list [--type t] [--json]      every artifact (or of one type): id, type, title, last change
   openrender search <words> [--type doc,slides] [--folder <f>]   find renders by the words inside them, with where each is
   openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title] [--system id|none]   make one; prints its id and
-                                           URL (openrender new design-system [title] makes a design system; --system is
-                                           the one a design or a deck uses)
+                                           URL (openrender new design-system [title] makes a design system, new motion
+                                           [title] an animation; --system is the one a design, a deck or an
+                                           animation uses)
   openrender new <html|react|svg|mermaid|code> [title] [--language l]   make a web page, a React component, an SVG,
                                            a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
-  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]
+  openrender look <id> [--board f | --slide n | --page p | --sheet s | --times 1.5,0:04] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]
                                            a picture of it as the user sees it, to check your work: prints the picture's path,
                                            and on an artboard or a slide which words are cut off or on top of each other
   openrender edit <id> <path> [file|-]     change part of a file (an artboard, a slide, theme.css), from JSON: [{"find": "old",
@@ -48,11 +49,14 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender tools [name] | openrender tool <name> ['<json>' | file | -]   every tool the MCP server has, and running one
   openrender rename <id> <title>           a new title
   openrender pin <id> | openrender unpin <id>      pin to or unpin from the sidebar
-  openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
+  openrender storage <id> [key] [--shared]     what a render saved between visits: its keys and the files it keeps, or one value
   openrender storage-set <id> <key> [file|-] [--shared] [--base b]   save text under a key, as the render's own code would.
                                            Over a key that holds something, give the base storage printed (stderr): saved
                                            data has no versions. --force writes over it, --empty saves an empty text
-  openrender storage-clear <id> personal|shared|all | --undo   delete what it saved (only when the user asks), or bring it back
+  openrender storage-clear <id> personal|shared|all [--files] | --undo   delete what it saved (only when the user asks), or with
+                                           --files the files it keeps; --undo brings back what was cleared last, within 30 days
+  openrender storage-file <id> <file id> [to|-]   save a file it keeps (in Downloads when no path is given; - prints it)
+  openrender storage-add <id> <path> [--shared] [--name n]   give it a file to keep; --shared: everyone who opens it sees it
   openrender folders                       the folders on the home page: id, how many are in it, name
   openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
                                            never deletes what is in it
@@ -61,11 +65,13 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
   openrender trash [id]                    what is in the trash; with an id, bring that one back
-  openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d] [--fonts basic|pictures] [--to path]
+  openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d | --time 0:04] [--fonts basic|pictures] [--to path]
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-                                           (those two one tab: --sheet, its id or name; else the first)
+                                           (those two one tab: --sheet, its id or name; else the first); an animation as
+                                           html (plays by itself), json, srt, vtt or png (the frame at --time). Its MP4 and
+                                           GIF are made in the browser, with Export on its page
   openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
                                            design from a .zip that export source made; prints its id, its URL and what didn't come along
   openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or
@@ -164,7 +170,8 @@ A doc is doc.json plus doc/<tab>.md, Markdown per tab: see skills/docs/SKILL.md.
 A sheet is project/sheet.json plus project/sheets/<id>.json, cells per sheet: see skills/sheets/SKILL.md.
 A dashboard is project/dash, project/datasets and project/files/index.html: see skills/data/SKILL.md.
 A design system is project/tokens.json, README.md, components/ and more: see skills/design-system/SKILL.md.
-A code render is project/code.json plus one file with the text: see skills/code/SKILL.md.`;
+A code render is project/code.json plus one file with the text: see skills/code/SKILL.md.
+An animation is project/motion.json, changed with openrender tool edit_motion: see skills/motion/SKILL.md.`;
 
 class CliError extends Error {}
 
@@ -417,11 +424,13 @@ async function main(argv) {
     case "look": {
       const o = Object.fromEntries(["board", "slide", "page", "sheet", "part", "width", "draft"].map((k) => [k, option(args, `--${k}`)]).filter(([, v]) => v != null));
       if (option(args, "--dark", { flag: true })) o.dark = true;
+      const times = option(args, "--times");
+      if (times != null) o.times = times.split(",");
       const tweaks = option(args, "--tweaks");
       if (tweaks != null) { try { o.tweaks = JSON.parse(tweaks); } catch { throw new CliError(`--tweaks is JSON, e.g. '{"theme": "dark"}'`); } }
       const params = option(args, "--params");
       if (params != null) { try { o.params = JSON.parse(params); } catch { throw new CliError(`--params is a dashboard's filters as JSON, e.g. '{"region": "EMEA"}'`); } }
-      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]");
+      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s | --times 1.5,0:04] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]");
       return out(await runTool("look_at", { id: args[0], ...o }));
     }
 
@@ -440,7 +449,7 @@ async function main(argv) {
       const language = option(args, "--language"), system = option(args, "--system") ?? option(args, "--design-system");
       const flag = args.find((x) => /^--\w/.test(x));
       if (flag) throw new CliError(`new has no ${flag}; it takes --language, --system and --json`);
-      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
+      need(args, 1, "openrender new <design|whiteboard|doc|slides|sheet|dashboard|design-system|motion|html|react|svg|mermaid|code> [title] [--language l] [--system id|none]");
       const [type, ...rest] = args;
       const body = { type };
       if (language != null) {
@@ -575,10 +584,28 @@ async function main(argv) {
       return show({ ...a, url: pageUrl(a) }, `${a.id}\n${pageUrl(a)}`);
     }
 
+    case "storage-file": case "storage-add": {
+      const shared = option(args, "--shared", { flag: true }), name = option(args, "--name");
+      need(args, 2, cmd === "storage-add" ? "openrender storage-add <id> <path> [--shared] [--name n]" : "openrender storage-file <id> <file id> [to|-]");
+      const base = `/api/artifacts/${enc(args[0])}/runtime/files`;
+      if (cmd === "storage-add") {
+        const q = new URLSearchParams({ scope: shared ? "shared" : "personal", name: name || path.basename(args[1]), as: "agent", agent: AGENT });
+        const r = await call("POST", `${base}?${q}`, await input(args[1]), { type: "application/octet-stream" });
+        return show(r, `${r.id}\t${r.name}\t${r.shared ? "shared" : "personal"}${r.already ? "\twas there already" : ""}`);
+      }
+      const f = (await call("GET", `${base}?scope=all`)).files.find((x) => x.id === args[1]);
+      if (!f) throw new CliError(`no file ${args[1]} here; openrender storage ${args[0]} lists them`);
+      const buf = await call("GET", `${base}/${enc(f.id)}`, null, { raw: true });
+      if (args[2] === "-") return process.stdout.write(buf);
+      let at;
+      try { at = saveAs(buf, f.name, args[2] || null); } catch (e) { throw new CliError(e.message); }
+      return show({ ...f, path: at }, at);
+    }
+
     case "storage": case "storage-set": case "storage-clear": {
       const from = cmd === "storage-set" ? option(args, "--base") : null;
       const force = cmd === "storage-set" && option(args, "--force", { flag: true }), empty = cmd === "storage-set" && option(args, "--empty", { flag: true });
-      const shared = args.includes("--shared");
+      const shared = args.includes("--shared"), files = cmd === "storage-clear" && option(args, "--files", { flag: true });
       const a = args.filter((x) => x !== "--shared");
       const base = `/api/artifacts/${enc(a[0] || "")}/runtime/storage`;
       const scope = shared ? "shared" : "personal";
@@ -587,7 +614,9 @@ async function main(argv) {
         if (a[1]) { const r = await call("GET", `${base}?scope=${scope}&key=${enc(a[1])}`); sayBase(r.hash, "storage-set"); return show(r, r.value); }
         const all = shared ? [await call("GET", `${base}?scope=shared`)] : [await call("GET", `${base}?scope=personal`), await call("GET", `${base}?scope=shared`)];
         const rows = all.flatMap((l) => l.entries.map((e) => ({ scope: l.shared ? "shared" : "personal", ...e })));
-        return show(rows, rows.length ? rows.map((e) => `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`).join("\n") : "nothing saved");
+        const kept = (await call("GET", `${base.replace(/storage$/, "files")}?scope=all`)).files.filter((f) => !shared || f.shared);
+        rows.push(...kept.map((f) => ({ scope: f.scope, file: f.id, name: f.name, type: f.type, bytes: f.size, at: f.at, by: f.byName || f.by })));
+        return show(rows, rows.length ? rows.map((e) => (e.file ? `${e.scope}\tfile ${e.file}\t${e.name}\t${e.bytes} bytes\t${e.at}\t${e.by}` : `${e.scope}\t${e.key}\t${e.bytes} bytes\t${e.at || ""}`)).join("\n") : "nothing saved");
       }
       if (cmd === "storage-set") {
         need(a, 2, "openrender storage-set <id> <key> [file|-] [--shared]");
@@ -599,10 +628,14 @@ async function main(argv) {
       }
       if (option(a, "--undo", { flag: true })) {
         need(a, 1, "openrender storage-clear <id> --undo");
-        const r = await call("PUT", base, { restore: true });
-        return show(r, `brought back ${r.back}${r.kept ? `; ${r.kept} saved again since stay as they are` : ""}`);
+        const r = await call("PUT", base.replace(/storage$/, "cleared"), { restore: true });
+        return show(r, `brought back ${[...(r.data ? [`${r.data.back} saved entr${r.data.back === 1 ? "y" : "ies"}`] : []), ...(r.files ? [`${r.files.back} file${r.files.back === 1 ? "" : "s"}`] : [])].join(" and ")}${r.data?.kept ? `; ${r.data.kept} saved again since stay as they are` : ""}${r.left ? "; run it again for what was cleared before that" : ""}`);
       }
-      need(a, 2, "openrender storage-clear <id> personal|shared|all");
+      need(a, 2, "openrender storage-clear <id> personal|shared|all [--files]");
+      if (files) {
+        const r = await call("DELETE", `${base.replace(/storage$/, "files")}?${new URLSearchParams({ scope: a[1], keep: "1", as: "agent", agent: AGENT })}`);
+        return show(r, `cleared ${r.cleared} file${r.cleared === 1 ? "" : "s"}${r.cleared ? "; storage-clear --undo brings them back, for 30 days" : ""}`);
+      }
       const r = await call("DELETE", `${base}?scope=${enc(a[1])}&keep=1`);
       return show(r, `cleared ${r.cleared}`);
     }
@@ -622,11 +655,11 @@ async function main(argv) {
     }
 
     case "export": {
-      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "tab", "source", "to"].map((k) => [k, option(args, `--${k}`)]));
-      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d] [--fonts basic|pictures] [--to path]");
+      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "tab", "source", "time", "to"].map((k) => [k, option(args, `--${k}`)]));
+      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d | --time 0:04] [--fonts basic|pictures] [--to path]");
       const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
       let at, r, x;
-      try { x = exportUrl(a, { ...opt, format: args[1] }); r = await call("GET", x.url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
+      try { x = exportUrl(a, { ...opt, format: args[1] }); r = await getExport(call, a, x); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
       return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["only the first slide; --slide n takes another, zip takes them all"] : []), ...x.aside, ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
     }
 

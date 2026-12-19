@@ -7,11 +7,13 @@ import path from "node:path";
 
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|woff2?|ttf|otf|ttc)$/i;
 const DATA = /\.(csv|tsv|json|txt|md|xlsx|geojson|ndjson)$/i;
+const OFFICE = /\.(docx|xlsx|pptx|zip)$/i;       // with the two above, what a render can be given to keep
 const KEYS = /(^|[^a-z])(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|private[-_ ]?keys?|tokens?|id_(rsa|ed25519|ecdsa|dsa))([^a-z]|$)|\.(pem|key|p12|pfx|env|keystore)(\.|$)/i;
-const KINDS = { media: [MEDIA, "a picture, a font, sound, video or a PDF"], data: [DATA, "a CSV, TSV, JSON or text file"], sheet: [/\.(xlsx|csv|tsv|txt)$/i, "an Excel (.xlsx), CSV or TSV file"] };
+const KINDS = { media: [MEDIA, "a picture, a font, sound, video or a PDF"], data: [DATA, "a CSV, TSV, JSON or text file"], sheet: [/\.(xlsx|csv|tsv|txt)$/i, "an Excel (.xlsx), CSV or TSV file"],
+  keep: [new RegExp([MEDIA, DATA, OFFICE].map((r) => r.source).join("|"), "i"), "a picture, a PDF, text, data, an Office file, a .zip, sound or video"] };
 const MAX = 100 << 20;
 
-// kind: "media", "data" for a dataset's file, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
+// kind: "media", "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
 export function localFile(from, { hosted = false, kind = "media", arg = "from", ToolError = Error } = {}) {
   if (hosted) throw new ToolError("a file can't be read from here: send its bytes, or the user adds it on the page");
   if (typeof from !== "string" || !from.trim()) throw new ToolError(`${arg} is the file's path on this computer`);

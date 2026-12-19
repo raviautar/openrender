@@ -1,0 +1,216 @@
+// OpenRender motion: an animation out of the page: MP4 (H.264, with its sound) and GIF, made in this browser frame by
+// frame, and a frame as PNG. Nothing is sent anywhere. Every frame is drawn at its own time, so a slow computer makes the
+// same file, later.
+//
+//   openExport({kind: "mp4" | "gif", m, name, scene, picture, sound, show}) -> its window
+//     show(m): what the pictures are drawn from now on
+//     scene: the one shown, {id, name, start, length}; picture(t, {w, h}) -> a promise of an ImageBitmap
+//   makeMp4({m, from, to, w, h, picture, sound, onProgress, signal}) -> {blob, notes}
+//   makeGif({m, from, to, w, h, fps, picture, onProgress, signal}) -> {blob, notes}
+
+import { esc, icon, toast } from "./ui.js";
+import { createMp4 } from "./motion-mp4.js";
+import { createGif } from "./motion-gif.js";
+import { soundsOf, layoutOf } from "./motion-time.js";
+import { clock, gifWidths } from "./motion-edit.js";
+import { sizeText } from "./details.js";
+
+const stopped = (signal) => { if (signal?.aborted) throw Object.assign(new Error("stopped"), { name: "AbortError" }); };
+const pause = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const even = (v) => Math.max(2, Math.round(v / 2) * 2);
+
+// The H.264 this browser can make at that size, or null.
+async function videoConfig(w, h, fps) {
+  if (typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
+  const bitrate = Math.round(Math.min(40e6, Math.max(2.5e6, w * h * fps * 0.14)));
+  for (const level of ["2a", "33", "34", "28"]) for (const profile of ["6400", "4d00", "42e0"]) {
+    const c = { codec: `avc1.${profile}${level}`, width: w, height: h, bitrate, framerate: fps, latencyMode: "quality", avc: { format: "avc" } };
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) return c; } catch {}
+  }
+  return null;
+}
+async function audioConfig(rate, channels) {
+  if (typeof AudioEncoder === "undefined" || typeof AudioData === "undefined") return null;
+  for (const [kind, codec, bitrate] of [["aac", "mp4a.40.2", 192000], ["opus", "opus", 160000]]) {
+    const config = { codec, sampleRate: rate, numberOfChannels: channels, bitrate };
+    try { if ((await AudioEncoder.isConfigSupported(config)).supported) return { kind, config }; } catch {}
+  }
+  return null;
+}
+// How many samples of nothing this browser's AAC encoder puts in front: a click goes in, and where it comes out tells.
+async function primingOf(config) {
+  if (typeof AudioDecoder === "undefined") return 0;
+  try {
+    const AT = 9600, n = 24000, data = new Float32Array(n * 2), chunks = [], out = [];
+    for (let i = 0; i < 8; i++) data[AT + i] = data[n + AT + i] = 0.9;
+    let about = null;
+    const ae = new AudioEncoder({ output(c, meta) { chunks.push(c); about ||= meta?.decoderConfig; }, error() {} });
+    ae.configure(config);
+    ae.encode(new AudioData({ format: "f32-planar", sampleRate: config.sampleRate, numberOfFrames: n, numberOfChannels: 2, timestamp: 0, data }));
+    await ae.flush(); ae.close();
+    const ad = new AudioDecoder({ output(d) { const a = new Float32Array(d.numberOfFrames); d.copyTo(a, { planeIndex: 0, format: "f32-planar" }); out.push(a); d.close(); }, error() {} });
+    ad.configure(about);
+    for (const c of chunks) ad.decode(c);
+    await ad.flush(); ad.close();
+    let best = 0, where = AT, i = 0;
+    for (const a of out) for (const v of a) { if (Math.abs(v) > best) { best = Math.abs(v); where = i; } i++; }
+    const p = where - AT - 4;
+    return best > 0.1 && p > 64 && p < 5000 ? p : 0;
+  } catch { return 0; }
+}
+// null when it can, else why not, in words.
+export async function whyNotMp4(w, h, fps) {
+  return (await videoConfig(w, h, fps)) ? null : "This browser can't make an MP4. Use Chrome, Edge or Safari on a computer, or take a GIF or the web page.";
+}
+
+export async function makeMp4({ m, from, to, w, h, picture, sound, onProgress = () => {}, signal }) {
+  const fps = m.fps, config = await videoConfig(w, h, fps), notes = [];
+  if (!config) throw new Error(await whyNotMp4(w, h, fps));
+  const pics = [], heard = [];
+  let described = null, broken = null;
+  const enc = new VideoEncoder({
+    output(chunk, meta) { const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data); pics.push({ data, key: chunk.type === "key", ts: chunk.timestamp, duration: chunk.duration ?? 1e6 / fps }); if (meta?.decoderConfig?.description) described ||= meta.decoderConfig; },
+    error(e) { broken = e; },
+  });
+  enc.configure(config);
+  const first = Math.round(from * fps), n = Math.max(1, Math.round((to - from) * fps));
+  try {
+    for (let i = 0; i < n; i++) {
+      stopped(signal);
+      if (broken) throw broken;
+      const bmp = await picture((first + i) / fps, { w, h }), f = new VideoFrame(bmp, { timestamp: Math.round((i * 1e6) / fps), duration: Math.round(1e6 / fps) });
+      enc.encode(f, { keyFrame: i % Math.round(fps * 2) === 0 });
+      f.close();
+      bmp.close();
+      onProgress((i + 1) / n * 0.94, `Frame ${i + 1} of ${n}`);
+      while (enc.encodeQueueSize > 6 && !broken) { stopped(signal); await pause(4); }
+    }
+    await enc.flush();
+    if (broken) throw broken;
+  } finally { if (enc.state !== "closed") enc.close(); }
+  if (!described) throw new Error("This browser's video encoder gave nothing usable");
+
+  let audio = null;
+  if (sound && soundsOf(m).length) {
+    onProgress(0.95, "Its sound");
+    const mix = await sound.mix(m, { from, to, rate: 48000 }), a = mix && await audioConfig(48000, 2);
+    if (!mix) notes.push("None of its sounds could be read, so it is silent");
+    else if (!a) notes.push("This browser can't encode sound, so it is silent");
+    else { let ae = null; try {
+      let about = null, bad = null;
+      ae = new AudioEncoder({ output(c, meta) { const data = new Uint8Array(c.byteLength); c.copyTo(data); heard.push({ data, ts: c.timestamp, duration: c.duration ?? 0 }); if (meta?.decoderConfig?.description) about ||= bytes(meta.decoderConfig.description); }, error(e) { bad = e; } });
+      ae.configure(a.config);
+      const L = mix.getChannelData(0), R = mix.numberOfChannels > 1 ? mix.getChannelData(1) : L, step = 4800;
+      for (let i = 0; i < L.length; i += step) {
+        stopped(signal);
+        const k = Math.min(step, L.length - i), both = new Float32Array(k * 2);
+        both.set(L.subarray(i, i + k)); both.set(R.subarray(i, i + k), k);
+        const d = new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: k, numberOfChannels: 2, timestamp: Math.round((i * 1e6) / 48000), data: both });
+        ae.encode(d);
+        d.close();
+        while (ae.encodeQueueSize > 40 && !bad) await pause(2);
+        if (bad) throw bad;
+      }
+      await ae.flush();
+      ae.close();
+      if (bad || (a.kind === "aac" && !about)) notes.push("Its sound couldn't be encoded, so it is silent"); else { audio = { codec: a.kind, rate: 48000, channels: 2, length: L.length, description: about, ...(a.kind === "aac" ? { priming: await primingOf(a.config) } : {}) }; if (a.kind === "opus") notes.push("Its sound is Opus: some players, QuickTime among them, play it without sound"); }
+    } catch (e) { stopped(signal); console.error(e); notes.push("Its sound couldn't be encoded, so it is silent"); } finally { if (ae && ae.state !== "closed") ae.close(); } }
+  }
+  stopped(signal);
+  const cs = described.colorSpace, out = createMp4({ video: { codec: "avc", w, h, fps, description: bytes(described.description), ...(cs?.primaries ? { colour: cs } : {}) }, ...(audio ? { audio } : {}) });
+  for (const p of pics) out.video(p);
+  if (audio) for (const p of heard) out.audio(p);
+  onProgress(1, "Done");
+  return { blob: new Blob(out.finish(), { type: "video/mp4" }), notes };
+}
+const bytes = (d) => (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d).slice());
+
+export async function makeGif({ m, from, to, w, h, fps, picture, onProgress = () => {}, signal }) {
+  const gif = createGif({ w, h }), n = Math.max(1, Math.round((to - from) * fps)), c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  for (let i = 0; i < n; i++) {
+    stopped(signal);
+    const bmp = await picture(from + i / fps, { w, h });
+    g.clearRect(0, 0, w, h);
+    g.drawImage(bmp, 0, 0, w, h);
+    bmp.close();
+    gif.frame(g.getImageData(0, 0, w, h).data, 1000 / fps);
+    onProgress((i + 1) / n, `Frame ${i + 1} of ${n}`);
+    await pause();
+  }
+  return { blob: new Blob(gif.finish(), { type: "image/gif" }), notes: soundsOf(m).length ? ["A GIF has no sound"] : [] };
+}
+export async function makePng({ m, t, picture, w = m.size[0] }) {
+  const h = Math.round((w * m.size[1]) / m.size[0]), bmp = await picture(t, { w, h }), c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  c.getContext("2d").drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("no picture came out"))), "image/png"));
+}
+
+export const safeName = (v) => String(v || "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/^[.\s]+/, "").trim().slice(0, 80) || "animation";
+export function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+// The window: what goes out and how big, then how far it is, with a way to stop.
+export function openExport({ kind, m, name, scene, picture, sound, show = () => {} }) {
+  document.querySelector(".mo-export")?.close();
+  const L = layoutOf(m), [W, H] = m.size, gif = kind === "gif", d = document.createElement("dialog");
+  const sizes = gif ? gifWidths(W).map((x) => [x, `${x} × ${even((x * H) / W)}`]) : [[W, `${W} × ${H}`], ...(Math.max(W, H) > 1000 ? [[even(W / 2), `${even(W / 2)} × ${even(H / 2)}`]] : [])];
+  d.className = "oa-dialog mo-export";
+  d.setAttribute("aria-label", gif ? "Export as GIF" : "Export as MP4");
+  d.innerHTML = `<form method="dialog"><h2>${gif ? "Export as GIF" : "Export as MP4"}</h2>
+    <div class="mx-set"><label>What<select name="what"><option value="all">All of it, ${clock(L.total)}</option>${scene && L.scenes.length > 1 ? `<option value="scene">${esc(scene.name)}, ${clock(scene.length)}</option>` : ""}</select></label>
+    <label>Size<select name="size">${sizes.map(([v, l]) => `<option value="${v}"${gif && v === 480 ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+    ${gif ? '<label>Frames a second<select name="fps"><option value="10">10</option><option value="12.5" selected>12.5</option><option value="20">20</option><option value="25">25</option></select></label>' : ""}</div>
+    <p class="mx-say" role="status"></p><progress max="1" value="0" hidden></progress>
+    <div class="actions"><button type="button" class="btn" data-x>Cancel</button><button type="submit" class="btn primary" data-go>${icon("download", 14)}Make it</button></div></form>`;
+  document.body.append(d);
+  const say = d.querySelector(".mx-say"), bar = d.querySelector("progress"), go = d.querySelector("[data-go]"), form = d.querySelector("form");
+  let ctl = null;
+  const hint = () => { const long = form.what.value === "scene" ? scene.length : L.total; say.textContent = gif ? (long > 20 ? "A GIF this long gets big. One scene, or an MP4, is smaller." : "A GIF has no sound and at most 256 colours a frame.") : "Made here in your browser. Keep this page open while it works."; };
+  hint();
+  form.what.addEventListener("change", hint);
+  d.addEventListener("close", () => { ctl?.abort(); d.remove(); });
+  d.querySelector("[data-x]").addEventListener("click", () => d.close());
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (ctl) return;
+    ctl = new AbortController();
+    const one = form.what.value === "scene", from = one ? scene.start : 0, to = one ? scene.start + scene.length : L.total, w = Number(form.size.value), h = even((w * H) / W);
+    for (const s of form.querySelectorAll("select")) s.disabled = true;
+    go.disabled = true;
+    bar.hidden = false;
+    // One scene by itself starts with its own first frame, not with the end of the one before.
+    show(one ? { ...m, scenes: m.scenes.map((s) => (s.id === scene.id ? { ...s, transition: undefined } : s)) } : m);
+    const t0 = performance.now(), onProgress = (p, words) => { bar.value = p; const left = p > 0.04 && p < 1 ? ((performance.now() - t0) / p) * (1 - p) / 1000 : 0; say.textContent = left > 3 ? `${words}, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${Math.ceil(left / 5) * 5} seconds`} left` : words; };
+    try {
+      const o = { m, from, to, w, h, picture, sound, onProgress, signal: ctl.signal }, r = gif ? await makeGif({ ...o, fps: Number(form.fps.value) }) : await makeMp4(o);
+      const file = `${safeName(one ? `${name} - ${scene.name}` : name)}.${kind}`;
+      saveBlob(r.blob, file);
+      d.close();
+      toast([`${file}, ${sizeText(r.blob.size)}`, ...r.notes].join(". "), { ms: r.notes.length ? 7000 : 3500 });
+    } catch (err) {
+      if (err?.name === "AbortError" && ctl.signal.aborted) return;
+      console.error(err);
+      say.textContent = `That didn't work: ${String(err?.message || err).slice(0, 200)}`;
+      say.classList.add("bad");
+      bar.hidden = true;
+      for (const s of form.querySelectorAll("select")) s.disabled = false;
+      go.disabled = false;
+      ctl = null;
+    }
+  });
+  d.showModal();
+  // Said before anything is tried, where it can't work, or not with its sound.
+  if (!gif) whyNotMp4(W, H, m.fps).then(async (why) => {
+    if (why && d.open) { say.textContent = why; say.classList.add("bad"); go.disabled = true; return; }
+    if (soundsOf(m).length && !(await audioConfig(48000, 2)) && d.open && !ctl) say.textContent = "This browser can't put sound in an MP4, so it will be silent. Chrome, Edge and newer Safari can.";
+  });
+  return d;
+}

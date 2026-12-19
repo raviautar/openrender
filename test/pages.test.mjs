@@ -293,7 +293,7 @@ test("MCP: a subpage, a sticky that mentions it and a card, read back; move_page
   try {
     await C.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } });
     const { tools } = (await C.request("tools/list")).result;
-    assert.ok(tools.some((t) => t.name === "move_page"));
+    assert.ok(tools.some((t) => t.name === "rename_page"));
     const id = await make("whiteboard");
     const sub = await C.ok("add_page", { id, name: "Notes", parent: "p1" });
     assert.equal(sub.parent, "p1");

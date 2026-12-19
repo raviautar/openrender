@@ -7,11 +7,11 @@ description: Make or change an OpenRender design canvas (pages, phone and web bo
 
 A design is a canvas with pages. Each page holds boards (one screen or web page each, real HTML) and notes (stickies, text, arrows, shapes) around them.
 
-Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`. Write a board with `add_board`, change part of it with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `update_board`; notes with `add_note` and `update_note`. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
+Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`. Write a board with `add_board`, change part of it with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `update_board`; notes with `add_note`, and `design_ops` (`note.update {id, set}`, `note.remove {id}`) once they are there. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
 
 ## Start
 
-1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page` renames one, `move_page {id, page, at}` puts one in another place (from 0), and `add_board`/`add_note` take a `page` id.
+1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `add_board`/`add_note` take a `page` id.
 2. Add boards left to right in the order a person goes through them, so the user watches the flow fill in. Leave `x` and `y` out and `add_board` puts each one 80 px right of the last board on the page.
 
 ## Boards
@@ -70,7 +70,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 - `pen`: `d`, an SVG path relative to (`x`, `y`), with `color` and `width`.
 - `image`: a picture beside the boards. Write it with `write_file` to `assets/<name>.png` first, then `src: "assets/<name>.png"`, `alt` (what it shows), `w` and `h` in its own proportions.
 
-`color` is the colour of the words (sticky, title), the stroke (arrow, line, pen) or the border (rect, oval); `bold` and `italic` go with words. In `update_note`, null takes one off.
+`color` is the colour of the words (sticky, title), the stroke (arrow, line, pen) or the border (rect, oval); `bold` and `italic` go with words. In `note.update`, null takes one off.
 
 ## Many things at once
 
@@ -140,7 +140,7 @@ Tweaks let the user vary every board at once: an accent colour, a corner radius,
 `export_artifact {id, format, board?, page?}` saves a design as a file and gives its path. Without `board` or `page` it's the whole design (a png: one page). `boards: ["Home", "Details"]` gives a .zip with a PNG of each.
 
 - `html`: one file that opens with no network, links between boards working. For sending to someone who has no OpenRender.
-- `source`: a .zip that `import_design {path}` brings back as the same design. It also takes a folder of `.dc.html` boards zipped by hand.
+- `source`: a .zip that `import_file {path}` brings back as the same design. It also takes a folder of `.dc.html` boards zipped by hand.
 - `pptx`: a slide per board, text that can be edited, each sticky in the speaker notes of the board it's nearest to.
 - `pdf` or `png`.
 

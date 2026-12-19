@@ -14,6 +14,7 @@ import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
 import { stickerSvg } from "./stickers.js";
+import { copiedWords, many } from "./render-call.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -362,7 +363,7 @@ function dropUnsaved(id) {
 async function purge(a) {
   const ok = await confirmDialog({
     title: `Delete “${a.title}” for good?`,
-    body: "It's gone for good, with its versions and comments. This can't be undone.",
+    body: `It's gone for good, with its versions and comments.${a.files ? ` The ${many(a.files, "file")} it keeps ${a.files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
     confirm: "Delete for good", danger: true,
   });
   if (!ok) return;
@@ -397,7 +398,9 @@ function thumb(a) {
     const inner = t.url
       ? `<img src="${esc(t.urlDark && homeDark() ? t.urlDark : t.url)}"${t.urlDark ? ` data-light="${esc(t.url)}" data-dark="${esc(t.urlDark)}"` : ""} alt="" loading="lazy" draggable="false">`
       : `<iframe src="/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${(240 / t.w).toFixed(4)}" tabindex="-1" aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin"></iframe>`;
-    return `<div class="sheet cover">${inner}</div>`;
+    // An animation says how long it runs.
+    const secs = Math.round(a.preview?.motion?.seconds || 0), runs = secs ? `<span class="runs">${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}</span>` : "";
+    return `<div class="sheet cover">${inner}${runs}</div>`;
   }
   const p = a.preview;
   if (a.type === "doc" && p?.doc) return docThumb(p);
@@ -570,7 +573,8 @@ async function duplicate(a) {
   try {
     const c = await api.duplicate(a.id);
     S.flash = c.id;
-    toast(`Made “${c.title}”`);
+    const says = copiedWords(c.files);
+    toast(`Made “${c.title}”${says ? `. ${says}` : ""}`, says ? { ms: 6000 } : {});
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
 }

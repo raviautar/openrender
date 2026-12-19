@@ -127,6 +127,8 @@ body { overflow-x: hidden; }
 .tile[data-type="data"] .face { background: var(--t-data-bg); color: var(--t-data); }
 .tile[data-type="whiteboard"] .face { background: var(--t-whiteboard-bg); color: var(--t-whiteboard); }
 .tile[data-type="code"] .face { background: var(--t-code-bg); color: var(--t-code); }
+.tile[data-type="motion"] .face { background: var(--t-motion-bg); color: var(--t-motion); }
+.cover .runs { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(16, 22, 38, 0.72); color: #fff; font: 500 11px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
 .sheet.codesheet { padding: 12px 14px; overflow: hidden; display: block; }
 .codesheet pre { margin: 0; font: 6.5px/1.55 ui-monospace, Menlo, Consolas, monospace; color: #33405e; text-align: left; white-space: pre; overflow: hidden; }
 .codesheet i { font-style: normal; } .codesheet i.c { color: #626e8b; } .codesheet i.q { color: #14706a; }

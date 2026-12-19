@@ -101,6 +101,8 @@ node server.mjs          # http://localhost:4321  (or: node server.mjs 5000)
 
 **Code** runs live in a sandbox: a web page, a React component (Tailwind, shadcn/ui, charts and more, all offline), an SVG or a Mermaid diagram. A file in any language is shown with its colours. Edit it beside the agent, compare versions, and hand an error back to it.
 
+**Motion** is short animations made from a file, not filmed: scenes with moving words, shapes, pictures, counters, captions and your own sounds, drawn the same every time. An agent writes it and looks at its frames, you change it beside it, and your browser makes the MP4 or GIF.
+
 ## How it works
 
 ```mermaid
@@ -158,6 +160,7 @@ flowchart LR
 | `OPENRENDER_CLAUDE` | `claude`, found by itself | The command a render's questions to Claude go through. |
 | `OPENRENDER_MCP_SERVERS` | `<data>/runtime/mcp-servers.json` | The tool servers renders may ask for, in the usual `{"mcpServers": {...}}` shape. You write it by hand. |
 | `OPENRENDER_RUNTIME_PUBLIC` | | `1` lets renders ask Claude and use tools at the public address too. Anyone who can open it then spends your usage. |
+| `OPENRENDER_DISK_FREE_MB` | 2 GB, or 5% of a small disk | How much room on the disk the files renders keep must leave alone. |
 | `OPENRENDER_ALLOWED_HOSTS` | | More names the server answers to, split by commas (`box.local, box.local:8080`). Otherwise only localhost, 127.0.0.1 and the host of `OPENRENDER_PUBLIC_URL`. |
 | `OPENRENDER_ACCESS_TOKEN` | | A token (16 characters or more) everyone has to show. Browsers ask for it once; give the MCP server and the CLI the same variable. |
 | `OPENRENDER_DATA_HOSTS`, `OPENRENDER_DATA_SQL_DIR` | | Private hosts and the SQLite folder dashboard sources may read. Anything else is refused. |

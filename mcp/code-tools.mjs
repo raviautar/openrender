@@ -20,41 +20,41 @@ const language = str("A code file's language (python, .py); react with types: ts
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render with its text: a web page (html), a React component, an SVG or a Mermaid diagram, which run live in a sandbox, or a file in any language (code). Returns its id, link, hash and any problem found. Give the user the link right away. The code skill says what each may load and use.",
+    description: "Make a code render with its text: a web page (html), a React component, an SVG or a Mermaid diagram, which run live in a sandbox, or a file in any language (code). Returns its id, link, hash and any problem found. The code skill says what each may load and use.",
     inputSchema: obj({
-      kind: { ...kind, description: "Told from the code when left out." }, language,
-      title: str("What it is, in a few words; also the downloaded file's name."),
-      code: str("The whole text. react: one default export that needs no props. html: one page with its CSS and JS inside."),
+      kind: { ...kind, description: "Else told from the code." }, language,
+      title: { type: "string" },
+      code: str("react: one default export that needs no props. html: one page with its CSS and JS inside."),
     }, ["code"]),
   },
   {
     name: "get_code",
-    description: "Read a code render: its kind, hash (the base for write_code), version, who wrote last, any problem, how it last ran, then the text after the --- line.",
-    inputSchema: obj({ id, version: str("An earlier one, from list_versions.") }, ["id"]),
+    description: "Read a code render: its kind, hash (write_code's base), who wrote last, any problem, how it last ran, then the text after the --- line.",
+    inputSchema: obj({ id, version: { type: "string" } }, ["id"]),
   },
   {
     name: "write_code",
-    description: "Replace a render's whole text, or with kind or language alone only what it is. Refused when somebody changed it since base. For part of it: edit_code.",
-    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash from get_code or your last write."), kind, language }, ["id"]),
+    description: "Replace a render's whole text, or with kind or language alone only what it is. Refused when somebody changed it since base. Part of it: edit_code.",
+    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash from get_code or your last write."), kind: { type: "string" }, language: { type: "string" } }, ["id"]),
   },
   {
     name: "edit_code",
     description: "Change parts of a render by find and replace, on the text as it is now, so the user's edits elsewhere stay. In order, all or none.",
     inputSchema: obj({
       id,
-      edits: { type: "array", items: obj({ find: str("Exact text from get_code, there once unless all."), replace: { type: "string" }, all: { type: "boolean", description: "Every place it is." } }, ["find", "replace"]) },
-      base: str("The hash from get_code: then refused when anything changed since."),
+      edits: { type: "array", items: obj({ find: str("Exact text from get_code, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
+      base: str("The hash: then refused when anything changed since."),
     }, ["id", "edits"]),
   },
   {
     name: "check_code",
-    description: "How a render runs as it is now: without errors, or the errors with their lines. With nobody's page open, OpenRender's own browser runs it and storage keeps nothing. Use it after every write; look_at shows it.",
-    inputSchema: obj({ id, wait: { type: "number", minimum: 0, maximum: 60, description: "Seconds to watch it run (3)." } }, ["id"]),
+    description: "How a render runs as it is now: without errors, or the errors with their lines. Use it after every write; look_at shows it.",
+    inputSchema: obj({ id, wait: { type: "number", minimum: 0, maximum: 60, description: "Seconds to watch it (3)." } }, ["id"]),
   },
   {
     name: "diff_code",
     description: "What changed between two versions of a render, as a unified diff: the last version's change when from and to are left out.",
-    inputSchema: obj({ id, from: str("The older version, from list_versions."), to: str("The newer one; as it is now when left out.") }, ["id"]),
+    inputSchema: obj({ id, from: str("The older one, from list_versions."), to: str("The newer; else as it is now.") }, ["id"]),
   },
 ];
 

@@ -79,15 +79,16 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused. "
   + "undo_change takes back your own last write and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
   + "export_artifact gives a link the user opens, signed in, to download a render as a file, PNG, PDF, PowerPoint, Word and more; not a dashboard. "
-  + "There are no folders, no archive, no code renders and no SQLite sources here, and nothing on the user's computer can be read from here.";
+  + "There are no folders, no archive, no code renders, no animations and no SQLite sources here, and nothing on the user's computer can be read from here: they bring a file in on their page, with New, Import.";
 
 // Tools the hosted site has nothing behind.
 const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
   // a file or a folder on the person's own computer
-  "import_design", "import_deck", "sync_design_system",
+  "import_file", "import_design", "import_deck", "import_doc", "import_sheet", "sync_design_system",
   // a design system new renders start from: the site keeps none
   "set_default_design_system",
-  // code renders and what a render keeps: on the person's own computer only
+  // animations, code renders and what a render keeps: on the person's own computer only
+  "get_motion", "edit_motion", "write_motion",
   "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
 
 // A batch is answered a few calls at a time (an export runs a browser the instance shares), and only so long a one.

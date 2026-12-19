@@ -86,7 +86,7 @@ export function open(ctx = {}) {
     try { location.href = (await (ctx.create || ((t, k) => api.create(t, null, k)))(type, kind)).url; }
     catch (e) { making = false; toast(e.message, { error: true }); }
   };
-  const news = newRows(make);
+  let news = newRows(make);
 
   const rowHtml = (r, i) => {
     if (r.head) return `<div class="pal-head" role="presentation">${esc(r.head)}</div>`;
@@ -191,6 +191,7 @@ export function open(ctx = {}) {
   draw();
   api.list().then((items) => { S.items = items; S.loaded = true; if (D === d) draw({ keep: S.moved }); }).catch(() => {});
   fetch("/api/info").then((r) => r.json()).then((i) => {
+    if (i.not) { ui.leaveOut?.(i.not); news = newRows(make); }
     const home = i.hosted ? i.home || "/renders" : "/";
     S.places = [{ kind: "go", icon: "layers", label: i.hosted ? "Your renders" : "Renders", url: home }, ...(i.hosted ? [] : [{ kind: "go", icon: "archive", label: "Archive", url: "/?archive" }]), { kind: "go", icon: "trash", label: "Trash", url: "/trash" }];
     if (D === d) draw({ keep: S.moved });

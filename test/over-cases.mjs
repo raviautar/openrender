@@ -38,6 +38,7 @@ export function people(S) {
     deck: (id, ...ops) => call("POST", `${at(id)}/deck/ops`, { ops, client: "page" }),
     sheet: (id, ...ops) => call("POST", `${at(id)}/sheet/ops`, { ops, client: "page" }),
     dash: (id, ...writes) => call("POST", `${at(id)}/dash/write`, { writes, client: "page" }),
+    motion: (id, ...ops) => call("POST", `${at(id)}/motion/ops`, { ops, client: "page" }),
     ds: (id, files) => call("POST", `${at(id)}/ds/files`, { files, client: "page" }),
     doc: (id, markdown) => call("PUT", `${at(id)}/doc/tabs/t1`, { markdown }),
     file: (id, rel, text) => call("PUT", `${at(id)}/files/${rel}`, text, { type: "text/plain" }),
@@ -223,11 +224,40 @@ const add = (kind, tool, what, c) => CASES.push({ kind, tool, what, ...c });
   add("any", "rename_artifact", "the title", { start: (me) => me.make("doc"), read: [["get_artifact", {}]], same: (me, id) => me.call("PATCH", me.at(id), { title: W }), beside: (me, id) => me.doc(id, W), write: ["rename_artifact", { title: "Agent" }] });
 }
 
+// ---------- animations: a person at the stage and the timeline, an agent beside them
+{
+  const start = async (me) => {
+    const id = await me.make("motion"), first = (await me.call("GET", `${me.at(id)}/motion`)).motion.scenes[0].id;
+    await me.motion(id, { op: "scene.add", scene: { id: "one", length: 4, elements: [{ id: "title", type: "text", text: "First", x: 900, y: 400 }, { id: "sub", type: "text", text: G, x: 900, y: 700 }, { id: "bar", type: "shape", x: 100, y: 100, w: 400, h: 20 }] } },
+      { op: "scene.add", scene: { id: "two", length: 3, elements: [{ id: "end", type: "text", text: "Bye" }] } }, { op: "scene.remove", scene: first },
+      { op: "caption.add", caption: { id: "c1", from: 0, to: 2, text: "Spoken" } });
+    return id;
+  };
+  const set = (el, s) => ({ op: "el.set", el, set: s }), hand = (...ops) => (me, id) => me.motion(id, ...ops);
+  // An edit on the base of its own last answer, which holds what the person did meanwhile and only names it.
+  const after = (args) => async (id, a) => { await a.run("edit_motion", { id, ops: [set("bar", { h: 33 })] }); return a.run("edit_motion", { id, ...args }); };
+  const base = { start, read: [["get_motion", { whole: true }]], cutRead: [["get_motion", { scenes: ["two"] }]] };
+  const words = { same: hand(set("title", { text: W })), beside: hand(set("sub", { text: W })), gone: hand({ op: "el.remove", el: "sub" }) };
+  const ops = (...l) => ({ ops: l });
+  add("motion", "edit_motion", "a text's words", { ...base, ...words, gone: undefined, write: ["edit_motion", ops(set("title", { text: "Agent" }))] });
+  add("motion", "edit_motion", "a text's words, after a write of its own", { ...base, ...words, gone: undefined, write: after(ops(set("title", { text: "Agent" }))) });
+  add("motion", "edit_motion", "a text taken away", { ...base, ...words, gone: undefined, write: ["edit_motion", ops({ op: "el.remove", el: "title" })] });
+  add("motion", "edit_motion", "a text taken away, after a write of its own", { ...base, ...words, gone: undefined, write: after(ops({ op: "el.remove", el: "title" })) });
+  add("motion", "edit_motion", "where a thing is", { ...base, same: hand(set("title", { x: 4321 })), seek: "4321", beside: hand(set("title", { text: W })), write: after(ops(set("title", { x: 50 }))) });
+  add("motion", "edit_motion", "a key", { ...base, same: hand({ op: "key.set", el: "bar", prop: "w", t: 1, value: 4321 }), seek: "4321", beside: hand({ op: "key.set", el: "bar", prop: "w", t: 2, value: 4321 }), seekBeside: "4321", write: after(ops({ op: "key.set", el: "bar", prop: "w", t: 1, value: 90 })) });
+  add("motion", "edit_motion", "a scene taken away", { ...base, ...words, beside: hand(set("end", { text: W })), gone: undefined, write: after(ops({ op: "scene.remove", scene: "one" })) });
+  add("motion", "edit_motion", "a scene written again", { ...base, ...words, beside: hand(set("end", { text: W })), write: after(ops({ op: "scene.put", scene: { id: "one", length: 4, elements: [{ id: "title", type: "text", text: "Agent" }, { id: "sub", type: "text", text: G }] } })) });
+  add("motion", "edit_motion", "every caption", { ...base, same: hand({ op: "caption.set", caption: "c1", set: { text: W } }), beside: hand(set("title", { text: W })), write: after({ captions: "1\n00:00:00,000 --> 00:00:01,000\nAgent\n" }) });
+  const whole = { size: [1920, 1080], scenes: [{ id: "one", length: 4, elements: [{ id: "title", type: "text", text: "Agent" }, { id: "sub", type: "text", text: G }] }] };
+  add("motion", "write_motion", "the whole animation", { ...base, ...words, write: ["write_motion", { motion: whole }] });
+  add("motion", "write_motion", "the whole animation, after a write of its own", { ...base, ...words, write: async (id, a) => { await a.run("edit_motion", { id, ops: [set("bar", { h: 33 })] }); return a.run("write_motion", { id, motion: whole }); } });
+}
+
 // Bringing a version back, for every kind that keeps them: what was typed after the agent looked at the list.
 for (const [kind, type, typed] of [["whiteboard", "whiteboard", (me, id) => me.board(id, { op: "item.add", id: "new1", item: { kind: "sticky", x: 0, y: 0, w: 180, h: 180, text: W } })], ["design", "design", (me, id) => me.canvas(id, { op: "note.add", id: "new1", note: { x: 0, y: 0, w: 240, text: W } })],
   ["slides", "slides", (me, id) => me.deck(id, { op: "slide.add", id: "new1", html: `<h1>${W}</h1>` })], ["doc", "doc", (me, id) => me.doc(id, `${W}\n`)], ["sheet", "sheet", (me, id) => me.sheet(id, { op: "cells.set", at: "A1", values: [[W]] })],
-  ["dashboard", "data", (me, id) => me.dash(id, { op: "update", path: "dash/meta", data: { lang: W } })], ["design-system", "design-system", (me, id) => me.ds(id, { "guide.md": W })]]) {
-  const first = { whiteboard: (me, id) => me.board(id, { op: "item.add", item: { kind: "sticky", x: 9, y: 9, w: 180, h: 180, text: "Old" } }), design: (me, id) => me.canvas(id, { op: "note.add", note: { x: 9, y: 9, w: 240, text: "Old" } }), slides: (me, id) => me.deck(id, { op: "slide.add", html: "<h1>Old</h1>" }), doc: (me, id) => me.doc(id, "Old\n"), sheet: (me, id) => me.sheet(id, { op: "cells.set", at: "A1", values: [["Old"]] }), data: (me, id) => me.dash(id, { op: "update", path: "dash/meta", data: { title: "Old" } }), "design-system": (me, id) => me.ds(id, { "guide.md": "Old" }) }[type];
+  ["motion", "motion", (me, id) => me.motion(id, { op: "caption.add", caption: { id: "new1", from: 0, to: 1, text: W } })], ["dashboard", "data", (me, id) => me.dash(id, { op: "update", path: "dash/meta", data: { lang: W } })], ["design-system", "design-system", (me, id) => me.ds(id, { "guide.md": W })]]) {
+  const first = { whiteboard: (me, id) => me.board(id, { op: "item.add", item: { kind: "sticky", x: 9, y: 9, w: 180, h: 180, text: "Old" } }), design: (me, id) => me.canvas(id, { op: "note.add", note: { x: 9, y: 9, w: 240, text: "Old" } }), slides: (me, id) => me.deck(id, { op: "slide.add", html: "<h1>Old</h1>" }), doc: (me, id) => me.doc(id, "Old\n"), sheet: (me, id) => me.sheet(id, { op: "cells.set", at: "A1", values: [["Old"]] }), motion: (me, id) => me.motion(id, { op: "caption.add", caption: { id: "old1", from: 1, to: 2, text: "Old" } }), data: (me, id) => me.dash(id, { op: "update", path: "dash/meta", data: { title: "Old" } }), "design-system": (me, id) => me.ds(id, { "guide.md": "Old" }) }[type];
   add(kind, "restore_version", "an earlier version", {
     start: async (me) => { const id = await me.make(type); await first(me, id); return id; }, read: [["list_versions", {}]], same: typed, beside: typed,
     write: async (id, a, me) => { const list = await me.call("GET", `${me.at(id)}/versions`); return a.run("restore_version", { id, version: list.at(-1).id }); },

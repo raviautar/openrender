@@ -17,12 +17,12 @@ const id = { type: "string" };
 export const DS_TOOLS = [
   {
     name: "get_design_system",
-    description: "A design system: its README (the brand book and how to use it), then its tokens, type styles, components and assets in short, and every value that was skipped, with why. Read it before you build with it.",
+    description: "A design system: its README (the brand book and how to use it), its tokens, type styles, components and assets in short, and every value that was skipped, with why. Read it before you build with it.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "read_design_system_file",
-    description: "One file of a design system, e.g. tokens.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html. A picture is shown, other binary files come as base64.",
+    description: "One file of a design system, e.g. tokens.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html. A picture is shown.",
     inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
@@ -30,32 +30,32 @@ export const DS_TOOLS = [
     description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null to remove it}.\ntokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those\nREADME.md: the brand book, its rules naming tokens; other *.md files are sections\ncomponents/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group=\"Actions\" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high\ndesign-system.json: title, namespace, the order of groups and of what is in them\nfonts/<file>, assets/<Group>/<file>\ntokens.css, manifest.json, api/ and the README's generated part are written for you.",
     inputSchema: obj({
       id, files: { type: "object" },
-      note: str("What changed, in one line."),
-      bases: { type: "object", description: "{path: base} for the files you replace, from read_design_system_file. Your last reads' when left out." },
+      note: str("What changed, in a line."),
+      bases: { type: "object", description: "{path: base} for the files you replace. Your last reads' when left out." },
     }, ["id", "files"]),
   },
   {
     name: "upload_design_system_asset",
     description: "Put a font (fonts/<file>; it joins tokens.json) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
-    inputSchema: obj({ id, path: str("E.g. assets/Logos/mark.svg."), from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's family, when its file name doesn't say it."), base: str("Only to replace a file that is there: its base, from read_design_system_file or the refusal.") }, ["id", "path"]),
+    inputSchema: obj({ id, path: { type: "string" }, from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's, when its file name doesn't say it."), base: str("To replace a file that is there: from read_design_system_file.") }, ["id", "path"]),
   },
   {
     name: "use_design_system",
-    description: "Make a design or a deck use a design system: its tokens.css loads first in every board and slide, so var(--name) and its type classes work, and a deck takes its colours and font. A dashboard takes one with edit_dashboard: dash/look {\"system\": {\"name\": \"<title>\", \"designSystem\": \"<id>\"}}.",
-    inputSchema: obj({ id: str("The design's or the deck's id."), system: { type: ["string", "null"], description: "The design system's id; null for none." } }, ["id", "system"]),
+    description: "Make a design, a deck or an animation use a design system: its tokens.css loads first, so var(--name) and its type classes work. Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks. A dashboard takes one with edit_dashboard: dash/look {\"system\": {\"name\": \"<title>\", \"designSystem\": \"<id>\"}}.",
+    inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
-    name: "set_default_design_system",
+    name: "set_default_design_system", also: "use_design_system",
     description: "The design system every new design and deck starts on; without system it says which. Change it only when the user asks.",
     inputSchema: obj({ system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
     name: "sync_design_system",
-    description: "Make a design system from a code folder on this computer (CSS variables, a Tailwind config, JSON tokens, fonts, components, logos), or bring one up to date with it. The folder is only read. The user's edits stay; where the code changed the same thing, nothing is written and you get the list: ask the user, then call again with edits.",
+    description: "Make a design system from a code folder on this computer (CSS variables, a Tailwind config, JSON tokens, fonts, components, logos), or bring one up to date with it. The user's edits stay; where the code changed the same thing, nothing is written and you get the list: ask the user, then call again with edits.",
     inputSchema: obj({
-      folder: str("The app or package that holds it, e.g. ~/code/shop/packages/ui."), title: str("The package's name when left out."),
-      id: str("The design system to sync; the one made from this folder, or a new one, when left out."),
-      edits: { type: "string", enum: ["ask", "mine", "code"], description: "Where both changed the same thing: mine keeps the user's, code takes the code's." },
+      folder: str("E.g. ~/code/shop/packages/ui."), title: str("Else the package's name."),
+      id: str("The one to sync; else the one made from this folder, or a new one."),
+      edits: { type: "string", enum: ["ask", "mine", "code"], description: "mine keeps the user's, code takes the code's." },
     }, ["folder"]),
   },
 ];
@@ -168,11 +168,14 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       return lines.join("\n");
     },
     async use_design_system({ id: aid, system }) {
-      if (aid == null || aid === "") throw new ToolError("id is needed");
+      if ((aid == null || aid === "") && platform === "hosted") throw new ToolError("id is needed: a design's or a deck's");
+      if (aid == null || aid === "") return this.set_default_design_system({ system });
+      if (system === undefined) throw new ToolError("system is needed: a design system's id, or null for none");
       if (system != null) await dsOf(system);
       const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
+      if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
       return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`) + back;
     },
     async set_default_design_system({ system } = {}) {

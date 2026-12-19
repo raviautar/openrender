@@ -59,7 +59,7 @@ after(async () => { await C.end(); await S.stop(); });
 test("the slide tools are listed, and create_artifact makes a deck", async () => {
   const list = await C.request("tools/list");
   const names = list.result.tools.map((t) => t.name);
-  for (const n of ["get_deck", "add_slide", "write_slide", "update_slide", "move_slide", "remove_slide", "set_deck"]) assert.ok(names.includes(n), n);
+  for (const n of ["get_deck", "add_slide", "write_slide", "update_slide", "deck_ops", "set_deck"]) assert.ok(names.includes(n), n);
   const made = await C.ok("create_artifact", { type: "slides", title: "Agent deck" });
   assert.equal(made.type, "slides");
   id = made.id;

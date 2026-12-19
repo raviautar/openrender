@@ -15,19 +15,19 @@ const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
-const tab = str("The tab's id (t1) or title. The first when left out.");
+const tab = str("Its id (t1) or title; else the first.");
 
 const edit = {
   type: "object",
   description: "One of: {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before | after}, {fill, markdown}, {append}. Headings are named by their words; a section runs to the next heading of its level or above.",
   properties: {
-    find: str("Exact Markdown from get_doc; must be there once unless all."), replace: str("\"\" removes it."),
-    all: { type: "boolean", description: "Every place it is." },
-    after_heading: str("Insert goes right under this heading."), insert: { type: "string" },
-    replace_section: str("Markdown replaces all under this heading, and the heading itself when it starts with the same one."), markdown: str("For replace_section or fill (\"\" takes the placeholder away)."),
-    move_section: str("This heading's section moves as it is now, the user's newest words with it. Not in suggest_doc."), before: str("The heading it goes in front of."), after: str("The heading whose whole section it goes behind."),
-    fill: str("A [[pending: …]] placeholder's intent or its start. Refused when the user took it out."), under: str("With fill, when two say the same: the heading it is under."),
-    append: str("Markdown for the tab's end."),
+    find: str("Exact Markdown from get_doc, there once unless all."), replace: str("\"\" removes it."),
+    all: { type: "boolean" },
+    after_heading: str("insert goes right under this heading."), insert: { type: "string" },
+    replace_section: str("markdown replaces all under this heading, and the heading too when it starts with one."), markdown: str("For replace_section or fill (\"\" takes the placeholder out)."),
+    move_section: str("This heading's section moves, as it is now. Not in suggest_doc."), before: str("The heading it goes in front of."), after: str("The heading whose section it goes behind."),
+    fill: str("A [[pending: …]] placeholder's intent or its start."), under: str("fill, when two say the same: its heading."),
+    append: str("At the tab's end."),
   },
   additionalProperties: false,
 };
@@ -38,49 +38,49 @@ const bare = { type: "array", items: { ...edit, description: "See edit_doc.", pr
 export const DOC_TOOLS = [
   {
     name: "get_doc",
-    description: "A doc's tab as Markdown, with the list of tabs and the base write_doc takes. The format is GitHub's Markdown plus callouts (> [!note] text), toggles (<details>), [[toc]], <!-- pagebreak -->, dates (@2026-12-10), dropdowns ([[select: A | *B]]), pictures (assets/x.png), ```chart and ```mermaid blocks (keep their id line: comments find them by it) and {align=center} at a block's end; the docs skill has it all.",
-    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." }, version: str("An earlier one, from list_versions.") }, ["id"]),
+    description: "A doc's tab as Markdown, with the list of tabs and the base. The format is GitHub's Markdown plus callouts (> [!note] text), toggles (<details>), [[toc]], <!-- pagebreak -->, dates (@2026-12-10), dropdowns ([[select: A | *B]]), pictures (assets/x.png), ```chart and ```mermaid blocks (keep their id line: comments find them by it) and {align=center} at a block's end; the docs skill has it all.",
+    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list those waiting for the user." }, version: { type: "string" }, plain: { type: "boolean", description: "Without Markdown's marks, charts as tables, to read over or paste: the tab named, or the whole doc." } }, ["id"]),
   },
   {
     name: "write_doc",
-    description: "Replace a whole tab, or add one (tab: \"new\"). For a part of a tab edit_doc is safer. Refused when the user changed the tab since your base: read it again and redo your change. A longer doc: write the headings first, each with a line [[pending: Goals: what we want this quarter]] (a short intent) where its part goes, then fill them with edit_doc; the user sees what is still to come. The result lists those left in stillToCome, and under problems what can't be drawn and links that go nowhere: fix those.",
-    inputSchema: obj({ id, tab: str("The tab (id or title), or \"new\". The first when left out."), title: str("With tab: \"new\": its title."), markdown: str("The tab's whole Markdown."), base: baseArg("the tab", "get_doc") }, ["id", "markdown"]),
+    description: "Replace a whole tab, or add one (tab: \"new\"). Part of a tab: edit_doc. Refused when the user changed the tab since your base: read it again and redo your change. A longer doc: write the headings first, each with a line [[pending: Goals: what we want this quarter]] where its part goes, then fill them with edit_doc; the user sees what is still to come. The result lists those left (stillToCome) and problems to fix.",
+    inputSchema: obj({ id, tab: str("Its id or title, or \"new\"; else the first."), title: str("With \"new\"."), markdown: { type: "string" }, base: baseArg("the tab", "get_doc") }, ["id", "markdown"]),
   },
   {
     name: "edit_doc",
-    description: "Change part of a tab, on its latest text, so what the user writes elsewhere stays. One number of a chart is a find and replace too. The result has changedSinceYouRead (what others wrote here since your last read or write: keep those words), stillToCome (placeholders to fill or take out before you're done) and problems to fix.",
+    description: "Change part of a tab, on its latest text, so what the user writes elsewhere stays. One number of a chart is a find and replace too. The result has changedSinceYouRead (others' words: keep those), stillToCome (placeholders to fill or take out before you're done) and problems to fix.",
     inputSchema: obj({ id, tab, edits }, ["id", "edits"]),
   },
   {
     name: "suggest_doc",
-    description: "Edits as in edit_doc, each landing as a suggestion the user accepts or rejects. For when they asked for suggestions, or for words they wrote themselves.",
-    inputSchema: obj({ id, tab, edits: { type: "array", description: "Each on the tab as it is now: {find, replace, all?}, {after_heading, insert}, {replace_section, markdown}, {fill, markdown, under?} or {append}.", items: { type: "object" } } }, ["id", "edits"]),
+    description: "Edits as in edit_doc, each a suggestion the user accepts or rejects. For when they asked for suggestions, or for words they wrote themselves.",
+    inputSchema: obj({ id, tab, edits: { type: "array", description: "edit_doc's, on the tab as it is now.", items: { type: "object" } } }, ["id", "edits"]),
     reads: { edits: bare },
   },
   {
     name: "answer_suggestion",
-    description: "Reply to a suggestion in a doc, or change or take back your own. Only the user accepts or rejects one, on its card.",
-    inputSchema: obj({ id, suggestion: str("Its id, from get_doc."), reply: { type: "string" }, edit: { type: "object", description: "One edit as in edit_doc, in place of yours." }, withdrawn: { type: "boolean", description: "true takes yours back; false brings it back." } }, ["id", "suggestion"]),
+    description: "Reply to a suggestion in a doc, or change or take back your own. Only the user accepts or rejects one.",
+    inputSchema: obj({ id, suggestion: str("Its id, from get_doc."), reply: { type: "string" }, edit: { type: "object", description: "As in edit_doc, in place of yours." }, withdrawn: { type: "boolean", description: "Takes yours back; false brings it back." } }, ["id", "suggestion"]),
   },
   {
     name: "set_doc_page",
-    description: "A doc's page, for the whole doc: wide (room for wide tables, charts and diagrams; print and PDF follow) and fonts. Leave out what stays.",
-    inputSchema: obj({ id, wide: { type: "boolean", description: "false: the usual column." }, fonts: { type: "object", description: "serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana.", properties: { headings: { type: "string" }, body: { type: "string" } }, additionalProperties: false } }, ["id"]),
+    description: "A whole doc's page: wide (room for wide tables and charts; print and PDF follow) and fonts.",
+    inputSchema: obj({ id, wide: { type: "boolean" }, fonts: { type: "object", description: "serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana.", properties: { headings: { type: "string" }, body: { type: "string" } }, additionalProperties: false } }, ["id"]),
   },
   {
-    name: "export_doc",
+    name: "export_doc", also: "get_doc",
     description: "A doc, or one tab, as plain text without Markdown's marks (charts as tables, diagrams as code), to read over or paste. For a Word, PDF, HTML or Markdown file: export_artifact.",
     inputSchema: obj({ id, tab: str("One tab (id or title). The whole doc when left out.") }, ["id"]),
   },
   {
     name: "list_versions",
-    description: "An artifact's versions, newest first: when, who, what changed where that is known, which one is current. One holds up to a minute of edits (a code render: every write). Older ones are thinned out.",
+    description: "An artifact's versions, newest first: when, who, what changed. One holds up to a minute of edits (a code render: every write). Older ones are thinned out.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "restore_version",
-    description: "Bring an earlier version back, as a new one, so nothing is lost. Only when the user asks; to take back your own change: undo_change.",
-    inputSchema: obj({ id, version: { type: "string" }, base: str("A code render: the hash from get_code.") }, ["id", "version"]),
+    description: "Bring an earlier version back, as a new one, so nothing is lost. Only when the user asks; your own change: undo_change.",
+    inputSchema: obj({ id, version: { type: "string" }, base: str("A code render: from get_code.") }, ["id", "version"]),
   },
 ];
 
@@ -222,7 +222,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       return client.call("GET", `${base(aid)}/export?format=txt${tid ? `&tab=${enc(tid)}` : ""}`, undefined, { raw: true }).then(String);
     },
 
-    async get_doc({ id: aid, tab: t, suggestions, version }) {
+    async get_doc({ id: aid, tab: t, suggestions, version, plain }) {
+      if (plain) { if (version) throw new ToolError("plain is the doc as it is now; leave version out"); return this.export_doc({ id: aid, tab: t }); }
       const a = await docOf(aid);
       if (version) return older(a, version, t, suggestions);
       const info = await client.call("GET", `${base(aid)}?read=1`);

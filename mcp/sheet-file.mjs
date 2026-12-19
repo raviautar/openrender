@@ -8,7 +8,7 @@ const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 
 export const IMPORT_SHEET = {
-  name: "import_sheet",
+  name: "import_sheet", also: "import_file",
   description: "Bring an Excel, CSV or TSV file on this computer into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
   inputSchema: { type: "object", properties: {
     path: { type: "string" }, id: { type: "string" }, sheet: str("CSV: the empty tab to fill."), title: { type: "string" },
@@ -22,8 +22,8 @@ export const isSheetFile = (p) => /\.(xlsx|csv|tsv|txt)$/i.test(String(p || ""))
 export function otherTool(file, tool) {
   const ext = path.extname(String(file || "").trim()).toLowerCase(), name = path.basename(String(file || ""));
   const right = /^\.(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : /^\.(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : ext === ".zip" ? "import_design" : /^\.(md|markdown)$/.test(ext) ? "import_doc" : null;
-  if (right && right !== tool) return `${name} is ${{ import_sheet: "a spreadsheet", import_deck: "a PowerPoint file", import_design: "a .zip", import_doc: "a Markdown file" }[right]}: use ${right}`;
-  if (/^\.(xls|xlsm|xlsb|xltx|xltm|ods|numbers)$/.test(ext)) return `${name} can't be read as it is: save it as an Excel workbook (.xlsx) and give that to import_sheet`;
+  if (right && right !== tool) return `${name} is ${{ import_sheet: "a spreadsheet", import_deck: "a PowerPoint file", import_design: "a .zip", import_doc: "a Markdown file" }[right]}: use import_file`;
+  if (/^\.(xls|xlsm|xlsb|xltx|xltm|ods|numbers)$/.test(ext)) return `${name} can't be read as it is: save it as an Excel workbook (.xlsx) and give that to import_file`;
   return null;
 }
 
@@ -36,7 +36,7 @@ export async function importSheet({ call, name, path: from, id = null, sheet = n
   if (!buf.length) throw new Err(`${file} is empty`);
   if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
   if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
-  if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and rename_artifact renames it");
+  if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and organize_artifact renames it");
   let a;
   if (id) {
     a = await call("GET", `/api/artifacts/${enc(id)}`);

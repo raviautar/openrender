@@ -18,7 +18,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const COMMENT_TOOLS = [
   {
     name: "add_comment",
-    description: "Put a comment on a thing for the user to see there: a question, or something to check, where you'd rather not change it yourself. To answer one of theirs: reply_to_comment.",
+    description: "Put a comment on a thing for the user: a question, or something to check. To answer one of theirs: reply_to_comment.",
     inputSchema: obj({
       id, text: { type: "string" },
       on: { type: "object", description: "A design: {board, x, y} in the board's pixels, {note} or {page, x, y}. Whiteboard: {item} or {page, x, y}. Slides: {slide, x, y}. With w and h it's an area. Doc: {quote, tab}, words as they read, or {chart: its name}. Sheet: {cell, sheet}. Code: {line} or {x, y} in the preview. Dashboard: {element: its id}. Design system: {section, name}. Left out: a message in its chat." },
@@ -26,10 +26,10 @@ export const COMMENT_TOOLS = [
   },
   {
     name: "edit_comment",
-    description: "Change, delete or bring back a comment or a reply you wrote yourself. Never someone else's: answer or resolve those.",
+    description: "Change, delete or bring back a comment or a reply you wrote yourself.",
     inputSchema: obj({
-      id, thread: { type: "string" }, message: { type: "string", description: "From list_comments; your last one in the thread when left out." },
-      text: { type: "string" }, deleted: { type: "boolean", description: "true deletes it; false brings it back." },
+      id, thread: { type: "string" }, message: { type: "string", description: "From list_comments; else your last one there." },
+      text: { type: "string" }, deleted: { type: "boolean", description: "false brings it back." },
     }, ["id", "thread"]),
   },
 ];

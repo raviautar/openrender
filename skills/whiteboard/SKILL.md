@@ -46,7 +46,7 @@ A table: `{"kind": "table", "rows": [["Option", "Votes"], ["A", "4"], ["B", "9"]
 - `update_items {id, items: [{id, ...fields}]}`; `null` takes a field off. A section that moves takes its items along. An item moved onto a section joins it and one moved off leaves it, and `notes` says so; `section` says it outright and, without `x` and `y`, puts the item in the section's grid (so a messy board is sorted with one call), `null` takes it out. Stickers lie loose: move one with what it was put on. The rest of a group doesn't move along: move each.
 - `page` moves an item to another page; a section takes what it holds. An item leaves a section that stays behind (give `section` too to put it in one there), and a connector whose ends are then on two pages goes. What would cover something there is placed clear of it.
 - A table takes all its `rows`: read them first, the user types in cells too. `whiteboard_ops` leaves the other cells alone: `{op: "table.cells", id, cells: {"1,0": "Ada"}}`, `{op: "row.add", id, at: 1, cells: ["Cy", "9"]}`, `row.remove`, `col.add`, `col.remove`. The fills and the heat map move along.
-- `connect {id, from, to, label?}` joins two items that are there. Leave sides out and it picks the ones that face each other. Connectors follow their items and keep clear of each other; leave 80 px or more between items for a label.
+- A connector joins two items, new ones by their `ref` or ones that are there by id: `add_items {id, items: [{kind: "connector", from, to, label?}]}`. Leave sides out and it picks the ones that face each other. Connectors follow their items and keep clear of each other; leave 80 px or more between items for a label.
 - `remove_items {id, ids}`: its connectors go too, what was in a removed section stays.
 - `whiteboard_ops {id, ops}` for the rest:
   - Copy: `{op: "item.copy", ids: ["s1"]}` (a section with what it holds, and the connectors between) goes beside everything; `dx`, `dy` or `page` put it elsewhere. `{op: "page.copy", id, name}` copies a page, not its subpages. The answer has each old id with its new one.
@@ -58,7 +58,7 @@ Every call lands whole or not at all. `locked` items refuse to move.
 
 ## Pages
 
-- `add_page {id, name, parent?}`, `rename_page`, `move_page {id, page, at?, parent?}` (`at`: place among its siblings from 0; `parent: null`: back to the top) and `remove_page` (`force: true` when it holds items or subpages) work here. The id of a removed page is never given again.
+- `add_page {id, name, parent?}`, `rename_page {id, page, name?, at?, parent?}` (`at`: place among its siblings from 0; `parent: null`: back to the top) and `remove_page` (`force: true` when it holds items or subpages) work here. The id of a removed page is never given again.
 - Write `@Page name (page <id>)` for a mention or `[Page name] (page <id>)` for a link in a sticky, text, shape or cell; both follow a rename. A `pagecard` is a card with a picture of the page.
 
 ## By keyboard and screen reader

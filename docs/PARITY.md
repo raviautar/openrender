@@ -135,6 +135,29 @@ browser yet.
 | Install as an app | 🟡 on your own machine, any render: Details in the ... menu installs it in Chrome and Edge and says how in Safari and on a phone. Its own window, name and an icon of its kind, opening on it. No notifications, nothing on the computer, nothing in the background, as no service worker is used: opened while OpenRender is stopped, the browser shows its own page that it can't be reached. Claude's can ask for access to the computer |
 | Embed code and a public link | ⬜ a local app |
 
+## Motion
+
+Short animations made from code. This section says what OpenRender does, and wasn't written from walking Claude.
+
+| Feature | Status |
+| --- | --- |
+| An animation made by an agent from words: scenes, text, shapes, pictures, video, drawn lines, counters, captions and sounds in one file that is drawn the same every time | ✅ up to 300 s, 80 scenes, 60 frames a second |
+| Read, change a part, write whole and look at frames by an agent | ✅ `get_motion`, `edit_motion`, `write_motion`, `look_at` with `times`, and the motion skill; a change to something the person changed, or the agent never read, is refused and says what is there now; everything else is put together |
+| Stage, play and pause, scrubbing, full screen, a timeline with scenes and a row for each element | ✅ |
+| Drag a scene's edge (with Alt it is stretched), a whole scene, an element, a keyframe, a caption, a sound | ✅ they hold on to frames and to one another |
+| Edit a text where it stands; move and size things on the stage; fields for what is selected, with keyframes | ✅ a phone edits words, scrubs, watches and comments |
+| By keyboard and screen reader: Tab along the things in a scene, the scenes, captions and sounds on the timeline, what is selected read out | ✅ as in designs |
+| Comments at a time and a place, versions, undo, search, folders, trash, a card picture | ✅ |
+| Your own pictures, videos (with their sound) and sound files | ✅ as files of the render, up to 50 MB each |
+| Recording the screen, a camera or a voice in the page | ⬜ |
+| Captions from an SRT or VTT file, and out as one | ✅ |
+| Warnings before anyone watches: text past the edge, too small, too brief, on top of other text, a colour or a file that isn't there | ✅ |
+| Out as a page that plays by itself, the file, the captions or one frame as PNG | ✅ `export_artifact` or `openrender export` |
+| MP4 and GIF, all of it or one scene | 🟡 made in the person's own browser, from Export on the page, with progress and a way to stop; an agent can't make them |
+| A made-up voice, music, or video from a model | ⬜ not planned: it uses the files you give it |
+| Turn an animation into something else, or something else into one | ⬜ ask an agent: it reads the one and makes the other |
+| Animations on the hosted site | ⬜ New and ⌘K don't offer one there, and an agent is told that they work on your own computer |
+
 ## What a render's own code can do
 
 | Feature | Status |
@@ -142,11 +165,11 @@ browser yet.
 | Ask Claude: `window.claude.complete`, and `fetch` to the Anthropic API's address with no key | ✅ through Claude Code on this computer, on the person's own usage; ours adds streaming, an answer in a schema, files and a conversation |
 | Keep data between visits: `window.storage` get, set, delete and list, personal and shared, 5 MB a value, 100 MB a render | ✅ in the render's folder; Details › Storage shows and clears it. The document store `claude.use("db")` is on dashboards only |
 | Take files the person picks and pass text, pictures and PDFs to Claude | ✅ |
-| Keep uploaded files with the render (Claude: 20 MB a file, 1 GB) | ⬜ a render saves what it needs as text |
+| Keep uploaded files with the render, 20 MB a file, 5,000 files, 1 GB | ✅ `openrender.files`: each person's own or shared, with small pictures, after one yes; they stay in the render's folder, and Details › Storage lists, saves and deletes them. Search finds the render, not what is in its files. Not on dashboards, not on the hosted site |
 | Use MCP servers, each server and tool after a yes | 🟡 servers on this computer that the person lists in a file; no page to add one, no servers on the web, none of claude.ai's connectors |
 | Permission the first time, remembered for that render, taken back in Details | ✅ ours ends when somebody else changes the code; Claude documents that only for installed apps |
-| Duplicating a render's saved data | ✅ shared data comes along, personal data never (Claude copies what the person could see) |
-| Agents read, load and clear what a render saved | ✅ MCP tools and the CLI; a write over what the person changed since is refused |
+| Duplicating a render's saved data and files | ✅ what is shared comes along, what is personal never (Claude copies what the person could see) |
+| Agents read, load and clear what a render saved, its data and its files | ✅ MCP tools and the CLI; a write over what the person changed since is refused, and what an agent clears or deletes comes back with one undo for 30 days |
 | On dashboards | 🟡 Claude only, next to their own saved rows |
 
 ## Agents
@@ -157,6 +180,6 @@ browser yet.
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
-| Export and import by an agent | ✅ `export_artifact`, `import_design`, `import_deck`, `import_doc` (Markdown) and `import_sheet` (Excel, CSV, TSV), or `openrender export` and `import` |
+| Export and import by an agent | ✅ `export_artifact` and `import_file` (PowerPoint, Markdown, Excel, CSV, TSV, a design's .zip), or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies, resolves or opens it again, and puts its own question on the spot (`add_comment`); nothing sends them to it yet |
 | Everything a person can do | ✅ by tool, and with `openrender tool` from a shell, as the same change with the same Undo, save a few small things: fit a sheet's row to its text, a sheet's older version or one cell's history, one chart or one element as a picture, tidying a whiteboard, renaming a design system's file. Yours alone, on purpose: what a render may ask Claude or a server for, deleting for good, accepting a suggestion, saving or discarding a draft you see, the values you turned a tweak to |

@@ -47,16 +47,27 @@ document.createElement = (tag) => {
 };
 const proto = Object.getPrototypeOf(realCreate("button"));
 if (!proto.focus) proto.focus = () => {};
+// An upload as the page sends it, over fetch.
+globalThis.XMLHttpRequest = class {
+  upload = {}; headers = {};
+  open(method, url) { Object.assign(this, { method, url }); }
+  setRequestHeader(k, v) { this.headers[k] = v; }
+  abort() { this.stop?.abort(); }
+  send(body) {
+    this.stop = new AbortController();
+    fetch(this.url, { method: this.method, headers: this.headers, body, signal: this.stop.signal }).then(async (r) => { this.status = r.status; this.responseText = await r.text(); this.onload(); }, (e) => (e.name === "AbortError" ? this.onabort() : this.onerror()));
+  }
+};
 const { attachRuntime } = await import("../viewer/render-host.js");
 
-async function setup(t, opts = {}, options = {}) {
+async function setup(t, opts = {}, options = {}, type = "whiteboard") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-fake-"));
   fs.copyFileSync(path.join(FIX, "fake-claude.mjs"), path.join(dir, "claude.mjs"));
   fs.chmodSync(path.join(dir, "claude.mjs"), 0o755);
   fs.writeFileSync(path.join(dir, "servers.json"), JSON.stringify({ mcpServers: { notes: { command: process.execPath, args: [path.join(FIX, "mcp-notes.mjs")] } } }));
   const s = await startServer({ runtimeOptions: { codeOf: () => ({ hash: "h1", author: { name: "<b>Claude</b>", kind: "agent" } }), env: { ...process.env, OPENRENDER_CLAUDE: path.join(dir, "claude.mjs"), OPENRENDER_MCP_SERVERS: path.join(dir, "servers.json") }, ...options } });
   base = s.url; seen = []; questions.length = 0; reply = () => "yes";
-  const { id } = await (await realFetch(s.url + "/api/artifacts", { method: "POST", body: JSON.stringify({ type: "whiteboard", title: "T" }) })).json();
+  const { id } = await (await realFetch(s.url + "/api/artifacts", { method: "POST", body: JSON.stringify({ type, title: "T", ...(type === "code" ? { kind: "html" } : {}) }) })).json();
   const frame = open(id, opts);
   t.after(async () => { frame.rt.detach(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { ...s, id, dir, ...frame };
@@ -346,4 +357,34 @@ test("a frame that isn't on the screen asks nothing; huge values are refused bef
   await new Promise((r) => realTimeout(r, 250));
   assert.equal(seen.filter(([, u]) => u.endsWith("/claude")).length, 2);
   assert.deepEqual(await Promise.all(all), Array(6).fill("Hello"));
+});
+
+test("files with the real server: asked once, kept with their names, read back whole, deleted; Details sees them", async (t) => {
+  const s = await setup(t, {}, {}, "code");
+  const { files } = s.win.openrender;
+  assert.deepEqual(JSON.parse(JSON.stringify(await files.list())).access, "ask");
+  assert.equal(questions.length, 0);
+  const bytes = new Uint8Array(300_000).map((_, i) => i % 251), name = "Überblick “4 May” & co.bin";
+  const all = await Promise.all([files.add(new File([bytes], name)), files.add(new File(["a;b\n1;2"], "prices.csv"), { shared: true }), files.add(new File(["x"], "x.txt"))]);
+  assert.equal(questions.length, 1);
+  assert.match(questions[0].text, /keep files\?/);
+  assert.deepEqual(all.map((f) => [f.name, f.type, f.shared, f.by, f.canDelete]), [[name, "application/octet-stream", false, "you", true], ["prices.csv", "text/csv", true, "you", true], ["x.txt", "text/plain", false, "you", true]]);
+  const back = await files.get(all[0].id);
+  assert.equal(back.name, name);
+  assert.deepEqual(new Uint8Array(await back.arrayBuffer()), bytes);
+  assert.equal((await files.get(all[1].id)).type, "text/csv");
+  assert.equal((await files.add(new File(["x"], "x.txt"))).already, true);
+  assert.equal(await code(files.add(new File([""], "none.txt"))), "empty");
+  assert.equal(await files.preview(all[0].id), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(await files.delete(all[2].id))), { id: all[2].id, deleted: true });
+  assert.equal(await code(files.get(all[2].id)), "no_file");
+  const l = await files.list();
+  assert.deepEqual([l.files.map((f) => f.name), l.access, l.kept], [[name], "yes", 1]);
+  assert.ok(l.room > 1e9 && l.used > 300_000);
+  const i = await (await fetch(`/api/artifacts/${s.id}/runtime`)).json();
+  assert.deepEqual([i.files.allowed, i.files.personal.files, i.files.shared.files], [true, 1, 1]);
+  // An older version's frame, as the server answers it.
+  const old = open(s.id, { hash: "h0" });
+  t.after(() => old.rt.detach());
+  assert.equal((await old.win.openrender.files.list()).access, "no");
 });
