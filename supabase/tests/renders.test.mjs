@@ -334,10 +334,10 @@ test("hosted: opening reads no version files, a write keeps them, and anything a
   const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h7b") });
   const page = await two.handle(req("GET", `/a/${made.id}`), ctx);
   assert.equal(page.status, 200);
-  assert.ok(!fs.existsSync(path.join(tmp, "h7b", A.user.id, "artifacts", made.id)), "the page itself loads nothing");
+  const dir = path.join(two.people.get(A.user.id).dataDir, "artifacts", made.id);
+  assert.ok(!fs.existsSync(dir), "the page itself loads nothing");
   const got = await two.handle(req("GET", `/a/${made.id}/files/assets/pic.png`), ctx);
   assert.ok(got.body.equals(pic));
-  const dir = path.join(tmp, "h7b", A.user.id, "artifacts", made.id);
   assert.ok(!fs.existsSync(path.join(dir, ".versions/blobs/old1")), "a read leaves version files in the bucket");
   const st = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/storage`), ctx));
   assert.ok(st.total >= pic.length + old.length, "storage still counts them");
