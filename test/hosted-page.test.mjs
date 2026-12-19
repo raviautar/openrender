@@ -39,7 +39,7 @@ test("an export asks for the doc as saved and sends pictures only where the serv
   info = { browser: true };
   assert.deepEqual(await urls("html", "t1"), ["GET /api/info", "GET /d/export?format=html&tab=t1"]);
   info = { browser: true, hosted: true };
-  assert.deepEqual(await urls("docx", null), ["GET /api/info", "GET /d", "GET /d/tabs/t1", "GET /d/tabs/t2", "GET /d/export?format=docx"]);
+  assert.deepEqual(await urls("docx", null), ["GET /api/info", "GET /d", "GET /d/tabs/t1", "GET /d/tabs/t2", "GET /d/export?format=docx&here=1"]);
   assert.deepEqual(await urls("pdf", "t1"), ["GET /d/export?format=pdf&tab=t1"], "a PDF is drawn by the server");
 });
 

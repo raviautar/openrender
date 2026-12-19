@@ -61,11 +61,18 @@ export async function tabTexts(base, tab = null) {
 
 const AS = { docx: "png", html: "svg" };
 export async function fetchExport(base, format, tab = null) {
-  const url = `${base}/export?format=${format}${tab ? `&tab=${encodeURIComponent(tab)}` : ""}`;
+  let url = `${base}/export?format=${format}${tab ? `&tab=${encodeURIComponent(tab)}` : ""}`;
   if (AS[format]) {
     let pictures = [];
-    // Pictures that can't be had are no reason for no file: the server says which diagrams went out as code.
-    try { if (needsDrawing(await json("/api/info"))) ({ pictures } = await picturesFor(await tabTexts(base, tab), { as: AS[format] })); } catch (e) { console.error(e); }
+    // Pictures that can't be had are no reason for no file: the server says which diagrams went out as code. here: all of
+    // them are drawn, so the hosted site doesn't ask its function with a browser (site/next.config.ts).
+    try {
+      if (needsDrawing(await json("/api/info"))) {
+        const got = await picturesFor(await tabTexts(base, tab), { as: AS[format] });
+        pictures = got.pictures;
+        if (!got.missed) url += "&here=1";
+      }
+    } catch (e) { console.error(e); }
     if (pictures.length) return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pictures }) });
   }
   return fetch(url);
