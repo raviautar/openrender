@@ -26,6 +26,8 @@ class Node0 {
   }
   removeChild(c) { const i = this.childNodes.indexOf(c); if (i >= 0) this.childNodes.splice(i, 1); c.parentNode = null; return c; }
   remove() { this.parentNode?.removeChild(this); }
+  before(...cs) { for (const c of cs) this.parentNode?.insertBefore(c, this); }
+  after(...cs) { const at = this.nextSibling; for (const c of cs) this.parentNode?.insertBefore(c, at); }
   replaceWith(n) { const p = this.parentNode; if (!p) return; p.insertBefore(n, this); p.removeChild(this); }
   contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; }
   compareDocumentPosition(other) {

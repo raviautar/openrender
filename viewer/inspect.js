@@ -18,6 +18,7 @@ import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 import { checkFile, isLater, keepTrying } from "./save-wait.js";
 import { insideWords } from "./comment-area.js";
+import { firstLevel, placeOf, kidsOf, inRows } from "./walk.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
@@ -67,6 +68,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (m.type === "reply") { const w = waits.get(m.req); if (w && ev.source === w.win) { waits.delete(m.req); w.done(m.data); } return; }
     if (!B.saidByBoard(ev, m.board, D.frameWindow(m.board), I.editing ? I.file : draft?.file)) return;
     if (m.type === "edited") onEdited(m);
+    // F6 in the words: they are kept, and the keyboard goes on to the next area of the page.
+    if (m.type === "area") D.fire?.("area", m.back ? -1 : 1);
     // The words of the element being typed in, as they are now: saved at once if the page is left meanwhile.
     if (m.type === "typing" && m.board === I.file) { draft = { file: m.board, path: m.path, text: String(m.text) }; reframe(); }
     // A shortcut pressed while typing in the board (bold, a list, bigger text...).
@@ -245,6 +248,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     more?.selected();
     draw();
     emit();
+    level().catch(() => {});      // which of its level it is, for tell()
   }
 
   // The style attribute as the file has it (the live board's own style reads colours back as rgb()).
@@ -305,19 +309,74 @@ export function initInspect(D, { readOnly = false } = {}) {
     emit();
   }
 
-  // Escape: out of typing (the words kept), then the parent, then out of the board.
+  // Escape: out of typing (the words kept), then a level up, then out to the board itself.
   function escape() {
     if (I.editing) { ask(I.file, "stop-edit", { keep: true }); return; }
     if (closePop()) return;
-    let run = I.run.slice(0, -1);
-    const m = models.get(I.file);
-    const up = async () => {
-      const mm = await m;
-      while (run.length && mm?.byRun.get(pathKey(run))?.tag === "x-dc") run = run.slice(0, -1);
-      if (!run.length) exit(); else select(I.file, run);
-    };
-    up();
+    levelUp();
   }
+
+  // ---------- its levels, by keyboard (keyboard.js): along one, into an element, out of it
+
+  async function levelUp() {
+    if (!I.active) return false;
+    const { file, run } = I, m = await model(file).catch(() => null);
+    if (!I.active || I.file !== file) return false;
+    const at = m && placeOf(m.nodes, run);
+    if (at?.parent) await select(file, at.parent.run);
+    else { exit(); D.leftBoard?.(file); }
+    return true;
+  }
+  // Elements in reading order: by where they are on the board, which for ones placed freely isn't their order in the file.
+  async function inOrder(file, nodes) {
+    const rects = nodes.length > 1 ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
+    const list = nodes.map((node, i) => ({ node, run: node.run, b: rects?.[i] || null }));
+    if (!rects) return list;
+    // (Not drawn, or of no size: nothing to go to.)
+    const seen = list.filter((x) => x.b && (x.b.w || x.b.h));
+    return inRows(seen.length ? seen : list.map((x) => ({ ...x, b: x.b || { x: 0, y: 0, w: 0, h: 0 } })), (x) => x.b);
+  }
+  // The level of what is selected: {items, at}.
+  async function level() {
+    if (!I.active) return null;
+    const { file, run } = I, m = await model(file).catch(() => null), at = m && placeOf(m.nodes, run);
+    if (!at) return null;
+    const items = await inOrder(file, at.list);
+    nth = { run: pathKey(run), file, i: items.findIndex((x) => pathKey(x.run) === pathKey(run)), n: items.length };
+    return { items, at: nth.i };
+  }
+  let nth = null;
+  async function enterFirst(file) {
+    if (!(await frameReady(file))) { toast("That board did not load"); return false; }
+    const m = await model(file).catch(() => null);
+    const items = m ? await inOrder(file, firstLevel(m.nodes)) : [];
+    if (!items.length) return false;
+    await select(file, items[0].run);
+    return true;
+  }
+  // Return: into the words of a text, else to the first thing it holds.
+  async function into() {
+    if (!I.active) return false;
+    if (textual()) { editText(); return true; }
+    const { file, run } = I, m = await model(file).catch(() => null), at = m && placeOf(m.nodes, run);
+    const items = at ? await inOrder(file, kidsOf(at.node)) : [];
+    if (!items.length) return false;
+    await select(file, items[0].run);
+    return true;
+  }
+  // What a screen reader is told of it.
+  function tell() {
+    if (!I.active || !I.info) return null;
+    const here = nth && nth.file === I.file && nth.run === pathKey(I.run) && nth.i >= 0 ? nth : null;
+    const r = I.info.rect, title = D.canvas.boards[I.file]?.title;
+    return { key: I.file + "|" + pathKey(I.run), name: describe(), box: { x: r.x, y: r.y, w: r.w, h: r.h }, nth: here ? `${here.i + 1} of ${here.n}` : "", more: [I.node?.locked ? "locked" : "", I.tableSel ? `the ${I.tableSel.kind || "row"} selected` : ""].filter(Boolean).join(", "), in: title || "" };
+  }
+  const comment = () => {
+    if (!I.active || !D.hooks.commentElement) return false;
+    const r = I.info.rect;
+    D.hooks.commentElement(I.file, r.x + r.w - 6, r.y + 6, describe());
+    return true;
+  };
 
   // ---------- the marks: the outline, its handles, and the bar above
 
@@ -476,11 +535,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       }); break;
       case "link": linkPop(anchor); break;
       case "lock": commit({ attrs: { "data-oa-locked": I.node?.locked ? null : "" } }, I.node?.locked ? "Unlock" : "Lock", { lockToggle: true }); break;
-      case "comment": {
-        const r = I.info.rect;
-        D.hooks.commentElement?.(I.file, r.x + r.w - 6, r.y + 6, describe());
-        break;
-      }
+      case "comment": comment(); break;
       case "panel": D.hooks.openPanel?.("properties"); break;
       case "addpic": D.addPicture?.(); break;
     }
@@ -1018,6 +1073,9 @@ export function initInspect(D, { readOnly = false } = {}) {
     typeAt(w) { const b = I.active && D.canvas.boards[I.file]; if (b) editText({ at: { x: w.x - b.x, y: w.y - b.y } }); },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
+    level, enterFirst, into, levelUp, tell, comment,
+    menuHere: () => more.menuHere(),
+    order: (d) => more.step(d),
     enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore, settled,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).

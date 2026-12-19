@@ -20,6 +20,7 @@ import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
+import { singleKeys } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1661,6 +1662,7 @@ export function initBoardEdit(D) {
       startEdit(one, { replace: key });
       return;
     }
+    if (!singleKeys()) return;
     const tools = { v: "select", h: "hand", t: "text", f: "section", "#": "section", s: "sticky", p: "draw", r: "shape", l: "connector" };
     const t = tools[key.toLowerCase()] || tools[key];
     if (t && (!e.shiftKey || key === "#")) setTool(t);
@@ -1873,5 +1875,9 @@ export function initBoardEdit(D) {
     cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
     selection: () => [...E.sel],
     select: (ids) => setSel(ids),
+    // For the keyboard (keyboard.js).
+    busy: () => !!E.act, typing: () => !!E.editing,
+    editWords(id) { const it = item(id); if (D.readOnly || !it || it.locked || !(TEXTY.has(it.kind) || it.kind === "section" || it.kind === "connector")) return false; startEdit(id); return true; },
+    menuHere: (id, x, y) => openMenu(null, menuItems(id), { x, y, keys: true }),
   };
 }

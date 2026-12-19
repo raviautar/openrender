@@ -12,7 +12,8 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH } from "./notes.js";
-import { singleKeys } from "./keys.js";
+import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
+import { inRows } from "./walk.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
 import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
@@ -22,7 +23,7 @@ import { claimClipboard, initPictures } from "./pictures.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const mod = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
+const mod = modOf;
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+").replace("⌫", "Del"));
 const RO_TIP = "Read-only. Duplicate to edit.";
 const CLIP = "openrender/canvas";
@@ -1276,14 +1277,6 @@ export function initEdit(D) {
   }
 
   // step: past the next one on this page only (Bring forward, Send backward), not all the way.
-  // "]" or "[" for a bracket key: by the letter typed, or, when Option on a Mac types another one (‘ “), by the key
-  // itself, except where that key types + or = (German, Nordic layouts: ⌘+ is zoom there, not Bring forward).
-  function bracketOf(e) {
-    if (e.key === "]" || e.key === "[") return e.key;
-    if (!IS_MAC || !e.altKey || /^[+=*~±≠]$/.test(e.key)) return null;
-    return e.code === "BracketRight" ? "]" : e.code === "BracketLeft" ? "[" : null;
-  }
-
   function reorder(front, step = false) {
     const ids = [...E.sel].filter((k) => keyType(k) === "note").map(keyName);
     if (!ids.length) { if (E.sel.size) toast("Artboards always sit behind stickies and shapes"); return; }
@@ -1698,7 +1691,7 @@ export function initEdit(D) {
     if (document.body.classList.contains("vh-viewing")) return;
     // Keys typed while words of a board are opening for typing go in after the first (inspect.js).
     if (D.inside?.takeKey(e)) return;
-    const key = e.key;
+    const key = e.key, is = keysOf("design", e);
     // Space and Enter on a focused button press it (Share, Play, a tool): they are not the design's keys then.
     if ((key === " " || key === "Enter") && e.target.closest?.("button, a[href], [role=option], [role=menuitem]")) return;
     if (key === " " && !mod(e)) {
@@ -1707,7 +1700,7 @@ export function initEdit(D) {
       return;
     }
     // Z held: click or drag to zoom.
-    if ((key === "z" || key === "Z") && !mod(e) && !e.altKey && !e.shiftKey && singleKeys()) {
+    if (is.has("zoomHold")) {
       if (!E.zoomKey) { E.zoomKey = true; stage.classList.add("zooming"); }
       return;
     }
@@ -1732,122 +1725,83 @@ export function initEdit(D) {
       || (mod(e) && !e.altKey && (["d", "g", "x"].includes(key.toLowerCase()) || (key.toLowerCase() === "l" && e.shiftKey))))) {
       if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only: Duplicate to edit in the ⋯ menu makes a copy you can change"); }
     }
-    if (mod(e)) {
-      const k = key.toLowerCase();
-      // Text shortcuts on a selected sticky or text: bold, italic, bigger and smaller.
-      const one = E.sel.size === 1 ? [...E.sel][0] : null;
-      const note = one && keyType(one) === "note" ? itemOf(one) : null;
-      if (note && !D.readOnly && !e.altKey && ["sticky", "title1"].includes(kindOf(note))) {
-        const sticky = kindOf(note) === "sticky";
-        if (k === "b" && !e.shiftKey) { e.preventDefault(); setNotes({ bold: sticky ? (note.bold ? null : true) : note.bold === false }, "Bold"); return; }
-        if (k === "i" && !e.shiftKey) { e.preventDefault(); setNotes({ italic: note.italic ? null : true }, "Italic"); return; }
-        if (e.shiftKey && (e.code === "Period" || e.code === "Comma")) {
-          e.preventDefault();
-          const sizes = (sticky ? STICKY_SIZES : TEXT_SIZES).map((s) => s[1]);
-          const size = Number(note.size) || (sticky ? 20 : 75);
-          const next = e.code === "Period" ? sizes.find((s) => s > size) ?? size : [...sizes].reverse().find((s) => s < size) ?? size;
-          if (next !== size) setNotes({ size: next }, e.code === "Period" ? "Bigger text" : "Smaller text");
-          return;
-        }
-      }
-      if (k === "z" || (k === "y" && !IS_MAC)) {
+    const boards = () => [...E.sel].filter((s) => keyType(s) === "board");
+    const take = (fn) => { e.preventDefault(); fn?.(); };
+    // Text shortcuts on a selected sticky or text: bold, italic, bigger and smaller.
+    const one = E.sel.size === 1 ? [...E.sel][0] : null;
+    const note = one && keyType(one) === "note" ? itemOf(one) : null;
+    if (note && !D.readOnly && ["sticky", "title1"].includes(kindOf(note))) {
+      const sticky = kindOf(note) === "sticky";
+      if (is.has("bold")) return take(() => setNotes({ bold: sticky ? (note.bold ? null : true) : note.bold === false }, "Bold"));
+      if (is.has("italic")) return take(() => setNotes({ italic: note.italic ? null : true }, "Italic"));
+      if (is.has("bigger") || is.has("smaller")) {
         e.preventDefault();
-        if (k === "y" || e.shiftKey) D.redo(); else D.undo();
+        const sizes = (sticky ? STICKY_SIZES : TEXT_SIZES).map((s) => s[1]), up = is.has("bigger");
+        const size = Number(note.size) || (sticky ? 20 : 75);
+        const next = up ? sizes.find((s) => s > size) ?? size : [...sizes].reverse().find((s) => s < size) ?? size;
+        if (next !== size) setNotes({ size: next }, up ? "Bigger text" : "Smaller text");
         return;
       }
-      if (k === "c" && e.shiftKey) {
-        e.preventDefault();
-        const boards = [...E.sel].filter((s) => keyType(s) === "board");
-        if (boards.length === 1) copyBoardPng(keyName(boards[0])); else toast("Select one artboard to copy it as PNG");
-        return;
-      }
-      // With Option, C and V are Copy and Paste properties inside an artboard; on the design they are nothing, not a copy.
-      if (k === "c" && !e.altKey) { e.preventDefault(); copy(); return; }
-      if (k === "x" && !e.altKey && !e.shiftKey && E.sel.size && !D.readOnly) {
-        e.preventDefault();
-        // Locked ones stay where they are, and out of the copy (it would paste a second of them).
-        const keys = [...E.sel].filter((x) => !isLocked(x));
-        if (!keys.length) { toast("Locked: unlock it to cut it"); return; }
-        // A paste pressed meanwhile waits for the delete too, so the cut's own names are free for it.
-        const p = copy("Cut", keys, { cut: true }).then(() => del(keys, "Cut"));
-        E.copying = p;
-        p.finally(() => { if (E.copying === p) E.copying = null; });
-        return;
-      }
-      if (k === "v" && !e.altKey) { pasteKey(); return; }
-      if (k === "d") { e.preventDefault(); duplicate(); return; }
-      if (k === "a") { e.preventDefault(); setSel(allKeysOnPage()); return; }
-      if (k === "l" && e.altKey || e.code === "KeyL" && e.altKey) {
-        e.preventDefault();
-        const boards = [...E.sel].filter((s) => keyType(s) === "board");
-        if (boards.length === 1) copyLink(keyName(boards[0]));
-        else toast("Select one artboard to copy its link");
-        return;
-      }
-      // ⇧⌘L, as in Figma; ⌘L alone stays the browser's (the address bar).
-      if (k === "l" && e.shiftKey) { e.preventDefault(); toggleLock(); return; }
-      if (k === "g" || e.code === "KeyG") { e.preventDefault(); if (e.shiftKey) ungroup(); else group(); return; }
-      // ⌘] and ⌘[ one step forward or back, with Option all the way; never the browser's Back and Forward here.
-      const br = bracketOf(e);
-      if (br) {
-        e.preventDefault();
-        if (E.sel.size && !D.readOnly) reorder(br === "]", !e.altKey);
-        return;
-      }
+    }
+    if (is.has("undo")) return take(D.undo);
+    if (is.has("redo")) return take(D.redo);
+    if (is.has("copyPng")) return take(() => { const b = boards(); if (b.length === 1) copyBoardPng(keyName(b[0])); else toast("Select one artboard to copy it as PNG"); });
+    if (is.has("copy")) return take(copy);
+    if (is.has("cut")) {
+      if (!E.sel.size || D.readOnly) return;
+      e.preventDefault();
+      // Locked ones stay where they are, and out of the copy (it would paste a second of them).
+      const keys = [...E.sel].filter((x) => !isLocked(x));
+      if (!keys.length) { toast("Locked: unlock it to cut it"); return; }
+      // A paste pressed meanwhile waits for the delete too, so the cut's own names are free for it.
+      const p = copy("Cut", keys, { cut: true }).then(() => del(keys, "Cut"));
+      E.copying = p;
+      p.finally(() => { if (E.copying === p) E.copying = null; });
       return;
     }
-    if (e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) {
-      // ⇧⌥H, ⇧⌥V: space what is selected out evenly, across or down.
-      if (!D.readOnly) { e.preventDefault(); distributeSel(e.code === "KeyH" ? "x" : "y"); }
-      return;
-    }
-    if (e.altKey) {
-      // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: line up what is selected.
-      const a = { KeyA: "left", KeyH: "center", KeyD: "right", KeyW: "top", KeyV: "middle", KeyS: "bottom" }[e.code];
-      if (a && !D.readOnly && E.sel.size) { e.preventDefault(); alignSel(a); }
-      return;
-    }
+    if (is.has("paste")) { pasteKey(); return; }
+    if (is.has("duplicate")) return take(duplicate);
+    if (is.has("all")) return take(() => setSel(allKeysOnPage()));
+    if (is.has("copyLink")) return take(() => { const b = boards(); if (b.length === 1) copyLink(keyName(b[0])); else toast("Select one artboard to copy its link"); });
+    // ⇧⌘L, as in Figma; ⌘L alone stays the browser's (the address bar).
+    if (is.has("lock")) return take(toggleLock);
+    if (is.has("ungroup")) return take(ungroup);
+    if (is.has("group")) return take(group);
+    // ⌘] and ⌘[ one step forward or back, ] and [ (or with Option) all the way; never the browser's Back and Forward here.
+    const way = ["front", "back", "forward", "backward"].find((w) => is.has(w));
+    if (way && (E.sel.size || mod(e))) return take(() => { if (E.sel.size && !D.readOnly) reorder(way === "front" || way === "forward", way.endsWith("ward")); });
+    // ⇧⌥H, ⇧⌥V: space what is selected out evenly, across or down.
+    if (is.has("spaceAcross") || is.has("spaceDown")) { if (!D.readOnly) take(() => distributeSel(is.has("spaceAcross") ? "x" : "y")); return; }
+    // ⌥A, ⌥H, ⌥D, ⌥W, ⌥V, ⌥S: line up what is selected.
+    const line = ["Left", "Center", "Right", "Top", "Middle", "Bottom"].find((w) => is.has("align" + w));
+    if (line) { if (!D.readOnly && E.sel.size) take(() => alignSel(line.toLowerCase())); return; }
     if (key === "Escape") {
       if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} a.cancel?.(); renderOverlay(); return; }
       if (D.playing()) { D.stopPlay(); return; }
       if (E.pop) { closePop(); return; }
       if (D.inside?.active) { D.inside.escape(); return; }
       if (E.tool !== "select") { setTool("select"); return; }
-      setSel([]);
+      walk.up();
       return;
     }
+    if (mod(e) || e.altKey) return;
     if (D.inside?.active) {
-      if (key === "Enter") { e.preventDefault(); D.inside.editText(); }
-      if (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")) e.preventDefault();
-      if (key !== "Enter" && key !== "Delete" && key !== "Backspace" && !key.startsWith("Arrow")) { /* tool keys below */ } else return;
+      if (is.has("in")) { e.preventDefault(); D.inside.editText(); }
+      if (is.has("delete") || key.startsWith("Arrow")) e.preventDefault();
+      if (is.has("in") || is.has("delete") || key.startsWith("Arrow")) return;      // (tool keys below)
     }
-    if (key === "Delete" || key === "Backspace") { e.preventDefault(); del(); return; }
-    // ] and [ bring a selected sticky, shape or line to the front or send it to the back, as inside an artboard.
-    if ((key === "]" || key === "[") && !mod(e) && !e.altKey && E.sel.size && !D.readOnly && singleKeys()) { e.preventDefault(); reorder(key === "]"); return; }
-    if (key.startsWith("Arrow") && E.sel.size) {
+    if (is.has("delete")) return take(() => del());
+    if ((is.has("nudge") || is.has("nudgeMore")) && E.sel.size) {
       e.preventDefault();
       if (D.readOnly) return;
-      const step = e.shiftKey ? 10 : 1;
+      const step = is.has("nudgeMore") ? 10 : 1;
       nudge(key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0, key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0);
       return;
     }
-    if (key === "F2") {
-      const boards = [...E.sel].filter((s) => keyType(s) === "board");
-      if (boards.length === 1) { e.preventDefault(); rename(keyName(boards[0])); }
-      return;
-    }
-    if (key === "Enter" && E.sel.size === 1 && !D.readOnly) {
-      const k = [...E.sel][0];
-      const kind = keyType(k) === "note" ? kindOf(itemOf(k)) : null;
-      if (kind === "sticky" || kind === "title1") { e.preventDefault(); startEdit({ id: keyName(k), note: S.data.notes[keyName(k)] }); }
-      return;
-    }
-    if (!singleKeys()) return;
-    const tools = { v: "select", h: "hand", t: "text", a: "artboard", s: "sticky", p: "pen", r: "rect", o: "oval" };
-    const lower = key.toLowerCase();
-    if (lower === "l") { setTool(e.shiftKey ? "arrow" : "line"); return; }
-    if (lower === "t" && e.shiftKey) { setTool("table"); return; }
-    if (tools[lower] && !e.shiftKey) setTool(tools[lower]);
+    if (is.has("rename")) { const b = boards(); if (b.length === 1) take(() => rename(keyName(b[0]))); return; }
+    if (is.has("in")) { if (note && !D.readOnly && ["sticky", "title1"].includes(kindOf(note))) take(() => walk.into()); return; }
+    const tool = Object.keys(TOOLS).concat(Object.keys(SHAPES)).find((t) => is.has(t));
+    if (tool) setTool(tool);
   });
   document.addEventListener("keyup", (e) => {
     if (e.key === " ") { E.space = false; stage.classList.remove("space"); }
@@ -1914,6 +1868,86 @@ export function initEdit(D) {
       .flatMap(({ k, d }) => moveOps(items.filter((x) => topOf(x.k) === k).flatMap((x) => units[x.k].keys), axis === "x" ? d : 0, axis === "y" ? d : 0));
     if (ops.length) D.commit(ops, { label: "Space out" });
   }
+
+  // ---------- along the artboards, notes and shapes by keyboard (keyboard.js)
+
+  // What Tab goes along: in reading order, a group as one. Inside a group, its own things.
+  const GROUP_WORD = "Group", NOTE_WORDS = { sticky: "Sticky note", title1: "Text", rect: "Rectangle", oval: "Ellipse", line: "Line", arrow: "Arrow", pen: "Drawing", image: "Picture" };
+  function unitsOnPage() {
+    const by = new Map();
+    for (const k of allKeysOnPage()) { const id = groupOf(k) || k; if (!by.has(id)) by.set(id, []); by.get(id).push(k); }
+    return inRows([...by.values()].map((keys) => ({ keys, b: union(keys) })).filter((u) => u.b), (u) => u.b);
+  }
+  const inGroup = () => { const k = [...E.sel][0]; return E.sel.size === 1 && withGroups([k]).length > 1 ? inRows(withGroups([k]).map((m) => ({ keys: [m], b: boundsOf(m) })).filter((u) => u.b), (u) => u.b) : null; };
+  function nameOf(k) {
+    const it = itemOf(k);
+    if (keyType(k) === "board") return `Artboard “${it.title || keyName(k).replace(/\.dc\.html$/, "")}”`;
+    const word = NOTE_WORDS[kindOf(it)] || "Note", ends = isLine(it) && [it.from, it.to].some((e) => e && itemOf(e));
+    const words = String(it.text || it.alt || "").replace(/\s+/g, " ").trim();
+    const end = (e) => (e && itemOf(e) ? nameOf(e) : "nothing");
+    return ends ? `${word} from ${end(it.from)} to ${end(it.to)}` : words ? `${word} “${words.length > 60 ? words.slice(0, 59) + "…" : words}”` : word;
+  }
+  // In sight: as little of a move as shows all of it, smaller only when it doesn't fit.
+  function bringIntoView(b) {
+    const W = stage.clientWidth, H = stage.clientHeight, pad = 48, p = D.toScreen(b.x, b.y), w = b.w * S.z, h = b.h * S.z;
+    if (p.x >= 0 && p.y >= 0 && p.x + w <= W && p.y + h <= H) return;
+    if (w > W - 2 * pad || h > H - 2 * pad) { D.zoomToBox(b, pad, S.z); return; }
+    const dx = p.x < pad ? pad - p.x : Math.min(0, W - pad - p.x - w), dy = p.y < pad ? pad - p.y : Math.min(0, H - pad - p.y - h);
+    D.setView(S.z, S.tx + dx, S.ty + dy);
+  }
+  const walk = {
+    level() {
+      const items = inGroup() || unitsOnPage();
+      return { items, at: items.findIndex((u) => u.keys.some((k) => E.sel.has(k))), round: !!inGroup() };
+    },
+    pick(u) { setSel(u.keys); bringIntoView(u.b); },
+    into() {
+      const keys = [...E.sel], k = keys[0];
+      if (!keys.length) { const u = unitsOnPage()[0]; if (u) walk.pick(u); return !!u; }
+      if (keys.length > 1) { if (!isOneGroup(keys)) return false; const u = inRows(keys.map((m) => ({ keys: [m], b: boundsOf(m) })).filter((x) => x.b), (x) => x.b)[0]; walk.pick(u); return true; }
+      if (keyType(k) === "board") return D.inside ? D.inside.enterFirst(keyName(k)) : false;
+      const n = itemOf(k);
+      if (D.readOnly || n.locked || !["sticky", "title1"].includes(kindOf(n))) return false;
+      startEdit({ id: keyName(k), note: S.data.notes[keyName(k)] });
+      return true;
+    },
+    up() {
+      const k = [...E.sel][0], whole = k && E.sel.size === 1 ? withGroups([k]) : [];
+      if (!k) return false;
+      setSel(whole.length > 1 ? whole : []);
+      return true;
+    },
+    menu() {
+      const k = [...E.sel][0], r = stage.getBoundingClientRect(), b = k && union([...E.sel]);
+      const p = b ? D.toScreen(b.x + Math.min(24 / S.z, b.w / 2), b.y + Math.min(24 / S.z, b.h / 2)) : { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
+      const x = r.left + Math.max(8, Math.min(stage.clientWidth - 8, p.x)), y = r.top + Math.max(8, Math.min(stage.clientHeight - 8, p.y));
+      openMenu(null, menuFor(k, k ? null : D.toWorld(x, y)), { x, y, keys: true, label: k ? (E.sel.size > 1 ? `${E.sel.size} selected` : nameOf(k)) : "The page" });
+    },
+    // A sticky or a shape: one step over or under the others. An artboard: its place with the one beside it in reading order.
+    order(d) {
+      const keys = [...E.sel];
+      if (!keys.length || D.readOnly) return;
+      if (keys.every((k) => keyType(k) === "note")) { reorder(d > 0, true); return; }
+      if (keys.some(isLocked)) { toast("Locked: unlock it to move it"); return; }
+      const units = unitsOnPage().filter((u) => u.keys.some((k) => keyType(k) === "board")), i = units.findIndex((u) => u.keys.includes(keys[0]));
+      const a = units[Math.min(i, i + d)], b = units[Math.max(i, i + d)];
+      if (i < 0 || !a || !b) return;
+      if (a.keys.concat(b.keys).some(isLocked)) { toast("Locked ones stay where they are"); return; }
+      // In one row the gap between them stays; else they take each other's place.
+      const row = b.b.x >= a.b.x + a.b.w, dx = row ? b.b.x + b.b.w - a.b.w - a.b.x : b.b.x - a.b.x;
+      if (D.commit([...moveOps(a.keys, dx, b.b.y - a.b.y), ...moveOps(b.keys, a.b.x - b.b.x, a.b.y - b.b.y)], { label: "Change the order" })) bringIntoView(union(keys));
+    },
+    comment() { const k = [...E.sel][0]; if (!k || !D.hooks.comment) return false; D.hooks.comment(k); return true; },
+    tell() {
+      const keys = [...E.sel];
+      if (!keys.length) return null;
+      const l = walk.level(), one = isOneGroup(keys), many = keys.length > 1;
+      return {
+        key: keys.join("\n"), box: union(keys), nth: many && !one ? "" : `${l.at + 1} of ${l.items.length}`, more: keys.every(isLocked) ? "locked" : "",
+        name: one ? `${GROUP_WORD} of ${keys.length}` : many ? `${keys.length} selected` : nameOf(keys[0]),
+      };
+    },
+  };
 
   // ---------- the tool pill
 
@@ -1987,7 +2021,7 @@ export function initEdit(D) {
   buildToolbar();
 
   return {
-    labelDown, boardMenu, rename,
+    labelDown, boardMenu, rename, walk, typing: () => !!E.editing,
     // A contextmenu on a board's name: through the pan gesture, so a right-drag from there opens no menu.
     contextMenu: (e, opts) => panner.menu(e, opts),
     framePointer,

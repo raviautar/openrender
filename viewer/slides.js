@@ -14,7 +14,8 @@ import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
-import { singleKeys, K } from "./keys.js";
+import { pressed, K } from "./keys.js";
+import { initKeyboard } from "./keyboard.js";
 import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
@@ -185,7 +186,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   notesBox.append(notesTa);
   const grid = el("div", { id: "slide-grid", hidden: "" });
   const layoutBar = el("div", { id: "layout-bar", hidden: "" });
-  document.body.append(strip, notesBox, grid);
+  // In the page as it reads: the strip, the slide, its notes.
+  stage.before(strip);
+  stage.after(grid, notesBox);
   stage.append(layoutBar);
   const box = el("div", { class: "slide-box board" });
   world.append(box);
@@ -230,7 +233,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // ---------- what the editor (inspect.js) works with: the slide as a board
 
   const D = {
-    S, stage, CLIENT, hooks, on, fire,
+    kind: "slides", S, stage, CLIENT, hooks, on, fire,
     get readOnly() { return readOnly; },
     get id() { return A.id; },
     get z() { return S.z; },
@@ -560,6 +563,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const list = slides();
     const want = list.map((s) => s.file);
     const have = [...stripList.querySelectorAll(".strip-item")].map((li) => li.dataset.file);
+    const held = inStrip();
     if (want.join("|") !== have.join("|") || !stripList.childElementCount) {
       stripList.replaceChildren(...list.map((s) => stripItem(s)));
       if (!readOnly) {
@@ -571,10 +575,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }
     for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li);
     stripList.querySelector(".strip-item.on")?.scrollIntoView({ block: "nearest" });
+    if (held) toStrip();
+  }
+  // The keyboard on a slide in the strip, and put there: it goes along with the slide shown.
+  const inStrip = () => !!document.activeElement?.closest?.("#slide-strip .thumb");
+  function toStrip() {
+    const th = stripList.querySelector(".strip-item.on .thumb");
+    if (!th || !S.strip || S.view === "grid") return false;
+    if (document.activeElement !== th) th.focus({ preventScroll: true });
+    return true;
   }
   function stripItem(s) {
     const li = el("li", { class: "strip-item", "data-file": s.file, draggable: readOnly ? "false" : "true" });
-    li.innerHTML = `<span class="num"></span><div class="thumb" role="button" tabindex="0"><div class="thumb-in"></div></div><button type="button" class="icon-btn strip-more" aria-label="Slide actions" aria-haspopup="menu">${icon("more", 15)}</button>`;
+    li.innerHTML = `<span class="num"></span><div class="thumb" role="button" tabindex="-1"><div class="thumb-in"></div></div><button type="button" class="icon-btn strip-more" tabindex="-1" aria-label="Slide actions" aria-haspopup="menu">${icon("more", 15)}</button>`;
     li.querySelector(".thumb").addEventListener("click", () => { const i = indexOf(s.file); if (i >= 0) go(i); });
     li.querySelector(".strip-more").addEventListener("click", (e) => { e.stopPropagation(); const i = indexOf(s.file); if (i >= 0) { go(i); openMenu(e.currentTarget, slideMenu(i)); } });
     li.addEventListener("contextmenu", (e) => { e.preventDefault(); const i = indexOf(s.file); if (i >= 0) { go(i); openMenu(null, slideMenu(i), { x: e.clientX, y: e.clientY }); } });
@@ -590,7 +603,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     li.classList.toggle("on", i === S.cur);
     li.classList.toggle("skip", !!s.skip);
     li.querySelector(".num").textContent = String(i + 1);
-    li.querySelector(".thumb").setAttribute("aria-label", `Slide ${i + 1}${s.skip ? " (skipped)" : ""}`);
+    const th = li.querySelector(".thumb"), on = i === S.cur;
+    th.setAttribute("aria-label", `Slide ${i + 1} of ${slides().length}${s.skip ? ", skipped" : ""}`);
+    // The strip is one stop for Tab, on the slide shown, and its ⋯; the arrows go along it.
+    if (on) th.setAttribute("aria-current", "true"); else th.removeAttribute("aria-current");
+    for (const b of [th, li.querySelector(".strip-more")]) b.setAttribute("tabindex", on ? "0" : "-1");
     fillThumb(li.querySelector(".thumb-in"), s.file, li._visible);
   }
   function renderStripItem(file) {
@@ -681,7 +698,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
 
   function moveSlide(id, by) {
-    run(() => [{ op: "slide.move", slide: id, index: Math.max(0, indexOf(id) + by) }], "Move slide").then(() => go(indexOf(id)));
+    return run(() => [{ op: "slide.move", slide: id, index: Math.max(0, indexOf(id) + by) }], "Move slide").then(() => go(indexOf(id)));
   }
 
   // ---------- speaker notes: saved a moment after the typing stops, and at once when anything else is done. Until the
@@ -1017,6 +1034,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (only && e !== only) return;
       if (!e) { toast(`Nothing to ${verb}`); return; }
       S[from].pop();
+      KB.speaker.note(`${verb === "undo" ? "Undid" : "Redid"} ${e.label ? `“${e.label}”` : "a change"}`);
       e.toast?.remove();
       if (e.ops) {
         // Notes typed here on a slide just added go with it, and come back with it.
@@ -1355,6 +1373,61 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   // ---------- keys
 
+  // By keyboard (keyboard.js): the slide is one thing on the stage; Return goes into it.
+  const KB = initKeyboard({
+    kind: "slides", stage, strip: inStrip,
+    off: () => S.presenting || document.body.classList.contains("vh-viewing"),
+    typing: () => !!inside.state.editing || !!S.entering,
+    holds: () => inside.active,
+    async level() {
+      if (inside.active) return { ...((await inside.level()) || { items: [], at: -1 }), round: true };
+      return stage.classList.contains("commenting") && current() ? { items: [{}], at: -1 } : null;
+    },
+    pick: (it) => (it.run ? inside.select(inside.state.file, it.run) : KB.into()),
+    into: () => KB.into(),
+    async up() {
+      if (inside.active) return inside.levelUp();
+      if (S.all) { clearAll(); return true; }
+      return toStrip();
+    },
+    menu() {
+      if (inside.active) return inside.menuHere();
+      if (!current()) return null;
+      const on = stripList.querySelector(".strip-item.on .thumb"), r = (S.strip && S.view === "one" && on ? on : stage).getBoundingClientRect();
+      return openMenu(null, slideMenu(S.cur), { x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(40, r.height / 2), keys: true, label: `Slide ${S.cur + 1}` });
+    },
+    order(d) {
+      if (inside.active) return inside.order(d);
+      const s = current(), to = S.cur + d;
+      return s && !readOnly && to >= 0 && to < slides().length ? moveSlide(s.id, d) : null;
+    },
+    comment() {
+      if (inside.active) return inside.comment();
+      if (!current() || !hooks.commentElement) return false;
+      hooks.commentElement(curFile(), S.w / 2, 60, null);
+      return true;
+    },
+    tell() {
+      const here = inside.tell();
+      if (here || !current()) return here;
+      return { key: current().id, name: `Slide ${S.cur + 1} of ${slides().length}`, more: current().skip ? "skipped" : "", mute: inStrip() };
+    },
+    quiet: () => !!inside.state.editing || !!inside.state.dragging || S.presenting,
+  });
+  KB.into = async () => {
+    if (inside.active) return inside.into();
+    if (!current() || S.view !== "one") return false;
+    clearAll();
+    const at = document.activeElement?.closest?.(".strip-item"), n = at ? indexOf(at.dataset.file) : -1;
+    if (n >= 0 && n !== S.cur) go(n);
+    stage.focus({ preventScroll: true });
+    return inside.enterFirst(curFile());
+  };
+  inside.onChange(KB.speaker.update);
+  on("render", KB.speaker.update);
+  on("area", (d) => KB.nextArea(d));
+
+  const mods = (e) => e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
   function menuOpen() { return !!document.querySelector(".menu, .layout-pop"); }
   function onFrameKey(m) {
     // A key pressed with the slide's frame focused (it has the keyboard after typing).
@@ -1364,93 +1437,66 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (S.presenting || composing(e)) return;
     if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || menuOpen()) return;
     if (document.querySelector("#find-bar:not([hidden]) input") === document.activeElement) return;
-    const mod = e.metaKey || e.ctrlKey;
-    const k = e.key;
+    const mod = e.metaKey || e.ctrlKey, k = e.key, is = pressed("slides", e);
+    const take = (fn) => { e.preventDefault(); fn(); };
     // Typing in a text that is not ready yet (or has not got the keyboard yet): the key is kept for it.
     if (inside.takeKey(e)) return;
     // A click's selection still on its way: the key waits for it.
     if (S.entering && !mod && !e.altKey && (k.length === 1 || k === "Backspace" || k === "Delete" || k === "Enter") && !readOnly) {
-      e.preventDefault();
-      (S.heldKeys ||= []).push({ key: k, code: e.code, shift: e.shiftKey });
-      return;
+      return take(() => (S.heldKeys ||= []).push({ key: k, code: e.code, shift: e.shiftKey }));
     }
     // ⌘A: every element of the slide, never the page's own words.
-    if (mod && !e.altKey && !e.shiftKey && k.toLowerCase() === "a") { e.preventDefault(); if (S.view === "one" && current()) selectAll(); return; }
+    if (is.has("all")) return take(() => { if (S.view === "one" && current()) selectAll(); });
     if (S.all && !mod) {
-      if (k === "Escape") { e.preventDefault(); clearAll(); return; }
-      if ((k === "Delete" || k === "Backspace") && !readOnly) { e.preventDefault(); deleteAll(); return; }
+      if (k === "Escape") return take(clearAll);
+      if (is.has("delete") && !readOnly) return take(deleteAll);
     }
-    if (k === " " && !mod) { e.preventDefault(); S.space = true; stage.classList.add("space"); return; }
-    if (mod && k === "Enter") { e.preventDefault(); present({ mode: "full", from: e.shiftKey ? 0 : S.cur }); return; }
-    if (mod && !e.shiftKey && (k === "0")) { e.preventDefault(); fit(); return; }
-    if (!mod && e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); return; }
-    if (!mod && e.shiftKey && e.code === "Digit2") { e.preventDefault(); zoomToSelection(); return; }
-    if (mod && (k === "=" || k === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
-    if (mod && k === "-") { e.preventDefault(); zoomTo(S.z / 1.25); return; }
-    if (mod && k.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
-    if (mod && k.toLowerCase() === "y") { e.preventDefault(); redo(); return; }
-    if (e.ctrlKey && !e.metaKey && e.code === "KeyM") { e.preventDefault(); if (!readOnly) addSlide("title-body", { after: current()?.id }); return; }
-    if (mod && e.altKey && e.code === "KeyL" && !inside.active) { e.preventDefault(); if (current()) copyLink(S.cur); return; }
-    if (mod && k === "'") { e.preventDefault(); hooks.ask?.(current() ? `About slide ${S.cur + 1}: ` : ""); return; }
-    if (mod && k === "\\") { e.preventDefault(); S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); return; }
+    if (is.has("pan")) return take(() => { S.space = true; stage.classList.add("space"); });
+    if (is.has("presentFirst")) return take(() => present({ mode: "full", from: 0 }));
+    if (is.has("present")) return take(() => present({ mode: "full", from: S.cur }));
+    if (is.has("fit")) return take(fit);
+    if (is.has("zoom100")) return take(() => zoomTo(1));
+    if (is.has("zoomSel")) return take(zoomToSelection);
+    if (is.has("zoomIn")) return take(() => zoomTo(S.z * 1.25));
+    if (is.has("zoomOut")) return take(() => zoomTo(S.z / 1.25));
+    if (is.has("undo")) return take(undo);
+    if (is.has("redo")) return take(redo);
+    if (is.has("addSlide")) return take(() => { if (!readOnly) addSlide("title-body", { after: current()?.id }); });
+    if (is.has("copyLink")) return take(() => { if (current()) copyLink(S.cur); });
+    if (is.has("ask")) return take(() => hooks.ask?.(current() ? `About slide ${S.cur + 1}: ` : ""));
+    if (is.has("strip")) return take(() => { S.strip = !S.strip; setPref("oa-slides-strip", S.strip ? "on" : "off"); render(); });
     // A text element selected: a key typed goes into its words (the first one replaces them), before any shortcut.
-    if (inside.typable && !mod && !e.altKey && k.length === 1 && !readOnly) { e.preventDefault(); inside.editText(k, performance.timeOrigin + e.timeStamp); return; }
-    // By keyboard: Enter on the page or the strip takes the slide's first part; Tab and Shift+Tab step through its
-    // parts in reading order (Enter then edits one, Escape lets go).
-    if (!mod && !e.altKey && current() && !inside.state.editing) {
-      // A button, link or field with the keyboard (Add slide, a slide's ⋯, the toolbar, a panel) keeps its own Enter and Tab.
-      const ae = document.activeElement;
-      const onControl = ae !== document.body && !!ae?.closest?.("button, a, input, select, textarea, [role=menuitem]");
-      const onPage = ae === document.body || !!ae?.closest?.("#slide-strip .thumb");
-      if (k === "Tab" && inside.active && !onControl) { e.preventDefault(); stepPart(e.shiftKey ? -1 : 1); return; }
-      if (k === "Enter" && !inside.active && onPage && S.view === "one") {
-        e.preventDefault();
-        const li = document.activeElement?.closest?.(".strip-item"), n = li ? slides().findIndex((x) => x.file === li.dataset.file) : -1;
-        if (n >= 0 && n !== S.cur) go(n);
-        stepPart(1);
-        return;
-      }
-    }
-    // An element selected: its own keys (inspect-more.js).
+    if (inside.typable && !mod && !e.altKey && k.length === 1 && !readOnly) return take(() => inside.editText(k, performance.timeOrigin + e.timeStamp));
+    // An element selected: its own keys (inspect-more.js). Tab, Return and Shift+Return are keyboard.js's.
     if (inside.active) {
       if (inside.onKey(e)) return;
-      if (k === "Escape") { e.preventDefault(); inside.escape(); return; }
-      if (k === "Enter") { e.preventDefault(); inside.editText(); return; }
+      if (k === "Escape") return take(() => inside.escape());
+      const ae = document.activeElement;
+      if (is.has("in") && (!ae || ae === document.body || ae === stage)) return take(() => inside.into());
       if (mod) return;
     }
     if (k === "Escape") { if (S.tool) setTool(null); return; }
-    if (mod) {
-      const lower = k.toLowerCase();
-      if (lower === "d" && current()) { e.preventDefault(); if (!readOnly) duplicateSlide(S.cur); return; }
-      if (lower === "c" && current()) { e.preventDefault(); copySlide(S.cur); return; }
-      if (lower === "v") { if (readClip()) { e.preventDefault(); pasteSlide(S.cur); } return; }
-      return;
-    }
-    if (["ArrowDown", "ArrowRight", "PageDown"].includes(k)) { e.preventDefault(); go(S.cur + 1); return; }
-    if (["ArrowUp", "ArrowLeft", "PageUp"].includes(k)) { e.preventDefault(); go(S.cur - 1); return; }
-    if (k === "Home") { e.preventDefault(); go(0); return; }
-    if (k === "End") { e.preventDefault(); go(slides().length - 1); return; }
-    if ((k === "Delete" || k === "Backspace") && current() && !readOnly && document.activeElement?.closest?.("#slide-strip")) { e.preventDefault(); deleteSlide(S.cur); return; }
-    if (e.altKey || readOnly || !singleKeys() || !current()) return;
-    const tools = { t: "text", r: e.shiftKey ? "rounded" : "rect", o: "ellipse", d: "diamond", l: e.shiftKey ? "arrow" : "line" };
-    const t = tools[k.toLowerCase()];
-    if (t) { e.preventDefault(); setTool(S.tool === t ? null : t); }
+    if (is.has("duplicate") && current()) return take(() => { if (!readOnly) duplicateSlide(S.cur); });
+    if (is.has("copy") && current()) return take(() => copySlide(S.cur));
+    if (is.has("paste")) { if (readClip()) take(() => pasteSlide(S.cur)); return; }
+    if (mod) return;
+    if (is.has("nextSlide")) return take(() => go(S.cur + 1));
+    if (is.has("prevSlide")) return take(() => go(S.cur - 1));
+    if (is.has("first")) return take(() => go(0));
+    if (is.has("last")) return take(() => go(slides().length - 1));
+    if (is.has("delete") && current() && !readOnly && document.activeElement?.closest?.("#slide-strip")) return take(() => deleteSlide(S.cur));
+    if (e.altKey || readOnly || !current()) return;
+    const t = ["text", "rect", "rounded", "ellipse", "diamond", "line", "arrow"].find((x) => is.has(x));
+    if (t) take(() => setTool(S.tool === t ? null : t));
   });
   document.addEventListener("keyup", (e) => { if (e.key === " ") { S.space = false; stage.classList.remove("space"); } });
-  // A slide's parts in reading order: its words, pictures, shapes and tables (a table as one).
-  const PART = new Set(["Heading", "Text", "Image", "Shape", "Table", "Link", "Button"]);
-  async function stepPart(dir) {
-    const file = curFile();
-    if (!file) return;
-    const parts = [];
-    const walk = (list) => { for (const n of list) { if (n.run && PART.has(n.role)) parts.push(n.run); else walk(n.kids || []); } };
-    walk(await inside.layers(file));
-    if (!parts.length || curFile() !== file) return;
-    const cur = inside.active && inside.state.file === file ? String(inside.state.run) : null;
-    const i = parts.findIndex((r) => String(r) === cur);
-    const j = i < 0 ? (dir > 0 ? 0 : parts.length - 1) : (i + dir + parts.length) % parts.length;
-    await inside.select(file, parts[j]);
-  }
+  // Space and Return on a slide in the strip or the grid: that slide. (Return on the one shown goes into it: keyboard.js.)
+  for (const box_ of [strip, grid]) box_.addEventListener("keydown", (e) => {
+    if ((e.key !== " " && e.key !== "Enter") || mods(e) || !e.target.matches?.(".thumb")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.target.click();
+  });
   // Focus stays on the page after a click on the strip (so ⌫ deletes the slide there).
   strip.addEventListener("pointerdown", () => { if (inside.active) inside.exit(); });
 
@@ -1535,10 +1581,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       "-",
       { el: row },
       { label: "Fit the slide", hint: K("⌘0"), onSelect: fit },
-      { label: "Zoom to selection", hint: "⇧2", disabled: !inside.active, onSelect: zoomToSelection },
-      { label: "100%", hint: "⇧0", onSelect: () => zoomTo(1) },
+      { label: "Zoom to selection", hint: K("⇧2"), disabled: !inside.active, onSelect: zoomToSelection },
+      { label: "100%", hint: K("⇧0"), onSelect: () => zoomTo(1) },
       "-",
-      { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => import("./keys.js").then((m) => m.openShortcuts("slides")) },
+      { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => import("./keys.js").then((m) => m.openShortcuts("slides", { readOnly })) },
     ];
   }
 
@@ -1613,6 +1659,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   let reloadTimer = null;
   function onChange(p, evt) {
     if (evt?.client === CLIENT) return;
+    KB.speaker.because("Changed by someone else");
     const files = [...new Set([p, ...(evt?.files || [])])].map((x) => String(x || "").replace(/^project\//, ""));
     let deckChanged = files.includes("deck.json");
     for (const file of files) {
