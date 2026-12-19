@@ -608,6 +608,19 @@ test("Play shows the words typed just before it", async () => {
   done(p);
 });
 
+test("a show of slides nobody wrote on is said to be blank once it is over, and no other", async () => {
+  for (const wrote of [false, true]) {
+    const p = await deck();
+    if (wrote) await p.agent([{ op: "slide.html", slide: "b", html: layoutHtml("title", { title: "Words" }) }]);
+    p.in(() => p.deck.present({ mode: "window" }));
+    await until(() => p.$(".player iframe"));
+    p.key("Escape");
+    await (wrote ? sleep(300) : until(() => p.toasts().length));
+    assert.equal(p.toasts().some((t) => /Nobody has written on these slides yet/.test(t)), !wrote);
+    done(p);
+  }
+});
+
 test("a picture goes in the empty place that was selected, or next to it when someone filled that place meanwhile", async () => {
   for (const filled of [false, true]) {
     const p = await deck([{ op: "slide.add", id: "a", layout: "image-caption" }]);

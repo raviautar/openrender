@@ -1606,8 +1606,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
       notes: pref("oa-present-notes", "off") === "on",
-      onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); },
+      onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
     });
+  }
+  // A show of slides nobody wrote on yet is blank: said once it is over.
+  async function sayBlank() {
+    const shown = slides().filter((s) => !s.skip), texts = await Promise.all(shown.map((s) => textOf(s.file).catch(() => null)));
+    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("Nobody has written on these slides yet. Their grey placeholder words don't show while presenting.", { ms: 9000 });
   }
 
   // ---------- thumbnails from the server
