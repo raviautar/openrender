@@ -77,9 +77,9 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
   + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
   + ""
-  + "Every call here starts with no memory of the ones before, so wherever a tool takes base, give it: the hash from the read you are changing. Without it, writing over something that is there is refused. "
-  + "undo_change takes back your own last change and nothing of the user's. "
-  + "export_artifact gives a link the user opens, signed in, to download the render as a file: PNG, PDF, PowerPoint, Word and more. "
+  + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused. "
+  + "undo_change takes back your own last change and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
+  + "export_artifact gives a link the user opens, signed in, to download a render as a file, PNG, PDF, PowerPoint, Word and more; not a dashboard. "
   + "There are no folders, no archive, no code renders and no SQLite sources here, and nothing on the user's computer can be read from here.";
 
 // Tools the hosted site has nothing behind.
