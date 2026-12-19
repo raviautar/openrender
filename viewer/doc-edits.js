@@ -1,8 +1,7 @@
 // OpenRender docs: changing a doc. Shared by the page, the server and the tests; no DOM.
 //
 //   runs        slice, splice and mark stretches of a block's text by plain offsets (an atom counts as one)
-//   lcs, merge3 three-way merge at block level: a page whose save was refused (409) applies its block changes since
-//               its base onto the latest; when both sides changed the same blocks, both are kept and flagged
+//   merge3      (doc-merge.js) a page whose save was refused (409) puts its changes since its base onto the latest
 //   applyEdits  an agent's targeted edits on a tab's Markdown: {find, replace}, {after_heading, insert},
 //               {replace_section, markdown}, {append}
 //   suggestions edits as suggestions the person accepts or rejects, anchored by the words around them
@@ -10,6 +9,8 @@
 //               before and after, so they survive edits around them
 
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, ATOM, TEXT_TYPES } from "./doc-md.js";
+import { lcs, merge3, mergeText } from "./doc-merge.js";
+export { lcs, merge3, mergeText };
 
 export class EditError extends Error {}
 
@@ -98,119 +99,6 @@ export function markRuns(runs, a, b, k, v) {
 }
 
 export const concatRuns = (a, b) => normRuns([...(a || []), ...(b || [])].map((r) => ({ ...r })));
-
-// ---------- longest common subsequence of two key lists: [[i, j], ...]
-
-export function lcs(a, b) {
-  const pairs = [];
-  let s = 0;
-  while (s < a.length && s < b.length && a[s] === b[s]) { pairs.push([s, s]); s++; }
-  let e = 0;
-  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
-  const A = a.slice(s, a.length - e), B = b.slice(s, b.length - e);
-  const n = A.length, m = B.length;
-  if (n && m) {
-    if (n * m > 4e6) {
-      // Too big to compare every pair: match equal keys in order.
-      let j = 0;
-      for (let i = 0; i < n && j < m; i++) {
-        const k = B.indexOf(A[i], j);
-        if (k >= 0) { pairs.push([s + i, s + k]); j = k + 1; }
-      }
-    } else {
-      const W = m + 1;
-      const t = new Uint32Array((n + 1) * W);
-      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-        t[i * W + j] = A[i] === B[j] ? t[(i + 1) * W + j + 1] + 1 : Math.max(t[(i + 1) * W + j], t[i * W + j + 1]);
-      }
-      let i = 0, j = 0;
-      while (i < n && j < m) {
-        if (A[i] === B[j]) { pairs.push([s + i, s + j]); i++; j++; }
-        else if (t[(i + 1) * W + j] >= t[i * W + j + 1]) i++;
-        else j++;
-      }
-    }
-  }
-  for (let k = 0; k < e; k++) pairs.push([a.length - e + k, b.length - e + k]);
-  return pairs;
-}
-
-// ---------- three-way merge of block lists
-
-// base, mine, theirs: block lists. Returns {blocks, conflicts: blocks of theirs kept beside mine}. Blocks from mine
-// are the same objects, so an editor keeps them (and the caret in them).
-export function merge3(base, mine, theirs, key = blockKey) {
-  const kb = base.map(key), km = mine.map(key), kt = theirs.map(key);
-  const pm = new Map(lcs(kb, km)), pt = new Map(lcs(kb, kt));
-  const out = [], conflicts = [];
-  let bi = 0, mi = 0, ti = 0;
-  const same = (x, xa, xb, y, ya, yb) => xb - xa === yb - ya && x.slice(xa, xb).every((k, n) => k === y[ya + n]);
-  const stable = [];
-  for (let k = 0; k < base.length; k++) if (pm.has(k) && pt.has(k)) stable.push(k);
-  stable.push(base.length);
-  let lastM = -1, lastT = -1;
-  for (const k of stable) {
-    const m = k < base.length ? pm.get(k) : mine.length;
-    const t = k < base.length ? pt.get(k) : theirs.length;
-    if (m <= lastM || t <= lastT) continue;          // not in order on both sides: leave it to the next stable point
-    const M = mine.slice(mi, m), T = theirs.slice(ti, t);
-    if (same(km, mi, m, kb, bi, k)) out.push(...T);
-    else if (same(kt, ti, t, kb, bi, k)) out.push(...M);
-    else if (same(km, mi, m, kt, ti, t)) out.push(...M);
-    else {
-      // Both sides changed the same blocks: their words merge when they changed different words (two windows typing
-      // in one paragraph); only the same words changed both ways keep both blocks, one under the other.
-      const merged = key === blockKey ? mergeBlocks(base.slice(bi, k), M, T) : null;
-      if (merged) out.push(...merged);
-      else { out.push(...M, ...T); conflicts.push(...T); }
-    }
-    if (k < base.length) out.push(mine[m]);
-    bi = k + 1; mi = m + 1; ti = t + 1;
-    lastM = m; lastT = t;
-  }
-  return { blocks: out, conflicts };
-}
-
-// Blocks changed on both sides, one for one: each merged word by word, as mine with its id kept; null when they don't
-// pair up or the same words were changed both ways.
-function mergeBlocks(base, mine, theirs) {
-  if (base.length !== mine.length || base.length !== theirs.length) return null;
-  const out = [];
-  for (let i = 0; i < base.length; i++) {
-    const b = base[i], m = mine[i], t = theirs[i];
-    if (!TEXT_TYPES.includes(m.type) || b.type !== m.type || t.type !== m.type || (b.indent || 0) !== (m.indent || 0) || (t.indent || 0) !== (m.indent || 0)) return null;
-    const md = (x) => serializeDoc([{ ...x, indent: 0, raw: null }]);
-    const text = mergeText(md(b), md(m), md(t));
-    if (text == null) return null;
-    const p = parseDoc(text);
-    if (p.length !== 1 || p[0].type !== m.type) return null;
-    out.push(text === md(m) ? m : { ...m, ...p[0], id: m.id, indent: m.indent || 0, raw: null, dirty: true });
-  }
-  return out;
-}
-
-// Three-way merge of a text, character by character: what each side changed since base, both applied. Words both
-// sides added at the same place go theirs first (they were saved first). Null when both changed the same words.
-export function mergeText(base, mine, theirs) {
-  if (mine === theirs || base === theirs) return mine;
-  if (base === mine) return theirs;
-  const b = [...base], m = [...mine], t = [...theirs];
-  if (b.length * Math.max(m.length, t.length) > 4e6) return null;
-  const pm = new Map(lcs(b, m)), pt = new Map(lcs(b, t));
-  let out = "", bi = 0, mi = 0, ti = 0;
-  for (let k = 0; k <= b.length; k++) {
-    if (k < b.length && !(pm.has(k) && pt.has(k))) continue;
-    const me = k < b.length ? pm.get(k) : m.length, te = k < b.length ? pt.get(k) : t.length;
-    const B = b.slice(bi, k).join(""), M = m.slice(mi, me).join(""), T = t.slice(ti, te).join("");
-    if (M === B) out += T;
-    else if (T === B || M === T) out += M;
-    else if (!B) out += T + M;
-    else return null;
-    if (k < b.length) out += b[k];
-    bi = k + 1; mi = me + 1; ti = te + 1;
-  }
-  return out;
-}
 
 // Where an offset in one text is in another, after edits around it: just after the last character before it that
 // both still share.

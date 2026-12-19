@@ -1,0 +1,670 @@
+// OpenRender docs: putting one person's change onto a text someone else changed too. No DOM.
+//
+//   merge3       a page with unsaved words and the latest saved text: both sides' changes in one list of blocks.
+//   revert       an Undo (or Redo): takes one step of a person's own back out of the text as it is now, and leaves
+//                what came in from elsewhere since.
+//
+// Both are the same work (apply): the change from a base to another text, put onto the current one. Blocks are told
+// apart by id, so a block that moved, or has new ones above it, is still that block; inside a block the change goes in
+// word by word. They differ only where both changed the same words: merge3 keeps both blocks, one under the other, and
+// flags them; revert leaves the words that are there now.
+
+import { serializeInline, blockKey, plainOf, plainRuns, normRuns, runMarks, ATOM, TEXT_TYPES } from "./doc-md.js";
+
+const isText = (b) => !!b && TEXT_TYPES.includes(b.type);
+const isWords = (b) => isText(b) || b?.type === "code";          // a block that is a run of words
+const WORD = /[\p{L}\p{N}]/u;
+const SINGLE = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}";       // written without spaces
+const TOKEN = new RegExp(`[${SINGLE}]|(?:(?![${SINGLE}])[\\p{L}\\p{M}\\p{N}_'’])+|\\n|[^\\S\\n]+|.`, "gsu");
+
+// ---------- blocks: copies and comparing
+
+export function cloneBlock(b) {
+  const c = { ...b, attrs: { ...(b.attrs || {}) } };
+  if (b.inl) c.inl = b.inl.map((r) => ({ ...r, ...(r.options ? { options: [...r.options] } : {}) }));
+  if (b.rows) c.rows = b.rows.map((row) => row.map((cell) => cell.map((r) => ({ ...r }))));
+  if (b.aligns) c.aligns = [...b.aligns];
+  return c;
+}
+
+function eq(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return isNone(a) && isNone(b);
+  if (typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => eq(x, b[i]));
+  for (const k in a) if (!eq(a[k], b[k])) return false;
+  for (const k in b) if (!(k in a) && !isNone(b[k])) return false;
+  return true;
+}
+const isNone = (v) => v == null || (typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
+// How a block was written, not what it says.
+const ASIDE = new Set(["id", "raw", "dirty", "fromSrc", "kidCount"]);
+// Two blocks say the same.
+export function sameBlock(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.type !== b.type) return false;
+  for (const k in a) if (!ASIDE.has(k) && !eq(a[k], b[k])) return false;
+  for (const k in b) if (!ASIDE.has(k) && !(k in a) && !isNone(b[k])) return false;
+  return true;
+}
+
+let keys = new WeakMap();          // for one merge: the editor changes its blocks in place
+const keyOf = (b) => { let k = keys.get(b); if (k == null) keys.set(b, k = blockKey(b)); return k; };
+// The same once saved: a block read from the server and the one typed here may hold it a little differently.
+const samePage = (a, b) => sameBlock(a, b) || keyOf(a) === keyOf(b);
+
+// ---------- longest common subsequence of two key lists: [[i, j], ...]; weigh(key): what a match is worth
+
+export function lcs(a, b, weigh = null) {
+  const pairs = [];
+  let s = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) { pairs.push([s, s]); s++; }
+  let e = 0;
+  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+  const A = a.slice(s, a.length - e), B = b.slice(s, b.length - e);
+  const n = A.length, m = B.length;
+  if (n && m) {
+    if (n * m > 4e6) {
+      // Too big to compare every pair: match equal keys in order.
+      let j = 0;
+      for (let i = 0; i < n && j < m; i++) {
+        const k = B.indexOf(A[i], j);
+        if (k >= 0) { pairs.push([s + i, s + k]); j = k + 1; }
+      }
+    } else {
+      const W = m + 1;
+      const t = new Uint32Array((n + 1) * W), w = weigh && A.map(weigh);
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+        t[i * W + j] = A[i] === B[j] ? t[(i + 1) * W + j + 1] + (w ? w[i] : 1) : Math.max(t[(i + 1) * W + j], t[i * W + j + 1]);
+      }
+      let i = 0, j = 0;
+      while (i < n && j < m) {
+        if (A[i] === B[j]) { pairs.push([s + i, s + j]); i++; j++; }
+        else if (t[(i + 1) * W + j] >= t[i * W + j + 1]) i++;
+        else j++;
+      }
+    }
+  }
+  for (let k = 0; k < e; k++) pairs.push([a.length - e + k, b.length - e + k]);
+  return pairs;
+}
+
+// The most entries of a list of numbers that already stand in rising order (their places in the list).
+function rising(nums) {
+  const tails = [], prev = new Array(nums.length);
+  nums.forEach((v, i) => {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (nums[tails[mid]] < v) lo = mid + 1; else hi = mid; }
+    prev[i] = lo ? tails[lo - 1] : -1;
+    tails[lo] = i;
+  });
+  const out = new Set();
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) out.add(i);
+  return out;
+}
+
+// ---------- which item of one list is which of another, when only what they say tells
+
+const words = (s) => s.match(TOKEN)?.filter((w) => WORD.test(w)) || [];
+function alike(a, b) {           // 0 to 1: how much two texts share, by words or by a common start and end
+  if (a === b) return 1;
+  if (!a || !b) return 0;
+  const max = Math.max(a.length, b.length), min = Math.min(a.length, b.length);
+  let p = 0, s = 0;
+  while (p < min && a[p] === b[p]) p++;
+  while (s < min - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  const wa = words(a), wb = words(b), bag = new Map();
+  for (const w of wa) bag.set(w, (bag.get(w) || 0) + 1);
+  let hit = 0;
+  for (const w of wb) { const n = bag.get(w) || 0; if (n) { hit++; bag.set(w, n - 1); } }
+  return Math.max((p + s) / max, wa.length + wb.length ? (2 * hit) / (wa.length + wb.length) : 0);
+}
+
+// Pairs [i, j]: the same item in a and x. Equal ones in order first, then equal ones that moved, then, between two
+// pairs, the ones that read most alike, and where as many are left on both sides, one for one.
+function pairUp(a, x, { key, like, kin = () => true, moves = true }) {
+  const ka = a.map(key), kx = x.map(key);
+  const pairs = lcs(ka, kx);
+  const inA = new Set(pairs.map((p) => p[0])), inX = new Set(pairs.map((p) => p[1]));
+  const fixed = [...pairs, [a.length, x.length]];
+  if (moves) {
+    const free = new Map();
+    kx.forEach((k, j) => { if (!inX.has(j) && k.length > 8) { if (!free.has(k)) free.set(k, []); free.get(k).push(j); } });
+    ka.forEach((k, i) => { if (inA.has(i)) return; const j = free.get(k)?.shift(); if (j != null) { pairs.push([i, j]); inA.add(i); inX.add(j); } });
+  }
+  let i0 = 0, j0 = 0;
+  for (const [i1, j1] of fixed) {
+    const I = [], J = [];
+    for (let i = i0; i < i1; i++) if (!inA.has(i)) I.push(i);
+    for (let j = j0; j < j1; j++) if (!inX.has(j)) J.push(j);
+    i0 = i1 + 1; j0 = j1 + 1;
+    if (!I.length || !J.length) continue;
+    const n = I.length, m = J.length, got = [];
+    if (n * m <= 4e4 && (n > 1 || m > 1)) {
+      const W = m + 1, t = new Float64Array((n + 1) * W), s = new Float64Array(n * m);
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+        const v = kin(a[I[i]], x[J[j]]) ? like(a[I[i]], x[J[j]]) : 0;
+        s[i * m + j] = v >= 0.4 ? v : 0;
+        t[i * W + j] = Math.max(t[(i + 1) * W + j], t[i * W + j + 1], s[i * m + j] ? t[(i + 1) * W + j + 1] + s[i * m + j] : 0);
+      }
+      for (let i = 0, j = 0; i < n && j < m;) {
+        if (s[i * m + j] && t[i * W + j] === t[(i + 1) * W + j + 1] + s[i * m + j]) { got.push([i, j]); i++; j++; }
+        else if (t[(i + 1) * W + j] >= t[i * W + j + 1]) i++;
+        else j++;
+      }
+    }
+    let p = 0, q = 0;
+    for (const [i, j] of [...got, [n, m]]) {
+      if (i - p === j - q) for (; p < i; p++, q++) if (kin(a[I[p]], x[J[q]])) pairs.push([I[p], J[q]]);
+      p = i + 1; q = j + 1;
+      if (i < n) pairs.push([I[i], J[j]]);
+    }
+  }
+  // One that moved and changed: the same when most of it is.
+  if (moves) {
+    const I = a.map((_, i) => i).filter((i) => !pairs.some((p) => p[0] === i)), J = new Set(x.map((_, j) => j).filter((j) => !pairs.some((p) => p[1] === j)));
+    if (I.length * J.size <= 4e4) for (const i of I) {
+      let best = -1, top = 0.6;
+      for (const j of J) { const v = kin(a[i], x[j]) ? like(a[i], x[j]) : 0; if (v > top) { best = j; top = v; } }
+      if (best >= 0) { pairs.push([i, best]); J.delete(best); }
+    }
+  }
+  return pairs;
+}
+const kindOf = (b) => (isText(b) ? "text" : b.type);
+const blockPairs = (a, x) => pairUp(a, x, {
+  key: blockKey, kin: (p, q) => kindOf(p) === kindOf(q),
+  like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : alike(plainOf(p), plainOf(q))),
+});
+
+// Give blocks read again from the server the ids the same blocks had, so what is kept by id (Undo, a fold) still holds.
+export function adoptIds(old, blocks) {
+  const taken = new Set(blocks.map((b) => b.id).filter(Boolean));
+  for (const [i, j] of blockPairs(old, blocks)) if (!blocks[j].id && old[i].id && !taken.has(old[i].id)) { blocks[j].id = old[i].id; taken.add(old[i].id); }
+  return blocks;
+}
+
+// ---------- words
+
+// Words as tokens: {t: what it compares by, text, m: the marks of each character, atom?}.
+function tokens(runs) {
+  const out = [];
+  let text = "", marks = [];
+  const flush = () => { let at = 0; for (const t of text.match(TOKEN) || []) { out.push({ t, text: t, m: marks.slice(at, at + t.length) }); at += t.length; } text = ""; marks = []; };
+  for (const r of runs || []) {
+    if (r.atom) { flush(); out.push({ t: ATOM + JSON.stringify(r), text: ATOM, atom: r, m: [] }); continue; }
+    const m = runMarks(r);
+    text += r.text;
+    for (let i = 0; i < r.text.length; i++) marks.push(m);
+  }
+  flush();
+  return out;
+}
+function runsOf(toks) {
+  const out = [];
+  for (const k of toks) {
+    if (k.atom) { out.push({ ...k.atom }); continue; }
+    for (let i = 0; i < k.text.length;) {
+      let j = i + 1;
+      while (j < k.text.length && k.m[j] === k.m[i]) j++;
+      out.push({ ...(k.m[i] || {}), text: k.text.slice(i, j) });
+      i = j;
+    }
+  }
+  return normRuns(out);
+}
+const textOf = (toks) => toks.map((k) => k.text).join("");
+const isWord = (k) => !!k && !k.sep && (!!k.atom || WORD.test(k.text));
+const isGap = (k) => !!k && !k.sep && !k.atom && /^[^\S\n]+$/.test(k.text);
+const NEVER_GLUED = new RegExp(`[${SINGLE}]`, "u");
+// Two words that came from different sides never run together into one.
+const glues = (a, b) => isWord(a) && isWord(b) && !a.atom && !b.atom && !NEVER_GLUED.test(a.text) && !NEVER_GLUED.test(b.text);
+const space = () => ({ t: " ", text: " ", m: [{}] });
+function join(a, b) {
+  const x = a[a.length - 1], y = b[0];
+  if (glues(x, y)) a.push(space());
+  else if (isGap(x) && isGap(y)) b = b.slice(1);
+  for (const k of b) a.push(k);
+  return a;
+}
+
+// One value changed on two sides: the side that changed it wins, the current one when both did.
+const pick = (a, c, p) => (eq(c, a) ? p : c);
+function pickKeys(a, c, p, skip) {
+  const out = {};
+  for (const k of new Set([...Object.keys(c), ...Object.keys(p)])) { if (skip?.has(k)) continue; const v = pick(a[k], c[k], p[k]); if (v !== undefined && v !== null) out[k] = v; }
+  return out;
+}
+// The same word on all three: its style.
+function styled(a, c, p) {
+  if (c.atom || c.sep) return c;
+  let last = null;
+  const m = c.m.map((mc, i) => {
+    const ma = a.m[i], mp = p.m[i];
+    if (mp === ma || eq(mp, ma)) return mc;
+    if (last && last.ma === ma && last.mc === mc && last.mp === mp) return last.out;
+    last = { ma, mc, mp, out: pickKeys(ma, mc, mp) };
+    return last.out;
+  });
+  return { ...c, m };
+}
+
+const keysOf = (toks) => toks.map((k) => k.t);
+// The same words in two lists of tokens: a long word counts for more than a space or a break.
+const worth = (t) => (t[0] !== "\u0001" && WORD.test(t) ? 2 * Math.min(t.length, 50) : 1);
+const shared = (x, y) => lcs(keysOf(x), keysOf(y), worth);
+const textSame = (x, y) => x.length === y.length && x.every((k, i) => k.t === y[i].t);
+
+// Both sides' changes to a list of tokens, in one list; null when both changed the same words. Added at the same place:
+// theirs (p) first, they were saved first. Of words both started with the same letters (a save whose answer was lost),
+// the shared part goes in once.
+function mergeTokens(a, c, p, chars = false) {
+  const mc = new Map(shared(a, c)), mp = new Map(shared(a, p));
+  const out = [];
+  let ai = 0, ci = 0, pi = 0;
+  for (let k = 0; k <= a.length; k++) {
+    if (k < a.length && !(mc.has(k) && mp.has(k))) continue;
+    const ce = k < a.length ? mc.get(k) : c.length, pe = k < a.length ? mp.get(k) : p.length;
+    const A = a.slice(ai, k), C = c.slice(ci, ce), P = p.slice(pi, pe);
+    let add;
+    if (textSame(C, A)) add = textSame(P, A) ? C.map((x, i) => styled(A[i], x, P[i])) : P;
+    else if (textSame(P, A)) add = C;
+    else if (textSame(C, P)) add = C;
+    else if (!A.length) add = bothAdded(C, P, chars && { before: a[k - 1], after: a[k] });
+    else add = chars ? null : lettersOf(A, C, P);
+    if (!add) return null;
+    if (chars) out.push(...add); else join(out, add);
+    if (k < a.length) { if (chars) out.push(styled(a[k], c[ce], p[pe])); else join(out, [styled(a[k], c[ce], p[pe])]); }
+    ai = k + 1; ci = ce + 1; pi = pe + 1;
+  }
+  return out;
+}
+function bothAdded(C, P, inWord) {
+  if (inWord) {
+    // Inside one word, or at its end: "cart" and "cast" out of "cat" don't make a word together.
+    if (WORD.test(inWord.before?.text || "") && WORD.test(C[0].text) && WORD.test(P[0].text)) return null;
+    if (WORD.test(inWord.after?.text || "") && WORD.test(C[C.length - 1].text) && WORD.test(P[P.length - 1].text)) return null;
+  }
+  let s = 0, e = 0;
+  const n = Math.min(C.length, P.length);
+  while (s < n && C[s].t === P[s].t) s++;
+  while (e < n - s && C[C.length - 1 - e].t === P[P.length - 1 - e].t) e++;
+  // A lone space both added is no start in common.
+  if (!C.slice(0, s).some(isWord)) s = 0;
+  if (!C.slice(C.length - e).some(isWord)) e = 0;
+  const c = C.slice(s, C.length - e), p = P.slice(s, P.length - e), tail = C.slice(C.length - e);
+  const cs = c.findIndex((k) => k.sep), ps = p.findIndex((k) => k.sep);
+  let mid;
+  if (cs < 0 && ps < 0) mid = join([...p], c);
+  else if (cs === 0 && ps === 0) mid = [...c, ...p];          // new blocks on both sides: mine, then theirs
+  else if (cs < 0) mid = join([...p.slice(0, ps)], c).concat(p.slice(ps));
+  else if (ps < 0) mid = join([...p], c);
+  else return null;
+  return [...C.slice(0, s), ...mid, ...tail];
+}
+// The same word changed on both sides, letter by letter: fine while one of them only added letters.
+function lettersOf(A, C, P) {
+  if ([...A, ...C, ...P].some((k) => k.sep || k.atom)) return null;
+  const split = (toks) => toks.flatMap((k) => { let at = 0; return [...k.text].map((ch) => { const m = k.m.slice(at, at + ch.length); at += ch.length; return { t: ch, text: ch, m }; }); });
+  const a = split(A), c = split(C), p = split(P);
+  if (a.length * Math.max(c.length, p.length) > 4e6) return null;
+  const kept = (x) => lcs(keysOf(a), keysOf(x)).length === a.length;
+  if (!kept(c) && !kept(p)) return null;
+  return mergeTokens(a, c, p, true);
+}
+
+// The same for plain text (Markdown, code).
+export function mergeText(base, mine, theirs) {
+  if (mine === theirs || base === theirs) return mine;
+  if (base === mine) return theirs;
+  const t = (s) => tokens([{ text: s }]);
+  const out = mergeTokens(t(base), t(mine), t(theirs));
+  return out && textOf(out);
+}
+
+// Take a change of my own back out (a: the text right after it, p: right before it) of the words as they are now (c).
+// What I added goes, word by word, unless someone changed that word; what I took out comes back; what is theirs stays.
+function revertTokens(a, c, p) {
+  const ac = kept(a, c), ap = new Map(shared(a, p));
+  const own = new Set(ac.values());
+  // A break (the start of a block) I made goes, unless the block holds nothing of mine any more but words of theirs.
+  const gone = new Set();
+  a.forEach((k, i) => {
+    if (!k.sep || ap.has(i) || !ac.has(i)) return;
+    let stays = false, theirs = false;
+    for (let j = i + 1; j < a.length && !a[j].sep; j++) if (ap.has(j) && isWord(a[j])) stays = true;
+    for (let j = ac.get(i) + 1; j < c.length && !c[j].sep; j++) if (!own.has(j) && isWord(c[j])) theirs = true;
+    if (stays || !theirs) gone.add(i);
+  });
+  // What I took out, by the place in a it comes back at: the start of the stretch I wrote in its stead.
+  const back = new Map();
+  let from = 0, pi = 0;
+  for (let i = 0; i <= a.length; i++) {
+    const pe = i < a.length ? ap.get(i) : p.length;
+    if (pe == null) continue;
+    const list = p.slice(pi, pe), mine = a.slice(from, i);
+    // One word of mine that they changed again is theirs now. More than a word I took out comes back beside it.
+    const over = mine.some(isWord) && mine.every((k, j) => !isWord(k) || !ac.has(from + j));
+    if (list.length && !(over && list.filter(isWord).length <= 1 && !list.some((k) => k.sep))) back.set(from, { list, to: i });
+    from = i + 1; pi = pe + 1;
+  }
+  const out = [];
+  let ci = 0, last = null;
+  for (let i = 0; i <= a.length; i++) {
+    const ce = i < a.length ? ac.get(i) : c.length;
+    if (back.has(i)) { last = back.get(i); join(out, last.list); }
+    if (ce == null) continue;
+    const theirs = c.slice(ci, ce);
+    ci = ce + 1;
+    // (They may have put the same words back themselves.)
+    if (theirs.length && !(last && i <= last.to && textSame(theirs, last.list))) join(out, theirs);
+    if (i === a.length) break;
+    if (ap.has(i)) join(out, [styled(a[i], c[ce], p[ap.get(i)])]);
+    else if (a[i].sep && !(gone.has(i) && out.length)) out.push(c[ce]);
+  }
+  return out;
+}
+// Words of a still in c. When most around them was rewritten, a word or a space they happen to share isn't mine any more.
+function kept(a, c) {
+  let pairs = shared(a, c);
+  if (pairs.length === a.length) return new Map(pairs);
+  const size = (toks, x, y) => { let n = 0; for (let i = x; i < y; i++) n += toks[i].sep ? 0 : toks[i].text.length; return n; };
+  for (let again = true; again;) {
+    again = false;
+    const runs = [];
+    for (const p of pairs) { const r = runs[runs.length - 1]; if (r && p[0] === r[1][0] + 1 && p[1] === r[1][1] + 1) { r[1] = p; r[2].push(p); } else runs.push([p, p, [p]]); }
+    const edit = (k) => {          // how much was rewritten before run k
+      const s = k ? runs[k - 1][1] : [-1, -1], e = k < runs.length ? runs[k][0] : [a.length, c.length];
+      const del = size(a, s[0] + 1, e[0]), ins = size(c, s[1] + 1, e[1]);
+      return del && ins ? Math.max(del, ins) : 0;          // words only added or only taken out rewrite nothing
+    };
+    for (let k = 0; k < runs.length; k++) {
+      const n = size(a, runs[k][0][0], runs[k][1][0] + 1);
+      if (n && n <= edit(k) && n <= edit(k + 1)) { const drop = new Set(runs[k][2].filter((p) => !a[p[0]].sep)); pairs = pairs.filter((p) => !drop.has(p)); again = true; break; }
+    }
+  }
+  return new Map(pairs);
+}
+
+// ---------- one block, or a few next to each other, changed on both sides
+
+const CONTENT = new Set([...ASIDE, "inl", "text", "rows", "aligns"]);
+const meta = (a, c, p) => ({ ...pickKeys(a, c, p, CONTENT), attrs: pickKeys(a.attrs || {}, c.attrs || {}, p.attrs || {}) });
+const sepOf = (b) => ({ t: "\u0001" + b.id, sep: true, text: "", b, m: [] });
+const flat = (list) => list.flatMap((b) => [sepOf(b), ...tokens(b.type === "code" ? [{ text: b.text || "" }] : b.inl)]);
+
+// How much there is to compare, past what two lists start and end with in common.
+function far(x, y) {
+  let s = 0, e = 0;
+  const n = Math.min(x.length, y.length);
+  while (s < n && x[s].t === y[s].t) s++;
+  while (e < n - s && x[x.length - 1 - e].t === y[y.length - 1 - e].t) e++;
+  return (x.length - s - e) * (y.length - s - e);
+}
+
+// Lines of words (text, code): merged as one stretch, so a line split or joined on one side takes the other's words
+// along. Null when both changed the same words (never when undo).
+function mergeWords(A, C, P, undo) {
+  const a = flat(A), c = flat(C), p = flat(P);
+  if (Math.max(far(a, c), far(a, p)) > 4e6) return null;
+  const toks = undo ? revertTokens(a, c, p) : mergeTokens(a, c, p);
+  if (!toks) return null;
+  const by = (list) => new Map(list.map((b) => [b.id, b]));
+  const ba = by(A), bc = by(C), bp = by(P), out = [], seen = new Set();
+  let cur = null;
+  for (const k of toks) {
+    // (Words left without the start of their block take that of the first one here.)
+    if (k.sep && cur?.lent && cur.id === k.b.id) cur.seam = true;
+    else if (k.sep) out.push(cur = { id: k.b.id, toks: [] });
+    else {
+      if (!cur) out.push(cur = { id: C[0].id, toks: [], lent: true });
+      if (cur.seam) { join(cur.toks, [k]); cur.seam = false; } else cur.toks.push(k);
+    }
+  }
+  // A block that only held words of mine goes with them.
+  const spent = ({ id, toks: list }) => undo && out.length > 1 && !bp.has(id) && !list.some((k) => k.atom || k.text.trim()) && (ba.has(id) || plainOf(bc.get(id)).trim());
+  return out.filter((o) => !spent(o)).map(({ id, toks: list }) => {
+    if (seen.has(id)) id = undefined; else seen.add(id);
+    const x = ba.get(id), y = bc.get(id), z = bp.get(id);
+    const own = x && y && z ? meta(x, y, z) : Object.fromEntries(Object.entries(y || z || { type: "p" }).filter(([k]) => !CONTENT.has(k)));
+    const b = { ...own, id };
+    if (b.type === "code") b.text = textOf(list); else { b.inl = runsOf(list); b.attrs = b.attrs || {}; b.indent = b.indent || 0; }
+    if (y && sameBlock(b, y)) return y;
+    if (z && sameBlock(b, z)) return z;
+    return { ...b, raw: null, dirty: true };
+  });
+}
+
+// Rows or columns: those of c, without the ones the change took out (unless keep), with the ones it put in.
+function mergeLine(n, a2c, a2p, np, keep) {
+  const c2a = new Map([...a2c].map(([i, j]) => [j, i])), p2a = new Map([...a2p].map(([i, j]) => [j, i]));
+  const out = [];
+  for (let j = 0; j < n; j++) {
+    const a = c2a.get(j);
+    if (a != null && !a2p.has(a) && !keep(a, j)) continue;
+    out.push({ a, c: j, p: a == null ? undefined : a2p.get(a) });
+  }
+  for (let j = 0; j < np; j++) {
+    if (p2a.has(j)) continue;
+    let k = j - 1, at = -1;
+    for (; k >= 0 && at < 0; k--) at = out.findIndex((x) => x.p === k);
+    out.splice(at + 1, 0, { p: j });
+  }
+  return out;
+}
+function mergeTable(A, C, P, undo) {
+  const cellKey = (r) => serializeInline(r || []);
+  const wide = (b) => Math.max(1, ...b.rows.map((r) => r.length));
+  const cols = (b) => Array.from({ length: wide(b) }, (_, k) => b.rows.map((r) => plainRuns(r[k])).join("\n"));
+  const rows = (b) => b.rows.map((r) => r.map(cellKey).join("\t"));
+  const line = (x, y, same) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like: alike, moves: false }));
+  const colsOf = (X) => line(cols(A), cols(X), wide(A) === wide(X)), rowsOf = (X) => line(rows(A), rows(X), A.rows.length === X.rows.length && wide(A) === wide(X) && rows(A).filter((k, i) => k !== rows(X)[i]).length <= 1);
+  const cc = colsOf(C), cp = colsOf(P), rc = rowsOf(C), rp = rowsOf(P);
+  const changed = (ra, ca, rj, cj) => cellKey(A.rows[ra]?.[ca]) !== cellKey(C.rows[rj]?.[cj]);
+  // A row or a column taken out while someone wrote in it stays.
+  const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)));
+  const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)));
+  let clash = false;
+  const out = R.map((r) => K.map((k) => {
+    const c = r.c != null && k.c != null ? C.rows[r.c]?.[k.c] || [] : null, p = r.p != null && k.p != null ? P.rows[r.p]?.[k.p] || [] : null;
+    if (!c || !p) return c || p || [];
+    const a = r.a != null && k.a != null ? A.rows[r.a]?.[k.a] || [] : [];
+    const ka = cellKey(a), kc = cellKey(c), kp = cellKey(p);
+    if (kp === ka || kp === kc) return c;
+    if (kc === ka) return p;
+    const toks = (undo ? revertTokens : mergeTokens)(tokens(a), tokens(c), tokens(p));
+    if (!toks) { clash = true; return c; }
+    return runsOf(toks);
+  }));
+  if (clash) return null;
+  const al = (b, i) => (i == null ? undefined : b.aligns?.[i] || "");
+  return { ...meta(A, C, P), rows: out, aligns: K.map((k) => (k.c == null ? al(P, k.p) : k.p == null || k.a == null ? al(C, k.c) : pick(al(A, k.a), al(C, k.c), al(P, k.p))) || "") };
+}
+
+// One block changed on both sides. Null: the same words, both ways.
+function mergeBlock(a, c, p, undo) {
+  if (samePage(c, p)) return c;
+  if (samePage(c, a)) return p;
+  if (samePage(p, a)) return c;
+  if (isWords(a) && isWords(c) && isWords(p)) return mergeWords([a], [c], [p], undo)?.[0] ?? (undo ? c : null);
+  if (a.type !== c.type || a.type !== p.type) return undo ? c : null;
+  const b = a.type === "table" ? mergeTable(a, c, p, undo) : { ...meta(a, c, p) };
+  if (!b) return undo ? c : null;
+  return sameBlock(b, c) ? c : { ...b, id: c.id, raw: null, dirty: true };
+}
+
+// ---------- a whole text
+
+// The change from A to P, on C. Lists of blocks with ids, the same id for the same block in all three.
+function apply(A, C, P, undo) {
+  const index = (list) => new Map(list.map((b, i) => [b.id, i]));
+  const ia = index(A), ip = index(P), ic = index(C);
+  const alone = undo ? sameBlock : samePage;          // the change left the block as it was
+  const same = new Map();
+  const unchanged = (id) => { if (!same.has(id)) same.set(id, ic.has(id) && samePage(A[ia.get(id)], C[ic.get(id)])); return same.get(id); };
+  // Moved: in both, but not in the same order.
+  const movedIn = (X, ix) => { const ids = A.filter((b) => ix.has(b.id)).map((b) => b.id), up = rising(ids.map((id) => ix.get(id))); return new Set(ids.filter((_, i) => !up.has(i))); };
+  const moved = movedIn(P, ip), movedC = moved.size ? movedIn(C, ic) : new Set();
+
+  const head = { post: [] };
+  const ents = C.map((b, ci) => ({ b, ci, dead: false, post: [] }));
+  const at = new Map(ents.map((e) => [e.b.id, e]));
+  const conflicts = [], done = new Set();
+
+  const put = (b, pi, after = null) => {
+    let e = after;
+    for (let k = pi - 1; k >= 0 && !e; k--) { const x = at.get(P[k].id); if (x && !x.dead) e = x; }
+    e ||= head;
+    if (!undo && !after && (e === head || e.ci != null)) {
+      // Below what I am writing right there.
+      let k = e === head ? -1 : e.ci;
+      while (k + 1 < C.length && !ia.has(C[k + 1].id) && !ip.has(C[k + 1].id) && !ents[k + 1].dead) k++;
+      if (k >= 0) e = ents[k];
+    }
+    const x = { b, dead: false, post: [] };
+    // Blocks put in one after the other at the same place stay in order.
+    e.post.unshift(x);
+    at.set(b.id, x);
+    return x;
+  };
+  const both = (id) => { const b = { ...P[ip.get(id)], id: undefined }; conflicts.push(b); const x = { b, dead: false, post: [] }; at.get(id).post.unshift(x); };
+  // Inside one block, or a block only one side still has.
+  const one = (id) => {
+    if (done.has(id)) return;
+    done.add(id);
+    const a = ia.has(id) ? A[ia.get(id)] : null, p = ip.has(id) ? P[ip.get(id)] : null, e = at.get(id), c = e && !e.dead ? e.b : null;
+    if (!a) { if (!c) put(p, ip.get(id)); else if (!undo && longer(p, c)) e.b = { ...p, id: c.id }; return; }
+    if (!c) { if (!undo && p && !alone(p, a)) put(p, ip.get(id)); return; }
+    if (!p) {
+      if (unchanged(id)) { e.dead = true; return; }
+      if (!undo) return;
+      // My block, with their words in it now: mine go, theirs stay.
+      if (isWords(a) && isWords(c)) {
+        const left = mergeWords([a], [c], [{ ...a, inl: a.inl && [], text: "" }], true)[0];
+        if (plainOf(left).trim()) e.b = left; else e.dead = true;
+      }
+      return;
+    }
+    const b = mergeBlock(a, c, p, undo);
+    if (b) e.b = b; else both(id);
+  };
+
+  // Lines next to each other that the change split, joined, added or took out, and where they are now: merged as one
+  // stretch of words. False when they can't be (they moved, a picture stands between them, the same words changed).
+  const stretch = (ga, gp) => {
+    if (!ga.length || !ga.every(isWords) || !gp.every(isWords) || ga.every((b) => unchanged(b.id))) return false;
+    // The blocks here that it is about: those it changed, and those both sides added.
+    const cs = ga.map((b) => ic.get(b.id)).filter((i) => i != null);
+    if (!cs.length || cs.some((v, i) => i && v < cs[i - 1])) return false;
+    const all = cs.concat(gp.filter((b) => !ia.has(b.id) && ic.has(b.id)).map((b) => ic.get(b.id)));
+    let lo = Math.min(...all), hi = Math.max(...all);
+    // And the half of a block someone split off since, above or below.
+    const bag = new Map();
+    for (const b of ga) for (const w of words(plainOf(b))) bag.set(w, (bag.get(w) || 0) + 1);
+    for (const b of C.slice(lo, hi + 1)) for (const w of words(plainOf(b))) bag.set(w, (bag.get(w) || 0) - 1);
+    const half = (b) => { if (!b || !isWords(b) || ia.has(b.id)) return false; const ws = words(plainOf(b)); return ws.length > 0 && ws.filter((w) => bag.get(w) > 0).length * 2 >= ws.length; };
+    while (half(C[hi + 1])) hi++;
+    while (half(C[lo - 1])) lo--;
+    const gc = C.slice(lo, hi + 1);
+    if (ga.length === 1 && gp.length === 1 && ga[0].id === gp[0].id && gc.length === 1) return false;          // inside one block: one()
+    if (!gc.every((b) => isWords(b) && !moved.has(b.id) && (!ia.has(b.id) || ga.some((x) => x.id === b.id)) && at.get(b.id)?.ci != null && !at.get(b.id).dead)) return false;
+    const list = mergeWords(ga, gc, gp, undo);
+    if (!list) return false;
+    const first = ents[lo], rest = [], fill = list.map((b) => ({ b, dead: false, post: [] }));
+    for (const b of gc) { const e = at.get(b.id); e.dead = true; rest.push(...e.post); e.post = []; }
+    first.post = [...fill, ...rest];
+    for (const e of fill) { at.set(e.b.id, e); done.add(e.b.id); }
+    for (const b of [...ga, ...gp]) done.add(b.id);
+    return true;
+  };
+  // Stretches of blocks the change touched, between blocks it left alone.
+  let pi = 0, ai = 0;
+  const close = (a1, p1) => {
+    let ga = A.slice(ai, a1).filter((b) => !moved.has(b.id)), gp = P.slice(pi, p1).filter((b) => !moved.has(b.id));
+    const part = (xa, xp) => {
+      if (stretch(xa, xp)) return;
+      if (xa.length > 1) for (const b of xa) if (!unchanged(b.id)) stretch([b], xp.filter((x) => x.id === b.id));
+      for (const b of xa) one(b.id);
+      for (const b of xp) one(b.id);
+    };
+    // A table or a picture between lines is merged on its own.
+    for (let k; (k = ga.findIndex((b) => !isWords(b))) >= 0;) {
+      const j = gp.findIndex((b) => b.id === ga[k].id);
+      if (j < 0) { one(ga[k].id); ga = ga.filter((_, i) => i !== k); continue; }
+      part(ga.slice(0, k), gp.slice(0, j));
+      one(ga[k].id);
+      ga = ga.slice(k + 1); gp = gp.slice(j + 1);
+    }
+    part(ga, gp);
+  };
+  for (; pi < P.length;) {
+    let k = pi;
+    while (k < P.length && !(ia.has(P[k].id) && !moved.has(P[k].id) && alone(P[k], A[ia.get(P[k].id)]))) k++;
+    if (k === P.length) break;
+    const a1 = ia.get(P[k].id);
+    close(a1, k);
+    ai = a1 + 1; pi = k + 1;
+  }
+  close(A.length, P.length);
+
+  // Moves last, in the order they end up in.
+  P.forEach((b, i) => {
+    if (!moved.has(b.id)) return;
+    one(b.id);
+    const e = at.get(b.id);
+    if (!e || e.dead || e.ci == null || movedC.has(b.id)) return;
+    e.dead = true;
+    const x = put(e.b, i);
+    x.post = e.post; e.post = [];          // what was put right after it goes along
+  });
+
+  const blocks = [];
+  (function walk(list) { for (const e of list) { if (!e.dead) { if (!e.b.id) delete e.b.id; blocks.push(e.b); } walk(e.post); } })([{ dead: true, post: head.post }, ...ents]);
+  return { blocks, conflicts };
+}
+// One text is the start of the other, up to the end of a word (a few words at least: a word alone says little).
+const starts = (a, b) => { if (a.length < b.length) [a, b] = [b, a]; return words(b).length > 2 && a.startsWith(b) && !WORD.test(a[b.length] || ""); };
+const longer = (p, c) => p.type === c.type && isWords(p) && plainOf(p).length > plainOf(c).length;
+
+// base, mine, theirs: block lists. Returns {blocks, conflicts: blocks of theirs kept beside mine}. Blocks from mine
+// are the same objects, and a block of theirs that stands for one of mine takes its id, so an editor keeps it (and the
+// caret in it).
+export function merge3(base, mine, theirs) {
+  keys = new WeakMap();
+  let n = 0;
+  const had = new Set(mine.map((b) => b.id).filter(Boolean));
+  const C = mine.map((b) => (b.id ? b : { ...b, id: "\u0002m" + n++ })), own = new Map(C.map((b, i) => [b, mine[i]]));
+  const bm = new Map(blockPairs(base, mine)), bt = new Map(blockPairs(base, theirs).map(([i, j]) => [j, i]));
+  const A = base.map((b, i) => ({ ...b, id: bm.has(i) ? C[bm.get(i)].id : "\u0002b" + n++ }));
+  // A block both sides added, the same or one the start of the other: it goes in once.
+  const mineNew = C.map((b, j) => ({ b, j })), used = new Set([...bm.values()]);
+  const before = (j, map) => { for (let k = j - 1; k >= 0; k--) if (map.has(k)) return map.get(k); return -1; };
+  const mb = new Map([...bm].map(([i, j]) => [j, i]));
+  const P = theirs.map((b, j) => {
+    if (bt.has(j)) return { ...b, id: A[bt.get(j)].id };
+    const t = plainOf(b), key = blockKey(b);
+    const hit = mineNew.find(({ b: m, j: k }) => !used.has(k) && before(k, mb) === before(j, bt)
+      && (blockKey(m) === key || (m.type === b.type && isWords(b) && starts(plainOf(m), t))));
+    if (hit) { used.add(hit.j); return { ...b, id: hit.b.id }; }
+    return { ...b, id: "\u0002t" + n++ };
+  });
+  const src = new Map(P.map((b, i) => [b, theirs[i]]));
+  const { blocks, conflicts } = apply(A, C, P, false);
+  const out = blocks.map((b) => {
+    if (own.has(b)) return own.get(b);
+    const t = src.get(b);
+    const o = t || b;
+    // Ids made up here don't leave; theirs read from the server take mine where they stand for my block.
+    if (b.id && had.has(b.id)) o.id = b.id; else if (!t) delete o.id;
+    return o;
+  });
+  return { blocks: out, conflicts };
+}
+
+// Take the step from `before` to `after` back out of `now`. Blocks it leaves alone are the same objects. changed is
+// false when nothing of the step is left to take back.
+export function revert(before, after, now) {
+  keys = new WeakMap();
+  const { blocks } = apply(after, now, before, true);
+  return { blocks, changed: blocks.length !== now.length || blocks.some((b, i) => b !== now[i]) };
+}
