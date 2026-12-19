@@ -554,7 +554,7 @@ try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.
 
 // ⌘/: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
 document.addEventListener("keydown", (e) => {
-  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea:not(.sx-sink), [contenteditable]")) return;   // (.sx-sink: a sheet's grid, where nobody types yet)
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
