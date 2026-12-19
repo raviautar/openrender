@@ -1,6 +1,8 @@
 // OpenRender threads on an artifact page: the comments and chat messages of one artifact, kept live from
 // /api/events. comments.js and chat.js draw them.
 
+import { draftStore } from "./comment-drafts.js";
+
 const enc = encodeURIComponent;
 const newId = () => "m" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join("");
 
@@ -72,31 +74,39 @@ export function createThreads(artifactId) {
     return t;
   }
 
-  // A message that may have got there although no answer came keeps its id, so the same words sent once more are there
-  // once (lib/comments.mjs). Kept in this browser: the page may be read again in between.
-  const KEY = `oa-unanswered:${artifactId}`;
-  let sure = {};               // what was sent, as text -> the id it went with
-  try { sure = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-  // It is there, and the talk went on after it: the same words now are new ones.
+  // A message on its way, or that may have got there although no answer came, keeps its id, so the same words sent once
+  // more are there once (lib/comments.mjs). Kept in this browser: the page may be closed or read again in between.
+  const KEY = `oa-unanswered:${artifactId}`, mine = new Map();      // what was sent, as text -> the id it went with
+  const stored = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+  const keep = (list) => { try { if (list.length) localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(list.slice(-20)))); else localStorage.removeItem(KEY); } catch {} };
+  const others = (words) => Object.entries(stored()).filter(([k]) => k !== words);
+  const remember = (words, mid) => { mine.set(words, mid); keep([...others(words), [words, mid]]); };
+  const forget = (words) => { mine.delete(words); if (Object.hasOwn(stored(), words)) keep(others(words)); };
+  // What the page adds to a place by itself, a moment after it was clicked, is not what was written.
+  const asWords = (url, body) => JSON.stringify([url, body.anchor ? { ...body, anchor: { ...body.anchor, inside: undefined, element: undefined } } : body]);
+  // Those that are there: their words are no draft any more. With the talk gone on after it, the same words are new ones.
   function wentOn() {
-    const was = Object.keys(sure).length, chats = api.chats();
-    for (const [words, mid] of Object.entries(sure)) {
+    const chats = api.chats(), drafts = draftStore(artifactId);
+    for (const [words, mid] of new Map([...Object.entries(stored()), ...mine])) {
       const t = T.threads.find((x) => x.messages.some((m) => m.id === mid));
-      if (t && (t.resolved || t.messages.at(-1).id !== mid || (t.kind === "chat" && chats.some((c) => c !== t && c.createdAt > t.createdAt)))) delete sure[words];
+      if (!t) continue;
+      let body = {};
+      try { body = JSON.parse(words)[1] || {}; } catch {}
+      const key = t.messages[0].id !== mid ? `reply:${t.id}` : t.kind === "chat" ? "chat" : "new", d = drafts.get(key);
+      const at = d?.anchor || {}, same = Object.keys(at).every((k) => k === "inside" || k === "element" || JSON.stringify(at[k]) === JSON.stringify(body.anchor?.[k]));
+      if (d && same && String(d.text ?? d).trim() === body.text) drafts.set(key, null);
+      if (t.resolved || t.messages.at(-1).id !== mid || (t.kind === "chat" && chats.some((c) => c !== t && c.createdAt > t.createdAt))) forget(words);
     }
-    if (Object.keys(sure).length !== was) keep();
   }
-  const keep = () => { try { if (Object.keys(sure).length) localStorage.setItem(KEY, JSON.stringify(sure)); else localStorage.removeItem(KEY); } catch {} };
   async function post(url, body) {
-    const words = JSON.stringify([url, body]), mid = Object.hasOwn(sure, words) ? sure[words] : newId();
-    const settled = () => { if (Object.hasOwn(sure, words)) { delete sure[words]; keep(); } };
+    const words = asWords(url, body), mid = mine.get(words) ?? stored()[words] ?? newId();
+    remember(words, mid);
     let t;
     try { t = await req("POST", url, { ...body, mid }); } catch (e) {
-      if (e.status && e.status < 500) settled();
-      else { sure = Object.fromEntries([...Object.entries(sure).filter(([k]) => k !== words), [words, mid]].slice(-20)); keep(); load(); }
+      if (e.status && e.status < 500) forget(words); else load();
       throw e;
     }
-    settled();
+    forget(words);
     return upsert(t);
   }
 

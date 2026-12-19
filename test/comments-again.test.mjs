@@ -7,7 +7,7 @@ import { startServer } from "./helpers.mjs";
 
 const { document } = makeWindow();
 const realFetch = fetch, kept = new Map(), realTimeout = setTimeout;
-let S, net = "ok";
+let S, net = "ok", arrived = null;
 Object.assign(globalThis, {
   document, window: { addEventListener() {} }, location: { hash: "", origin: "http://x", pathname: "/a/x", search: "" }, history: { replaceState() {} },
   matchMedia: () => ({ matches: false, addEventListener() {} }), setInterval: () => 0,
@@ -16,6 +16,7 @@ Object.assign(globalThis, {
   fetch: async (url, { signal, ...o } = {}) => {
     if (net === "down") throw new TypeError("fetch failed");
     const r = await realFetch(S.url + url, o);
+    if (net === "closing" && o.method === "POST") { await r.text(); arrived?.(); return new Promise(() => {}); }
     if (net === "lost" && o.method === "POST") { await r.text(); throw new TypeError("fetch failed"); }
     return r;
   },
@@ -62,6 +63,38 @@ test("the same short reply as one whose answer was lost, after someone went on i
   await T.load();
   await T.reply(t.id, "Yes");
   assert.deepEqual((await there()).find((x) => x.id === t.id).messages.map((m) => m.text), ["Is this right?", "Yes", "Ready to ship?", "Yes"]);
+});
+
+test("a page closed while a comment or a reply is on its way: the next visit finds it there, and no draft of it", async () => {
+  const { draftStore } = await import("../viewer/comment-drafts.js"), drafts = draftStore(id), n = (await there()).length;
+  const sending = async (go) => { const got = new Promise((r) => { arrived = r; }); net = "closing"; go(); await got; net = "ok"; };
+  const anchor = { board: "Home.dc.html", x: 5, y: 6, cx: 105, cy: 206 };
+  drafts.set("new", { anchor, page: null, text: "Too tight " });
+  await sending(() => createThreads(id).create({ text: "Too tight", anchor: { ...anchor, inside: ["Button"] }, page: null }));
+  let T = createThreads(id);
+  await T.load();
+  assert.equal(drafts.get("new"), null);
+  const t = T.comments().find((x) => x.messages[0].text === "Too tight");
+  drafts.set(`reply:${t.id}`, "All of it");
+  await sending(() => T.reply(t.id, "All of it"));
+  T = createThreads(id);
+  await T.load();
+  assert.equal(drafts.get(`reply:${t.id}`), null);
+  assert.equal((await there()).length, n + 1);
+  // another comment's draft, with the same words somewhere else, stays
+  drafts.set("new", { anchor: { ...anchor, x: 300 }, page: null, text: "Too tight" });
+  await T.load();
+  assert.ok(drafts.get("new"));
+  drafts.set("new", null);
+});
+
+test("a comment on an area sent again is there once, also when the page has read meanwhile what is in the area", async () => {
+  const T = createThreads(id), n = (await there()).length, anchor = { board: "Home.dc.html", x: 1, y: 2, w: 30, h: 40 };
+  net = "lost";
+  await assert.rejects(T.create({ text: "Roomier", anchor, page: null }));
+  net = "ok";
+  await T.create({ text: "Roomier", anchor: { ...anchor, inside: ["Heading"] }, page: null });
+  assert.equal((await there()).length, n + 1);
 });
 
 test("a chat message not sent yet is in the box again after Escape and on the next visit", async () => {
