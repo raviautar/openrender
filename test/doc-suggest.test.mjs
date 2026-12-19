@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDoc, fire, tick } from "./doc-dom.mjs";
-import { acceptInto } from "../viewer/doc-edits.js";
+import { acceptInto, suggestSpan } from "../viewer/doc-edits.js";
 import { parseDoc, plainOf } from "../viewer/doc-md.js";
 
 const suggesting = (md) => openDoc(md, { suggest: true });
@@ -163,4 +163,210 @@ test("in Editing, dragging selected words leaves them where they are instead of 
   assert.ok(d.input("deleteByDrag").defaultPrevented);
   assert.ok(d.input("insertFromDrop").defaultPrevented);
   assert.equal(d.md(), "One two\n");
+});
+
+// ---------- typing beside your own suggestion
+
+test("typing right before your own suggested words goes before them, right after them after, inside them inside", () => {
+  const d = suggesting("Work here\n");
+  d.caret(0, 4); d.type("ng");
+  assert.equal(d.shown(), "Work[ng] here");
+  d.caret(0, 4); d.type("i");
+  assert.equal(d.shown(), "Work[ing] here");
+  assert.equal(d.caretAt(), 5, "the caret stays after what was typed");
+  d.type("i");
+  assert.equal(d.shown(), "Work[iing] here");
+  d.back();
+  d.caret(0, 7, true); d.type("s");            // the caret after them, in the text that follows
+  assert.equal(d.shown(), "Work[ings] here");
+  assert.equal(accepted(d, "Work here\n"), "Workings here");
+});
+
+test("a caret after your suggestion stays after it when the line is drawn again", () => {
+  const d = suggesting("Work here\n");
+  d.caret(0, 4); d.type("ng"); d.caret(0, 6, true);
+  d.theirs({ quote: "here", before: "Work ", after: "" });
+  d.type("s");
+  assert.equal(d.shown(), "Work[ngs] ~here~");
+});
+
+test("Backspace and Delete beside your own suggestion take the letter next to the caret", () => {
+  const d = suggesting("Work here\n");
+  d.caret(0, 4); d.type("ng"); d.caret(0, 4);
+  d.forward();
+  assert.equal(d.shown(), "Work[g] here", "Delete before them takes their first letter");
+  d.caret(0, 4); d.back();
+  assert.equal(d.shown(), "Wor~k~[g] here", "Backspace before them strikes the doc's letter");
+  assert.equal(accepted(d, "Work here\n"), "Worg here");
+});
+
+test("typing in words you struck puts the new words in their place", () => {
+  const d = suggesting("One two three\n");
+  d.select(0, 4, 0, 7); d.back();
+  d.caret(0, 6); d.type("2");
+  assert.deepEqual(d.suggestions(), [["two", "2"]]);
+  assert.equal(accepted(d, "One two three\n"), "One 2 three");
+});
+
+// ---------- a selection that isn't all yours or all the doc's
+
+const ng = () => { const d = suggesting("Work here now\n"); d.caret(0, 4); d.type("ng"); return d; };    // Work[ng] here now
+
+test("a selection from inside your suggestion into the doc's words: deleted, both go", () => {
+  const d = ng();
+  d.select(0, 5, 0, 11); d.back();
+  assert.equal(accepted(d, "Work here now\n"), "Workn now");
+  assert.equal(d.suggestions().length, 1, "as one suggestion");
+});
+test("a selection from inside your suggestion into the doc's words: typed over, the new words take their place", () => {
+  const d = ng();
+  d.select(0, 5, 0, 11); d.type("xy");
+  assert.equal(accepted(d, "Work here now\n"), "Worknxy now");
+});
+test("a selection from the doc's words into your suggestion", () => {
+  const d = ng();
+  d.select(0, 2, 0, 5); d.back();
+  assert.equal(accepted(d, "Work here now\n"), "Wog here now");
+  const e = ng();
+  e.select(0, 2, 0, 5); e.type("xy");
+  assert.equal(accepted(e, "Work here now\n"), "Woxyg here now");
+  assert.equal(e.caretAt() > 0 && e.E.getSel().a.insOff, 2, "the caret is after what was typed");
+});
+test("a selection over several suggestions of yours is one suggestion after", () => {
+  const d = suggesting("One two three four\n");
+  d.caret(0, 3); d.type("A"); d.caret(0, 9); d.type("B");          // One[A] two [B]three four
+  d.select(0, 1, 0, 12); d.back();
+  assert.equal(d.suggestions().length, 1);
+  assert.equal(accepted(d, "One two three four\n"), "Oree four");
+});
+test("a selection that starts in words you struck keeps them struck and takes the rest", () => {
+  const d = suggesting("One two three\n");
+  d.select(0, 0, 0, 5); d.back(); d.select(0, 3, 0, 9); d.back();
+  assert.deepEqual(d.suggestions(), [["One two t", ""]]);
+});
+test("someone else's suggestion in the middle stays; on its own it isn't yours to take out", () => {
+  const d = suggesting("One two three\n");
+  d.theirs({ text: " new", before: "One", after: " two three" });      // One[ new] two three
+  d.select(0, 2, 0, 11); d.back();
+  assert.ok(d.S.items.some((s) => s.author.name === "Someone" && s.text === " new"));
+  assert.deepEqual(d.S.items.filter((s) => s.author.name === "Me").map((s) => [s.quote, s.text]), [["e two", ""]]);
+  const e = suggesting("One two three\n");
+  e.theirs({ text: " new", before: "One", after: " two three" });
+  e.select(0, 4, 0, 7); e.back();
+  assert.equal(e.S.items.length, 1, "no letter of the doc is struck instead");
+  assert.match(e.said().at(-1), /Someone else suggested/);
+});
+test("a whole selected suggestion of yours is taken back", () => {
+  const d = ng();
+  d.select(0, 4, 0, 6); d.back();
+  assert.deepEqual(d.suggestions(), []);
+  assert.equal(d.caretAt(), 4);
+});
+test("a triple-clicked line is one line; words over two lines say so and change nothing", () => {
+  const d = suggesting("One two\n\nThree\n");
+  d.E.setSel({ bid: d.E.blocks[0].id, off: 0 }, { bid: d.E.blocks[1].id, off: 0 });
+  d.back();
+  assert.deepEqual(d.suggestions(), [["One two", ""]]);
+  const e = suggesting("One two\n\nThree\n");
+  e.select(0, 4, 1, 2); e.back(); e.type("x");
+  assert.deepEqual(e.suggestions(), []);
+  assert.match(e.said().at(-1), /one paragraph/);
+});
+
+test("deleting letter by letter, by word and by line", () => {
+  const d = suggesting("One two three\n");
+  d.caret(0, 7); d.back(); d.back();
+  assert.deepEqual(d.suggestions(), [["wo", ""]]);
+  d.back("deleteWordBackward");
+  assert.deepEqual(d.suggestions(), [["two", ""]], "joined with the letters beside it");
+  d.caret(0, 7); d.forward(); d.forward();
+  assert.deepEqual(d.suggestions(), [["two t", ""]]);
+  const e = ng();
+  e.caret(0, 11); e.back("deleteSoftLineBackward");
+  assert.equal(accepted(e, "Work here now\n"), " now", "the line up to the caret, your own words in it too");
+  const f = ng();
+  f.caret(0, 4); f.forward("deleteWordForward");
+  assert.deepEqual(f.suggestions(), [], "the word after the caret is the one you suggested");
+  f.caret(0, 4); f.forward("deleteWordForward");
+  assert.deepEqual(f.suggestions(), [[" here", ""]]);
+});
+
+test("suggestSpan: nothing to take out is null, a typed word beside isn't mixed in", () => {
+  assert.equal(suggestSpan([], { off: 3 }, { off: 3 }, ""), null);
+  const s = { id: "a", text: "ng", quote: "" }, at = { start: 4, end: 4 };
+  assert.deepEqual(suggestSpan([{ s, at }], { off: 4, past: ["a"] }, { off: 6, past: ["a"] }, "").used, []);
+  assert.deepEqual(suggestSpan([{ s, at }], { off: 4, past: [] }, { off: 6, past: ["a"] }, ""), { start: 4, end: 6, text: "", caret: 0, used: [s] });
+});
+
+// ---------- autocorrect on a computer
+
+test("an autocorrect or a spell checker's pick replaces the word it names, not the caret's place", () => {
+  const d = suggesting("I saw teh cat\n");
+  d.caret(0, 10); d.replaceWord(0, 6, 9, "the");
+  assert.deepEqual(d.suggestions(), [["teh", "the"]]);
+  assert.equal(accepted(d, "I saw teh cat\n"), "I saw the cat");
+});
+
+// ---------- an Android keyboard (Gboard): it composes the whole word the caret touches
+
+test("Android: a letter after a word is that letter, not the word a second time", () => {
+  const d = suggesting("Say hello now\n");
+  d.caret(0, 9); d.compose(0, 4, 9, ["hellox", "helloxy"]);
+  assert.equal(d.shown(), "Say hello[xy] now");
+  assert.equal(d.caretAt(), 11);
+  d.type(" ");
+  assert.equal(d.shown(), "Say hello[xy ] now");
+});
+test("Android: a word typed after a space, one composing after another", () => {
+  const d = suggesting("Say \n");
+  d.caret(0, 3); d.type(" ");
+  d.compose(0, 4, 4, ["h", "he", "hey"]); d.type(" "); d.compose(0, 8, 8, ["y", "yo"]);
+  assert.equal(d.shown(), "Say[ hey yo]");
+});
+test("Android: typing in the middle of a word with a double letter keeps the caret where it was", () => {
+  const d = suggesting("hello\n");
+  d.caret(0, 3); d.compose(0, 0, 5, ["helllo"], { caret: 4 });
+  assert.equal(d.shown(), "hel[l]lo");
+  assert.equal(d.caretAt(), 4);
+});
+test("Android: Backspace in the doc's word strikes the letter, and Backspace on your own words takes it out", () => {
+  const d = suggesting("Say hello now\n");
+  d.caret(0, 9); d.compose(0, 4, 9, ["hell", "hel"]);
+  assert.equal(d.shown(), "Say hel~lo~ now");
+  const e = ng();
+  e.caret(0, 6); e.compose(0, 0, 6, ["Workn"]);
+  assert.equal(e.shown(), "Work[n] here now");
+  e.compose(0, 0, 5, ["Work", "Wor"]);
+  assert.equal(e.shown(), "Wor~k~ here now");
+});
+test("Android: autocorrect over the doc's word and your own words together", () => {
+  const d = ng();
+  d.caret(0, 6); d.compose(0, 0, 6, ["Working"]);
+  assert.equal(d.shown(), "Work[ing] here now");
+  assert.equal(d.caretAt(), 7, "the caret is after the word, so the next one goes after it");
+  d.type(" ");
+  assert.equal(accepted(d, "Work here now\n"), "Working  here now");
+  const e = ng();
+  e.caret(0, 6); e.compose(0, 0, 6, ["Worm"]);
+  assert.equal(accepted(e, "Work here now\n"), "Worm here now");
+});
+test("Android: typing on a line with someone else's suggestion leaves theirs as it is", () => {
+  const d = suggesting("One two three\n");
+  d.theirs({ text: " new", before: "One", after: " two three" });      // One[ new] two three
+  d.caret(0, 11); d.compose(0, 8, 11, ["twox"]);
+  assert.equal(d.shown(), "One[ new] two[x] three");
+  d.caret(0, 7); d.compose(0, 4, 7, ["newer"]);
+  assert.ok(d.S.items.some((s) => s.author.name === "Someone" && s.text === " new"));
+  assert.equal(d.md(), "One two three\n");
+});
+test("Android: composing that began with no known caret is still a suggestion, and Enter in it splits no line", () => {
+  const d = suggesting("hello\n");
+  getSelection().removeAllRanges();
+  d.compose(0, 0, 5, ["hellox"]);
+  assert.equal(d.shown(), "hello[x]");
+  d.caret(0, 2);
+  fire(d.root, "compositionstart", {});
+  assert.ok(d.input("insertParagraph", null, { isComposing: true }).defaultPrevented);
+  fire(d.root, "compositionend", { data: "" });
+  assert.equal(d.md(), "hello\n");
 });

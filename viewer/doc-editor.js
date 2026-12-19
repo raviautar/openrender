@@ -1095,10 +1095,18 @@ export function createEditor(root, opts = {}) {
     // like typed letters: the line is drawn again from the doc and only what the composing changed goes in. An
     // Android keyboard composes the whole word the caret touches ("hello" becomes "hellox" for one x), so the line
     // before and after is compared: taking e.data whole would write the word a second time.
-    if (opts.suggesting?.() && opts.onSuggestCompose && E.compStart) {
-      const at = E.compStart, b = byId(at.a.bid);
+    if (opts.suggesting?.() && opts.onSuggestCompose && (E.compStart || getSel())) {
+      const at = E.compStart || getSel(), b = byId(at.a.bid);
       const el = b && E.els.get(b.id), tx = el && txOf(el, at.a.cell);
       const now = tx ? tx.textContent : null;
+      // How many letters stand after the caret: the composing left those alone.
+      let tail = null;
+      const gs = getSelection();
+      if (tx && gs.rangeCount && tx.contains(gs.anchorNode)) {
+        const r = document.createRange();
+        r.setStart(tx, 0); r.setEnd(gs.getRangeAt(0).endContainer, gs.getRangeAt(0).endOffset);
+        tail = now.length - r.toString().length;
+      }
       E.compStart = null;
       if (b) { draw(b); setSel(at.a, at.f); }
       // Compared with the line as the doc has it now (drawn again), so a suggestion that came in meanwhile isn't
@@ -1107,8 +1115,10 @@ export function createEditor(root, opts = {}) {
       if (b && tx2 && now != null) {
         const max = Math.min(before.length, now.length);
         let p = 0, s = 0;
-        while (p < max && before[p] === now[p]) p++;
-        while (s < max - p && before[before.length - 1 - s] === now[now.length - 1 - s]) s++;
+        const same = () => before[before.length - 1 - s] === now[now.length - 1 - s];
+        while (s < Math.min(max, tail ?? 0) && same()) s++;
+        while (p < max - s && before[p] === now[p]) p++;
+        while (s < max - p && same()) s++;
         const end = before.length - s, text = now.slice(p, now.length - s);
         if (end === p && !text) return;
         const pa = drawnAt(tx2, p, end > p), pf = drawnAt(tx2, end);
@@ -1117,6 +1127,9 @@ export function createEditor(root, opts = {}) {
         if (sel) {
           if (text) opts.onSuggestCompose(sel, text);
           else opts.onSuggestInput?.({ inputType: "deleteContentBackward", preventDefault() {} }, sel, api);
+          // The caret goes back where the keyboard had it: after the whole word, not after the letter corrected in it.
+          const tx3 = tail != null && tail < s && txOf(E.els.get(b.id), at.a.cell);
+          if (tx3) { const c = drawnAt(tx3, tx3.textContent.length - tail); try { getSelection().setBaseAndExtent(c.node, c.offset, c.node, c.offset); } catch {} }
           return;
         }
       }
@@ -1133,6 +1146,8 @@ export function createEditor(root, opts = {}) {
     if (!sel) return;
     if (opts.suggesting?.()) { opts.onSuggestTyped?.(sel, api); return; }
     const b = byId(sel.a.bid);
+    // Whatever the browser wrote without asking isn't in the doc: the line is shown as it is.
+    if (opts.suggesting?.()) { if (b) draw(b); opts.onSuggestTyped?.(sel, api); return; }
     if (!b) return;
     const el = E.els.get(b.id);
     if (sel.a.cell) {
