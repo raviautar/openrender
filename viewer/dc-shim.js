@@ -50,6 +50,22 @@
     return decodeURIComponent(parts[parts.length - 1] || "");
   }
 
+  // A script of the board that throws is told to the page (viewer/broken.js shows it): each message once, 20 at most, so a
+  // loop of them is one. run: this load of the board, so the page knows an old error from a new one.
+  var RUN = Math.random().toString(36).slice(2), told = {}, tells = 0;
+  function tellError(message, line) {
+    message = String(message || "An error without a message").slice(0, 500);
+    if (/^ResizeObserver loop/.test(message) || told[message + "|" + line] || tells >= 20) return;
+    told[message + "|" + line] = 1; tells++;
+    post({ type: "error", run: RUN, message: message, line: line || 0 });
+  }
+  window.addEventListener("error", function (e) {
+    if (e.target && e.target.tagName) return;        // a picture or a file that did not load
+    var own = String(e.filename || "").split(/[?#]/)[0] === location.href.split(/[?#]/)[0];
+    tellError(e.message === "Script error." ? "A script from another site stopped with an error" : String(e.message || "").replace(/^Uncaught (Error: )?/, ""), own ? e.lineno : 0);
+  });
+  window.addEventListener("unhandledrejection", function (e) { tellError(e.reason && e.reason.message ? e.reason.message : e.reason, 0); });
+
   // ---------- tweaks
 
   function setTweaks(t) {
@@ -105,6 +121,7 @@
         }
       } catch (e) {
         console.warn("[openrender] board script failed:", e);
+        tellError(e && e.message ? e.message : e, 0);
       }
     }
   }
@@ -828,7 +845,7 @@
       // scripts: the board runs code of its own (besides this shim), so it can be run again.
       var scripts = 0, ss = document.querySelectorAll("script");
       for (var i = 0; i < ss.length; i++) if (!/(^|\/)support\.js$/.test(ss[i].getAttribute("src") || "")) scripts++;
-      post({ type: "ready", width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight, bg: background(), scripts: scripts });
+      post({ type: "ready", run: RUN, width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight, bg: background(), scripts: scripts });
       if (/[?&]measure\b/.test(QUERY)) { if (document.readyState === "complete") setTimeout(measure, 300); else addEventListener("load", function () { setTimeout(measure, 300); }); }
     };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(done, done); else done();

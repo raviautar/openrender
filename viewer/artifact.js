@@ -3,6 +3,7 @@
 // Live from /api/events.
 
 import { importItem } from "./design-files.js";
+import { initBroken } from "./broken.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, MENU_ORDER, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
@@ -102,6 +103,7 @@ async function start() {
     });
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => findInDesign(q, D) });
+    showBroken(design);
   } else if (A.type === "whiteboard") {
     await threads.load();
     design = await import("./whiteboard.js");
@@ -126,6 +128,7 @@ async function start() {
     panel = initPanel(design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => design.findIn(q) });
+    showBroken(design);
   } else if (A.type === "doc") {
     // The doc's words are fetched while its code loads: the page doesn't wait on one request after another before
     // showing the text (it shows the title alone meanwhile).
@@ -162,6 +165,7 @@ async function start() {
     chat = initChat(threads, { onPanel });
     design = await mod.startDash(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({ search: (q) => design.findIn(q) });
+    showBroken(design);
   } else if (A.type === "design-system") {
     await threads.load();
     const mod = await import("./ds.js");
@@ -212,6 +216,13 @@ function versionHash() {
   if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
   if (A.type === "slides") { const s = design?.current?.(); return s ? `#slide-${encodeURIComponent(s.id || s)}` : ""; }
   return "";
+}
+
+// The panel on an artboard, a slide or a dashboard whose script threw (broken.js). on: the kind's own page.
+function showBroken(on) {
+  const b = on.broken?.();
+  if (!b || SHOWN_VERSION || new URLSearchParams(location.search).has("export")) return;
+  b.follow(initBroken({ parts: b.parts, area: b.area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
 }
 
 // ---------- comments, chat and the side panel: one panel on the right at a time

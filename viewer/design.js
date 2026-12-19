@@ -1670,6 +1670,23 @@ const api = {
 };
 export const editorApi = api;
 
+// ---------- what broken.js works with: the live artboards on this page, where they are in the window
+
+export function broken() {
+  const area = () => { const r = stage.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  return {
+    area,
+    parts() {
+      const r = area();
+      return S.boardsOnPage.filter((it) => it.frame && !it.playing).map((it) => ({
+        key: it.file, noun: "artboard", name: it.b.title || it.file.replace(/\.dc\.html$/, ""), where: it.file, window: it.frame.contentWindow, ready: !it.loading,
+        box: { x: r.x + it.b.x * S.z + S.tx, y: r.y + it.b.y * S.z + S.ty, w: it.b.w * S.z, h: it.b.h * S.z },
+      }));
+    },
+    follow(p) { on("view", p.move); on("render", p.draw); on("frame", p.draw); },
+  };
+}
+
 // ---------- what comments.js works with
 
 export function commentHost() {

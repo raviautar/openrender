@@ -1405,6 +1405,18 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // the design system changed: live slides swap its tokens themselves; pictures of slides are taken again
     systemChanged: () => { S.thumbs = {}; for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li); clearTimeout(thumbTimer); thumbTimer = setTimeout(loadThumbs, 800); },
     commentHost: () => host,
+    // The slide on show, for the panel of one whose script threw (broken.js).
+    broken: () => {
+      const area = () => { const r = stage.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      return {
+        area,
+        parts() {
+          const f = S.view === "one" && !S.presenting && S.frames.get(curFile()), r = area();
+          return f ? [{ key: f.file, noun: "slide", name: `Slide ${S.cur + 1}`, where: f.file, window: f.frame.contentWindow, ready: f.ready, box: { x: r.x + S.tx, y: r.y + S.ty, w: S.w * S.z, h: S.h * S.z } }] : [];
+        },
+        follow(p) { on("view", p.move); for (const e of ["render", "frame", "page"]) on(e, p.draw); },
+      };
+    },
     history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo.length > 0; }, undo, redo },
     viewItems,
     present,
