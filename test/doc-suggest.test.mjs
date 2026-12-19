@@ -370,3 +370,25 @@ test("Android: composing that began with no known caret is still a suggestion, a
   fire(d.root, "compositionend", { data: "" });
   assert.equal(d.md(), "hello\n");
 });
+
+// ---------- saving suggestions
+
+test("a suggestion made offline isn't lost: it is sent once the server is back, and says so once", async () => {
+  const was = globalThis.fetch, got = [];
+  globalThis.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  try {
+    const d = suggesting("One\n");
+    d.caret(0, 3); d.type("!");
+    await d.side.flushSuggestions(); await d.side.flushSuggestions();
+    const said = d.said();
+    assert.equal(said.length, 1, JSON.stringify(said));
+    assert.equal(d.shown(), "One[!]");
+    globalThis.fetch = async (url, o) => { got.push([o.method, JSON.parse(o.body).text]); return { ok: true, status: 200, json: async () => ({ id: "s-1" }) }; };
+    d.type("?");
+    await d.side.flushSuggestions();
+    assert.deepEqual(got, [["POST", "!?"]]);
+    assert.equal(d.S.items[0].id, "s-1");
+    await d.side.flushSuggestions();
+    assert.equal(got.length, 1, "and only once");
+  } finally { globalThis.fetch = was; }
+});

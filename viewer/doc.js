@@ -677,7 +677,7 @@ export async function startDoc(A, ctx) {
   else if (!plainOf(E.blocks[0] || {}) && E.blocks.length === 1 && !A.readOnly) (titleEl.textContent ? E.focus() : titleEl.focus());
 
   addEventListener("resize", () => side.placeCards());
-  addEventListener("beforeunload", (e) => { if (E.markdown() !== D.baseMd) { save(); e.preventDefault(); } });
+  addEventListener("beforeunload", (e) => { if (E.markdown() !== D.baseMd || side.state.sync.size) { save(); side.flushSuggestions(); e.preventDefault(); } });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 
   // ---------- what the artifact page asks of a doc

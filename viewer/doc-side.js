@@ -648,7 +648,8 @@ export function initDocSide(ctx) {
   async function decide(s, what) {
     await flushSuggestions();
     const real = S.items.find((x) => x === s || x.id === s.id);
-    if (!real || real.id.startsWith("tmp-")) return;
+    if (!real) return;
+    if (real.id.startsWith("tmp-")) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
     await ctx.flush?.();
     try {
       await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {});
@@ -933,7 +934,7 @@ export function initDocSide(ctx) {
   }
 
   // Suggestions go to the server a moment after the last keystroke.
-  let syncTimer = null, syncing = null;
+  let syncTimer = null, syncing = null, misses = 0;
   function queue(s) {
     S.sync.set(s.id, s);
     clearTimeout(syncTimer);
@@ -945,6 +946,7 @@ export function initDocSide(ctx) {
     if (!S.sync.size) return;
     const list = [...S.sync.values()];
     S.sync.clear();
+    const missed = [];
     syncing = (async () => {
       for (const s of list) {
         const body = { tab: s.tab, kind: "text", before: s.before, quote: s.quote, after: s.after, text: s.text, hint: s.hint, blockText: s.blockText };
@@ -962,10 +964,19 @@ export function initDocSide(ctx) {
             const r = await req("PATCH", `${base}/suggestions/${enc(s.id)}`, body);
             if (r.removed) S.items = S.items.filter((x) => x.id !== s.id);
           }
-        } catch (er) { toast(`Suggestion not saved: ${er.message}`, { error: true }); }
+        } catch (er) {
+          // Offline, or the server is busy: it stays to be sent and is tried again, a little later each time.
+          const no = er.status >= 400 && er.status < 500 && er.status !== 408 && er.status !== 429;
+          if (!no && S.items.includes(s)) missed.push(s);
+          if (no || !misses) toast(no ? `Suggestion not saved: ${er.message}` : "Can't reach OpenRender. Your suggestions are sent once it's back; keep this page open.", { error: true });
+          if (!no) misses++;
+        }
       }
       syncing = null;
+      if (!missed.length) misses = 0;
       if (S.sync.size) queue([...S.sync.values()][0]);
+      for (const s of missed) if (!S.sync.has(s.id)) S.sync.set(s.id, s);
+      if (missed.length) { clearTimeout(syncTimer); syncTimer = setTimeout(flushSuggestions, Math.min(30000, 3000 * misses)); }
       refresh();
     })();
     return syncing;
