@@ -217,3 +217,19 @@ test("a shape's fill can be any colour, dark ones and white a click away, and it
   press($('.pop [data-c="#e5484d"]'));
   assert.deepEqual(S.data.notes.s2.css, { stroke: "#e5484d", "stroke-width": "2" });
 });
+
+test("a press beside the words being typed ends the typing and is a click like any other; a finger only lets go", () => {
+  for (const touch of [false, true]) {
+    const { S, E } = design(touch ? "touch" : "mouse");
+    closeMenu();
+    const words = (t) => { fire(stage, "dblclick", { clientX: 50, clientY: 50 }); globalThis.document.querySelector("textarea.note-edit").value = t; };
+    words("Typed");
+    down(900, 600); up(900, 600);
+    assert.equal(S.data.notes.s1.text, "Typed");
+    assert.deepEqual(E.selection(), [], "nothing under it: nothing selected");
+    words("Again");
+    down(350, 50); up(350, 50);
+    assert.equal(S.data.notes.s1.text, "Again");
+    assert.deepEqual(E.selection(), touch ? ["n:s1"] : ["n:s2"]);
+  }
+});
