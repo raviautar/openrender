@@ -60,6 +60,11 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Play a prototype on the canvas or full window | ✅ Play ▾ lists Prototypes and Static artboards; play mode with Screens, Fill or Fit, links between boards and browser back |
 | Comments pinned to an artboard or a point, threads, resolve, send to the agent | ✅ |
 | Undo and redo | ✅ |
+| Export as one HTML file: an artboard, a page or the whole design, with links between artboards, pictures and fonts inside, working with no network | ✅ the dialog and the file say what couldn't come along |
+| Export the source as a .zip, and import it back as the same design | ✅ from home, New, ⌘K, an agent or the CLI |
+| Export as PowerPoint, a slide per artboard, with text you can edit and notes | ✅ what PowerPoint can't draw goes in as a picture; no Google Slides |
+| Drop, paste or pick a picture onto a design or into an artboard | ✅ up to 20 MB (4 MB on the hosted site, larger ones are made smaller) |
+| A broken artboard says so, with Ask the agent to fix it | ✅ slides and dashboards too; never in Play, Present or an export |
 
 ## Whiteboard
 
@@ -95,4 +100,5 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | MCP connector: artifacts, files, boards, notes and pages as tools | ✅ |
 | Claude Code plugin with skills | ✅ |
 | A command line for scripts (`openrender`) | ✅ |
+| Export and import by an agent | ✅ `export_artifact` and `import_design`, or `openrender export` and `import` |
 | Comments and chat that reach the agent | 🟡 the agent reads them when you ask (list_comments), then replies and resolves; nothing sends them to it yet |
