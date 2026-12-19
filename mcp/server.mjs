@@ -12,6 +12,7 @@
 // OPENRENDER_PUBLIC_URL (the base of the links handed out, when people open it through a proxy), OPENRENDER_AGENT (the name
 // replies to comments are signed with; else the MCP client's name).
 
+import http from "node:http";
 import readline from "node:readline";
 import crypto from "node:crypto";
 import { start, publicBase, DEFAULT_PORT, defaultDataDir, liveOwner } from "../server.mjs";
@@ -145,6 +146,21 @@ const timedOut = (e) => e?.name === "TimeoutError" || e?.cause?.name === "Timeou
 const neverSent = (e) => ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(e?.cause?.code || e?.code);
 const broke = (e, ms = CALL_MS) => (timedOut(e) ? `OpenRender at ${base} gave no answer in ${Math.round(ms / 1000)} seconds` : `the connection to OpenRender at ${base} broke`);
 
+// A write to a server on this machine goes over a connection of its own. Over one left open from the call before, a
+// server that just stopped would take the bytes nowhere and leave it unsaid whether it had read them; a new connection
+// is refused, so nothing was sent and the write can wait for the server to come back.
+const fresh = (url, { method, headers, body, signal }) => new Promise((resolve, reject) => {
+  const req = http.request(url, { method, agent: false, signal, headers: { ...headers, "content-length": body == null ? 0 : Buffer.byteLength(body) } }, (res) => {
+    const parts = [];
+    res.on("data", (d) => parts.push(d)).on("error", reject).on("end", () => {
+      const h = Object.entries(res.headers).filter(([, v]) => typeof v === "string");
+      resolve(new Response([204, 205, 304].includes(res.statusCode) ? null : Buffer.concat(parts), { status: res.statusCode, statusText: res.statusMessage, headers: h }));
+    });
+  });
+  req.on("error", reject);
+  req.end(body);
+});
+
 // One run of this server is one agent at work: two agents of one name keep their changes apart.
 const SESSION = "s" + crypto.randomBytes(8).toString("hex");
 const client = {
@@ -152,7 +168,7 @@ const client = {
     await whenReady();
     const was = ready;
     const send = async () => {
-      const res = await fetch(base + p, {
+      const res = await (method !== "GET" && base.startsWith("http://") && local ? fresh : fetch)(base + p, {
         method,
         headers: { ...AUTH, "x-openrender-session": SESSION, ...(body == null ? {} : { "content-type": type || "application/json" }) },
         body: body == null ? undefined : (type ? body : JSON.stringify(body)),

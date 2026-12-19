@@ -195,3 +195,19 @@ test("on a phone, what sits at the bottom of a doc sits above the keyboard", () 
     for (const r of rules) assert.match(r, /bottom: calc\([^;]*var\(--kb, 0px\)\)/, sel);
   }
 });
+
+test("a link to a resolved comment opens the Resolved list on it, with its words selected", () => {
+  const md = "One two three four\n";
+  const d = openDoc(md, { comments: [{ ...on(md, 0, 4, 0, 13), resolved: true }, on(md, 0, 0, 0, 3, "c2")] });
+  d.side.activate("thread", "c1", true);
+  const panel = document.querySelector(".doc-panel");
+  assert.equal(panel?.querySelector('[data-f="resolved"]').getAttribute("aria-selected"), "true");
+  assert.deepEqual(panel.querySelectorAll(".dp-item").map((x) => x.dataset.tid), ["c1"]);
+  assert.equal(String(getSelection().getRangeAt(0).toString?.() ?? ""), "two three");
+  // Its words gone, it is listed all the same.
+  const gone = openDoc("Other words\n", { comments: [{ ...on(md, 0, 4, 0, 13), resolved: true }] });
+  gone.side.activate("thread", "c1", true);
+  assert.equal(document.querySelector('.doc-panel .dp-item').dataset.tid, "c1");
+  // An open one goes to its words as before.
+  d.side.activate("thread", "c2", true);
+});

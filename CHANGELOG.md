@@ -15,6 +15,13 @@
 - Undo of an agent's change in a doc: a tab you added meanwhile raises no question, and Put back works after you made a new tab. In code you have made another language since, the agent's line goes back where the code is now. Tweaks go back on an open design too, also when an older version is restored.
 - A copy of a dashboard no longer carries what each reader saved for themselves, and search shows nobody's. A copy keeps its cover and starts no timer. Search reads web pages with big pictures in them.
 - What a render saved has no versions, so an agent or the command line can no longer write over it when it changed since they read it: `storage-set` takes `--base`, `--force` and `--empty`.
+- Undo also takes back what an agent set on a doc: its fonts, its width, a tab's name. An agent that undoes something is told what it took back, and undoing a change of kind of a code render asks about the kind.
+- An agent or the command line no longer replaces a dashboard's page or dataset, or a design system's logo or font, that it hasn't read: `dash-write` and `ds-upload` take a base or `--force`. Nor does it remove an artboard or a slide you changed since it read it.
+- A link to a resolved comment in a doc, from search too, opens the Resolved list on it with its words selected.
+- An older version of a doc shows its pictures as they were, for 30 days after one was replaced, and restoring it brings them back.
+- A comment's pin stays where its artboard, note or item last was when an undo or an older version takes that away.
+- A copy of a design system synced from code no longer says it is synced: the next sync goes to the original. A design system's file written by its path is a version, and tokens.css follows.
+- An agent that writes at the very moment OpenRender restarts waits for it, instead of being told the change may or may not be made.
 - A copy, an imported file and a render turned into another can go back to how they were made, also when you edit right away.
 - A PowerPoint deck turned into a doc or a design keeps the words where a picture or chart couldn't be drawn, with the chart's numbers as a table in the doc, and a table with merged cells keeps every value under its own heading.
 - Undo of a design system's first sync from code takes it back whole, so syncing again fills it.

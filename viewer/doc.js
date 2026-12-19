@@ -635,7 +635,15 @@ export async function startDoc(A, ctx) {
     go();
     return true;
   }
-  addEventListener("hashchange", () => follow(location.hash));
+  // A comment's link (a search hit while the doc is open): its tab, then the comment.
+  async function toComment(cid) {
+    await ctx.threads.load();
+    const t = ctx.threads.thread(cid);
+    if (!t) return;
+    if (t.anchor?.tab && t.anchor.tab !== D.tab && D.info.tabs.some((x) => x.id === t.anchor.tab)) await openTab(t.anchor.tab, { restore: false });
+    side.activate("thread", cid, true);
+  }
+  addEventListener("hashchange", () => { const c = /^#comment-(.+)$/.exec(location.hash); if (c) toComment(c[1]); else follow(location.hash); });
 
   // ---------- Editing or Suggesting
 

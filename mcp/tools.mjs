@@ -175,7 +175,7 @@ export const TOOLS = [
   {
     name: "remove_board",
     description: "Remove a board from a design, its file too.",
-    inputSchema: obj({ id, name: { type: "string" } }, ["id", "name"]),
+    inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal because the board changed, when the user still wants it gone: the base it gave.") }, ["id", "name"]),
   },
   {
     name: "add_note",
@@ -748,9 +748,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async remove_board(args) {
       const file = boardFile(args.name);
-      const { c, a } = await loadCanvas(args.id);
+      const { c, dir, a } = await loadCanvas(args.id);
       if (!c.boards[file]) throw new ToolError(`no board ${file}`);
-      await ops(a.id, [{ op: "board.remove", file }]);
+      const base = args.base ?? seen.get(a.id, dir + file);
+      try { await ops(a.id, [{ op: "board.remove", file, ...(base != null ? { base } : {}) }]); } catch (e) {
+        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. Read it with read_file, ask whether it can still go, then call remove_board with the base that read prints.`);
+        throw e;
+      }
       return `Removed ${file}.`;
     },
 
