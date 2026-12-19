@@ -42,6 +42,7 @@ const TMP_MAX = (Number(process.env.OPENRENDER_TMP_MB) || 256) * 1024 * 1024;   
 const TMP_FRESH_MS = 30000;            // one used this recently stays: a request may still read it
 const CARD_MAX = 60 * 1024;            // the database refuses a card past 64 KB
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
+const BATCHES = ".batches.json";       // which edits are in (lib/batches.mjs)
 const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
@@ -61,6 +62,13 @@ export const UPLOADS = {
 export class HostError extends Error {
   constructor(status, message, data = null) { super(message); this.status = status; this.data = data; }
 }
+
+// A 502 or 503 is the site's doing and not the edit's: its answer says again (handle), so the page that sent it waits
+// and doesn't give the edit up (viewer/save-queue.js). Not when the database or the storage said no to what is in it.
+const itsOwn = ({ code, status, statusCode }) => {
+  const n = Number(statusCode || status) || 0;
+  return (code && /^[0-9A-Z]{5}$/.test(code) ? !/^(08|25|40|53|55|57|58|XX)/.test(code) : n >= 400 && n < 500 && ![401, 403, 408, 425, 429].includes(n)) ? { again: false } : null;
+};
 
 // A path inside a render, as stored: relative, forward slashes, nothing that climbs out.
 export function safePath(rel) {
@@ -571,7 +579,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       while (next < up.length) {
         const [name, buf, rel] = up[next++];
         const { error } = await supabase.storage.from(BUCKET).upload(name, buf, { upsert: true, contentType: "application/octet-stream" });
-        if (error) { next = up.length; throw new HostError(502, `could not store ${rel}: ${error.message}`); }
+        if (error) { next = up.length; throw new HostError(502, `could not store ${rel}: ${error.message}`, itsOwn(error)); }
       }
     };
     // what is still on its way lands before it is taken away again
@@ -610,7 +618,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
   const refused = (error, what) => (/renders_content_size/.test(error.message)
     ? new HostError(413, "This render is at the most the site can keep in one (20 MB of text), so this wasn't saved. Take something out of it, or go on in a copy with less in it.")
-    : new HostError(502, `could not save ${what}: ${error.message}`));
+    : new HostError(502, `could not save ${what}: ${error.message}`, itsOwn(error)));
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const changed = (a, b) => {
@@ -641,6 +649,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!have || !fs.existsSync(dir)) return true;
     const now = snapshot(p, id);
     if (!changed(have.snap, now)) return true;
+    // An edit still noted as being made (lib/batches.mjs: "doing"): it went wrong, and so did saying that. Only this copy
+    // of the files tells whether it is in, so none of it is saved, and it is sent again.
+    if (have.snap.get(BATCHES) !== now.get(BATCHES) && fs.readFileSync(path.join(dir, BATCHES), "utf8").includes('"doing":{')) throw new HostError(503, "This couldn't be saved just now. Nothing was changed; try again in a moment.");
     if (onlyPinned(have, now, dir)) {
       const m = JSON.parse(fs.readFileSync(path.join(dir, "artifact.json"), "utf8"));
       const { data, error } = await supabase.from("renders").update({ rev: have.rev + 1, pinned: !!m.pinned }).eq("id", id).eq("rev", have.rev).select("rev");
@@ -1371,7 +1382,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     } catch (e) {
       const status = e instanceof HostError ? e.status : 500;
       if (status === 500) console.error(e);
-      return jsonOut(status, { error: e.message, ...(e.data || {}) });
+      return jsonOut(status, { error: e.message, ...(status === 502 || status === 503 ? { again: true } : {}), ...(e.data || {}) });
     }
   }
 

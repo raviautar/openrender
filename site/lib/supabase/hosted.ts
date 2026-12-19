@@ -190,7 +190,7 @@ export async function serve(request: Request): Promise<Response> {
     const sent = !empty && ctx.user ? await keyedFonts(request, url, ctx.user.id, r) : r.body;
     return new Response(empty ? null : new Uint8Array(sent), { status: r.status, headers: out });
   } catch (e) {
-    if (e instanceof HostError && e.status === 503) return isApi ? Response.json({ error: e.message }, { status: 503 }) : page(503, "One <em>moment</em>", "OpenRender can't reach its storage just now. Try again in a moment.");
+    if (e instanceof HostError && e.status === 503) return isApi ? Response.json({ error: e.message, again: true }, { status: 503 }) : page(503, "One <em>moment</em>", "OpenRender can't reach its storage just now. Try again in a moment.");
     console.error(e);
     if (isApi) return Response.json({ error: "something went wrong" }, { status: 500 });
     return page(500, "Something <em>broke</em>", "This render couldn't open just now. Try again in a moment.");

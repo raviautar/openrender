@@ -42,7 +42,7 @@ export async function updateSession(request: NextRequest) {
   // says so now instead of asking again. A public page is drawn as for a visitor.
   if (!signedIn && isAuthRetryableFetchError(error)) {
     const headers = { "retry-after": "5", "cache-control": "no-store" };
-    if (p.startsWith("/api/")) return NextResponse.json({ error: NO_ANSWER }, { status: 503, headers });
+    if (p.startsWith("/api/")) return NextResponse.json({ error: NO_ANSWER, again: true }, { status: 503, headers });
     if (OWN.test(p) || SIGNED_IN.some((re) => re.test(p))) {
       return new NextResponse("OpenRender can't reach its sign-in just now. Your renders are safe. Reload in a moment.", { status: 503, headers: { ...headers, "content-type": "text/plain; charset=utf-8" } });
     }
