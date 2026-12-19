@@ -5,7 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -22,7 +22,7 @@ import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
 
 const $ = (s) => document.querySelector(s);
-const id = decodeURIComponent(location.pathname.split("/")[2] || "");
+const id = decoded(location.pathname.split("/")[2] || "");
 // ?export: the page alone, for the server's picture of it (lib/export.mjs).
 const EXPORTING = new URLSearchParams(location.search).has("export");
 // ?embed=1: the page alone, for a picture of it: a dashboard's or a code render's card, the one that goes with a link
@@ -33,7 +33,7 @@ const FOUND = (() => {
   const u = new URL(location.href), q = u.searchParams.get("find");
   if (!q) return null;
   const out = { q, cell: u.searchParams.get("cell"), near: u.searchParams.get("near") };
-  const m = /^#(artboard|slide)-(.+)$/.exec(decodeURIComponent(u.hash));
+  const m = /^#(artboard|slide)-(.+)$/.exec(decoded(u.hash));
   if (m) out[m[1]] = m[2];
   // The link is for opening it once: a reload, or the address copied on, is the render itself.
   for (const k of ["find", "cell", "near"]) u.searchParams.delete(k);
@@ -232,7 +232,7 @@ function showFound() {
 // ?version=<v>: this page in versions.js's frame, showing that version read-only.
 async function startVersionView() {
   // The page asked for, read before the design opens (it puts the page it shows in the address).
-  const want = decodeURIComponent(location.hash || "").match(/^#page-(.+)$/)?.[1];
+  const want = decoded(location.hash || "").match(/^#page-(.+)$/)?.[1];
   document.body.classList.add("version-view");
   A.readOnly = true;
   if (A.type === "design") { design = await import("./design.js"); await design.startDesign(A); }

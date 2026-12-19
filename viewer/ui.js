@@ -198,6 +198,9 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// An address as words. One typed by hand or cut off may hold a % that is no code: it stays as it is.
+export const decoded = (s) => { try { return decodeURIComponent(s); } catch { return String(s); } };
+
 // ---------- the API
 
 async function req(method, url, body) {

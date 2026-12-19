@@ -14,7 +14,7 @@
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
-import { icon, esc, toast, openMenu, confirmDialog } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, confirmDialog } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { singleKeys } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
@@ -989,7 +989,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
 
   function fromHash() {
-    const m = decodeURIComponent(location.hash || "").match(/^#comment-(.+)$/);
+    const m = decoded(location.hash || "").match(/^#comment-(.+)$/);
     if (m) focusThread(m[1]);
   }
   window.addEventListener("hashchange", fromHash);

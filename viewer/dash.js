@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -156,7 +156,7 @@ export async function startDash(A, ctx = {}) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
   }
-  const hash = decodeURIComponent(location.hash.slice(1));
+  const hash = decoded(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
 
   // ---------- the page's parts

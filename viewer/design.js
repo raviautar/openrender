@@ -19,7 +19,7 @@
 // a time once the canvas rests. Pan and zoom move two layers (the canvas and the board names) and do the rest
 // once per frame. ?perf shows the numbers.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
@@ -176,7 +176,7 @@ async function loadBackgrounds() {
 
 // #page-<id> opens a page; #artboard-<file> opens the page a board is on and centres it.
 function fromHash(first) {
-  const h = decodeURIComponent(location.hash || "");
+  const h = decoded(location.hash || "");
   const played = P && playTargetOf(location.hash, S.shown.boards);
   if (played) {
     if (S.pageId !== pageOf(S.shown.boards[played]) || first) go(pageOf(S.shown.boards[played]), false, true);
@@ -1312,7 +1312,7 @@ window.addEventListener("message", (ev) => {
   if (m.type === "navigate") {
     if (P?.navigate(ev.source, String(m.href))) return;
     let target = String(m.href);
-    try { target = decodeURIComponent(target.split("/").pop()); } catch {}
+    target = decoded(target.split("/").pop());
     // A board on this page first: a duplicated page's boards keep the titles of the ones they copy.
     const here = Object.fromEntries(Object.entries(S.shown.boards).filter(([, b]) => pageOf(b) === S.pageId));
     target = boardNamed(target, here) || boardNamed(target, S.shown.boards) || target;
@@ -1632,7 +1632,7 @@ export function commentHost() {
     pages: () => S.shown.pages,
     // A comment opened from a link (#comment-…) keeps that address; one opened from the list or a pin on another
     // page moves the address to that page, so a reload or a copied link lands there.
-    go: (pageId) => go(pageId, true, /^#(comment-|chat$)/.test(decodeURIComponent(location.hash || ""))),
+    go: (pageId) => go(pageId, true, /^#(comment-|chat$)/.test(decoded(location.hash || ""))),
     centerOn(x, y, z = S.z) { setView(z, r().width / 2 - x * z, r().height / 2 - y * z, true); },
     board(file) {
       const b = S.shown.boards[file];
