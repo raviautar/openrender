@@ -873,7 +873,7 @@ export function initDocSide(ctx) {
       renderMargin();
       E.setSel({ bid: b.id, off: caret ?? a.off, ...(caret != null && s ? { past: [s.id] } : {}) });
     };
-    if (t === "insertText" || t === "insertReplacementText" || t === "insertFromPaste") {
+    if (/^insert(Text|ReplacementText|DictationResult|FromYank|FromPaste)$/.test(t)) {
       e.preventDefault();
       const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
       if (!text) return;

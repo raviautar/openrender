@@ -987,7 +987,7 @@ export function createEditor(root, opts = {}) {
     if (!sel) { e.preventDefault(); return; }
     // While an input method composes, the browser writes the letters; compositionend turns them into a suggestion.
     // (Only the letters: a line split or words pasted in the middle of it aren't left to the browser.)
-    if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t)) && /^(insert(Text|ReplacementText|CompositionText|FromComposition)|delete.*)$/.test(t)) return;
+    if (opts.suggesting?.() && (E.composing || e.isComposing || /Composition/.test(t)) && /^(insert(Text|ReplacementText|CompositionText|FromComposition|DictationResult)|delete.*)$/.test(t)) return;
     // Words dragged with the mouse: the browser takes them out first and puts them in after, and the second half isn't
     // done here, so neither is the first (the words would be gone).
     if (t === "insertFromDrop" || t === "deleteByDrag") { e.preventDefault(); if (t === "insertFromDrop") held("move words"); return; }
@@ -1076,7 +1076,7 @@ export function createEditor(root, opts = {}) {
   // What an input changes while suggesting. An autocorrect or a spell checker's pick leaves the caret after the word and
   // says which word goes in its target range. A triple click selects up to the start of the next line: it is its line.
   function suggestSel(e, sel) {
-    const r = /^insert(Text|ReplacementText)$/.test(e.inputType) ? e.getTargetRanges?.()[0] : null;
+    const r = /^insert(Text|ReplacementText|DictationResult)$/.test(e.inputType) ? e.getTargetRanges?.()[0] : null;
     if (r && !(r.startContainer === r.endContainer && r.startOffset === r.endOffset)) {
       const a = pointOf(r.startContainer, r.startOffset), f = pointOf(r.endContainer, r.endOffset);
       if (a && f) sel = { ...sel, a, f, collapsed: false };

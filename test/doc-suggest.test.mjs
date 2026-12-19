@@ -307,6 +307,12 @@ test("an autocorrect or a spell checker's pick replaces the word it names, not t
   assert.equal(accepted(d, "I saw teh cat\n"), "I saw the cat");
 });
 
+test("words spoken to a phone become a suggestion", () => {
+  const d = suggesting("I saw\n");
+  d.caret(0, 5); d.input("insertDictationResult", " a cat");
+  assert.deepEqual(d.suggestions(), [["", " a cat"]]);
+});
+
 // ---------- an Android keyboard (Gboard): it composes the whole word the caret touches
 
 test("Android: a letter after a word is that letter, not the word a second time", () => {
