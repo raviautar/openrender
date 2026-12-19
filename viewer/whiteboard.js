@@ -18,6 +18,7 @@ import { initBoardEdit } from "./wb-edit.js";
 import { composing } from "./wb-refs.js";
 import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
+import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
 
 const $ = (s) => document.querySelector(s);
@@ -552,17 +553,15 @@ function bindUi() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && !composing(e)) { togglePages(false); toggleZoomMenu(false); }
     if (e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog") || composing(e)) return;
-    const mod = e.metaKey || e.ctrlKey;
-    if (mod && !e.altKey && (e.key === "0" || e.code === "Digit0")) { e.preventDefault(); zoomTo(1); return; }     // 100%, as on designs
-    if (mod && !e.altKey && (e.key === "=" || e.key === "+")) { e.preventDefault(); zoomTo(S.z * 1.25); return; }
-    if (mod && !e.altKey && (e.key === "-" || e.key === "_")) { e.preventDefault(); zoomTo(S.z / 1.25); return; }
-    if (mod || e.altKey) return;
-    if (e.shiftKey && e.code === "Digit1") { e.preventDefault(); fit(); }
-    else if (e.shiftKey && e.code === "Digit0") { e.preventDefault(); zoomTo(1); }
-    else if (e.key === "PageDown" || e.key === "PageUp") {
+    const is = pressed("whiteboard", e);
+    if (is.has("zoom100")) { e.preventDefault(); zoomTo(1); }
+    else if (is.has("zoomIn")) { e.preventDefault(); zoomTo(S.z * 1.25); }
+    else if (is.has("zoomOut")) { e.preventDefault(); zoomTo(S.z / 1.25); }
+    else if (is.has("fit")) { e.preventDefault(); fit(); }
+    else if (is.has("nextPage") || is.has("prevPage")) {
       const pages = S.shown.pages;
-      const i = pages.findIndex((p) => p.id === S.pageId) + (e.key === "PageDown" ? 1 : -1);
-      if (pages[i]) go(pages[i].id);
+      const i = pages.findIndex((p) => p.id === S.pageId) + (is.has("nextPage") ? 1 : -1);
+      if (pages[i]) { e.preventDefault(); go(pages[i].id); }
     }
   });
 }

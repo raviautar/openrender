@@ -1784,7 +1784,7 @@ export function initEdit(D) {
       walk.up();
       return;
     }
-    if (mod(e) || e.altKey) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (D.inside?.active) {
       if (is.has("in")) { e.preventDefault(); D.inside.editText(); }
       if (is.has("delete") || key.startsWith("Arrow")) e.preventDefault();

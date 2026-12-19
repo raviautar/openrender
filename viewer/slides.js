@@ -1470,7 +1470,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // An element selected: its own keys (inspect-more.js). Tab, Return and Shift+Return are keyboard.js's.
     if (inside.active) {
       if (inside.onKey(e)) return;
-      if (k === "Escape") return take(() => inside.escape());
+      if (is.has("up") && k === "Escape") return take(() => inside.escape());
       const ae = document.activeElement;
       if (is.has("in") && (!ae || ae === document.body || ae === stage)) return take(() => inside.into());
       if (mod) return;

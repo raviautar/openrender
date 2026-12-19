@@ -203,7 +203,7 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   current = page;
   Object.assign(globalThis, bus(listeners), {
     document, MutationObserver: win.MutationObserver, localStorage: storage, location: { hash, search: "", pathname: `/a/${id}`, origin: base },
-    history: { replaceState: (_a, _b, h) => { globalThis.location.hash = h; } },
+    history: { replaceState: (_a, _b, h) => { globalThis.location.hash = h; }, pushState: (_a, _b, h) => { globalThis.location.hash = h; } },
     open: (...a) => { page.opened.push(a); return page.popup === undefined ? {} : page.popup; },
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node", onLine: true } });

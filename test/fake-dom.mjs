@@ -18,6 +18,7 @@ class Node0 {
   get lastChild() { return this.childNodes.at(-1) || null; }
   appendChild(c) { return this.insertBefore(c, null); }
   append(...cs) { for (const c of cs) this.appendChild(typeof c === "string" ? this.ownerDocument.createTextNode(c) : c); }
+  prepend(...cs) { const at = this.firstChild; for (const c of cs) this.insertBefore(typeof c === "string" ? this.ownerDocument.createTextNode(c) : c, at); }
   insertBefore(c, ref) {
     if (c.parentNode) c.parentNode.removeChild(c);
     const i = ref ? this.childNodes.indexOf(ref) : -1;
@@ -116,6 +117,7 @@ class Element0 extends Node0 {
   get value() { return this._value ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""); }
   set value(v) { this._value = String(v); }
   setSelectionRange() {}
+  select() {}
   // hidden mirrors the attribute, as in a browser.
   get hidden() { return this.getAttribute("hidden") !== null; }
   set hidden(v) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }

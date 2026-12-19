@@ -99,7 +99,7 @@ const SYSTEM = [["General", [...ALWAYS, ["commit", "Keep a value typed in", "↵
 const DOC = [
   ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
     ["search", "Search every render", "⇧⌘K"], ["area", "To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌘F6", "⌥F10"],
-    ["close", "Close a menu, a card or a comment", "Esc"]]],
+    ["close", "Close a menu, a card or a comment", "Esc"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
   ["Insert while typing", [["slash", "A block: table, chart, diagram, list…", "/"], ["at", "A date, person, tab or render", "@"], ["emoji", "An emoji by name", ":"]]],
   ["Text", [["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"], ["strike", "Strikethrough", "⇧⌘X", "⇧⌘S"], ["codeMark", "Code", "⌘E"], ["link", "Link", "⌘K"],
     ["openLink", "Open the link", "⌥↵"]]],
@@ -114,7 +114,7 @@ const DOC = [
 const DOC_READ = [["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["all", "Select all", "⌘A"], ...ALWAYS]]];
 const CODE = [
   ["Code", [["save", "Save now", "⌘S"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z"], ["find", "Find and replace", "⌘F"], ["leave", "Leave the editor with Tab", "Esc Tab"]]],
-  ["Render", [["comment", "Comment", "C"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"]]],
+  ["Render", [["comment", "Comment", "C", "⌥⌘M"], ["zoom", "Zoom a drawing", "+", "-"], ["fit", "Fit a drawing", "0"], ["cancel", "Leave full screen", "Esc"], ["search", "Search every render", "⌘K", "⇧⌘K"]]],
 ];
 const TABLES = { design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
 
