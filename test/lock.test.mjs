@@ -63,6 +63,27 @@ test("a lock left by a process that is gone is taken over", async () => {
   } finally { dirs.cleanup(); }
 });
 
+test("servers that start at the same moment on one folder: one gets it, whatever lock a dead one left", async () => {
+  const d = tempDirs();
+  const run = `import { start } from ${JSON.stringify(new URL("../server.mjs", import.meta.url).href)};
+    process.stdin.once("data", async () => { try { await start({ port: 0, watch: false, log() {}, dataDir: ${JSON.stringify(d.dataDir)}, canvasesDir: ${JSON.stringify(d.canvasesDir)} }); console.log("up"); } catch (e) { console.log(e.code || e.message); } });
+    console.log("ready");`;
+  try {
+    for (const left of [null, JSON.stringify({ pid: 999999999 }), ""]) {
+      fs.rmSync(lockPath(d.dataDir), { force: true });
+      if (left != null) { fs.mkdirSync(d.dataDir, { recursive: true }); fs.writeFileSync(lockPath(d.dataDir), left); }
+      const ps = Array.from({ length: 5 }, () => spawn(process.execPath, ["--input-type=module", "-e", run], { env: { ...process.env, OPENRENDER_BROWSER: "none" } }));
+      const said = (p) => new Promise((done) => p.stdout.once("data", (x) => done(String(x).trim())));
+      try {
+        await Promise.all(ps.map(said));
+        const all = Promise.all(ps.map(said));
+        for (const p of ps) p.stdin.write("go");
+        assert.deepEqual((await all).sort(), ["EOWNED", "EOWNED", "EOWNED", "EOWNED", "up"], `left: ${left}`);
+      } finally { await Promise.all(ps.map((p) => new Promise((done) => { p.once("exit", done); p.kill("SIGKILL"); }))); }
+    }
+  } finally { d.cleanup(); }
+});
+
 test("node server.mjs refuses a data folder another server holds, and says where", async () => {
   const dirs = tempDirs();
   try {

@@ -277,5 +277,8 @@ rl.on("close", async () => {
 process.on("SIGTERM", () => rl.close());
 process.on("SIGINT", () => rl.close());
 
+// The server may run in here: something nobody waited for that went wrong doesn't end it (server.mjs).
+process.on("unhandledRejection", (e) => log(e?.stack || e));
+
 // Find or start the server now, so the first tool call does not wait for it.
 whenReady().catch((e) => log(e.message));

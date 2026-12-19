@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createApp } from "./lib/http.mjs";
+import { keepTidy } from "./lib/tidy.mjs";
 
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const HOST = "127.0.0.1";
@@ -101,13 +102,15 @@ function ownedError(l, dataDir) {
   return e;
 }
 
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const age = (f) => { try { return Math.abs(Date.now() - fs.statSync(f).mtimeMs); } catch { return 0; } };
+
 function takeLock(dataDir) {
-  const file = lockPath(dataDir);
-  for (let i = 0; i < 3; i++) {
+  const file = lockPath(dataDir), taking = file + ".taking";
+  const mine = JSON.stringify({ pid: process.pid, port: null, url: null, started: new Date().toISOString() }, null, 2) + "\n";
+  for (let i = 0; i < 200; i++) {
     try {
-      const fd = fs.openSync(file, "wx");
-      fs.writeSync(fd, JSON.stringify({ pid: process.pid, port: null, url: null, started: new Date().toISOString() }, null, 2) + "\n");
-      fs.closeSync(fd);
+      fs.writeFileSync(file, mine, { flag: "wx" });
       held.add(file);
       return file;
     } catch (e) {
@@ -115,8 +118,24 @@ function takeLock(dataDir) {
     }
     const l = readLock(dataDir);
     if (l && (l.pid !== process.pid || held.has(file)) && processAlive(l.pid)) throw ownedError(l, dataDir);
-    // Stale (its process is gone, or a lock this process left without holding it): take it over.
-    try { fs.unlinkSync(file); } catch {}
+    // Made a moment ago and nothing in it yet: the one who made it is writing it.
+    if (!l && age(file) < 2000) { pause(50); continue; }
+    // Stale (its process is gone, or a lock this process left without holding it): taken over by one at a time, who
+    // looks again and puts its own in that place, so two that start together can't each throw out the other's.
+    try { fs.mkdirSync(taking); } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      if (age(taking) > 10000) { try { fs.rmdirSync(taking); } catch {} } else pause(50);
+      continue;
+    }
+    try {
+      const is = readLock(dataDir);
+      if (fs.existsSync(file) && is?.pid === l?.pid && is?.started === l?.started) {
+        fs.writeFileSync(file + `.${process.pid}.tmp`, mine);
+        fs.renameSync(file + `.${process.pid}.tmp`, file);
+        held.add(file);
+        return file;
+      }
+    } finally { try { fs.rmdirSync(taking); } catch {} }
   }
   throw ownedError(readLock(dataDir) || { pid: 0 }, dataDir);
 }
@@ -144,8 +163,10 @@ export function start({
   port = DEFAULT_PORT, host = HOST, dataDir = defaultDataDir(), canvasesDir = defaultCanvasesDir(),
   watch = true, log = (line) => console.log(line),
 } = {}) {
-  fs.mkdirSync(dataDir, { recursive: true });
   let lock;
+  try { fs.mkdirSync(dataDir, { recursive: true }); } catch (e) {
+    return Promise.reject(Object.assign(new Error(`The data folder ${dataDir} isn't there and can't be made (${e.code}). If it is on another disk, attach that first.`), { code: "ENODATA" }));
+  }
   try { lock = takeLock(dataDir); } catch (e) { return Promise.reject(e); }
   let app;
   try { app = createApp({ root: ROOT, dataDir, canvasesDir, watch }); } catch (e) { dropLock(lock); return Promise.reject(e); }
@@ -164,7 +185,8 @@ export function start({
       try { started = readLock(dataDir)?.started || started; } catch {}
       try { writeLock(lock, { pid: process.pid, port: actual, url, started }); } catch {}
       log(`OpenRender on ${publicUrl}  (${own} artifact${own === 1 ? "" : "s"}, ${pulled} pulled canvas${pulled === 1 ? "" : "es"}; data in ${dataDir})`);
-      const close = () => app.close().finally(() => dropLock(lock));
+      const enough = keepTidy({ dataDir });
+      const close = () => { enough(); return app.close().finally(() => dropLock(lock)); };
       resolve({ ...app, close, port: actual, url, publicUrl, dataDir, canvasesDir });
     });
   });
@@ -175,6 +197,9 @@ const self = (() => {
   try { return import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1] || "")).href; } catch { return false; }
 })();
 if (self) {
+  // Something nobody waited for went wrong (a disk with no room, a browser that went away): said in the log, and the
+  // server goes on for everybody else.
+  process.on("unhandledRejection", (e) => console.error(e));
   const port = Number(process.argv[2] || process.env.PORT || DEFAULT_PORT);
   start({ port }).then((app) => {
     // Stop cleanly (thumbnail browsers included) when asked to.
@@ -184,6 +209,7 @@ if (self) {
   }).catch((e) => {
     console.error(e.code === "EADDRINUSE" ? `OpenRender: port ${port} is in use; pass another one: node server.mjs 5000`
       : /^OPENRENDER_ACCESS_TOKEN/.test(e.message) ? `OpenRender: ${e.message}`
+      : e.code === "ENODATA" ? `OpenRender: ${e.message}`
       : e.code === "EOWNED" ? `${e.message}. Open that one, or stop it first.` : e);
     process.exit(1);
   });

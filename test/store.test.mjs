@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { openStore, newId, safeRel, computePreview, boardAsCanvas, StoreError } from "../lib/store.mjs";
+import { readVersionIndex } from "../lib/atomic.mjs";
 import { tempDirs } from "./helpers.mjs";
 
 function setup(t) {
@@ -202,7 +203,7 @@ test("a new artifact's files are the store's own writes, so its first version is
   for (const type of ["whiteboard", "design", "doc", "sheet"]) {
     const a = store.create({ type });
     const files = fs.readdirSync(path.join(store.artifactsDir, a.id), { recursive: true })
-      .filter((f) => fs.statSync(path.join(store.artifactsDir, a.id, f)).isFile());
+      .filter((f) => !path.basename(f).startsWith(".") && fs.statSync(path.join(store.artifactsDir, a.id, f)).isFile());
     for (const f of files) assert.equal(store.wroteRecently(a.id, f.split(path.sep).join("/")), true, `${type}: ${f}`);
   }
 });
@@ -252,20 +253,78 @@ test("a page drawn all over keeps a small card, and odd colours don't break it",
   assert.equal(d.boxes[0].fill, undefined, "a colour that isn't text is left out");
 });
 
-test("an artifact.json left blank by a power cut is made again from the files beside it; one that can't be read is never written over", (t) => {
+test("an artifact.json a power cut left blank, half or gone breaks nothing: the render is listed under its name, and half a one is set aside, never written over", (t) => {
   const { store } = setup(t);
   for (const type of ["design", "doc", "slides", "sheet", "whiteboard", "data", "design-system", "code", "motion"]) {
-    const a = store.create({ type, title: "Mine" }), file = path.join(store.artifactsDir, a.id, "artifact.json");
-    for (const blank of ["", "\0\0\0\0"]) {
-      fs.writeFileSync(file, blank);
+    const a = store.create({ type, title: "Mine" }), dir = path.join(store.artifactsDir, a.id), file = path.join(dir, "artifact.json"), half = "{ \"title\": \"Mi";
+    store.update(a.id, { title: "My plan", pinned: true, folder: "f1" });
+    for (const cut of ["", "\0\0\0\0", half, null]) {
+      if (cut == null) fs.unlinkSync(file); else fs.writeFileSync(file, cut);
       const back = store.list().find((x) => x.id === a.id);
-      assert.equal(back?.type, type);
-      assert.ok(back.title && Date.parse(back.updatedAt));
+      assert.deepEqual([back?.type, back?.title, back?.pinned, back?.folder], [type, "My plan", true, "f1"], `${type} ${JSON.stringify(cut)}`);
+      assert.ok(Date.parse(back.updatedAt));
+      // in the trash and back as well
+      const gone = store.remove(a.id);
+      assert.equal(store.listTrash().find((x) => x.id === a.id)?.title, "My plan");
+      store.restore(gone.trashId);
+      store.touch(a.id);
+      assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).title, "My plan");
     }
-    store.update(a.id, { title: "Named again" });
-    assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).title, "Named again");
-    fs.writeFileSync(file, "{ \"title\": \"Mi");
-    assert.throws(() => store.update(a.id, { title: "x" }), /unreadable/);
-    assert.equal(fs.readFileSync(file, "utf8"), "{ \"title\": \"Mi");
+    const aside = fs.readdirSync(dir).filter((f) => f.startsWith(".artifact.json.unreadable-"));
+    assert.deepEqual(aside.map((f) => fs.readFileSync(path.join(dir, f), "utf8")), [half]);
+    // one made before there was a copy beside it: the files say what it is
+    fs.unlinkSync(path.join(dir, ".artifact.json"));
+    fs.writeFileSync(file, half);
+    assert.equal(store.get(a.id).type, type);
+    if (["doc", "data", "design-system"].includes(type)) assert.equal(store.get(a.id).title, "Mine", "the name its own files hold");
   }
+  assert.equal(store.list().filter((a) => !a.readOnly).length, 9);
+});
+
+test("a folder of a render's files put there by hand is in the list, and can be named", (t) => {
+  const { store } = setup(t);
+  const dir = path.join(store.artifactsDir, "by-hand");
+  fs.mkdirSync(path.join(dir, "project"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "project", "canvas.json"), JSON.stringify({ title: "Found", pages: [{ id: "p1", name: "One" }], boards: {} }));
+  fs.mkdirSync(path.join(store.artifactsDir, "nothing-in-it"));
+  assert.deepEqual(store.list().filter((a) => !a.readOnly).map((a) => [a.id, a.type, a.title]), [["by-hand", "design", "Found"]]);
+  store.update("by-hand", { title: "Named" });
+  assert.equal(store.get("by-hand").title, "Named");
+});
+
+test("what a render holds can be anything, and it is listed all the same, its card empty", (t) => {
+  const { store } = setup(t), quiet = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = quiet; });
+  const a = store.create({ type: "design", title: "Mine" }), b = store.create({ type: "whiteboard", title: "Board" });
+  const file = { [a.id]: "project/canvas.json", [b.id]: "whiteboard.json" };
+  for (const text of ["null", "7", "{\"boards\": {\"a.dc.html\": null}, \"notes\": 3, \"pages\": null}", "{\"items\": {\"x\": null}, \"pages\": 1}"]) {
+    for (const id in file) fs.writeFileSync(path.join(store.artifactsDir, id, file[id]), text);
+    assert.deepEqual(store.list().filter((x) => !x.readOnly).map((x) => x.title).sort(), ["Board", "Mine"], text);
+  }
+  // a list of versions with something in it that is none
+  const index = path.join(store.artifactsDir, a.id, "index.json");
+  fs.writeFileSync(index, JSON.stringify([null, 1, "x", { id: "v1", at: "2026-01-01T00:00:00.000Z" }]));
+  assert.deepEqual(readVersionIndex(index, store.artifactsDir).map((v) => v.id), ["v1"]);
+});
+
+test("files a newer version wrote, or with no version number: what is in them stays, also what nothing here knows", (t) => {
+  const d = tempDirs();
+  t.after(() => d.cleanup());
+  const store = openStore({ dataDir: d.dataDir, canvasesDir: d.canvasesDir });
+  for (const v of [3, "2", undefined]) {
+    const { id } = store.create({ type: "whiteboard" }), file = path.join(store.rootOf(id), "whiteboard.json");
+    fs.writeFileSync(file, JSON.stringify({ v, pages: [{ id: "p1", name: "One" }], items: { a: { kind: "sticky", text: "Mine", x: 1, y: 1, w: 9, h: 9, later: 1 } }, order: ["a"] }));
+    store.boardOps(id, [{ op: "item.add", id: "b", item: { kind: "sticky", text: "New", x: 1, y: 1, w: 9, h: 9 } }]);
+    const is = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.deepEqual([Object.keys(is.items), is.items.a?.later, is.v], [["a", "b"], 1, v === 3 ? 3 : 2], `v ${v}`);
+  }
+  const { id } = store.create({ type: "slides" }), file = path.join(store.rootOf(id), "project", "deck.json");
+  store.deckOps(id, [{ op: "slide.add", html: "<h1>A</h1>" }]);
+  const was = JSON.parse(fs.readFileSync(file, "utf8"));
+  was.slides[0].timing = 5; was.slides[0].transition = "odd";
+  fs.writeFileSync(file, JSON.stringify({ ...was, v: 9 }));
+  store.deckOps(id, [{ op: "slide.add", html: "<h1>B</h1>" }]);
+  const is = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual([is.slides[0].timing, is.slides[0].transition, is.slides.length], [5, undefined, was.slides.length + 1]);
 });

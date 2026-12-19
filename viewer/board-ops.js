@@ -264,7 +264,9 @@ export const pageOfItem = (b, item) => item?.page ?? firstPage(b);
 // get an id and the first page.
 export function normalize(b) {
   if (!isObj(b)) b = {};
-  if (b.v !== 2 || Array.isArray(b.items)) {
+  // Items by their ids are this kind of board, whatever number the file has (none, or a newer version's): never thrown out.
+  if (isObj(b.items)) { if (!(b.v > 2)) b.v = 2; }
+  else {
     const old = Array.isArray(b.items) ? b.items : [];
     const items = dict({}), order = [];
     for (const it of old) {

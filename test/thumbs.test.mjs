@@ -172,6 +172,11 @@ test("thumbnails: a capture that fails or hangs is tried again, three tries in a
     assert.equal(H.tries(), 3, "no fourth try");
     assert.equal(hh.forPage("d", "p1").pending, 0, "given up for this version of the board");
     assert.equal(H.events.length, 0);
+    // Not for good: the browser may have been in the middle of an update. With the hour gone it is tried again.
+    const real = Date.now;
+    Date.now = () => real() + 3600001;
+    try { assert.equal(hh.forPage("d", "p1").pending, 1, "tried again an hour later"); } finally { Date.now = real; }
+    await until(() => H.tries() === 4, 6000);
     for (const s of H.starts()) {
       await until(() => holding(s.profile).length === 0);
       assert.deepEqual(holding(s.profile), [], "a timed-out browser leaves nothing behind");

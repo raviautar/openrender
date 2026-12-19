@@ -47,6 +47,7 @@ export function emptyDeck() {
   return { v: 1, size: "16:9", background: "#ffffff", sections: [], slides: [] };
 }
 
+const KNOWN = ["id", "file", "notes", "section", "skip", "transition", "layout", "__proto__", "constructor", "prototype"];
 // The deck in its right shape: what is missing gets its default, slides without a usable file are dropped.
 export function normalizeDeck(raw) {
   const d = isObj(raw) ? clone(raw) : {};
@@ -69,6 +70,8 @@ export function normalizeDeck(raw) {
     if (s.skip) t.skip = true;
     if (TRANSITIONS.includes(s.transition) && s.transition !== "none") t.transition = s.transition;
     if (typeof s.layout === "string" && LAYOUT_IDS.includes(s.layout)) t.layout = s.layout;
+    // What a newer version wrote about a slide stays in the file, though nothing here knows it.
+    for (const [k, v] of Object.entries(s)) if (!(k in t) && !KNOWN.includes(k)) t[k] = v;
     out.slides.push(t);
   }
   for (const [k, v] of Object.entries(d)) if (!(k in out) && !["slides", "sections"].includes(k) && !/^(__proto__|constructor|prototype)$/.test(k)) out[k] = v;
