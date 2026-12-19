@@ -106,6 +106,20 @@ test("PDF: a long word doesn't make the whole doc smaller, or go past the paper"
   assert.equal(scaleOf(await bytes(pdf)), was);
 });
 
+test("a doc's export says which pictures and videos it doesn't hold, and one .html holds a big photo", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "doc", title: "Media" });
+  const put = async (name, buf) => { const r = await fetch(`${S.url}/api/artifacts/${a.id}/files/assets/${name}`, { method: "PUT", body: buf }); assert.ok(r.ok, `${r.status} ${await r.text()}`); };
+  await put("big.png", Buffer.concat([Buffer.from("iVBORw0KGgo=", "base64"), Buffer.alloc(9 << 20, 1)]));
+  await put("clip.mp4", Buffer.from("not a film"));
+  await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "![A photo](assets/big.png)\n\n![video](assets/clip.mp4)\n" });
+  const get = async (f) => { const r = await fetch(`${S.url}/api/artifacts/${a.id}/doc/export?format=${f}`); return { text: await r.text(), left: JSON.parse(decodeURIComponent(r.headers.get("x-openrender-left-out") || "[]")).map((l) => l.what) }; };
+  const html = await get("html");
+  assert.deepEqual(html.left, []);
+  assert.doesNotMatch(html.text, /src="assets\//);
+  assert.deepEqual((await get("md")).left, ["2 pictures and videos"]);
+  assert.deepEqual((await get("docx")).left, ["1 video"]);
+});
+
 // ---------- sheets
 
 test("Excel: columns nobody sized are as wide as here, rows a filter hides are hidden, and what is hidden is said", async () => {

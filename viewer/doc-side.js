@@ -11,6 +11,7 @@ import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
+import { tellLeft } from "./design-files.js";
 import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
@@ -1351,7 +1352,7 @@ export function initDocSide(ctx) {
           a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           busy.remove();
-          toast(`Downloaded ${name}`);
+          if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:")) toast(`Downloaded ${name}`);
           d.close();
         } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
       });
