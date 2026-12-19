@@ -140,10 +140,16 @@ Short animations made from code. This section says what OpenRender does, and was
 | --- | --- |
 | An animation made by an agent from words: scenes, text, shapes, pictures, video, drawn lines, counters, captions and sounds in one file that is drawn the same every time | ✅ up to 300 s, 80 scenes, 60 frames a second |
 | Read, change a part, write whole and look at frames by an agent | ✅ `get_motion`, `edit_motion`, `write_motion`, `look_at` with `times`, and the motion skill; a change to something the person changed since is refused, everything else is put together |
+| Stage, play and pause, scrubbing, full screen, a timeline with scenes and a row for each element | ✅ |
+| Drag a scene's edge (with Alt it is stretched), a whole scene, an element, a keyframe, a caption, a sound | ✅ they hold on to frames and to one another |
+| Edit a text where it stands; move and size things on the stage; fields for what is selected, with keyframes | ✅ a phone edits words, scrubs, watches and comments |
+| Comments at a time and a place, versions, undo, search, folders, trash, a card picture | ✅ |
+| Your own pictures, videos (with their sound) and sound files | ✅ as files of the render, up to 50 MB each |
+| Recording the screen, a camera or a voice in the page | ⬜ |
 | Captions from an SRT or VTT file, and out as one | ✅ |
 | Warnings before anyone watches: text past the edge, too small, too brief, on top of other text, a colour or a file that isn't there | ✅ |
 | Out as a page that plays by itself, the file, the captions or one frame as PNG | ✅ `export_artifact` or `openrender export` |
-| MP4 and GIF | 🟡 made in the person's own browser, from Export on the page; an agent can't make them |
+| MP4 and GIF, all of it or one scene | 🟡 made in the person's own browser, from Export on the page, with progress and a way to stop; an agent can't make them |
 | A made-up voice, music, or video from a model | ⬜ not planned: it uses the files you give it |
 | Animations on the hosted site | ⬜ it says so when you try to make one |
 

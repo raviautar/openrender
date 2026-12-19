@@ -120,6 +120,11 @@ test("the timeline: scenes, a row for each element, keys of the one selected; sc
   assert.equal(document.querySelector('[data-row="late"]') != null, true, "the rows follow the scene shown");
   key("Home");
   await rest();
+  for (let i = 0; i < 2; i++) { document.querySelector('.mt-b[data-el="title"]').dispatchEvent(ev("pointerdown", X(1), 80)); scroll.dispatchEvent(ev("pointerup", X(1), 80)); await rest(); }
+  await until(() => S.text, "pressed twice, its words are open");
+  S.text.done(false);
+  key("Home");
+  await rest();
   document.querySelector('[data-scene="one"] [data-edge="end"]').dispatchEvent(ev("pointerdown", X(4), 40));
   scroll.dispatchEvent(ev("pointermove", X(4.5), 40, { metaKey: true }));
   scroll.dispatchEvent(ev("pointermove", X(5), 40, { metaKey: true }));

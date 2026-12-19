@@ -154,11 +154,19 @@ export function createTimeline({ root, get, act }) {
   const all = () => { const { m } = get(); return [...(m.under || []).map((e) => [e, "under"]), ...m.scenes.flatMap((s) => s.elements.map((e) => [e, s.id])), ...(m.over || []).map((e) => [e, "over"])]; };
   const findPlace = (id) => all().find(([e]) => e.id === id)?.[1], elOf = (id) => all().find(([e]) => e.id === id)?.[0];
 
+  // Pressed twice: its words. (Told by what was pressed: the rows are drawn anew in between, so no element hears a double click.)
+  let once = null;
+  function twice(d) {
+    const k = `${d.what} ${d.id}`, t = performance.now(), again = d.what !== "key" && once?.k === k && t - once.t < 450;
+    once = again ? null : { k, t };
+    if (again) act.words(selOf(d));
+    return again;
+  }
   scroll.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target.closest(".mt-eye, .mt-c")) return;
     if (e.target === scroll) return;                 // its scroll bar
     const { readOnly, small } = get(), d = whatAt(e), name = e.target.closest(".mt-name");
-    if (name) { if (d) act.select(selOf(d), { at: "in" }); return; }
+    if (name) { if (d && !twice(d)) act.select(selOf(d), { at: "in" }); return; }
     if (!e.target.closest(".mt-lane, .mt-head")) return;
     const touch = e.pointerType === "touch", ruler = !!e.target.closest(".mt-ruler, .mt-head") || !d;
     // A finger on the rows scrolls them; on the ruler and on a small screen it moves the time.
@@ -199,7 +207,7 @@ export function createTimeline({ root, get, act }) {
     root.classList.remove("dragging");
     if (g.tap) { if (keep && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 10) act.select(selOf(g.tap), { at: "in" }); return; }
     if (g.scrub) { act.seek(timeAt(e), {}); if (g.tapped && !g.moved && keep) act.select(selOf(g.tapped), { still: true }); return; }
-    if (!g.moved) { if (keep) act.select(selOf(g.d), { key: g.d.what === "key" ? { props: g.d.props, t: g.d.t } : null, at: g.d.what === "key" ? "key" : "in" }); return; }
+    if (!g.moved) { if (keep && !twice(g.d)) act.select(selOf(g.d), { key: g.d.what === "key" ? { props: g.d.props, t: g.d.t } : null, at: g.d.what === "key" ? "key" : "in" }); return; }
     act.preview(null);
     if (keep && g.ops.length) act.commit(g.ops);
     render();
@@ -213,7 +221,6 @@ export function createTimeline({ root, get, act }) {
     else if (mark) act.mark(mark.dataset.mark);
     else if (e.detail === 0 && e.target.closest(".mt-el")) act.select({ kind: "el", id: e.target.closest(".mt-el").dataset.el }, { at: "in" });      // by keyboard
   });
-  scroll.addEventListener("dblclick", (e) => { const d = whatAt(e); if (d && d.what !== "key") act.words(selOf(d)); });
   scroll.addEventListener("contextmenu", (e) => { const d = whatAt(e); if (!d) return; e.preventDefault(); act.select(selOf(d), { still: true, key: d.what === "key" ? { props: d.props, t: d.t } : null }); act.menu(selOf(d), e.clientX, e.clientY); });
   // Pinch, or ⌘ with the wheel: the time gets wider where the mouse is.
   scroll.addEventListener("wheel", (e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.01), e.clientX); }, { passive: false });
