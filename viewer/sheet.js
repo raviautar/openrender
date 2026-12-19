@@ -22,6 +22,7 @@ import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
+import { shown } from "./threads.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -1634,7 +1635,7 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(v.author?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
       if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); }

@@ -2,7 +2,8 @@
 // an answer comes.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { openSheet, $, net, type, shown, sleep, until, fire, click, button } from "./sheet-page.mjs";
+import { openSheet, $, net, type, shown, sleep, until, fire, click, button, buttons, key } from "./sheet-page.mjs";
+const { setMe } = await import("../viewer/threads.js");
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
 const isPost = (o) => o.method === "POST";
@@ -153,7 +154,7 @@ test("undo brings no formula back that would read another tab with the name of t
   click('.sx-tab[data-sid="s2"]', "contextmenu");
   click(button("Delete sheet"));
   await until(() => button("Cancel"));
-  click([...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Delete"));
+  click(button("Delete"));
   await until(async () => !(await p.cells("s2").catch(() => null)));
   await p.agent(anew);
   await p.page.refresh();
@@ -162,5 +163,19 @@ test("undo brings no formula back that would read another tab with the name of t
   await until(async () => (await p.cells()).A1 !== 5);
   assert.equal((await p.cells()).A1, "='Old 2'!A1");
   assert.equal(shown("A1"), "='Old 2'!A1");
+  await done();
+});
+
+test("the People list of a cell has each person once, by their name", async () => {
+  setMe({ name: "jane" });
+  const by = (name, kind = "person") => ({ messages: [{ author: { name, kind } }] });
+  await open([{ op: "cells.format", range: "A1", type: "person" }], { comments: [by("jane@example.com"), by("You"), by("bob"), by("Claude", "agent")] });
+  shown("A1");
+  key($(".sx-sink"), "@");
+  await until(() => button("jane"));
+  assert.deepEqual(buttons().slice(0, 4).map((b) => b.words), ["jane", "bob", "Claude (agent)", "Date"]);
+  click(button("jane"));
+  await until(async () => (await p.cells()).A1);
+  assert.equal((await p.cells()).A1, "jane");
   await done();
 });

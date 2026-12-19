@@ -486,7 +486,7 @@ export function createMenus(X) {
     const set = new Map();
     const me = X.ctx.threads.state.user?.name || "You";
     set.set(me, { name: me, kind: "person" });
-    for (const t of X.ctx.threads.comments()) for (const m of t.messages) if (m.author?.name) set.set(m.author.name, m.author);
+    for (const t of X.ctx.threads.comments()) for (const m of t.messages) { const a = shown(m.author); if (a?.name) set.set(a.name, a); }
     if (![...set.values()].some((a) => a.kind === "agent")) set.set("Agent", { name: "Agent", kind: "agent" });
     return [...set.values()];
   }
