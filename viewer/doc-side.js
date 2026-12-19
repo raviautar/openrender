@@ -12,7 +12,7 @@ import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
 import { acceptSwap } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, placeOf, spotOf, carrySpot, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body, { wait = 0 } = {}) {
@@ -81,9 +81,7 @@ export function initDocSide(ctx) {
   // line (cut and pasted). After a reload (new block ids) its words are looked for.
   function draftAt(blocks, d = S.draft) {
     const was = d && lastAt.get("draft"), near = was ? carrySpot(was, blocks, was.orig) : null;
-    if (near || !d) return near;
-    const at = locateSpan(blocks, d.anchor);
-    return at && was && blocks.some((b) => b.id === was.bid) && was.ids.has(blocks[at.bi].id) ? null : at;
+    return near || !d ? near : findAgain(was, blocks, d.anchor);
   }
   // The draft's words as they are now, kept with it: what it is posted on, and what finds it after a reload.
   function followDraft(blocks, at) {
@@ -193,6 +191,7 @@ export function initDocSide(ctx) {
     const blocks = E.blocks;
     const decos = new Map(), ghosts = [];
     places = [];
+    let lines = null;
     const deco = (bid) => { if (!decos.has(bid)) decos.set(bid, { marks: [], inserts: [] }); return decos.get(bid); };
     // A comment's words, in one block or over several: a mark in each block with words.
     const markSpan = (at, cls, thread) => {
@@ -207,18 +206,20 @@ export function initDocSide(ctx) {
     };
     for (const t of threads.comments()) {
       const an = t.anchor || {};
-      if (t.resolved || an.tab !== tab || typeof an.quote !== "string") { lastAt.delete(t.id); continue; }
+      if (t.resolved || typeof an.quote !== "string") { lastAt.delete(t.id); continue; }
+      if (an.tab !== tab) continue;
       // The anchor this page last gave it (still being saved), else the stored one; an anchor changed elsewhere (an agent,
       // another window) is taken as it is.
       const mine = moving.get(t.id)?.anchor;
       const want = mine || an;
       if (lastAt.get(t.id)?.quote !== want.quote) lastAt.delete(t.id);
       const was = lastAt.get(t.id), near = was ? carrySpot(was, blocks, was.orig) : null;
-      const at = near || locateSpan(blocks, want);
-      if (!at) { lastAt.delete(t.id); places.push({ kind: "thread", id: t.id, bid: null }); continue; }
-      const quote = near?.moved && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      const at = near || findAgain(was, blocks, want);
+      // (Gone: where it was is kept, so Undo brings it back and it doesn't take to the same words elsewhere.)
+      if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
+      const quote = (near ? near.moved : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
       const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
-      lastAt.set(t.id, { ...spotOf(blocks, at), quote, orig: near ? was.orig ?? span : span });
+      lastAt.set(t.id, { ...spotOf(blocks, at, lines ||= linesOf(blocks)), quote, orig: near ? was.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
       places.push({ kind: "thread", id: t.id, bid: blocks[at.bi].id });
     }
@@ -510,7 +511,7 @@ export function initDocSide(ctx) {
   // Back to writing: the caret right after a comment's words (or where it was), in the doc.
   function backToDoc(tid) {
     const t = tid && threads.thread(tid);
-    const at = t && t.anchor?.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
+    const at = t && t.anchor?.tab === ctx.tab() && places.some((p) => p.id === tid && p.bid) ? locateSpan(E.blocks, t.anchor) : null;
     E.root.focus({ preventScroll: true });
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }

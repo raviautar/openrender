@@ -106,6 +106,51 @@ test("a comment whose words went doesn't hop to the same words in the next line,
   assert.equal(d.S.draft.text, "This", "what was typed is still there");
 });
 
+test("a posted comment whose line is deleted says its words are gone; it doesn't take to the same words elsewhere, and Undo brings it back", () => {
+  const three = "- step two\n- step two\n- step two\n";
+  for (const [md, i, n, m] of [
+    [three, 1, 0, 8], [three, 0, 0, 8], [three, 2, 0, 8],
+    ["We ship the app soon.\n\nMore.\n\nWe ship the app soon.\n", 0, 0, 21],
+    ["Pay the rent now.\n\nPay the rent later.\n", 0, 0, 12],
+    ["Then call the customer.\n\nA\n\nB\n\nC\n\nFirst call the customer back.\n", 0, 5, 22],
+  ]) {
+    const d = openDoc(md, { comments: [on(md, i, n, i, m)] }), why = `${md} ${i}`;
+    assert.equal(marked(d, "c1").length, 1, why);
+    const id = d.E.blocks[i].id;
+    d.E.removeBlock(id); d.side.refresh(); d.side.refresh();
+    assert.deepEqual(marked(d, "c1"), [], why);
+    d.E.undo(); d.side.refresh();
+    assert.deepEqual(marked(d, "c1").length, 1, why);
+    assert.equal(d.root.querySelector("[data-thread=c1]").closest(".blk").dataset.bid, id, why);
+  }
+  // Only the words go, and the line has them once more.
+  const md = "step two, then step two\n", d = openDoc(md, { comments: [on(md, 0, 0, 0, 8)] });
+  d.E.deleteSelection({ a: { bid: d.E.blocks[0].id, off: 0 }, f: { bid: d.E.blocks[0].id, off: 8 } }); d.side.refresh();
+  assert.deepEqual(marked(d, "c1"), []);
+});
+
+test("a comment goes along with words cut and pasted in another line, and stays when its line is changed on both sides of it", () => {
+  const md = "The big deal now.\n\nOther words.\n", d = openDoc(md, { comments: [on(md, 0, 4, 0, 12)] });
+  const line = (i, text) => { d.E.updateBlock(d.E.blocks[i].id, (b) => { b.inl = [{ text }]; }); d.side.refresh(); };
+  line(0, "A big deal then!");
+  assert.deepEqual(marked(d, "c1"), ["big deal"]);
+  line(0, "A then!");
+  assert.deepEqual(marked(d, "c1"), []);
+  line(1, "Other big deal words.");
+  assert.deepEqual(marked(d, "c1"), [], "the same words typed elsewhere aren't them");
+  line(1, "Other A big deal then! words.");
+  assert.deepEqual(marked(d, "c1"), ["big deal"]);
+});
+
+test("looked for after a reload, a comment's words in another line count only with the words around them", () => {
+  const find = (md, i, n, m, now) => locateSpan(parseDoc(now), anchorSpan(parseDoc(md), i, n, i, m))?.bi ?? null;
+  assert.equal(find("Pay the rent now.\n\nPay the rent later.\n", 0, 0, 12, "More.\n\nPay the rent later.\n"), null);
+  assert.equal(find("Then call the customer.\n\nFirst call the customer back.\n", 0, 5, 22, "A\n\nFirst call the customer back.\n"), null);
+  assert.equal(find("We pay the rent now.\n", 0, 3, 15, "A\n\nB\n\nC\n\nD\n\nWe pay the rent now.\n"), 4, "lines put in above it");
+  assert.equal(find("Every month on the first we pay the rent now.\n", 0, 28, 40, "A\n\nEvery month on the first we pay the rent, always.\n"), 1, "and the words after it changed");
+  assert.equal(find("We pay the rent now.\n", 0, 3, 15, "They pay the rent, always.\n"), 0, "in its own place whatever is around it");
+});
+
 test("after a reload the draft is found where its words were when the page closed", () => {
   const d = openDoc("- step two\n- step two\n- step two\n");
   start(d, 2, 0, 8); words(box(d), "Kept");
