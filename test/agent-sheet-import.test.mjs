@@ -87,6 +87,22 @@ test("text: true keeps every field as it is written", async () => {
   assert.equal((await client.call("GET", `/api/artifacts/${id}`)).title, "Codes");
 });
 
+test("rows somebody moves after the file came in, or after a first write, are noticed at the next write", async () => {
+  const move = (id) => client.call("POST", `/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "rows.insert", at: 2 }], client: "page" });
+  const late = (id, more = {}) => refused("set_cells", { id, at: "B3", values: [[99]], ...more }, /^Nothing was written: rows or columns/);
+  const said = await ok("import_sheet", { path: put("stock.csv", "Item,Qty\nTea,3\nJam,9\n") }), id = idIn(said), base = /^base: (\S+)$/m.exec(said)[1];
+  await move(id);
+  await late(id);
+  await late(id, { base });
+  const { id: own } = JSON.parse(await ok("create_artifact", { type: "sheet", title: "Own" }));
+  await ok("set_cells", { id: own, at: "A1", values: [["Item", "Qty"], ["Tea", 3], ["Jam", 9]] });
+  await move(own);
+  await ok("edit_sheet", { id: own, ops: [{ op: "sheet.add", name: "More" }] });      // names no cell, and isn't a read either
+  await late(own);
+  await ok("get_sheet", { id: own });
+  await ok("set_cells", { id: own, at: "B4", values: [[99]] });
+});
+
 test("into a sheet that is there: an empty tab is filled, one that holds something never is", async () => {
   const { id } = JSON.parse(await ok("create_artifact", { type: "sheet", title: "Book" }));
   const a = put("a.csv", "A\n1\n"), b = put("Sheet1.csv", "B\n2\n");

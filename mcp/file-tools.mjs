@@ -130,7 +130,7 @@ export function saveAs(buf, name, to = null) {
   }
 }
 
-export function makeFileTools({ client, link, agent, platform, ToolError }) {
+export function makeFileTools({ client, link, agent, platform, ToolError, sheetMade = () => {} }) {
   const hosted = platform === "hosted";
   async function bring(from, title, what, item, tool) {
     if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on their OpenRender page: New, Import ${item}`);
@@ -183,6 +183,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
       async import_sheet(args) {
         if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on the sheet's page: ··· at the top right, Details, Import CSV or Import from Excel${args.id ? "" : " (make the sheet first)"}`);
         const r = await importSheet({ ...args, call: (method, p, body, type) => client.call(method, p, body, type ? { type } : undefined), name: agent() || "Agent", Err: ToolError });
+        sheetMade(r.id, r);
         return sheetImported(r, link(r.url));
       },
       import_doc: ({ path: from, title }) => bring(from, title, "the Markdown file", "a Markdown file", "import_doc"),

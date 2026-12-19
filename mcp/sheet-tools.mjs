@@ -123,6 +123,9 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
   // site), the agent gives the base that was printed.
   const read = new Map(), me = `mcp-${Math.random().toString(36).slice(2, 10)}`;
   const baseText = ({ seq, run }) => `${seq}.${run}`;
+  // An agent that only wrote knows the rows as they were at its first write. (Not after a read: a write that names no
+  // cell goes through though rows moved, and they are still not where it read them.)
+  const first = (aid, r) => { if (r.run && !read.has(aid)) read.set(aid, { seq: r.seq, run: r.run }); };
   function sinceOf(aid, given) {
     if (given == null || given === "") return read.get(aid);
     const m = /^(\d+)\.(.+)$/.exec(String(given));
@@ -138,8 +141,10 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       // a server from before cols.fit: the write goes on without it
       if (f.ops.length === list.length || !/unknown op "cols\.fit"/.test(e.message)) throw e;
       r = await send(aid, list, since, over);
+      first(aid, r);
       return { ...r, base: baseText(r) };
     }
+    first(aid, r);
     return { ...r, base: baseText(r), results: f.at.map((i) => r.results[i] ?? null) };
   }
   const called = (r, sid) => (r.names?.[sid] ? `“${r.names[sid]}”` : sid);
@@ -283,5 +288,5 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
-  return { handlers };
+  return { handlers, first };
 }

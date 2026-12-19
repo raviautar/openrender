@@ -857,10 +857,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, slides.handlers);
   Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml }, deck: slides.deck }).handlers);
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
+  const sheets = makeSheetTools({ client, artifactLink, agent, ToolError });
+  Object.assign(handlers, sheets.handlers);
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
-  Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
+  Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);

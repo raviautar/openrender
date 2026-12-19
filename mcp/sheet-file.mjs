@@ -58,6 +58,8 @@ export function sheetImported(r, link, { undo = "To take it back: undo_change wi
     `${r.made ? `Made the sheet "${r.title}" (${r.id}) from` : `Added to "${r.title}" (${r.id}):`} ${r.file}${r.rows ? `, ${r.rows.toLocaleString("en-US")} row${r.rows === 1 ? "" : "s"}` : ""}`,
     link,
     ...(tabs.length === 1 ? [`Tab: ${tabs[0]}`] : ["Tabs:", ...tabs.map((t) => `- ${t}`)]),
+    // (In a sheet that was there, the rows of its other tabs may have moved since they were read: get_sheet says.)
+    ...(r.made && r.run ? [`base: ${r.seq}.${r.run}`] : []),
     ...(r.notEmpty ? [`“${r.notEmpty}” holds something, so the file has a tab of its own.`] : []),
     ...(r.renamed?.length ? [`Taken already, so named differently here: ${r.renamed.map((x) => `${x.tab ? "tab" : "name"} “${x.tab || x.name}” is now “${x.now}”`).join(", ")}.`] : []),
     ...(left.length ? ["What didn't come in as it is in the file. Tell the user:", ...listed(left)] : []),
