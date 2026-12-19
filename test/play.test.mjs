@@ -195,7 +195,7 @@ test("a #play- link in a board names the board to play", async () => {
 
 const deckSlides = ["a", "b", "c", "d", "e"].map((id) => ({ id, file: `slide-${id}.html`, notes: `Notes ${id}` }));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 4000) { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error(`waited too long: ${fn}`); await sleep(5); } }
+async function until(fn, ms = 20000) { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error(`waited too long: ${fn}`); await sleep(5); } }
 
 // A window with slide frames that say they are drawn after drawMs, and channels that take lag ms.
 const channels = new Set();

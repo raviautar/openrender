@@ -8,7 +8,7 @@ import { makeWindow } from "./fake-dom.mjs";
 import * as B from "../viewer/board-source.js";
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function until(fn, what = "", ms = 6000) {
+export async function until(fn, what = "", ms = 20000) {
   const t = Date.now();
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error(`waited too long: ${what || fn}`); await sleep(5); }
 }

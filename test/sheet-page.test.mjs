@@ -11,6 +11,13 @@ async function open(ops, x) { net.gate = null; p = await openSheet(ops, x); retu
 const done = async () => { net.gate = null; fire("online"); await sleep(100); await p.stop(); };
 after(() => setTimeout(() => process.exit(), 50));       // the page's own clocks
 
+// The page shows this, at the latest after some seconds (on a busy machine), and still a moment later.
+async function shows(now, want) {
+  await until(() => JSON.stringify(now()) === JSON.stringify(want), 20000).catch(() => {});
+  await sleep(100);
+  assert.deepEqual(now(), want);
+}
+
 test("a page opens with edits an earlier visit left, also when the server still can't take them", async () => {
   const before = (a) => {
     localStorage.setItem(`oa-unsaved:${a.id}:old`, JSON.stringify({ at: 1, batches: [{ id: "left-0001", ops: [{ op: "cells.set", at: "B1", values: [["left"]] }] }] }));
@@ -58,8 +65,7 @@ test("a change to a second tab shows, also when the first one's read was late en
   one.hear();
   await sleep(100);
   two.hear();
-  await sleep(100);
-  assert.deepEqual([shown("B1"), shown("Two!B1")], ["one", "two"]);
+  await shows(() => [shown("Sheet1!B1"), shown("Two!B1")], ["one", "two"]);
   await done();
 });
 
@@ -72,7 +78,6 @@ test("a copy of a tab that an agent changed just before shows what was saved", a
   await until(() => release);
   (await p.agent([{ op: "cells.set", sheet: "s1", at: "B1", values: [["agent"]] }])).hear();
   release();
-  await sleep(200);
-  assert.deepEqual([shown("'Sheet1 copy'!B1"), shown("Sheet1!B1")], ["agent", "agent"]);
+  await shows(() => [shown("'Sheet1 copy'!B1"), shown("Sheet1!B1")], ["agent", "agent"]);
   await done();
 });

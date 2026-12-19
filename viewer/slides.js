@@ -63,7 +63,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     fetch: async (url, init) => {
       const res = await fetch(url, init);
       said = res.status;
-      if (refusedBefore && said >= 400 && said < 500 && ![401, 408, 425, 429].includes(said)) refusedBefore.push(...(JSON.parse(init.body).ops || []));
+      const again = !res.ok && !!(await res.clone().json().catch(() => null))?.again;   // only later, not no
+      if (refusedBefore && !again && said >= 400 && said < 500 && ![401, 408, 425, 429].includes(said)) refusedBefore.push(...(JSON.parse(init.body).ops || []));
       return res;
     },
     onRefused: (message, [b]) => {

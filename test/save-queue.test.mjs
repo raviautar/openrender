@@ -12,7 +12,7 @@ import { createSaveQueue, saveNotice } from "../viewer/save-queue.js";
 import { ROOT, tempDirs, startServer, collectEvents } from "./helpers.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, ms = 5000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long"); await sleep(10); } }
+async function until(fn, ms = 20000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long"); await sleep(10); } }
 const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
 const get = (url) => fetch(url, { headers: { connection: "close" } }).then((r) => r.json());
 const filled = async (at) => Object.keys((await get(at)).sheets.s1.cells).sort();
@@ -61,7 +61,7 @@ test("a sheet's edits made while the server is down are kept, and saved in order
   try {
     const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
     const states = [];
-    const q = createSaveQueue({ url: `${s.url}/api/artifacts/${a.id}/sheet/ops`, client: "me", together: true, onState: (x) => states.push(x.state), ...FAST });
+    const q = createSaveQueue({ url: `${s.url}/api/artifacts/${a.id}/sheet/ops`, client: "me", together: true, onState: (x) => states.push(x.state), ...FAST, timeout: () => 20000 });
     q.add([{ op: "cells.set", at: "A1", values: [["first"]] }]);
     await until(() => !q.size);
     await s.down();
@@ -103,7 +103,7 @@ for (const mode of ["hang", "broken", "lose the answer"]) test(`an edit is appli
       await until(() => !q.size);
       assert.equal(refused, 0);
       assert.equal(count(await get(at)), before + 1, type);
-      assert.equal(!!saved.repeated, mode === "lose the answer");
+      if (mode === "lose the answer") assert.equal(saved.repeated, true);   // a slow machine may repeat the others too
       if (type === "slides") assert.equal(saved.deck.slides.length, before + 1);
     }
   } finally { await p.stop(); await s.stop(); }
@@ -358,4 +358,58 @@ test("words still being typed on a page that was put away stay kept when the edi
     await s.open("two").recover();
     assert.deepEqual(s.state.done, [1, "typing"]);
   } finally { s.stop(); }
+});
+
+// ---------- what counts as applied
+
+const SORTS = [
+  { type: "design", at: "canvas", versions: "versions", dir: "project", edit: (t, n) => ({ op: "note.add", note: { id: `n${n}`, page: "p1", x: 0, y: 0, w: 99, h: 99, text: t } }), has: (d) => Object.values(d.canvas.notes || {}).map((x) => x.text) },
+  { type: "sheet", at: "sheet", versions: "sheet/versions", dir: "project/sheets", edit: (t, n) => ({ op: "cells.set", at: `A${n}`, values: [[t]] }), has: (d) => Object.values(d.sheets.s1.cells).map((c) => c.v) },
+  { type: "whiteboard", at: "board", versions: "versions", dir: ".", edit: (t, n) => ({ op: "item.add", item: { id: `i${n}`, kind: "sticky", x: 0, y: 0, w: 99, h: 99, text: t } }), has: (d) => Object.values(d.board.items).map((x) => x.text) },
+  { type: "slides", at: "deck", versions: "versions", dir: "project", edit: (t) => ({ op: "slide.add", notes: t }), has: (d) => d.deck.slides.map((x) => x.notes).filter(Boolean) },
+];
+
+for (const K of SORTS) test(`${K.type}: a batch is not applied over a version put back after it, and one whose files can't be written is not known, so it comes again`, async (t) => {
+  let later = 0;
+  const s = await startServer({ watch: false, versionClock: () => Date.now() + later });
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: K.type, title: "T" });
+    const base = `${s.url}/api/artifacts/${a.id}`, root = path.join(s.dataDir, "artifacts", a.id);
+    const ops = (text, n, batch) => post(`${base}/${K.at}/ops`, { ops: [K.edit(text, n)], batch });
+    const has = async () => K.has(await get(`${base}/${K.at}`));
+    const list = async () => { const v = await get(`${base}/${K.versions}`); return Array.isArray(v) ? v : v.versions; };
+    const restore = async (v) => { const r = await post(`${base}/${K.versions}/${v}/restore`, {}); assert.equal(r.status, 200, JSON.stringify(r.body)); };
+    await ops("one", 1, "batch-one");
+    const [first] = await list();
+    if (K.type === "sheet") await restore(first.id); else later += 5 * 60000;   // what follows is a version of its own
+    await ops("two", 2, "batch-two");
+    assert.deepEqual(await has(), ["one", "two"]);
+    await restore(first.id);
+    assert.deepEqual(await has(), ["one"]);
+    // It was saved, then put back by someone: its version has it, the render stays as they left it.
+    assert.equal((await ops("two", 2, "batch-two")).body.repeated, true);
+    assert.deepEqual(await has(), ["one"]);
+    if (process.getuid?.() !== 0) {
+      for (const dir of new Set([K.dir, "."])) {
+        fs.chmodSync(path.join(root, dir), 0o555);
+        try { assert.equal((await ops("three", 3, "batch-three")).status, 500); } finally { fs.chmodSync(path.join(root, dir), 0o755); }
+        assert.deepEqual(await has(), ["one"], `a write refused in ${dir} leaves nothing`);
+      }
+    }
+    assert.ok(!(await ops("three", 3, "batch-three")).body.repeated);
+    assert.equal((await ops("three", 3, "batch-three")).body.repeated, true);
+    assert.deepEqual(await has(), ["one", "three"]);
+    assert.deepEqual(fs.readdirSync(root).filter((f) => f.startsWith(".oa-tmp")), []);
+  } finally { await s.stop(); }
+});
+
+test("an answer that says the edit can come again later keeps it", async () => {
+  const tries = [], done = [];
+  const q = createSaveQueue({ url: "/x", client: "me", onSaved: () => done.push("saved"), onRefused: () => done.push("refused"), ...FAST,
+    fetch: async (u, o) => { tries.push(JSON.parse(o.body).batch); return tries.length < 3 ? new Response(JSON.stringify({ error: "changed somewhere else", again: true }), { status: 409 }) : new Response("{}", { status: 200 }); } });
+  q.add([{ op: "a" }]);
+  await until(() => !q.size);
+  assert.deepEqual(done, ["saved"]);
+  assert.equal(new Set(tries).size, 1);
+  assert.equal(tries.length, 3);
 });

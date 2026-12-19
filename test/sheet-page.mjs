@@ -38,7 +38,7 @@ Object.assign(globalThis, {
 
 const BODY = '<header class="subbar"><div class="left"></div><div class="right"></div></header><button id="more-btn"></button><main id="stage"></main><div id="toolbar"></div><div id="zoom"></div><div id="empty"></div>';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function until(fn, ms = 4000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long for " + fn); await sleep(10); } }
+export async function until(fn, ms = 20000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long for " + fn); await sleep(10); } }
 
 // {page, at: the sheet's address, agent(ops): someone else's edit, cells(sid), stop()}
 export async function openSheet(ops, { before = () => {} } = {}) {

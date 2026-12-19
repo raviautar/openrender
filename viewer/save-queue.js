@@ -73,8 +73,8 @@ export function createSaveQueue({
       const j = await res.json().catch(() => null);
       if (res.ok && j) return { answer: j };
       const message = j?.error || `${res.status} ${res.statusText || ""}`.trim();
-      // Signed out, too many at once, a slow request: the edit itself is fine, so it waits.
-      if (res.ok || res.status >= 500 || [401, 408, 425, 429, ...again].includes(res.status)) return { failed: message, said: !!j?.error };
+      // Signed out, too many at once, a slow request, others saving at that moment (again): the edit itself is fine, so it waits.
+      if (res.ok || res.status >= 500 || j?.again || [401, 408, 425, 429, ...again].includes(res.status)) return { failed: message, said: !!j?.error };
       return { refused: message };
     } catch (e) {
       return { failed: e?.name === "AbortError" ? "it did not answer in time" : e?.message || "no connection" };

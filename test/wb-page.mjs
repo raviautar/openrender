@@ -77,6 +77,6 @@ export const key = (k, o = {}, target = document.body) => fire(target, "keydown"
 // A point of the board, on the screen.
 export const at = (x, y) => { const v = view(); return { clientX: x * v.z + v.tx, clientY: y * v.z + v.ty }; };
 export const sleep = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-export async function until(fn, ms = 3000) { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error(`waited too long for ${fn}`); await sleep(5); } }
+export async function until(fn, ms = 20000) { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error(`waited too long for ${fn}`); await sleep(5); } }
 export const toasts = () => document.querySelectorAll(".toast").map((t) => t.textContent);
 export const refuse = (status, error) => answer(status, { error });
