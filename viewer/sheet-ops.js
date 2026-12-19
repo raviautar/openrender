@@ -67,14 +67,14 @@ import { compareValues } from "./sheet-funcs.js";
 import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
+import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
 
 export const DEFAULT_W = 92;
 export const DEFAULT_H = 23;
-export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "scatter"];
-export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
+export { CELL_TYPES, CHART_TYPES };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 
@@ -92,30 +92,27 @@ export function normalizeBook(b) {
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    out.sheets.push({ id: s.id, name: String(s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}) });
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
+  if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
   if (b?.names && typeof b.names === "object") for (const [k, v] of Object.entries(b.names)) if (typeof v === "string" && isName(k)) out.names[k] = v;
   return out;
 }
 export function normalizeSheet(s) {
   const out = emptySheet();
   if (!s || typeof s !== "object") return out;
-  if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a); if (p && c && typeof c === "object") out.cells[addr(p.r, p.c)] = c; }
-  if (s.cols && typeof s.cols === "object") out.cols = s.cols;
-  if (s.rows && typeof s.rows === "object") out.rows = s.rows;
-  if (s.frozen) out.frozen = { rows: Math.max(0, Number(s.frozen.rows) || 0), cols: Math.max(0, Number(s.frozen.cols) || 0) };
+  if (s.cells && typeof s.cells === "object") for (const [a, c] of Object.entries(s.cells)) { const p = parseAddr(a), fit = p && fitCell(c); if (fit) out.cells[addr(p.r, p.c)] = fit; }
+  out.cols = fitSizes(s.cols, "cols");
+  out.rows = fitSizes(s.rows, "rows");
+  out.frozen = fitFrozen(s.frozen);
   // one whose range can't be read is nowhere on the sheet
-  const place = { merges: (x) => typeof x === "string" && x, tables: (x) => x.range, cf: (x) => x.rule && x.range, protectedRanges: (x) => typeof x === "string" && x };
+  const place = { merges: (x) => typeof x === "string" && x, tables: (x) => x.range, cf: (x) => x.rule && typeof x.rule === "object" && x.range, protectedRanges: (x) => typeof x === "string" && x };
   for (const [k, at] of Object.entries(place)) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => x && parseRange(at(x)));
-  if (Array.isArray(s.charts)) out.charts = s.charts.filter((x) => x && typeof x === "object").map(cleanChart);
+  out.tables = out.tables.map(fitTable);
+  out.cf = out.cf.map((x) => ({ ...x, rule: fitRule(x.rule) }));
+  if (Array.isArray(s.charts)) out.charts = s.charts.filter((x) => x && typeof x === "object" && !Array.isArray(x)).map(fitChart);
   return out;
-}
-// A chart from a file written by hand or by an agent, which skips the checks chart.add makes: its place and size are
-// numbers, in the same limits.
-function cleanChart(c) {
-  const n = (v, d) => { const x = typeof v === "string" && v.trim() ? Number(v) : v; return typeof x === "number" && Number.isFinite(x) ? x : d; };
-  return { ...c, dx: n(c.dx, 0), dy: n(c.dy, 0), w: clamp(n(c.w, 400), 160, 2400), h: clamp(n(c.h, 240), 120, 1600) };
 }
 // What is wrong with a part of a sheet as undo.sheet names it (cols: {B: {w: 80}}, merges: {"A1:B2": true}), or null.
 function wrongPart(kind, k, x) {
@@ -310,6 +307,7 @@ function undoOf(model, R) {
 
 const entryOf = (model, sid) => { const { id, ...entry } = model.book.sheets.find((s) => s.id === sid) || {}; return entry; };
 function setCell(model, sid, a, cell, R) {
+  if (cell) cell = fitCell(cell, (why) => fail(`${a}: ${why}`));
   R.cell(sid, a);
   const cells = model.sheets[sid].cells;
   if (cell == null || isEmptyCell(cell)) delete cells[a];
@@ -789,8 +787,7 @@ const OPS = {
       if (op.options !== undefined) {
         if (op.options === null) delete nc.options;
         else {
-          if (!Array.isArray(op.options)) fail("options is a list: [{label, color}]");
-          nc.options = op.options.map((o) => (typeof o === "string" ? { label: o } : { label: String(o.label ?? ""), ...(o.color ? { color: String(o.color) } : {}) })).filter((o) => o.label);
+          nc.options = fitOptions(op.options, fail);
         }
       }
       if (op.protected !== undefined) { if (op.protected) nc.protected = true; else delete nc.protected; }
@@ -807,6 +804,7 @@ const OPS = {
     const S = model.sheets[s.id];
     const kind = op.kind || "all";
     if (!["all", "outer", "inner", "top", "bottom", "left", "right", "none", "horizontal", "vertical"].includes(kind)) fail("kind is all, outer, inner, top, bottom, left, right, horizontal, vertical or none");
+    if (op.color != null && typeof op.color !== "string") fail("color is text");
     const line = `${["thin", "medium", "thick", "dashed", "dotted"].includes(op.style) ? op.style : "thin"} ${op.color || "#1f2937"}`;
     forRange(g, (r, c, a) => {
       const old = S.cells[a];
@@ -1235,6 +1233,7 @@ const OPS = {
     const id = op.id && /^[A-Za-z0-9_-]{1,40}$/.test(op.id) ? op.id : rid("f");
     const clean = { kind: rule.kind };
     for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null) clean[k] = rule[k];
+    fitRule(clean, fail);
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
     return { id };
   },
