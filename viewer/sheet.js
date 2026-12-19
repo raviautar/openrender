@@ -141,7 +141,7 @@ export async function startSheet(A, ctx) {
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
-    focus: () => focusSink(),
+    focus: () => focusSink(), settled,
   };
   // What everyone's filters hide of a tab: charts go by that, as SUBTOTAL does.
   X.hiddenForAll = () => (G.sheet() ? filteredRows(G.sheet(), G.sid, (sid, r, c) => G.engine.show(sid, r, c), null) : new Set());
@@ -294,6 +294,7 @@ export async function startSheet(A, ctx) {
   function withIds(ops) {
     return ops.map((o) => (o.sheet == null && !BOOK_OPS.test(o.op) ? { ...o, sheet: G.sid } : o)).map((o) => {
       if (/^(rows|cols)\.group$/.test(o.op) && !o.id) return { ...o, id: rid("g") };
+      if ((/^(rows|cols)\.delete$/.test(o.op) || (o.op === "undo.shift" && o.count < 0)) && !o.id) return { ...o, id: rid("d") };
       if (o.op === "source.add" && !o.id) return { ...o, id: rid("i") };
       if ((o.op === "chart.add" || o.op === "table.add" || o.op === "cf.add") && !o.id) return { ...o, id: rid(o.op[0]) };
       if ((o.op === "sheet.add" || o.op === "sheet.duplicate" || (o.op === "pivot.add" && !o.at)) && !o.id) return { ...o, id: nextSheetId() };
@@ -309,6 +310,7 @@ export async function startSheet(A, ctx) {
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(refused + e.message, { error: true }); return null; }
     if (!changes(out)) return out;
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
+    side.moved(out.changed.trail);
     afterLocal(out.changed);
     let entry = null;
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
@@ -321,6 +323,7 @@ export async function startSheet(A, ctx) {
     let out;
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(e.message, { error: true }); return null; }
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
+    side.moved(out.changed.trail);
     afterLocal(out.changed);
     const last = U.undo.at(-1);
     if (last) last.undo = [...out.undo, ...last.undo];
@@ -363,6 +366,8 @@ export async function startSheet(A, ctx) {
   function followOrder(sh) { const o = orders.get(sh.sheet); if (o) orders.set(sh.sheet, shiftSegments(o, sh)); }
   function hiddenNow() { const S = G.sheet(); return S ? filteredRows(S, G.sid, (sid, r, c) => G.engine.show(sid, r, c)) : new Set(); }
 
+  // Our own edits are saved, or 5 s went by: whether they are.
+  async function settled() { if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); } return !Q.size; }
   const changes = (out) => out.changed.sheets.size > 0 || out.changed.book;
   function send(ops, entry = null) {
     if (!ops.length) return null;
@@ -390,6 +395,7 @@ export async function startSheet(A, ctx) {
   // The server said no to an edit: it is taken off the screen, and off the undo list.
   function onRefused(message, batches) {
     toast(`Not saved: ${message}`, { error: true });
+    ctx.threads.load?.();       // the comments went along with it here
     U.undo = U.undo.filter((e) => !batches.includes(e.batch));
     U.redo = U.redo.filter((e) => !batches.includes(e.batch));
     SY.stale = { all: true };
@@ -462,6 +468,7 @@ export async function startSheet(A, ctx) {
   // Rows or columns someone else put in or took out: the cell being typed in, the selection and what was copied go
   // along with their cells.
   function followShift(sh) {
+    side.moved([sh], false);
     shiftClip(sh);
     followOrder(sh);
     const k = sh.axis === "rows" ? "r" : "c";
@@ -1712,8 +1719,7 @@ export async function startSheet(A, ctx) {
     bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(v.author?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
-      if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); }
-      if (Q.size) { toast("Some of your changes aren't saved yet. Restore once they are.", { error: true }); return; }
+      if (!(await settled())) { toast("Some of your changes aren't saved yet. Restore once they are.", { error: true }); return; }
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); clearUndo(); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
     });
     seeRows({ sort: true });
@@ -1780,7 +1786,7 @@ export async function startSheet(A, ctx) {
       sid: () => (G.viewing ? null : G.sid), has: (sid) => !!G.model.sheets[sid], open: (sid) => switchSheet(sid),
       range: (t) => { try { return parseRange(t); } catch { return null; } },
       tab: (sid) => document.querySelector(`.sx-tab[data-sid="${CSS.escape(sid)}"]`),
-      settled: async () => { if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); } return !Q.size; },
+      settled,
     },
   };
 }

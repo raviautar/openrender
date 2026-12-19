@@ -252,7 +252,7 @@ const restOf = ({ cells, ...rest }) => rest;
 
 export function applySheetOps(model, ops, opts = {}) {
   if (!Array.isArray(ops)) fail("ops is a list of operations");
-  const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [] };
+  const changed = { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), book: false, shifts: [], renames: [], sorts: [], trail: [] };
   const results = [];
   const undo = [];
   const steps = [];
@@ -309,9 +309,9 @@ function recorder(model, changed) {
     },
     // sizes, frozen panes, merges, tables, charts, formats by rule: the sheet changes, no formula does
     meta(sid) { if (!snaps.has(sid)) snaps.set(sid, clone(restOf(model.sheets[sid]))); changed.sheets.add(sid); changed.layout.add(sid); },
-    shifted(s) { changed.shifts.push(s); },
+    shifted(s) { changed.shifts.push(s); changed.trail.push(s); },
     renamed(s) { changed.renames.push(s); },
-    sorted(s) { changed.sorts.push(s); },
+    sorted(s) { changed.sorts.push(s); changed.trail.push(s); },
     // the op that undoes a move
     undoWith(op) { R.back.unshift(op); },
     putBack() {
@@ -336,7 +336,7 @@ function undoOf(model, R) {
   if (R.back.some((op) => op.op !== "undo.added")) {
     now = { book: clone(model.book), sheets: {} };
     for (const [sid, S] of Object.entries(model.sheets)) now.sheets[sid] = { ...clone(restOf(S)), cells: { ...S.cells } };
-    R2 = recorder(now, { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), shifts: [], renames: [], sorts: [] });
+    R2 = recorder(now, { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), shifts: [], renames: [], sorts: [], trail: [] });
     for (const op of R.back) OPS[op.op](now, op, R2, {});
   }
   const out = [...R.back];
@@ -465,12 +465,16 @@ export function shiftView(v, { axis, at, count, to = null }) {
 }
 
 // Rows or columns put in, taken out or (to) moved, and all that names them.
-function shiftSheet(model, sid, axis, at, count, R, to = null, back = false) {
+// id: a shift that takes lines out has one, which its undo has too: what was on those lines elsewhere (a comment) finds
+// its way back by it.
+function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, id = null } = {}) {
   const S = model.sheets[sid];
   if (to != null) canMove(S, axis, at, count, to, back);
   R.sheet(sid);
-  R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}) });
-  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count });
+  if (to == null && count < 0 && typeof id !== "string") id = rid("d");
+  const own = to == null && typeof id === "string" ? { id: id.slice(0, 40) } : {};
+  R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}), ...own });
+  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count, ...own });
   const name = model.book.sheets.find((s) => s.id === sid).name;
   const last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1;
   if (count > 0 && to == null) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
@@ -596,6 +600,29 @@ function chartRangeOf(model, own, text) {
 function chartFlags(ch, op) {
   for (const k of ["head", "labels"]) if (op[k] !== undefined) { if (typeof op[k] === "boolean") ch[k] = op[k]; else delete ch[k]; }
   if (op.byRows !== undefined) { if (op.byRows) ch.byRows = true; else delete ch.byRows; }
+}
+
+// Where a comment on a cell is once the sheet's rows or columns moved or were sorted (changed.trail, in order): the anchor
+// {sheet, cell}, the same object when it stays. One whose row or column was taken out is gone: {rows?: {by, off}, cols?},
+// off lines into what the shift with the id `by` took out; the undo of that shift has its id and brings it back.
+export function followAnchor(anchor, trail) {
+  let out = anchor;
+  for (const s of trail) {
+    if (s.sheet !== out.sheet) continue;
+    const p = parseAddr(out.cell);
+    if (!p) return out;
+    if (s.order) {
+      const rows = s.rows || s.order.map((x, i) => s.at + i), from = rows.indexOf(p.r), r = rows[s.order.indexOf(from)];
+      if (!out.gone && from >= 0 && p.c >= s.c1 && p.c <= s.c2 && r !== p.r) out = { ...out, cell: addr(r, p.c) };
+      continue;
+    }
+    const was = out.gone?.[s.axis], { gone, ...rest } = out, { [s.axis]: mine, ...other } = gone || {};
+    const put = (i, g) => { out = { ...rest, cell: s.axis === "rows" ? addr(i, p.c) : addr(p.r, i), ...(Object.keys(g).length ? { gone: g } : {}) }; };
+    const i = s.axis === "rows" ? p.r : p.c, to = shiftIndex(i, s.at, s.count, s.to);
+    if (was) { if (s.count > 0 && s.to == null && s.id && s.id === was.by && was.off < s.count) put(s.at + was.off, other); } else if (to == null) put(i, { ...other, [s.axis]: { by: s.id, off: i - s.at } });
+    else if (to !== i) put(to, other);
+  }
+  return out;
 }
 
 // These rows, in these columns, in another order: the cells of rows[i] are the ones that were in rows[order[i]].
@@ -739,7 +766,7 @@ function carryShift(move, op) {
   if (c > 0) {
     if (q <= p) return { ops: [to(p + c, n)], moves: [move] };
     if (q >= last) return { ops: [op], moves: [then(q + n, c)] };
-    return { ops: [to(q + c, q - last), to(p, p - q)], moves: [then(p, c)] };      // put in among mine: those stay
+    return { ops: [to(q + c, q - last), to(p, p - q)].map(({ id, ...o }) => o), moves: [then(p, c)] };      // put in among mine: those stay
   }
   const end = q - c, both = Math.max(0, Math.min(last, end) - Math.max(p, q));
   const mine = -n - both, theirs = -c - both;
@@ -887,7 +914,7 @@ function carryRuns(move, op) {
   } else s3 = without(s2, [{ k: "o", at: move.at, n: -move.count }]).left;
   s3 = joined(s3);
   return {
-    ops: stepsTo(s1, s3, block(op)).map((s) => ({ op: s.to != null ? "undo.move" : "undo.shift", sheet: op.sheet, axis: op.axis, ...s })),
+    ops: stepsTo(s1, s3, block(op)).map((s) => ({ op: s.to != null ? "undo.move" : "undo.shift", sheet: op.sheet, axis: op.axis, ...s, ...(op.id && s.to == null && s.count === op.count ? { id: op.id } : {}) })),
     moves: stepsTo(s2, s3, block(move)).map((s) => ({ ...move, to: undefined, ...s })).map(({ to, ...m }) => (to === undefined ? m : { ...m, to })),
   };
 }
@@ -1162,9 +1189,9 @@ const OPS = {
   },
 
   "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), posInt(op.count), R); },
-  "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R); },
+  "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
   "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
-  "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R); },
+  "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R, { id: op.id }); },
 
   "rows.move"(model, op, R) { return moveOp(model, op, R, "rows"); },
   "cols.move"(model, op, R) { return moveOp(model, op, R, "cols"); },
@@ -1640,7 +1667,7 @@ const OPS = {
         if (i >= at && i < at - count) fail(`there is something in the added ${axis === "rows" ? "rows" : "columns"} now`);
       }
     }
-    shiftSheet(model, s.id, axis, at, count, R);
+    shiftSheet(model, s.id, axis, at, count, R, { id: op.id });
   },
   "undo.sort"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1653,7 +1680,7 @@ const OPS = {
   "undo.move"(model, op, R) {
     const s = sheetOf(model, op.sheet), { axis, at, count, to } = op;
     if (!["rows", "cols"].includes(axis) || ![at, count, to].every((x) => Number.isInteger(x) && x >= 0) || !count || count > 100000) fail("undo.move has axis, at, count and to");
-    if (to < at || to > at + count) shiftSheet(model, s.id, axis, at, count, R, to, true);
+    if (to < at || to > at + count) shiftSheet(model, s.id, axis, at, count, R, { to, back: true });
   },
   "undo.added"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1993,7 +2020,7 @@ function moveOp(model, op, R, axis) {
   const at = rows ? rowOf(op.at) : colOf(op.at), to = op.to === last + 1 ? last : rows ? rowOf(op.to, "to") : colOf(op.to, "to");
   if (at + count > last) fail(`there are only ${last} ${rows ? "rows" : "columns"}`);
   if (to >= at && to <= at + count) return { sheet: s.id, at: op.at };
-  shiftSheet(model, s.id, axis, at, count, R, to);
+  shiftSheet(model, s.id, axis, at, count, R, { to });
   const now = shiftIndex(at, at, count, to);
   return { sheet: s.id, at: rows ? now + 1 : colName(now) };
 }

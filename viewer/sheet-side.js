@@ -8,7 +8,7 @@ import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
-import { CHART_TYPES, replacements } from "./sheet-ops.js";
+import { CHART_TYPES, followAnchor, replacements } from "./sheet-ops.js";
 import { editText } from "./sheet-format.js";
 import { toDelimited } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
@@ -272,13 +272,27 @@ export function createSide(X) {
 
   // ---------- comments on cells
 
+  const whereOf = (an) => (an.gone ? `On a ${an.gone.rows ? "row" : "column"} that was deleted` : esc(an.cell));
   const cellKey = (sid, a) => `${sid}!${a}`;
   let marks = new Map();       // "sid!A1" -> thread
+  // Rows or columns moved, went or were sorted: the comments go along, and the one being written. mine: here (what others
+  // moved is in the comments the server sends).
+  function moved(trail, mine = true) {
+    if (!trail.length) return;
+    if (mine) { for (const t of cellThreads()) t.anchor = followAnchor(t.anchor, trail); rebuildMarks(); renderPanel(); }
+    if (!cardFor?.new) return;
+    const { sid, a } = cardFor.new, an = followAnchor({ sheet: sid, cell: a }, trail), key = draftKey();
+    if (an.gone) { closeCard(); toast("The cell you were commenting on is gone. What you typed is kept on the cell that took its place."); return; }
+    if (an.cell === a) return;
+    if (drafts.has(key)) { const text = drafts.get(key); drafts.delete(key); drafts.set(cellKey(sid, an.cell), text); }
+    cardFor.new.a = an.cell;
+    placeCard();
+  }
   function cellThreads() { return threads.comments().filter((t) => t.anchor && typeof t.anchor.cell === "string"); }
   function rebuildMarks() {
     marks = new Map();
     for (const t of cellThreads()) {
-      if (t.resolved) continue;
+      if (t.resolved || t.anchor.gone) continue;
       const sid = t.anchor.sheet;
       marks.set(cellKey(sid, t.anchor.cell), t);
     }
@@ -343,7 +357,7 @@ export function createSide(X) {
     const t = threads.thread(cardFor.thread);
     if (!t) { closeCard(); return; }
     card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="more" aria-label="More">${icon("more", 15)}</button><button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
-      <div class="mc-quote">${esc(t.anchor.cell)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
+      <div class="mc-quote">${whereOf(t.anchor)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${!t.anchor.gone && t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>`}`;
     card.hidden = false;
@@ -367,6 +381,9 @@ export function createSide(X) {
       if (k === "post") {
         const text = card.querySelector("textarea").value.trim();
         if (!text) return;
+        // the server has to have the rows we put in or moved before it hears of a cell among them
+        await X.settled();
+        if (!cardFor?.new) return;
         const { sid, a } = cardFor.new;
         const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
         drafts.delete(cellKey(sid, a));
@@ -406,7 +423,7 @@ export function createSide(X) {
     const t = threads.thread(tid);
     if (!t?.anchor?.cell) return;
     if (t.anchor.sheet !== G.sid && G.model.sheets[t.anchor.sheet]) X.switchSheet(t.anchor.sheet);
-    const p = parseAddr(t.anchor.cell);
+    const p = t.anchor.gone ? null : parseAddr(t.anchor.cell);
     if (p) { X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
     cardFor = { thread: tid };
     renderCard();
@@ -453,7 +470,7 @@ export function createSide(X) {
       it.type = "button";
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
-      it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${esc(t.anchor.cell)}${t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
+      it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${whereOf(t.anchor)}${!t.anchor.gone && t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
         <div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } openThread(t.id); });
       box.append(it);
@@ -667,7 +684,7 @@ export function createSide(X) {
 
   renderCharts();
   return {
-    place, changed, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
+    place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
     openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findAfter, replaceIn,
   };

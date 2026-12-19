@@ -41,7 +41,7 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 20000) { const t = Date.now(); while (!(await fn())) { if (Date.now() - t > ms) throw new Error("waited too long for " + fn); await sleep(10); } }
 
 // {page, at: the sheet's address, agent(ops): someone else's edit, cells(sid), stop()}
-export async function openSheet(ops, { before = () => {} } = {}) {
+export async function openSheet(ops, { before = () => {}, threads: more = {} } = {}) {
   document.body.innerHTML = BODY;
   heard.clear();
   s = await startServer({ watch: false });
@@ -50,7 +50,7 @@ export async function openSheet(ops, { before = () => {} } = {}) {
   await post(`${at}/ops`, { ops });
   await before(a, post);
   const { startSheet } = await import("../viewer/sheet.js");
-  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null };
+  const threads = { load: async () => {}, comments: () => [], all: () => [], list: () => [], subscribe() {}, threads: [], get: () => null, ...more };
   const page = await startSheet({ ...a }, { threads, user: "You" });
   return {
     page, at, post, stop: () => s.stop(),
