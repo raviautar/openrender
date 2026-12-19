@@ -306,3 +306,36 @@ test("a render's page is sent with its title and its kind's icon to its owner, a
   good(await a.call("PATCH", `/api/artifacts/${id}`, { title: "Renamed" }));
   assert.match(String((await a.call("GET", `/a/${id}`, null, w.newHost())).body), /<title>Renamed · OpenRender/);
 });
+
+test("asked again because no answer came, an import and a Turn into are there once, whichever instance is asked", async (t) => {
+  const w = hosted(t), a = w.person("ann"), b = w.person("bob"), file = fs.readFileSync(path.join(ROOT, "test", "fixtures", "every-kind.pptx"));
+  const into = (p, mid) => p.call("POST", `/api/artifacts/import?file=x.pptx&mid=${mid}`, file, w.newHost());
+  const made = () => { for (const r of w.db.rows) r.created_at = new Date().toISOString(); };      // the stand-in's clock is its own
+  const first = good(await into(a, "t_import-1")); made();
+  const again = good(await into(a, "t_import-1"));
+  assert.equal(again.id, first.id);
+  assert.notEqual(good(await into(a, "txImport-1")).id, first.id, "another one is another one");
+  assert.notEqual(good(await into(b, "t_import-1")).id, first.id, "and so is somebody else's");
+  const doc = await a.doc("Plan", "# Plan\n\nWords.\n"), turn = (mid, host = w.newHost()) => a.call("POST", `/api/artifacts/${doc}/turn-into`, { to: "slides", mid }, host);
+  const deck = good(await turn("t_turn-0001")); made();
+  assert.equal(good(await turn("t_turn-0001")).id, deck.id);
+  assert.notEqual(good(await turn("t_turn-0002")).id, deck.id);
+  assert.equal(w.db.rows.filter((r) => r.owner_id === "ann").length, 5);
+});
+
+test("a save that lands while its render is deleted for good leaves none of its files behind", async (t) => {
+  for (const stop of ["upload", "update"]) {
+    const w = hosted(t), a = w.person("ann"), id = await a.make("design", "Going"), one = w.newHost(), two = w.newHost();
+    good(await a.call("GET", `/api/artifacts/${id}`, null, one));
+    let go, there;
+    const reached = new Promise((r) => { there = r; }), held = new Promise((r) => { go = r; });
+    w.db.H.wait = async (i) => { if (i.op === stop && (stop === "upload" ? i.p.startsWith(`ann/${id}/`) : i.values?.content)) { there(); await held; } };
+    const save = a.call("PUT", `/api/artifacts/${id}/files/assets/${"cd".repeat(16)}.png`, writePng(Buffer.alloc(64, 200), 4, 4), one);
+    await reached;
+    await two.purge(a.ctx.supabase, a.ctx.user, id);
+    go();
+    assert.equal((await save).status, 404, stop);
+    assert.deepEqual([...w.db.files.keys()].filter((f) => f.startsWith(`ann/${id}/`)), [], stop);
+    assert.equal(w.row(id), undefined);
+  }
+});

@@ -677,10 +677,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const mark = marked(content, have.saves), patch = { content, rev: have.rev + 1 };
     if (typeof meta.title === "string") patch.title = meta.title.slice(0, 300);
     if (typeof meta.pinned === "boolean") patch.pinned = meta.pinned;
-    const { data, error } = await supabase.from("renders").update(patch).eq("id", id).eq("rev", have.rev).select("rev");
+    const { data, error } = await supabase.from("renders").update(patch).eq("id", id).eq("rev", have.rev).select("rev, deleted_at");
     const at = error ? await arrived(supabase, id, error, mark) : have.rev + 1;
     if (error && !at) { if (error.code) await unpacked(supabase, made); throw refused(error, "the render"); }
-    if (!error && !data?.length) { await unpacked(supabase, made); return false; }
+    if (!error && (!data?.length || goingFor(data[0]))) {
+      await unpacked(supabase, made);
+      await clearGone(supabase, user, id).catch((e) => console.error("renders: files of a deleted one stayed", e.message));
+      return false;
+    }
     // somebody saved on top of it already: what is here is old, and which files the row names is theirs to say
     if (at !== have.rev + 1) { drop(p, id); return true; }
     await underPaths(supabase, twins);
@@ -694,6 +698,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     p.loaded.set(id, { rev: have.rev + 1, snap, meta: metaKey(dir), skipped, blobs: content.blobs, saves: content.saves, retryAt: have.retryAt, used: Date.now() });
     await saveCard(supabase, p, id);
     return true;
+  }
+
+  // A save that lands while its render is deleted for good: what it just put in the bucket came after the files were
+  // listed there (purgeRow), and nobody would look again.
+  const goingFor = (row) => !!row.deleted_at && Date.parse(row.deleted_at) < Date.parse(GOING);
+  async function clearGone(supabase, user, id) {
+    const { data, error } = await supabase.from("renders").select("id, deleted_at").eq("id", id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data || goingFor(data)) await clearFiles(supabase, user, id);
+  }
+  async function clearFiles(supabase, user, id) {
+    const bucket = supabase.storage.from(BUCKET), left = await filesUnder(bucket, `${user.id}/${id}`);
+    for (let i = 0; i < left.length; i += 500) {
+      const { error } = await bucket.remove(left.slice(i, i + 500));
+      if (error) throw new HostError(502, error.message);
+    }
   }
 
   // The render a request made (create, duplicate, turn-into answer 201 with its id) becomes a row of its own. Only ever
@@ -723,12 +743,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // What an import made before it failed: its row, if it got one, and the files already in the bucket.
   async function unmake(supabase, user, p, id) {
     drop(p, id);
-    if (await purgeRow(supabase, user.id, id)) return;
-    const bucket = supabase.storage.from(BUCKET), left = await filesUnder(bucket, `${user.id}/${id}`);
-    for (let i = 0; i < left.length; i += 500) {
-      const { error } = await bucket.remove(left.slice(i, i + 500));
-      if (error) throw new HostError(502, error.message);
-    }
+    if (!(await purgeRow(supabase, user.id, id))) await clearFiles(supabase, user, id);
   }
 
   // The renders list in the shape the viewer's /api/artifacts gives.
@@ -1054,6 +1069,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
   }
 
+  // Something asked for again because its answer never came (viewer/asked-once.js), an import or a Turn into: what was
+  // made the first time, maybe by another instance, is loaded here, so the app finds it and makes no second one.
+  async function loadMade(supabase, user, p, mid) {
+    if (typeof mid !== "string" || !/^[\w-]{8,64}$/.test(mid)) return;
+    const { data, error } = await supabase.from("renders").select("id").eq("owner_id", user.id).is("deleted_at", null)
+      .gt("created_at", new Date(Date.now() - 86400000).toISOString()).ilike('content->files->>"artifact.json"', `%"made": "${mid.replace(/_/g, "\\_")}"%`).limit(5);
+    if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
+    for (const r of data) await loadAlso(supabase, user, p, r.id);
+  }
+
   // Files another one of the person's renders holds, found by their id (a hash, as in assets/<id>.png and /_blob/<id>): a
   // board or a picture copied from another design names them, and the app finds them in any render of this person's that
   // is here (lib/http.mjs). The render that holds each is loaded; only ever this person's. What is asked for while one
@@ -1149,6 +1174,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
+    if (method === "POST" && /\/turn-into(\?|$)/.test(url)) {
+      let mid = null;
+      try { mid = JSON.parse(body?.toString() || "{}")?.mid; } catch {}
+      await loadMade(supabase, user, p, mid);
+    }
     // The renders this one reads are loaded before its turn, not in it: two that name each other would wait for each
     // other for good. One it turns out to name only then, or one that is
     // being read again when the turn comes, sends it back for that.
@@ -1320,6 +1350,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       // A design from a .zip: made by the person's own app, like a new one.
       if (p === "/api/artifacts/import") {
         const person = await personOf(user);
+        await loadMade(supabase, user, person, u.searchParams.get("mid"));
         const r = await runApp(person.app, method, pathAndQuery, h, body);
         // The design system that came with it first, so the design's row never names one that isn't there.
         const sys = r.status === 201 ? JSON.parse(r.body.toString()).designSystem : null;
