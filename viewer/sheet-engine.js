@@ -214,6 +214,7 @@ export function createEngine(model, opts = {}) {
 
   const X = {
     read,
+    step() {}, rand: Math.random, hidden: () => 0, formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
@@ -582,9 +583,19 @@ export function createEngine(model, opts = {}) {
     } catch { return E.ERROR; }
   }
 
+  // The same, whole: the rows of an array, else the value.
+  function evalAll(text, sid, r = 0, c = 0) {
+    try {
+      const ast = parse(text.startsWith("=") ? text : "=" + text);
+      X.here = { sheet: sid, r, c };
+      const out = result(ev(ast, { sid, r, c }));
+      return out.arr || out.v;
+    } catch { return E.ERROR; }
+  }
+
   rebuild();
   return {
-    rebuild, touch, show, bounds, evalText, fmtOf,
+    rebuild, touch, show, bounds, evalText, evalAll, fmtOf,
     value: valueAt,
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
