@@ -484,6 +484,35 @@ test("a new capital in a file's name keeps the file, whichever of the two is nam
   assert.deepEqual(await at(), ["assets/Logos/Logo.png"]);
 });
 
+test("a slip in tokens.json or design-system.json on disk: the next save leaves the file as it is and says so", async () => {
+  const id = await newSystem("Slips");
+  const file = (p) => path.join(S.dataDir, "artifacts", id, "project", p);
+  const read = (p) => fs.readFileSync(file(p), "utf8");
+  const idx = { title: "Slips", namespace: "SL", groups: ["Logos"], assetGroups: { Logos: { tile: "l", order: ["a.svg"] } } };
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS, null, 2), "design-system.json": JSON.stringify(idx, null, 2) } });
+  const tokens = read("tokens.json").replace("],", "],,");
+  fs.writeFileSync(file("tokens.json"), tokens);
+  const up = await call("POST", `/api/artifacts/${id}/ds/upload?path=fonts/Brand.woff2`, FONT, { type: "application/octet-stream" });
+  assert.equal(up.status, 201);
+  assert.equal(read("tokens.json"), tokens);
+  assert.match(up.drops[0].reason, /tokens\.json is not JSON/);
+  assert.match(read("tokens.css"), /--harbor: #1f5fa8;/, "what was made from it stays");
+  assert.match(read("api/tokens.md"), /`harbor`/);
+  const index = read("design-system.json").replace("\"groups\"", "\"groups\",");
+  fs.writeFileSync(file("design-system.json"), index);
+  const w = await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "README.md": "Hi.\n" } });
+  assert.match(w.notes.join(), /design-system\.json is not a JSON object/);
+  await call("POST", `/api/artifacts/${id}/ds/upload?path=assets/Icons/a.svg`, Buffer.from("<svg/>"), { type: "application/octet-stream" });
+  await call("PATCH", `/api/artifacts/${id}`, { title: "Slipped" });
+  assert.equal(read("design-system.json"), index);
+  // put right, the next save lists things again
+  fs.writeFileSync(file("design-system.json"), JSON.stringify(idx));
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "README.md": "Hi again.\n" } });
+  const now = JSON.parse(read("design-system.json"));
+  assert.deepEqual(now.assetGroups, idx.assetGroups);
+  assert.ok(now.lastChange);
+});
+
 test("a README too long to show is kept whole on a save", async () => {
   const id = await newSystem("Long");
   const f = path.join(S.dataDir, "artifacts", id, "project", "README.md");
