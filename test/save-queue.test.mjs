@@ -4,8 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { createApp } from "../lib/http.mjs";
+import { openBatches } from "../lib/batches.mjs";
 import { createSaveQueue, saveNotice } from "../viewer/save-queue.js";
 import { ROOT, tempDirs, startServer, collectEvents } from "./helpers.mjs";
 
@@ -236,4 +238,108 @@ test("the notice says plainly that edits wait, and that they are in", () => {
   on({ state: "saving" }, { state: "idle" });
   on({ state: "idle" }, { state: "saving" });
   assert.equal(said.length, 2);
+});
+
+// A queue whose requests a test answers: refuse(ops) says no, lose() drops the answer after the work is done.
+function queueOn(storage, x = {}) {
+  const asked = [], state = { refuse: () => false, lose: false, down: false, ...x };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-queue-")), batches = openBatches({ rootOf: () => dir });
+  state.done = [];
+  const fetch = async (url, o) => {
+    const body = JSON.parse(o.body);
+    asked.push(body);
+    if (state.down) throw new TypeError("no connection");
+    const list = batches.listOf(body);
+    let r = null, no = false;
+    while (list.length) {
+      const b = list.shift();
+      try { r = batches.once("a", b.batch, () => { if (b.ops.some(state.refuse)) throw new Error("no"); state.done.push(...b.ops); return { ok: true }; }, () => ({ ok: true }), b.left); }
+      catch { no = true; if (b.else) { batches.split("a", b.batch); list.unshift(...b.else); } }
+    }
+    if (state.lose) throw new TypeError("no connection");
+    return new Response(JSON.stringify(r || { error: "no" }), { status: r || !no ? 200 : 400 });
+  };
+  const open = (client, opts = {}) => createSaveQueue({ url: "/x", client, storeKey: "k", storage, together: true, fetch, ...FAST, ...opts });
+  return { state, asked, open, stop: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("edits a visit left, whose answers were lost, are not joined under a new id and applied again", async () => {
+  const storage = memoryStorage(), s = queueOn(storage);
+  try {
+    const a = s.open("one");
+    s.state.lose = true;
+    a.add([1]); await sleep(5); a.add([2]); a.add([3]);
+    a.leave();                                  // they get there, and the page never hears
+    a.stop();
+    const b = s.open("two");
+    assert.equal((await b.recover()).waiting.length, 3);
+    b.add([4]);
+    s.state.lose = false;
+    b.kick();
+    await until(() => !b.size);
+    assert.deepEqual(s.state.done, [1, 2, 3, 4]);
+    b.stop();
+    // the same for a page that was put away, and comes back
+    const c = s.open("three");
+    s.state.down = true;
+    c.add([5]); await sleep(5); c.add([6]); c.add([7]);
+    s.state.down = false;
+    c.leave();
+    c.kick();
+    await until(() => !c.size);
+    assert.deepEqual(s.state.done, [1, 2, 3, 4, 5, 6, 7]);
+    c.stop();
+  } finally { s.stop(); }
+});
+
+test("of edits sent together and left by a closed page, one the server says no to leaves the others to be saved", async () => {
+  for (const late of [false, true]) {           // the server says no at once, or only once it can be reached again
+    const storage = memoryStorage(), s = queueOn(storage, { down: true, refuse: (op) => op === "bad" });
+    try {
+      const a = s.open("one");
+      a.add([1]); a.add(["bad"]); a.add([2]);
+      await sleep(5);
+      a.leave();
+      a.stop();
+      s.state.down = late;
+      const b = s.open("two"), back = await b.recover();
+      if (late) { assert.equal(back.waiting.length, 1); s.state.down = false; b.kick(); await until(() => !b.size); await back.waiting[0].done; }
+      assert.deepEqual(s.state.done, [1, 2]);
+      b.stop();
+    } finally { s.stop(); }
+  }
+});
+
+test("a closing page's edits that the server had to take apart go in their order, and once", async () => {
+  const s = await startServer({ watch: false });
+  try {
+    const { body: a } = await post(`${s.url}/api/artifacts`, { type: "sheet", title: "T" });
+    const at = `${s.url}/api/artifacts/${a.id}/sheet`;
+    const put = (v) => ({ op: "cells.set", at: "A1", values: [[v]] }), bad = { op: "chart.remove", chart: "none" }, row = { op: "rows.insert", at: 1 };
+    const joined = { id: "joined-01", ops: [row, put("first"), bad], parts: [{ id: "part-0001", n: 2 }, { id: "part-0002", n: 1 }] };
+    const r = await post(`${at}/ops`, { batches: [joined, { id: "after-001", ops: [put("second")] }] });
+    assert.equal(r.status, 200);
+    assert.equal((await get(at)).sheets.s1.cells.A1.v, "second");
+    // the same again from the copy the page kept, when the refused op would do by now
+    await post(`${at}/ops`, { ops: [{ op: "chart.add", id: "none", range: "A1:B2" }] });
+    assert.equal((await post(`${at}/ops`, { ops: joined.ops, batch: "joined-01" })).status, 400);
+    for (const id of ["part-0001", "after-001"]) assert.equal((await post(`${at}/ops`, { ops: [row], batch: id })).body.repeated, true);
+    assert.equal((await get(at)).sheets.s1.cells.A1.v, "second");
+  } finally { await s.stop(); }
+});
+
+test("what a closing page sent is known as applied after hundreds of other edits", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-batches-"));
+  try {
+    let n = 0;
+    const once = (b, id, left) => b.once("a", id, () => { n++; return {}; }, () => ({}), left);
+    const b = openBatches({ rootOf: () => dir });
+    once(b, "batch-left", true);
+    once(b, "batch-sent", false); once(b, "batch-sent", true);      // its answer was lost: the closing page sent it again
+    for (let i = 0; i < 500; i++) once(b, `batch-${i}-x`, false);
+    const later = openBatches({ rootOf: () => dir });
+    assert.equal(once(later, "batch-left", false).repeated, true);
+    assert.equal(once(later, "batch-sent", false).repeated, true);
+    assert.equal(n, 502);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
