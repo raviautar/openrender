@@ -125,7 +125,7 @@ The user selects words and comments on them. Change them with `edit_doc` or `sug
 
 ## Into slides
 
-`turn_into {id, to: "slides"}` makes a deck from a doc: a slide per heading, long parts over several slides, full sentences kept in the notes, charts and diagrams drawn (their numbers and code in the notes). For a talk that has to persuade, write the slides yourself (the slides skill) and take the doc as the source.
+`turn_into {id, to: "slides"}` makes a deck from a doc: a slide per heading, long parts over several slides, full sentences kept in the notes, charts and diagrams drawn (their numbers and code in the notes). `left` names a diagram nothing could draw: its slide has the code. For a talk that has to persuade, write the slides yourself (the slides skill) and take the doc as the source.
 
 ## On disk
 

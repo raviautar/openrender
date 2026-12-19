@@ -505,8 +505,10 @@ export function undrawn(a) {
 
 export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 // pictures: {a diagram's code: {svg, w, h}}, drawn by a browser (lib/doc-art-export.mjs). A diagram nobody has drawn
-// yet shows its code. as: "words" for the clipboard, where other apps take a table or code but no drawing.
-export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } = {}) {
+// yet shows its code, and with said (an export's) a line that says so. as: "words" for the clipboard, where other apps
+// take a table or code but no drawing.
+export const UNDRAWN = "This diagram isn't drawn here: above is its code.";
+export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture", said = false } = {}) {
   const a = readArt(b), alt = artAlt(b);
   const cap = a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : "";
   const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%"` : ""}>`;
@@ -519,5 +521,5 @@ export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } 
   }
   const p = as === "words" ? null : pictures?.get(a.code);
   if (p?.svg) return `${open("diagram")}<img src="${svgUrl(p.svg)}" width="${Math.round(p.w)}" height="${Math.round(p.h)}" alt="${esc(alt)}">${cap}</figure>`;
-  return `<pre><code class="language-mermaid">${esc(a.code)}</code></pre>${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
+  return `<pre><code class="language-mermaid">${esc(a.code)}</code></pre>${said && a.code.trim() ? `<p><em>${UNDRAWN}</em></p>` : ""}${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
 }

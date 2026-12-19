@@ -37,7 +37,7 @@ export async function chooseSystem({ open = (a) => { location.href = a.url; } } 
     const row = (id, title, colours, tag = "") => `<label class="dsc-row"><input type="radio" name="dsc" value="${esc(id)}"${id === (def || systems[0].id) ? " checked" : ""}><span class="dsc-cols" aria-hidden="true">${colours.slice(0, 5).map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span><span class="dsc-name">${esc(title)}</span>${tag}</label>`;
     d.innerHTML = `<h2>Start on a design system</h2>
       <div class="dsc-kinds" role="radiogroup" aria-label="Make">${["design", "slides"].map((t, i) => `<label><input type="radio" name="dsc-kind" value="${t}"${i ? "" : " checked"}><span><span class="type-ink" data-type="${t}">${icon(t, 16)}</span>${esc(TYPES[t].one)}</span></label>`).join("")}</div>
-      <div class="dsc-list" role="radiogroup" aria-label="Design system">${systems.map((a) => row(a.id, a.title, (a.preview?.colors || []).map((c) => (typeof c === "string" ? c : c?.css || "")), a.id === def ? '<span class="chip">Default</span>' : "")).join("")}${def ? row("", "None", []) : ""}</div>
+      <div class="dsc-list" role="radiogroup" aria-label="Design system">${systems.map((a) => row(a.id, a.title, ((a.preview || a.card?.preview)?.colors || []).map((c) => (typeof c === "string" ? c : c?.css || "")), a.id === def ? '<span class="chip">Default</span>' : "")).join("")}${def ? row("", "None", []) : ""}</div>
       ${now ? `<label class="dsc-def"><input type="checkbox" name="dsc-def"> Use it for every new design and deck</label>` : ""}
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Make it</button></div>`;
   }

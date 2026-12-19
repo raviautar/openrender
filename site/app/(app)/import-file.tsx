@@ -1,0 +1,47 @@
+"use client";
+
+import { useRef, useState } from "react";
+
+type Made = { url: string; skipped?: string[]; error?: string };
+const MOST = 4.4 * 1024 * 1024;   // what one request to the site may hold (viewer/design-files.js says the same inside a render)
+
+// A PowerPoint file as a deck, or a design's .zip as that design: picked here, made by POST /api/artifacts/import, then its
+// page. What didn't come along is listed first.
+export function ImportFile({ className }: { className: string }) {
+  const pick = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<{ busy?: string; error?: string; made?: Made }>({});
+
+  async function send(file: File) {
+    if (file.size > MOST) return setState({ error: `That file is ${Math.ceil(file.size / 1048576)} MB and up to 4 MB fit here. Make its pictures smaller first (in PowerPoint: File, Compress Pictures).` });
+    setState({ busy: file.name });
+    try {
+      const r = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+      const made = (await r.json().catch(() => null)) as Made | null;
+      if (!r.ok || !made?.url) throw new Error(made?.error || (r.status === 413 ? "That file is too big" : "Something went wrong. Try again?"));
+      if (made.skipped?.length) return setState({ made });
+      location.href = made.url;
+    } catch (e) { setState({ error: `Not imported: ${e instanceof Error ? e.message : "try again?"}` }); }
+  }
+
+  return (
+    <>
+      <input
+        ref={pick} type="file" hidden aria-label="A PowerPoint file or a design's .zip"
+        accept=".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,.zip"
+        onChange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (f) send(f); }}
+      />
+      <button type="button" className={className} disabled={!!state.busy} onClick={() => pick.current?.click()}>
+        {state.busy ? "Importing…" : "Import a PowerPoint or a design…"}
+      </button>
+      {state.error && <p role="alert" className="app-error" style={{ flexBasis: "100%", margin: 0 }}>{state.error}</p>}
+      {state.made && (
+        <div role="status" className="app-note" style={{ flexBasis: "100%" }}>
+          <b>Imported, but not all of it.</b> <a href={state.made.url} className="app-side-link">Open it</a>
+          <ul style={{ margin: "8px 0 0", paddingLeft: 18, maxHeight: 180, overflow: "auto" }}>
+            {state.made.skipped!.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}

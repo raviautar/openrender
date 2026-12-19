@@ -61,6 +61,9 @@ if (EXPORTING) { document.body.classList.add("exporting"); document.documentElem
 
 start().catch((e) => showGone("Could not open this render", e.message));
 
+// The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
+const reread = () => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh());
+
 async function start() {
   try {
     const pre = takePrefetch("meta");
@@ -101,7 +104,7 @@ async function start() {
     reloadMeta().then(() => {
       // The hosted site comes by here every few seconds: what agents changed is read when something did.
       if (!HOSTED || A.updatedAt !== was) live?.load();
-      return HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh();
+      return reread();
     });
     threads.load();
     timer?.load();
@@ -212,7 +215,7 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
-  if (design) live = initAgentLive(A, { design });
+  if (design) live = initAgentLive(A, { design, reread: async () => { if (HOSTED) await reread(); } });
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
 }
