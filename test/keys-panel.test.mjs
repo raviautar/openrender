@@ -77,8 +77,10 @@ test("Shift+F10 on a layer selects it and opens its menu; Escape gives the focus
 });
 
 test("Option+arrow changes an element's order, and the focus goes with it", async () => {
-  await walk("End"); await walk("ArrowRight"); await walk("ArrowRight");
-  await until(() => row() === "e:A.dc.html|0.1.0", "the button's layer");
+  // (The artboard's layers are read again after the test before this one: End is the last of them once they are there.)
+  const to = async (k, want) => { for (let n = 0; n < 100 && row() !== want; n++) { if (row()) press(k); await sleep(20); } assert.equal(row(), want); };
+  await to("End", "e:A.dc.html|0.1");
+  await to("ArrowRight", "e:A.dc.html|0.1.0");
   press("ArrowDown", ALT);
   await until(async () => /Words.*Go/s.test((await fetch(`${s.url}/a/${page.D.id}/files/project/A.dc.html`).then((r) => r.text()))), "the new order on the server");
   await until(() => row() === "e:A.dc.html|0.1.1", "the focus on the same element, one further down", 5000);
