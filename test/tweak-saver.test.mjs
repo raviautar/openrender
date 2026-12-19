@@ -39,6 +39,20 @@ test("a value turned while the server is away is saved when it is back, the newe
   assert.deepEqual([w.said.length, w.sent.length], [2, 2]);       // refused: said, and not tried again
 });
 
+test("a request that gets no answer is given up, and what was turned meanwhile goes in", async () => {
+  const w = world(), answers = fetch;
+  let n = 0;
+  globalThis.fetch = (url, o) => (n++ ? answers(url, o) : new Promise((_, no) => o.signal?.addEventListener("abort", () => no(new Error("timeout")))));
+  w.saver = tweakSaver({ url: "/t", client: "c", say: (m) => w.said.push(m), wait: 5, again: 10, patience: 60 });
+  w.saver.save({ values: { radius: 1 } });
+  await sleep(20);
+  w.saver.save({ values: { radius: 2, accent: "#444444" } });
+  const alive = setTimeout(() => {}, 5000);
+  for (let i = 0; i < 200 && !w.sent.length; i++) await sleep(10);
+  clearTimeout(alive);
+  assert.deepEqual(w.values, { radius: 2, accent: "#444444" });
+});
+
 test("the last turn before the page goes is sent with it, after a Reset too", async () => {
   const w = world();
   w.values = { radius: 9 };

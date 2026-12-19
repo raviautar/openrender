@@ -113,10 +113,10 @@ export function cssOf(tweaks, values = {}) {
 
 // What the person turns the tweaks to, on its way to the server: a moment after the last turn, the newest of each, again
 // while the server can't be reached, and at once when the page goes. say(message): told once while it can't be saved.
-export function tweakSaver({ url, client, say, wait = 250, again = 3000 }) {
+export function tweakSaver({ url, client, say, wait = 250, again = 3000, patience = 20000 }) {
   let next = null, going = null, timer = null, told = false;
   const over = (a, b) => (!a || b.reset ? b : { ...a, values: { ...a.values, ...b.values } });
-  const put = (body, more = {}) => fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, client }), ...more });
+  const put = (body, more = {}) => fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, client }), ...(typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(patience) } : {}), ...more });
   async function send() {
     clearTimeout(timer);
     if (going || !next) return;
