@@ -56,7 +56,8 @@
 // changed: {cells: Map(sid -> Set(addr)), sheets: Set(sid), structure: Set(sid) (formulas must be read again), layout: Set(sid)
 // (sizes, charts, tables and the like), book, shifts: [{sheet, axis, at, count}] (rows or columns put in or taken out)}}.
 // A bad op throws SheetOpError and leaves the model as it was. undo is the list of ops that takes back what the batch
-// changed and nothing else (sheet-undo.js); opts.undo === false leaves it out.
+// changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
+// model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat } from "./sheet-format.js";
@@ -176,7 +177,13 @@ export function applySheetOps(model, ops, opts = {}) {
   const results = [];
   const undo = [];
   const steps = [];
-  let R = null, moving = false;
+  let R = null, moving = false, ahead = false;
+  // The values a sort or a pivot goes by are the ones the ops before it in the batch leave.
+  const values = opts.engine && (() => {
+    if (changed.book || changed.structure.size) { ahead = true; opts.engine.rebuild(); }
+    else for (const [sid, set] of changed.cells) { ahead = true; opts.engine.touch(sid, [...set]); }
+    return opts.engine.value;
+  });
   const close = () => { if (R && opts.undo !== false) undo.unshift(...undoOf(model, R)); R = null; };
   try {
     for (const op of ops) {
@@ -187,12 +194,13 @@ export function applySheetOps(model, ops, opts = {}) {
       if (R && (moves || moving)) close();
       if (!R) { R = recorder(model, changed); steps.push(R); }
       moving = moves;
-      results.push(fn(model, op, R, opts) ?? null);
+      results.push(fn(model, op, R, { values: values || opts.values }) ?? null);
     }
     close();
   } catch (e) {
     // all or none: put back what the batch changed so far
     for (const step of steps.reverse()) step.putBack();
+    if (ahead) opts.engine.rebuild();
     throw e;
   }
   return { results, undo, changed };
@@ -973,7 +981,7 @@ const OPS = {
     const r1 = g.r1 + (header ? 1 : 0);
     g = { ...g, r2: lastDataRow(S, g, r1) };
     if (r1 > g.r2) return;
-    const value = opts.values ? opts.values(model) : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
+    const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
     const rows = [];
     for (let r = r1; r <= g.r2; r++) rows.push({ r, keys: keys.map((k) => value(s.id, r, k.c)) });
     const sorted = rows.slice().sort((a, b) => {
@@ -1272,7 +1280,7 @@ function pivotFromText(model, text, sheet) {
 }
 // The headers of the source's columns, as shown (a blank header goes by its column's letter).
 export function pivotNames(model, opts, sid, g) {
-  const value = opts?.values ? opts.values(model) : (id, r, c) => model.sheets[id].cells[addr(r, c)]?.v ?? null;
+  const value = opts?.values ? opts.values() : (id, r, c) => model.sheets[id].cells[addr(r, c)]?.v ?? null;
   const out = [];
   for (let c = g.c1; c <= g.c2; c++) {
     const v = value(sid, g.r1, c);

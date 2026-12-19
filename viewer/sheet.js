@@ -109,7 +109,7 @@ export async function startSheet(A, ctx) {
     get readOnly() { return !!A.readOnly || !!G.viewing; },
   };
   G.engine = createEngine(G.model);
-  for (const b of back.waiting) try { applySheetOps(G.model, b.ops, { values: () => G.engine.value, undo: false }); G.engine.rebuild(); } catch {}
+  for (const b of back.waiting) try { applySheetOps(G.model, b.ops, { engine: G.engine, undo: false }); G.engine.rebuild(); } catch {}
   if (back.saved) toast("Saved what was left from your last visit.");
   if (back.refused.length) toast(`Some changes from your last visit couldn't be saved: ${back.refused[0]}`, { error: true, ms: 8000 });
   // seq and run: how far this page has read (lib/sheets.mjs); stale: what to read again, once our own edits are sent;
@@ -282,7 +282,7 @@ export async function startSheet(A, ctx) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
     ops = withIds(ops);
     let out;
-    try { out = applySheetOps(G.model, ops, { values: () => G.engine.value }); } catch (e) { toast(refused + e.message, { error: true }); return null; }
+    try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(refused + e.message, { error: true }); return null; }
     if (!changes(out)) return out;
     for (const sh of out.changed.shifts) shiftClip(sh);
     afterLocal(out.changed);
@@ -295,7 +295,7 @@ export async function startSheet(A, ctx) {
   function applyMore(ops) {
     ops = withIds(ops);
     let out;
-    try { out = applySheetOps(G.model, ops, { values: () => G.engine.value }); } catch (e) { toast(e.message, { error: true }); return null; }
+    try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(e.message, { error: true }); return null; }
     afterLocal(out.changed);
     const last = U.undo.at(-1);
     if (last) last.undo = [...out.undo, ...last.undo];

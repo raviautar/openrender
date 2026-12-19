@@ -236,3 +236,14 @@ test("a block copied with a filter on leaves the hidden rows behind, also pasted
   applySheetOps(m, [{ op: "cells.copy", from: "A1:A4", to: "A3", skip: [2] }]);
   assert.deepEqual(["A1", "A2", "A3", "A4", "A5"].map((a) => raw(m, a)), [1, "hidden", 1, 3, "=A4+1"]);
 });
+
+test("a sort goes by the values the ops before it in the same batch leave, and a refused batch leaves the engine as it was", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[1], [2], [3]] }]);
+  const engine = createEngine(m);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[9], ["=4+4"], [7]] }, { op: "sort", range: "A1:A3", by: [{ col: "A" }] }], { engine });
+  assert.deepEqual(["A1", "A2", "A3"].map((a) => m.sheets.s1.cells[a].v ?? m.sheets.s1.cells[a].f), [7, "=4+4", 9]);
+  engine.rebuild();
+  assert.throws(() => applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[100]] }, { op: "sort", range: "A1:A3", by: [{ col: "A" }] }, { op: "merge", range: "A1" }], { engine }));
+  assert.equal(engine.value("s1", 0, 0), 7);
+});
