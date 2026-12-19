@@ -25,8 +25,10 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
 
   function close() {
     if (!panel) return;
+    const had = panel.contains(document.activeElement);
     panel.remove();
     panel = null;
+    if (had) btn?.focus();          // (back to the button that opened it, not to the page)
     document.body.classList.remove("chat-open");
     btn?.setAttribute("aria-pressed", "false");
     if (location.hash === "#chat") history.replaceState(null, "", location.pathname + location.search);

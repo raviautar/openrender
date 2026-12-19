@@ -127,6 +127,11 @@ function splitSections(fmt) {
 const bare = (sec) => sec.replace(/"[^"]*"|\\.|\[(?!(?:h+|m+|s+)\])[^\]]*\]/gi, "");
 const isDateFmt = (sec) => /[yd]|(?<![#0?.,])m|[hs]|AM\/PM|A\/P/i.test(bare(sec));
 
+// Words written into a number's format without quotes (#,##0 USD, 0 days) are words, not parts of a date. A 0 after the
+// seconds (ss.00) is the date's own.
+const NUMBER = /[#?]|(?<!s[.,]?0*)0/i;
+const quoteWords = (sec) => (NUMBER.test(bare(sec)) ? sec.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]|E(?=[+-])|[a-z]+/gi, (m) => (/^[a-z]+$/i.test(m) && !/^(E|General)$/i.test(m) ? `"${m}"` : m)) : sec);
+
 function compile(fmt) {
   let hit = fmtCache.get(fmt);
   if (hit) return hit;
@@ -135,6 +140,7 @@ function compile(fmt) {
     let s = raw.replace(/\[(red|blue|green|black|white|yellow|magenta|cyan|color\s*\d+)\]/gi, (m, c) => { color = c.toLowerCase(); return ""; });
     s = s.replace(/\[([<>=]{1,2})(-?[\d.]+)\]/, (m, op, v) => { cond = { op, v: Number(v) }; return ""; });
     s = s.replace(/\[\$([^\]-]*)(?:-[^\]]*)?\]/g, (m, sym) => `"${sym}"`);
+    s = quoteWords(s);
     return { raw: s, color, cond, date: isDateFmt(s), text: s.includes("@") };
   });
   hit = { secs, text: secs.length > 3 ? secs[3] : secs.find((x) => x.text) || null };

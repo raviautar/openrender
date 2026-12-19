@@ -1,5 +1,6 @@
 /* OpenRender theme: one set of tokens for every page, light and dark. Cool and calm: blue, purple, sky
-   and baby blue. The canvas note fills are not here: they must match pulled canvases (design.js). */
+   and baby blue. The canvas note fills are not here: they must match pulled canvases (design.js).
+   Words are 4.5 to 1 or more on every ground they sit on, and the focus ring 3 to 1 (test/contrast.test.mjs). */
 
 :root {
   color-scheme: light;
@@ -11,7 +12,7 @@
   --ink: #152038;
   --ink-2: #2a3654;
   --muted: #5b6886;
-  --faint: #8a96b0;
+  --faint: #626e8b;
   --line: #dbe4f3;
   --line-strong: #c6d3ea;
   --accent: #3d6df2;
@@ -25,7 +26,7 @@
   --danger-soft: #fde8ec;
   --hover: rgba(61, 109, 242, 0.07);
   --press: rgba(61, 109, 242, 0.13);
-  --focus: 0 0 0 2px var(--surface), 0 0 0 4px rgba(61, 109, 242, 0.55);
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
   --shadow-menu: 0 10px 30px rgba(21, 32, 56, 0.14), 0 0 0 1px rgba(21, 32, 56, 0.06);
   --shadow-pill: 0 4px 16px rgba(21, 32, 56, 0.10), 0 0 0 1px rgba(21, 32, 56, 0.07);
   --shadow-card: 0 0 0 1px rgba(21, 32, 56, 0.06), 0 1px 3px rgba(21, 32, 56, 0.06);
@@ -44,7 +45,7 @@
   --t-code-bg: #d3e0ee;       --t-code: #34557c;
 
   /* The design canvas */
-  --canvas-label: #6d7a96;
+  --canvas-label: #626e8b;
   --canvas-title: #152038;
   --canvas-arrow: #8390ab;
   --board-edge: rgba(21, 32, 56, 0.07);
@@ -64,11 +65,11 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #0e1422; --surface: #151d30; --surface-2: #1b2439; --sidebar: #121a2b; --stage: #10182a;
-    --ink: #e5ebf9; --ink-2: #cdd6ec; --muted: #9aa7c4; --faint: #6e7b98; --line: #26314a; --line-strong: #34405c;
+    --ink: #e5ebf9; --ink-2: #cdd6ec; --muted: #9aa7c4; --faint: #8491af; --line: #26314a; --line-strong: #34405c;
     --accent: #6f93ff; --accent-hover: #86a5ff; --accent-ink: #0b1224; --accent-soft: #202d55;
     --purple: #a08fff; --sky: #6cc3fa; --baby: #22325a; --danger: #ff7189; --danger-soft: #3a1d29; --danger-ink: #1c0a10;
     --hover: rgba(140, 170, 255, 0.08); --press: rgba(140, 170, 255, 0.15);
-    --focus: 0 0 0 2px var(--surface), 0 0 0 4px rgba(111, 147, 255, 0.65);
+    --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
     --shadow-menu: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
     --shadow-pill: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.08);
     --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -91,11 +92,11 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0e1422; --surface: #151d30; --surface-2: #1b2439; --sidebar: #121a2b; --stage: #10182a;
-  --ink: #e5ebf9; --ink-2: #cdd6ec; --muted: #9aa7c4; --faint: #6e7b98; --line: #26314a; --line-strong: #34405c;
+  --ink: #e5ebf9; --ink-2: #cdd6ec; --muted: #9aa7c4; --faint: #8491af; --line: #26314a; --line-strong: #34405c;
   --accent: #6f93ff; --accent-hover: #86a5ff; --accent-ink: #0b1224; --accent-soft: #202d55;
   --purple: #a08fff; --sky: #6cc3fa; --baby: #22325a; --danger: #ff7189; --danger-soft: #3a1d29; --danger-ink: #1c0a10;
   --hover: rgba(140, 170, 255, 0.08); --press: rgba(140, 170, 255, 0.15);
-  --focus: 0 0 0 2px var(--surface), 0 0 0 4px rgba(111, 147, 255, 0.65);
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
   --shadow-menu: 0 12px 34px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.07);
   --shadow-pill: 0 6px 20px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.08);
   --shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.06);
@@ -123,6 +124,8 @@ button { cursor: pointer; }
 a { color: inherit; }
 :focus { outline: none; }
 :focus-visible { box-shadow: var(--focus); border-radius: 8px; }
+/* With the system's own colours (Windows high contrast) there are no shadows, so the ring is an outline. */
+@media (forced-colors: active) { :focus-visible { outline: 2px solid Highlight !important; outline-offset: 1px; } }
 [hidden] { display: none !important; }
 svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -195,7 +198,8 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color
   display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px;
   background: none; text-align: left; white-space: nowrap; color: var(--ink);
 }
-.menu button:hover:not([aria-disabled="true"]), .menu button:focus-visible { background: var(--hover); box-shadow: none; }
+.menu button:hover:not([aria-disabled="true"]), .menu button:focus-visible { background: var(--hover); }
+.menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .menu button .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .menu button .hint { color: var(--faint); font-size: 12px; }
 .menu button .label.two { display: flex; flex-direction: column; gap: 1px; white-space: normal; }
@@ -348,4 +352,14 @@ dialog.oa-dialog { bottom: var(--kb, 0px); max-height: calc(100dvh - var(--kb, 0
   .blk:not(.folded) > .hfold, .blk > .hlink, .blk[data-type="table"] .tbl-add, .sx-chart:not(.on) .sx-chart-tools {
     opacity: 0 !important; pointer-events: none;
   }
+}
+
+/* Someone who asked their system for less motion: nothing slides, spins or pulses. What tells them something (a board
+   or a card just gone to) is there for its moment and goes, without fading. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+  }
+  .board.flash, .card.flash .thumb, .row.flash, .ds-flash { animation-duration: 1.4s !important; animation-timing-function: step-end !important; }
 }

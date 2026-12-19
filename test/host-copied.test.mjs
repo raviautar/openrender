@@ -14,16 +14,17 @@ import { ROOT } from "./helpers.mjs";
 
 // The rows and the bucket. client(owner) sees that person's, as row level security has it; client(null), the service key, all.
 function stand() {
-  const rows = [], bucket = new Map(), seen = [], T = { rows, bucket, seen, refuse: null };
+  const rows = [], bucket = new Map(), seen = [], T = { rows, bucket, seen, refuse: null, down: null };
   const col = (r, c) => { const [name, ...rest] = c.trim().replace(/^\w+:/, "").split(/->>?/); let v = r[name]; for (const k of rest) v = v?.[k.replace(/"/g, "")]; return v != null && c.includes("->>") && typeof v !== "string" ? JSON.stringify(v) : v ?? null; };
   const names = (c) => c.split(",").map((x) => x.trim()).map((x) => [/^(\w+)(:|$|->)/.exec(x)[1], x]);
   const like = (p) => new RegExp(`^${p.replace(/[.*+?^${}()|[\]]/g, "\\$&").replace(/%/g, "[\\s\\S]*").replace(/\\\\_/g, "_")}$`, "i");
   let clock = Date.parse("2026-12-01T10:00:00Z");
   const now = () => new Date((clock += 1000)).toISOString();
   function from(owner) {
-    let op = "select", cols = "id", v = null, one = false, max = Infinity;
+    let op = "select", cols = "id", v = null, one = false, max = Infinity, down = null;
     const tests = [], q = {}, where = (f) => { tests.push(f); return q; };
     const run = () => {
+      if (down) return { data: null, error: { message: down } };
       let hit = rows.filter((r) => (owner == null || r.owner_id === owner) && tests.every((f) => f(r)));
       if (op === "insert") {
         const no = T.refuse?.(v);
@@ -40,6 +41,7 @@ function stand() {
       select(c) { cols = c; return q; }, insert(x) { op = "insert"; v = x; return q; }, update(x) { op = "update"; v = x; return q; }, delete() { op = "delete"; return q; },
       eq: (c, x) => where((r) => col(r, c) === x), is: (c, x) => where((r) => col(r, c) === x), in: (c, x) => where((r) => x.includes(col(r, c))),
       lt: (c, x) => where((r) => col(r, c) != null && col(r, c) < x), gt: (c, x) => where((r) => col(r, c) > x), not: (c, _, x) => where((r) => col(r, c) !== x),
+      filter: (c, how, p) => { assert.equal(how, "match"); seen.push(p); down = T.down; return where((r) => new RegExp(p).test(col(r, c) ?? "")); },
       ilike: (c, p) => { seen.push(p); return where((r) => like(p).test(col(r, c) ?? "")); },
       order: () => q, limit(n) { max = n; return q; }, single() { one = true; return q; }, maybeSingle() { one = true; return q; },
       then: (ok, no) => Promise.resolve().then(run).then(ok, no),
@@ -110,10 +112,36 @@ test("a pasted artboard, picture and version keep their picture where the design
   // A picture nobody has: looked for once, not for every time the page asks.
   const gone = picture().name, h = host();
   for (let i = 0; i < 5; i++) assert.equal((await ann.ask(h, "GET", `/a/${b.id}/files/assets/${gone}.png`)).status, 404);
-  assert.equal(db.seen.filter((x) => x.includes(gone)).length, 2);
+  assert.equal(db.seen.filter((x) => x.includes(gone.slice(0, 16))).length, 2);
   // Nor one whose design is in the trash.
   await ann.ok(one, "DELETE", `/api/artifacts/${a.id}`);
   assert.equal((await ann.ask(host(), "GET", `/a/${b.id}/files/assets/${p.name}.png`)).status, 404);
+});
+
+test("a page or an export with many pictures of other designs, some broken, asks for them all together", async (t) => {
+  const { db, host, person } = setup(t), ann = person("ann"), one = host(), pics = Array.from({ length: 30 }, picture), broken = Array.from({ length: 24 }, () => picture().name);
+  const make = (title) => ann.ok(one, "POST", "/api/artifacts", { type: "design", title });
+  const to = await make("To"), svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), s = crypto.createHash("sha256").update(svg).digest("hex").slice(0, 32);
+  const from = [await make("From 1"), await make("From 2"), await make("From 3")];
+  for (const [i, p] of pics.entries()) await ann.ok(one, "PUT", `/api/artifacts/${from[i % 3].id}/files/assets/${p.name}.png`, p.bytes);
+  await ann.ok(one, "PUT", `/api/artifacts/${from[0].id}/files/assets/${s}.svg`, svg);
+  await ann.ok(one, "POST", `/api/artifacts/${to.id}/canvas/ops`, { ops: [add("A.dc.html", [...pics.map((p) => p.name), ...broken].map((n) => `<img src="../assets/${n}.png">`).join("") + `<img src="../assets/${s}.svg"><img src="/_blob/${pics[0].name}">`)] });
+  db.seen.length = 0;
+  const html = await ann.ask(host(), "GET", `/api/artifacts/${to.id}/export?format=html`);
+  for (const n of broken) assert.ok(html.buf.includes(n), "a broken one keeps its name");
+  for (const p of pics) assert.ok(html.buf.includes(p.bytes.toString("base64")));
+  assert.equal(db.seen.length, 2);
+  // The page asks for each on its own, all at once.
+  db.seen.length = 0;
+  const h = host(), got = await Promise.all([...broken, ...pics.map((p) => p.name)].map((n) => ann.ask(h, "GET", `/a/${to.id}/files/assets/${n}.png`)));
+  assert.deepEqual(got.map((r) => r.status), [...broken.map(() => 404), ...pics.map(() => 200)]);
+  assert.ok(db.seen.length <= 4, `${db.seen.length} searches`);
+  // A search that fails is no answer: it is said, and asked again.
+  const f = host();
+  db.down = "no connection";
+  assert.equal((await ann.ask(f, "GET", `/a/${to.id}/files/assets/${pics[0].name}.png`)).status, 502);
+  db.down = null;
+  assert.equal((await ann.ask(f, "GET", `/a/${to.id}/files/assets/${pics[0].name}.png`)).status, 200);
 });
 
 test("another person's picture is never found, by its address, in an export or with the service key", async (t) => {

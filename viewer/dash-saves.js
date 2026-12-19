@@ -78,6 +78,7 @@ export async function saveFile({ post, read, ask, id, title, was, base, source }
     try { return await post("write", { writes: [{ op: "update", path: `datasets/${id}`, data: { ...(base === "none" ? { title } : {}), source }, ...(base ? { base } : {}) }] }); } catch (e) {
       if (e.status !== 409 || !e.data?.changed) throw e;
       const docs = await read(), now = docs.datasets?.[id];
+      if (now && now.source?.url === source.url && now.source.name === source.name) return { seq: docs.seq };     // it was saved, only its answer was lost
       base = docs.bases?.[`datasets/${id}`] ?? "none";
       if (now && JSON.stringify(now.source) === JSON.stringify(was)) continue;
       const ok = await ask(now

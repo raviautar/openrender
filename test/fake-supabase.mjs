@@ -31,7 +31,7 @@ function like(text, pattern) {
 }
 
 export function fakeDb() {
-  // What a test makes go wrong: wait (a delay), before (an error, nothing done), after (done, but the answer is lost).
+  // What a test makes go wrong: wait (a delay), before (an error, its words or {message, code}, nothing done), after (done, but the answer is lost).
   const H = { wait: async () => {}, before: null, after: null, gets: 0 };
   const rows = [], files = new Map(), calls = [];   // files: the bucket
   let clock = Date.parse("2026-12-01T10:00:00Z");
@@ -53,6 +53,7 @@ export function fakeDb() {
       lt: (c, v) => where((r) => get(r, c) < v), gt: (c, v) => where((r) => get(r, c) != null && get(r, c) > v),
       not: (c, how, v) => { assert.equal(how, "is"); return where((r) => (get(r, c) ?? null) !== v); },
       ilike: (c, p) => where((r) => like(get(r, c), p)),
+      filter: (c, how, p) => { assert.equal(how, "match"); return where((r) => new RegExp(p).test(get(r, c) ?? "")); },
       order(c, { ascending }) { order = [c, ascending ? 1 : -1]; return q; },
       limit(n) { max = n; return q; },
       single() { one = "must"; return q; },
@@ -60,7 +61,7 @@ export function fakeDb() {
       then: (ok, no) => (async () => {
         const i = { op, cols, values, owner };
         await H.wait(i);
-        const no1 = await H.before?.(i); if (no1) return { data: null, error: { message: no1 } };
+        const no1 = await H.before?.(i); if (no1) return { data: null, error: no1.message ? no1 : { message: no1 } };
         const r = run();
         const no2 = await H.after?.(i); if (no2) return { data: null, error: { message: no2 } };
         return r;
@@ -98,7 +99,7 @@ export function fakeDb() {
   const KEY = /^(\w|\/|!|-|\.|\*|'|\(|\)| |&|\$|@|=|;|:|\+|,|\?)*$/;
   const storage = { from: () => ({
     list: async (p) => ({ data: [], error: null }),
-    upload: async (p, buf) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; const e = await H.before?.(i); if (e) return { error: { message: e } }; files.set(p, Buffer.from(buf)); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },
+    upload: async (p, buf) => { const i = { op: "upload", p, size: buf.length }; await H.wait(i); if (!KEY.test(p)) return { error: { message: `Invalid key: ${p}` } }; const e = await H.before?.(i); if (e) return { error: e.message ? e : { message: e } }; files.set(p, Buffer.from(buf)); const e2 = await H.after?.(i); return { error: e2 ? { message: e2 } : null }; },
     download: async (p) => { const i = { op: "download", p }; H.gets++; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } }; return files.has(p) ? { data: new Blob([files.get(p)]), error: null } : { data: null, error: { message: "not found" } }; },
     remove: async (ps) => { const i = { op: "remove", ps }; await H.wait(i); const e = await H.before?.(i); if (e) return { error: { message: e } }; for (const p of ps) files.delete(p); return { error: null }; },
   }) };

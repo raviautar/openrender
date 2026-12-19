@@ -827,7 +827,7 @@ export function sectionsOf(files) {
 // ---------- the README: the author's part, and the two generated sections
 
 // A generated section: its heading says so, "(generated, do not edit)", with any dash in place of the comma. Ours is
-// the heading and the list right under it; one from elsewhere runs to the next heading of its size. Everything else
+// the heading and the list right under it, up to the line each ends with (a list of the author's may go on from there); one from elsewhere runs to the next heading of its size. Everything else
 // is the author's, before and after alike: what stands after the generated part moves in front of it on a save.
 const GEN_HEAD = /^##\s.*\(generated\b.*\bdo not edit\)\s*$/i;
 const GEN_OURS = /\(generated, do not edit\)\s*$/;
@@ -842,7 +842,8 @@ export function authorPart(md) {
     i = j + 1;
     if (GEN_OURS.test(lines[j])) {
       while (blank(i)) i++;
-      while (i < lines.length && /^- /.test(lines[i])) i++;
+      const [last, more] = /^## Index/.test(lines[j]) ? [/^- `api\/tokens\.md`/, /^- `api\/assets\//] : [/^- Read a thing's card under /, /(?!)/];
+      for (let end = false; i < lines.length && (end ? more : /^- /).test(lines[i]); i++) end ||= last.test(lines[i]);
     } else while (i < lines.length && !/^##?\s/.test(lines[i]) && lines[i].trim() !== "---") i++;
     parts.push([]);
   }

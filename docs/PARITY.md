@@ -46,6 +46,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Versions (go back to an earlier state) | ✅ on every type: docs, sheets, dashboards and code as on Claude, and also designs, whiteboards and decks (Claude has none there), one a minute naming every author, read-only view, restore as a new version |
 | See the agent working | ✅ on every type: who is writing and where in the top bar, gone seconds after its last write, and what it just changed outlined for a moment (a doc's block, cells, a slide, an artboard, note or item, a dashboard's figure, a design system's row) |
 | Take back just what the agent did | ✅ on every type: one card per burst of writes, Undo of that alone with everything done since kept, "See what changed" with each part before and after, a question where someone edited the same place since, Put back, and the same for agents (`list_changes`, `undo_change`) |
+| By keyboard and screen reader: F6 between areas, Tab, Return and Escape on the stage, Option+arrow for the order, what is selected read out, and a list of shortcuts that is true for the type | ✅ designs, slides and whiteboards; docs have their own way in and out of the toolbar, sheets and dashboards their own keys. Not walked in a browser yet, nor with a screen reader |
 | A doc laid out first and filled after | ✅ placeholders with a short intent, filled one at a time, never in an export, removable by hand |
 
 ## Design

@@ -288,7 +288,7 @@
       if (decls.length) inherited.push({ tag: tagOf(a), decls: decls });
     }
     var attrs = {};
-    ["href", "src", "alt", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
+    ["href", "src", "alt", "aria-label", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
     return {
       path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el),
       text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,
@@ -494,6 +494,8 @@
     // A word being composed (Japanese, Chinese, Korean): its Enter and Escape are the keyboard's. (touch-press.js composedKey)
     if (e.keyCode === 229 || (e.isComposing && e.keyCode !== 13)) return;
     if (e.key === "Escape") { e.preventDefault(); stopEdit(true); }
+    // F6: on to the next area of the page (keyboard.js), the words kept.
+    else if (e.key === "F6" && !e.altKey) { e.preventDefault(); stopEdit(true); post({ type: "area", back: e.shiftKey }); }
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
     // Tab goes cell to cell in a table and text to text on a slide; in a design's other text it is the browser's, so
     // the words are left and kept as before.

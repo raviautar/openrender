@@ -55,6 +55,10 @@ Every call lands whole or not at all. `locked` items refuse to move.
 - `add_page {id, name, parent?}`, `rename_page`, `move_page {id, page, at?, parent?}` (`at`: place among its siblings from 0; `parent: null`: back to the top) and `remove_page` (`force: true` when it holds items or subpages) work here. The id of a removed page is never given again.
 - Write `@Page name (page <id>)` for a mention or `[Page name] (page <id>)` for a link in a sticky, text, shape or cell; both follow a rename. A `pagecard` is a card with a picture of the page.
 
+## By keyboard and screen reader
+
+People go through a board with Tab, in rows from left to right and then down, into a group with Return, and hear each item's kind and words. Give every section a title, and put the words on the item itself, not in a text laid over it.
+
 ## Into a doc or slides
 
 `turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, any other a drawing with its steps in words, a page card or a mention a link. `left` in the answer names what didn't come along; the doc doesn't say it. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.

@@ -17,7 +17,7 @@ import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns, mapOffse
 import { cloneBlock } from "./doc-merge.js";
 import { createHistory } from "./doc-history.js";
 import { withoutPending } from "./doc-pending.js";
-import { icon } from "./ui.js";
+import { icon, glide } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
 import { isMedia } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
@@ -2013,7 +2013,7 @@ export function createEditor(root, opts = {}) {
     if (!b) return;
     for (const x of [b, b2]) if (E.els.get(x.id)?.classList.contains("hidden")) reveal(indexOf(x.id));
     setSel({ bid: b.id, off: start }, { bid: b2.id, off: end });
-    E.els.get(b.id)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    E.els.get(b.id)?.scrollIntoView({ block: "center", behavior: glide() });
   }
 
   document.addEventListener("selectionchange", () => {

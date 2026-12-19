@@ -626,7 +626,7 @@ test("menus: single-key hints (K, X, ], ⇧A) go while single-key shortcuts are 
 
 test("shortcuts sheet on a read-only design: no editing keys, the view and copy ones stay", async () => {
   const { readOnlyDesignKeys } = await import("../viewer/keys.js");
-  const names = readOnlyDesignKeys().flatMap(([, rows]) => rows.map(([n]) => n));
+  const names = readOnlyDesignKeys().flatMap(([, rows]) => rows.map(([, n]) => n));
   for (const gone of ["Undo", "Paste", "Delete", "Duplicate", "Lock or unlock", "Text", "Bold", "Remove fill", "Align left"]) assert.ok(!names.includes(gone), gone);
   for (const kept of ["Copy", "Find", "Copy link", "Hand", "Fit artboards", "Zoom in"]) assert.ok(names.includes(kept), kept);
 });

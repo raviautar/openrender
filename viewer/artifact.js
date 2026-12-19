@@ -13,7 +13,7 @@ import { initPanel } from "./panel.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
-import { openShortcuts, guidesOn, setGuides, K } from "./keys.js";
+import { openShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
@@ -74,7 +74,7 @@ async function start() {
   if (A.type === "data" && (EXPORTING || BARE)) {
     document.body.classList.add("exporting");
     document.documentElement.dataset.theme = "light";
-    design = await (await import("./dash.js")).startDash(A, { bare: true });
+    design = await (await import("./dash.js")).startDash(A, { bare: true, hosted: () => HOSTED });
     return;
   }
   // A code render's picture: the render alone, and what its run says goes to the agent as from any open page.
@@ -187,7 +187,7 @@ async function start() {
     const mod = await import("./dash.js");
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
-    design = await mod.startDash(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "design-system") {
@@ -333,7 +333,7 @@ async function findInDesign(q, D) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f" || !find || e.altKey || document.body.classList.contains("vh-viewing")) return;
+  if (!find || !pressed(A.type, e).has("find") || document.body.classList.contains("vh-viewing")) return;
   e.preventDefault();
   find.open();
 }, true);
@@ -553,7 +553,7 @@ try { if (localStorage.getItem("oa-hide-pins") === "1") document.body.classList.
 
 // ⌘/: the keyboard shortcuts. (A doc opens its own, also while you write: viewer/doc-keys.js.)
 document.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key !== "/" || !A || A.type === "doc" || e.target.closest?.("input, textarea, [contenteditable]")) return;
+  if (!A || A.type === "doc" || !pressed(A.type, e).has("help") || e.target.closest?.("input, textarea, [contenteditable]")) return;
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });

@@ -24,6 +24,40 @@ export async function checkFile(res, what) {
   throw Object.assign(new Error(NO_RENDER.test(said || "") ? said : `${what} (${res.status})`), { status: res.status });
 }
 
+// A request to this server, its answer read as JSON. One that goes silent ends by itself, so nothing waits behind it for
+// good; that, and a connection that is gone, throws without a status. An answer that is long in coming down isn't
+// silent. limit: how long the server may take to start answering, in ms; 0 for as long as it takes. silent: how long it may say nothing in between.
+const SILENT = 30000;
+export async function jsonFrom(url, { limit, silent = SILENT, ...o } = {}) {
+  const size = typeof o.body === "string" ? new Blob([o.body]).size : o.body?.size || o.body?.byteLength || 0;
+  const ctl = new AbortController();
+  let t, cut = false;
+  const wait = (ms) => { clearTimeout(t); t = setTimeout(() => { cut = true; ctl.abort(); }, ms); };
+  const none = () => Object.assign(new Error("OpenRender didn't answer"), { status: 0 });
+  let res, data = null, read = true;
+  try {
+    if (limit !== 0) wait(limit ?? silent + size / 5);     // 5 KB a second is slow enough
+    try { res = await fetch(url, { ...o, signal: ctl.signal }); } catch (e) { throw cut || e?.name === "AbortError" ? none() : e; }
+    clearTimeout(t);
+    try {
+      const from = res.body?.getReader?.(), parts = [];
+      if (!from) data = await res.json();
+      else {
+        for (;;) {
+          wait(silent);
+          const { done, value } = await from.read();
+          if (done) break;
+          parts.push(value);
+        }
+        data = JSON.parse(await new Blob(parts).text());
+      }
+    } catch { read = false; }
+  } finally { clearTimeout(t); }
+  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
+  if (!read) throw none();
+  return data;
+}
+
 const held = new Set();      // what waits: one entry for each line
 const wakes = new Set();
 let notice = null, said = null, bound = false;
