@@ -33,6 +33,21 @@ test("a .md is a doc: its first heading the title, the rest as it was written", 
   assert.ok(!page.includes("<script>alert(1)"), "HTML in it shows as words");
 });
 
+test("a doc with what only OpenRender has says what its Markdown file leaves out, and nothing more", async () => {
+  const left = async (md, tabs = 1) => {
+    const { id } = await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "doc", title: "D" }) })).json();
+    const put = (t, markdown) => fetch(`${S.url}/api/artifacts/${id}/doc/tabs/${t}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown }) });
+    await put("t1", md);
+    if (tabs > 1) await fetch(`${S.url}/api/artifacts/${id}/doc/tabs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "Two" }) });
+    const res = await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=md`);
+    return JSON.parse(decodeURIComponent(res.headers.get("x-openrender-left-out") || "%5B%5D")).map((l) => l.what);
+  };
+  assert.deepEqual(await left(BODY), []);
+  assert.deepEqual(await left("> [!warning] Careful now\n\n\\newpage\n\nx\n"), [], "said another way, and all of it there");
+  assert.deepEqual(await left("[[toc]]\n\n# One\n\nA [red]{color=red} word.\n\nMiddle. {align=center}\n\n| A | B |\n|---|---|\n| 1 | 2 |\n{header=off width=full}\n"), ["The contents list", "Colours and fonts", "Alignment and spacing", "A table's own settings"]);
+  assert.deepEqual(await left("x\n", 2), ["The doc's tabs"]);
+});
+
 test("the title: asked for, then the settings at the top, then the heading, then the file's name", async () => {
   assert.equal((await bring("a.md", "# Heading\n\nx", "&title=Asked")).title, "Asked");
   const front = await bring("a.markdown", "---\ntitle: \"From the settings\"\ntags: [a]\n---\n\n# Another heading\n\nx\n");
