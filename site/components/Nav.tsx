@@ -81,6 +81,16 @@ export function Nav() {
     setMenu(false);
   }, [path]);
 
+  // The page behind the open menu stays put; a window made wide enough for the links closes it.
+  useEffect(() => {
+    if (!open) return;
+    const root = document.documentElement, was = root.style.overflow;
+    const wide = window.matchMedia("(min-width: 861px)"), shut = () => { if (wide.matches) setOpen(false); };
+    root.style.overflow = "hidden";
+    wide.addEventListener("change", shut);
+    return () => { root.style.overflow = was; wide.removeEventListener("change", shut); };
+  }, [open]);
+
   useEffect(() => {
     if (!menu && !open) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
@@ -199,7 +209,8 @@ export function Nav() {
         </nav>
       </div>
       <div className={`sheet-scrim${open ? " open" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
-      <div className={`sheet${open ? " open" : ""}`} aria-hidden={!open} style={{ top: sheetTop }}>
+      <div className={`sheet${open ? " open" : ""}`} aria-hidden={!open} style={{ top: sheetTop, maxHeight: `calc(100dvh - ${sheetTop + 12}px)` }}
+        onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
         {[{ label: "Hosted renders", href: "/" }, { label: "Run it locally", href: "/local" }, ...mainNav].map((l) => (
           <Link key={l.href} href={l.href} className="big" tabIndex={open ? 0 : -1}>
             {l.label}
