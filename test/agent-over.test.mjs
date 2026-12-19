@@ -53,6 +53,22 @@ test("get_artifact counts what is there and shows no words of it: only the title
   await assert.rejects(P.agent().run("organize_artifact", { id, title: "Mine" }), /its title: “Case”/);
 });
 
+test("an animation's refusal holds what is there now: done again on its base it goes through, and what else changed is still asked", async () => {
+  const P = people(S), { me } = P, c = CASES.find((x) => x.tool === "edit_motion"), id = await c.start(me), a = P.agent();
+  await a.run("get_motion", { id, whole: true });
+  await me.motion(id, { op: "el.set", el: "title", set: { text: W } }, { op: "el.set", el: "sub", set: { text: "Alsomine" } });
+  const no = (ops, base) => a.run("edit_motion", { id, ops, ...(base ? { base } : {}) }).then(() => assert.fail("it was written"), (e) => e.message);
+  const said = await no([{ op: "el.set", el: "title", set: { text: "Agent" } }]);
+  assert.match(said, /Handtyped/); assert.doesNotMatch(said, /Alsomine/);
+  const base = /base: "(\w+)"/.exec(said)[1];
+  await a.run("edit_motion", { id, base, ops: [{ op: "el.set", el: "title", set: { text: "Agent" } }] });
+  const also = await no([{ op: "el.set", el: "sub", set: { text: "Agent" } }]);
+  assert.match(also, /Alsomine/);
+  const confirm = /confirm: "(\w+)"/.exec(also)[1];
+  await a.run("edit_motion", { id, ops: [{ op: "el.set", el: "sub", set: { text: "Agent" } }], confirm });
+  assert.ok(!P.holds(id).includes("Alsomine"));
+});
+
 // What an agent just made it knows, whichever way it was made: the next write isn't asked about. After a person's
 // change to it, it is.
 test("a render made from another, from a file or as a copy is the agent's own until somebody changes it", async () => {

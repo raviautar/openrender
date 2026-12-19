@@ -85,7 +85,7 @@ Files go in with `write_file {id, path: "assets/logo.png", from: "/path/on/this/
  {"op": "scene.set", "scene": "end", "set": {"length": 4}}]
 ```
 
-- What the user changed since your `base` stays, and the answer lists it under `others_changed`. Where they changed the very same field, nothing is written and you get what it says now. Keep theirs and redo the rest; never send it again as it was.
+- What the user changed since your `base` stays, and the answer lists it under `others_changed`. Where they changed the very same field, or your edit would take away something of theirs you haven't read, nothing is written and you get what it says now. Keep theirs and redo the rest; send it again as it was only when the user wants theirs gone.
 - Change what was asked and leave the rest. `write_motion` is for a new animation or a new start, not for one word.
 - A comment has `anchor.scene`, the time in that scene in `anchor.at`, and the element under it. Look at that frame before you change anything.
 - `undo_change`, `list_versions` and `restore_version` work here as everywhere.
