@@ -12,8 +12,9 @@ let clock = Date.parse("2026-12-19T09:00:00Z");
 before(async () => {
   S = await startServer({ watch: false, versionClock: () => clock });
   const client = {
-    async call(method, p, body) {
+    async call(method, p, body, { raw = false } = {}) {
       const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) });
+      if (raw && res.ok) return Buffer.from(await res.arrayBuffer());
       const j = await res.json();
       if (!res.ok) throw Object.assign(new ToolError(j?.error), { data: j });
       return j;
@@ -124,4 +125,52 @@ test("the MCP server sends its own session, so two agents of one name keep apart
     assert.ok(!u.isError, JSON.stringify(u));
     assert.equal(await text(id), "One.\n\nTwo by B.\n");
   } finally { a.stop(); b.stop(); }
+});
+
+test("writes a moment apart are one change, and an agent can take back only its last one, in every kind", async () => {
+  // a design: two boards made, then a headline changed, all within a minute
+  const { id } = await http("POST", "/api/artifacts", { type: "design", title: "Site" });
+  clock += 10 * 60000;
+  const read = async (f) => (await T.call("read_file", { id, path: `project/${f}.dc.html` }));
+  const h = { html: "<h1>First words</h1>", w: 390, h: 844 };
+  for (const name of ["Home", "About"]) { await T.call("add_board", { id, name, ...h }); clock += 1000; }
+  await T.call("update_board", { id, name: "Home", html: "<h1>Other words</h1>" });
+  let [c] = await tool("list_changes", { id });
+  assert.equal(c.writes, 3);
+  assert.deepEqual((await tool("list_changes", { id, change: c.change })).lastWrites, ["1 artboard changed", "1 artboard added", "1 artboard added"]);
+  const r = await tool("undo_change", { id, writes: 1 });
+  assert.deepEqual([r.what, r.writes], ["1 artboard changed", 1]);
+  assert.match(await read("Home"), /First words/);
+  assert.match(await read("About"), /First words/);
+  // the rest is a change still, and goes whole; the undo of the last write can be taken back
+  const left = (await tool("list_changes", { id })).filter((x) => !x.undoes && !x.undone);
+  assert.deepEqual(left.map((x) => [x.what, x.writes]), [["2 artboards added", 2]]);
+  await tool("undo_change", { id, change: r.change });
+  assert.match(await read("Home"), /Other words/);
+  await assert.rejects(T.call("undo_change", { id, change: c.change, writes: 0 }), /from 1/);
+
+  // a sheet, whose undo is ops
+  const s = (await http("POST", "/api/artifacts", { type: "sheet" })).id;
+  clock += 10 * 60000;
+  await T.call("set_cells", { id: s, at: "A1", values: [["Tea", 1], ["Milk", 2]] });
+  await T.call("set_cells", { id: s, at: "B1", values: [[10], [20]] });
+  await T.call("set_cells", { id: s, at: "A3", values: [["Bread"]] });
+  await tool("undo_change", { id: s, writes: 2 });
+  const shown = await T.call("get_sheet", { id: s });
+  assert.match(shown, /Tea +\| 1[\s\S]*Milk \| 2/);
+  assert.doesNotMatch(shown, /Bread|10|20/);
+  await tool("undo_change", { id: s });
+  assert.doesNotMatch(await T.call("get_sheet", { id: s }), /Tea/);
+});
+
+test("many writes in one change: the last ones come apart, the whole still goes back to how it was", async () => {
+  const { id } = await http("POST", "/api/artifacts", { type: "doc" });
+  await http("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "Line 0.\n" });
+  clock += 10 * 60000;
+  for (let i = 1; i <= 20; i++) { await T.call("edit_doc", { id, edits: [{ find: `Line ${i - 1}.`, replace: `Line ${i}.` }] }); clock += 500; }
+  await assert.rejects(T.call("undo_change", { id, writes: 15 }), /Only the last 12 writes/);
+  await tool("undo_change", { id, writes: 3 });
+  assert.equal(await text(id), "Line 17.\n");
+  await tool("undo_change", { id });
+  assert.equal(await text(id), "Line 0.\n");
 });

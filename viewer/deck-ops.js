@@ -217,6 +217,7 @@ function applyOne(d, op, ctx, undo) {
       if (op.layout != null && !layout) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
       if (op.html != null) {
         if (typeof op.html !== "string") throw new Error("html is the slide's file, or markup for its body");
+        if (isObj(op.text) && Object.keys(op.text).length) throw new Error("text fills a layout's placeholders and html is the slide itself: give one of them");
         html = slideFromHtml(op.html);
       } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null);
       const at = placeOf(d, op);

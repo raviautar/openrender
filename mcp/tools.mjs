@@ -24,6 +24,7 @@ import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+import { readArgs } from "./args.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, normalize } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
@@ -39,6 +40,7 @@ const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).j
 
 export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
 export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
+const TYPES = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system", "code"];
 const BOARD_GAP = 80;                         // between boards in a row
 const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
@@ -86,7 +88,11 @@ export const TOOLS = [
   {
     name: "list_artifacts",
     description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, its folder (list_folders names them), archived when it is, and the link to open it. To find one by what it says, use search_artifacts.",
-    inputSchema: obj({}),
+    inputSchema: obj({
+      type: str("Only this type: design, whiteboard, doc, slides, sheet, data, design-system or code. Optional."),
+      folder: str("Only in this folder, by id or name. Optional."),
+      limit: num("At most this many, the latest changed first. Optional."),
+    }),
   },
   {
     name: "create_artifact",
@@ -147,6 +153,14 @@ export const TOOLS = [
       encoding: { type: "string", enum: ["utf8", "base64"], description: "utf8 (default) or base64 for images and other binary files." },
       base: baseArg("the file", "read_file"),
     }, ["id", "path", "content"]),
+  },
+  {
+    name: "edit_file",
+    description: "Change parts of a text file of an artifact by exact find and replace: an artboard (project/Home.dc.html), a slide (project/<file> from get_deck), a deck's project/theme.css, a dashboard's project/files/index.html, a design system's README.md. Applied to the file as it is now, so the user's edits elsewhere in it stay, and you don't send the whole file again. All or none.",
+    inputSchema: obj({
+      id, path: str("The file's path inside the artifact."),
+      edits: { type: "array", description: "In order.", items: obj({ find: str("The exact text, copied from the file; there once, unless all is true."), replace: str("What it becomes (\"\" removes it)."), all: { type: "boolean", description: "Replace every place it is." } }, ["find", "replace"]) },
+    }, ["id", "path", "edits"]),
   },
   {
     name: "get_canvas",
@@ -292,6 +306,24 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const q = new URLSearchParams({ as: "agent", name: agent() || "Agent", base });
     return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
   }
+  // The edits made on text, in order. Text that is there but for its spaces and line breaks is found too.
+  function replaceIn(text, edits, path) {
+    edits.forEach((e, i) => {
+      const at = edits.length > 1 ? `edit ${i + 1}: ` : "";
+      if (typeof e?.find !== "string" || !e.find.trim()) throw new ToolError(`${at}find is needed: the exact text to replace`);
+      if (typeof e.replace !== "string") throw new ToolError(`${at}replace is needed: the new text ("" removes it)`);
+      let n = text.split(e.find).length - 1, find = e.find;
+      if (!n) {
+        const loose = new RegExp(e.find.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g"), hits = text.match(loose) || [];
+        if (hits.length && hits.every((h) => h === hits[0])) { n = hits.length; find = hits[0]; }
+      }
+      const said = JSON.stringify(find.length > 120 ? find.slice(0, 119) + "…" : find);
+      if (!n) throw new ToolError(`Nothing was changed. ${at}${said} isn't in ${path} as it is now${i ? " (after the edits before it)" : ""}. Read it with read_file and copy the text exactly.`);
+      if (n > 1 && !e.all) throw new ToolError(`Nothing was changed. ${at}${said} is in ${path} ${n} times: give more of the text around it, or all: true for every place.`);
+      text = text.split(find).join(e.replace);
+    });
+    return text;
+  }
   // A file's bytes, or null when there is none.
   async function readBytes(aid, p) {
     try { return await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}`, null, { raw: true }); } catch (e) {
@@ -415,8 +447,21 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);
   const handlers = {
-    async list_artifacts() {
-      const list = await client.call("GET", "/api/artifacts");
+    async list_artifacts({ type, folder, limit } = {}) {
+      let list = await client.call("GET", "/api/artifacts");
+      const all = list.length;
+      if (type) {
+        const want = { dashboard: "data", deck: "slides", slide: "slides", spreadsheet: "sheet", document: "doc" }[String(type).toLowerCase()] || String(type).toLowerCase().replace(/[\s_]+/g, "-");
+        if (!TYPES.includes(want)) throw new ToolError(`no type ${JSON.stringify(type)}; the types are ${TYPES.join(", ")}`);
+        list = list.filter((a) => a.type === want);
+      }
+      if (folder) {
+        const f = (await client.call("GET", "/api/folders")).find((x) => x.id === folder || x.name.toLowerCase() === String(folder).toLowerCase());
+        if (!f) throw new ToolError(`no folder ${JSON.stringify(folder)}; list_folders lists them`);
+        list = list.filter((a) => a.folder === f.id);
+      }
+      if (limit > 0 && list.length > limit) list = [...list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, limit);
+      if (!list.length) return all ? `None of the ${all} artifacts here are that.` : "No artifacts yet: create_artifact makes one.";
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
@@ -549,6 +594,28 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       }
       const { hash, ...rest } = r;
       return pretty({ ...rest, base: seen.wrote(aid, path, contentHash(body)), url: artifactLink(aid) });
+    },
+
+    async edit_file({ id: aid, path, edits }) {
+      need(aid, "id"); need(path, "path");
+      if (!Array.isArray(edits) || !edits.length) throw new ToolError('edits is a list with at least one edit, e.g. [{"find": "old words", "replace": "new words"}]');
+      const a = await getArtifact(aid);
+      if (a.type === "doc" && /\.md$/.test(path)) throw new ToolError("a doc's text is changed with edit_doc");
+      if (a.type === "code") throw new ToolError("a code render is changed with edit_code");
+      for (let tries = 0; ; tries++) {
+        const cur = await readBytes(aid, path);
+        if (cur == null) throw new ToolError(`no file ${path} in ${aid}; list_files shows its files`);
+        if (cur.includes(0) || !isUtf8(cur)) throw new ToolError(`${path} isn't text; write_file replaces it`);
+        const was = cur.toString("utf8"), now = replaceIn(was, edits, path), body = Buffer.from(now, "utf8");
+        if (now === was) return pretty({ path, changed: 0, note: "it says that already" });
+        try { await writeBytes(aid, path, body, contentHash(cur)); } catch (e) {
+          if (isStale(e) && tries < 4) continue;       // the user wrote in between: the edits go on what it says now
+          throw e;
+        }
+        seen.advance(aid, path, contentHash(cur), contentHash(body));
+        const board = a.type === "design" && /([^/]+\.dc\.html)$/.exec(path)?.[1];
+        return pretty({ path, changed: edits.length, base: contentHash(body), url: artifactLink(aid, board ? `#artboard-${enc(board)}` : "") });
+      }
     },
 
     async get_canvas({ id: aid, page }) {
@@ -773,11 +840,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   // What a tool answers, as MCP content: its text, and for a read also the base of what it read, in a part of its own
   // so the text stays exactly what is in the file.
+  const byName = new Map(TOOLS.map((t) => [t.name, t]));
   async function run(name, args = {}) {
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    const r = await seen.call(() => h(args));
+    const given = readArgs(byName.get(name), args, ToolError);
+    const r = await seen.call(() => h(given));
     return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
   }
   // The first part alone, as text.
