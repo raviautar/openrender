@@ -208,13 +208,13 @@ export const TOOLS = [
   },
   {
     name: "rename_page",
-    description: "Rename a page of a design or a whiteboard.",
+    description: "Rename a page of a design or a whiteboard, or a doc's tab (page: its id).",
     inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" } }, ["id", "page", "name"]),
   },
   {
     name: "remove_page",
-    description: "Remove a page from a design or a whiteboard. Only when the user asks, or for one you made yourself.",
-    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." } }, ["id", "page"]),
+    description: "Remove a page from a design or a whiteboard, or a doc's tab (page: its id). Only when the user asks, or for one you made yourself.",
+    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "Also when there is something on it, which goes too." }, base: str("A doc's tab: the base get_doc gave with it; your last read's when left out.") }, ["id", "page"]),
   },
   {
     name: "get_tweaks",
@@ -771,7 +771,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     async rename_page(args) {
       need(args.page, "page");
       const name = pageName(args.name);
-      if (await isBoard(args.id)) return board.pages.rename(args.id, args.page, name);
+      const type = await typeOf(args.id);
+      if (type === "doc") return doc.tabs.rename(args.id, args.page, name);
+      if (type === "whiteboard") return board.pages.rename(args.id, args.page, name);
       const { c, a } = await loadCanvas(args.id);
       pageFor(c, args.page);
       await ops(a.id, [{ op: "page.update", id: args.page, set: { name } }]);
@@ -793,7 +795,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async remove_page(args) {
       need(args.page, "page");
-      if (await isBoard(args.id)) return board.pages.remove(args.id, args.page, args.force);
+      const type = await typeOf(args.id);
+      if (type === "doc") return doc.tabs.remove(args.id, args.page, args.base);
+      if (args.base != null) throw new ToolError("Nothing was removed: base is for a doc's tab");
+      if (type === "whiteboard") return board.pages.remove(args.id, args.page, args.force);
       const { c, a } = await loadCanvas(args.id);
       pageFor(c, args.page);
       const r = await ops(a.id, [{ op: "page.remove", id: args.page, ...(args.force ? { force: true } : {}) }]);
@@ -804,7 +809,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   const board = makeBoardTools({ client, artifactLink, agent, ToolError });
   Object.assign(handlers, board.handlers);
-  Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  const doc = makeDocTools({ client, artifactLink, agent, ToolError, seen });
+  Object.assign(handlers, doc.handlers);
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
@@ -816,7 +822,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
-  async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
+  async function typeOf(aid) { return (await getArtifact(aid)).type; }
+  async function isBoard(aid) { return (await typeOf(aid)) === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.
   async function systemNote(a) {
     if (!a?.designSystem) return "";

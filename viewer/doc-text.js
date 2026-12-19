@@ -109,6 +109,29 @@ export function deadLinks(blocks, tabs = null) {
   return out;
 }
 
+// What is wrong with a picture's address, for whoever wrote it: no such file among these paths, or a kind of picture no
+// page shows (an iPhone's HEIC, a TIFF). Null for a picture that is there, or one from elsewhere.
+export function pictureTrouble(src, paths) {
+  let p = String(src || "");
+  if (!/^assets\//.test(p)) return null;
+  try { p = decodeURIComponent(p); } catch {}
+  if (/\.(heic|heif|tiff?)$/i.test(p)) return `${p} is a ${/hei/i.test(p) ? "HEIC" : "TIFF"}, which browsers don't show: put it in as a JPEG or a PNG`;
+  return paths.includes(p) || paths.includes(src) ? null : `there is no file ${p}: write_file puts it there (path: ${JSON.stringify(p)}, from: where it is)`;
+}
+// The pictures and videos of a tab that can't show, as problems. paths: the files there are.
+export function lostPictures(blocks, paths) {
+  const seen = new Set(), out = [];
+  const look = (src, alt) => {
+    if (!src || seen.has(src)) return;
+    seen.add(src);
+    const problem = pictureTrouble(src, paths);
+    if (problem) out.push({ block: "picture", name: alt || src, problem });
+  };
+  const inl = (runs) => (runs || []).forEach((r) => { if (r.atom === "img") look(r.src, r.alt); });
+  for (const b of blocks) { if (b.type === "image") look(b.src, b.alt); else if (b.rows) b.rows.forEach((r) => r.forEach(inl)); else inl(b.inl); }
+  return out;
+}
+
 // About how many pages blocks take when printed or as a PDF, as docPage lays them out (doc-md.js: 11 pt, 981 px to a page,
 // 741 px across on a wide page and 640 else). A picture's height isn't known here: a landscape one is assumed.
 export function roughPages(blocks, across = false) {
