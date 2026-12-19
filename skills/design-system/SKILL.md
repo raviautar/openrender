@@ -14,7 +14,7 @@ Follow the openrender skill's loop; read with `get_design_system` and `read_desi
 1. Gather the brand's real sources first (see below). Never invent a palette when one exists.
 2. `write_design_system {id, files, note}`: the whole first cut in one call, all or none. Fonts and logos go in the same call as `{"base64": "..."}`, or one at a time with `upload_design_system_asset`.
 3. The answer lists every value in tokens.json that was skipped, with why. Fix them and write again until nothing is skipped.
-4. `get_design_system {id}` to see it as the next agent will.
+4. `look_at {id}` to see the page (parts with `part`), and `get_design_system {id}` to read it as the next agent will.
 
 ## The files
 
@@ -60,7 +60,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 - Names: letters, digits, `_`, `.` and `-`, starting with a letter or digit, at most 64. A leading `--` or `.` is dropped. One namespace across every family but type.
 - Colours: hex, `rgb()`, `hsl()`, `oklch()`, `oklab()`, `lab()`, `lch()`, `color()`, with plain numbers. No named colours, no `var()`: alias another token as `{name}`. An alias that is missing, points at itself, loops or runs deeper than 16 is skipped.
 - A plain value is the first theme's; a later theme without a value borrows the first's. Up to 8 themes.
-- Lengths are numbers (px) or CSS lengths. `lineHeight` is a ratio, or px from 10 up.
+- Lengths are numbers (px) or CSS lengths. `lineHeight` is a ratio, or px from 10 up. A style also takes `textTransform` and `fontStyle`; any other key is listed as not used.
 - `usage` says where a token goes. Name the grounds a text colour reads on ("on surface") and the page shows its contrast.
 - Any other key holding `{tokens: [...]}` is a family of its own, titled from its key.
 - Caps: 600 colours, 12 families, 12 type groups and 80 styles, 60 tokens in another family, 12 other families. DTCG-style nested maps are not read: the family comes out empty and says so.
@@ -82,7 +82,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 ## Using one elsewhere
 
-- A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there; a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system.
+- A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there (its components don't load: write their markup out); a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system.
 - Start on one: `create_artifact {type, title, design_system: "<id>"}`. Left out, a design or a deck takes the user's default if they set one (the answer says so); `null` is none. `set_default_design_system {system}` sets the default, only when the user asks.
 - A dashboard: `edit_dashboard` with `dash/look` = `{"system": {"name": "<title>", "designSystem": "<id>"}}`. The page takes the system's colours, fonts and corners and follows later edits.
 

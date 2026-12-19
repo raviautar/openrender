@@ -23,7 +23,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
    - Sheets, dashboards and design systems have anchors of their own; their skills list them.
    - `kind: "chat"` is a message about the artifact as a whole, with no spot. One that starts "About Home, the sticky “…”:" names what was selected.
    - `messages` is the whole thread. Read all of it: later messages change what the first one asked.
-3. Read the artifact again, then make the change with its type's tools.
+3. Read the artifact again, then make the change with its type's tools, and `look_at` the spot.
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Add `resolve: true` when it's fully handled.
 5. When you can't do it, or it needs a decision, reply with the question and leave it open.
 
