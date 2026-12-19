@@ -214,6 +214,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const p = t && pointOf(t);
       if (p) spots.push([el, host.toScreen(p.x, p.y)]);
     }
+    const at = C.draft && draftPoint(), ds = at && host.toScreen(at.x, at.y);
+    if (ds) spots.push([C.draft.pin, ds]);
     // A pin that would stand on an artboard's name (its point near the board's top, zoomed out) hangs below its
     // point instead, inside the board, so the name stays readable.
     const names = spots.length ? [...document.querySelectorAll(".board-label")].filter((l) => l.style.display !== "none").map((l) => l.getBoundingClientRect()) : [];
@@ -225,12 +227,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       el.style.transform = `translate(${x}px, ${below ? Math.round(s.y) : top}px)`;
     }
     if (C.draft) {
-      const p = draftPoint();
-      const s = host.toScreen(p.x, p.y);
       const dp = draftPage(C.draft);
       C.draft.pin.hidden = dp != null && dp !== host.pageId();
-      C.draft.pin.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
-      if (!C.draft.kept) placeCard(C.draft.card, s, areaOf(C.draft));
+      if (!C.draft.kept) placeCard(C.draft.card, ds, areaOf(C.draft));
     }
     if (C.pop) {
       const t = threads.thread(C.pop.tid);
