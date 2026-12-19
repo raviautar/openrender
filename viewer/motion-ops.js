@@ -572,7 +572,7 @@ export function changesIn(a, b) {
 const sayT = (t) => `${Math.round(t * 100) / 100} s`;
 export function warnings(m, { colours = {}, has = () => true, fault = () => null } = {}) {
   const out = [], L = layoutOf(m), [W, H] = m.size, add = (at, say) => { if (out.length < 40) out.push({ ...at, say }); };
-  const vars = { ...THEME_DEFAULT, ...(m.theme || {}), ...colours }, known = (c) => [...String(c ?? "").matchAll(/var\(\s*--([\w-]+)/g)].map((x) => x[1]).filter((n) => !Object.hasOwn(vars, n));
+  const vars = { ...THEME_DEFAULT, ...colours, ...(m.theme || {}) }, known = (c) => [...String(c ?? "").matchAll(/var\(\s*--([\w-]+)/g)].map((x) => x[1]).filter((n) => !Object.hasOwn(vars, n));
   const size = (v) => `${Math.round(v)} px`;
   for (const [list, place] of lists(m)) {
     const p = L.scenes.find((x) => x.scene.id === place) || { scene: null, i: 0, start: 0, length: L.total, tail: L.total, into: 0 };

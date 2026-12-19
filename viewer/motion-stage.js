@@ -25,10 +25,11 @@ export function seeded(name) {
 }
 
 // An element's code as a function of the frame's time. What tells the time or differs from run to run isn't there. The code
-// is in a block of its own, so it may call a variable of its own top, self or w.
+// is in a block of its own, so it may call a variable of its own top, self or w, with const, let or var.
 const HIDDEN = ["Date", "performance", "requestAnimationFrame", "setTimeout", "setInterval", "queueMicrotask", "crypto", "fetch", "document", "window", "self", "globalThis", "parent", "top", "frames", "postMessage", "localStorage", "Worker", "Image", "Function"];
 export function compileCode(code) {
-  return new Function("ctx", "__o", "Math", ...HIDDEN, `"use strict"; const {t, p, w, h, random, color, params} = __o;\n{\n${code}\n}`);
+  const fn = new Function("ctx", "t", "p", "w", "h", "random", "color", "params", "Math", ...HIDDEN, `"use strict";\n{\n${code}\n}`);
+  return (ctx, o, math) => fn(ctx, o.t, o.p, o.w, o.h, o.random, o.color, o.params, math);
 }
 // What is wrong with how it is written, or null. It is read, never run: the server asks this too.
 export function codeFault(code) { try { compileCode(code); return null; } catch (e) { return `${e.name}: ${e.message}`; } }

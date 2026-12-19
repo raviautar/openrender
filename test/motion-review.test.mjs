@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkMotion, normalize, writeMotion, applyOps, nameOf, warnings } from "../viewer/motion-ops.js";
-import { layoutOf, momentAt } from "../viewer/motion-time.js";
+import { layoutOf, momentAt, wordsOf, lettersOf } from "../viewer/motion-time.js";
 import { drawFrame } from "../viewer/motion-draw.js";
 import { codeFault, compileCode, createStage } from "../viewer/motion-stage.js";
 import { createMp4 } from "../viewer/motion-mp4.js";
@@ -187,4 +187,39 @@ test("words past the edge are said in a scene with a camera too, and a camera th
   // The camera goes from one thing to another: each is in the frame whole for a while.
   assert.equal(say({ x: 2200, y: 500 }, { keys: { x: [[0, 960], [2, 2960], [6, 2960]] } }), "");
   assert.match(say({ x: 2200, y: 500 }, { zoom: 1 }), /past the right edge/);
+});
+
+test("words in any script are cut up once, not at every frame", () => {
+  const Was = Intl.Segmenter; let n = 0;
+  Intl.Segmenter = class extends Was { constructor(...a) { super(...a); n++; } };
+  try { for (let i = 0; i < 50; i++) { wordsOf("我们把想法做出来，而不是开会。"); lettersOf("It’s here"); } } finally { Intl.Segmenter = Was; }
+  assert.ok(n <= 2, `${n} made`);
+});
+
+test("a sign stays with the number it belongs to", () => {
+  const words = (t) => wordsOf(t).map((w) => w.t).join("|");
+  for (const [t, with_] of [["限时特价 ¥199元起", "|¥199|"], ["$5元起", "$5|"], ["+20分", "+20|"], ["-3度", "-3|"], ["我说\"你好\"吗", "|\"你好\"|"], ["全部100%", "|100%"], ["ราคา ฿99", "|฿99"], ["他说：好。", "："]]) assert.ok(words(t).includes(with_) && !/(^|\|)[:：%。](\||$)/.test(words(t)), `${t}: ${words(t)}`);
+});
+
+test("a push goes by whole pixels, so nothing shows between the two scenes", () => {
+  const m = checkMotion({ v: 1, size: [1000, 600], fps: 30, background: "#000", scenes: [{ id: "a", length: 1, background: "#fff", elements: [] }, { id: "b", length: 2, background: "#fff", transition: { type: "push", length: 1 }, elements: [] }] });
+  for (const k of [1, 0.64, 1.5]) for (const t of [1.1, 1.3, 1.7]) {
+    const xs = [], ctx = new Proxy(fakeCtx(1000 * k, 600 * k, []), { get: (o, p) => (p === "setTransform" ? (...a) => { xs.push(a[4]); return o.setTransform(...a); } : typeof o[p] === "function" ? o[p].bind(o) : o[p]), set: (o, p, v) => { o[p] = v; return true; } });
+    drawFrame(ctx, m, t, { k, res: fakeRes({}, []) });
+    assert.ok(xs.some((x) => Math.abs(x) > 1));
+    assert.ok(xs.every((x) => Math.abs(x - Math.round(x)) < 1e-6), `${k} ${t}: ${[...new Set(xs)].join(", ")}`);
+  }
+});
+
+test("a colour's warning reads the theme as the picture does: the animation's own over the design system's", () => {
+  const say = (color) => warnings(checkMotion({ v: 1, size: [1920, 1080], fps: 30, theme: { ground: "#101010" }, scenes: [{ id: "a", length: 4, elements: [{ id: "t", type: "text", text: "Hello there", color }] }] }), { colours: { ground: "#ffffff" } }).map((w) => w.say).join("\n");
+  assert.equal(say("#ffffff"), "");
+  assert.match(say("#1a1a1a"), /hard to tell from the background/);
+});
+
+test("code may declare w, t or random with var as well", () => {
+  for (const n of ["w", "t", "p", "random", "top"]) assert.equal(codeFault(`var ${n} = 3; ctx.fillRect(0, 0, ${n}, 1)`), null, n);
+  let got = null;
+  compileCode("const w2 = w * 2; { const t = 9; } ctx.fillRect(t, p, w2, h)")({ fillRect: (...a) => { got = a; } }, { t: 1, p: 0.5, w: 10, h: 4 }, Math);
+  assert.deepEqual(got, [1, 0.5, 20, 4]);
 });

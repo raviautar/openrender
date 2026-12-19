@@ -284,3 +284,10 @@ test("an empty animation says how to start, and a finger has a menu for what is 
   more.dispatchEvent(ev("click", 0, 0));
   assert.match(document.querySelector(".menu").textContent, /Edit the words.*Duplicate.*Delete/s);
 });
+
+test("Find reads a counter as it shows", async () => {
+  const { page, sync } = await open();
+  sync.edit([{ op: "el.add", scene: sync.m.scenes[0].id, el: { id: "n", type: "text", text: "{value}+", value: 48000 } }]);
+  const hits = await page.findIn("48,000");
+  assert.deepEqual(hits.map((h) => h.label), ["48,000+"]);
+});

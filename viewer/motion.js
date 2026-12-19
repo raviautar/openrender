@@ -15,7 +15,7 @@ import { createTimeline } from "./motion-timeline.js";
 import { createProps } from "./motion-props.js";
 import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
-import { findEl, placeOf, nameOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
+import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
 import { setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
 import { openExport, makePng, saveBlob, safeName } from "./motion-out.js";
@@ -772,9 +772,9 @@ export async function startMotion(A, ctx = {}) {
     const low = q.toLowerCase(), out = [], go = (sel) => () => { pause(); select(sel, { at: "in" }); };
     for (const s of L.scenes) {
       if ((s.scene.name || "").toLowerCase().includes(low)) out.push({ label: s.scene.name, pageName: "Scene", go: go({ kind: "scene", id: s.scene.id }) });
-      for (const e of s.scene.elements) if ([e.text, e.name].some((t) => t?.toLowerCase().includes(low))) out.push({ label: e.text || e.name, pageName: s.scene.name || s.scene.id, go: go({ kind: "el", id: e.id }) });
+      for (const e of s.scene.elements) if ([e.type === "text" ? saysOf(e) : "", e.name].some((t) => t?.toLowerCase().includes(low))) out.push({ label: e.type === "text" ? saysOf(e) : e.name, pageName: s.scene.name || s.scene.id, go: go({ kind: "el", id: e.id }) });
     }
-    for (const p of LAYERS) for (const e of m()[p] || []) if ([e.text, e.name].some((t) => t?.toLowerCase().includes(low))) out.push({ label: e.text || e.name, pageName: p === "over" ? "Over every scene" : "Under every scene", go: go({ kind: "el", id: e.id }) });
+    for (const p of LAYERS) for (const e of m()[p] || []) if ([e.type === "text" ? saysOf(e) : "", e.name].some((t) => t?.toLowerCase().includes(low))) out.push({ label: e.type === "text" ? saysOf(e) : e.name, pageName: p === "over" ? "Over every scene" : "Under every scene", go: go({ kind: "el", id: e.id }) });
     for (const c of m().captions) if (c.text.toLowerCase().includes(low)) out.push({ label: c.text, pageName: "Caption", go: go({ kind: "caption", id: c.id }) });
     return out;
   }

@@ -325,8 +325,13 @@ export function drawFrame(ctx, m, t, { k = 1, ky = k, res, skip = null, captions
     const tr = now.at.scene.transition, p = now.p, a = () => { const n = out.length; draw(now.before); out.length = n; }, b = () => draw(now.at), solid = now.at.scene.background != null, [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[tr.direction || "left"];
     const X = (v) => dx * v * W, Y = (v) => dy * v * H;
     // Each scene is cut to its own frame on the way: a picture wider than that doesn't lie over the other one.
-    const going = (fn, v) => cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, fn), move(X(v), Y(v)));
-    if (tr.type === "push") { going(a, p); going(b, p - 1); }
+    const going = (fn, x, y) => cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, fn), move(x, y));
+    // By whole pixels of the canvas: half a pixel of each is a line between the two.
+    if (tr.type === "push") {
+      const x = Math.round(X(p) * k), y = Math.round(Y(p) * ky);
+      going(a, x / k, y / ky);
+      going(b, (x - dx * Math.floor(W * k + 1e-6)) / k, (y - dy * Math.floor(H * ky + 1e-6)) / ky);
+    }
     else if (tr.type === "slide") { a(); cutTo(0, 0, W, H, () => cutTo(0, 0, W, H, () => { if (!solid) back(m.background ?? "var(--ground)"); b(); }), move(X(p - 1), Y(p - 1))); }
     else if (tr.type === "wipe") { const full = (q) => (dx ? [dx < 0 ? W * (1 - q) : 0, 0, W * q, H] : [0, dy < 0 ? H * (1 - q) : 0, W, H * q]); a(); cutTo(...full(p), () => { if (!solid) { back(m.background ?? "var(--ground)"); const n = out.length; all("under"); out.length = n; } b(); }); }
     else if (tr.type === "dip") { (p < 0.5 ? a : b)(); g.push(1 - Math.abs(p * 2 - 1)); back(tr.color ?? "#000"); g.pop(); }

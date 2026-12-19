@@ -287,11 +287,23 @@ export function loudness(s, t, all = [], lasts = {}) {
 
 // ---------- a text's words and letters
 
-const segments = (t, granularity) => (globalThis.Intl?.Segmenter ? [...new Intl.Segmenter("und", { granularity }).segment(t)].map((s) => s.segment) : [...t]);
+// The same words are asked for at every frame, so they are cut up once: that is slow.
+const cutters = {}, cutUp = { grapheme: new Map(), word: new Map() };
+function segments(t, granularity) {
+  if (!globalThis.Intl?.Segmenter) return [...t];
+  const had = cutUp[granularity].get(t);
+  if (had) return had;
+  const out = Object.freeze([...(cutters[granularity] ||= new Intl.Segmenter("und", { granularity })).segment(t)].map((s) => s.segment));
+  if (cutUp[granularity].size > 2000) cutUp[granularity].clear();
+  cutUp[granularity].set(t, out);
+  return out;
+}
 // Letters as people see them: an emoji of several parts or a letter with its marks is one.
 export const lettersOf = (t) => (/^[\x20-\x7e]*$/.test(t) ? [...t] : segments(t, "grapheme"));
 // Scripts written without spaces: Chinese, Japanese, Thai, Lao, Burmese, Khmer. A line may end between two words there too.
 const CLOSE = /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+// A sign in front of a number or a word goes with it: a price, a plus, the first quote of two.
+const SIGN = /^[\p{Sc}+＋\-－#＃@~"']$/u, QUOTE = /^["']$/;
 const OPENS = /[([{\u201c\u2018\u3008\u300a\u300c\u300e\u3010\uff08\uff3b]$/;
 // A line of text as [{t, gap}]: each word, and the spaces in front of it. What can't start a line stays with the word before.
 export function wordsOf(line) {
@@ -300,7 +312,14 @@ export function wordsOf(line) {
   for (const p of String(line).match(/\S+|\s+/g) || []) {
     if (/^\s/.test(p)) { gap = p; continue; }
     const parts = [];
-    for (const s of CLOSE.test(p) ? segments(p, "word") : [p]) { if (parts.length && (!/[\p{L}\p{N}]/u.test(s) && !OPENS.test(s) || /^[\u30fc\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087]/.test(s) || OPENS.test(parts.at(-1)))) parts[parts.length - 1] += s; else parts.push(s); }
+    const cut = CLOSE.test(p) ? segments(p, "word") : [p];
+    let joins = false, open = false;             // joins: the part before waits for this one; open: inside quotes
+    cut.forEach((s, i) => {
+      const front = OPENS.test(s) || (SIGN.test(s) && !(QUOTE.test(s) && open) && /^[\p{L}\p{N}\p{Sc}]/u.test(cut[i + 1] ?? ""));
+      if (QUOTE.test(s)) open = !open;
+      if (parts.length && (joins || (!front && !/[\p{L}\p{N}]/u.test(s)) || /^[\u30fc\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087]/.test(s))) parts[parts.length - 1] += s; else parts.push(s);
+      joins = front;
+    });
     parts.forEach((t, i) => out.push({ t, gap: i ? "" : gap }));
     gap = "";
   }
