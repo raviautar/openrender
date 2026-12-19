@@ -39,12 +39,15 @@ export async function startPlayer(data) {
   $("box").append(canvas);
   const stage = createStage({ canvas, data, onLoaded: () => { if (!S.on) draw(); } });
   const sound = createSound({ bytes: async (src) => (data.files[src] ? fromData(data.files[src]) : null) });
-  const S = { t: 0, on: false, from: 0, at: 0, loud: false, has: soundsOf(m).length > 0 };
+  const S = { t: 0, on: false, turn: 0, from: 0, at: 0, loud: false, has: soundsOf(m).length > 0 };
   const fit = () => { const r = $("box").getBoundingClientRect(), k = Math.min(r.width / W, r.height / H); canvas.style.width = `${W * k}px`; canvas.style.height = `${H * k}px`; stage.size(Math.min(2, Math.max(0.1, k * Math.min(2, devicePixelRatio || 1)))); draw(); };
-  const draw = () => { const n = Math.min(L.frames - 1, Math.floor(S.t * m.fps + 1e-4)); stage.draw(n / m.fps, { playing: S.on }); $("at").value = S.t; $("at").setAttribute("aria-valuetext", `${clock(S.t)} of ${clock(L.total)}`); $("tm").textContent = `${clock(S.t)} / ${clock(L.total)}`; $("pp").textContent = S.on ? "❚❚" : "▶"; $("pp").setAttribute("aria-label", S.on ? "Pause" : "Play"); $("snd").hidden = !S.has; $("snd").textContent = S.loud ? "Sound on" : "Sound off"; };
+  // Standing still, a video's own right frame is waited for; only the newest time asked for is drawn.
+  let want = null, busy = false;
+  const still = async (t) => { want = t; if (busy) return; busy = true; while (want != null && !S.on) { const q = want; want = null; try { await stage.exact(q); } catch {} } busy = false; };
+  const draw = () => { const n = Math.min(L.frames - 1, Math.floor(S.t * m.fps + 1e-4)); if (S.on) stage.draw(n / m.fps, { playing: true }); else still(n / m.fps); $("at").value = S.t; $("at").setAttribute("aria-valuetext", `${clock(S.t)} of ${clock(L.total)}`); $("tm").textContent = `${clock(S.t)} / ${clock(L.total)}`; $("pp").textContent = S.on ? "❚❚" : "▶"; $("pp").setAttribute("aria-label", S.on ? "Pause" : "Play"); $("snd").hidden = !S.has; $("snd").textContent = S.loud ? "Sound on" : "Sound off"; };
   const tick = () => { if (!S.on) return; S.t = S.from + (performance.now() - S.at) / 1000; if (S.t >= L.total) { S.t = L.total - 1 / m.fps; pause(); return; } draw(); requestAnimationFrame(tick); };
-  async function play() { if (S.t >= L.total - 1.5 / m.fps) S.t = 0; if (S.has && S.loud) { await sound.load(m); await sound.play(m, S.t); } S.on = true; S.from = S.t; S.at = performance.now(); tick(); }
-  function pause() { S.on = false; sound.stop(); draw(); }
+  async function play() { if (S.t >= L.total - 1.5 / m.fps) S.t = 0; const me = ++S.turn; if (S.has && S.loud) { sound.unlock(); await sound.load(m); if (me !== S.turn) return; await sound.play(m, S.t); if (me !== S.turn) return; } S.on = true; S.from = S.t; S.at = performance.now(); tick(); }
+  function pause() { S.turn++; S.on = false; sound.stop(); draw(); }
   const seek = (t) => { const on = S.on; if (on) pause(); S.t = Math.min(L.total, Math.max(0, t)); draw(); if (on) play(); };
   $("pp").onclick = () => (S.on ? pause() : play()); $("box").onclick = () => (S.on ? pause() : play());
   $("at").oninput = (e) => { if (S.on) pause(); S.t = Number(e.target.value); draw(); };

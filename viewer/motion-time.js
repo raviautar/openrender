@@ -44,6 +44,8 @@ export function ease(e, p) {
 // A time: seconds from the scene's start, or "end" (the scene's length) or "tail" (until the next scene has come in), with
 // an offset: "end-0.4".
 const WHEN = /^(end|tail)\s*(?:([+-])\s*(\d+(?:\.\d+)?))?$/;
+// Times are kept in thousandths: a moment this close to a frame is on it.
+export const NEAR = 6e-4;
 export const isTime = (v) => isNum(v) || (typeof v === "string" && WHEN.test(v));
 export function timeOf(v, s) {
   if (isNum(v)) return v;
@@ -51,14 +53,16 @@ export function timeOf(v, s) {
   return m ? (m[1] === "end" ? s.length : s.tail) + (m[2] ? Number(m[2] + m[3]) : 0) : NaN;
 }
 
+// Scenes start on a frame: a scene's length in thousandths of a second would put the ones after it a hair off.
 export function layoutOf(m) {
   const scenes = [];
-  let start = 0;
+  let start = 0, sum = 0;
   const list = m.scenes || [];
   const into = (i) => { const tr = i > 0 ? list[i]?.transition : null; return tr && tr.type !== "cut" ? Math.min(tr.length ?? 0.6, list[i].length, list[i - 1].length) : 0; };
   list.forEach((scene, i) => {
     scenes.push({ scene, i, start, length: scene.length, tail: scene.length + into(i + 1), into: into(i) });
-    start = Math.round((start + scene.length) * 1000) / 1000;
+    sum += scene.length;
+    start = Math.round(sum * m.fps) / m.fps;
   });
   return { scenes, total: start, frames: Math.max(1, Math.round(start * m.fps)), fps: m.fps };
 }
@@ -68,9 +72,9 @@ export const timeOfFrame = (n, fps) => n / fps;
 export function momentAt(m, t, L = layoutOf(m)) {
   if (!L.scenes.length) return { t, at: null, before: null, p: 1 };
   const last = L.scenes.at(-1);
-  const s = L.scenes.find((x) => t < x.start + x.length - 1e-6) || last;
+  const s = L.scenes.find((x, i) => t < (L.scenes[i + 1]?.start ?? Infinity) - NEAR) || last;
   const lt = Math.max(0, t - s.start);
-  const under = s.into > 0 && lt < s.into - 1e-6 ? L.scenes[s.i - 1] : null;
+  const under = s.into > 0 && lt < s.into - NEAR ? L.scenes[s.i - 1] : null;
   return {
     t, at: { ...s, lt }, before: under ? { ...under, lt: lt + under.length } : null,
     p: under ? ease(s.scene.transition.ease ?? EASE.transition, lt / s.into) : 1,
@@ -129,7 +133,7 @@ export function keyed(keys, lt, s, colour = (c) => c) {
   if (lt <= ks[0].t) return ks[0].v;
   for (let i = 1; i < ks.length; i++) {
     const a = ks[i - 1], b = ks[i];
-    if (lt >= b.t) continue;
+    if (lt >= b.t - NEAR) continue;
     const p = ease(b.e ?? EASE.key, (lt - a.t) / (b.t - a.t));
     if (isNum(a.v) && isNum(b.v)) return a.v + (b.v - a.v) * p;
     if (typeof a.v === "string" && typeof b.v === "string") return mixColour(colour(a.v), colour(b.v), p);
@@ -153,7 +157,7 @@ export function spanOf(el, c) {
 }
 export function stateOf(el, lt, c) {
   const { from, to } = spanOf(el, c);
-  if (lt < from - 1e-6 || lt >= to - 1e-6) return null;
+  if (lt < from - NEAR || lt >= to - NEAR) return null;
   const at = (k, d) => { const ks = el.keys?.[k]; const v = ks?.length ? keyed(ks, lt, c.scene, c.colour) : undefined; return v === undefined ? el[k] ?? d : v; };
   const group = el.type === "group";
   const out = { x: at("x", group ? 0 : c.W / 2), y: at("y", group ? 0 : c.H / 2) };
@@ -217,11 +221,11 @@ export function pieceOf(el, lt, c, i = 0, n = 1) {
   const W = windows(el, spanOf(el, c), n);
   const add = (e) => { out.x += e.x || 0; out.y += e.y || 0; out.s *= e.s ?? 1; out.o *= e.o ?? 1; out.b += e.b || 0; out.draw *= e.draw ?? 1; if (e.wipe) out.wipe = e.wipe; if (e.reveal) out.reveal = e.reveal; };
   if (el.in) {
-    const k = turnOf(i, n, el.in.order), raw = W.in.len ? clamp((lt - W.in.start - k * W.in.each) / W.in.len) : lt >= W.in.start + k * W.in.each - 1e-6 ? 1 : 0;
+    const k = turnOf(i, n, el.in.order), raw = W.in.len ? clamp((lt - W.in.start - k * W.in.each) / W.in.len) : lt >= W.in.start + k * W.in.each - NEAR ? 1 : 0;
     if (raw < 1) add(effect(el.in, ease(el.in.ease ?? SOFT[el.in.type] ?? EASE.in, raw), raw, c));
   }
   if (el.out) {
-    const k = turnOf(i, n, el.out.order), raw = W.out.len ? clamp((lt - W.out.start - k * W.out.each) / W.out.len) : lt >= W.out.start + k * W.out.each - 1e-6 ? 1 : 0;
+    const k = turnOf(i, n, el.out.order), raw = W.out.len ? clamp((lt - W.out.start - k * W.out.each) / W.out.len) : lt >= W.out.start + k * W.out.each - NEAR ? 1 : 0;
     // It goes on the way it came: up and away, unless it says where to.
     if (raw > 0) { const q = 1 - ease(el.out.ease ?? (el.out.type === "fade" ? SOFT.fade : EASE.out), raw), e = effect(el.out, q, 1 - raw, c); if (e.x) e.x = -e.x; if (e.y) e.y = -e.y; if (e.reveal) e.reveal.leaving = true; add(e); }
   }
@@ -245,7 +249,7 @@ export function placed(x, L, key = "from") {
   return s ? s.start + (x[key] ?? 0) : null;
 }
 export function captionsAt(m, t, L = layoutOf(m)) {
-  return (m.captions || []).filter((c) => { const a = placed(c, L), b = placed(c, L, "to"); return a != null && t >= a - 1e-6 && t < b - 1e-6; });
+  return (m.captions || []).filter((c) => { const a = placed(c, L), b = placed(c, L, "to"); return a != null && t >= a - NEAR && t < b - NEAR; });
 }
 export function soundsOf(m, L = layoutOf(m)) {
   const out = [];
@@ -259,7 +263,7 @@ export function soundsOf(m, L = layoutOf(m)) {
   for (const p of L.scenes) for (const el of p.scene.elements || []) {
     if (el.type !== "video" || el.hidden || !((el.volume ?? 1) > 0 || el.keys?.volume)) continue;
     const sp = spanOf(el, { scene: p }), to = Math.min(sp.to, p.length);
-    if (to > sp.from) out.push({ id: el.id, src: el.src, at: p.start + sp.from, start: el.start ?? 0, length: to - sp.from, open: false, volume: el.volume ?? 1, fadeIn: 0.05, fadeOut: 0.05, loop: !!el.repeat, duck: null, video: true });
+    if (to > sp.from) out.push({ id: el.id, src: el.src, at: p.start + sp.from, start: el.start ?? 0, length: to - sp.from, open: false, volume: el.volume ?? 1, fadeIn: 0.05, fadeOut: 0.05, loop: !!el.repeat, duck: null, ...(el.keys?.volume?.length ? { keys: el.keys.volume, place: p } : {}), video: true });
   }
   return out;
 }
@@ -268,7 +272,7 @@ export function loudness(s, t, all = [], lasts = {}) {
   const span = (x) => (x.open && !x.loop && isNum(lasts[x.src]) ? Math.min(x.length, lasts[x.src] - x.start) : x.length);
   const into = t - s.at, len = span(s);
   if (into < 0 || into >= len) return 0;
-  let v = s.volume;
+  let v = s.keys ? Math.max(0, keyed(s.keys, t - s.place.start, s.place)) : s.volume;
   if (s.fadeIn > 0) v *= clamp(into / s.fadeIn);
   if (s.fadeOut > 0) v *= clamp((len - into) / s.fadeOut);
   if (s.duck) {

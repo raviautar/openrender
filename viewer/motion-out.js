@@ -2,7 +2,8 @@
 // frame, and a frame as PNG. Nothing is sent anywhere. Every frame is drawn at its own time, so a slow computer makes the
 // same file, later.
 //
-//   openExport({kind: "mp4" | "gif", m, name, scene, picture, sound})
+//   openExport({kind: "mp4" | "gif", m, name, scene, picture, sound, show}) -> its window
+//     show(m): what the pictures are drawn from now on
 //     scene: the one shown, {id, name, start, length}; picture(t, {w, h}) -> a promise of an ImageBitmap
 //   makeMp4({m, from, to, w, h, picture, sound, onProgress, signal}) -> {blob, notes}
 //   makeGif({m, from, to, w, h, fps, picture, onProgress, signal}) -> {blob, notes}
@@ -95,7 +96,7 @@ export async function makeMp4({ m, from, to, w, h, picture, sound, onProgress = 
     const mix = await sound.mix(m, { from, to, rate: 48000 }), a = mix && await audioConfig(48000, 2);
     if (!mix) notes.push("None of its sounds could be read, so it is silent");
     else if (!a) notes.push("This browser can't encode sound, so it is silent");
-    else {
+    else try {
       let about = null, bad = null;
       const ae = new AudioEncoder({ output(c, meta) { const data = new Uint8Array(c.byteLength); c.copyTo(data); heard.push({ data, ts: c.timestamp, duration: c.duration ?? 0 }); if (meta?.decoderConfig?.description) about ||= bytes(meta.decoderConfig.description); }, error(e) { bad = e; } });
       ae.configure(a.config);
@@ -108,11 +109,12 @@ export async function makeMp4({ m, from, to, w, h, picture, sound, onProgress = 
         ae.encode(d);
         d.close();
         while (ae.encodeQueueSize > 40 && !bad) await pause(2);
+        if (bad) throw bad;
       }
       await ae.flush();
       ae.close();
       if (bad || (a.kind === "aac" && !about)) notes.push("Its sound couldn't be encoded, so it is silent"); else { audio = { codec: a.kind, rate: 48000, channels: 2, description: about, ...(a.kind === "aac" ? { priming: await primingOf(a.config) } : {}) }; if (a.kind === "opus") notes.push("Its sound is Opus: some players, QuickTime among them, play it without sound"); }
-    }
+    } catch (e) { stopped(signal); console.error(e); notes.push("Its sound couldn't be encoded, so it is silent"); }
   }
   stopped(signal);
   const cs = described.colorSpace, out = createMp4({ video: { codec: "avc", w, h, fps, description: bytes(described.description), ...(cs?.primaries ? { colour: cs } : {}) }, ...(audio ? { audio } : {}) });
@@ -156,7 +158,7 @@ export function saveBlob(blob, name) {
 }
 
 // The window: what goes out and how big, then how far it is, with a way to stop.
-export function openExport({ kind, m, name, scene, picture, sound }) {
+export function openExport({ kind, m, name, scene, picture, sound, show = () => {} }) {
   document.querySelector(".mo-export")?.close();
   const L = layoutOf(m), [W, H] = m.size, gif = kind === "gif", d = document.createElement("dialog");
   const sizes = gif ? [...new Set([320, 480, 640, 800].filter((x) => x <= W))].map((x) => [x, `${x} × ${even((x * H) / W)}`]) : [[W, `${W} × ${H}`], ...(Math.max(W, H) > 1000 ? [[even(W / 2), `${even(W / 2)} × ${even(H / 2)}`]] : [])];
@@ -184,6 +186,8 @@ export function openExport({ kind, m, name, scene, picture, sound }) {
     for (const s of form.querySelectorAll("select")) s.disabled = true;
     go.disabled = true;
     bar.hidden = false;
+    // One scene by itself starts with its own first frame, not with the end of the one before.
+    show(one ? { ...m, scenes: m.scenes.map((s) => (s.id === scene.id ? { ...s, transition: undefined } : s)) } : m);
     const t0 = performance.now(), onProgress = (p, words) => { bar.value = p; const left = p > 0.04 && p < 1 ? ((performance.now() - t0) / p) * (1 - p) / 1000 : 0; say.textContent = left > 3 ? `${words}, about ${left > 90 ? `${Math.round(left / 60)} minutes` : `${Math.ceil(left / 5) * 5} seconds`} left` : words; };
     try {
       const o = { m, from, to, w, h, picture, sound, onProgress, signal: ctl.signal }, r = gif ? await makeGif({ ...o, fps: Number(form.fps.value) }) : await makeMp4(o);
@@ -203,6 +207,10 @@ export function openExport({ kind, m, name, scene, picture, sound }) {
     }
   });
   d.showModal();
-  // Said before anything is tried, where it can't work at all.
-  if (!gif) whyNotMp4(W, H, m.fps).then((why) => { if (why && d.open) { say.textContent = why; say.classList.add("bad"); go.disabled = true; } });
+  // Said before anything is tried, where it can't work, or not with its sound.
+  if (!gif) whyNotMp4(W, H, m.fps).then(async (why) => {
+    if (why && d.open) { say.textContent = why; say.classList.add("bad"); go.disabled = true; return; }
+    if (soundsOf(m).length && !(await audioConfig(48000, 2)) && d.open && !ctl) say.textContent = "This browser can't put sound in an MP4, so it will be silent. Chrome, Edge and newer Safari can.";
+  });
+  return d;
 }

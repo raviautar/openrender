@@ -77,8 +77,8 @@ export function createMotionSync({ id, client, read, changed = () => {}, onState
         while (again) {
           again = false;
           if (!(await settled())) { again = true; return false; }      // onState comes back to it
-          const r = await read();
-          if (Q.pending?.length || kept) { again = true; await new Promise((f) => setTimeout(f, 200)); continue; }
+          const h = S.info?.hash, r = await read();
+          if (Q.pending?.length || kept || (S.info?.hash !== h && S.info?.hash !== r.hash)) { again = true; await new Promise((f) => setTimeout(f, 200)); continue; }
           S.info = r;
           if (!same(r.motion, S.m)) put(r.motion);
           else changed();

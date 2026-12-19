@@ -93,13 +93,17 @@ function drawText(g, el, s, lt, c, L, box) {
         g.push(p ? p.o : 1);
         if (p?.reveal || p?.wipe) g.clip(p, p.reveal ? { x: b.x - L.size, y: top - L.size * 0.02, w: b.w + 2 * L.size, h: L.lh + L.size * 0.1 } : { x: b.x, y: top - L.size * 0.2, w: b.w, h: L.lh + L.size * 0.4 }, L.lh * 1.15, b.w * 1.05);
         if (p && (p.x || p.y || p.s !== 1)) { const cx = b.x + b.w / 2, cy = top + L.lh / 2; g.add(mul(mul(move(cx + p.x, cy + p.y), size(p.s)), move(-cx, -cy))); }
-        if (p?.b > 0.3) ctx.filter = `blur(${(p.b * g.k).toFixed(2)}px)`;
         // A digit sits in the middle of a place as wide as the widest one. (Measuring sets the font: first.)
         const dx = L.digit && /\d/.test(b.t) ? (b.w - L.gap - g.width(b.t, weight, L.size)) / 2 : 0;
-        setFont(ctx, res, el, r.mark?.weight ?? weight, L.size);
-        if (!single && "letterSpacing" in ctx) ctx.letterSpacing = `${L.gap}px`;
-        ctx.fillStyle = r.mark?.color ? res.colour(r.mark.color) : ink;
-        ctx.fillText(b.t, b.x + dx, base);
+        const put = (to) => {
+          to.textBaseline = "alphabetic"; to.textAlign = "left";
+          setFont(to, res, el, r.mark?.weight ?? weight, L.size);
+          if (!single && "letterSpacing" in to) to.letterSpacing = `${L.gap}px`;
+          to.fillStyle = r.mark?.color ? res.colour(r.mark.color) : ink;
+          to.fillText(b.t, b.x + dx, base);
+        };
+        if (p?.b > 0.3 && !("filter" in ctx)) g.sheet(() => put(g.ctx), { blur: p.b });
+        else { if (p?.b > 0.3) ctx.filter = `blur(${(p.b * g.k).toFixed(2)}px)`; put(ctx); }
         g.pop();
       }
     }

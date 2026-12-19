@@ -6,6 +6,7 @@
 import { icon, esc, toast, openMenu, openDialogOrMenu, artifactFileUrl, relTime, store, promptDialog } from "./ui.js";
 import { K, pressed, openShortcuts } from "./keys.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
+import { keepTouchFocus } from "./pinch.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { detailsItems, handoffItem } from "./details.js";
 import { createMotionSync } from "./motion-sync.js";
@@ -74,6 +75,7 @@ export async function startMotion(A, ctx = {}) {
     $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
     $("#new-btn").addEventListener("click", (e) => ctx.newMenu?.(e.currentTarget));
   }
+  S.built = true;
   const clockIn = $(".mo-clock input", bar), seekEl = $(".mo-seek", bar);
   function showProps(yes) { propsEl.hidden = !yes; store("oa-motion-props", yes ? "on" : "off"); $("#mo-panel")?.setAttribute("aria-pressed", String(yes)); size(); props.render(); }
 
@@ -84,26 +86,34 @@ export async function startMotion(A, ctx = {}) {
   frame.title = "The animation";
   frame.tabIndex = -1;
   frame.src = `/a/${enc(A.id)}/run/`;
-  const post = (d) => frame.contentWindow?.postMessage({ source: "oa-motion", ...d }, "*");
+  // While something goes out the frame keeps what it was given then: no edit, time or size reaches it.
+  let held = false;
+  const post = (d) => { if (!held || d.type === "picture" || d.type === "file" || d.out) frame.contentWindow?.postMessage({ source: "oa-motion", ...d }, "*"); };
+  function hold(yes) { held = yes; if (!yes) { load(); draw(); size(); } }
+  // The files it may ask for: the ones it names. Its own code could ask for anything else.
+  const named = () => new Set([...(m().under || []), ...m().scenes.flatMap((s) => s.elements), ...(m().over || []), ...(m().fonts || [])].map((x) => x.src).filter(Boolean));
   const files = new Map();                          // src -> a promise of its Blob, or of null
   const fileOf = (src) => { if (!files.has(src)) files.set(src, fetch(artifactFileUrl(A.id, src)).then(async (r) => (r.ok ? new Blob([await r.arrayBuffer()], { type: mimeOf(src) }) : null)).catch(() => null)); return files.get(src); };
   const send = async (src) => post({ type: "file", src, file: await fileOf(src) });
   let fontsFor = null;
+  const toPage = async (f, file) => { try { const face = new FontFace(f.name, await file.arrayBuffer(), { ...(f.weight ? { weight: String(f.weight) } : {}), ...(f.style || f.italic ? { style: f.style || "italic" } : {}) }); document.fonts.add(await face.load()); } catch {} };
   function load() {
     if (!S.ready) return;
     post({ type: "load", motion: m(), vars: sync.info.vars || {}, fonts: S.fonts, k: scale() });
     // The design system's fonts, once for each system.
-    const list = sync.info.fonts || [], key = JSON.stringify(list);
+    const list = sync.info.fonts || [], key = JSON.stringify([list, m().fonts]);
     if (key === fontsFor) return;
     fontsFor = key;
-    Promise.all(list.map(async (f) => { try { const r = await fetch(f.src); if (!r.ok) return null; const file = await r.blob(); try { const face = new FontFace(f.name, await file.arrayBuffer(), { ...(f.weight ? { weight: String(f.weight) } : {}), ...(f.style ? { style: f.style } : {}) }); document.fonts.add(await face.load()); } catch {} return { ...f, file }; } catch { return null; } }))
+    // Its own fonts reach the frame as files; the page needs them too, for a text being edited.
+    for (const f of m().fonts || []) fileOf(f.src).then((file) => file && toPage(f, file));
+    Promise.all(list.map(async (f) => { try { const r = await fetch(f.src); if (!r.ok) return null; const file = await r.blob(); await toPage(f, file); return { ...f, file }; } catch { return null; } }))
       .then((got) => { S.fonts = got.filter(Boolean); if (S.fonts.length) { post({ type: "load", motion: m(), vars: sync.info.vars || {}, fonts: S.fonts, k: scale() }); draw(); } });
   }
   addEventListener("message", (e) => {
     if (e.source !== frame.contentWindow || e.data?.source !== "oa-motion-frame") return;
     const d = e.data;
     if (d.type === "ready") { S.ready = true; load(); draw(); }
-    if (d.type === "need") send(String(d.src));
+    if (d.type === "need" && named().has(d.src)) send(d.src);
     if (d.type === "drawn") { S.boxes = Array.isArray(d.boxes) ? d.boxes : []; S.drawn = d.n; if (!S.playing) { drawOver(); fire("render"); } body.dataset.drawn = "1"; }
     if (d.type === "failed") console.error("motion:", d.message);
     if (d.type === "problems") { S.problems = d.problems && typeof d.problems === "object" ? d.problems : {}; showProblem(); }
@@ -175,6 +185,7 @@ export async function startMotion(A, ctx = {}) {
     const me = ++run;
     playing();
     if (!S.muted && soundsOf(m()).length) {
+      sound.unlock();
       // The sound and the picture start together, if its files come soon.
       await Promise.race([sound.load(m()).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
       if (me !== run || !S.playing) return;
@@ -258,7 +269,7 @@ export async function startMotion(A, ctx = {}) {
     const w = $(".mo-words", bar);
     if (w) w.hidden = !(S.sel && (S.sel.kind === "caption" || thing(S.sel)?.type === "text"));
   }
-  function saying() { const s = sync.state.state, el = $(".mo-state", bar); if (el) el.textContent = s === "waiting" ? "Not saved yet" : s === "saving" ? "Saving…" : ""; }
+  function saying() { if (!S.built) return; const s = sync.state.state, el = $(".mo-state", bar); if (el) el.textContent = s === "waiting" ? "Not saved yet" : s === "saving" ? "Saving…" : ""; }
   const edit = (ops, o) => { if (ro() || !ops?.length) return false; return sync.edit(ops, o); };
   function undo() { S.text?.done(false); sync.undo(); buttons(); }
   function redo() { sync.redo(); buttons(); }
@@ -268,6 +279,8 @@ export async function startMotion(A, ctx = {}) {
   // at: "in": the time goes to where the thing has arrived, when it isn't in the picture now; "key": to the key.
   function select(sel, { key = null, at: where = null, still: quiet = false } = {}) {
     if (S.text && S.text.id !== sel?.id) S.text.done(true);
+    // What is being typed in a field belongs to what was selected: it is taken in first.
+    if (propsEl.contains(document.activeElement) && typingIn(document.activeElement)) document.activeElement.blur();
     const t = sel && thing(sel);
     S.sel = t ? sel : null;
     S.key = t ? key : null;
@@ -326,7 +339,7 @@ export async function startMotion(A, ctx = {}) {
 
   // ---------- the pointer on the stage
 
-  let drag = null, tapped = null;
+  let drag = null, tapped = null, again = null;
   view.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || S.text?.el.contains(e.target) || e.target.closest(".mo-problem, .mo-note button")) return;
     if (S.full || version) { tapped = { x: e.clientX, y: e.clientY }; return; }
@@ -336,7 +349,7 @@ export async function startMotion(A, ctx = {}) {
     const keep = S.sel?.kind === "el" && b0?.id === S.sel.id;
     if (!h && b0) select({ kind: "el", id: b0.id }, { key: keep ? S.key : null });
     if (!b0) { select(null); return; }
-    if (ro() || small()) { if (keep && small()) words(S.sel); return; }
+    if (ro() || small()) { if (keep && small()) again = { x: e.clientX, y: e.clientY }; return; }
     e.preventDefault();
     view.focus({ preventScroll: true });
     view.setPointerCapture(e.pointerId);
@@ -353,6 +366,10 @@ export async function startMotion(A, ctx = {}) {
   function dropped(e, keep) {
     if (tapped && keep && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 10) { tapped = null; toggle(); return; }
     tapped = null;
+    // A finger on the text selected already: its words, opened in the tap itself, or a phone shows no keyboard.
+    const two = again;
+    again = null;
+    if (two) { if (keep && Math.hypot(e.clientX - two.x, e.clientY - two.y) < 10) words(S.sel, { touch: true }); return; }
     if (!drag || e.pointerId !== drag.id) return;
     const d = drag;
     drag = null;
@@ -404,7 +421,7 @@ export async function startMotion(A, ctx = {}) {
 
   // ---------- a text edited where it stands
 
-  function words(sel) {
+  function words(sel, { touch = matchMedia("(pointer: coarse)").matches } = {}) {
     if (ro() || !sel) return;
     if (sel.kind === "caption") { const c = thing(sel); promptDialog({ title: "Caption", label: "What it says", value: c.text, confirm: "Save" }).then((v) => v && edit([{ op: "caption.set", caption: c.id, set: { text: v } }])); return; }
     if (sel.kind === "scene" || sel.kind === "sound") { const x = thing(sel); promptDialog({ title: sel.kind === "scene" ? "Name of the scene" : "Name of the sound", value: x.name || "", confirm: "Save" }).then((v) => v && edit([{ op: `${sel.kind}.set`, [sel.kind]: x.id, set: { name: v } }])); return; }
@@ -415,8 +432,18 @@ export async function startMotion(A, ctx = {}) {
     const span = spanOfSel(sel);
     if (S.t < span[2] || S.t >= span[1]) seek(span[2]);
     select(sel);
-    setTimeout(() => openText(sel.id), S.drawn === S.n ? 0 : 120);
+    if (S.boxes.some((x) => x.id === sel.id) && (touch || S.drawn === S.n)) openText(sel.id); else setTimeout(() => openText(sel.id), 120);
+    if (touch && S.text) keepTouchFocus(S.text.el);
   }
+  // A phone's keyboard comes up over the lower half: the whole page goes up until the words are in sight.
+  function liftText() {
+    const vv = globalThis.visualViewport, t = S.text?.el;
+    root.style.transform = "";
+    if (!t || !vv || vv.height > innerHeight - 120) return;
+    const r = t.getBoundingClientRect(), under = r.bottom + 16 - (vv.offsetTop + vv.height);
+    if (under > 0) root.style.transform = `translateY(${-Math.round(Math.min(under, Math.max(0, r.top - vv.offsetTop - 8)))}px)`;
+  }
+  globalThis.visualViewport?.addEventListener("resize", liftText);
   function openText(id, tries = 8) {
     const box = S.boxes.find((x) => x.id === id), e = findEl(m(), id)?.el;
     if (!e || S.text) return;
@@ -439,6 +466,7 @@ export async function startMotion(A, ctx = {}) {
       S.text = null;
       const text = ta.value.replace(/\s+$/, "");
       ta.remove();
+      liftText();
       root.classList.remove("writing");
       if (keep && text.trim() && text !== e.text) edit([{ op: "el.set", el: id, set: { text } }]); else draw();
       drawOver();
@@ -451,7 +479,7 @@ export async function startMotion(A, ctx = {}) {
     grow();
     ta.focus({ preventScroll: true });
     ta.select();
-    ta.addEventListener("input", grow);
+    ta.addEventListener("input", () => { grow(); liftText(); });
     ta.addEventListener("keydown", (ev) => { ev.stopPropagation(); if (ev.key === "Escape" || (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey))) { ev.preventDefault(); done(true); view.focus({ preventScroll: true }); } });
     ta.addEventListener("blur", () => setTimeout(() => S.text?.el === ta && done(true)));
     ta.addEventListener("pointerdown", (ev) => ev.stopPropagation());
@@ -629,6 +657,11 @@ export async function startMotion(A, ctx = {}) {
     // When a comment is made, and back to that moment when it is opened.
     time: (id) => { const s = L.scenes.find((x) => x.scene.id === id); return s ? Math.max(0, Math.round((Math.min(S.t, s.start + s.length) - s.start) * 1000) / 1000) : null; },
     toThread: (t) => { const s = L.scenes.find((x) => x.scene.id === t.anchor?.board); if (s) { pause(); seek(s.start + Math.min(t.anchor.t ?? 0, s.length - 1 / m().fps)); } },
+    // A finger's tap (comments.js leaves a moving finger to the page; here nothing moves under it).
+    panTap(e, onTap) {
+      const up = (x) => { if (x.pointerId !== e.pointerId) return; for (const k of ["pointerup", "pointercancel"]) document.removeEventListener(k, up, true); if (x.type === "pointerup" && Math.hypot(x.clientX - e.clientX, x.clientY - e.clientY) < 10) onTap(); };
+      for (const k of ["pointerup", "pointercancel"]) document.addEventListener(k, up, true);
+    },
     onView: (fn) => on.view.add(fn), onRender: (fn) => on.render.add(fn),
     focusOpen: () => S.full, leaveFocus: () => full(false), clearSelection: () => { S.text?.done(true); pause(); select(null); },
   };
@@ -663,7 +696,7 @@ export async function startMotion(A, ctx = {}) {
       toast(left.length ? `Saved, without this: ${left[0]}${left.length > 1 ? ` (and ${left.length - 1} more)` : ""}` : `${safeName(A.title)}.${format}`, { ms: left.length ? 8000 : 2600 });
     } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); }
   }
-  const video = (kind) => { pause(); openExport({ kind, m: m(), name: A.title, scene: shownScene(), picture, sound }); };
+  const video = (kind) => { pause(); const was = m(); hold(true); openExport({ kind, m: was, name: A.title, scene: shownScene(), picture, sound, show: (x) => post({ type: "load", motion: x, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true }) }).addEventListener("close", () => hold(false)); };
   const exportItems = () => [
     { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
     { label: "This frame (PNG)", icon: "image", onSelect: async () => { pause(); try { saveBlob(await makePng({ m: m(), t: shownT(), picture }), `${safeName(A.title)} ${clock(S.t, { part: true }).replace(/[:.]/g, "-")}.png`); } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); } } },
@@ -717,7 +750,7 @@ export async function startMotion(A, ctx = {}) {
   // ---------- start
 
   function fromHash() {
-    const h = /^#scene-(.+)$/.exec(location.hash), t = /^#t=([\d.]+)$/.exec(location.hash), s = h && L.scenes.find((x) => x.scene.id === decodeURIComponent(h[1]));
+    const h = /^#scene-(.+)$/.exec(location.hash), t = /^#t=([\d.]+)$/.exec(location.hash), s = h && L.scenes.find((x) => enc(x.scene.id) === h[1] || x.scene.id === h[1]);
     if (s) seek(s.start + Math.min(s.into, s.length / 2)); else if (t) seek(Number(t[1]));
     return !!(s || t);
   }
@@ -729,6 +762,8 @@ export async function startMotion(A, ctx = {}) {
   S.open = now()?.scene.id ?? null;
   tl.draw(); props.render(); buttons(); showTime();
   hear().catch(() => {});
+  // Edits of an earlier visit that still can't be sent.
+  saying(); if (sync.state.state === "waiting") notice?.(sync.state, {});
 
   return {
     onChange, refresh: () => sync.pull(), moreMenu, exportItems, commentHost: () => host, findIn,

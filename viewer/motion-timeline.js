@@ -86,7 +86,7 @@ export function createTimeline({ root, get, act }) {
   function element(e, place, where, depth, g, can) {
     const s = spanOf(e, { scene: place }), w = windows(e, s, 1), on = g.sel?.kind === "el" && g.sel.id === e.id, a = place.start, all = keysOf(e.keys, place);
     const soft = (f, u) => (u > f ? `<i class="mt-f" style="left:${x(f - s.from).toFixed(1)}px;width:${x(u - f).toFixed(1)}px"></i>` : "");
-    const name = `<button type="button" class="mt-el" data-el="${esc(e.id)}" style="padding-left:${8 + depth * 12}px">${icon({ text: "text", shape: e.shape === "ellipse" ? "oval" : e.shape === "line" ? "line" : "rect", image: "image", video: "play", svg: "image", group: "layers", code: "code" }[e.type], 14)}<span>${esc(nameOf(e))}</span>${LAYERS.includes(where) ? `<small>${where === "over" ? "over all" : "under all"}</small>` : ""}</button>${can ? `<button type="button" class="mt-eye" data-hide="${esc(e.id)}" aria-pressed="${!!e.hidden}" aria-label="${e.hidden ? "Show it" : "Hide it"}">${icon(e.hidden ? "eyeOff" : "eye", 14)}</button>` : ""}`;
+    const name = `<button type="button" class="mt-el" data-el="${esc(e.id)}" style="padding-left:${8 + depth * 12}px">${icon({ text: "text", shape: e.shape === "ellipse" ? "ellipse" : e.shape === "line" ? "line" : "rect", image: "image", video: "play", svg: "image", group: "layers", code: "code" }[e.type], 14)}<span>${esc(nameOf(e))}</span>${LAYERS.includes(where) ? `<small>${where === "over" ? "over all" : "under all"}</small>` : ""}</button>${can ? `<button type="button" class="mt-eye" data-hide="${esc(e.id)}" aria-pressed="${!!e.hidden}" aria-label="${e.hidden ? "Show it" : "Hide it"}">${icon(e.hidden ? "eyeOff" : "eye", 14)}</button>` : ""}`;
     let html = row(`mt-elrow${on ? " on" : ""}${e.hidden ? " off" : ""}`, name, block(`el t-${e.type}`, `data-el="${esc(e.id)}"`, a + Math.min(s.from, s.leave), a + Math.max(s.leave, s.from + 0.05), `${soft(w.in.start, w.in.end)}${soft(w.out.start, w.out.end)}${grips(can)}`) + (on ? "" : all.map((o) => diamond(a + o.t, o, false)).join("")), `data-row="${esc(e.id)}"`);
     // The one selected has a row for each thing that moves.
     if (on) for (const p of Object.keys(e.keys || {})) html += row("mt-prop", `<span style="padding-left:${26 + depth * 12}px">${esc(propName(p))}</span>`, `<i class="mt-l" style="left:${x(a + Math.min(...e.keys[p].map((k) => timeOf(k[0], place)))).toFixed(1)}px;width:${x(Math.max(...e.keys[p].map((k) => timeOf(k[0], place))) - Math.min(...e.keys[p].map((k) => timeOf(k[0], place)))).toFixed(1)}px"></i>${keysOf({ [p]: e.keys[p] }, place).map((o) => diamond(a + o.t, o, isOn(g, "el", e.id, o))).join("")}`, `data-row="${esc(e.id)}"`);
@@ -206,7 +206,7 @@ export function createTimeline({ root, get, act }) {
     drag = null;
     root.classList.remove("dragging");
     if (g.tap) { if (keep && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 10) act.select(selOf(g.tap), { at: "in" }); return; }
-    if (g.scrub) { act.seek(timeAt(e), {}); if (g.tapped && !g.moved && keep) act.select(selOf(g.tapped), { still: true }); return; }
+    if (g.scrub) { if (keep) act.seek(timeAt(e), {}); if (g.tapped && !g.moved && keep) act.select(selOf(g.tapped), { still: true }); return; }
     if (!g.moved) { if (keep && !twice(g.d)) act.select(selOf(g.d), { key: g.d.what === "key" ? { props: g.d.props, t: g.d.t } : null, at: g.d.what === "key" ? "key" : "in" }); return; }
     act.preview(null);
     if (keep && g.ops.length) act.commit(g.ops);

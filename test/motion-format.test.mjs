@@ -279,3 +279,29 @@ test("a counter's digits are drawn as big as the words beside them", () => {
   assert.ok(fonts.length > 1);
   for (const f of fonts) assert.match(f, /\b320px/);
 });
+
+test("a thing that starts on a frame is in that frame, whatever lengths came before", () => {
+  const scenes = [1.667, 2.333, 0.7, 1.01, 3.3].map((length, i) => ({ id: `s${i}`, length, elements: [] })), m = checkMotion({ fps: 30, scenes }), L = layoutOf(m);
+  for (const s of L.scenes) {
+    assert.ok(Math.abs(s.start * 30 - Math.round(s.start * 30)) < 1e-6);
+    assert.equal(momentAt(m, Math.round(s.start * 30) / 30, L).at.scene.id, s.scene.id);
+  }
+  const p = { start: 0, length: 4, tail: 4, into: 0 }, c = { scene: p, W: 100, H: 100 };
+  for (let n = 1; n < 110; n++) { const from = Math.round((n / 30) * 1000) / 1000; assert.ok(stateOf({ id: "a", type: "text", text: "x", from }, n / 30, c), `frame ${n}`); assert.equal(keyed([[0, 1], [from, 2, "hold"]], n / 30, p), 2); }
+});
+test("a jump is one key, not two at one time; a video's volume follows its keys; a sound starts at once", () => {
+  const el = { id: "a", type: "text", text: "x" }, of = (x) => ({ scenes: [{ id: "s", length: 4, elements: [{ ...el, ...x }] }] });
+  assert.throws(() => checkMotion(of({ keys: { x: [[1, 0], [1, 500]] } })), /two keys at 1/);
+  assert.throws(() => checkMotion(of({ type: "svg", text: undefined, svg: "<svg><foreignObject/></svg>" })), /foreignObject/);
+  const m = checkMotion(of({ type: "video", text: undefined, src: "assets/a.mp4", keys: { volume: [[0, 1], [4, 0, "linear"]] } })), all = soundsOf(m);
+  assert.ok(Math.abs(loudness(all[0], 2, all) - 0.5) < 0.01);
+  assert.equal(loudness({ at: 1, length: 2, volume: 1, fadeIn: 0, fadeOut: 0 }, 1), 1);
+});
+test("words that come in blurred one by one are blurred too where the canvas has no filter", () => {
+  const log = [], ctx = fakeCtx(1920, 1080, log), m = checkMotion({ scenes: [{ id: "a", length: 2, elements: [{ id: "n", type: "text", text: "two words", in: { type: "blur", by: "word" } }] }] });
+  delete ctx.filter;
+  const res = fakeRes({}, log), layer = res.layer;
+  res.layer = () => { const c = layer(); delete c.filter; return c; };
+  drawFrame(ctx, m, 0.2, { k: 1, res });
+  assert.ok(log.some((l) => l[0] === "drawImage"));
+});

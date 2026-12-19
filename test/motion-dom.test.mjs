@@ -215,6 +215,26 @@ test("an agent's write shows at once; its own page's doesn't come back; read-onl
   assert.ok(view && S);
 });
 
+test("the frame gets the files the animation names and no others", async () => {
+  const m = start();
+  m.scenes[0].elements.push({ id: "pic", type: "image", src: "assets/a.png" });
+  const { log } = await open({ motion: checkMotion(m) }), asked = [], was = globalThis.fetch;
+  globalThis.fetch = async (u, o) => { asked.push(String(u)); return was(u, o); };
+  const from = document.querySelector("iframe").contentWindow;
+  for (const src of ["assets/a.png", "../../../api/artifacts", "project/motion.json", { toString: () => "assets/a.png" }]) tell("message", { source: from, data: { source: "oa-motion-frame", type: "need", src } });
+  await rest();
+  assert.deepEqual(asked.filter((u) => /files|api/.test(u)).length, 1);
+  assert.deepEqual(log.filter((d) => d.type === "file").map((d) => d.src), ["assets/a.png"]);
+});
+
+test("a finger's tap comments", async () => {
+  const { page } = await open(), host = page.commentHost();
+  let taps = 0;
+  host.panTap({ pointerId: 1, clientX: 10, clientY: 10 }, () => taps++);
+  for (const fn of [...(document._listeners.get("pointerup") || [])]) fn({ type: "pointerup", pointerId: 1, clientX: 12, clientY: 10 });
+  assert.equal(taps, 1);
+});
+
 test("what goes wrong in it is said, and can be sent to the agent", async () => {
   const said = [];
   await open({ problems: { box: "TypeError: x is not a function" }, ctx: { chat: () => ({ open: (t) => said.push(t) }) } });

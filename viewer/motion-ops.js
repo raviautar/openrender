@@ -94,6 +94,8 @@ function clean(v, fields, at) {
 // [time, value, ease?], each checked; in the order they come.
 const keyList = (value) => (v, at) => {
   if (!Array.isArray(v) || !v.length || v.length > MAX_KEYS) no(`${at} is a list of 1 to ${MAX_KEYS} keys: [[time, value, ease], ...]`);
+  const twice = v.find((k, i) => Array.isArray(k) && v.findIndex((q) => Array.isArray(q) && q[0] === k[0]) !== i);
+  if (twice) no(`${at} has two keys at ${twice[0]}; a jump is one key with the ease "hold", and it happens at that key`);
   return v.map((k, i) => {
     if (!Array.isArray(k) || k.length < 2 || k.length > 3) no(`${at}[${i}] is [time, value] or [time, value, ease]`);
     return [time(k[0], `${at}[${i}]'s time`), value(k[1], `${at}[${i}]'s value`), ...(k[2] == null ? [] : [easing(k[2], `${at}[${i}]'s ease`)])];
@@ -130,7 +132,7 @@ const FIELDS = {
     sides: num(3, 60), d: (v, at) => (typeof v === "string" && v.length <= 60000 && /^\s*[Mm][\s\d.,eE+\-MmLlHhVvCcSsQqTtAaZz]*$/.test(v) ? v : no(`${at} is an SVG path: it starts with M and has only its letters and numbers`)), box: listOf(LEN, 2), draw: ANIM.draw, drawFrom: ANIM.drawFrom },
   image: { src: asset, w: LEN, h: LEN, fit: one(["cover", "contain", "fill"]), radius: LEN, alt: str(400) },
   video: { src: asset, w: LEN, h: LEN, fit: one(["cover", "contain", "fill"]), radius: LEN, start: num(0, 36000), volume: ANIM.volume, repeat: bool, alt: str(400) },
-  svg: { svg: (v, at) => (typeof v === "string" && v.length <= 400000 && /<svg[\s>]/i.test(v) ? v : no(`${at} is the markup of an SVG, <svg ...>...</svg>`)), w: LEN, h: LEN, alt: str(400) },
+  svg: { svg: (v, at) => (typeof v === "string" && v.length <= 400000 && /<svg[\s>]/i.test(v) ? (/<foreignObject/i.test(v) ? no(`${at} has foreignObject, HTML inside an SVG, which no video can hold: use a text element`) : v) : no(`${at} is the markup of an SVG, <svg ...>...</svg>`)), w: LEN, h: LEN, alt: str(400) },
   group: { w: LEN, h: LEN, stagger: part({ each: num(0, 10), order: one(["first", "last", "center"]) }, ["each"]) },
   code: { code: str(60000), w: LEN, h: LEN, params: (v, at) => { if (!isObj(v)) no(`${at} is an object of numbers and words`); const out = {}; for (const k of Object.keys(v)) { if (!/^[A-Za-z]\w{0,30}$/.test(k) || badKey(k)) no(`${at}: ${JSON.stringify(k.slice(0, 40))} isn't a name`); if (!isNum(v[k]) && typeof v[k] !== "string") no(`${at}.${k} is a number or text`); out[k] = v[k]; } return out; } },
 };

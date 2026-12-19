@@ -60,6 +60,7 @@ body.motion-playing #pins > .pin { display: none; }
 .mt-name span { overflow: hidden; text-overflow: ellipsis; }
 .mt-lane { position: relative; flex: 1; min-width: 0; }
 .mt-ruler { position: sticky; top: 0; z-index: 6; height: 24px; background: var(--surface); border-bottom: 1px solid var(--line); cursor: ew-resize; }
+.mt-ruler, .mt-head i { touch-action: none; }
 .mt-ruler .mt-lane span { position: absolute; top: 4px; padding-left: 4px; border-left: 1px solid var(--line-strong); color: var(--faint); font-size: 11px; line-height: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }
 .mt-total { font-variant-numeric: tabular-nums; }
 .mt-c { position: absolute; top: 6px; width: 12px; height: 12px; margin-left: -6px; padding: 0; border: 2px solid var(--surface); border-radius: 50% 50% 50% 2px; background: var(--accent); }
@@ -157,13 +158,13 @@ body.mo-filled .mo-seek { display: block; }
   #mo-panel, #mo-redo, .mo-bar [data-wide], .mo-bar [data-b="start"], .mo-bar [data-b="loop"], .mo-gap { display: none; }
   .mo-main { min-height: 0; }
   .mo-bar { height: 56px; gap: 2px; padding: 0 8px; }
-  .mo-bar .icon-btn { width: 44px; height: 44px; }
+  .mo-bar .icon-btn { flex: none; width: 44px; height: 44px; }
   .mo-seek { display: block; height: 44px; }
   .mo-clock { margin: 0 2px; } .mo-clock input { width: 56px; padding: 0 2px; font-size: 16px; } .mo-clock span { display: none; }
-  .mo-add span { display: none; } .mo-add, .mo-words { min-height: 44px; min-width: 44px; justify-content: center; }
+  .mo-add span, .mo-words span { display: none; } .mo-add, .mo-words { flex: none; width: 44px; height: 44px; padding: 0; justify-content: center; }
   .mo-state { display: none; }
-  .mo-time { height: calc(112px + env(safe-area-inset-bottom)); }
-  .mt-row { height: 34px; } .mt-ruler { height: 26px; } .mt-scenes { height: 40px; }
+  .mo-time { height: calc(136px + env(safe-area-inset-bottom)); }
+  .mt-row { height: 50px; } .mt-ruler { height: 28px; } .mt-b { top: 3px; bottom: 3px; } .mt-c::after { inset: -14px; }
   .mt-scroll { touch-action: pan-y; }
   .mx-set select { font-size: 16px; min-width: 170px; height: 40px; }
   .broken.mo-problem { bottom: 8px; width: calc(100% - 16px); }

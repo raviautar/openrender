@@ -160,7 +160,7 @@ export function createProps({ root, get, act }) {
     for (const el of root.querySelectorAll("[data-f]")) {
       const f = fields[el.dataset.f];
       if (f.type === "check") el.checked = f.value;
-      else if (f.type === "colour") { el.querySelector("i").style.background = f.value ? resolve(f.value, { ...THEME_DEFAULT, ...vars }) : "transparent"; el.querySelector("span").textContent = shown(f); }
+      else if (f.type === "colour") { el.querySelector("i").style.backgroundColor = f.value ? resolve(f.value, { ...THEME_DEFAULT, ...vars }) : "transparent"; el.querySelector("span").textContent = shown(f); }
       else if (el !== document.activeElement || f.type === "pick") el.value = f.value;
     }
     for (const b of root.querySelectorAll("[data-k]")) b.dataset.on = keyState(b.dataset.k);
@@ -198,7 +198,7 @@ export function createProps({ root, get, act }) {
     else if (c) colours(c, fields[c.dataset.f]);
   });
   function colours(btn, f) {
-    const { vars } = get(), dot = (c) => `<span class="mp-dot" style="background:${esc(resolve(c, { ...THEME_DEFAULT, ...vars }))}"></span>`, all = { ...THEME_DEFAULT, ...vars };
+    const { vars } = get(), dot = (c) => `<span class="mp-dot" style="background-color:${esc(resolve(c, { ...THEME_DEFAULT, ...vars }))}"></span>`, all = { ...THEME_DEFAULT, ...vars };
     const names = f.plain ? [] : Object.keys(all).filter((k) => /^(#|rgb|hsl)/i.test(all[k])).sort((a, b) => (COLOURS[b] ? 1 : 0) - (COLOURS[a] ? 1 : 0)).slice(0, 24);
     openMenu(btn, [...names.map((k) => ({ label: COLOURS[k] || k.replace(/[-_]/g, " "), iconHtml: dot(`var(--${k})`), checked: f.value === `var(--${k})`, onSelect: () => put(f, `var(--${k})`) })), ...(names.length ? ["-"] : []),
       { label: "Another colour…", icon: "palette", onSelect: () => other(btn, f) }, ...(f.none ? [{ label: f.none, icon: "none", onSelect: () => put(f, f.key === "fill" ? "none" : "") }] : [])], { align: "right" });

@@ -61,9 +61,9 @@ export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () =
   function loadFont(f, again = false) {
     const key = `${f.name}|${f.weight || ""}|${f.style || ""}`;
     if (!f.file || (S.fonts.has(key) && !again)) return;
-    const face = new FontFace(f.name, typeof f.file === "string" ? `url("${f.file}")` : f.file, { ...(f.weight ? { weight: String(f.weight) } : {}), ...(f.style ? { style: f.style } : {}) });
-    S.fonts.set(key, face);
-    pend(face.load().then(() => { document.fonts.add(face); }, () => { S.problems.set(`font ${f.name}`, "this font couldn't be read"); }));
+    S.fonts.set(key, true);
+    const made = async () => { const face = new FontFace(f.name, typeof f.file === "string" ? `url("${f.file}")` : await f.file.arrayBuffer(), { ...(f.weight ? { weight: String(f.weight) } : {}), ...(f.style ? { style: f.style } : {}) }); document.fonts.add(await face.load()); };
+    pend(made().then(() => { S.problems.delete(`font ${f.name}`); }, () => { S.problems.set(`font ${f.name}`, "this font couldn't be read"); }));
   }
 
   const picture = (key, src, open) => {
@@ -84,7 +84,7 @@ export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () =
     let tag = open.replace(/\s(?:width|height)\s*=\s*(?:"[^"]*"|'[^']*')/gi, "").replace(/^<svg/i, `<svg width="${w}" height="${h}"`);
     if (!/\sxmlns\s*=/i.test(tag)) tag = tag.replace(/^<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
     if (!box) tag = tag.replace(/^<svg/i, `<svg viewBox="0 0 ${w} ${h}"`);
-    return new Blob([tag + s.slice(open.length)], { type: "image/svg+xml" });
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent((tag + s.slice(open.length)).toWellFormed?.() ?? tag + s.slice(open.length))}`;
   }
   function videoOf(e) {
     let v = S.videos.get(e.id);
@@ -92,9 +92,10 @@ export function createStage({ canvas, data = {}, onLoaded = () => {}, ask = () =
     if (!v) {
       const el = document.createElement("video");
       el.muted = true; el.playsInline = true; el.preload = "auto"; el.loop = false;
+      el.autoplay = true;                           // an iPhone loads nothing of a video that isn't asked to play; it stands still again at once
       v = { src: e.src, el, ok: false };
       S.videos.set(e.id, v);
-      pend(new Promise((r) => { el.onloadeddata = () => { v.ok = true; r(); }; el.onerror = () => { S.problems.set(e.id, "this browser can't play that video"); r(); }; setTimeout(r, 15000); el.src = urlOf(S.files.get(e.src)); }));
+      pend(new Promise((r) => { el.onloadeddata = () => { el.autoplay = false; el.pause(); v.ok = true; r(); }; el.onerror = () => { S.problems.set(e.id, "this browser can't play that video"); r(); }; setTimeout(r, 15000); el.src = urlOf(S.files.get(e.src)); }));
     }
     return v;
   }

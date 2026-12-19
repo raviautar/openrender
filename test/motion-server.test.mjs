@@ -37,6 +37,9 @@ test("made, read, edited, copied, trashed and found", async () => {
     const r = (await s.j("POST", `${at}/motion/ops`, { ops: [{ op: "el.set", el: "headline", set: { text: "Zebra crossing" } }] })).data;
     assert.deepEqual(r.changed, [{ el: "headline", what: "changed", fields: ["text"] }]);
     assert.equal((await s.j("POST", `${at}/motion/ops`, { ops: [{ op: "el.set", el: "x", set: {} }] })).status, 400);
+    const patch = await s.j("POST", `${at}/motion/ops`, { ops: [{ op: "patch", set: { "place/headline": "nowhere" } }], base: r.hash, as: "agent", name: "Claude" });
+    assert.equal(patch.status, 400);
+    assert.match(patch.data.error, /page's own undo/);
     const hit = (await s.j("GET", "/api/search?q=zebra")).data.results[0];
     assert.deepEqual([hit.id, hit.hits[0].where, hit.hits[0].url.endsWith("#scene-hook")], [id, "Hook", true]);
     assert.equal((await s.j("GET", "/api/search?q=zebra&type=motion")).data.results.length, 1);
