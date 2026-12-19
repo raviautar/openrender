@@ -87,11 +87,12 @@ export function toBool(v) {
   return E.VALUE;
 }
 
-// Every value of the arguments, flat: from references and arrays as they are; direct arguments as given.
+// Every value of the arguments, flat: from references and arrays as they are; direct arguments as given, and one left
+// out between commas is 0, as in Excel.
 export function* each(args, X) {
   for (const a of args) {
     if (isRef(a) || isArr(a)) { for (const row of toArr(a, X)) for (const v of row) yield { v, ref: true }; }
-    else yield { v: a, ref: false };
+    else yield { v: a === null ? 0 : a, ref: false };
   }
 }
 // Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
