@@ -80,6 +80,12 @@ A comment on a whiteboard can sit on an item: `anchor.item` with its `kind`, `te
 
 People go through a board with Tab, in rows from left to right and then down, into a group with Return, and hear each item's kind and words. Give every section a title, and put the words on the item itself, not in a text laid over it.
 
+## Votes
+
+People vote by putting stickers on items. `get_whiteboard` gives `votes` when there are any: what was voted on, the most votes first, with `votes` (a thumbs up, +1, heart, star, check or a person's own dot), `against` (a thumbs down or a cross) and the stickers they were. Any other sticker is a remark, not a vote. Read the result from there; don't count stickers by their places. The user sees the same totals on the items, and the list under ··· Votes.
+
+To set up a vote, put each option on its own sticky or shape with room between them, so that a sticker sits on one only.
+
 ## Into a doc or slides
 
 `turn_into {id, to: "doc" | "slides"}` keeps a board's sections, its flows (on slides as boxes and arrows; in a doc a plain flow becomes a Mermaid diagram, one whose arrows go round a drawing and a list of steps), its tables and its votes. It works best on a board with titled sections and arrows that are tied to items (`from` and `to`); loose stickies come out as one list. When the person wants the outcome of a workshop and not its stickies, read the board and write the doc yourself.

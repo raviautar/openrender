@@ -505,7 +505,10 @@ async function moreMenu(anchor) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !h?.canRedo, onSelect: () => h.redo() },
         { label: "Find", hint: K("⌘F"), disabled: !find, onSelect: () => find?.open() },
       ],
-    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() }, "-");
+    }, { label: "View", icon: "zoomIn", items: A.type === "slides" ? design.viewItems() : viewItems() });
+    const voted = design.voteRows?.() || [];      // a whiteboard people voted on
+    if (voted.length) items.push({ label: "Votes", icon: "sticker", items: [{ head: "Votes on this page" }, ...voted] });
+    items.push("-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
   if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });

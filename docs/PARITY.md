@@ -88,7 +88,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Pictures and video | ✅ |
 | Text toolbar: size, bold, italic, underline, colour, list, align, link, lock, comment | ✅ |
 | Group, lock, tidy up, find, fit the board | ✅ |
-| Comments (on a spot or an area), a shared timer, votes with stickers | ✅ nothing counts the votes on the board itself; they are counted when it is turned into a doc or slides |
+| Comments (on a spot or an area), a shared timer, votes with stickers | ✅ votes are counted on the board: a total on the item, a list by votes under ···, and the same list for the agent |
 | Export to PNG | ✅ |
 
 ## Later types

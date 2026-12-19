@@ -8,6 +8,7 @@ import { KINDS, SHAPES, SIDES, FILLS, INKS, ordered, pageOfItem, pageTree, norma
 import { dict } from "../viewer/own.js";
 import { describeRefs, storeRefs, mapItemWords, cleanName, DELETED } from "../viewer/page-refs.js";
 import { boxOf, defaultSize, freeSpot, arrange, flow, sectionAt } from "../viewer/board-geom.js";
+import { votesOn, itemName, byText } from "../viewer/votes.js";
 
 const enc = encodeURIComponent;
 // How many versions the artifact keeps (list_versions lists them).
@@ -73,7 +74,7 @@ const itemFields = dict({
 export const BOARD_TOOLS = [
   {
     name: "get_whiteboard",
-    description: "Read a whiteboard: its pages (each with its parent when it is a subpage) and, for one page, every item in front-to-back order with its id, kind, box (x, y, w, h), words, section and connections. A mention of a page reads @Page name (page <id>) and a link [Page name] (page <id>); a page card names its target. Read it before you change it: the user may have moved things.",
+    description: "Read a whiteboard: its pages (each with its parent when it is a subpage) and, for one page, every item in front-to-back order with its id, kind, box (x, y, w, h), words, section and connections. A mention of a page reads @Page name (page <id>) and a link [Page name] (page <id>); a page card names its target. Where people voted with stickers, votes lists what they voted on, the most votes first. Read it before you change it: the user may have moved things.",
     inputSchema: obj({ id, page }, ["id"]),
   },
   {
@@ -195,6 +196,12 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     return { w: it.w ?? s.w, h: it.h ?? s.h };
   };
 
+  // What people voted on with stickers, the most votes first (viewer/votes.js).
+  const votes = (b, pid) => {
+    const list = votesOn(b, pid);
+    return list.length ? { votes: list.map((v) => ({ id: v.id, what: itemName(mapItemWords(b.items[v.id], (s) => describeRefs(s, (q) => b.pages.find((p) => p.id === q)?.name ?? null))), votes: v.votes, against: v.against, stickers: byText(v) })) } : {};
+  };
+
   const handlers = {
     async get_whiteboard({ id: aid, page: p }) {
       const { a, b } = await load(aid, { write: false });
@@ -205,6 +212,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         versions: await versionCount(client, aid),
         pages: pageList(b),
         page: pid, items,
+        ...votes(b, pid),
       });
     },
 
