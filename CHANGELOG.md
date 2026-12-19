@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Docs have charts and diagrams. `/chart` gives a chart with a small table you edit in place: bar, column, stacked, line, area, pie or scatter, a title and a caption. `/diagram` and `/timeline` are Mermaid, with the code a click away and a plain message when it has a mistake. Both resize, take comments and suggestions, copy between docs, follow dark mode, and go out as pictures with alt text in Word and PDF, inline in HTML, and as a fenced block in Markdown that comes back as the same block. An older OpenRender shows them as code and keeps them.
+- In a doc `@` puts in a date, a person from the comments, a tab or another render, and `:` an emoji from a small list. Neither gets in the way of an email address, a time or a smiley.
+- Docs go out as plain text too. Word files now hold the doc's own pictures.
+- A doc's page can be wide, for tables, charts and diagrams. The setting stays with the doc, also in print and PDF.
+- Docs keys: headings 1 to 6, ⌥⌘↵ folds a section, F6 goes to the toolbar and back, and ⌘/ opens a list of shortcuts that is true for docs, also while you type.
+- For agents in docs: the new blocks work in `write_doc`, `edit_doc` and `suggest_doc`, and a write says when a chart has no numbers or a diagram a mistake; `set_doc_page`, `export_doc`, `openrender doc-export` and `doc-page`.
 - New kind of render: Code. A web page, a React component, an SVG, a Mermaid diagram or a code file in 67 languages, with Preview and Code side by side in one toggle. The editor saves as you type, colours the code, and puts your change and an agent's together when you both edit. Copy, download with the right name, reload, full screen; SVGs and diagrams zoom and download as SVG or PNG.
 - React components run offline with the libraries people use in Claude's (Tailwind classes, shadcn/ui, lucide-react, recharts, d3, three, mathjs and more), compiled on your computer.
 - An error in a render shows in a panel with its line, and "Ask the agent to fix it" puts it in the chat for you to send.

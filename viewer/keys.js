@@ -61,7 +61,7 @@ const SLIDES = [
 
 const DOC = [
   ["General", [["Keyboard shortcuts", "⌘/", "?"], ["Undo", "⌘Z"], ["Redo", "⇧⌘Z", "⌘Y"], ["Select all", "⌘A"], ["Find", "⌘F"],
-    ["Search every render, outside the text", "⌘K"], ["To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌥F10"],
+    ["Search every render", "⇧⌘K"], ["To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌥F10"],
     ["Close a menu, a card or a comment", "Esc"]]],
   ["Insert while typing", [["A block: table, chart, diagram, list…", "/"], ["A date, person, tab or render", "@"], ["An emoji by name", ":"]]],
   ["Text", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X", "⇧⌘S"], ["Code", "⌘E"], ["Link", "⌘K"],
