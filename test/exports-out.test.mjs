@@ -90,6 +90,12 @@ test("Word: Arabic is as big and as bold as it is here, and an amount in a wide 
   assert.match(wide, /<w:sz w:val="13"\/><w:szCs w:val="13"\/><\/w:rPr><w:t[^>]*>€1234\.50/);
 });
 
+test("Word: a column of sentences is wider than a column of numbers", () => {
+  const w = part(docx("T", parseDoc("| n | What happened |\n| --- | --- |\n| 1 | The crane stood still for two days in June |\n")), "word/document.xml");
+  const [n, words] = [...w.matchAll(/<w:gridCol w:w="(\d+)"/g)].map((m) => +m[1]);
+  assert.ok(words > n * 3 && n >= 500 && n + words <= 9360, `${n} ${words}`);
+});
+
 test("Word: two tables that follow each other stay two, and a list starts again at one after one that began further in", () => {
   const w = part(docx("T", parseDoc("| A |\n| --- |\n| 1 |\n\n| B |\n| --- |\n| 2 |\n")), "word/document.xml");
   assert.doesNotMatch(w, /<\/w:tbl><w:tbl>/);
