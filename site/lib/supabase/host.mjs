@@ -64,10 +64,11 @@ export class HostError extends Error {
 }
 
 // A 502 or 503 is the site's doing and not the edit's: its answer says again (handle), so the page that sent it waits
-// and doesn't give the edit up (viewer/save-queue.js). Not when the database or the storage said no to what is in it.
+// and doesn't give the edit up (viewer/save-queue.js). Not when the database or the storage said no to what is in it, or
+// the database ran out of time on it (57014).
 const itsOwn = ({ code, status, statusCode }) => {
-  const n = Number(statusCode || status) || 0;
-  return (code && /^[0-9A-Z]{5}$/.test(code) ? !/^(08|25|40|53|55|57|58|XX)/.test(code) : n >= 400 && n < 500 && ![401, 403, 408, 425, 429].includes(n)) ? { again: false } : null;
+  const n = Number(statusCode) || Number(status) || 0;
+  return (code && /^[0-9A-Z]{5}$/.test(code) ? !/^(08|25|40|53|55|57(?!014)|58|XX)/.test(code) : [400, 413, 415, 422].includes(n)) ? { again: false } : null;
 };
 
 // A path inside a render, as stored: relative, forward slashes, nothing that climbs out.
@@ -1147,6 +1148,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (r) return r;
     }
   }
+  // The app's own "the disk is full" or "busy": this instance's disk, not the request's doing.
+  function later(r) {
+    if (r.status !== 503 && r.status !== 507) return r;
+    try { return jsonOut(r.status, { again: true, ...JSON.parse(r.body.toString()) }); } catch { return r; }
+  }
   async function inTurn(supabase, user, p, id, method, url, headers, body, also, seen, goBack) {
     for (const x of also) { await loadAlso(supabase, user, p, x); seen.set(x, p.loaded.has(x)); }
     return serial(`${user.id}/${id}`, async () => {
@@ -1158,7 +1164,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const row = await ensureLoaded(supabase, user, p, id, { full });
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const r = await runApp(p.app, method, url, headers, body);
+        const r = later(await runApp(p.app, method, url, headers, body));
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }
@@ -1380,9 +1386,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       }
       return jsonOut(404, { error: "not on the hosted site" });
     } catch (e) {
-      const status = e instanceof HostError ? e.status : 500;
-      if (status === 500) console.error(e);
-      return jsonOut(status, { error: e.message, ...(status === 502 || status === 503 ? { again: true } : {}), ...(e.data || {}) });
+      const disk = ["ENOSPC", "EDQUOT", "EMFILE", "ENFILE", "EBUSY", "EIO", "EAGAIN"].includes(e.code), status = e instanceof HostError ? e.status : disk ? 503 : 500;
+      if (!(e instanceof HostError)) console.error(e);
+      return jsonOut(status, { error: disk ? "OpenRender has no room to work just now. Nothing was changed; try again in a moment." : e.message, ...(status === 502 || status === 503 ? { again: true } : {}), ...(e.data || {}) });
     }
   }
 

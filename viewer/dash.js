@@ -689,7 +689,7 @@ export async function startDash(A, ctx = {}) {
       // signed out, or no answer: they wait and go again by themselves
       out = await keepTrying(async () => {
         try { return await sendPencil({ post: postDash, ask: confirmDialog, copy: copyWords, page: f.text, edits: list }); } catch (e) {
-          if (!e.words && isLater(e.status, e.message, broken++)) return { later: e.status ? e.message : null };
+          if (!e.words && isLater(e.status, e.message, broken++, e.data?.again)) return { later: e.status ? e.message : null };
           throw e;
         }
       });
