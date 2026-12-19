@@ -78,6 +78,7 @@ export function fakeDb() {
       // 20261218170000_render_cards.sql: renders_card_size, 64 KB
       if (values?.card && jsonbSize(values.card) > 64 * 1024) return { data: null, error: { message: 'new row for relation "renders" violates check constraint "renders_card_size"', code: "23514" } };
       if (op === "insert") {
+        if (rows.some((r) => r.id === values.id)) return { data: null, error: { message: 'duplicate key value violates unique constraint "renders_pkey"', code: "23505" } };
         hit = [{ id: values.id, owner_id: owner, rev: 1, pinned: false, summary: "", card: null, activity: {}, opened_at: null, deleted_at: null, ...structuredClone(values), created_at: now(), updated_at: now() }];
         rows.push(hit[0]);
       } else {
@@ -105,7 +106,7 @@ export function fakeDb() {
     list: async (p, { limit = 100, offset = 0, sortBy } = {}) => {
       const i = { op: "list", p }; await H.wait(i); const e = await H.before?.(i); if (e) return { data: null, error: { message: e } };
       const here = new Map();
-      for (const f of files.keys()) if (mine(f) && f.startsWith(`${p}/`)) { const [name, ...more] = f.slice(p.length + 1).split("/"); here.set(name, { name, id: more.length ? null : f }); }
+      for (const f of files.keys()) if (mine(f) && f.startsWith(`${p}/`)) { const [name, ...more] = f.slice(p.length + 1).split("/"); here.set(name, { name, id: more.length ? null : f, metadata: more.length ? null : { size: files.get(f).length } }); }
       const all = [...here.values()].sort((a, b) => (a.name < b.name ? -1 : 1) * (sortBy?.order === "desc" ? -1 : 1));
       return { data: all.slice(offset, offset + limit), error: null };
     },

@@ -1021,6 +1021,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       for (const s of slides()) markDirty(s.file);
     }
     if (j.hashes) S.hashes = j.hashes;
+    if (j.theme !== undefined) S.theme = j.theme;
+    if (j.rev) S.deckRev = j.rev;
     const i = id ? indexOf(id) : -1;
     if (i >= 0) S.cur = i;
   }
@@ -1668,6 +1670,28 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     return reading;
   }
   let reloadTimer = null;
+  // The hosted site reconnects every few seconds to catch edits made elsewhere: only the slides whose file changed load
+  // again, and nothing while something of ours is on its way. Pictures still being taken are asked for.
+  async function refreshIfChanged() {
+    if (Q.pending.length) return;
+    const n = S.answers;
+    let d;
+    try { d = await readDeck(); } catch { return; }
+    if (n !== S.answers || Q.pending.length) return;       // ours went in meanwhile: the next time
+    const all = S.theme !== undefined && (d.theme ?? null) !== S.theme, was = S.hashes || {}, known = new Set(slides().map((s) => s.file));
+    const files = normalizeDeck(d.deck).slides.map((s) => s.file).filter((f) => known.has(f) && (all || was[f] !== d.hashes?.[f]));
+    if (!files.length && !all && d.rev === S.deckRev) { if (S.dirty.size) loadThumbs(); return; }
+    if (all) forget();
+    for (const file of files) {
+      forget(file);
+      markDirty(file);
+      const f = S.frames.get(file);
+      if (f) loadFrame(f);
+      fire("boardfile", file);
+    }
+    took(d);
+    render();
+  }
   function onChange(p, evt) {
     if (evt?.client === CLIENT) return;
     KB.speaker.because("Changed by someone else");
@@ -1776,6 +1800,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   return {
     hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
     refresh: async () => { forget(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
+    refreshIfChanged,
     // the design system changed: live slides swap its tokens themselves; pictures of slides are taken again
     systemChanged: () => { S.thumbs = {}; for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li); clearTimeout(thumbTimer); thumbTimer = setTimeout(loadThumbs, 800); },
     commentHost: () => host,

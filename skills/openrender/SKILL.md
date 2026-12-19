@@ -47,7 +47,7 @@ Not sure about something the user has to decide: `add_comment {id, text, on}` pu
 
 ## Turn one into another
 
-`turn_into {id, to}` makes a new artifact beside the original from what is there: slides to a doc or a design, a doc to slides, a whiteboard to a doc or slides, a sheet to a dashboard (`to: "data"`), a dashboard to a doc or slides. It rewrites nothing; `left` lists what had no place.
+`turn_into {id, to}` makes a new artifact beside the original from what is there: slides to a doc or a design, a doc to slides, a whiteboard to a doc or slides, a sheet to a dashboard (`to: "data"`), a dashboard to a doc or slides. It rewrites nothing; `left` lists what had no place. On the hosted site a dashboard is refused: read it and write the doc or the slides yourself.
 
 It gives you the content, not the story. Look at every page of the result and fix what reads badly: a slide that's a wall of text, a heading that only labels. When it has to be told another way (a pitch from a long doc, a summary for someone else), write the new one yourself.
 
