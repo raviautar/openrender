@@ -9,6 +9,7 @@
 // word by word. They differ only where both changed the same words: merge3 keeps both blocks, one under the other, and
 // flags them; revert leaves the words that are there now.
 
+import { isArt, readArt, writeArt } from "./doc-art.js";
 import { serializeInline, blockKey, plainOf, plainRuns, normRuns, runMarks, ATOM, TEXT_TYPES } from "./doc-md.js";
 
 const isText = (b) => !!b && TEXT_TYPES.includes(b.type);
@@ -106,7 +107,7 @@ function rising(nums) {
 // ---------- which item of one list is which of another, when only what they say tells
 
 const words = (s) => s.match(TOKEN)?.filter((w) => WORD.test(w)) || [];
-function alike(a, b) {           // 0 to 1: how much two texts share, by words or by a common start and end
+export function alike(a, b) {           // 0 to 1: how much two texts share, by words or by a common start and end
   if (a === b) return 1;
   if (!a || !b) return 0;
   const max = Math.max(a.length, b.length), min = Math.min(a.length, b.length);
@@ -172,9 +173,11 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true }) {
   return pairs;
 }
 const kindOf = (b) => (isText(b) ? "text" : b.type);
+// Charts and diagrams may say who they are: the same id is the same block, whatever it shows now.
+const artId = (b) => (isArt(b) && readArt(b).id) || "";
 const blockPairs = (a, x) => pairUp(a, x, {
-  key: blockKey, kin: (p, q) => kindOf(p) === kindOf(q),
-  like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : alike(plainOf(p), plainOf(q))),
+  key: blockKey, kin: (p, q) => kindOf(p) === kindOf(q) && (artId(p) === artId(q) || !artId(p) || !artId(q)),
+  like: (p, q) => (p.type === "image" ? (p.src === q.src ? 1 : 0) : artId(p) && artId(p) === artId(q) ? 1 : alike(plainOf(p), plainOf(q))),
 });
 
 // Give blocks read again from the server the ids the same blocks had, so what is kept by id (Undo, a fold) still holds.
@@ -457,7 +460,7 @@ function mergeLine(n, a2c, a2p, np, keep) {
   }
   return out;
 }
-function mergeTable(A, C, P, undo) {
+function mergeTable(A, C, P, undo, whole = false) {
   const cellKey = (r) => serializeInline(r || []);
   const wide = (b) => Math.max(1, ...b.rows.map((r) => r.length));
   const cols = (b) => Array.from({ length: wide(b) }, (_, k) => b.rows.map((r) => plainRuns(r[k])).join("\n"));
@@ -477,6 +480,7 @@ function mergeTable(A, C, P, undo) {
     const ka = cellKey(a), kc = cellKey(c), kp = cellKey(p);
     if (kp === ka || kp === kc) return c;
     if (kc === ka) return p;
+    if (whole) { if (!undo) clash = true; return c; }
     const toks = (undo ? revertTokens : mergeTokens)(tokens(a), tokens(c), tokens(p));
     if (!toks) { clash = true; return c; }
     return runsOf(toks);
@@ -486,14 +490,36 @@ function mergeTable(A, C, P, undo) {
   return { ...meta(A, C, P), rows: out, aligns: K.map((k) => (k.c == null ? al(P, k.p) : k.p == null || k.a == null ? al(C, k.c) : pick(al(A, k.a), al(C, k.c), al(P, k.p))) || "") };
 }
 
+// A chart or a diagram. Its settings go one by one; a chart's table cell by cell (a number is one thing: 12 made 15 here
+// and 18 there is the same cell changed both ways), a diagram's code word by word.
+function mergeArt(a, c, p, undo) {
+  const [x, y, z] = [a, c, p].map((b) => { const { problem, kind, rows, code, ...own } = readArt(b); return { own: { ...own, ...(kind && problem ? { type: kind } : {}) }, rows, code }; });
+  const out = { ...pickKeys(x.own, y.own, z.own), rows: y.rows, code: y.code };
+  if (a.type === "chart") {
+    const t = (v) => ({ type: "table", rows: v.rows.map((r) => r.map((s) => (s ? [{ text: s }] : []))), aligns: [] });
+    if (eq(y.rows, x.rows)) out.rows = z.rows;
+    else if (!eq(z.rows, x.rows) && !eq(z.rows, y.rows)) {
+      const m = [x, y, z].every((v) => v.rows.length) ? mergeTable(t(x), t(y), t(z), undo, true) : null;
+      if (!m && !undo) return null;
+      if (m) out.rows = m.rows.map((r) => r.map(plainRuns));
+    }
+  } else {
+    const t = (v) => ({ type: "code", id: "c", text: v.code });
+    const m = mergeWords([t(x)], [t(y)], [t(z)], undo);
+    if (!m && !undo) return null;
+    if (m) out.code = m[0]?.text ?? "";
+  }
+  return { ...meta(a, c, p), text: writeArt(a.type, out) };
+}
+
 // One block changed on both sides. Null: the same words, both ways.
-function mergeBlock(a, c, p, undo) {
+export function mergeBlock(a, c, p, undo) {
   if (samePage(c, p)) return c;
   if (samePage(c, a)) return p;
   if (samePage(p, a)) return c;
   if (isWords(a) && isWords(c) && isWords(p)) return mergeWords([a], [c], [p], undo)?.[0] ?? (undo ? c : null);
   if (a.type !== c.type || a.type !== p.type) return undo ? c : null;
-  const b = a.type === "table" ? mergeTable(a, c, p, undo) : { ...meta(a, c, p) };
+  const b = a.type === "table" ? mergeTable(a, c, p, undo) : isArt(a) ? mergeArt(a, c, p, undo) : { ...meta(a, c, p) };
   if (!b) return undo ? c : null;
   return sameBlock(b, c) ? c : { ...b, id: c.id, raw: null, dirty: true };
 }

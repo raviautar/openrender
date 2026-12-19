@@ -9,13 +9,14 @@
 //   [[select: A | B | *C]]               a dropdown; * marks the choice
 //   ![alt](assets/x.png)                 an image; ![video](assets/x.mp4) a video; in the middle of a line, a picture there
 //   [words]{color=#c0392b bg=#fff3b0 font="Georgia" size=14}   colour, highlight, font and size of some words
+//   ```chart and ```mermaid               a chart from a small table, and a diagram (doc-art.js says what is in them)
 //   a block's last line ending in {align=center spacing=1.5 indent=1}; a table's line after it {header=off borders=rows width=full}
 //
 // parseDoc(md) -> blocks, serializeDoc(blocks) -> md. A block:
-//   {type, indent, inl: runs, attrs: {align?, spacing?}, raw?}   type: p h1 h2 h3 bullet number check toggle quote callout
-//   code {lang, text}  divider  table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc
+//   {type, indent, inl: runs, attrs: {align?, spacing?}, raw?}   type: p h1..h6 bullet number check toggle quote callout
+//   code {lang, text}  chart {text}  diagram {text}  divider  table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc
 //   footnote {fid, inl}; check has checked, toggle has open, callout has kind.
-// Kept for the file only: deep (a heading 4 to 6, shown as a heading 3), info (the words after a code's language), front
+// Kept for the file only: info (the words after a code's language), front
 // (code that is the settings at the top of a file), own (a callout's kind alone on its line), more (an <img>'s other
 // attributes), pad (a block in a list item: the column its item's words start at), start (a list's first number).
 // A run is {text, b?, i?, u?, s?, code?, link?, tip?, color?, bg?, font?, size?} or an atom, one character long:
@@ -29,10 +30,11 @@
 // agent's text keeps its shape. serializeDoc(parseDoc(serializeDoc(x))) === serializeDoc(x).
 
 export const ATOM = "\uFFFC";
-export const TEXT_TYPES = ["p", "h1", "h2", "h3", "bullet", "number", "check", "toggle", "quote", "callout", "footnote"];
+export const TEXT_TYPES = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "bullet", "number", "check", "toggle", "quote", "callout", "footnote"];
 export const LIST_TYPES = ["bullet", "number", "check"];
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"];
 import { safeHref, runsScript } from "./links.js";
+import { artType, isArt, ART_LANG, artWords, artHtml } from "./doc-art.js";
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
@@ -84,6 +86,7 @@ export function plainOf(b) {
   if (b.type === "code") return b.text || "";
   if (b.type === "table") return b.rows.map((r) => r.map(plainRuns).join("\t")).join("\n");
   if (b.type === "image") return b.alt || "";
+  if (isArt(b)) return artWords(b);
   if (b.inl) return plainRuns(b.inl);
   return "";
 }
@@ -933,7 +936,11 @@ function parseLines(lines, from, to, base, top) {
       counts = count ? counts.slice(0, depth) : [];
     };
     const fence = fenceAt(get, i, to);
-    if (fence) { block({ type: "code", lang: fence.lang, ...(fence.info ? { info: fence.info } : {}), text: fence.text }, fence.end); continue; }
+    if (fence) {
+      const art = fence.closed && artType(fence.lang);
+      block({ ...(art ? { type: art } : { type: "code", lang: fence.lang }), ...(fence.info ? { info: fence.info } : {}), text: fence.text }, fence.end);
+      continue;
+    }
     // A toggle
     if ((m = /^<details(?:\s+open)?(?:\s+data-indent="(\d+)")?(?:\s+open)?\s*>(.*)$/i.exec(t))) {
       const open = /\sopen\b/i.test(t.slice(0, t.indexOf(">") + 1));
@@ -972,8 +979,7 @@ function parseLines(lines, from, to, base, top) {
     if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
     if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
       const { text, attrs } = takeAttrs(m[2] || "");
-      // (Headings 4 to 6 show as a heading 3 and keep their own number of #.)
-      block({ type: "h" + Math.min(3, m[1].length), ...(m[1].length > 3 ? { deep: m[1].length } : {}), inl: endRuns(parseInline(text)), attrs: blockAttrs(attrs) }, i + 1);
+      block({ type: "h" + m[1].length, inl: endRuns(parseInline(text)), attrs: blockAttrs(attrs) }, i + 1);
       continue;
     }
     if (/^ {0,3}>/.test(l)) {
@@ -1199,10 +1205,10 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
 function writeBlock(b, { rel, number, lead }) {
   const tail = (extra) => attrTail(b, extra);
   switch (b.type) {
-    case "h1": case "h2": case "h3": {
+    case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
       // A heading is one line in Markdown: a line break in it is kept as <br>.
       const t = unguard(guardEnd(guarded(b.inl, { table: true }).replace(/(?:(?<!\\)<br>|[ \t])+$/, "")).replace(/(^|\s)#(#*)$/, "$1\\#$2")).replace(/\n/g, " ");
-      return `${"#".repeat(b.type === "h3" && b.deep > 3 ? b.deep : Number(b.type[1]))} ${t}${t ? tail() : ""}`.replace(/ +$/, "");
+      return `${"#".repeat(Number(b.type[1]))} ${t}${t ? tail() : ""}`.replace(/ +$/, "");
     }
     case "p": {
       const t = unguard(guardEnd(guardStart(guarded(b.inl))));
@@ -1225,9 +1231,9 @@ function writeBlock(b, { rel, number, lead }) {
       if (b.type === "callout") t = `[!${b.kind || "note"}]${words && (b.own || words[0] === MD_A) ? "\n" : " "}${t}`;
       return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
     }
-    case "code": {
-      const text = b.text || "";
-      const info = (b.lang || "") + (b.lang && b.info ? " " + b.info : "");
+    case "code": case "chart": case "diagram": {
+      const text = b.text || "", lang = ART_LANG[b.type] || b.lang || "";
+      const info = lang + (lang && b.info ? " " + b.info : "");
       let f = info.includes("`") ? "~~~" : "```";
       while (text.includes(f)) f += f[0];
       return `${f}${info}\n${text}\n${f}`;
@@ -1383,7 +1389,7 @@ export function headings(blocks) {
   const out = [];
   const seen = new Map();
   blocks.forEach((b, i) => {
-    if (!/^h[123]$/.test(b.type)) return;
+    if (!/^h[1-6]$/.test(b.type)) return;
     const text = readText(b.inl).trim();
     let s = slug(text);
     const n = seen.get(s) || 0;
@@ -1458,11 +1464,12 @@ export function cssFont(f) {
   return `"${v.replace(/["\\;{}<>]/g, "")}"`;
 }
 
-// A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link.
-export function docHtml(blocks, { assetUrl = (s) => s } = {}) {
+// A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
+// diagrams go in (artHtml in doc-art.js).
+export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
   const fnNum = new Map();
   for (const b of blocks) if (b.inl) for (const r of b.inl) if (r.atom === "fn" && !fnNum.has(r.id)) fnNum.set(r.id, String(fnNum.size + 1));
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum, art });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1504,7 +1511,7 @@ function htmlRange(blocks, from, to, base, ctx) {
     if (b.type === "p" && !b.loose && ind > 0 && counts.length >= ind) { closeLists(); counts.length = ind; out.push(`<p${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); continue; }
     closeLists(); counts.length = 0;
     switch (b.type) {
-      case "h1": case "h2": case "h3": {
+      case "h1": case "h2": case "h3": case "h4": case "h5": case "h6": {
         const h = hs.find((x) => x.index === i);
         out.push(`<${b.type} id="${escHtml(h?.slug || "")}"${style(b, 0)}>${inlineHtml(b.inl, opt)}</${b.type}>`);
         break;
@@ -1513,6 +1520,7 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "quote": out.push(`<blockquote${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
       case "callout": out.push(`<div class="callout ${escHtml(b.kind)}"${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
       case "code": out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
+      case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push("<hr>"); break;
       case "toc": out.push(`<nav class="toc"><ul>${hs.map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
       case "image":
@@ -1544,10 +1552,10 @@ function htmlRange(blocks, from, to, base, ctx) {
 
 export const DOC_CSS = `
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
-main{max-width:640px;margin:48px auto;padding:0 24px}
-h1,h2,h3,.doc-title{font-family:"Source Serif 4",Georgia,"Times New Roman",serif;font-weight:500;line-height:1.25}
+main{max-width:640px;margin:48px auto;padding:0 24px}main.wide{max-width:1040px}
+h1,h2,h3,h4,h5,h6,.doc-title{font-family:"Source Serif 4",Georgia,"Times New Roman",serif;font-weight:500;line-height:1.25}
 .doc-title{font-size:28pt;margin:0 0 18px}
-h1{font-size:20pt;margin:28px 0 8px}h2{font-size:16pt;margin:22px 0 6px}h3{font-size:13pt;margin:18px 0 4px}
+h1{font-size:20pt;margin:28px 0 8px}h2{font-size:16pt;margin:22px 0 6px}h3{font-size:13pt;margin:18px 0 4px}h4{font-size:11.5pt;margin:16px 0 4px;font-weight:600}h5,h6{font-size:10.5pt;margin:14px 0 4px;font-weight:600}h6{color:#5b6472}
 p{margin:6px 0}blockquote{margin:10px 0;padding:2px 14px;border-left:3px solid #c9d1df;color:#4a5468}
 .callout{margin:10px 0;padding:10px 14px 10px 38px;border-radius:8px;background:#e8effc;position:relative}
 .callout::before{content:"";position:absolute;left:13px;top:13px;width:16px;height:16px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232a5bd7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.5'/%3E%3Cpath d='M12 11v5.5M12 7.8v.2'/%3E%3C/svg%3E") no-repeat center/16px}
@@ -1559,21 +1567,21 @@ pre{background:#f4f5f7;border-radius:8px;padding:12px 14px;overflow:auto;font:10
 code{font:0.92em ui-monospace,Menlo,Consolas,monospace;background:#f1f2f5;padding:1px 4px;border-radius:4px}pre code{background:none;padding:0}
 table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #d8dde6;padding:6px 9px;text-align:left;vertical-align:top}
 th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
-hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,table,pre,hr,blockquote,.callout{clear:both}
+hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
 ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done{color:#6b7280;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
-nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc a{color:#4a5468;text-decoration:none}
+nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a5bd7}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
-@media print{main{margin:0 auto}}
+@media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0}}
 `;
 
-export function docPage(title, blocks, { assetUrl } = {}) {
+export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "" } = {}) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${DOC_CSS}</style></head>
-<body><main><h1 class="doc-title">${escHtml(title)}</h1>
-${docHtml(blocks, { assetUrl })}
+<style>${DOC_CSS}</style>${head}</head>
+<body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
+${docHtml(blocks, { assetUrl, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>
 `;
 }

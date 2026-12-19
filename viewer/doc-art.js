@@ -1,0 +1,394 @@
+// OpenRender docs: chart and diagram blocks. Their text in the Markdown, what they say and, for a chart, its picture.
+// Runs in Node and in the browser; no DOM.
+//
+// Both are fenced code in the file, so any other Markdown reader (and an older OpenRender) shows their text and keeps it.
+// Everything about a block is inside its fence: a first line with more than the one word would not read as a fence in
+// older copies.
+//
+//   ```chart                          ```mermaid
+//   type: bar                         %% id: d7k2
+//   title: Revenue by quarter         %% width: 60
+//   caption: In thousands             %% caption: How an order moves
+//                                     flowchart LR
+//   Quarter,2025,2026                   A[Order] --> B{In stock?}
+//   Q1,12,18                          ```
+//   Q2,15,21
+//   ```
+//
+// A chart: settings, one a line (type, title, caption, alt, width, id), an empty line, then its table as CSV: a first row
+// of names, a first column of labels. type is bar, stacked, column (bars across), line, area, pie or scatter (whose first
+// column is the x of each point). Cells are kept as typed ("$1,200", "12%"). Tabs or a Markdown table are read as well.
+// A diagram: Mermaid, with our settings as Mermaid comments above it.
+// width is a share of the page in percent. id, when there is one, is how a comment and a merge know the block again;
+// alt is what a screen reader says instead of the words made from the block itself.
+//
+// In the model a block is {type: "chart" | "diagram", text}: text is everything between the fences.
+
+import { PALETTE, CHART_LABELS, chartSvg } from "./chart-draw.js";
+
+export const ART_LANG = { chart: "chart", diagram: "mermaid" };
+export const artType = (lang) => ({ chart: "chart", mermaid: "diagram" })[String(lang || "").toLowerCase()] || null;
+export const isArt = (b) => !!b && (b.type === "chart" || b.type === "diagram");
+
+export const CHART_KINDS = ["bar", "stacked", "column", "line", "area", "pie", "scatter"];
+export const KIND_LABELS = CHART_LABELS;
+const KIND_WORDS = {
+  bars: "bar", "bar chart": "bar", columns: "bar", "stacked bar": "stacked", "stacked bars": "stacked", "stacked-bar": "stacked",
+  horizontal: "column", "horizontal bar": "column", "horizontal-bar": "column", "bars across": "column", hbar: "column",
+  lines: "line", "line chart": "line", "area chart": "area", "pie chart": "pie", donut: "pie", doughnut: "pie", points: "scatter", "scatter plot": "scatter",
+};
+const SETTINGS = ["type", "title", "caption", "alt", "width", "id"];
+const one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+const widthOf = (v) => { const n = Math.round(parseFloat(v)); return n >= 10 && n < 100 ? n : 0; };
+
+const B36 = "abcdefghjkmnpqrstuvwxyz23456789";
+export const newArtId = () => Array.from({ length: 6 }, () => B36[Math.floor(Math.random() * B36.length)]).join("");
+
+// ---------- a chart's text
+
+const SETTING = /^[ \t]*([A-Za-z][A-Za-z-]{0,20})[ \t]*:[ \t]?(.*)$/;
+
+function cellsOf(line, sep) {
+  if (sep === "|") {
+    const t = line.trim().replace(/^\|/, "").replace(/(^|[^\\])\|$/, "$1");
+    return t.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim());
+  }
+  const out = [];
+  let cur = "", i = 0;
+  for (; i < line.length;) {
+    if (line[i] === '"' && !cur.trim()) {
+      let j = i + 1, v = "";
+      while (j < line.length && !(line[j] === '"' && line[j + 1] !== '"')) { if (line[j] === '"') j++; v += line[j++]; }
+      cur = v;
+      for (i = j + 1; i < line.length && line[i] !== sep; i++) cur += line[i] === " " ? "" : line[i];
+      out.push(cur); cur = null;
+      if (i >= line.length) return out;
+      i++; cur = "";
+      continue;
+    }
+    if (line[i] === sep) { out.push(cur.trim()); cur = ""; i++; continue; }
+    cur += line[i++];
+  }
+  out.push(cur.trim());
+  return out;
+}
+const csvCell = (v) => { const s = one(v); return /[",\t|]|^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+// {type, title, caption, alt, width, id, more: [other settings as written], rows: [[text]], problem?}
+export function readChart(text) {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const c = { type: "bar", title: "", caption: "", alt: "", width: 0, id: "", more: [], rows: [] };
+  let i = 0;
+  for (; i < lines.length; i++) {
+    const l = lines[i];
+    if (!l.trim()) { if (i && lines.slice(0, i).some((x) => x.trim())) { i++; break; } continue; }
+    const m = SETTING.exec(l), k = m?.[1].toLowerCase();
+    // (The table may start without an empty line above it: its first row is no setting.)
+    if (!m || (!SETTINGS.includes(k) && /,|\t|\|/.test(l))) break;
+    const v = one(m[2]);
+    if (k === "type") {
+      const w = v.toLowerCase();
+      c.type = CHART_KINDS.includes(w) ? w : KIND_WORDS[w] || "bar";
+      if (v && c.type === "bar" && w !== "bar" && KIND_WORDS[w] !== "bar") { c.kind = v; c.problem = `“${v}” isn't a kind of chart. Use ${CHART_KINDS.slice(0, -1).join(", ")} or ${CHART_KINDS.at(-1)}.`; }
+    } else if (k === "width") c.width = widthOf(v);
+    else if (SETTINGS.includes(k)) c[k] = v;
+    else c.more.push(l.trim());
+  }
+  const body = lines.slice(i).filter((l) => l.trim());
+  if (body.length) {
+    const first = body[0];
+    const sep = /^\s*\|/.test(first) ? "|" : first.includes("\t") ? "\t" : !first.includes(",") && first.includes(";") ? ";" : !first.includes(",") && first.includes("|") ? "|" : ",";
+    const rows = body.filter((l, k) => !(sep === "|" && k && /^[\s|:-]+$/.test(l) && l.includes("-"))).map((l) => cellsOf(l, sep));
+    const n = Math.max(...rows.map((r) => r.length));
+    c.rows = rows.map((r) => Array.from({ length: n }, (_, k) => r[k] ?? ""));
+  }
+  if (!c.problem) {
+    const d = chartNumbers(c);
+    if (!c.rows.length) c.problem = "This chart has no numbers yet.";
+    else if (!d.series.length) c.problem = c.rows.length < 2 ? "This chart has no numbers yet: add a row under its first one." : "None of this chart's values are numbers.";
+  }
+  return c;
+}
+
+export function writeChart(c) {
+  const out = [];
+  // (A kind it doesn't know is kept as written until someone picks another.)
+  out.push(`type: ${c.problem && c.kind ? c.kind : c.type || "bar"}`);
+  for (const k of ["title", "caption", "alt"]) if (one(c[k])) out.push(`${k}: ${one(c[k])}`);
+  if (widthOf(c.width)) out.push(`width: ${widthOf(c.width)}`);
+  if (c.id) out.push(`id: ${one(c.id)}`);
+  out.push(...(c.more || []));
+  if (c.rows?.length) out.push("", ...c.rows.map((r) => { const l = r.map(csvCell).join(","); return l.trim() ? l : '""' + l; }));
+  return out.join("\n");
+}
+
+// A cell as a number with its unit: "$1,200" is 1200 in $, "12%" is 0.12 in %, "1.5M" is 1500000; null when it is none.
+export function cellNumber(s) {
+  let t = one(s);
+  if (!t) return null;
+  let neg = false, unit = "";
+  if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1).trim(); }
+  const sign = () => { const m = /^[-\u2212+]/.exec(t); if (m) { if (m[0] !== "+") neg = !neg; t = t.slice(1).trim(); } };
+  sign();
+  const cur = /^[$€£¥₹]/.exec(t) || /[$€£¥₹]$/.exec(t);
+  if (cur) { unit = cur[0]; t = t.replace(cur[0], "").trim(); sign(); }
+  if (/%$/.test(t)) { unit = "%"; t = t.slice(0, -1).trim(); }
+  let k = 1;
+  const big = /\d\s*(k|m|bn?)$/i.exec(t);
+  if (big) { k = { k: 1e3, m: 1e6, b: 1e9 }[big[1][0].toLowerCase()]; t = t.slice(0, -big[1].length).trim(); }
+  if (/^\d{1,3}([,\u00a0\u202f '’]\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/[,\u00a0\u202f '’]/g, "");
+  else if (/^\d{1,3}(\.\d{3})+,\d+$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^\d+,\d{1,2}$/.test(t)) t = t.replace(",", ".");
+  if (!/^(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return null;
+  const n = Number(t) * k * (neg ? -1 : 1) * (unit === "%" ? 0.01 : 1);
+  return Number.isFinite(n) ? { n, unit } : null;
+}
+
+// The chart's table as the drawing takes it: {labels, series: [{name, values, unit}], xNumbers, unit}.
+export function chartNumbers(c) {
+  const [head = [], ...rows] = c.rows || [];
+  const n = head.length;
+  const col = (k) => rows.map((r) => cellNumber(r[k]));
+  const labels = rows.map((r, i) => (n > 1 ? one(r[0]) : "") || String(i + 1));
+  const series = [];
+  for (let k = n > 1 ? 1 : 0; k < n; k++) {
+    const vs = col(k);
+    if (!vs.some(Boolean)) continue;
+    const units = new Set(vs.filter(Boolean).map((v) => v.unit).filter(Boolean));
+    series.push({ name: one(head[k]) || `Series ${series.length + 1}`, values: vs.map((v) => (v ? v.n : null)), unit: units.size === 1 ? [...units][0] : "" });
+  }
+  const shared = () => (series.length && series.every((s) => s.unit && s.unit === series[0].unit) ? series[0].unit : "");
+  const unit = shared();
+  if (c.type === "scatter" && n > 1) {
+    const x = col(0);
+    if (x.some(Boolean) && x.filter(Boolean).length * 2 >= x.length) {
+      const xs = x.map((v) => (v ? v.n : null));
+      return { labels, series: [{ name: one(head[0]), values: xs, unit: "" }, ...series], xNumbers: xs, unit, ys: series };
+    }
+  }
+  return { labels, series, xNumbers: null, unit, ys: series };
+}
+
+// ---------- a diagram's text
+
+const D_SETTING = /^[ \t]*%%[ \t]*(id|width|caption|alt)[ \t]*:[ \t]?(.*)$/i;
+// {id, width, caption, alt, code}: our settings stand above the code, as Mermaid comments.
+export function readDiagram(text) {
+  const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
+  const d = { id: "", width: 0, caption: "", alt: "", code: "" };
+  let i = 0;
+  for (; i < lines.length; i++) {
+    const m = D_SETTING.exec(lines[i]);
+    if (!m) break;
+    const k = m[1].toLowerCase();
+    d[k] = k === "width" ? widthOf(m[2]) : one(m[2]);
+  }
+  d.code = lines.slice(i).join("\n");
+  return d;
+}
+export function writeDiagram(d) {
+  const out = [];
+  if (d.id) out.push(`%% id: ${one(d.id)}`);
+  if (widthOf(d.width)) out.push(`%% width: ${widthOf(d.width)}`);
+  for (const k of ["caption", "alt"]) if (one(d[k])) out.push(`%% ${k}: ${one(d[k])}`);
+  out.push(d.code || "");
+  return out.join("\n");
+}
+
+export const readArt = (b) => (b.type === "chart" ? readChart(b.text) : readDiagram(b.text));
+export const writeArt = (type, a) => (type === "chart" ? writeChart(a) : writeDiagram(a));
+// A block's text with one or more settings changed, the rest left as it is.
+export function setArt(b, patch) { return writeArt(b.type, { ...readArt(b), ...patch }); }
+
+const DIAGRAMS = [
+  [/^(flowchart|graph)\b/, "Flowchart"], [/^sequenceDiagram\b/, "Sequence diagram"], [/^classDiagram/, "Class diagram"], [/^stateDiagram/, "State diagram"],
+  [/^erDiagram\b/, "Entity diagram"], [/^gantt\b/, "Gantt chart"], [/^timeline\b/, "Timeline"], [/^journey\b/, "User journey"], [/^mindmap\b/, "Mind map"],
+  [/^pie\b/, "Pie chart"], [/^gitGraph\b/, "Git graph"], [/^quadrantChart\b/, "Quadrant chart"], [/^requirementDiagram\b/, "Requirement diagram"], [/^C4/, "C4 diagram"],
+  [/^sankey/, "Sankey diagram"], [/^xychart/, "Chart"], [/^block/, "Block diagram"], [/^packet/, "Packet diagram"], [/^kanban\b/, "Kanban board"], [/^architecture/, "Architecture diagram"],
+  [/^radar/, "Radar chart"], [/^treemap/, "Treemap"], [/^zenuml\b/, "Sequence diagram"], [/^info\b/, "Diagram"],
+];
+// The line that says what kind of diagram it is, past the settings and comments Mermaid allows above it.
+function kindLine(code) {
+  const lines = String(code || "").split("\n");
+  let i = 0;
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (lines[i]?.trim() === "---") { let k = i + 1; while (k < lines.length && lines[k].trim() !== "---") k++; if (k < lines.length) i = k + 1; }
+  for (let dir = false; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (dir || /^%%\{/.test(t)) { dir = !/\}%%/.test(t); continue; }
+    if (t && !t.startsWith("%%")) return t;
+  }
+  return "";
+}
+export const diagramKind = (code) => DIAGRAMS.find(([re]) => re.test(kindLine(code)))?.[1] || null;
+
+// The words in a diagram, as someone reading it sees them: its labels, not its arrows.
+function diagramWords(code) {
+  const out = [], seen = new Set();
+  const add = (w) => { w = one(w.replace(/<br\s*\/?>/gi, " ").replace(/^["'`]+|["'`]+$/g, "")); if (w && !seen.has(w)) { seen.add(w); out.push(w); } };
+  const kind = diagramKind(code);
+  for (const raw of String(code || "").split("\n")) {
+    const l = raw.trim();
+    if (!l || l.startsWith("%%") || l === "---" || /^(config|theme|look|layout):/.test(l) || l === kindLine(code) && !/^pie\b.*title/.test(l)) continue;
+    const t = /^(?:title|section|accTitle|accDescr)\b:?\s+(.+)$/.exec(l) || /^title:\s*(.+)$/.exec(l);
+    if (t) { add(t[1]); continue; }
+    if (kind === "Timeline" || kind === "Gantt chart" || kind === "User journey") {
+      if (!/^(dateFormat|axisFormat|tickInterval|excludes|todayMarker|weekday)\b/.test(l)) add(kind === "Timeline" ? l.replace(/^:\s*/, "").replace(/\s*:\s*/g, ", ") : l.split(":")[0]);
+      continue;
+    }
+    if (kind === "Mind map") { const m = /[\[({]+"?([^\])}"]+)"?[\])}]+/.exec(l); add(m ? m[1] : l); continue; }
+    if (kind === "Sequence diagram") { const m = /^(?:participant|actor)\s+\S+\s+as\s+(.+)$/.exec(l) || /^(?:participant|actor)\s+(.+)$/.exec(l) || /^[^:]+:\s*(.+)$/.exec(l); if (m) add(m[1]); continue; }
+    for (const m of l.matchAll(/\[\(?\[?\/?"?([^\]"/)]+)"?\/?\]|\(\[?\(?"?([^)"\]]+)"?|\{\{?"?([^}"]+)"?|\|"?([^|"]+)"?\||"([^"]+)"/g)) add(m[1] || m[2] || m[3] || m[4] || m[5] || "");
+  }
+  return out;
+}
+
+// ---------- what a block says
+
+// The words of a block, for search, find, the history and suggestions: a chart's title, table and caption; a diagram's
+// code and caption.
+export function artWords(b) {
+  if (b.type === "chart") { const c = readChart(b.text); return [c.title, ...c.rows.map((r) => r.join(", ")), c.caption].filter(Boolean).join("\n"); }
+  const d = readDiagram(b.text);
+  return [d.code.trim(), d.caption].filter(Boolean).join("\n");
+}
+// Its name in a line: its title, else its kind.
+export function artName(b) {
+  if (b.type === "chart") { const c = readChart(b.text); return c.title || c.caption || `${KIND_LABELS[c.type]} chart`; }
+  const d = readDiagram(b.text);
+  const t = /^\s*title:?\s+(.+)$/m.exec(d.code);
+  return d.caption || (t ? one(t[1]) : "") || diagramKind(d.code) || "Diagram";
+}
+
+const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+// What the picture shows, for someone who can't see it.
+export function artAlt(b) {
+  const a = readArt(b);
+  if (a.alt) return a.alt;
+  if (b.type === "diagram") {
+    const kind = diagramKind(a.code) || "Diagram", words = diagramWords(a.code);
+    return cut(words.length ? `${kind}: ${words.join("; ")}` : kind, 600);
+  }
+  const d = chartNumbers(a), kind = `${KIND_LABELS[a.type]} chart`, head = a.title ? `${kind}: ${a.title}.` : `${kind}.`;
+  if (!d.ys.length) return head;
+  const at = (s, i) => { const k = a.rows[0].findIndex((h, j) => j && one(h) === s.name); return one(a.rows[i + 1]?.[k > 0 ? k : a.rows[0].length - 1]) || "nothing"; };
+  const shown = a.type === "pie" ? d.ys.slice(0, 1) : d.ys;
+  if (d.labels.length * shown.length <= 24) {
+    const rows = d.labels.map((l, i) => `${l} ${list(shown.map((s) => at(s, i)))}`);
+    return cut(`${head} ${shown.length > 1 ? `${list(shown.map((s) => s.name))}: ` : shown[0].name && shown[0].name !== a.title ? `${shown[0].name}: ` : ""}${rows.join("; ")}.`, 1000);
+  }
+  return cut(`${head} ${shown.map((s) => {
+    const vs = s.values.map((v, i) => [v, i]).filter(([v]) => v != null), lo = vs.reduce((x, y) => (y[0] < x[0] ? y : x)), hi = vs.reduce((x, y) => (y[0] > x[0] ? y : x));
+    return `${s.name} goes from ${at(s, lo[1])} (${d.labels[lo[1]]}) to ${at(s, hi[1])} (${d.labels[hi[1]]})`;
+  }).join("; ")}.`, 1000);
+}
+
+// What is wrong with a block, in words for the person and the agent; null when nothing is. A diagram is only read by
+// Mermaid itself (doc-diagram.js): here just what can be seen without it.
+export function artProblem(b) {
+  if (b.type === "chart") return readChart(b.text).problem || null;
+  const d = readDiagram(b.text);
+  if (!d.code.trim()) return "This diagram is empty.";
+  return diagramKind(d.code) ? null : `“${cut(kindLine(d.code) || d.code.trim().split("\n")[0], 40)}” isn't a kind of diagram. The first line says the kind, for example flowchart LR, sequenceDiagram, timeline or gantt.`;
+}
+
+// Mermaid's own words for an error, made plain: {message, line} with line counted in the code as the person sees it
+// (Mermaid takes comments and settings out before it counts).
+export function diagramError(said, code) {
+  said = String(said || "");
+  const lines = String(code || "").split("\n"), kept = [];
+  let i = 0;
+  while (i < lines.length && !lines[i].trim()) i++;
+  if (lines[i]?.trim() === "---") { let k = i + 1; while (k < lines.length && lines[k].trim() !== "---") k++; if (k < lines.length) i = k + 1; }
+  for (let started = false, dir = false; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (dir || /^%%\{/.test(t)) { dir = !/\}%%/.test(t); continue; }
+    if (t.startsWith("%%") || (!started && !t)) continue;
+    started = true;
+    kept.push(i);
+  }
+  const m = /line:? (\d+)/i.exec(said), line = m ? (kept[Number(m[1]) - 1] ?? Math.min(lines.length - 1, kept.at(-1) ?? 0)) + 1 : null;
+  if (!diagramKind(code) || /No diagram type detected|UnknownDiagramError/i.test(said)) return { message: artProblem({ type: "diagram", text: code }) || "This kind of diagram isn't known.", line: null };
+  if (/Maximum text size/i.test(said)) return { message: "This diagram is too big to draw.", line: null };
+  if (line) return { message: `Line ${line} doesn't read as part of a ${(diagramKind(code) || "diagram").toLowerCase()}: “${cut(lines[line - 1].trim(), 60)}”.`, line };
+  return { message: `This diagram can't be drawn: ${cut(one(said.split("\n")[0]).replace(/^Error:\s*/, ""), 160) || "its code has a mistake"}.`, line: null };
+}
+
+// ---------- a chart's picture
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+export const PAPER = { ink: "#1d2433", muted: "#5b6472", line: "#dfe3ea", bg: "#ffffff" };
+// The page's own colours: the picture changes with the theme without being drawn again.
+export const THEMED = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", bg: "var(--surface)" };
+
+// Roughly how wide words are, for breaking a title and laying out the key (no DOM to ask): CJK takes a whole em.
+const wide = (s, size, k = 0.55) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 1 : /[il.,:;|!' ]/.test(ch) ? 0.3 : /[A-ZMW@%]/.test(ch) ? k * 1.22 : k), 0) * size;
+function wrap(s, size, max, rows = 3) {
+  const out = [];
+  let cur = "";
+  for (const w of s.split(" ")) {
+    const next = cur ? cur + " " + w : w;
+    if (cur && wide(next, size, 0.58) > max) { out.push(cur); cur = w; } else cur = next;
+  }
+  out.push(cur);
+  if (out.length > rows) { out.length = rows; out[rows - 1] += "…"; }
+  return out.map((l) => { while (l.length > 4 && wide(l, size, 0.58) > max) l = l.slice(0, -2).trimEnd() + "…"; return l; });
+}
+
+// {svg, w, h}: the title, the chart and its key, w wide. Null when there is nothing to draw.
+export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans, system-ui, Arial, sans-serif" } = {}) {
+  const c = typeof text === "string" ? readChart(text) : text;
+  const d = chartNumbers(c);
+  if (!d.ys.length) return null;
+  w = Math.max(200, Math.round(w));
+  const pad = 14, out = [];
+  let y = 0;
+  if (c.title) {
+    const lines = wrap(c.title, 15, w - 2 * pad);
+    y = 6;
+    for (const l of lines) { y += 19; out.push(`<text x="${pad}" y="${y}" font-size="15" font-weight="600" fill="${theme.ink}">${esc(l)}</text>`); }
+    y += 4;
+  }
+  // Bars across need room for every label.
+  const plot = c.type === "column" ? Math.max(180, Math.min(640, 60 + d.labels.length * Math.max(26, 14 * d.ys.length + 10))) : Math.round(Math.max(190, Math.min(380, w * 0.52)));
+  const svg = chartSvg({ type: c.type, title: "", legend: false }, d, { w, h: plot, font, ...theme });
+  out.push(svg.replace("<svg ", `<svg x="0" y="${y}" `));
+  y += plot;
+  // The key: as many rows as it needs, so nothing is cut off on a phone.
+  const pie = c.type === "pie", off = d.xNumbers && c.type === "scatter" ? 1 : 0;
+  const names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.ys[0].values[i] > 0) : d.ys.map((s, i) => [s.name, i + off]);
+  if (pie || names.length > 1) {
+    let x = pad;
+    y += 14;
+    for (const [name, i] of names) {
+      const t = cut(String(name), Math.max(8, Math.floor((w - 2 * pad - 14) / 7))), n = 14 + wide(t, 12) + 18;
+      if (x > pad && x + n - 18 > w - pad) { x = pad; y += 19; }
+      out.push(`<rect x="${x.toFixed(1)}" y="${y - 9}" width="10" height="10" rx="2.5" fill="${PALETTE[i % PALETTE.length]}"/><text x="${(x + 15).toFixed(1)}" y="${y}" font-size="12" fill="${theme.muted}">${esc(t)}</text>`);
+      x += n;
+    }
+    y += 10;
+  }
+  const h = Math.round(y);
+  return { w, h, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${esc(font)}"><rect width="${w}" height="${h}" fill="${theme.bg}"/>${out.join("")}</svg>` };
+}
+
+// ---------- in HTML: the export, the printout and the clipboard
+
+export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+// pictures: {text of a diagram: {svg, w, h}}, drawn by a browser (lib/doc-art-export.mjs). A diagram nobody has drawn
+// yet shows its code. as: "words" for the clipboard, where other apps take a table or code but no drawing.
+export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } = {}) {
+  const a = readArt(b), alt = artAlt(b);
+  const cap = a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : "";
+  const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%"` : ""}>`;
+  if (b.type === "chart") {
+    const p = as === "words" ? null : chartPicture(a, { w: Math.round((pageWidth * (a.width || 100)) / 100) });
+    if (p) return `${open("chart")}${p.svg.replace("<svg ", `<svg role="img" aria-label="${esc(alt)}" `)}${cap}</figure>`;
+    const rows = a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("");
+    return `${a.title ? `<p><strong>${esc(a.title)}</strong></p>` : ""}${rows ? `<table>${rows}</table>` : ""}${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
+  }
+  const p = as === "words" ? null : pictures?.get(b.text);
+  if (p?.svg) return `${open("diagram")}<img src="${svgUrl(p.svg)}" width="${Math.round(p.w)}" height="${Math.round(p.h)}" alt="${esc(alt)}">${cap}</figure>`;
+  return `<pre><code class="language-mermaid">${esc(a.code)}</code></pre>${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
+}

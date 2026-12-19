@@ -172,7 +172,7 @@ export function createEditor(root, opts = {}) {
     const ce = 'contenteditable="false"';
     switch (b.type) {
       case "p": case "quote": el.innerHTML = tx(); break;
-      case "h1": case "h2": case "h3":
+      case "h1": case "h2": case "h3": case "h4": case "h5": case "h6":
         el.innerHTML = `<span class="hfold" ${ce} role="button" aria-label="Fold the section" title="Fold">${CHEV}</span>${tx()}<span class="hlink" ${ce} role="button" aria-label="Copy a link to this heading" title="Copy link">${icon("link", 14)}</span>`;
         if (E.folded.has(b.id)) el.classList.add("folded");
         break;
@@ -294,7 +294,7 @@ export function createEditor(root, opts = {}) {
       const el = E.els.get(b.id);
       if (!el) continue;
       let hide = false;
-      const h = /^h[123]$/.test(b.type) ? Number(b.type[1]) : 0;
+      const h = /^h[1-6]$/.test(b.type) ? Number(b.type[1]) : 0;
       if (h && foldLevel && h <= foldLevel) foldLevel = 0;
       if (foldLevel) hide = true;
       if (toggleAt >= 0 && (b.indent || 0) > toggleAt) hide = true;
@@ -623,7 +623,7 @@ export function createEditor(root, opts = {}) {
       if (type === "toggle") b.open = true; else delete b.open;
       here.delete(b.id);
       if (type === "callout") b.kind = extra.kind || b.kind || "note"; else delete b.kind;
-      if (/^h[123]$/.test(type)) b.indent = 0;
+      if (/^h[1-6]$/.test(type)) b.indent = 0;
     }
     dirty(b);
   }
@@ -691,7 +691,7 @@ export function createEditor(root, opts = {}) {
     const right = sliceRuns(b.inl, off), left = sliceRuns(b.inl, 0, off);
     // A quote goes on in the next line like a list does; Return on its empty last line ends it.
     let nt = LIST_TYPES.includes(b.type) || b.type === "toggle" || b.type === "quote" ? b.type : "p";
-    if (/^h[123]$/.test(b.type) && off === 0 && len) {
+    if (/^h[1-6]$/.test(b.type) && off === 0 && len) {
       // Return at the start of a heading opens a line above it.
       const p = { type: "p", inl: [], indent: 0, attrs: {} };
       replaceBlocks(i, 0, [p]); reconcile();
@@ -714,7 +714,7 @@ export function createEditor(root, opts = {}) {
       return;
     }
     // Return inside a heading: both halves stay a heading (at its end the next line is text).
-    if (/^h[123]$/.test(b.type) && off < len && !E.folded.has(b.id)) nt = b.type;
+    if (/^h[1-6]$/.test(b.type) && off < len && !E.folded.has(b.id)) nt = b.type;
     b.inl = left; dirty(b);
     const nb = { type: nt, inl: right, indent: b.indent || 0, attrs: { ...(b.attrs?.align ? { align: b.attrs.align } : {}) } };
     if (nt === "check") nb.checked = false;
@@ -1516,7 +1516,7 @@ export function createEditor(root, opts = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
     for (const b of selectedBlocks()) {
-      if (!isText(b) || /^h[123]$/.test(b.type)) continue;
+      if (!isText(b) || /^h[1-6]$/.test(b.type)) continue;
       const i = indexOf(b.id);
       const prev = E.blocks[i - 1];
       let max = prev ? (prev.indent || 0) + 1 : 0;
@@ -1543,7 +1543,7 @@ export function createEditor(root, opts = {}) {
         for (let j = i + 1; j < E.blocks.length && (E.blocks[j].indent || 0) > was; j++) {
           const x = E.blocks[j];
           // (Selected lines the loop moves itself are left to it; a picture or code under the item comes along.)
-          if (sel0.has(x.id) && isText(x) && !/^h[123]$/.test(x.type)) continue;
+          if (sel0.has(x.id) && isText(x) && !/^h[1-6]$/.test(x.type)) continue;
           x.indent = Math.max(0, (x.indent || 0) - (was - next)); dirty(x); draw(x);
         }
       }
@@ -1776,9 +1776,9 @@ export function createEditor(root, opts = {}) {
     const b = E.blocks[i];
     let j = i + 1;
     if (b.type === "toggle" || LIST_TYPES.includes(b.type)) while (j < E.blocks.length && (E.blocks[j].indent || 0) > (b.indent || 0)) j++;
-    if (/^h[123]$/.test(b.type) && E.folded.has(b.id)) {
+    if (/^h[1-6]$/.test(b.type) && E.folded.has(b.id)) {
       const lvl = Number(b.type[1]);
-      while (j < E.blocks.length && !(/^h[123]$/.test(E.blocks[j].type) && Number(E.blocks[j].type[1]) <= lvl)) j++;
+      while (j < E.blocks.length && !(/^h[1-6]$/.test(E.blocks[j].type) && Number(E.blocks[j].type[1]) <= lvl)) j++;
     }
     return j;
   }
@@ -1893,7 +1893,7 @@ export function createEditor(root, opts = {}) {
   // Select words of a block (find, a comment's words).
   // Show a hidden block: open only the folded headings and closed toggles it sits under, not every one in the doc.
   function reveal(i) {
-    let need = E.blocks[i]?.indent || 0, lvl = /^h[123]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
+    let need = E.blocks[i]?.indent || 0, lvl = /^h[1-6]$/.test(E.blocks[i]?.type) ? Number(E.blocks[i].type[1]) : 9, opened = false;
     for (let k = i - 1; k >= 0; k--) {
       const x = E.blocks[k], xi = x.indent || 0;
       if (x.type === "toggle" && xi < need && !isOpen(x)) {
@@ -1901,7 +1901,7 @@ export function createEditor(root, opts = {}) {
         draw(x);
       }
       need = Math.min(need, xi);
-      const h = /^h[123]$/.test(x.type) ? Number(x.type[1]) : 0;
+      const h = /^h[1-6]$/.test(x.type) ? Number(x.type[1]) : 0;
       if (h && h < lvl) { E.folded.delete(x.id); lvl = h; }
     }
     reconcile(); applyVisibility();
