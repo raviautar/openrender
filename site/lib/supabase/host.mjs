@@ -28,6 +28,7 @@ export const BUCKET = "render-assets";
 export const KINDS = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system"];
 const TEXT_MAX = 1024 * 1024;          // a file bigger than this, or not UTF-8 text, goes to the bucket
 const RECONNECT_MS = 5000;             // how soon a page asks again for changes made elsewhere
+const RETRY_MS = 10000;                // how soon a file that did not come down is asked for again
 const BLOB_PARALLEL = 24;              // binary files fetched at once when a render loads
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
 const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
@@ -51,8 +52,8 @@ export function safePath(rel) {
   return rel;
 }
 
-// Where a render's binary file lives in the bucket. Its name there is its hash (info.key), so two instances saving the
-// same file at once never leave one's bytes under the other's row; a row from before that names the file by its path.
+// Where a render's binary file lives in the bucket: under a name nobody else writes to or takes away (info.key), or,
+// without one, under its path.
 const blobPath = (userId, id, rel, info) => `${userId}/${id}/${info?.key && safePath(info.key) ? info.key : rel}`;
 
 const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
@@ -210,8 +211,11 @@ export async function purgeExpired(supabase, ownerId = null, { limit = 200, unti
 // browser: {path, ready()} for a Chromium the person's app starts for PNG and PDF exports and board pictures (ready()
 // resolves once it can run, e.g. unpacked), or null for none. With one, each person's app also listens on 127.0.0.1,
 // so the browser can open their boards as it does on the laptop.
+// hashedFiles: new binary files are stored under a name of their own (blobPath) instead of their path, so two instances
+// saving one file at once can't mix their bytes. Reading such a row always works here, but a version of this code from
+// before it can't, so it's switched on only once that version is no longer what a rollback would bring back.
 // offersExport: what /api/info tells the viewer when exports run somewhere else (another function); default: browser.
-export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser } = {}) {
+export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openrender-host"), browser = null, offersExport = !!browser, hashedFiles = false } = {}) {
   if (!repoRoot) throw new Error("createHost needs repoRoot: the OpenRender checkout with lib/ and viewer/");
   let httpMod = null;
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
@@ -343,19 +347,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // Binary files from the bucket into a render's folder, BLOB_PARALLEL at a time: a big design has hundreds, and one
   // by one takes minutes.
+  // Answers the ones it couldn't get, [rel, info]: they're still the render's.
   async function download(supabase, user, id, dir, blobs) {
+    const missing = [];
     let next = 0;
     const worker = async () => {
       while (next < blobs.length) {
         const [rel, info] = blobs[next++];
         const { data, error } = await supabase.storage.from(BUCKET).download(blobPath(user.id, id, rel, info));
-        if (error || !data) continue;   // a missing asset shows as missing, the render still opens
+        if (error || !data) { missing.push([rel, info]); continue; }   // it shows as missing, the render still opens
         const f = path.join(dir, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
         fs.writeFileSync(f, Buffer.from(await data.arrayBuffer()));
       }
     };
     await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, blobs.length) }, worker));
+    return missing;
   }
 
   // The render's folder in this instance, current with its row. A version's binary files (.versions/) wait until a
@@ -366,9 +373,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const have = p.loaded.get(id);
     const dir = path.join(p.dataDir, "artifacts", id);
     if (have && have.rev === head.rev && fs.existsSync(dir)) {
-      if (full && have.skipped?.size) {
-        await download(supabase, user, id, dir, [...have.skipped]);
-        p.loaded.set(id, { ...have, snap: snapshot(dir), skipped: new Map() });
+      // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS.
+      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !rel.startsWith(".versions/")));
+      if (again.length) {
+        const skipped = new Map(have.skipped);
+        for (const [rel] of again) skipped.delete(rel);
+        const missing = await download(supabase, user, id, dir, again);
+        for (const [rel, info] of missing) skipped.set(rel, info);
+        p.loaded.set(id, { ...have, snap: snapshot(dir), skipped, retryAt: Date.now() + RETRY_MS });
       }
       return head;
     }
@@ -396,11 +408,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (!full && rel.startsWith(".versions/")) skipped.set(rel, info);
       else now.push([rel, info]);
     }
-    await download(supabase, user, row.id, dir, now);
+    for (const [rel, info] of await download(supabase, user, row.id, dir, now)) skipped.set(rel, info);
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
-    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), skipped, blobs: content.blobs || {} });
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(dir), skipped, blobs: content.blobs || {}, retryAt: Date.now() + RETRY_MS });
   }
 
   function snapshot(dir) {
@@ -411,15 +423,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // The folder as a row's content; binary and big files uploaded to the bucket.
   async function pack(supabase, user, id, dir, prevSnap, prevBlobs = {}) {
-    const files = {}, blobs = {}, snap = new Map(), sent = new Set();
+    const files = {}, blobs = {}, snap = new Map();
+    const keys = new Map(Object.values(prevBlobs).filter((b) => b?.key && b.hash).map((b) => [b.hash, b.key]));   // the same bytes again: the same file
     for (const [rel, buf] of readFolder(dir)) {
       const h = sha(buf);
       snap.set(rel, h);
       if (isText(buf)) { files[rel] = buf.toString("utf8"); continue; }
       if (prevSnap?.get(rel) === h && prevBlobs[rel]) { blobs[rel] = { ...prevBlobs[rel], size: buf.length, hash: h }; continue; }
-      blobs[rel] = { size: buf.length, hash: h, key: `.blobs/${h}` };
-      if (sent.has(h)) continue;
-      sent.add(h);
+      blobs[rel] = { size: buf.length, hash: h };
+      if (hashedFiles) {
+        if (keys.has(h)) { blobs[rel].key = keys.get(h); continue; }
+        keys.set(h, (blobs[rel].key = `.blobs/${h}-${crypto.randomBytes(4).toString("hex")}`));
+      }
       const { error } = await supabase.storage.from(BUCKET).upload(blobPath(user.id, id, rel, blobs[rel]), buf, { upsert: true, contentType: "application/octet-stream" });
       if (error) throw new HostError(502, `could not store ${rel}: ${error.message}`);
     }
@@ -441,7 +456,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!have || !fs.existsSync(dir)) return true;
     if (!changed(have.snap, snapshot(dir))) return true;
     const { content, meta, snap } = await pack(supabase, user, id, dir, have.snap, have.blobs);
-    // Version files this instance never fetched are still the render's: they stay in the row and the bucket.
+    // Files this instance never fetched (versions it had no need of, one that did not come down) are still the render's: they stay in the row and the bucket.
     const skipped = new Map();
     for (const [rel, info] of have.skipped || []) {
       if (rel in content.files || rel in content.blobs) continue;
@@ -462,7 +477,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const { error: left } = await supabase.storage.from(BUCKET).remove([...new Set(gone)]);
       if (left) console.error("renders: old files stayed", left.message);   // gone with the render (purge reads the folder)
     }
-    p.loaded.set(id, { rev: have.rev + 1, snap, skipped, blobs: content.blobs });
+    p.loaded.set(id, { rev: have.rev + 1, snap, skipped, blobs: content.blobs, retryAt: have.retryAt });
     await saveCard(supabase, p, id);
     return true;
   }
@@ -482,7 +497,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         .insert({ id, kind, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
       if (error) { fs.rmSync(dir, { recursive: true, force: true }); throw new HostError(502, `could not save the new render: ${error.message}`); }
-      p.loaded.set(id, { rev: data.rev, snap, skipped: new Map(), blobs: content.blobs });
+      p.loaded.set(id, { rev: data.rev, snap, skipped: new Map(), blobs: content.blobs, retryAt: 0 });
       await saveCard(supabase, p, id);
       made.push(id);
     }

@@ -23,7 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
-import { BUCKET, KINDS, readFolder, isText, safePath } from "../lib/supabase/host.mjs";
+import { BUCKET, KINDS, blobPaths, readFolder, isText, safePath } from "../lib/supabase/host.mjs";
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -188,8 +188,11 @@ async function main() {
     if (row && row.owner_id !== uid) { tally.skipped++; console.log(`skip ${a.id}: that id belongs to another account`); continue; }
 
     const oldBlobs = row?.content?.blobs || {};
+    // A file the site stored under a name of its own (key) keeps it while its bytes are the same.
+    for (const [rel, info] of Object.entries(content.blobs)) if (oldBlobs[rel]?.key && oldBlobs[rel].hash === info.hash) info.key = oldBlobs[rel].key;
     const toUpload = [...bin.keys()].filter((rel) => oldBlobs[rel]?.hash !== content.blobs[rel].hash);
-    const toRemove = Object.keys(oldBlobs).filter((rel) => !(rel in content.blobs));
+    const kept = new Set(blobPaths(uid, a.id, content.blobs));
+    const toRemove = blobPaths(uid, a.id, oldBlobs).filter((f) => !kept.has(f));
     const deletedSame = (row?.deleted_at ? new Date(row.deleted_at).toISOString() : null) === a.deletedAt;
     const activity = a.activity ? mergeActivity(row?.activity, a.activity) : null;
     const unchanged = row && (!activity || same(row.activity, activity)) && !toUpload.length && !toRemove.length && row.kind === a.kind && row.title === a.title &&
@@ -226,7 +229,7 @@ async function main() {
       tally.inserted++;
     }
     if (toRemove.length) {
-      await admin.storage.from(BUCKET).remove(toRemove.map((rel) => `${uid}/${a.id}/${rel}`));
+      await admin.storage.from(BUCKET).remove(toRemove);
       tally.removed += toRemove.length;
     }
   }

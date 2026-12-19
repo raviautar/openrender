@@ -60,7 +60,7 @@ function hostBrowser(): HostBrowser | null {
 const offersExport = () => process.env.OPENRENDER_BROWSER !== "none" && (!!process.env.VERCEL || !!process.env.OPENRENDER_BROWSER?.trim());
 
 export function theHost(): Host {
-  return (host ||= createHost({ repoRoot: repoRoot(), browser: hostBrowser(), offersExport: offersExport() }));
+  return (host ||= createHost({ repoRoot: repoRoot(), browser: hostBrowser(), offersExport: offersExport(), hashedFiles: process.env.OPENRENDER_HASHED_FILES === "on" }));
 }
 
 type Person = { supabase: SupabaseClient; user: HostUser & { email: string | null } } | { supabase: null; user: null };

@@ -236,7 +236,7 @@ test("hosted: a doc's text saves to the row, and a second instance sees it and w
 });
 
 test("hosted: binary files go to the owner's folder in the bucket and come back", async () => {
-  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h4") });
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h4"), hashedFiles: true });
   const ctx = { supabase: A.client, user: A.user };
   const made = await host.create(A.client, A.user, { kind: "doc", title: "With a picture" });
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 255, 1, 2, 3]);
@@ -449,7 +449,7 @@ test("hosted, with a browser: a board exports as a PNG and a doc as a PDF", { sk
 });
 
 test("hosted: two instances saving one picture at once leave the row and the bucket agreeing, and nothing orphaned", async () => {
-  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h12a") }), two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h12b") });
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h12a"), hashedFiles: true }), two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h12b"), hashedFiles: true });
   const ctx = { supabase: A.client, user: A.user };
   const made = await one.create(A.client, A.user, { kind: "doc", title: "Two tabs" });
   const put = (host, bytes) => host.handle({ method: "PUT", url: `http://localhost:3000/api/artifacts/${made.id}/files/assets/pic.png`, headers: { "content-type": "image/png" }, body: Buffer.from([137, 80, 78, 71, 0, 255, ...bytes]) }, ctx);
@@ -464,6 +464,41 @@ test("hosted: two instances saving one picture at once leave the row and the buc
   }
   await one.purge(A.client, A.user, made.id);
   assert.deepEqual((await A.client.storage.from(BUCKET).list(`${A.user.id}/${made.id}`)).data, [], "the loser's uploads go with the render");
+  await one.close();
+  await two.close();
+});
+
+test("hosted: a picture that doesn't come down is asked for again, and a save in between keeps it", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h15a") });
+  const ctx = { supabase: A.client, user: A.user };
+  const made = await one.create(A.client, A.user, { kind: "doc", title: "Flaky" });
+  const pic = Buffer.from([137, 80, 78, 71, 0, 5, 6, 7]);
+  const url = `/api/artifacts/${made.id}/files/assets/pic.png`;
+  assert.ok((await one.handle({ method: "PUT", url: `http://localhost:3000${url}`, headers: { "content-type": "image/png" }, body: pic }, ctx)).status < 300);
+  const infoOf = async () => (await A.client.from("renders").select("content").eq("id", made.id).single()).data.content.blobs["assets/pic.png"];
+  assert.equal((await infoOf()).key, undefined, "without hashedFiles the file keeps its path's name, which older code reads");
+
+  // A second instance whose downloads fail for a while.
+  let down = true;
+  const flaky = Object.create(A.client, { storage: { value: { from: (b) => {
+    const real = A.client.storage.from(b);
+    return new Proxy(real, { get: (t, k) => (k === "download" && down ? async () => ({ data: null, error: new Error("no answer") }) : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+  } } } });
+  const bad = { supabase: flaky, user: A.user };
+  const two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h15b") });
+  assert.equal((await two.handle(req("GET", `/a/${made.id}/files/assets/pic.png`), bad)).status, 404);
+  const t1 = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), bad));
+  const put = await two.handle(req("PUT", `/api/artifacts/${made.id}/doc/tabs/t1`, { markdown: "# New\n", base: t1.hash }), bad);
+  assert.equal(put.status, 200, put.body.toString());
+  assert.ok(await infoOf(), "still in the row");
+  const { data } = await A.client.storage.from(BUCKET).download(`${A.user.id}/${made.id}/assets/pic.png`);
+  assert.ok(data && Buffer.from(await data.arrayBuffer()).equals(pic), "still in the bucket");
+
+  down = false;
+  const t2 = asJson(await two.handle(req("GET", `/api/artifacts/${made.id}/doc/tabs/t1`), bad));
+  await two.handle(req("PUT", `/api/artifacts/${made.id}/doc/tabs/t1`, { markdown: "# Newer\n", base: t2.hash }), bad);
+  assert.ok((await two.handle(req("GET", `/a/${made.id}/files/assets/pic.png`), bad)).body.equals(pic), "and there again once it comes down");
+  await one.purge(A.client, A.user, made.id);
   await one.close();
   await two.close();
 });
