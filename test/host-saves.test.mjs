@@ -124,6 +124,26 @@ test("a sheet edited for hours: its versions leave the row, stay readable on ano
   good(await a.call("POST", `${at}/versions/${versions.at(-2).id}/restore`, {}, two), "restored");
 });
 
+test("what agents changed leaves the row too, and can be taken back on an instance that never opened the render", async (t) => {
+  const w = hosted(t), a = w.person("ann"), id = await a.make("doc"), at = `/api/artifacts/${id}`;
+  const words = (n) => `# Plan ${n}\n\n` + `words of round ${n}. `.repeat(9000);
+  good(await a.call("PUT", `${at}/doc/tabs/t1`, { markdown: words(0), base: good(await a.call("GET", `${at}/doc/tabs/t1`), "read").hash }), "the person's");
+  const real = Date.now;
+  t.after(() => { Date.now = real; });
+  for (let i = 1; i <= 10; i++) {
+    const later = Date.now() + 90000;
+    Date.now = () => later;
+    good(await a.call("PUT", `${at}/doc/tabs/t1`, { markdown: words(i), base: good(await a.call("GET", `${at}/doc/tabs/t1`), "read").hash, as: "agent", name: "Bot" }), `agent's ${i}`);
+  }
+  const { files, blobs } = w.row(id).content;
+  assert.ok(JSON.stringify(files).length < 3 * 1024 * 1024, String(JSON.stringify(files).length));
+  assert.ok(files[".agent-history/index.json"] && Object.keys(blobs).some((f) => f.startsWith(".agent-history/")));
+  const two = w.newHost(), { changes } = good(await a.call("GET", `${at}/agent`, null, two), "the list");
+  good(await a.call("GET", `${at}/agent/changes/${changes[0].id}`, null, two), "one change");
+  good(await a.call("POST", `${at}/agent/changes/${changes[0].id}/undo`, {}, w.newHost()), "undone");
+  assert.match(good(await a.call("GET", `${at}/doc/tabs/t1`, null, two), "read").markdown, /^# Plan 9\n/);
+});
+
 test("a render at the size the database takes: said in words, and what it holds stays", async (t) => {
   const w = hosted(t), a = w.person("ann"), id = await a.make("design"), at = `/api/artifacts/${id}/files/`;
   const page = Buffer.from(`<html>${"x".repeat(1000 * 1000)}</html>`);

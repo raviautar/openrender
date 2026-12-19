@@ -82,10 +82,10 @@ export function isText(buf) {
   return Buffer.from(buf.toString("utf8"), "utf8").equals(buf);
 }
 
-// Old versions and kept files: in the bucket, fetched only for a request that needs them.
-const HISTORY = /(^|\/)\.(versions|sheet-history|dash-history|ds-history|history)\/(?!index\.json$)/;
-const ASIDE = /^\.kept\/|(^|\/)\.(versions|sheet-history|dash-history|ds-history|history)\/(?!index\.json$)/;
-const READS_ASIDE = /\/(versions|v|history)(\/|$|\?)|[?&](kept|restore|version|from)=/;
+// Old versions, what agents changed and kept files: in the bucket, fetched only for a request that needs them.
+const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
 const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/index\.json$/.test(rel) && !rel.startsWith(".kept/")));
