@@ -212,7 +212,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
 
     async set_cells({ id: aid, sheet: s, at, values: vals, raw }) {
       await sheetOf(aid);
-      if (typeof at !== "string" || !at) throw new ToolError("at is the top left cell, e.g. A1");
+      if (typeof at !== "string" || !at) throw new ToolError("at is needed: the top left cell, e.g. A1");
       if (!Array.isArray(vals) || !vals.every(Array.isArray)) throw new ToolError("values is a list of rows, e.g. [[\"Item\", \"Price\"], [\"Tea\", 3.5]]");
       const r = await ops(aid, [{ op: "cells.set", ...(s ? { sheet: s } : {}), at, values: vals, ...(raw ? { raw: true } : {}) }]);
       const range = r.results[0].range;

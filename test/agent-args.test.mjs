@@ -159,7 +159,7 @@ test("part of a design system's file changed in place is a save: tokens.css foll
   await T.call("edit_file", { id, path: "tokens.json", edits: [{ find: "#e4572e", replace: "#d94a1e" }] });
   assert.match(await T.call("read_file", { id, path: "tokens.css" }), /--buoy: #d94a1e/i);
   assert.match(await T.call("search_artifacts", { id, query: "#E4572E" }), /is nowhere in the \d+ files/);
-  await assert.rejects(T.call("edit_file", { id, path: "project/tokens.json", edits: [{ find: "\"Kelp\",", replace: "\"Kelp\"" }] }), /is not JSON/);
+  await assert.rejects(T.call("edit_file", { id, path: "project/tokens.json", edits: [{ find: "\"Kelp\",", replace: "\"Kelp\"" }] }), /is not (valid )?JSON/);
   assert.match(await T.call("read_file", { id, path: "project/tokens.json" }), /"name": "Kelp",/);
   await assert.rejects(T.call("edit_file", { id, path: "project/tokens.css", edits: [{ find: "#d94a1e", replace: "#000000" }] }), /generated on every save|writes? it itself|made from/);
   // the page's colour goes by what it is for, and what is see-through is read on it
@@ -167,4 +167,27 @@ test("part of a design system's file changed in place is a save: tokens.css foll
   assert.equal(vars.light.ground.toLowerCase(), "#fbfada");
   const { contrastBadge, parseTokens } = await import("../viewer/ds-compile.js"), m = parseTokens(JSON.stringify(tokens));
   assert.ok(contrastBadge(m, m.colors.find((c) => c.name === "ink"), "dark").ratio > 7);
+});
+
+test("what the review broke: ranges, titles, rows, text between spaces, long texts, loose files, keys", async () => {
+  const sheet = (await ok("create_artifact", { type: "sheet", title: "R" })).id;
+  await ok("set_cells", { id: sheet, at: "C1", values: [["PERSON"]] });
+  await refused("set_cells", { id: sheet, range: "A1:B1", values: [["x", "y", "z"]] }, /1 row of 3, more than A1:B1 holds/);
+  await ok("set_cells", { id: sheet, range: "A1:B1", values: [["x", "y"]] });
+  const d = (await ok("create_artifact", { type: "design", title: "R" })).id;
+  for (const [name, title] of [["Home", "Old landing"], ["Main", "Home"]]) await ok("add_board", { id: d, name, title, w: 390, h: 800, html: `<p>${name}</p>` });
+  await refused("remove_board", { id: d, title: "Home" }, /title is not an argument/);
+  // a file with other line ends, and a find that is there but for its spaces
+  const file = "project/Home.dc.html", css = ".category { color: red }";
+  await ok("edit_file", { id: d, path: file, edits: [{ old_string: "<p>Home</p>", new_string: `<style>${css}</style><p>one   cat\n here</p>` }] });
+  await refused("edit_file", { id: d, path: file, edits: [{ find: " ego ", replace: " x " }] }, /isn't in/);
+  await ok("edit_file", { id: d, path: file, edits: [{ find: " cat ", replace: " dog " }] });
+  assert.match(await T.call("read_file", { id: d, path: file }), /\.category \{[\s\S]*one {1,3}dog here/);
+  const long = Array.from({ length: 4000 }, (_, i) => `word${i}`).join(" ");
+  await refused("edit_file", { id: d, path: file, edits: [{ find: long, replace: "x" }] }, /^(?=[\s\S]*isn't in)[\s\S]{0,1500}$/);
+  // a page as a loose file
+  assert.match(JSON.stringify(await ok("write_file", { id: d, path: "landing/index.html", content: "<h1>Hi</h1>" })), /isn't a board on the canvas/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-keys-")), dash = (await ok("create_artifact", { type: "dashboard", title: "K" })).id;
+  for (const n of ["credentials.json", "private.pem.txt", "api_keys.csv"]) { fs.writeFileSync(path.join(dir, n), "a,b"); await refused("upload_dashboard_file", { id: dash, from: path.join(dir, n) }, /keys or passwords/); }
+  fs.writeFileSync(path.join(dir, "monkeys.csv"), "a,b\n1,2\n"); await ok("upload_dashboard_file", { id: dash, from: path.join(dir, "monkeys.csv") });
 });

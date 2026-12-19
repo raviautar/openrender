@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Agents see their own work: `look_at` (`openrender look <id>`) gives a picture of a board, a slide, a sheet with its charts, a dashboard, a doc, a design system or a code render, and names words that are cut off or on top of each other and links that lead nowhere. A dashboard or a web page nobody has open is run by OpenRender itself, so an agent knows whether it works.
+- Agents change a part of a file instead of the whole (`edit_file`), undo only their last write or only one board, sticky, item or slide of a change, and see everything they did in the last day. They are told when you typed in between, and when another agent is at the same comments.
+- An agent's mistakes get an answer it can act on: an argument under another name is taken as meant or refused before anything happens, words for a slide never get lost, and a text that isn't there comes with the nearest that is. A picture, a font or a data file goes in by its path.
+- The tools take a third fewer words in every chat, and all the skills were rewritten after watching agents use them.
+- Sheets: charts from rows, loan and payment functions (PMT, IPMT, PPMT), drop-downs and colour rules in and out of Excel, and an agent is told which cells show an error after its change. Money, percent and dates keep their look through formulas.
+- Docs as PDF: headings and table heads stay with what follows, a forced page break, closed toggles are printed, a tall diagram keeps to part of a page, and a wide table's edge shows. Links to headings work in Word.
+- A dashboard turned into slides is a deck you can show. A whiteboard turned into a doc says who owns what.
+- A design system's page colour is found by what it is for, when its name says nothing, and its contrast counts a see-through ground.
 - For agents in code: `check_code` watches a render for 3 seconds (`wait` for longer), so an error just after it loaded counts, and says why when it couldn't run it. `look_at` shows a tall render in parts. In OpenRender's own browser `window.storage` answers with what is saved and keeps nothing.
 - Turn into loses less. A whiteboard's tables, page cards and videos that have arrows to them come along, and votes on text, tables and pictures are told. Slides into a design keep their speaker notes, as a sticky under each board, and a skipped slide says so. Slides into a doc keep the lines of code. A doc's footnotes are whole in the notes, a chart inside a toggle is drawn, and a picture inside a line is named. A dashboard made from a sheet goes on working when its tab is renamed.
 - Undo of an agent's change in a doc: a tab you added meanwhile raises no question, and Put back works after you made a new tab. In code you have made another language since, the agent's line goes back where the code is now. Tweaks go back on an open design too, also when an older version is restored.

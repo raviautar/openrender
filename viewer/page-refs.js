@@ -72,6 +72,8 @@ export function storeRefs(text, pages = []) {
   if (typeof text !== "string" || !text.includes("(page ")) return text;
   const ids = new Map(pages.map((p) => [p.id, p]));
   let s = text.replace(/\[([^\]\n]*)\] \(page ([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\)/g, (all, name, pid) => (ids.has(pid) ? pageLink(ids.get(pid)) : all));
+  // (A page's own name first: it may have round brackets in it.)
+  for (const p of pages) s = s.split(`@${cleanName(p.name)} (page ${p.id})`).join(mention(p));
   // A mention's name runs from the @ to " (page <id>)"; names are short, so look back at most 200 characters.
   s = s.replace(/@([^@\n()[\]]{1,200}?) \(page ([A-Za-z0-9][A-Za-z0-9_.-]{0,63})\)/g, (all, _name, pid) => (ids.has(pid) ? mention(ids.get(pid)) : all));
   return s;

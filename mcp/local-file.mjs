@@ -1,12 +1,13 @@
 // A file on this computer an agent names instead of typing out its bytes: a picture, a font, sound or video, or data.
-// Nothing else is read (a key, a config): what goes into an artifact can be exported and shared. Hidden files and
-// folders never are.
+// Nothing else is read: what goes into an artifact can be exported and shared. Hidden files and folders never are, nor
+// one whose name says it holds keys.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|ico|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|woff2?|ttf|otf|ttc)$/i;
 const DATA = /\.(csv|tsv|json|txt|md|xlsx|geojson|ndjson)$/i;
+const KEYS = /(^|[^a-z])(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|private[-_ ]?keys?|tokens?|id_(rsa|ed25519|ecdsa|dsa))([^a-z]|$)|\.(pem|key|p12|pfx|env|keystore)(\.|$)/i;
 const MAX = 100 << 20;
 
 // kind: "media", or "data" for a dataset's file. -> Buffer
@@ -19,6 +20,7 @@ export function localFile(from, { hosted = false, kind = "media", ToolError = Er
   const ok = kind === "data" ? DATA : MEDIA;
   for (const p of [at, real]) {
     if (!ok.test(p)) throw new ToolError(`from takes ${kind === "data" ? "a CSV, TSV, JSON or text file" : "a picture, a font, sound, video or a PDF"}, not ${path.basename(p)}`);
+    if (kind === "data" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so from doesn't read it; the user can add it on the page`);
     if (p.split(path.sep).some((x) => x.startsWith("."))) throw new ToolError("from doesn't read hidden files or folders");
   }
   const st = fs.statSync(real);

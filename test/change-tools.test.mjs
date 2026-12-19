@@ -257,3 +257,45 @@ test("everything an agent did today is one call, and comments another agent is b
   await assert.rejects(other.call("edit_file", { id, path, edits: [{ find: "One", replace: "Three" }] }), /Somebody changed the file after you read it/);
   assert.equal(JSON.parse(await other.call("duplicate_artifact", { id, title: "Next year" })).title, "Next year");
 });
+
+test("a part of a change goes back whole or not at all: nothing hangs on what is gone, a name of two places is asked about, and a refused undo can be asked again", async () => {
+  const post = (id, p, body) => http("POST", `/api/artifacts/${id}/${p}`, body), made = async (type) => { const { id } = await http("POST", "/api/artifacts", { type }); clock += 10 * 60000; return id; };
+  // a whiteboard: the section and a sticky an arrow joins go, the rest can still be moved and recoloured
+  const w = await made("whiteboard");
+  const ids = (await tool("add_items", { id: w, items: [{ ref: "s", kind: "section", title: "S", x: 0, y: 0, w: 600, h: 400 }, { ref: "k", kind: "sticky", text: "k", section: "s", x: 40, y: 60 }, { ref: "z", kind: "sticky", text: "z", x: 900, y: 60 }, { kind: "connector", from: "k", to: "z" }] })).added.map((x) => x.id);
+  await tool("undo_change", { id: w, only: [ids[0], ids[2]] });
+  const left = (await http("GET", `/api/artifacts/${w}/board`)).board.items;
+  assert.deepEqual([left[ids[0]], left[ids[2]], left[ids[1]].parent], [undefined, undefined, undefined]);
+  assert.equal(typeof left[ids[3]].to.x, "number");
+  for (const ops of [[{ op: "item.update", id: ids[1], set: { x: 50 } }], [{ op: "item.update", id: ids[3], set: { color: "blue" } }]]) assert.equal((await post(w, "board/ops", { ops, client: "page" })).error, undefined);
+  // a design: a board taken back with its page
+  const d = await made("design"), html = (t) => `<h1>${t}</h1>`;
+  const page = (await tool("add_page", { id: d, name: "Second" })), pid = page.id || page.page?.id || page.page;
+  for (const n of ["Home", "Other"]) await T.call("add_board", { id: d, page: pid, name: n, html: html(n), w: 390, h: 844 });
+  clock += 10 * 60000;
+  await T.call("remove_page", { id: d, page: pid, force: true });
+  await tool("undo_change", { id: d, only: ["Home"] });
+  const c = (await http("GET", `/api/artifacts/${d}/canvas`)).canvas;
+  assert.ok(c.pages.some((p) => p.id === c.boards["Home.dc.html"].page), "the page is there again");
+  assert.equal(c.boards["Other.dc.html"], undefined);
+  assert.equal((await post(d, "canvas/ops", { ops: [{ op: "board.update", file: "Home.dc.html", set: { x: 70 } }], client: "page" })).error, undefined);
+  // a name two places have
+  const e = await made("design");
+  await T.call("add_board", { id: e, name: "Landing", title: "Home", html: html("L"), w: 390, h: 844 });
+  await T.call("add_board", { id: e, name: "Home", title: "Start", html: html("H"), w: 390, h: 844 });
+  await assert.rejects(T.call("undo_change", { id: e, only: ["Home"] }), /the name of 2 places .*"b:Landing\.dc\.html".*"b:Home\.dc\.html"/);
+  await assert.rejects(T.call("undo_change", { id: e, only: [] }), /only is a list/);
+  await tool("undo_change", { id: e, only: ["b:Home.dc.html"] });
+  assert.deepEqual(Object.keys((await http("GET", `/api/artifacts/${e}/canvas`)).canvas.boards), ["Landing.dc.html"]);
+  // refused because the person edited it since: the same words asked again mean the same write
+  const n = await made("design");
+  const notes = []; for (const t of ["one", "two", "three"]) { const r = await tool("add_note", { id: n, kind: "sticky", x: notes.length * 300, y: 0, text: t }); notes.push(r.id || r.note); }
+  await post(n, "canvas/ops", { ops: [{ op: "note.update", id: notes[2], set: { text: "three by PERSON" } }], client: "page" });
+  const [ch] = await tool("list_changes", { id: n });
+  await assert.rejects(T.call("undo_change", { id: n, change: ch.change, writes: 1 }), /with change: "[^"]+", writes: 1 and overlaps/);
+  assert.equal((await tool("list_changes", { id: n })).length, 1, "the change is whole again");
+  const undone = await tool("undo_change", { id: n, change: ch.change, writes: 1, overlaps: "keep" });
+  assert.equal(undone.places.length, 1, "the answer names what went back");
+  const texts = async () => Object.values((await http("GET", `/api/artifacts/${n}/canvas`)).canvas.notes).map((x) => x.text).sort();
+  assert.deepEqual(await texts(), ["one", "three by PERSON", "two"]);
+});
