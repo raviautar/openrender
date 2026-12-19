@@ -405,3 +405,25 @@ test("a look linked to a design system is checked, and keeps the system's colour
   assert.equal((await set({ system: now.system, tweaks: { corners: 4 } })).status, 200);
   assert.deepEqual((await b.get()).look, { ...now, tweaks: { corners: 4 } });
 });
+
+test("saved rows: all of them up to what a source gives, then the newest; a row with an id field of its own is found by its real one", async () => {
+  const b = await board(), dir = path.join(b.project, "rows", "data", "notes");
+  await b.write([{ op: "set", path: "datasets/notes", data: { title: "Notes", source: { kind: "store", path: "notes" } } }]);
+  fs.mkdirSync(dir, { recursive: true });
+  const then = Date.now() - 1e6;
+  for (let i = 0; i < 1000; i++) fs.writeFileSync(path.join(dir, `${(then + i).toString(36)}-aaaaaa.json`), JSON.stringify({ n: i }));
+  const added = (await b.rows({ op: "add", path: "notes", data: { n: "newest", id: "INV-1" } })).data.id;
+  await b.rows({ op: "set", path: "notes/target", data: { n: "named" } });
+  const all = await b.run("notes");
+  assert.equal(all.rows.length, 1002);
+  assert.equal(all.truncated, false);
+  assert.deepEqual(all.rows.find((r) => r.n === "newest"), { id: added, n: "newest", _id: "INV-1" });
+  assert.deepEqual(all.columns, ["id", "n", "_id"]);
+  // past the most a source gives: the oldest added go, and it says so
+  const { openDash } = await import("../lib/dash.mjs");
+  const few = await openDash({ store: S.app.store, maxRows: 3 }).run(b.id, "notes");
+  assert.deepEqual(few.rows.map((r) => r.n), [999, "newest", "named"]);
+  assert.equal(few.truncated, true);
+  await b.rows({ op: "delete", path: `notes/${all.rows.find((r) => r.n === "newest").id}` });
+  assert.equal((await b.run("notes")).rows.length, 1001);
+});
