@@ -92,7 +92,7 @@ export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, c
       return { id: s.id, file: s.file, undo };
     }
     case "undo.removed": {
-      if (typeof op.html !== "string") throw new Error("its words are not known");
+      if (typeof op.html !== "string") throw new Error("its words weren't kept");
       const { id, ...fields } = op.slide || {};
       checkId(id);
       checkFile(fields.file);

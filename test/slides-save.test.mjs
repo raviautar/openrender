@@ -197,7 +197,7 @@ test("another layout clicked while typing: the words are saved, the slide is not
   assert.equal(p.$("#layout-bar").hidden, true, "the layouts go as soon as there are words");
   p.click(card);
   await onServer(p, "slide-a.html", /My title/);
-  await until(() => p.toasts().some((t) => /Layout not changed/.test(t)), "it says so");
+  await until(() => p.toasts().some((t) => /Couldn't change the layout/.test(t)), "it says so");
   assert.match(await p.file("slide-a.html"), /My title/);
   assert.equal((await p.server()).slides[0].layout, "title");
   assert.equal(p.$("#layout-bar").hidden, true);
@@ -213,7 +213,7 @@ test("another layout for a slide an agent filled in a moment ago is refused, and
   const card = await layoutCard(p, "bullets");
   await fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.html", slide: "a", html: layoutHtml("title", { title: "From the agent" }) }] }) });
   p.click(card);
-  await until(() => p.toasts().some((t) => /Layout not changed/.test(t)));
+  await until(() => p.toasts().some((t) => /Couldn't change the layout/.test(t)));
   assert.match(await p.file("slide-a.html"), /From the agent/);
   await until(() => p.$("#layout-bar").hidden, "the layouts go");
   done(p);
@@ -348,9 +348,9 @@ test("a slide that can't be read is not copied, duplicated or deleted, and nothi
   p.net = (r) => (r.method === "GET" && /slide-a\.html(\?|$)/.test(r.url) ? "broken" : "up");
   p.in(() => p.deck.onChange("project/slide-a.html", { files: ["project/slide-a.html"] }));
   await slideMenu(p, 0, "Duplicate slide");
-  await until(() => p.toasts().some((t) => /Slide not duplicated: the slide can't be read right now/.test(t)));
+  await until(() => p.toasts().some((t) => /Couldn't duplicate the slide: the slide can't be read right now/.test(t)));
   await slideMenu(p, 0, "Delete slide");
-  await until(() => p.toasts().some((t) => /Slide not deleted/.test(t)));
+  await until(() => p.toasts().some((t) => /Couldn't delete the slide/.test(t)));
   assert.equal((await p.server()).slides.length, 2);
   p.net = "up";
   await slideMenu(p, 0, "Duplicate slide");
@@ -374,7 +374,7 @@ test("signed out, the sign-in page is never taken for a slide: nothing is copied
   };
   try {
     await slideMenu(p, 0, "Duplicate slide");
-    await until(() => p.toasts().some((t) => /Slide not duplicated: the slide can't be read right now/.test(t)));
+    await until(() => p.toasts().some((t) => /Couldn't duplicate the slide: the slide can't be read right now/.test(t)));
     assert.equal((await p.server()).slides.length, 1);
   } finally { globalThis.fetch = was; }
   done(p);
@@ -629,7 +629,7 @@ test("a show of slides nobody wrote on is said to be blank once it is over, and 
     await until(() => p.$(".player iframe"));
     p.key("Escape");
     await (wrote ? sleep(300) : until(() => p.toasts().length));
-    assert.equal(p.toasts().some((t) => /Nobody has written on these slides yet/.test(t)), !wrote);
+    assert.equal(p.toasts().some((t) => /These slides are still blank/.test(t)), !wrote);
     done(p);
   }
 });

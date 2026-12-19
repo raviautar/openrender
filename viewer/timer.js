@@ -56,7 +56,7 @@ export function initTimer(A, { readOnly = false } = {}) {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ms != null ? { action, ms } : { action }),
       });
       const j = await r.json().catch(() => null);
-      if (r.ok) take(j); else toast(j?.error || "The timer did not answer", { error: true });
+      if (r.ok) take(j); else toast(j?.error || "The timer didn't answer. Try again.", { error: true });
     } catch (e) { toast(e.message, { error: true }); }
     finally { T.busy = false; }
   }
