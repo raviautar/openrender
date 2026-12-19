@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 
-let srv, T, app;
-before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
+let srv, turn, app;
+before(async () => { srv = await startServer({ watch: false }); app = srv.app; turn = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
 after(async () => { await srv?.stop(); });
 
 const V = [["Region", "Shop", "Sales"], ["North", "A", 100], ["South", "B", 300]];
@@ -15,7 +15,7 @@ const set = (at, values) => ({ op: "cells.set", at, values }), col = (at) => ({ 
 function made(ops = [], values = V) {
   const id = app.store.create({ type: "sheet", title: "Book" }).id;
   app.sheets.ops(id, [set("A1", values), ...ops]);
-  const d = T.turnInto(id, "data").id, [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.columns);
+  const d = turn.turnInto(id, "data").id, [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.columns);
   return { id, d, key, source, then: (...ops) => app.sheets.ops(id, ops), read: async () => app.dash.run(d, key) };
 }
 // its three columns, whatever else came along
@@ -107,9 +107,82 @@ test("an empty corner, two columns of one name and dates as names are found agai
   assert.deepEqual(cells(await d.read(), d.source.columns), [["North", 1, 2], ["South", 3, 4]]);
 });
 
+// ---------- cells that are no table, found by their labels
+
+const said = (r) => r.rows.map((x) => Object.values(x).map((v) => v ?? "").join("|")).join(" / ");
+function loose(values, ops = []) {
+  const id = app.store.create({ type: "sheet", title: "Book" }).id;
+  app.sheets.ops(id, [set("A1", V), set("F10", values), ...ops]);
+  const d = makeTurn(id), [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.labels);
+  return { id, d, source, page: app.dash.read(d).files["index.html"], then: (...ops) => app.sheets.ops(id, ops), read: async () => app.dash.run(d, key) };
+}
+const makeTurn = (id) => turn.turnInto(id, "data").id;
+
+for (const [kind, values, want] of [["a number beside its label", [["Target", 2000]], "Target|2000"], ["a number under its label", [["Target"], [2000]], "Target / 2000"], ["a few of them", [["Target", 2000], ["Owner", "Finance"]], "Target|2000 / Owner|Finance"]]) {
+  test(`${kind}: rows and columns put in around it`, async () => {
+    for (const ops of [[row(1)], [row(5), row(5), row(5)], [col("A")], [row(1), set("A1", [["Sales of 2026"]]), col("A"), col("C")], [{ op: "rows.delete", at: 5, count: 2 }]]) {
+      const m = loose(values);
+      assert.equal(said(await m.read()), want);
+      m.then(...ops);
+      assert.equal(said(await m.read()), want, JSON.stringify(ops));
+    }
+    const m = loose(values);
+    m.then(row(1), { op: "cells.set", at: kind === "a number under its label" ? "F12" : "G11", values: [[2500]] });
+    assert.equal(said(await m.read()), want.replace("2000", "2500"), "and follows the number");
+  });
+}
+
+test("a label that is gone, or stands in two places: said, and no number", async () => {
+  let m = loose([["Target", 2000]]);
+  m.then(set("F10", [["Goal"]]));
+  let r = await m.read();
+  assert.equal(r.status, "error");
+  assert.match(r.message, /“Target” isn't on “.*” any more, so its number can't be told/);
+  m = loose([["Target", 2000]]);
+  m.then(set("F20", [["Target", 900]]));
+  assert.equal(said(await m.read()), "Target|2000", "the one that stayed where it was");
+  m.then(row(1));
+  r = await m.read();
+  assert.equal(r.status, "error");
+  assert.deepEqual(r.rows, []);
+  assert.match(r.message, /“Target” stands in 2 places/);
+  // the name of a column that has no number beside it is no second place
+  m = loose([["Target", 2000]]);
+  m.then(set("J1", [["Target", "Month"], ["a", "b"]]), row(1));
+  assert.equal(said(await m.read()), "Target|2000");
+});
+
+test("a row put in between or under them comes along, a label that changed is named", async () => {
+  const m = loose([["Target", 3000], ["Stretch", 2500], ["Owner", "Finance"]]);
+  m.then(row(11), set("F11", [["Floor", 1500]]), set("F14", [["Since", "May"]]), row(1));
+  assert.equal(said(await m.read()), "Target|3000 / Floor|1500 / Stretch|2500 / Owner|Finance / Since|May");
+  m.then(set("F11", [["Goal"]]));
+  const r = await m.read();
+  assert.equal(said(r), "Goal|3000 / Floor|1500 / Stretch|2500 / Owner|Finance / Since|May");
+  assert.match(r.message, /“Target” isn't there any more/);
+});
+
+test("a column put in between a label and its number", async () => {
+  const m = loose([["Target", 3000], ["Owner", "Finance"]]);
+  m.then(col("G"), col("G"));
+  assert.equal(said(await m.read()), "Target|||3000 / Owner|||Finance");
+});
+
+test("a number keeps its look when it moves, and one without words says it goes by its address", async () => {
+  const m = loose([["Margin", 0.25], ["Budget", 2000]], [{ op: "cells.format", range: "G10", fmt: "0.0%" }, { op: "cells.format", range: "G11", fmt: "€#,##0" }]);
+  m.then(row(1), row(12), set("F12", [["Cost", 5]]));
+  assert.equal(said(await m.read()), "Margin|25.0% / Cost|5 / Budget|€2,000");
+  assert.doesNotMatch(m.page, /by its place/);
+  const n = loose([[2000]]);
+  assert.deepEqual(n.source.labels, []);
+  assert.match(n.page, /Cell F10 of “.*”, by its place: with a row put in above, this shows what stands there then\./);
+  assert.equal(said(await n.read()), "2000");
+});
+
 test("a source with columns or until written wrong is refused", () => {
   const m = made(), put = (more) => app.dash.write(m.d, [{ op: "set", path: "datasets/x", data: { title: "X", source: { kind: "sheet", artifact: m.id, ...more } } }]);
   assert.throws(() => put({ columns: "Region" }), /source\.columns is the names/);
   assert.throws(() => put({ until: "end" }), /source\.until is "gap"/);
+  assert.throws(() => put({ labels: ["Target"] }), /source\.labels needs range/);
   put({ columns: ["Region"], until: "gap" });
 });

@@ -370,7 +370,7 @@ test("loose figures at the top of a sheet read as they do there", async () => {
   assert.equal(p.also.replace(/ /g, ""), "AlsointhesheetRevenue€12,000€12,000Margin25%30%Cost€9,000€8,400");
   // 2000 with a money sign is no year, so it names no column
   const q = await turned("Budget|2000 / Spent|1500 / Left|500", { f: { "B1:B3": "€0" } });
-  assert.match(q.also, /Budget ?€2,000 ?Spent ?€1,500 ?Left ?€500/);
+  assert.match(q.also, /Budget ?€2000 ?Spent ?€1500 ?Left ?€500/);
   assert.equal(q.lede, undefined);
 });
 
