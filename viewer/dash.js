@@ -101,7 +101,7 @@ export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", them
 
 const fmtShort = (v) => {
   if (v == null) return "—";
-  if (typeof v === "number") return Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : String(Math.round(v * 1000) / 1000);
+  if (typeof v === "number") return Math.abs(v) >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: 1 }) : String(Math.abs(v) < 0.1 ? Number(v.toPrecision(3)) : Math.round(v * 1000) / 1000);
   if (typeof v === "string") return v.length > 18 ? v.slice(0, 17) + "…" : v;
   if (Array.isArray(v)) return `${v.length} row${v.length === 1 ? "" : "s"}`;
   if (typeof v === "object") return "1 row";
@@ -501,6 +501,7 @@ export async function startDash(A, ctx = {}) {
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info); break;
+      case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
@@ -687,7 +688,8 @@ export async function startDash(A, ctx = {}) {
   function renderSub() {
     if (bare) return;
     const times = Object.values(S.docs.datasets || {}).map((d) => d.updated?.at).filter(Boolean);
-    for (const r of S.results.values()) if (r?.at) times.push(r.at);
+    // a file is as old as when it was added, however often it is read
+    for (const [id, r] of S.results) if (r?.at && S.docs.datasets?.[id]?.source?.kind !== "file") times.push(r.at);
     times.push(A.updatedAt);
     const last = times.filter(Boolean).sort().at(-1);
     const u = $(".dx-updated");
@@ -828,6 +830,15 @@ export async function startDash(A, ctx = {}) {
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
     if (info.source && !bare) openSources({ view: info.source, pick: info });
+  }
+  // The page was drawn again and what is picked says something else now, or is gone: the open panel follows, a closed
+  // one stays closed.
+  function onRepick(info) {
+    S.pick = info;
+    const p = S.panel;
+    if (p?.kind !== "sources" || !p.pick || p.editing) return;
+    p.pick = info;
+    renderSources();
   }
   function aboutText(info) {
     if (!info) return "";
@@ -1085,7 +1096,7 @@ export async function startDash(A, ctx = {}) {
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
     if (pick && (pick.kind === "figure" || pick.kind === "cell")) {
-      body += `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
+      body += pick.untied ? `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here. It isn't tied to one value of this source, so it isn't checked.</span></p>` : `<div class="dx-pick"><div class="dx-value">${esc(pick.value ?? pick.shown ?? "")}</div><div class="dx-field">${esc([pick.field, ...(pick.key || [])].filter(Boolean).join(", ") || "the value")}</div></div>`;
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
     const note = sourceNote(r);
@@ -1129,7 +1140,7 @@ export async function startDash(A, ctx = {}) {
     if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
   function resultHtml(v, hlRow, hlField) {
-    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
+    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) + (v.length > 50 ? `<p class="dx-muted dx-size">The first 50 of ${v.length.toLocaleString("en-US")} rows</p>` : "") : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
     if (v && typeof v === "object") return table(Object.keys(v), [v], { max: 1, hlRow: hlRow === -1 ? -1 : 0, hlField });
     return `<div class="dx-value big">${esc(cellText(v))}</div>`;
   }
@@ -1169,6 +1180,8 @@ export async function startDash(A, ctx = {}) {
     a.href = csvUrl(id);
     a.download = "";
     document.body.append(a); a.click(); a.remove();
+    const r = S.results.get(id);
+    if (r?.truncated) toast(`The file has the ${(r.rows || []).length.toLocaleString("en-US")} rows that came; there are more`, { ms: 6000 });
   }
   async function sourceAction(id, a, btn) {
     const p = S.panel, ds = S.docs.datasets?.[id], r = S.results.get(id);
