@@ -300,3 +300,10 @@ test("money typed without cents shows none, and a total of amounts shows cents w
   const e = createEngine(m);
   assert.deepEqual([3, 4, 5, 6, 7, 9, 10].map((r) => e.show("s1", r, 0).text), ["$9,650.75", "$9,300", "$9,550.75", "$9,550.75", "$7.25", "$103.50", "$6,167"]);
 });
+
+test("an amount in brackets is a negative one, typed, pasted or kept as text", () => {
+  typed([["(500)", -500, "-500"], ["($1,200.50)", -1200.5, "-$1,200.50"], ["$(40)", -40, "-$40"], ["(1,200)", -1200, "-1,200"], ["(5%)", -0.05, "-5%"], ["(0)", 0, "0"]]);
+  typed([["(€ 1.200,50)", -1200.5, "-€1.200,50"], ["(2,5)", -2.5, "-2,5"]], "nl-NL");
+  for (const t of ["(12-10-2026)", "(8:30)", "(see note 5)", "(500", "()", "(-5)", "(1)(2)", "tel (020) 5"]) assert.equal(parseInput(t).v, t);
+  table([["(500)", 700]], [["=SUM(A1+B1)", 200], ["=VALUE(A1)", -500]]);
+});

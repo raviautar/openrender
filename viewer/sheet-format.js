@@ -445,6 +445,11 @@ export function parseInput(text, locale = "en-US") {
   if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
   const d = parseDate(t, locale);
   if (d) return d;
+  // an amount in brackets is a negative one, as in bookkeeping: (500), ($1,200.50), $(40)
+  if ((m = /^([$€£¥]?)\s*\(([^()+-]*\d[^()+-]*)\)\s*([€£]?)$/.exec(t))) {
+    const p = parseInput(`${m[1]}${m[2]}${m[3]}`, locale);
+    if (typeof p.v === "number" && !isDateFormat(p.fmt)) return { ...p, v: p.v && -p.v };
+  }
   return { v: s };
 }
 
