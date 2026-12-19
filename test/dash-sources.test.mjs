@@ -11,7 +11,7 @@ import http from "node:http";
 import net from "node:net";
 import {
   sniffDelimiter, parseCsv, rowsOfJson, checkRule, valuesFor, blanksOf, fetchText, isPrivateAddress, bindQuery, sqlitePath,
-  runSource, loadSqlite, toCsv, parseAs,
+  runSource, loadSqlite, toCsv, parseAs, decodeText,
 } from "../lib/dash-sources.mjs";
 import { startServer } from "./helpers.mjs";
 
@@ -291,4 +291,80 @@ test("a sheet's amounts stay numbers whatever colour or currency their format ha
     const row = S.app.sheets.rows(sheet.id).rows[0];
     fmts.forEach((f, i) => assert.equal(row[`c${i}`], dates[f] ?? 45356.5, f));
   } finally { await S.stop(); }
+});
+
+test("bytes as text: UTF-8, UTF-16, Windows-1252 and Mac Roman each read as what they are", async () => {
+  const utf16be = (s) => Buffer.from(s, "utf16le").swap16();
+  assert.equal(decodeText(Buffer.from("\uFEFFMünchen;€")), "München;€");
+  assert.equal(decodeText(new Uint8Array(Buffer.from("Köln"))), "Köln");
+  assert.equal(decodeText(Buffer.from("\uFEFFKöln\t€", "utf16le")), "Köln\t€");
+  assert.equal(decodeText(utf16be("\uFEFFKöln\t€")), "Köln\t€");
+  assert.equal(decodeText(Buffer.from("name\tamount\nKöln\t3\n", "utf16le")), "name\tamount\nKöln\t3\n", "no mark");
+  assert.equal(decodeText(utf16be("name\tamount\n")), "name\tamount\n");
+  assert.equal(decodeText(Buffer.from([0x4d, 0xfc, 0x6e, 0x3b, 0x80, 0x20, 0x93, 0x61, 0x94])), "Mün;€ “a”", "Windows-1252, its euro sign and curly quotes too");
+  assert.equal(decodeText(Buffer.from([0x4d, 0x9f, 0x6e, 0x0d, 0x61])), "Mün\ra", "a Mac's, whose lines end in CR alone");
+  assert.equal(decodeText(Buffer.from([0xd0, 0xd2]), "windows-1251"), "РТ", "what came with it says");
+  assert.equal(decodeText(Buffer.from([0x80]), "iso-8859-1"), "€");
+  assert.equal(decodeText(Buffer.from([0xfc]), "no-such-charset"), "ü");
+  assert.equal(decodeText(Buffer.from("Köln"), "iso-8859-1"), "Köln", "UTF-8 sent as Latin-1");
+  assert.equal(decodeText(Buffer.concat([Buffer.from("Köln, Zürich, "), Buffer.from([0xc3])])), "Köln, Zürich, \uFFFD", "one broken byte doesn't spoil the rest");
+  assert.equal(decodeText(Buffer.alloc(0)), "");
+
+  const latin = Buffer.from("Stadt;Umsatz\nMünchen;12\n", "latin1"), rows = [{ Stadt: "München", Umsatz: "12" }];
+  assert.deepEqual((await runSource({ kind: "file", url: "/_blob/x", name: "a.csv" }, { readBlob: () => latin })).rows, rows);
+  const T = await listenHere((q, r) => { r.writeHead(200, { "content-type": q.url === "/ru" ? "text/csv; charset=windows-1251" : "text/csv" }); r.end(q.url === "/ru" ? Buffer.from([0x61, 0x0a, 0xd0, 0xd2, 0x0a]) : latin); });
+  const env = { OPENRENDER_DATA_HOSTS: "127.0.0.1" };
+  try {
+    assert.deepEqual((await runSource({ kind: "url", url: `http://127.0.0.1:${T.port}/` }, { env })).rows, rows);
+    assert.deepEqual((await runSource({ kind: "url", url: `http://127.0.0.1:${T.port}/ru` }, { env })).rows, [{ a: "РТ" }]);
+  } finally { await T.close(); }
+
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const sheet = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "Cities" }) })).json();
+    const r = await fetch(`${S.url}/api/artifacts/${sheet.id}/sheet/import?format=csv&name=cities.csv`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: latin });
+    assert.ok(r.ok);
+    assert.deepEqual(S.app.sheets.rows(sheet.id, { sheet: (await r.json()).sheet }).rows, [{ Stadt: "München", Umsatz: 12 }], "a sheet's import too");
+  } finally { await S.stop(); }
+});
+
+test("CSV as spreadsheets save it: breaks in a header, a sep= line, blank lines, CR line ends, empty and repeated columns", () => {
+  const is = (text, columns, rows, why) => assert.deepEqual(parseCsv(text), { columns, rows }, why);
+  is('"Betrag\n(EUR)";"Name, voll";Ort\n"1,5";Ann;Bonn\n', ["Betrag\n(EUR)", "Name, voll", "Ort"], [{ "Betrag\n(EUR)": "1,5", "Name, voll": "Ann", Ort: "Bonn" }]);
+  for (const sep of ["sep=;\n", '"sep=;"\r\n', "\uFEFFSEP=;\r"]) is(`${sep}a,b;c\n1;2\n`, ["a,b", "c"], [{ "a,b": "1", c: "2" }], JSON.stringify(sep));
+  is("sep=|\na|b\n1|2\n", ["a", "b"], [{ a: "1", b: "2" }]);
+  assert.deepEqual(parseAs("sep=\t\na\tb\n1\t2\n", "tsv").rows, [{ a: "1", b: "2" }]);
+  is("\r\n \n;;\nname;amount\nAnn;3\n", ["name", "amount"], [{ name: "Ann", amount: "3" }]);
+  is("a;b\r1,5;2,5\r", ["a", "b"], [{ a: "1,5", b: "2,5" }]);
+  is("a,b\n1,2\n,\n\n3,\n,\n", ["a", "b"], [{ a: "1", b: "2" }, { a: "3", b: null }], "a row with nothing in it is none");
+  is("a\n1\n\n3\n", ["a"], [{ a: "1" }, { a: null }, { a: "3" }], "in one column it is an empty cell");
+  is("Amount,Amount,Amount_2\n1,2,3\n", ["Amount", "Amount_3", "Amount_2"], [{ Amount: "1", Amount_3: "2", Amount_2: "3" }]);
+  is("a,__proto__\n1,2\n", ["a", "__proto__"], [Object.fromEntries([["a", "1"], ["__proto__", "2"]])]);
+  is('Size 5",b,c\n1,2,3\n', ['Size 5"', "b", "c"], [{ 'Size 5"': "1", b: "2", c: "3" }], "a quote inside a word opens nothing");
+  is("\n\n", [], []);
+});
+
+test("a CSV says which rows don't fit its header, and where a quote is never closed", async () => {
+  const run = (text, name = "a.csv") => runSource({ kind: "file", url: "/_blob/x", name }, { readBlob: () => Buffer.from(text) });
+  const one = await run("name,amount\nAnn,5\nBob,1,234\n");
+  assert.equal(one.status, "ok");
+  assert.deepEqual(one.rows, [{ name: "Ann", amount: "5" }, { name: "Bob", amount: "1" }]);
+  assert.match(one.message, /^row 3 has more cells than the header/);
+  assert.match((await run("sep=,\na\n1\n\n2,x\n3,y\n")).message, /^2 rows have more cells .*the first is row 5\)/);
+  assert.match((await run("a\tb\n1\t2\t3\n", "a.tsv")).message, /^row 2 has more cells/);
+  const open = await run('name,amount\nAnn,5\n"Bob,1\nCid,2\n');
+  assert.deepEqual(open.rows.at(-1), { name: "Bob,1\nCid,2\n", amount: null });
+  assert.match(open.message, /^a quote in row 3 is never closed/);
+  assert.match((await run('a,b\n1,2,3\n4,"x""\n')).message, /^row 2 has more cells.*; a quote in row 3 is never closed/);
+  for (const fine of ["a,b\n1,2,,\n3\n", 'a,b\n"x ""y""\n",""\n5",6"\n', 'a,b\n1,"2"', ""]) assert.equal((await run(fine)).message, null, JSON.stringify(fine));
+});
+
+test("a CSV past the row limit is cut, and says so", async () => {
+  const run = (n, name) => runSource({ kind: "file", url: "/_blob/x", name }, { readBlob: () => Buffer.from("n\n" + "1\n".repeat(n)) });
+  for (const name of ["a.csv", "a.tsv"]) {
+    const over = await run(50001, name);
+    assert.deepEqual([over.rows.length, over.truncated], [50000, true], name);
+  }
+  const full = await run(50000, "a.csv");
+  assert.deepEqual([full.rows.length, full.truncated], [50000, false]);
 });
