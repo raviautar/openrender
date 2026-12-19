@@ -115,6 +115,32 @@ test("play mode: open, follow a link, browser back, Fill and Fit, back to the ca
   assert.deepEqual(gone, ["p1"]);
 });
 
+test("Play gives the keyboard to the board once it is there, and back to what opened it", () => {
+  const stage = document.createElement("main"), opener = document.createElement("button");
+  document.body.append(stage, opener);
+  const proto = Object.getPrototypeOf(stage), was = proto.focus;
+  proto.focus = function () { document.activeElement = this; };
+  const P = initPlay({ stage, canvas: { boards }, pageOf: (b) => b.page, boardsFor: () => [], boardUrl: (f) => f, go() {}, showBoard() {} });
+  for (const [from, to] of [[opener, opener], [document.body, stage]]) {
+    document.activeElement = from;
+    P.open("Home.dc.html");
+    assert.equal(document.activeElement, from, "not before it is there: the page still hears the arrows");
+    P.frame.dispatchEvent({ type: "load", target: P.frame });
+    assert.equal(document.activeElement, P.frame);
+    P.back();
+    assert.equal(document.activeElement, to);
+  }
+  // A field in use keeps it.
+  const field = document.createElement("input");
+  P.open("Home.dc.html");
+  document.activeElement = field;
+  P.frame.dispatchEvent({ type: "load", target: P.frame });
+  assert.equal(document.activeElement, field);
+  P.back();
+  proto.focus = was;
+  document.activeElement = undefined;
+});
+
 test("Play ▾ puts the static artboards under their page's name when they are on more than one page", () => {
   const order = Object.entries(boards).map(([file, b]) => ({ file, b, page: b.page }));
   const names = { p1: "1 · Gallery", p2: "2 · Editing" };

@@ -173,6 +173,13 @@ export function initPlay(D) {
       frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
       frame.title = b.title || file;
       frame.src = D.boardUrl(file);
+      // The keyboard goes to the board once it is there; until then the page hears the keys (→ pressed twice). A menu or a
+      // field in use keeps it.
+      if (!was) P.had = document.activeElement;
+      frame.addEventListener("load", () => {
+        const at = document.activeElement;
+        if (P.frame === frame && (!at || at === document.body || at === P.had || at === D.stage)) frame.focus({ preventScroll: true });
+      });
       holder.replaceChildren(frame);
       P.frame = frame;
     }
@@ -221,6 +228,10 @@ export function initPlay(D) {
     left.hidden = right.hidden = true;
     document.body.classList.remove("play-open", "play-fill", "play-changing");
     if (document.fullscreenElement === stageEl) document.exitFullscreen?.().catch?.(() => {});
+    // Back to what opened it, or the canvas.
+    const had = P.had && P.had !== document.body && P.had.isConnected ? P.had : D.stage;
+    P.had = null;
+    had?.focus?.({ preventScroll: true });
   }
 
   // ← : back to the canvas, on the board's page.
