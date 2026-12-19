@@ -71,6 +71,31 @@
   var quiet = function (name, answer) { return function (t) { say("error", { kind: "blocked", message: name + "() doesn't work in a render" + (t ? ": “" + str(t, 120) + "”" : "") + ". Show the question in the page itself." }); return answer; }; };
   try { window.alert = quiet("alert"); window.confirm = quiet("confirm", false); window.prompt = quiet("prompt", null); window.print = quiet("print"); } catch (e) {}
 
+  // No browser has a policy that stops WebRTC, which talks to any address. Taking it away stops code that just uses it,
+  // not code that digs a fresh one out of a frame of its own (lib/code-frame.mjs says what that means).
+  ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCIceTransport", "RTCDtlsTransport"].forEach(function (k) { try { if (k in window) Object.defineProperty(window, k, { value: undefined, configurable: false }); } catch (e) {} });
+
+  // Copying goes through the page, which shows the person what was copied.
+  var copies = {}, nCopy = 0;
+  var copyText = function (t) {
+    return new Promise(function (ok, no) {
+      var id = "c" + (++nCopy);
+      copies[id] = function (yes) { delete copies[id]; if (yes) ok(); else no(new DOMException("Copying works right after a click.", "NotAllowedError")); };
+      setTimeout(function () { if (copies[id]) copies[id](false); }, 3000);
+      say("copy", { id: id, text: String(t) });
+    });
+  };
+  try {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText = copyText;
+      navigator.clipboard.write = function (items) {
+        var it = items && items[0];
+        if (!it || !it.types || it.types.indexOf("text/plain") < 0) return Promise.reject(new DOMException("A render can copy text only.", "NotAllowedError"));
+        return it.getType("text/plain").then(function (b) { return b.text ? b.text() : String(b); }).then(copyText);
+      };
+    }
+  } catch (e) {}
+
   // ---------- links and files to save: the page asks the person first
 
   var nativeFetch = window.fetch ? window.fetch.bind(window) : null;
@@ -112,6 +137,7 @@
   window.addEventListener("message", function (ev) {
     var m = ev.data;
     if (ev.source !== host || !m || m.or !== 1 || m.ch !== "frame") return;
+    if (m.type === "copied" && copies[m.id]) copies[m.id](m.ok === true);
     if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
     if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }
     if (m.type === "anchor" && document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();

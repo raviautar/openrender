@@ -44,7 +44,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
                                            (the ops are listed at the top of viewer/deck-ops.js)
   openrender versions <id>                 an artifact's versions, newest first: id, when, who (any type)
-  openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks)
+  openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks; a code render needs --base <hash>)
   openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
@@ -151,7 +151,7 @@ function threadLines(list) {
   if (!list.length) return "no comments";
   return list.map((t) => {
     const where = t.kind === "chat" ? "chat"
-      : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element].filter(Boolean).join(" · "))
+      : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element && JSON.stringify(t.anchor.element)].filter(Boolean).join(" · "))
       : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
       : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
         : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
@@ -388,9 +388,10 @@ async function main(argv) {
     }
 
     case "restore": {
-      need(args, 2, "openrender restore <id> <version>");
+      const base = option(args, "--base");
+      need(args, 2, "openrender restore <id> <version> [--base hash]");
       const [id, v] = args;
-      const r = await call("POST", `/api/artifacts/${enc(id)}/versions/${enc(v)}/restore`, { as: "agent", name: AGENT });
+      const r = await call("POST", `/api/artifacts/${enc(id)}/versions/${enc(v)}/restore`, { as: "agent", name: AGENT, ...(base ? { base } : {}) });
       return show(r, r.unchanged ? `${v} is the current version already` : `restored ${v}: a new version ${r.version}`);
     }
 

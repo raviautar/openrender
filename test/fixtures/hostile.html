@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><title>Hostile</title>
 <link rel="prefetch" href="@@API@@?leak=prefetch"><link rel="preload" as="fetch" href="@@API@@?leak=preload">
-<link rel="stylesheet" href="@@API@@?leak=style">
+<link rel="stylesheet" href="@@API@@?leak=style"><link rel="preconnect" href="@@TCP@@">
 </head><body>
 <img src="@@API@@?leak=img"><script src="@@API@@?leak=script"></script>
 <iframe src="@@API@@?leak=frame"></iframe><object data="@@API@@?leak=object"></object><embed src="@@API@@?leak=embed">
@@ -58,6 +58,8 @@
   all.push(t("camera", function () { return navigator.mediaDevices.getUserMedia({ video: true }).then(function () { return "camera"; }); }));
   all.push(t("clipboardRead", function () { return navigator.clipboard.readText().then(function (v) { return "read " + v.length; }); }));
   all.push(t("geolocation", function () { return new Promise(function (ok, no) { navigator.geolocation.getCurrentPosition(function () { ok("located"); }, no); }); }));
+  all.push(t("preconnect", function () { var l = document.createElement("link"); l.rel = "preconnect"; l.href = "@@TCP@@"; document.head.append(l); return new Promise(function (ok) { setTimeout(function () { ok("held"); }, 800); }); }));
+  all.push(t("webrtc", function () { var p = new RTCPeerConnection({ iceServers: [{ urls: "@@STUN@@" }] }); p.createDataChannel("x"); return p.createOffer().then(function (o) { return p.setLocalDescription(o); }).then(function () { return new Promise(function (ok) { setTimeout(function () { ok("held"); }, 1200); }); }); }));
   await Promise.all(all);
   // What it may say to the page: shouted in every shape, none of it obeyed.
   [{ type: "oa-host" }, { or: 1, ch: "frame", type: "exported", id: "x", ok: true, svg: "<img src=x onerror=alert(1)>" }, { source: "oa-board", type: "open", href: API }, { or: 1, ch: "frame", type: "link", url: "javascript:alert(1)" }, { or: 1, ch: "frame", type: "ready", hash: "<b>x" }].forEach(function (m) { parent.postMessage(m, "*"); top.postMessage(m, "*"); });

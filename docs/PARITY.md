@@ -81,7 +81,7 @@ browser yet.
 
 | Feature | Status |
 | --- | --- |
-| Web pages: one HTML file, up to 23 MB, run in a sandbox with no access to OpenRender, storage or other servers | ✅ scripts and styles from the hosts Claude's docs list (cdnjs, jsdelivr, unpkg, code.jquery.com, cdn.tailwindcss.com, cdn.plot.ly), fonts from Google Fonts |
+| Web pages: one HTML file, up to 23 MB, run in a sandbox that can't reach OpenRender, its storage or the page around it, and can't ask other servers for anything | ✅ scripts and styles from the hosts Claude's docs list (cdnjs, jsdelivr, unpkg, code.jquery.com, cdn.tailwindcss.com, cdn.plot.ly), fonts from Google Fonts |
 | React components: one default export, JSX or TypeScript, Tailwind v3 classes | ✅ the libraries are kept here, so they work offline: lucide-react, recharts, d3, chart.js, plotly, three, lodash, mathjs, papaparse, xlsx, mammoth, tone, tensorflow and shadcn/ui |
 | SVGs and Mermaid diagrams, with pan, zoom and fit | ✅ download as SVG or PNG |
 | Code files in any language, with colours | ✅ over 60 languages; any other is kept as plain text |

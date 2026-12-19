@@ -6,7 +6,7 @@
 - React components run offline with the libraries people use in Claude's (Tailwind classes, shadcn/ui, lucide-react, recharts, d3, three, mathjs and more), compiled on your computer.
 - An error in a render shows in a panel with its line, and "Ask the agent to fix it" puts it in the chat for you to send.
 - Every change to a code render is a version. An older one has a Changes view: what it changed, or how it differs from now.
-- The code in a render can't reach OpenRender, your other renders or the web. Opening a link or saving a file for it asks you first.
+- The code in a render can't reach OpenRender, your other renders or the page around it, and can't ask other servers for anything. Opening a link or saving a file for it asks you first.
 - For agents: `create_code`, `get_code`, `write_code`, `edit_code`, `check_code` and `diff_code`, the same from the command line, and a code skill. A write made from an old copy is refused, so it can't replace your edit.
 - Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
 - Designs, smaller things: toasts sit above the bottom tool bar instead of over its tools; the zoom menu's names and keys match the shortcuts (⌘+, ⌘−, Fit artboards ⇧1) and it has Zoom to selection; Move to page has New page; deleting the page you're on opens the one that took its place, not the first; Play on canvas shows only for boards that do something when clicked; Resolve all asks first when there's more than one comment.

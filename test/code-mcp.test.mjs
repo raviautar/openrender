@@ -258,7 +258,8 @@ test("diff_code, list_versions and restore_version", async () => {
   assert.deepEqual(list.map((v) => v.version), [c.version, b.version, a.version], "each agent write is a version");
   assert.match(list[0].by, /Test agent \(agent\)/);
   assert.match(list[0].changes, /1 line added, 1 removed/);
-  const r = await C.ok("restore_version", { id, version: a.version });
+  await C.no("restore_version", { id, version: a.version }, /send base/);
+  const r = await C.ok("restore_version", { id, version: a.version, base: (await codeOf(id)).hash });
   assert.equal(r.restored, a.version);
   assert.equal((await codeOf(id)).text, "let a = 1;\nlet b = 2;\n");
 });
