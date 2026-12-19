@@ -209,7 +209,7 @@ export function followOps(ops, moves, book) {
     let mine = [op.sheet != null && typeof op.sheet === "string" ? { ...op, sheet: idOf(op.sheet) } : op];
     for (const m of moves) {
       const ctx = { m, names: called, idOf: (ref) => idsIn({ sheets: [...called].map(([id, name]) => ({ id, name })) })(ref), gone };
-      mine = mine.flatMap((o) => followOp(o, ctx));
+      mine = past(mine, [m], ctx);
       if (isRename(m)) called.set(m.sheet, m.to);
     }
     out.push(...mine);
@@ -221,6 +221,19 @@ export function followOps(ops, moves, book) {
   return { ops: out, gone, moves };
 }
 
+// Ops, one after the other, past moves: one that moves rows itself changes what the moves are to the next (an op that came
+// apart into two of them, say).
+function past(ops, moves, ctx) {
+  const out = [];
+  for (const op of ops) {
+    let mine = [op];
+    for (const m of moves) mine = mine.length === 1 ? followOp(mine[0], { ...ctx, m }) : past(mine, [m], ctx);
+    out.push(...mine);
+    const own = ops.length > 1 && shiftOf(op, ctx.idOf);
+    if (own) moves = cross(moves, [own]).moves;
+  }
+  return out;
+}
 function followOp(op, { m, names, idOf, gone }) {
   if (m.of) return [op];
   if (m.back) { if (op.op !== "undo.deleted" && [op.sheet, op.fromSheet].some((s) => s != null && idOf(s) === m.sheet)) lost("its tab was deleted and put back meanwhile"); return [op]; }
