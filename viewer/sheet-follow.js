@@ -345,6 +345,7 @@ function followOp(op, { m, names, idOf, gone }) {
       if (!rows && op.col != null && op.op.startsWith("filter.")) { const i = index(placeOf("cols", op.col)); if (i == null) return []; n.col = placeAs("cols", i, op.col); }
       return [n];
     }
+    case "freeze": return [op[axis] > at ? { ...op, [axis]: Math.min(rows ? 100 : 26, Math.max(at, op[axis] + count)) } : op];      // as frozen rows go along in shiftSheet
     default: return [op];
   }
 }
