@@ -429,6 +429,29 @@ test("random words composed on Android read as the keyboard had them, with the c
   }
 });
 
+// (One between two others can lose every word it was found by; it then says so and stays to look at, about 1 in 100.
+// Before, any two changes around added words did that: 1 in 5.)
+test("several suggestions in one sentence can be accepted in any order, and none lands in the wrong place", () => {
+  let lost = 0;
+  const R = dice(3), base = "We will ship the new app next week to every user of the team", words = base.split(" ");
+  for (let run = 0; run < 200; run++) {
+    const d = suggesting(base + "\n");
+    for (let k = 2 + R(3); k > 0; k--) {
+      const w = words[R(words.length)], at = (" " + d.shown().replace(/[[\]~]/g, "") + " ").indexOf(` ${w} `), how = R(3);
+      if (at < 0) continue;
+      if (!how) { d.caret(0, at); d.type("very "); } else { d.select(0, at, 0, at + w.length); if (how === 1) d.type("ZZ"); else d.back(); }
+    }
+    const want = reads(d), blocks = parseDoc(base + "\n"), order = [...d.S.items].sort(() => R(3) - 1);
+    try { for (const s of order) acceptInto(blocks, s); } catch (e) { assert.match(e.message, /no longer there/); lost++; continue; }
+    assert.equal(plainOf(blocks[0]), want, `${d.shown()} in the order ${order.map((s) => `${s.quote}>${s.text}`).join(", ")}`);
+  }
+  assert.ok(lost <= 6, `${lost} of 200 lost their place`);
+});
+test("a suggested word whose line was rewritten around it isn't put somewhere else", () => {
+  const s = { kind: "text", quote: "", text: "very ", before: "We are ", after: "happy to see you", hint: 0, blockText: "We are happy to see you" };
+  assert.equal(placeOf(parseDoc("Something quite different\n\nAnd one more line\n"), s), null);
+});
+
 // ---------- saving suggestions
 
 test("a suggestion made offline isn't lost: it is sent once the server is back, and says so once", async () => {

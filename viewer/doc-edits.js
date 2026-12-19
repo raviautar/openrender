@@ -299,6 +299,18 @@ export function locate(blocks, an) {
       if (!before && !after && (p === (an.blockText || "") || bi === an.hint)) consider(0);
     }
   });
+  // An insertion point with a change on both sides of it since (the suggestions before and after it in the sentence were
+  // accepted): where the words right beside it still are.
+  if (!best && !quote && (before || after)) blocks.forEach((b, bi) => {
+    if (!isText(b)) return;
+    const p = plainOf(b), here = bi === an.hint;
+    for (let k = 0; k <= p.length; k++) {
+      if (p[k - 1] !== before[before.length - 1] && p[k] !== after[0]) continue;
+      const n = suffixMatch(p.slice(Math.max(0, k - CTX), k), before) + prefixMatch(p.slice(k, k + CTX), after);
+      const edge = here && (!before && !k || !after && k === p.length) ? 4 : 0;          // still the line's very start or end
+      if (n && n + edge >= Math.min(here ? 7 : 10, before.length + after.length) && (!best || n + here > best.score)) best = { bi, start: k, end: k, score: n + here };
+    }
+  });
   if (!best) return null;
   // An insertion with context needs some of it to match.
   if (!quote && (before || after) && best.score < Math.min(4, before.length + after.length)) return null;
