@@ -7,9 +7,16 @@ const { document } = makeWindow();
 const vv = { height: 714, offsetTop: 0, scale: 1, addEventListener() {} };
 Object.defineProperty(globalThis, "navigator", { value: { userAgent: "iPhone", platform: "iPhone" }, configurable: true });
 Object.assign(globalThis, { document, window: globalThis, addEventListener() {}, innerWidth: 402, innerHeight: 714, screen: { width: 402, height: 874 }, scrollY: 0, visualViewport: vv, matchMedia: () => ({ matches: true, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} }, location: { pathname: "/", search: "", hash: "" } });
-const { keyboardUp, shownBottom, shownTop } = await import("../viewer/ui.js");
+const { keyboardUp, shownBottom, shownTop, newItems, leaveOut } = await import("../viewer/ui.js");
 const is = (innerH, height, offsetTop = 0, scrollY = 0, scale = 1) => { Object.assign(globalThis, { innerHeight: innerH, scrollY }); Object.assign(vv, { height, offsetTop, scale }); };
 
+test("New offers every type, and on a server that doesn't keep some, only the others", () => {
+  const all = newItems(() => {}).map((x) => x.label);
+  assert.ok(all.includes("Code") && all.includes("Animation"));
+  leaveOut(undefined); assert.deepEqual(newItems(() => {}).map((x) => x.label), all);
+  leaveOut(["code", "motion"]);
+  assert.deepEqual(newItems(() => {}).map((x) => x.label), all.filter((x) => x !== "Code" && x !== "Animation"));
+});
 test("a keyboard that makes the window itself shorter is still a keyboard", () => {
   is(714, 714); assert.equal(keyboardUp(), false); assert.equal(shownBottom(), 714);
   is(550, 484); assert.equal(keyboardUp(), true); assert.equal(shownBottom(), 424);

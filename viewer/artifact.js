@@ -5,7 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads } from "./threads.js";
 import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
@@ -51,6 +51,7 @@ let HOME = "/", HOSTED = false;
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 fetch("/api/info").then((r) => r.json()).then((i) => {
   HOSTED = !!i.hosted;
+  leaveOut(i.not);
   OPENED_AS = i.user?.id ? i.user : null;
   if (typeof i.home === "string" && i.home.startsWith("/")) HOME = i.home;
   for (const a of document.querySelectorAll("[data-home]")) a.setAttribute("href", HOME);

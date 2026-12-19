@@ -185,9 +185,12 @@ export const MENU_ORDER = [...TILE_ORDER, "design-system"];
 // What a render is called: a code render by its kind ("React component").
 export const oneOf = (a) => (a?.type === "code" && KINDS[a.kind]?.one) || TYPES[a?.type]?.one || a?.type || "";
 // The New menu everywhere: a row per type; Code opens its kinds. make(type, kind) makes it.
+// leaveOut: the types the server doesn't keep (/api/info not: the hosted site has no code and no animations) are no rows.
+const AWAY = new Set();
+export const leaveOut = (types) => { for (const t of Array.isArray(types) ? types : []) AWAY.add(t); };
 export function newItems(make) {
   const ink = (t) => `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`;
-  return MENU_ORDER.map((t) => ({
+  return MENU_ORDER.filter((t) => !AWAY.has(t)).map((t) => ({
     label: TYPES[t].one, iconHtml: ink(t), disabled: !TYPES[t].creatable, badge: TYPES[t].creatable ? null : "Soon",
     ...(t === "code" ? { items: codeItems(make) } : { onSelect: () => make(t) }),
   }));

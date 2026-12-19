@@ -199,5 +199,7 @@ test("the hosted site says no in plain words", async () => {
   try {
     for (const type of ["motion", "animation"]) { const r = await s.j("POST", "/api/artifacts", { type }); assert.equal(r.status, 400); assert.match(r.data.error, /Animations work in OpenRender on your own computer\. The hosted site doesn't keep them yet\./); }
     assert.equal((await s.j("GET", "/api/artifacts")).data.filter((a) => a.type === "motion").length, 0);
+    // and its pages are told beforehand, so New and the palette offer neither there (viewer/ui.js leaveOut)
+    assert.deepEqual((await s.j("GET", "/api/info")).data.not, ["code", "motion"]);
   } finally { await s.stop(); }
 });
