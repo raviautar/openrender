@@ -123,3 +123,20 @@ test("a chat message not sent yet is in the box again after Escape and on the ne
   c.close(); c.open();
   assert.equal(box().value, "");
 });
+
+test("the chat says that a message waits for the agent, until the agent answered; closed from inside, its button has the focus", async () => {
+  const T = createThreads(id), c = initChat(T), panel = () => document.querySelector("#chat-panel"), btn = document.querySelector("#chat-btn");
+  panel()?.remove();      // the test before's
+  const t = await T.create({ kind: "chat", text: "Make it blue" });
+  c.open();
+  assert.match(panel().textContent, /Make it blue[\s\S]*Waiting for your agent/);
+  await realFetch(`${S.url}/api/artifacts/${id}/comments/${t.id}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Done", as: "agent", name: "Codex" }) });
+  await T.load();
+  assert.match(panel().textContent, /Done/);
+  assert.doesNotMatch(panel().textContent, /Waiting for your agent/);
+  let focused = null;
+  btn.focus = () => { focused = btn; };
+  Object.defineProperty(document, "activeElement", { get: () => panel()?.querySelector("textarea") || null, configurable: true });
+  c.close();
+  assert.equal(focused, btn);
+});

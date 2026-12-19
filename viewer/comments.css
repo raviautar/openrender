@@ -148,6 +148,7 @@ body.chat-open .c-panel { right: 370px; }
 .chat-head .title { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; }
 .chat-log { flex: 1; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; user-select: text; }
 .chat-empty { margin: auto 8px; color: var(--muted); font-size: 13px; text-align: center; }
+.chat-empty.waits { margin: 10px 8px; font-size: 12.5px; }
 .chat-msg { display: flex; flex-direction: column; max-width: 92%; }
 .chat-msg.person { align-self: flex-end; align-items: flex-end; }
 .chat-msg .bubble {

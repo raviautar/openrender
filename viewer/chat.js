@@ -95,6 +95,9 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
         <div class="bubble">${esc(m.text)}</div>
       </div>`;
     }
+    // Nobody answered the last message yet: nothing reads it until the agent is asked to.
+    const last = msgs.at(-1);
+    if (last && last.m.author?.kind !== "agent" && !last.t.resolved) html += `<p class="chat-empty waits">Waiting for your agent. It reads this when you ask it to: “Read the chat on this render.”</p>`;
     log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
     if (atBottom || !html) log.scrollTop = log.scrollHeight;
   }
