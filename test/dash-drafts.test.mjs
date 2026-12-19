@@ -184,7 +184,42 @@ test("an agent sees drafts in get_dashboard, writes into one with edit_dashboard
   } finally { await C.end(); }
 });
 
+const AGENT = { as: "agent", name: "Writer" };
+const file = (p, text, more = {}) => ({ op: "set", path: p, data: { text }, ...more });
 const SRC = (p) => ({ kind: "store", path: p });
+
+// A dashboard of its own for a test: its page, app.js, a source and a filter's default.
+async function board(title) {
+  const bid = (await api("POST", "/api/artifacts", { type: "data", title })).data.id;
+  const at = `/api/artifacts/${bid}/dash`;
+  const b = {
+    id: bid, dir: path.join(S.dataDir, "artifacts", bid),
+    write: async (writes, who = {}) => { const r = await api("POST", `${at}/write`, { writes, ...who }); return r; },
+    get: async () => (await api("GET", at)).data,
+    post: (p, body = {}) => api("POST", `${at}/${p}`, body),
+    versions: async () => (await api("GET", `${at}/versions`)).data,
+    version: async (v) => (await api("GET", `${at}/versions/${v}`)).data,
+    draft: async (text = "<h1>Draft</h1>", more = []) => {
+      const d = (await api("POST", `${at}/drafts`, { kind: "visual-short" })).data;
+      const w = await api("POST", `${at}/write`, { writes: [file(`drafts/${d.id}/files/index.html`, text), ...more.map((x) => ({ ...x, path: `drafts/${d.id}/${x.path}` }))], ...AGENT });
+      assert.equal(w.status, 200, JSON.stringify(w.data));
+      return d.id;
+    },
+    // the draft as one made before drafts kept what they began from
+    old: (d) => { const f = path.join(b.dir, "project", "drafts", `${d}.json`); const h = JSON.parse(fs.readFileSync(f, "utf8")); delete h.base; fs.writeFileSync(f, JSON.stringify(h)); },
+  };
+  const w = await b.write([file("files/index.html", "<h1>Live</h1>"), file("files/app.js", "// one"), { op: "set", path: "datasets/runs", data: { title: "Runs", source: SRC("runs") } }, { op: "set", path: "dash/params", data: { week: "1" } }], AGENT);
+  assert.equal(w.status, 200);
+  return b;
+}
+
+test("the sources a dataset had before stay when an agent writes it whole", async () => {
+  const b = await board("Earlier");
+  await b.write([{ op: "update", path: "datasets/runs", data: { source: SRC("second") } }]);
+  assert.equal((await b.get()).datasets.runs.earlier.length, 1);
+  await b.write([{ op: "set", path: "datasets/runs", data: { title: "Runs", source: SRC("third") } }], AGENT);
+  assert.equal((await b.get()).datasets.runs.earlier?.length, 1);
+});
 
 // ---------- each viewer's own rows
 
