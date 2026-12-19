@@ -108,3 +108,32 @@ export function deadLinks(blocks, tabs = null) {
   for (const b of blocks) if (b.rows) b.rows.forEach((r) => r.forEach(look)); else look(b.inl);
   return out;
 }
+
+// About how many pages blocks take when printed or as a PDF, as docPage lays them out (doc-md.js: 11 pt, 981 px to a page,
+// 741 px across on a wide page and 640 else). A picture's height isn't known here: a landscape one is assumed.
+export function roughPages(blocks, across = false) {
+  const W = across ? 741 : 640, LINE = 23.5, PAGE = 981, hs = headings(blocks);
+  const lines = (s, w = W, px = 6.6) => String(s).split("\n").reduce((n, l) => n + Math.max(1, Math.ceil((wide(l) * px) / Math.max(60, w))), 0);
+  const tall = { h1: 70, h2: 55, h3: 44, h4: 40, h5: 38, h6: 38 };
+  let pages = 0, y = tall.h1;
+  blocks.forEach((b, i) => {
+    const text = b.inl ? readText(b.inl) : "", share = (b.width || 100) / 100;
+    if (b.type === "divider") { if (b.page) { pages += Math.ceil(y / PAGE); y = 0; } else y += 37; }
+    else if (tall[b.type]) y += tall[b.type];
+    else if (b.type === "toc") y += tocOf(hs, b).length * LINE + 28;
+    else if (b.type === "image") y += b.float ? 0 : W * share * 0.55 + 24;
+    else if (b.type === "code") y += (b.text || "").split("\n").length * 20 + 48;
+    else if (b.type === "chart") { const a = readArt(b); y += W * ((a.width || 100) / 100) * 0.52 + 80 + (a.caption ? 30 : 0); }
+    else if (b.type === "diagram") y += 330;
+    else if (b.rows) {
+      // Columns share the width by their longest cell, none wider than it needs.
+      const cells = b.rows.map((r) => r.map((c) => wide(readText(c)) * 6.6 + 19)), n = Math.max(1, ...cells.map((r) => r.length));
+      const need = Array.from({ length: n }, (_, k) => Math.max(...cells.map((r) => r[k] || 0))), sum = need.reduce((a, c) => a + Math.sqrt(c), 0), fits = need.reduce((a, c) => a + c, 0) <= W;
+      for (const r of cells) y += 13 + LINE * Math.max(1, ...r.map((c, k) => (fits ? 1 : Math.ceil((c - 19) / Math.max(40, Math.min(need[k], (W * Math.sqrt(need[k])) / sum) - 19)))));
+      y += 24;
+    } else if (b.type === "callout") y += lines(text, W - 52) * LINE + 40;
+    else if (LIST_TYPES.includes(b.type)) y += lines(text, W - 40 - 24 * (b.indent || 0)) * LINE + (blocks[i - 1]?.type === b.type ? 0 : 29);
+    else y += lines(text) * LINE + 6;
+  });
+  return Math.max(1, Math.ceil(pages + y / PAGE));
+}

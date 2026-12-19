@@ -13,14 +13,14 @@ A doc is text in tabs, written in Markdown. The user types in it while you work:
 - `suggest_doc` when the user wrote the words, or asked for suggestions.
 - `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in.
 
-When the answer has `changedSinceYouRead`, the user (or another agent) wrote in the tab since your last read or write: it says where, and the new words. Their words win: work with them, and read the tab again before you replace a part it names. `get_doc` says the same at its top when you read again.
+When the answer has `changedSinceYouRead`, the user (or another agent) wrote in the tab since your last read or write: it says where, and the new words. Their words win: work with them, and read the tab again before you replace a part it names. It's said once, in whichever answer comes first: `get_doc` has it at its top, above the text, so don't skip that.
 
 ## Lay out first
 
 For a doc with more than a couple of parts, put the outline up first, so the user can steer:
 
 1. `write_doc` with the headings and, under each, a line of its own: `[[pending: Goals: what we want this quarter]]`. A few plain words (200 characters at most), each its own. A chart still to come gets one too: `[[pending: Chart: signups by month]]`.
-2. Fill them one by one: `edit_doc {id, edits: [{fill: "Goals", markdown: "..."}]}`. The heading above is kept, so `markdown` can start with it or not.
+2. Fill them one by one: `edit_doc {id, edits: [{fill: "Goals", markdown: "..."}]}`. The heading above is kept, so `markdown` can start with it or not. Two that say the same are told apart with `under: "Costs"`, their heading.
 3. `stillToCome` in the result lists what is left. Never leave one behind: fill it, or take it out with `markdown: ""`.
 
 The user sees a dashed "Still to come" box and can remove it. If a fill is refused because it's gone, they didn't want that part: leave it out. Placeholders are in no export or copy.
@@ -105,7 +105,7 @@ graph LR
 ```
 ````
 
-Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindmap, pie. A timeline in a doc is Mermaid's `timeline`, or `gantt` when things have a length. `%% id:`, `%% caption:`, `%% alt:` and `%% width:` on top are the doc's. Keep it to what fits a page: about 12 boxes, and no more than 5 or 6 in a row across (`graph LR`), or the words come out very small on paper. No links or clicks: a diagram is a picture.
+Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindmap, pie. A timeline in a doc is Mermaid's `timeline`, or `gantt` when things have a length. `%% id:`, `%% caption:`, `%% alt:` and `%% width:` on top are the doc's. Keep it to what fits a page: about 12 boxes, no more than 5 or 6 in a row across (`graph LR`) and about 8 one under another (`graph TD`). On paper a diagram is at most 60% of the page high; with `%% width: 80` it is that share of the biggest that fits. `problems` says when its words come out under 7 pt there. No links or clicks: a diagram is a picture.
 
 `problems` in an answer names charts with nothing to draw, diagrams Mermaid can't read (with the line) and links to a heading or tab that isn't there. Fix those before you say it's done. For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy.
 
@@ -114,7 +114,8 @@ Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindm
 - `set_doc_page {id, wide: true}` when wide tables, charts or diagrams need the room; print and PDF follow.
 - Word, PDF, HTML and Markdown files: `export_artifact {id, format: "docx"}` (`pdf`, `html`, `md`); in a terminal `openrender doc-export <id> --format pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones. `export_doc` is the plain words.
 - In print a heading keeps with what follows, a table says its header row again on every page, and rows, pictures, charts and callouts stay whole. Put a page break only where a part must start on its own page (something to pin up).
-- How many pages it is: export it as PDF, the answer says.
+- A picture or a chart that doesn't fit what is left of a page moves to the next one whole and leaves that space white. Make it smaller (a picture's `width="60%"`, a chart's `width: 60`) or put it after the paragraph that follows.
+- Length: a page holds about 600 words of plain paragraphs, on a wide page and the usual one alike. With headings, tables and some pictures, as in a handbook, it's about 300: ten pages are some 3,000 words. A table row takes the room of one and a half lines, a full-width picture or chart 40% of a page. Plan with that. Over 1,500 words `write_doc` and `edit_doc` say the `length` (words and about how many pages); the PDF export says it exactly.
 
 ## Suggestions
 

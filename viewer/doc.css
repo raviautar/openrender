@@ -615,13 +615,15 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   /* Where a page may end, as in the PDF (PRINT_BREAKS in doc-md.js). The first row of a table here is its header without a
      thead around it: shown as one, so that it is said again on the next page. */
   .doc-wrap { display: block; }
-  .doc-page { max-width: var(--doc-w, 680px); margin: 0 auto; padding: 0; }
+  .doc-page { max-width: var(--doc-w, 680px); margin: 0 auto; padding: 0 1px; }
   .doc-title, .blk[data-type^="h"] { break-after: avoid; break-inside: avoid; }
   .blk:is([data-type="image"], [data-type="chart"], [data-type="diagram"], [data-type="callout"], [data-type="quote"]), .doc-blocks tr { break-inside: avoid; }
   .doc-blocks table:not(.no-head) tbody { display: contents; }
   .doc-blocks table:not(.no-head) tr:first-child:not(:last-child) { display: table-header-group; }
   .doc-blocks table:not(.no-head) tr:is(:first-child, :nth-child(2)) { break-after: avoid; }
   .blk[data-type="image"] img, .art-pic svg { max-height: 85vh; object-fit: contain; }
+  .art.diagram .art-pic img { max-height: 60vh; object-fit: contain; }
+  .art.diagram.sized .art-pic img { max-height: calc(85vh * var(--w, 1)); }
   .blk[data-type="divider"]:has(> .pagebreak) { height: 0; margin: 0; padding: 0; overflow: hidden; visibility: hidden; break-after: page; }
   #find-bar, .doc-panel, .toasts, .doc-version-bar, .doc-outline-pinned, .doc-card, .menu, .doc-textbar, .doc-drop, .tbl-add { display: none !important; }
   /* Paper is white: in dark mode the page prints in its light colours, not pale ink on white. */

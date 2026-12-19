@@ -14,9 +14,9 @@ import { downloaded } from "../mcp/file-tools.mjs";
 import { openDocs, pdfPages } from "../lib/docs.mjs";
 import { docx, unzipStored } from "../lib/docx.mjs";
 import { parseDoc, serializeDoc, docPage } from "../viewer/doc-md.js";
-import { applyEdits, suggestionsForEdits, changesSaid } from "../viewer/doc-edits.js";
-import { plainText, deadLinks } from "../viewer/doc-text.js";
-import { readChart, writeChart, chartPicture } from "../viewer/doc-art.js";
+import { applyEdits, suggestionsForEdits, changesSaid, acceptInto } from "../viewer/doc-edits.js";
+import { plainText, deadLinks, roughPages } from "../viewer/doc-text.js";
+import { readChart, writeChart, chartPicture, onPaper, smallPrint } from "../viewer/doc-art.js";
 import { makeDocTools, DOC_TOOLS } from "../mcp/doc-tools.mjs";
 
 const fetch = globalThis.fetch;          // the real one: the page's stand-in has its own
@@ -118,7 +118,7 @@ test("printed from its own page, a doc ends its pages the same way", { skip: !br
   let pages;
   try {
     pages = wordsOnPages(await capture(browser, launchArgs(["--headless", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`]), { url: `${S.url}/a/${id}`, width: 1280, height: 900, budget: 1000, kind: "pdf", until: "document.querySelector('.doc-blocks .blk')" }));
-  } finally { await sweep([profile]); fs.rmSync(profile, { recursive: true, force: true }); }
+  } finally { await sweep([profile]); fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
   const at = pageOf(pages, "Headone");
   assert.ok(pages[at].includes("Trow1."));
   for (let k = pageOf(pages, "Trow0."); k <= pageOf(pages, "Trow59."); k++) assert.ok(pages[k].includes("Thead"), `the header row on page ${k + 1}`);
@@ -319,4 +319,108 @@ test("what is in a closed toggle is on paper too, and the agent is told how many
   const r = await fetch(`${S.url}/api/artifacts/${id}/doc/export?format=pdf`);
   await r.arrayBuffer();
   assert.equal(downloaded(r.headers).pages, 2);
+});
+
+// ---------- what a second long doc showed
+
+const steps = (n, width = "") => `\`\`\`mermaid\n${width ? `%% width: ${width}\n` : ""}graph TD\n${Array.from({ length: n }, (_, i) => `  N${i}[Step ${i}] --> N${i + 1}[Step ${i + 1}]`).join("\n")}\n\`\`\``;
+
+test("a tall diagram on paper: at most 60% of the page, its width counts, and print too small to read is a problem", { skip: !browser }, async () => {
+  const id = await newDoc("Tall", `Above.\n\n${steps(14)}\n\nUnder.\n`), pdf = async (markdown) => { await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown }); return wordsOnPages(await pdfOf(id)); };
+  let pages = wordsOnPages(await pdfOf(id));
+  assert.equal(pageOf(pages, "Above."), pageOf(pages, "Under."));
+  pages = await pdf(`First.\n\n${[30, 30, 30].map((w) => steps(14, w)).join("\n\n")}\n\nLast.\n`);
+  assert.equal(pageOf(pages, "First."), pageOf(pages, "Last."), "three at width 30 fit one page");
+  const { problems } = await j("GET", `/api/artifacts/${id}/doc/tabs/t1/check`);
+  assert.equal(problems.length, 3);
+  assert.match(problems[0].problem, /[12]\.\d pt on paper.*Take its width out/);
+  await pdf(`${steps(4)}\n`);
+  assert.deepEqual((await j("GET", `/api/artifacts/${id}/doc/tabs/t1/check`)).problems, []);
+});
+
+test("a diagram's size on paper is worked out in one place, for PDF, Word and the warning", () => {
+  const tall = { w: 180, h: 1400 }, flat = { w: 1187, h: 312 }, round = (o) => [Math.round(o.w), Math.round(o.h)];
+  assert.deepEqual(round(onPaper(tall, 0)), [76, 589]);
+  assert.ok(onPaper(tall, 99).h > 800 && onPaper(tall, 50).h < 420 && onPaper(tall, 58).h > onPaper(tall, 57).h);
+  assert.deepEqual(round(onPaper(flat, 60)), [445, 117]);
+  assert.deepEqual(round(onPaper({ w: 300, h: 200 }, 0)), [300, 200]);
+  assert.match(smallPrint(flat, 0), /6\.6 pt.*fewer boxes in a row, or graph TD/);
+  assert.match(smallPrint(tall, 0), /one under another, or graph LR/);
+  assert.equal(smallPrint({ w: 1000, h: 250 }, 0), null);
+  assert.match(smallPrint({ w: 1000, h: 250 }, 0, false), /wide page/);
+  const b = parseDoc(steps(14)), png = Buffer.from("iVBORw0KGgo=", "base64");
+  const high = (bs) => Number(/<wp:extent cx="\d+" cy="(\d+)"/.exec(unzipStored(docx("T", bs, { art: new Map([[bs[0].text, { png, ...tall }]]) }))["word/document.xml"].toString())[1]) / 9525;
+  assert.equal(Math.round(high(b)), 480);
+  assert.equal(Math.round(high(parseDoc(steps(14, 50)))), 340);
+});
+
+test("a wide page in the PDF: the right line of a table is on the paper", { skip: !browser }, async () => {
+  const id = await newDoc("Wide", `${table("W", 4)}\n`);
+  await j("PATCH", `/api/artifacts/${id}/doc`, { wide: true });
+  const src = (await pdfOf(id)).toString("latin1"), n = /\/Type \/Page\n[^]*?\/Contents (\d+) 0 R/.exec(src)[1], o = new RegExp(`\\n${n} 0 obj\\n([^]*?)\\nendobj`).exec(src)[1], at = o.indexOf("stream\n") + 7;
+  const ops = zlib.inflateSync(Buffer.from(o.slice(at, o.lastIndexOf("\nendstream")), "latin1")).toString("latin1");
+  const k = Number(/q\n([\d.]+) 0 0 \1 /.exec(ops)[1]), clip = Number(/ ([\d.]+) [\d.]+ re\nW/.exec(ops)[1]) / k;
+  const lines = [...ops.matchAll(/([\d.]+) [\d.]+ ([\d.]+) ([\d.]+) re/g)].map((m) => m.slice(1).map(Number)).filter(([, w, h]) => w <= 2 && h > 20);
+  assert.ok(lines.length >= 5, `${lines.length} upright lines`);
+  const right = Math.max(...lines.map(([x, w]) => x + w));
+  assert.ok(right > clip - 5 && right <= clip, `${right} of ${clip}`);
+});
+
+test("two placeholders that say the same: told apart by their heading, and the error says how", () => {
+  const md = "## Costs\n\n[[pending: Chart: items a month]]\n\n## Success\n\n[[pending: Chart: items a month]]\n";
+  assert.throws(() => applyEdits(md, [{ fill: "Chart: items", markdown: "x" }]), /under “Costs”.*under “Success”.*say which with under, e\.g\. \{fill: "Chart: items", under: "Costs", markdown\}/);
+  assert.equal(applyEdits(md, [{ fill: "Chart: items", under: "success", markdown: "Here." }]), md.replace(/(Success\n\n).*/, "$1Here."));
+  assert.equal(applyEdits(md, [{ fill: "Chart: items a month", under: "## Costs", markdown: "Here." }]), md.replace(/(Costs\n\n).*/, "$1Here."));
+  assert.throws(() => applyEdits(md, [{ fill: "Chart", under: "Roles", markdown: "x" }]), /no placeholder under “Roles”/);
+  // Nothing tells them apart: the first.
+  const same = "## Costs\n\n[[pending: A]]\n\n[[pending: A]]\n";
+  assert.equal(applyEdits(same, [{ fill: "A", markdown: "One." }]), "## Costs\n\nOne.\n\n[[pending: A]]\n");
+  assert.equal(DOC_TOOLS.find((t) => t.name === "edit_doc").inputSchema.properties.edits.items.properties.under.type, "string");
+});
+
+test("a find that an earlier edit of the same call put there twice, or took away, says so", () => {
+  const md = "Cover these:\n\nEnd.\n";
+  assert.throws(() => applyEdits(md, [{ find: "End.", replace: "Cover these:\n\nEnd." }, { find: "Cover these:", replace: "x" }]), /edit 2: find text is there 2 times.*The tab has it once: an earlier edit in this call added the other/);
+  assert.throws(() => applyEdits(md, [{ append: "New. New." }, { find: "New.", replace: "x" }]), /doesn't have it: an earlier edit in this call added 2 of them/);
+  assert.throws(() => applyEdits(md, [{ find: "End.", replace: "Stop." }, { find: "End.", replace: "x" }]), /edit 2: .*an earlier edit in this call changed or removed it/);
+  assert.throws(() => applyEdits("a a\n", [{ append: "b" }, { find: "a", replace: "x" }]), (e) => !/earlier edit/.test(e.message));
+});
+
+test("a suggestion ends at a whole bracket, never inside one, and still lands", () => {
+  const was = "It matters most (P1x). Please keep (P6x).\n", now = "It matters (P1x, P6x). Keep them (P2x).\n";
+  const [s] = suggestionsForEdits(was, [{ find: was.trim(), replace: now.trim() }]);
+  assert.deepEqual([s.quote, s.text, s.after], ["most (P1x). Please keep (P6x)", "(P1x, P6x). Keep them (P2x)", "."]);
+  const b = parseDoc(was);
+  acceptInto(b, s);
+  assert.equal(serializeDoc(b), now);
+  const one = (a, c) => { const [x] = suggestionsForEdits(a, [{ find: a, replace: c }]); return [x.quote, x.text]; };
+  assert.deepEqual(one("See (a) now", "See (b) now"), ["a", "b"]);
+  assert.deepEqual(one("Say (one two) so", "Say (one two three) so"), ["", " three"]);
+  assert.deepEqual(one("Go (left) here", "Go left) here"), ["(left)", "left)"]);
+});
+
+test("the length of a long tab comes with a write, about as many pages as the PDF has", { skip: !browser }, async () => {
+  const tool = agentTools(), prose = "People bring us things that are broken, and we try to mend them together while they sit with us and watch. ".repeat(3).trim();
+  const part = (k) => `## Part ${k}\n\n${prose}\n\n${prose}\n\n${table(`P${k}`, 6)}\n\n- ${prose}\n- one\n- two\n\n### More\n\n${prose}`;
+  const id = await newDoc("Long", "x\n"), long = Array.from({ length: 12 }, (_, k) => part(k)).join("\n\n") + "\n";
+  await tool("get_doc", { id });
+  for (const wide of [false, true]) {
+    await j("PATCH", `/api/artifacts/${id}/doc`, { wide });
+    const r = await tool("write_doc", { id, markdown: long.replace("Part 0", wide ? "Part zero" : "Part nought") }), said = Number(/about (\d+) pages/.exec(r.length)[1]), real = pdfPages(await pdfOf(id));
+    assert.match(r.length, /^[\d,]+ words, /);
+    assert.ok(Math.abs(said - real) <= 1, `said ${said}, is ${real}`);
+  }
+  assert.match((await tool("edit_doc", { id, edits: [{ append: "End." }] })).length, /pages/);
+  assert.equal((await tool("write_doc", { id, markdown: "Short.\n" })).length, undefined);
+  assert.equal(roughPages(parseDoc("a\n\n<!-- pagebreak -->\n\nb\n")), 2);
+});
+
+test("Word: a link to a heading goes to its bookmark, the table of contents too; one that goes nowhere is words", () => {
+  const xml = unzipStored(docx("T", parseDoc("[[toc]]\n\n[See roles](#my-roles), [gone](#gone), [out](https://x.test)\n\n## My roles\n\n## My roles\n\n[second](#my-roles-1)\n")))["word/document.xml"].toString();
+  const marks = [...xml.matchAll(/<w:bookmarkStart w:id="(\d+)" w:name="([^"]+)"\/>/g)].map((m) => m.slice(1));
+  assert.deepEqual(marks, [["1", "_Heading1"], ["2", "_Heading2"]]);
+  assert.equal(xml.split("<w:bookmarkEnd ").length, 3);
+  assert.deepEqual([...xml.matchAll(/<w:hyperlink w:anchor="([^"]+)"[^>]*>.*?<w:t[^>]*>([^<]*)</g)].map((m) => m.slice(1)), [["_Heading1", "My roles"], ["_Heading2", "My roles"], ["_Heading1", "See roles"], ["_Heading2", "second"]]);
+  const rels = unzipStored(docx("T", parseDoc("[a](#b)\n\n## B\n")))["word/_rels/document.xml.rels"].toString();
+  assert.doesNotMatch(rels, /hyperlink/);
 });

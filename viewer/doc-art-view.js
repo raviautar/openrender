@@ -76,7 +76,7 @@ export function drawArt(el, b, { deco = null, readOnly = false } = {}) {
   const inner = chart ? chartAt(a, 640) : empty ? "" : diagramInner(a.code, alt, b.id);
   const n = chart || empty ? "" : numberOf(a.code);
   el.contentEditable = "false";
-  el.innerHTML = `<figure class="art ${what}${a.width ? " sized" : ""}${marks ? " marked" : ""}${!chart && diagramOf(a.code)?.error ? " wrong" : ""}"${a.width ? ` style="--art-w:${a.width}%"` : ""}>
+  el.innerHTML = `<figure class="art ${what}${a.width ? " sized" : ""}${marks ? " marked" : ""}${!chart && diagramOf(a.code)?.error ? " wrong" : ""}"${a.width ? ` style="--art-w:${a.width}%;--w:${a.width / 100}"` : ""}>
     <div class="art-pic"${n ? ` data-dg="${n}"` : ""}${inner || n ? ` role="img" aria-label="${esc(alt)}"` : ""}>${inner}</div>
     ${problem ? `<div class="art-bad" role="status">${WARN}<span>${esc(problem)}</span></div>` : ""}
     ${a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : ""}

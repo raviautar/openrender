@@ -199,7 +199,7 @@ export function applyEdit(md, e) {
   }
   if ("fill" in e) {
     if (typeof e.markdown !== "string") throw new EditError("markdown is needed with fill: the part that goes where the placeholder is (\"\" takes the placeholder away)");
-    return serializeDoc(fillPending(blocks, e.fill, parseDoc(e.markdown)));
+    return serializeDoc(fillPending(blocks, e.fill, parseDoc(e.markdown), e.under));
   }
   if ("append" in e) {
     if (typeof e.append !== "string") throw new EditError("append is the Markdown to add at the end");
@@ -214,6 +214,10 @@ export function applyEdits(md, edits) {
   let out = String(md ?? "");
   edits.forEach((e, k) => {
     try { out = applyEdit(out, e); } catch (err) {
+      // (Its words are there another number of times than in the tab the agent read: an edit before it did that.)
+      const find = k && err instanceof EditError && typeof e?.find === "string" && e.find, was = find ? String(md ?? "").split(find).length - 1 : 0, is = find ? out.split(find).length - 1 : 0;
+      if (find && is > 1 && was < is) throw new EditError(`edit ${k + 1}: ${err.message}. ${was ? `The tab has it ${was === 1 ? "once" : `${was} times`}` : "The tab itself doesn't have it"}: an earlier edit in this call added ${is - was === 1 ? (was ? "the other" : "it") : `${is - was} of them`}. Put this edit before it`);
+      if (find && !is && was) throw new EditError(`edit ${k + 1}: find text not found any more: ${JSON.stringify(short(find))}; an earlier edit in this call changed or removed it. Put this edit before it, or find the new words`);
       if (err instanceof EditError && edits.length > 1) throw new EditError(`edit ${k + 1}: ${err.message}`);
       throw err;
     }
@@ -446,6 +450,13 @@ export function carrySpot(spot, blocks, orig = 0) {
 const asCode = (b) => (isArt(b) ? artAsCode([b])[0] : b);
 const keyFor = (b) => blockKey(asCode(b)), wordsFor = (b) => plainOf(asCode(b));
 
+// How many brackets in a text have their other half outside it.
+function unpaired(s, open, shut) {
+  const x = { open: 0, shut: 0 };
+  for (const ch of s) if (ch === open) x.open++; else if (ch === shut) { if (x.open) x.open--; else x.shut++; }
+  return x;
+}
+
 // The suggestions that turn one Markdown into another: paired blocks that changed become text suggestions; blocks
 // only on one side become add or del.
 export function suggestionsFor(oldMd, newMd) {
@@ -476,6 +487,13 @@ export function suggestionsFor(oldMd, newMd) {
         // as run → runs, not as an added "s").
         if (pre < po.length || pre < pn.length) while (pre > 0 && isWordCh(po[pre - 1]) && (isWordCh(po[pre]) || isWordCh(pn[pre]))) pre--;
         if (po.length - suf > pre || pn.length - suf > pre) while (suf > 0 && isWordCh(po[po.length - suf]) && (isWordCh(po[po.length - suf - 1]) || isWordCh(pn[pn.length - suf - 1]))) suf--;
+        // And whole brackets and quotes: the one that closes what opens in the change is in it, and the other way round
+        // ("(P6x" to "(P2x" reads as cut off).
+        for (const [open, shut] of ["()", "[]", "“”"]) {
+          const odd = () => [po, pn].map((p) => unpaired(p.slice(pre, p.length - suf), open, shut));
+          while (suf > 0 && odd().some((x) => x.open)) { const k = po.slice(po.length - suf).indexOf(shut); if (k < 0 || k > 40) break; suf -= k + 1; }
+          while (pre > 0 && odd().some((x) => x.shut)) { const k = po.lastIndexOf(open, pre - 1); if (k < 0 || pre - k > 40) break; pre = k; }
+        }
         const quote = po.slice(pre, po.length - suf), text = pn.slice(pre, pn.length - suf);
         if (quote || text) {
           if (quote.includes(ATOM) || text.includes(ATOM)) {

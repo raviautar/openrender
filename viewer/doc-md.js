@@ -41,7 +41,7 @@ export const TEXT_TYPES = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "bullet", "n
 export const LIST_TYPES = ["bullet", "number", "check"];
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"];
 import { safeHref, runsScript } from "./links.js";
-import { artType, isArt, ART_LANG, artWords, artHtml } from "./doc-art.js";
+import { artType, isArt, ART_LANG, artWords, artHtml, PAPER_CAP } from "./doc-art.js";
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
@@ -1595,13 +1595,15 @@ function htmlRange(blocks, from, to, base, ctx) {
 }
 
 // Where a page may end, on paper. A heading keeps with what it is over. A table keeps its header row with two rows under it
-// and says it again on the next page. A row, a picture with its caption, a callout and a quote stay whole (one longer than
-// a page still goes on). Chrome cuts off what a box would scroll to: code doesn't scroll on paper, its long lines wrap.
+// and says it again on the next page (on a wide page it stands a pixel in, or the paper's edge cuts its right line off). A row, a picture with its caption, a callout and a quote stay whole (one longer than
+// a page still goes on). A tall diagram is no higher than most of the page; a width it is given counts from the biggest
+// that fits (onPaper in doc-art.js). Chrome cuts off what a box would scroll to: code doesn't scroll on paper, its long lines wrap.
 const PRINT_BREAKS = `
 h1,h2,h3,h4,h5,h6,.doc-title{break-after:avoid;break-inside:avoid}p,li{orphans:2;widows:2}
 thead{display:table-header-group;break-inside:avoid}tr,figure,.callout,blockquote{break-inside:avoid}
 thead,tbody>tr:first-child{break-after:avoid}figure.cap{break-after:avoid}
 figure img,figure video,figure.art>svg{max-height:85vh;object-fit:contain}
+figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[style]>img{max-height:calc(${100 * PAPER_CAP.asked}vh*var(--w,1))}
 pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
 export const DOC_CSS = `
@@ -1627,7 +1629,7 @@ ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol 
 nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a5bd7}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
 hr.pagebreak{border-top-style:dashed}
-@media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0}${PRINT_BREAKS}}
+@media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0 1px}${PRINT_BREAKS}}
 `;
 
 export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "" } = {}) {

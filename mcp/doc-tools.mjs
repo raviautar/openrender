@@ -3,10 +3,10 @@
 // so the person's open page shows each change at once and keeps their own words.
 
 import { contentHash } from "../lib/base.mjs";
-import { parseDoc } from "../viewer/doc-md.js";
+import { parseDoc, wordCount } from "../viewer/doc-md.js";
 import { pendingIn } from "../viewer/doc-pending.js";
 import { applyEdits, changesSaid } from "../viewer/doc-edits.js";
-import { deadLinks } from "../viewer/doc-text.js";
+import { deadLinks, roughPages } from "../viewer/doc-text.js";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { say } from "./say.mjs";
 
@@ -25,7 +25,7 @@ const edit = {
     after_heading: str("Insert goes right under this heading."), insert: { type: "string" },
     replace_section: str("Markdown replaces all under this heading, and the heading itself when it starts with the same one."), markdown: str("For replace_section or fill (\"\" takes the placeholder away)."),
     move_section: str("This heading's section moves as it is now, the user's newest words with it. Not in suggest_doc."), before: str("The heading it goes in front of."), after: str("The heading whose whole section it goes behind."),
-    fill: str("A [[pending: …]] placeholder's intent or its start. Refused when the user took it out."),
+    fill: str("A [[pending: …]] placeholder's intent or its start. Refused when the user took it out."), under: str("With fill, when two say the same: the heading it is under."),
     append: str("Markdown for the tab's end."),
   },
   additionalProperties: false,
@@ -115,6 +115,12 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     const drawn = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}/check`).then((r) => r.problems || [], () => []);
     const problems = [...drawn, ...deadLinks(parseDoc(markdown), tabs)];
     return problems.length ? { problems } : {};
+  }
+
+  // How long a tab of any length is, so nobody has to export it to find out.
+  function lengthOf(markdown, wide) {
+    const blocks = parseDoc(markdown), { words } = wordCount(blocks);
+    return words > 1500 ? { length: `${words.toLocaleString("en-US")} words, about ${roughPages(blocks, wide)} pages as a PDF` } : {};
   }
 
   // The text of a tab as this connection last read or wrote it, and when: what others wrote since is told with the next
@@ -209,8 +215,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       }
       const hash = seen.wrote(aid, `doc/${tid}.md`, contentHash(markdown));
       know(aid, tid, markdown);
-      const { tabs } = await client.call("GET", base(aid));
-      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, ...toCome(markdown), ...(await problemsIn(aid, tid, { markdown, tabs })), url: artifactLink(aid) });
+      const { tabs, wide } = await client.call("GET", base(aid));
+      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, ...lengthOf(markdown, wide), ...toCome(markdown), ...(await problemsIn(aid, tid, { markdown, tabs })), url: artifactLink(aid) });
     },
 
     async edit_doc({ id: aid, tab: t, edits: list }) {
@@ -228,7 +234,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
         if (!still(r.before, was) || !still(r.base, now.markdown)) try { mine = applyEdits(was, list); } catch {}
         const others = await news(aid, tid, was, mine == null ? [] : changesSaid(mine, now.markdown).said);
         know(aid, tid, now.markdown);
-        return pretty({ tab: tid, changed: r.changed, version: r.version, ...others, ...toCome(now.markdown), ...(await problemsIn(aid, tid, now)), url: artifactLink(aid) });
+        return pretty({ tab: tid, changed: r.changed, version: r.version, ...others, ...lengthOf(now.markdown, now.wide), ...toCome(now.markdown), ...(await problemsIn(aid, tid, now)), url: artifactLink(aid) });
       });
     },
 

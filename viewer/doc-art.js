@@ -521,13 +521,29 @@ export function undrawn(a) {
 
 // ---------- in HTML: the export, the printout and the clipboard
 
+// How high a diagram gets on paper, in pages: at most this, or this when it was given a width.
+export const PAPER_CAP = { most: 0.6, asked: 0.85 };
+// A diagram's size on a page of w by h: its own, smaller where it doesn't fit; with a width (percent), that share of the
+// biggest that fits.
+export function onPaper(p, width, { w = 741, h = 981 } = {}) {
+  const k = width ? (width / 100) * Math.min(w / p.w, (PAPER_CAP.asked * h) / p.h) : Math.min(1, w / p.w, (PAPER_CAP.most * h) / p.h);
+  return { w: p.w * k, h: p.h * k, k };
+}
+// Its words are 14 px (doc-diagram-frame.js), 10.5 pt: what is wrong when they come out too small to read on paper, or null.
+export function smallPrint(p, width, across = true) {
+  const pt = 10.5 * onPaper(p, width, { w: across ? 741 : 640 }).k;
+  if (pt >= 7) return null;
+  const tall = p.h / p.w > 981 / (across ? 741 : 640);
+  return `Its words come out at about ${pt.toFixed(1)} pt on paper, too small to read (7 or more is fine). ${width && onPaper(p, 0, { w: across ? 741 : 640 }).k > onPaper(p, width, { w: across ? 741 : 640 }).k ? "Take its width out, or give" : "Give"} it fewer boxes ${tall ? "one under another, or graph LR" : "in a row, or graph TD"}${across ? "" : ", or a wide page (set_doc_page)"}.`;
+}
+
 export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 // pictures: {a diagram's code: {svg, w, h}}, drawn by a browser (lib/doc-art-export.mjs). A diagram nobody has drawn
 // yet shows its code. as: "words" for the clipboard, where other apps take a table or code but no drawing.
 export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } = {}) {
   const a = readArt(b), alt = artAlt(b);
   const cap = a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : "";
-  const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%"` : ""}>`;
+  const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%${cls === "diagram" ? `;--w:${a.width / 100}` : ""}"` : ""}>`;
   if (b.type === "chart") {
     const p = as === "words" ? null : chartPicture(a, { w: Math.round((pageWidth * (a.width || 100)) / 100) });
     const rest = p && undrawn(a);
