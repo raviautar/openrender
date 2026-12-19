@@ -732,7 +732,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const want = wordsOf(q);
     if (!want.length) return { q, total: 0, results: [] };
     const typed = q.split(" ");
-    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w)]));
+    // A phrase is looked for by its longest word: a raw file may hold it in pieces.
+    const pattern = new Map(want.map((w) => [w, narrowing(typed.find((t) => fold(t) === w) || w.split(" ").sort((a, b) => b.length - a.length)[0])]));
     const live = (cols) => {
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
       return types?.length ? query.in("kind", types) : query;

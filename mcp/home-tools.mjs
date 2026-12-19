@@ -7,9 +7,9 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const HOME_TOOLS = [
   {
     name: "search_artifacts",
-    description: "Find artifacts by the words inside them, not only their titles: docs, sheets (values as shown), slides and their notes, designs (artboards and stickies), whiteboards, dashboards and the rows behind them, design systems, and comments and chat as their own kind of hit. Each result has up to 3 hits: where it sits, the words around it with the match in **bold**, and a link that opens there. Every word must be in the artifact; case and accents don't matter. Archived artifacts are found too (archived: true); trashed ones never. Use it before list_artifacts when the user describes something by what it says.",
+    description: "Find artifacts by the words in them: titles, the text of every type (a sheet's values as shown, a dashboard's rows), speaker notes, comments and chat. An artifact has to hold every word, anywhere in it; \"words in quotes\" have to stand together. Case and accents don't matter. Each result has up to 3 hits: where, the words around the match (in **bold**) and a link that opens there. Archived artifacts are found too, trashed ones aren't.",
     inputSchema: obj({
-      query: str("The words to look for."),
+      query: str("The words; a phrase in \"quotes\"."),
       type: { type: "array", items: { type: "string" }, description: "Only these types, e.g. [\"doc\", \"slides\"]. Optional." },
       folder: str("Only in this folder: its id or name. Optional."),
       limit: { type: "number", description: "How many artifacts at most (20 by default, 100 at most)." },
@@ -65,6 +65,7 @@ export function makeHomeTools({ client, link, ToolError }) {
         total: r.total, ...(unread ? { notAll: unread } : {}),
         results: r.results.map((a) => ({
           id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
+          ...(a.titleMarks?.length ? { titleMatches: true } : {}),
           hits: a.hits.map((h) => ({ kind: h.kind, ...(h.where ? { where: h.where } : {}), text: boldHit(h), url: link(h.url) })),
           ...(a.more ? { moreHits: a.more } : {}),
         })),
