@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, shiftSteps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
+import { followOps } from "../viewer/sheet-follow.js";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 function book() {
@@ -247,4 +248,48 @@ test("rows someone deletes on both sides of the ones I deleted: the step before 
   for (const s of applySheetOps(m, [{ op: "rows.delete", at: 3, count: 6 }]).changed.shifts) shiftSteps(m, steps, s);
   for (const s of steps.reverse()) applySheetOps(m, s.undo);
   assert.deepEqual(Array.from({ length: 8 }, (_, i) => m.sheets.s1.cells[`A${i + 1}`]?.v), ["r1", "r2", "r6", "r7", "r8", "r12", "r13", "r14"]);
+});
+
+test("my deleted rows come back into every range they were in, whatever someone else deleted next to them", () => {
+  const start = () => {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [
+      { op: "cells.set", at: "A1", values: Array.from({ length: 10 }, (_, i) => [i + 1]) }, { op: "cells.set", at: "C1", values: [["=SUM(A2:A7)", "=SUM(A3:A7)"]] },
+      { op: "sheet.add", id: "s2", name: "Plan" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=MAX(Sheet1!$A$2:$A$7)"]] }, { op: "chart.add", sheet: "s2", id: "c1", type: "bar", range: "Sheet1!A2:A7" },
+      { op: "name.set", name: "Runs", ref: "Sheet1!$A$2:$A$7" }, { op: "cf.add", id: "f1", range: "A2:A7", rule: { kind: "gt", value: 2 } }, { op: "table.add", id: "t1", range: "F2:G7" },
+      { op: "protect.range", range: "H2:H7", on: true }, { op: "merge", range: "J2:K7" },
+    ]);
+    return m;
+  };
+  const says = (m) => { const { s1, s2 } = m.sheets; return [s1.cells.C1?.f, s1.cells.D1?.f, s2.cells.A1.f, s2.charts[0].range, m.book.names, s1.cf.map((x) => x.range), s1.tables.map((x) => x.range), s1.protectedRanges, s1.merges]; };
+  for (let a = 2; a <= 8; a++) for (let c = 1; c <= 3; c++) for (let b = 2; b <= 8; b++) for (let d = 1; d <= 4; d++) {
+    const theirs = Array.from({ length: d }, (_, i) => b + i).filter((i) => i < a || i >= a + c).reverse();
+    if (!theirs.length) continue;
+    const m = start(), steps = [{ undo: applySheetOps(m, [{ op: "rows.delete", at: a, count: c }]).undo }], want = start();
+    for (const r of theirs) for (const s of applySheetOps(m, [{ op: "rows.delete", at: r < a ? r : r - c }]).changed.shifts) shiftSteps(m, steps, s);
+    for (const r of theirs) applySheetOps(want, [{ op: "rows.delete", at: r }]);
+    // what is gone as a whole on their side of it stays gone
+    const there = JSON.stringify(says(m)).includes("#REF!") || m.sheets.s1.tables.length === 0;
+    applySheetOps(m, clone(steps[0].undo));
+    if (!there) assert.deepEqual(says(m), says(want), `mine ${a} to ${a + c - 1}, theirs ${theirs}`);
+  }
+  // a range someone gave other cells since is theirs
+  const m = start(), { undo } = applySheetOps(m, [{ op: "rows.delete", at: 2 }]);
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "C1", values: [["=SUM(A4:A5)"]] }]);
+  applySheetOps(m, undo);
+  assert.deepEqual([m.sheets.s1.cells.C1.f, m.sheets.s1.cells.D1.f], ["=SUM(A5:A6)", "=SUM(A3:A7)"]);
+  assert.throws(() => applySheetOps(start(), [{ op: "undo.shift", sheet: "s1", axis: "rows", at: 2, count: 1, held: [{ sheet: "s1", kind: "cells", k: "C1", now: "=SUM(A2:A7)", was: "=1" }, { sheet: "s1", kind: "tables", k: "t1", now: "F2:G7", was: "x" }] }]), SheetOpError);
+});
+
+test("deleted columns, a sort and a new tab name meanwhile: the ranges come back whole", () => {
+  const start = () => { const m = { book: emptyBook(), sheets: { s1: emptySheet() } }; applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[1, 2, 3, 4, 5], [5, 4, 3, 2, 1], ["", "", "", "", "", "=SUM(B1:D1)"], ["", "", "", "", "", "=MAX(B2:D2)"]] }, { op: "table.add", id: "t1", range: "B1:D3" }, { op: "filter.set", table: "t1", col: "D", values: ["4"] }]); return m; };
+  const m = start(), steps = [{ undo: applySheetOps(m, [{ op: "cols.delete", at: "C" }]).undo }];
+  for (const s of applySheetOps(m, [{ op: "cols.delete", at: "B" }]).changed.shifts) shiftSteps(m, steps, s);
+  steps[0].undo = followOps(steps[0].undo, [{ sheet: "s1", at: 2, count: 2, c1: 0, c2: 3, order: [1, 0] }], m.book).ops;
+  applySheetOps(m, [{ op: "sort", sheet: "s1", at: 2, c1: 0, c2: 3, order: [1, 0] }]);
+  shiftSteps(m, steps, { sheet: "s1", from: "Sheet1", to: "Log" });
+  applySheetOps(m, [{ op: "sheet.rename", sheet: "s1", name: "Log" }]);
+  applySheetOps(m, clone(steps[0].undo));
+  assert.deepEqual(["E3", "E4"].map((a) => m.sheets.s1.cells[a].f), ["=MAX(B1:C1)", "=SUM(B2:C2)"]);
+  assert.deepEqual([m.sheets.s1.tables[0].range, m.sheets.s1.tables[0].filters], ["B1:C3", { 1: { values: ["4"] } }]);
 });
