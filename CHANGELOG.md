@@ -27,6 +27,9 @@
 - Sheets know 508 functions, up from 89: LET, LAMBDA with MAP, REDUCE and BYROW, OFFSET, INDIRECT, the statistics, text, date, lookup, finance, database, logic, array and engineering families, and formulas you give a name. Each has a line of help while you type. They go out to Excel and come back as formulas. A name it doesn't know gives #NAME? and keeps what you wrote, and no formula can hang the page.
 - Find and replace in a sheet: this tab, all tabs or the selection, by case, whole cells, in values or formulas, one by one or all at once, as one undo step.
 - Filter and sort a sheet just for yourself or for everyone, by several columns, and save what you see as a view with a name. Edits by others and agents land in the right row meanwhile. A CSV can follow the view, and its name says so.
+- A total or a chart that counts other rows than you see says so ("everyone's"), with a click to filter for everyone. A saved view that goes out as a file counts its own rows, and the sum in the bottom bar leaves out hidden rows and columns.
+- A filter in an Excel file comes in as a filter, so its totals leave out the same rows as in Excel.
+- A dashboard can read a sheet's table or named range by its name. It then follows when rows and columns are put in, deleted or moved.
 - Group rows or columns and fold them, also from and to Excel, and drag rows and columns by their headers: formulas, merges, charts, tables, rules, comments and frozen rows go along.
 - Fill a range from a web address or a file (CSV, TSV or JSON), with a button to refresh it and when that was last done. It asks before it writes over anything else. Private addresses are refused.
 - Comments on a cell now stay with it when rows or columns are added, deleted, moved or sorted, and come back when you undo a delete.
