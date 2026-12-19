@@ -25,7 +25,7 @@ export const FILE_TOOLS = [
       id: { type: "string" }, board: str("A design: one board; the whole page without it."),
       slide: str("Its number or id; the first when left out."), page: str("A design or a whiteboard: the page's id."), sheet: str("The tab's name or id."),
       tweaks: { type: "object", description: "With board: tweaks at other values, for this picture only, e.g. {\"theme\": \"dark\"}." },
-      part: { type: "integer", description: "Of something tall, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's width (1280; a phone 390)." },
+      part: { type: "integer", description: "Of something tall, or a sheet bigger than one picture, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's width (1280; a phone 390)." },
       dark: { type: "boolean", description: "A dashboard in dark." },
     }, ["id"]),
   },
@@ -119,7 +119,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError }) {
         if (!id) throw new ToolError("id is needed");
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
         const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`);
-        const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.notes.length ? ["To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
+        const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
         return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };
       },
       async export_artifact({ id, path: to, ...opt }) {

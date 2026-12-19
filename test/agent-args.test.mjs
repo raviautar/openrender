@@ -123,7 +123,7 @@ test("what every chat pays for the tools stays small, and an answer's JSON takes
 });
 
 test("a picture, a font or a data file goes in by its path, and nothing else of the computer does", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-from-")), png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-from-")), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const put = (name, b) => { fs.writeFileSync(path.join(dir, name), b); return path.join(dir, name); };
   const d = await ok("create_artifact", { type: "design", title: "P" });
   const w = await ok("write_file", { id: d.id, path: "assets/a.png", from: put("a.png", png) });

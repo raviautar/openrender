@@ -54,7 +54,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `cells.fill` | `from`, `to`: the fill handle, a series (numbers, dates, weekdays, months, "Item 1") or copies, formulas moving |
 | `cells.copy` | `from`, `to`, `fromSheet?`, `cut?`: formulas move with the block; after a cut, references to the cut cells follow them |
 | `sheet.add`, `sheet.rename`, `sheet.move`, `sheet.duplicate`, `sheet.hide`, `sheet.protect`, `sheet.delete` | `name`, `sheet`, `to`, `hidden`, `on` |
-| `freeze` | `rows?`, `cols?` |
+| `freeze` | `rows?`, `cols?`. A long title in a frozen column is cut at its edge: freeze only rows, or wrap it. |
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`. Last rows that add up the rows above (a total) stay at the bottom. |
