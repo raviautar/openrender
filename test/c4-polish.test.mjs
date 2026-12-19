@@ -50,3 +50,15 @@ test("a dashboard's card has a dark picture for a dark home", () => {
   assert.match(read("dash.js"), /if \(bare\) return new URLSearchParams\(location\.search\)\.get\("theme"\) === "dark"/);
   assert.match(read("home.js"), /t\.urlDark && homeDark\(\) \? t\.urlDark : t\.url/);
 });
+
+test("the panel says artboard, as the tools do, and Layers on a whiteboard, where it holds nothing else", () => {
+  const js = read("panel.js");
+  assert.match(js, /section\(body, "Artboard"\)/);
+  assert.doesNotMatch(js, /element in a board|inside the board/);
+  assert.match(js, /if \(!design\) \{ el\.setAttribute\("aria-label", "Layers"\)/);
+});
+
+test("an empty second page says what to do, as the first one does", () => {
+  assert.match(read("design.js"), /Nothing on this page yet\.<\/p>\$\{draw\}/);
+  assert.match(read("whiteboard.js"), /Nothing on this page yet\.<\/p>\$\{S\.readOnly \? "" : "<p>Add a sticky note/);
+});

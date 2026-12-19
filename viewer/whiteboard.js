@@ -309,7 +309,7 @@ function updateEmpty(n) {
   const any = Object.keys(S.shown.items).length > 0;
   el.className = "stage-empty wb-empty";
   el.innerHTML = any
-    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    ? `<div class="card"><p>Nothing on this page yet.</p>${S.readOnly ? "" : "<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>"}</div>`
     : `<div class="card">${typeMark("whiteboard", 40, 22)}<h2>This whiteboard is empty</h2>${S.readOnly ? "" : `<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>
        <p class="tip"><span>Tip</span> Ask your agent to lay it out: “map our launch plan as a flow on this whiteboard”.</p>`}</div>`;
 }

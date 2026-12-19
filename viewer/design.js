@@ -399,7 +399,7 @@ function updateEmpty() {
   el.classList.toggle("plain", !!anything);
   const draw = S.readOnly ? "" : "<p>Draw with the tools below, or ask your agent to build it.</p>";
   el.innerHTML = anything
-    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    ? `<div class="card"><p>Nothing on this page yet.</p>${draw}</div>`
     : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
         <p class="how-connect">Connect an agent with the OpenRender plugin for Claude Code or the MCP server in any MCP client; from a shell, <code>openrender help</code>.</p></div>`;
   if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
