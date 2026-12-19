@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="/viewer/home.css">
 </head>
 <body>
+<a class="skip" id="skip" href="#results">Skip to your renders</a>
 <div class="app">
   <aside class="sidebar" id="sidebar" aria-label="Sidebar">
     <a class="wordmark" href="/"><span class="logo" id="logo"></span>OpenRender</a>
@@ -69,7 +70,7 @@
 
       <p class="trash-note" id="trash-note" hidden>Deleted renders wait here until you delete them for good.</p>
       <div id="filter-note" class="filter-note" hidden></div>
-      <div id="results" class="grid" aria-live="polite"></div>
+      <div id="results" class="grid" role="list" aria-label="Renders" tabindex="-1"></div>
       <div id="empty" class="empty" hidden></div>
     </div>
   </main>
