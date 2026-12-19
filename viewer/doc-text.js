@@ -1,7 +1,7 @@
 // A doc as plain text: what it says, readable in any editor and in a message, with nothing of Markdown's marks. And a
 // doc's links for outside OpenRender. No DOM.
 
-import { readText, plainOf, prettyDate, LIST_TYPES, headings } from "./doc-md.js";
+import { readText, plainOf, prettyDate, LIST_TYPES, headings, notesIn, noteNumbers } from "./doc-md.js";
 import { readArt, diagramKind } from "./doc-art.js";
 
 const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0);
@@ -36,8 +36,7 @@ function runs(list, fn) {
 
 const alpha = (n) => String.fromCharCode(97 + ((n - 1) % 26));
 export function plainText(title, blocks) {
-  const fn = new Map(), count = [];
-  for (const b of blocks) for (const r of b.inl || []) if (r.atom === "fn" && !fn.has(r.id)) fn.set(r.id, String(fn.size + 1));
+  const fn = noteNumbers(blocks), count = [];
   const out = title ? [title.trim(), "=".repeat(Math.min(72, wide(title.trim()) || 1)), ""] : [], notes = [];
   let was = null;
   const put = (text, pad, tight = false) => {
@@ -112,14 +111,14 @@ export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
 // Several tabs' blocks for one file: a footnote's name that an earlier tab has too gets one of its own, so each number goes
 // to its own note.
 export function apartNotes(tabs) {
-  const used = new Set(), runs = (b) => [...(b.inl || []), ...(b.rows || []).flat(2)];
+  const used = new Set();
   return tabs.map((blocks) => {
-    const ids = new Set(blocks.flatMap((b) => [...(b.type === "footnote" ? [b.fid] : []), ...runs(b).filter((r) => r.atom === "fn").map((r) => r.id)])), to = new Map();
+    const ids = new Set(blocks.flatMap((b) => [...(b.type === "footnote" ? [b.fid] : []), ...notesIn(b).map((r) => r.id)])), to = new Map();
     for (const id of ids) if (used.has(id)) { let n = 2; const name = () => `${id.slice(0, 28)}-${n}`; while (used.has(name()) || ids.has(name())) n++; to.set(id, name()); used.add(name()); }
     for (const id of ids) used.add(to.get(id) || id);
     if (!to.size) return blocks;
     const fix = (list) => list.map((r) => (r.atom === "fn" && to.has(r.id) ? { ...r, id: to.get(r.id) } : r));
-    return blocks.map((b) => (!(b.type === "footnote" && to.has(b.fid)) && !runs(b).some((r) => r.atom === "fn" && to.has(r.id)) ? b
+    return blocks.map((b) => (!(b.type === "footnote" && to.has(b.fid)) && !notesIn(b).some((r) => to.has(r.id)) ? b
       : { ...b, raw: null, dirty: true, ...(b.type === "footnote" ? { fid: to.get(b.fid) || b.fid } : {}), ...(b.inl ? { inl: fix(b.inl) } : {}), ...(b.rows ? { rows: b.rows.map((r) => r.map(fix)) } : {}) }));
   });
 }

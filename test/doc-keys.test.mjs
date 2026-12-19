@@ -163,3 +163,10 @@ test("a screen reader hears headings with their level, list items with theirs, a
   press(d, "Escape");
   assert.equal(now(), null);
 });
+
+test("a footnote in a table's cell is numbered in its turn, and a new one before it moves the numbers on", () => {
+  const d = openDoc("One.\n\n| x |\n| --- |\n| y[^b] |\n\nTwo[^c].\n\n[^b]: B\n\n[^c]: C\n"), shown = () => d.root.querySelectorAll(".fnref").map((x) => x.textContent);
+  assert.deepEqual(shown(), ["1", "2"]);
+  d.caret(0, 3); d.bars.run("footnote");
+  assert.deepEqual(shown(), ["1", "2", "3"]);
+});

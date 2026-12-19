@@ -11,7 +11,7 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun,
+  headings, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
@@ -255,7 +255,7 @@ export function createEditor(root, opts = {}) {
     return el;
   }
 
-  const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : (b.inl || []).filter((r) => r.atom === "fn").map((r) => E.fnNum?.get(r.id)).join(","));
+  const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : notesIn(b).map((r) => E.fnNum?.get(r.id)).join(","));
   const sigOf = (b) => `${blockKey(b)}|${isOpen(b) ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
 
   // Draw a block again; a caret inside it stays at the same offset.
@@ -273,10 +273,7 @@ export function createEditor(root, opts = {}) {
 
   // Footnote numbers in reading order, and the numbers of numbered lists.
   function numberAll() {
-    const fn = new Map();
-    let k = 0;
-    for (const b of E.blocks) for (const r of b.inl || []) if (r.atom === "fn" && !fn.has(r.id)) fn.set(r.id, String(++k));
-    E.fnNum = fn;
+    E.fnNum = noteNumbers(E.blocks);
     E.numLabels = new Map();          // a numbered item's label by block id, for blocks drawn outside the page too
     const count = [], prevType = [];
     for (const b of E.blocks) {

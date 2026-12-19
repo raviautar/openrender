@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
 import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide, decoded } from "./ui.js";
-import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns } from "./doc-md.js";
+import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns, noteNumbers } from "./doc-md.js";
 import { isArt } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
@@ -160,8 +160,7 @@ export function initDocBars(ctx) {
   function addFootnote() {
     if (E.held("add or change blocks")) return;
     let n = 1;
-    const used = new Set();
-    for (const b of E.blocks) { for (const r of b.inl || []) if (r.atom === "fn") used.add(r.id); if (b.type === "footnote") used.add(b.fid); }
+    const used = new Set([...noteNumbers(E.blocks).keys(), ...E.blocks.filter((b) => b.type === "footnote").map((b) => b.fid)]);
     while (used.has(String(n))) n++;
     const fid = String(n);
     E.insertInline([{ atom: "fn", id: fid }]);

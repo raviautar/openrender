@@ -1493,12 +1493,19 @@ export function cssFont(f) {
   return `"${v.replace(/["\\;{}<>]/g, "")}"`;
 }
 
+// The footnotes of a block, in a table's cells too, and each one's number in reading order: {id -> "1"}.
+export const notesIn = (b) => [...(b.inl || []), ...(b.rows || []).flat(2)].filter((r) => r.atom === "fn");
+export function noteNumbers(blocks) {
+  const out = new Map();
+  for (const b of blocks) for (const r of notesIn(b)) if (!out.has(r.id)) out.set(r.id, String(out.size + 1));
+  return out;
+}
+
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
 // diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out.
 export function docHtml(blocks, { assetUrl = (s) => s, art = {} } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
-  const fnNum = new Map();
-  for (const b of blocks) if (b.inl) for (const r of b.inl) if (r.atom === "fn" && !fnNum.has(r.id)) fnNum.set(r.id, String(fnNum.size + 1));
+  const fnNum = noteNumbers(blocks);
   return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum, art });
 }
 
