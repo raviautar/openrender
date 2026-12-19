@@ -254,3 +254,48 @@ test("Updated follows live changes: a write bumps the artifact, and the page's c
   assert.equal(noteChanged(A, { type: "changed", id: "x", path: "doc/t1.md" }, new Date("2026-12-11T10:01:00Z")), false, "never moves back");
   assert.equal(A.updatedAt, "2026-12-11T10:06:00.000Z");
 });
+
+// ---------- dashboards of their own, for what happens over minutes and versions
+
+const board = async (title = "T") => {
+  const bid = (await api("POST", "/api/artifacts", { type: "data", title })).data.id, b = `/api/artifacts/${bid}/dash`;
+  const history = path.join(S.dataDir, "artifacts", bid, ".dash-history", "index.json");
+  return {
+    id: bid, project: path.join(S.dataDir, "artifacts", bid, "project"),
+    write: (writes, extra = {}) => api("POST", `${b}/write`, { writes, ...extra }),
+    get: async () => (await api("GET", b)).data,
+    run: async (ds, body = {}) => (await api("POST", `${b}/source/${ds}`, body)).data,
+    rows: (body) => api("POST", `${b}/rows`, body),
+    versions: async () => (await api("GET", `${b}/versions`)).data,
+    version: async (v) => (await api("GET", `${b}/versions/${v}`)).data,
+    restore: (v) => api("POST", `${b}/versions/${v}/restore`, {}),
+    post: (p, body) => api("POST", `${b}/${p}`, body),
+    // the last version began, and was last written to, that many seconds earlier
+    age(began, wrote = began) {
+      const list = JSON.parse(fs.readFileSync(history, "utf8")), v = list.at(-1);
+      v.startedAt = new Date(Date.parse(v.startedAt) - began * 1000).toISOString();
+      v.at = new Date(Date.parse(v.at) - wrote * 1000).toISOString();
+      fs.writeFileSync(history, JSON.stringify(list));
+    },
+  };
+};
+const PAGE = (text) => ({ op: "set", path: "files/index.html", data: { text } });
+const AS = { as: "agent", name: "Test agent" };
+
+test("an earlier version and a draft run their sources with their own filter defaults", async () => {
+  const b = await board();
+  const sheet = (await api("POST", "/api/artifacts", { type: "sheet", title: "Figures" })).data.id;
+  await api("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["amount"], [100]] }, { op: "cells.set", at: "C1", values: [["amount"], [999]] }] });
+  const params = (col) => ({ op: "set", path: "dash/params", data: { col } });
+  await b.write([params("A"), { op: "set", path: "datasets/s", data: { title: "S", source: { kind: "sheet", artifact: sheet, range: "{{col}}1:{{col}}2" } } }, PAGE("<h1>a</h1>")]);
+  b.age(120);
+  await b.write([params("C")]);
+  const old = (await b.versions()).at(-1).id;
+  assert.deepEqual((await b.run("s")).rows, [{ amount: 999 }]);
+  assert.deepEqual((await b.run("s", { from: old })).rows, [{ amount: 100 }]);
+  assert.deepEqual((await b.run("s", { from: old, params: { col: "C" } })).rows, [{ amount: 999 }], "a filter the person set still wins");
+  const draft = (await b.post("drafts", { kind: "dashboard" })).data.id;
+  assert.deepEqual((await b.run("s", { from: `draft:${draft}` })).rows, [{ amount: 999 }], "a draft with no defaults of its own has the dashboard's");
+  await b.write([{ ...params("A"), path: `drafts/${draft}/dash/params` }], AS);
+  assert.deepEqual((await b.run("s", { from: `draft:${draft}` })).rows, [{ amount: 100 }]);
+});
