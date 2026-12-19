@@ -23,6 +23,8 @@ export const ATOM = "\uFFFC";
 export const TEXT_TYPES = ["p", "h1", "h2", "h3", "bullet", "number", "check", "toggle", "quote", "callout", "footnote"];
 export const LIST_TYPES = ["bullet", "number", "check"];
 export const CALLOUTS = ["note", "tip", "important", "warning", "caution"];
+import { safeHref } from "./links.js";
+
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
 const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "color", "bg", "font", "size"];
@@ -53,9 +55,11 @@ export function pushRun(out, r) {
   if (last && sameRun(last, r)) last.text += r.text;
   else out.push({ ...r });
 }
+const unlinked = ({ link, ...r }) => r;
+// A link that may not be one (javascript: and the like, links.js) goes; its words stay.
 export function normRuns(runs) {
   const out = [];
-  for (const r of runs || []) pushRun(out, r);
+  for (const r of runs || []) pushRun(out, r.link != null && !safeHref(r.link) ? unlinked(r) : r);
   return out;
 }
 export const plainRuns = (runs) => (runs || []).map((r) => (r.atom ? ATOM : r.text)).join("");
@@ -312,9 +316,10 @@ function parseSeg(s, ctx, out) {
         const inner = s.slice(i + 1, e);
         if (s[e + 1] === "(") {
           const pe = closeParen(s, e + 1);
-          if (pe > 0) {
+          const url = pe > 0 ? unescapeUrl(s.slice(e + 2, pe)) : "";
+          // An address no link may have ([x](javascript:…)) leaves the words as they were written.
+          if (pe > 0 && (!url || safeHref(url))) {
             flush();
-            const url = unescapeUrl(s.slice(e + 2, pe));
             const img = s[i - 1] === "!" && buf.endsWith("!");
             if (img) buf = buf.slice(0, -1), flush();
             parseSeg(inner, { ...ctx, link: url }, out);
@@ -1004,7 +1009,7 @@ export function inlineHtml(runs, { footnotes = null } = {}) {
     if (r.font) st.push(`font-family:${cssFont(r.font)}`);
     if (r.size) st.push(`font-size:${Number(r.size)}pt`);
     if (st.length) h = `<span style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link) h = `<a href="${escHtml(r.link)}">${h}</a>`;
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}">${h}</a>`;
     out += h;
   }
   return out;

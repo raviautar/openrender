@@ -15,6 +15,7 @@ import {
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
 import { icon } from "./ui.js";
+import { safeHref } from "./links.js";
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
@@ -97,7 +98,7 @@ export function createEditor(root, opts = {}) {
     if (r.font) { st.push(`font-family:${cssFont(r.font)}`); data.push(`data-font="${escHtml(r.font)}"`); }
     if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
     if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>`;
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>`;
     return h;
   }
 
@@ -1367,6 +1368,7 @@ export function createEditor(root, opts = {}) {
     return true;
   }
   function setMark(k, v, sel = getSel() || restoreSel()) {
+    if (k === "link" && v && !safeHref(v)) return;
     if (!sel || sel.collapsed) return;
     remember(true);
     for (const { b, start, end, cell } of ranges(sel)) {
@@ -1531,6 +1533,7 @@ export function createEditor(root, opts = {}) {
   }
 
   function insertInline(runs) {
+    runs = normRuns(runs);
     const sel = getSel() || restoreSel();
     if (!sel) return;
     if (!E.readOnly && document.activeElement !== root) root.focus({ preventScroll: true });
@@ -1866,7 +1869,7 @@ export function htmlToMarkdown(html) {
         if (tag === "U" || /text-decoration[^;]*underline/.test(st)) k.u = true;
         if (tag === "S" || tag === "DEL" || tag === "STRIKE" || /line-through/.test(st)) k.s = true;
         if (tag === "CODE") k.code = true;
-        if (tag === "A" && c.getAttribute("href") && !/^javascript:/i.test(c.getAttribute("href"))) k.link = c.getAttribute("href");
+        if (tag === "A" && safeHref(c.getAttribute("href"))) k.link = c.getAttribute("href");
         if (tag === "BR") { out.push({ ...mk, text: "\n" }); continue; }
         if (tag === "IMG" || tag === "SCRIPT" || tag === "STYLE") continue;
         if (c.matches?.("input[type=checkbox]")) continue;

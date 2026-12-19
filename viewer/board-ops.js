@@ -46,6 +46,7 @@
 
 import { OpError, randomId, merge, insertAt, prevValues, pageTree, subtreeIds, tidyPages, movePageIn, siblingIndex } from "./canvas-ops.js";
 import { renameRefs, mapItemWords, REF } from "./page-refs.js";
+import { webHref, typedHref } from "./links.js";
 
 export { OpError, randomId, pageTree, subtreeIds };
 
@@ -106,7 +107,21 @@ export function normalize(b) {
   if (!Array.isArray(b.order)) b.order = [];
   if (!b.pages.length) b.pages.push({ id: "p1", name: "Page 1" });
   b.pages = tidyPages(b.pages);
+  for (const it of Object.values(b.items)) if (isObj(it)) cleanItem(it);
   return b;
+}
+// A file written by hand or by an agent skips the checks an op gets, and the pages draw what they read: numbers are
+// numbers, and a link is a web address ("example.com" gets its https://) or no link.
+function cleanItem(it) {
+  for (const k of NUM_KEYS) {
+    if (!(k in it) || isNum(it[k]) || it[k] == null) continue;
+    const n = typeof it[k] === "string" && it[k].trim() ? Number(it[k]) : NaN;
+    if (isNum(n)) it[k] = n; else delete it[k];
+  }
+  if (it.link != null && !webHref(it.link)) {
+    const to = typeof it.link === "string" ? webHref(typedHref(it.link)) : null;
+    if (to) it.link = to; else delete it.link;
+  }
 }
 
 export const emptyBoard = () => ({ v: 2, pages: [{ id: "p1", name: "Page 1" }], items: {}, order: [] });
@@ -195,7 +210,7 @@ function checkItem(i, op, b, it, selfId) {
   }
   if (kind === "table") checkTable(i, op, it);
   if ("list" in it && !LISTS.includes(it.list)) fail(i, op, `list is one of ${LISTS.join(", ")}`);
-  if ("link" in it && !/^(https?:\/\/|mailto:)\S+$/.test(it.link)) fail(i, op, "link is an http(s) or mailto: address");
+  if ("link" in it && !webHref(it.link)) fail(i, op, "link is an http(s), mailto: or tel: address");
   for (const k of ["size", "textSize", "width"]) if (k in it && !(it[k] > 0)) fail(i, op, `${k} must be above 0`);
   if ("border" in it && it.border < 0) fail(i, op, "border must be 0 or more");
 }
