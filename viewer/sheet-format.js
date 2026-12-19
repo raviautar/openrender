@@ -11,6 +11,8 @@
 
 const DAY_MS = 86400000;
 const EPOCH = Date.UTC(1899, 11, 30);
+// the day after the last one a sheet counts, 31 December 9999
+export const MAX_SERIAL = 2958466;
 
 export function toSerial(y, m, d, H = 0, M = 0, S = 0) {
   return (Date.UTC(y, m - 1, d) - EPOCH) / DAY_MS + (H * 3600 + M * 60 + S) / 86400;
@@ -119,7 +121,9 @@ function splitSections(fmt) {
   return out;
 }
 
-const isDateFmt = (sec) => /[yd]|(?<![#0?.,])m|[hs]|AM\/PM|A\/P/i.test(sec.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ""));
+// a section without its texts and its brackets, [h] [m] [s] (time that runs past 24 hours or 60 minutes) kept
+const bare = (sec) => sec.replace(/"[^"]*"|\\.|\[(?!(?:h+|m+|s+)\])[^\]]*\]/gi, "");
+const isDateFmt = (sec) => /[yd]|(?<![#0?.,])m|[hs]|AM\/PM|A\/P/i.test(bare(sec));
 
 function compile(fmt) {
   let hit = fmtCache.get(fmt);
@@ -139,6 +143,12 @@ function compile(fmt) {
 export function isDateFormat(fmt) {
   if (!fmt || fmt === "General" || fmt === "@") return false;
   return compile(fmt).secs[0].date;
+}
+// "date" for a format that shows a day (with or without a time), "time" for a clock time or a length of time, else null.
+export function dateKind(fmt) {
+  if (!isDateFormat(fmt)) return null;
+  const s = bare(compile(fmt).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h");
+  return /[yd]/i.test(s) || !/[hs]/i.test(s) && !/\[m+\]/i.test(s) ? "date" : "time";
 }
 export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"/g, "")); }
 
@@ -203,7 +213,6 @@ function numberPart(n, s, locale) {
 }
 
 function datePart(n, s) {
-  const t = fromSerial(n);
   const ampm = /AM\/PM|A\/P/i.test(s);
   const out = [];
   let i = 0;
@@ -212,7 +221,7 @@ function datePart(n, s) {
     const rest = s.slice(i);
     if (s[i] === '"') { const j = s.indexOf('"', i + 1); tokens.push({ lit: s.slice(i + 1, j < 0 ? s.length : j) }); i = j < 0 ? s.length : j + 1; continue; }
     if (s[i] === "\\") { tokens.push({ lit: s[i + 1] || "" }); i += 2; continue; }
-    const m = /^(yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|am\/pm|A\/P|a\/p|\.0+|\[h\]|\[m\])/i.exec(rest);
+    const m = /^(yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|am\/pm|A\/P|a\/p|\.0+|\[h+\]|\[m+\]|\[s+\])/i.exec(rest);
     if (m) { tokens.push({ k: m[0] }); i += m[0].length; continue; }
     tokens.push({ lit: s[i] }); i++;
   }
@@ -222,8 +231,12 @@ function datePart(n, s) {
     if (!tk || !/^m{1,2}$/i.test(tk)) continue;
     const prev = tokens.slice(0, k).reverse().find((x) => x.k);
     const next = tokens.slice(k + 1).find((x) => x.k);
-    if ((prev && /^h/i.test(prev.k)) || (next && /^s/i.test(next.k))) tokens[k].min = true;
+    if ((prev && /^\[?h/i.test(prev.k)) || (next && /^\[?s/i.test(next.k))) tokens[k].min = true;
   }
+  // with parts of a second in the format it counts those, else whole seconds
+  const per = Math.pow(10, (tokens.find((x) => x.k?.startsWith("."))?.k.length || 1) - 1);
+  const units = Math.round(n * 86400 * per), secs = Math.floor(units / per);
+  const t = fromSerial(per > 1 ? secs / 86400 : n);
   for (const tk of tokens) {
     if (tk.lit != null) { out.push(tk.lit); continue; }
     const k = tk.k, lk = k.toLowerCase();
@@ -240,12 +253,11 @@ function datePart(n, s) {
     else if (lk === "dd") out.push(String(t.d).padStart(2, "0"));
     else if (lk === "d") out.push(String(t.d));
     else if (lk === "hh" || lk === "h") { const h = ampm ? ((t.H + 11) % 12) + 1 : t.H; out.push(lk === "hh" ? String(h).padStart(2, "0") : String(h)); }
-    else if (lk === "[h]") out.push(String(Math.floor(n * 24)));
-    else if (lk === "[m]") out.push(String(Math.floor(n * 1440)));
+    else if (lk[0] === "[") out.push(String(Math.floor(secs / (lk[1] === "h" ? 3600 : lk[1] === "m" ? 60 : 1))).padStart(lk.length - 2, "0"));
     else if (lk === "ss" || lk === "s") out.push(lk === "ss" ? String(t.S).padStart(2, "0") : String(t.S));
     else if (lk === "am/pm") out.push(t.H < 12 ? "AM" : "PM");
     else if (lk === "a/p") out.push(t.H < 12 ? "A" : "P");
-    else if (lk.startsWith(".")) out.push("." + "0".repeat(lk.length - 1));
+    else if (lk.startsWith(".")) out.push("." + String(units % per).padStart(lk.length - 1, "0"));
   }
   return out.join("");
 }
@@ -291,7 +303,7 @@ export function formatValue(v, fmt, locale = "en-US") {
   else { sec = sx[0]; if (n < 0) neg = true; }
   let text;
   if (sec.date) {
-    if (n < 0) return { text: "#NUM!", error: true };
+    if (n < 0 || n >= MAX_SERIAL) return { text: "#NUM!", error: true };
     text = datePart(n, sec.raw);
   } else {
     const part = numberPart(n, sec.raw, locale);

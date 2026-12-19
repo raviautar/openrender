@@ -173,3 +173,9 @@ test("comparing and subtracting count 15 digits", () => table([[0.1, 0.2, 0.3], 
   ["=A1+B1=C1", true], ["=A1+B1>C1", false], ["=A1+B1<=C1", true], ["=A1+B1-C1", 0], ["=IF(1.1*3=3.3,1,2)", 1], ["=1-0.9-0.1", 0],
   ["=0.3=0.300000000001", false], ["=1E-20=0", false], ["=1E-20-0>0", true], ["=A2=0", true], ['=A2=""', true], ['=B2=0', false], ['="A"=C2', true], ["=2<TRUE", true], ['=2<"1"', true], ["=-2^2", 4], ["=2^3^2", 64],
 ]));
+
+test("time formats: hours past 24, minutes after [h], parts of a second, days no calendar has", () => formats([
+  [0.35416666, "[h]:mm", "8:30"], [1.0625, "[h]:mm", "25:30"], [7 / 24, "[h]:mm", "7:00"], [0.1 * 3, "[hh]:mm:ss", "07:12:00"], [0.02, "[mm]:ss", "28:48"], [0.001, "[s]", "86"], [2.5, "[h]", "60"],
+  [1.0625, "h:mm", "1:30"], [1.5 / 86400, "mm:ss.0", "00:01.5"], [0.5, "h:mm AM/PM", "12:00 PM"], [0, "h:mm AM/PM", "12:00 AM"], [46366.999999, "m/d/yyyy h:mm", "12/10/2026 23:59"],
+  [46366, "dd.mm.yyyy", "10.12.2026"], [46366, "mmm d", "Dec 10"], [1e9, "m/d/yyyy", "#NUM!"], [-1, "m/d/yyyy", "#NUM!"],
+]));
