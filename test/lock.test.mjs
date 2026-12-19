@@ -140,7 +140,8 @@ test("the MCP server waits for a slow server rather than start a second one", as
   } finally { slow.closeAllConnections?.(); slow.close(); dirs.cleanup(); }
 });
 
-test("the MCP server waits for a server that is started again, rather than take its port over another data folder", async () => {
+// busy: the agent has not seen yet that the server went when it is asked to write, as on a Mac with too much to do.
+for (const busy of [false, true]) test(`the MCP server waits for a server that is started again, rather than take its port over another data folder${busy ? ", also when its write comes before it saw the server go" : ""}`, { skip: busy && process.platform === "win32" }, async () => {
   const dirs = tempDirs(), other = tempDirs();
   let s = await start({ port: 0, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
   const port = s.port;
@@ -160,9 +161,12 @@ test("the MCP server waits for a server that is started again, rather than take 
   };
   try {
     assert.equal((await answer(call("list_artifacts", {}))).isError, false);
+    if (busy) p.kill("SIGSTOP");
+    const ask = () => [call("create_artifact", { type: "doc", title: "While it was away" }), call("list_artifacts", {})];
+    let two = busy && ask();
     await s.close();
     s = null;
-    const two = [call("create_artifact", { type: "doc", title: "While it was away" }), call("list_artifacts", {})];
+    if (busy) p.kill("SIGCONT"); else two = ask();
     await new Promise((r) => setTimeout(r, 1200));
     s = await start({ port, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, ...quiet });
     for (const n of two) { const r = await answer(n); assert.equal(r.isError, false, r.content[0].text); }
