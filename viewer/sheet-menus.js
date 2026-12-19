@@ -3,7 +3,7 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom, subSpot } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
@@ -130,12 +130,9 @@ export function createMenus(X) {
       s.append(x);
     }
     document.body.append(s);
-    const r = b.getBoundingClientRect();
-    const w = s.offsetWidth, h = s.offsetHeight;
-    let left = r.right + 4;
-    if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
-    s.style.left = left + "px";
-    s.style.top = Math.max(8, Math.min(r.top - 5, shownBottom() - h - 8)) + "px";
+    const at = subSpot(b.getBoundingClientRect(), { w: s.offsetWidth, h: s.offsetHeight }, { W: innerWidth, H: shownBottom() });
+    s.style.left = at.x + "px";
+    s.style.top = at.y + "px";
   }
 
   // ---------- what is selected

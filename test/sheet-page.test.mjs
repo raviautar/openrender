@@ -196,3 +196,25 @@ test("the values to filter a column by are the ones in its rows, not in its tota
   assert.deepEqual([...document.querySelectorAll(".sx-vals label")].map((l) => l.textContent.trim()), ["East1", "West2"]);
   await done();
 });
+
+test("on a phone a submenu leaves its row in sight, and a comment's box stays above the keyboard and on the screen", async () => {
+  const size = { innerWidth, innerHeight }, heard = [];
+  Object.assign(globalThis, { innerWidth: 390, innerHeight: 800, visualViewport: { height: 800, offsetTop: 0, addEventListener: (t, fn) => heard.push(fn) } });
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+    cellMenu("A1");
+    click(button("Comment"));
+    const card = $(".mc-compose").parentNode;
+    const y = () => parseFloat(card.style.top);
+    assert.ok(parseFloat(card.style.left) >= 8, card.style.left);
+    visualViewport.height = 260;
+    for (const fn of heard) fn();
+    assert.ok(y() >= 8 && y() + card.offsetHeight <= 260, `${y()}`);
+    click($('[data-k="cancel"]'));
+    visualViewport.height = 800;
+    click('[data-a="numfmt"]');
+    click(button("Locale"));
+    const row = button("Locale").getBoundingClientRect(), sub = $(".sx-sub");
+    assert.ok(parseFloat(sub.style.top) >= row.bottom || parseFloat(sub.style.left) >= row.right, `${sub.style.left} ${sub.style.top}`);
+  } finally { Object.assign(globalThis, size); delete globalThis.visualViewport; await done(); }
+});
