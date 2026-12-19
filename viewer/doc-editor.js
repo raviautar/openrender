@@ -16,6 +16,7 @@ import {
 import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns } from "./doc-edits.js";
 import { icon } from "./ui.js";
 import { safeHref, runsScript } from "./links.js";
+import { isMedia } from "./doc-pictures.js";
 
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
@@ -1658,7 +1659,7 @@ export function createEditor(root, opts = {}) {
     const sel = getSel();
     if (!sel) return;
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to paste"); return; }
-    const files = [...(cd.files || [])].filter((f) => /^(image|video)\//.test(f.type));
+    const files = [...(cd.files || [])].filter(isMedia);
     if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
@@ -1756,9 +1757,11 @@ export function createEditor(root, opts = {}) {
   }
 
   root.addEventListener("drop", (e) => {
-    const files = [...(e.dataTransfer?.files || [])].filter((f) => /^(image|video)\//.test(f.type));
-    if (!files.length || E.readOnly) return;
-    e.preventDefault();
+    const all = [...(e.dataTransfer?.files || [])], files = all.filter(isMedia);
+    if (!all.length) return;
+    e.preventDefault();          // (Any other file too: the browser would leave the doc to open it.)
+    if (E.readOnly) return;
+    if (!files.length) { opts.onToast?.("Only pictures and videos can be added to a doc"); return; }
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to add pictures"); return; }
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
