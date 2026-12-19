@@ -643,10 +643,20 @@ export function contrastBadge(model, c, theme) {
   if (!fg) return null;
   const large = /\b(large|display|headings?|titles?|24px|border|focus|icons?|marks?)\b/i.test(c.usage || "");
   const need = large ? 3 : 4.5;
-  const pairs = grounds.map((g) => ({ ground: g, ratio: contrast(fg, colorIn(model, g, theme)?.rgb) })).filter((p) => p.ratio != null);
+  // A see-through ground is seen on the page's.
+  const page = () => { const look = lookFromSystem(model), dark = appearancesOf(model).dark?.id === theme; return toRgb((dark ? look.dark.ground : look.light.ground) || (dark ? DEFAULT_LOOK.dark : DEFAULT_LOOK.light).ground); };
+  const onPage = (c) => { if (!c || (c.a ?? 1) >= 1) return c; const on = page(), mix = (k) => c[k] * c.a + on[k] * (1 - c.a); return { r: mix("r"), g: mix("g"), b: mix("b") }; };
+  const pairs = grounds.map((g) => ({ ground: g, ratio: contrast(fg, onPage(colorIn(model, g, theme)?.rgb)) })).filter((p) => p.ratio != null);
   if (!pairs.length) return null;
   const worst = pairs.reduce((a, b) => (b.ratio < a.ratio ? b : a));
   return { ratio: worst.ratio, ground: worst.ground, pairs, need, ok: worst.ratio >= need };
+}
+// The families whose font isn't on every computer and has no file here: [name], for whoever writes a system.
+const ON_ANY = /^(system-ui|ui-[a-z-]+|-apple-system|blinkmacsystemfont|sans-serif|serif|monospace|cursive|fantasy|arial|arial black|helvetica|helvetica neue|georgia|times|times new roman|courier|courier new|verdana|tahoma|trebuchet ms|segoe ui|menlo|monaco|consolas|palatino|garamond|impact|inherit)$/i;
+export function fontsMissing(model) {
+  const have = new Set(model.type.fonts.map((f) => String(f.family).toLowerCase()));
+  const firsts = Object.values(model.type.families).map((s) => String(s).split(",")[0].trim().replace(/^["']|["']$/g, ""));
+  return [...new Set(firsts)].filter((f) => f && !/^var\(/.test(f) && !ON_ANY.test(f) && !have.has(f.toLowerCase()));
 }
 export const fmtRatio = (r) => `${(Math.floor(r * 10) / 10).toFixed(1)}:1`;
 
@@ -991,6 +1001,12 @@ const ROLES = {
   warning: { names: ["warning", "warn", "caution", "attention"] },
   good: { names: ["good", "success", "positive", "valid", "ok", "confirm", "confirmed"] },
 };
+// What a colour's usage starts with when its name is the brand's own ("foam": "The page, and cards on it").
+const USED_FOR = {
+  ground: /^(the |for the )?(whole |main )?(page|screen|app|site|window)('s)?( background| ground| colou?r)?\b(?! (text|words?|copy|title|heading|head|border|line|link|button|accent|bar))/i,
+  card: /^(the )?(cards?|panels?|raised surfaces?)( background| ground)?\b(?! (text|words?|copy|title|heading|border|line|link|button|shadow))/i,
+  border: /^(the )?(borders?|hairlines?|dividers?|rules|lines)\b/i,
+};
 const NOISE = new Set(["color", "colors", "colour", "colours", "clr", "md", "sys", "ref", "palette", "theme", "token", "tokens", "default", "main", "bs"]);
 const GREYS = new Set(["gray", "grey", "slate", "zinc", "neutral", "stone", "mauve", "sage", "olive", "sand"]);
 const set = (s) => new Set(s.split(" "));
@@ -1027,7 +1043,7 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
   const pal = (theme, isDark) => {
     const all = model.colors.map((c) => {
       const v = colorIn(model, c.name, theme.id), w = wordsOf(c.name);
-      return v?.rgb ? { name: c.name, css: v.css, rgb: v.rgb, w, key: w.join("-"), grey: w.length === 2 && GREYS.has(w[0]) ? w[1] : w.length === 1 && /^(white|black)$/.test(w[0]) ? w[0] : null } : null;
+      return v?.rgb ? { name: c.name, usage: String(c.usage || "").trim(), css: v.css, rgb: v.rgb, w, key: w.join("-"), grey: w.length === 2 && GREYS.has(w[0]) ? w[1] : w.length === 1 && /^(white|black)$/.test(w[0]) ? w[0] : null } : null;
     }).filter(Boolean);
     const isDarkRgb = (rgb) => luminance(rgb) < 0.18;
     const base = (d) => (d ? DEFAULT_LOOK.dark : DEFAULT_LOOK.light);
@@ -1059,7 +1075,8 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
       // a ground and a border are what they are called; a card has to go with its ground, and words have to read
       const strict = role === "card" || role === "text" || role === "muted";
       const pick = (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
-        || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role]);
+        || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role])
+        || (USED_FOR[role] && free.find((c) => USED_FOR[role].test(c.usage) && fits[role](c)));
       if (pick) { got[role] = pick; used.add(pick.name); }
     }
     const out = {};

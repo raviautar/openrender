@@ -469,8 +469,9 @@ async function main(argv) {
     }
 
     case "search": {
-      const type = option(args, "--type"), folder = option(args, "--folder"), limit = option(args, "--limit");
-      need(args, 1, "openrender search <words> [--type doc,slides] [--folder <folder>] [--limit n]");
+      const type = option(args, "--type"), folder = option(args, "--folder"), limit = option(args, "--limit"), inId = option(args, "--in");
+      need(args, 1, "openrender search <words> [--type doc,slides] [--folder <folder>] [--limit n]   |   openrender search <any text, a colour, a class> --in <id>");
+      if (inId) return out(await runTool("search_artifacts", { query: args.join(" "), id: inId }));
       const r = await call("GET", `/api/search?${new URLSearchParams({ q: args.join(" "), limit: limit || "20", ...(type ? { type } : {}), ...(folder ? { folder } : {}) })}`);
       const { boldHit } = await import("../mcp/home-tools.mjs");
       const bold = process.stdout.isTTY ? ["\x1b[1m", "\x1b[22m"] : ["**", "**"];
@@ -478,7 +479,7 @@ async function main(argv) {
         `${a.id}\t${a.type}\t${a.title}${a.archivedAt ? " (archived)" : ""}`,
         ...a.hits.map((h) => `    ${[h.kind === "text" ? "" : h.kind, h.where].filter(Boolean).join(" · ")}${h.kind !== "text" || h.where ? ": " : ""}${boldHit(h, ...bold)}\n      ${LINK}${h.url}`),
         ...(a.more ? [`    ${a.more} more`] : []),
-      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found") + (r.unread ? `\n${r.unread} older ones weren't looked into; one more word narrows it down` : ""));
+      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found (only words are looked at: --in <id> looks in one artifact's files, styles and code too)") + (r.unread ? `\n${r.unread} older ones weren't looked into; one more word narrows it down` : ""));
     }
 
     case "folders": {
@@ -850,6 +851,8 @@ async function main(argv) {
       for (const x of r.skipped || []) lines.push(`  ${x.path}: ${x.reason}`);
       lines.push(r.drops?.length ? `${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:` : "nothing skipped");
       for (const d of r.drops || []) lines.push(`  ${d.family}${d.name ? " " + d.name : ""}${d.theme ? ` (${d.theme})` : ""}: ${d.reason}`);
+      if (r.noFont?.length) lines.push(`no font file here for ${r.noFont.join(" and ")}; openrender ds-upload <id> <file> fonts/<name> puts one in`);
+      if (Object.keys(r.hashes || {}).length) lines.push(`bases for the next ds-write: ${JSON.stringify(r.hashes)}`);
       return show(r, lines.join("\n"));
     }
 

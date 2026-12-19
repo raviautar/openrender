@@ -146,3 +146,25 @@ test("a picture, a font or a data file goes in by its path, and nothing else of 
   await assert.rejects(hosted.run("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, "a.png") }), /can't be read from here/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("part of a design system's file changed in place is a save: tokens.css follows, a wrong file is refused, and a colour is searched for in every file", async () => {
+  const { id } = JSON.parse(await T.call("create_artifact", { type: "design-system", title: "Kelp" }));
+  const tokens = { name: "Kelp", color: { themes: ["light", { id: "dark", name: "Night" }], tokens: [
+    { name: "foam", value: { light: "#fbfada", dark: "#0c1f18" }, usage: "The page, and cards on it" },
+    { name: "sand", value: { light: "#adbc9f", dark: "rgba(173,188,159,.3)" }, usage: "Hairlines" },
+    { name: "ink", value: { light: "#12372a", dark: "#edf1e4" }, usage: "Text on sand" }, { name: "buoy", value: "#e4572e", usage: "The accent" } ] },
+    type: { families: { display: "Fraunces, Georgia, serif", sans: "system-ui, sans-serif" } } };
+  assert.match(await T.call("write_design_system", { id, files: { "tokens.json": JSON.stringify(tokens, null, 2) } }), /no font file here for Fraunces:/);
+  assert.match(await T.call("search_artifacts", { id, query: "#E4572E" }), /project\/tokens\.css/);
+  await T.call("edit_file", { id, path: "tokens.json", edits: [{ find: "#e4572e", replace: "#d94a1e" }] });
+  assert.match(await T.call("read_file", { id, path: "tokens.css" }), /--buoy: #d94a1e/i);
+  assert.match(await T.call("search_artifacts", { id, query: "#E4572E" }), /is nowhere in the \d+ files/);
+  await assert.rejects(T.call("edit_file", { id, path: "project/tokens.json", edits: [{ find: "\"Kelp\",", replace: "\"Kelp\"" }] }), /is not JSON/);
+  assert.match(await T.call("read_file", { id, path: "project/tokens.json" }), /"name": "Kelp",/);
+  await assert.rejects(T.call("edit_file", { id, path: "project/tokens.css", edits: [{ find: "#d94a1e", replace: "#000000" }] }), /generated on every save|writes? it itself|made from/);
+  // the page's colour goes by what it is for, and what is see-through is read on it
+  const vars = (await (await fetch(`${S.url}/api/artifacts/${id}/ds/look`)).json());
+  assert.equal(vars.light.ground.toLowerCase(), "#fbfada");
+  const { contrastBadge, parseTokens } = await import("../viewer/ds-compile.js"), m = parseTokens(JSON.stringify(tokens));
+  assert.ok(contrastBadge(m, m.colors.find((c) => c.name === "ink"), "dark").ratio > 7);
+});

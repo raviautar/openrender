@@ -82,6 +82,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 ## Using one elsewhere
 
+- Is an old colour gone everywhere? `search_artifacts {id, query: "#E4572E"}` looks in all of one artifact's files: ask it for the system and for each design and deck on it.
 - A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there (its components don't load: write their markup out); a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system.
 - Start on one: `create_artifact {type, title, design_system: "<id>"}`. Left out, a design or a deck takes the user's default if they set one (the answer says so); `null` is none. `set_default_design_system {system}` sets the default, only when the user asks.
 - A dashboard: `edit_dashboard` with `dash/look` = `{"system": {"name": "<title>", "designSystem": "<id>"}}`. The page takes the system's colours, fonts and corners and follows later edits.

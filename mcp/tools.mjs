@@ -579,7 +579,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async read_file({ id: aid, path }) {
       need(aid, "id"); need(path, "path");
-      const buf = await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(path)}`, null, { raw: true }).catch(async (e) => { throw /^no file /.test(e.message) ? new ToolError(await noFile(aid, path)) : e; });
+      let buf = await readBytes(aid, path);
+      // a design system's files are named without project/ everywhere else
+      if (buf == null && !path.startsWith("project/") && (await getArtifact(aid)).type === "design-system") { buf = await readBytes(aid, `project/${path}`); if (buf != null) path = `project/${path}`; }
+      if (buf == null) throw new ToolError(await noFile(aid, path));
       const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
       // Text that isn't UTF-8 would come back changed: as bytes, like a picture.
       if (buf.includes(0) || !isUtf8(buf)) {
@@ -621,6 +624,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const a = await getArtifact(aid);
       if (a.type === "doc" && /\.md$/.test(path)) throw new ToolError("a doc's text is changed with edit_doc");
       if (a.type === "code") throw new ToolError("a code render is changed with edit_code");
+      if (a.type === "design-system" && !path.startsWith("project/")) path = `project/${path}`;
       for (let tries = 0; ; tries++) {
         const cur = await readBytes(aid, path);
         if (cur == null) throw new ToolError(await noFile(aid, path));
@@ -667,7 +671,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const html = boardHtml(args.html, b.w, b.h);
       await ops(a.id, [{ op: "board.add", file, entry: b, html }]);
       seen.wrote(a.id, dir + file, contentHash(html));
-      return pretty({ board: file, ...b, url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
+      return pretty({ board: file, ...b, base: contentHash(Buffer.from(html, "utf8")), url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
     },
 
     async update_board(args) {

@@ -14,6 +14,7 @@ export const HOME_TOOLS = [
       query: str("The words; a phrase in \"quotes\"."),
       type: { type: "array", items: { type: "string" }, description: "E.g. [\"doc\", \"slides\"]." },
       folder: str("A folder's id or name."),
+      id: str("One artifact: any text in its files instead, styles and code too (does a colour still stand anywhere?)."),
       limit: { type: "number", description: "20 when left out, at most 100." },
     }, ["query"]),
   },
@@ -52,15 +53,38 @@ export function boldHit(h, on = "**", off = on) {
 export function makeHomeTools({ client, link, ToolError }) {
   const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
+  // Any text in one artifact's files, as it is written there.
+  async function inFiles(id, query, limit) {
+    const at = `/api/artifacts/${encodeURIComponent(id)}/files`, q = query.trim().toLowerCase(), found = [];
+    const all = (await client.call("GET", at)).filter((f) => /\.(md|txt|json|m?js|jsx|tsx?|css|html?|svg|xml|csv|tsv)$/i.test(f.path)), big = all.filter((f) => f.size > 4 << 20);
+    let places = 0;
+    for (const f of all) {
+      if (big.includes(f)) continue;
+      const text = (await client.call("GET", `${at}/${f.path.split("/").map(encodeURIComponent).join("/")}`, null, { raw: true })).toString("utf8"), hits = [];
+      // (A few letters change length in small letters: there the text is taken as written.)
+      const small = text.toLowerCase(), low = small.length === text.length ? small : text;
+      let n = 0;
+      for (let i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length)) {
+        n++;
+        if (hits.length < 3) hits.push(`line ${text.slice(0, i).split("\n").length}: ${text.slice(Math.max(0, i - 50), i + q.length + 50).replace(/\s+/g, " ").trim()}`);
+      }
+      places += n;
+      if (n) found.push({ path: f.path, places: n, hits });
+    }
+    const left = big.length ? ` Not looked into, too big: ${big.map((f) => f.path).join(", ")}.` : "";
+    if (!found.length) return `${JSON.stringify(query)} is nowhere in the ${all.length - big.length} files of ${id}.${left}`;
+    return pretty({ places, files: found.slice(0, limit), ...(found.length > limit ? { moreFiles: found.length - limit } : {}), ...(left ? { note: left.trim() } : {}) });
+  }
   const handlers = {
-    async search_artifacts({ query, type, folder, limit }) {
+    async search_artifacts({ query, type, folder, limit, id }) {
       if (typeof query !== "string" || !query.trim()) throw new ToolError("query is needed: the words to look for");
+      if (id) return inFiles(id, query, Math.max(1, Math.min(100, Number(limit) || 20)));
       const types = (Array.isArray(type) ? type : type ? [type] : []).join(",");
       const q = new URLSearchParams({ q: query, limit: String(Math.max(1, Math.min(100, Number(limit) || 20))), ...(types ? { type: types } : {}), ...(folder ? { folder } : {}) });
       const r = await client.call("GET", `/api/search?${q}`);
       const unread = r.unread ? `${r.unread} older artifact${r.unread === 1 ? " that may hold it wasn't" : "s that may hold it weren't"} looked into: search again with one more word.` : "";
       if (!r.total && unread) return `Nothing found yet for ${JSON.stringify(query)}. ${unread}`;
-      if (!r.total) return `Nothing holds ${JSON.stringify(query)}. Try fewer or other words, or list_artifacts.`;
+      if (!r.total) return `Nothing holds ${JSON.stringify(query)}. Try fewer or other words, or list_artifacts. (Only words people see: with id it looks in one artifact's files, styles and code too.)`;
       return pretty({
         total: r.total, ...(unread ? { notAll: unread } : {}),
         results: r.results.map((a) => ({
