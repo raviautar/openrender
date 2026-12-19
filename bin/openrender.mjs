@@ -1017,7 +1017,8 @@ async function main(argv) {
       need(args, 1, "openrender doc-export <id> [--tab t] [--format md|txt|html|docx|pdf] [-o file]");
       const f = (format || /\.(md|txt|html|docx|pdf)$/i.exec(to || "")?.[1] || "txt").toLowerCase();
       if (!to && /^(docx|pdf)$/.test(f)) throw new CliError(`a ${f} isn't text: say where it goes with -o file.${f}`);
-      const body = await call("GET", `/api/artifacts/${enc(args[0])}/doc/export?format=${enc(f)}${tab ? `&tab=${enc(tab)}` : ""}`, null, { raw: true });
+      const { body, left } = await call("GET", `/api/artifacts/${enc(args[0])}/doc/export?format=${enc(f)}${tab ? `&tab=${enc(tab)}` : ""}`, null, { file: true });
+      for (const l of leftLines(left)) process.stderr.write(`${l}\n`);      // what the file leaves out, beside the file itself
       if (!to || to === "-") { process.stdout.write(body); return; }
       fs.writeFileSync(to, body);
       return show({ file: to, format: f, size: body.length }, `${to}\t${f}\t${body.length} bytes`);
@@ -1027,7 +1028,7 @@ async function main(argv) {
       const wide = option(args, "--wide", { flag: true }), narrow = option(args, "--narrow", { flag: true });
       need(args, 1, "openrender doc-page <id> --wide | --narrow");
       if (wide === narrow) throw new CliError("say --wide or --narrow");
-      const r = await call("PATCH", `/api/artifacts/${enc(args[0])}/doc`, { wide: !!wide });
+      const r = await call("PATCH", `/api/artifacts/${enc(args[0])}/doc`, { wide: !!wide, as: "agent", name: AGENT });
       return show(r, `${args[0]}\t${r.wide ? "wide" : "narrow"} page`);
     }
 
