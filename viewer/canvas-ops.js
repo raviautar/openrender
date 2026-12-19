@@ -172,7 +172,7 @@ function checkNote(i, op, c, n) {
   if ((kind === "sticky" || kind === "title1") && typeof n.text !== "string") fail(i, op, `a ${kind === "title1" ? "text" : "sticky"} needs text`);
   if ((kind === "arrow" || kind === "line") && (!isNum(n.x2) || !isNum(n.y2))) fail(i, op, `an ${kind} needs x2 and y2`);
   // A picture's file is one of the design's own assets (or another design's, kept under its hash): never an address.
-  if ("src" in n && (typeof n.src !== "string" || !/^assets\/[A-Za-z0-9][\w.@%+-]{0,160}$/.test(n.src))) fail(i, op, "src is a file in the design's assets, like assets/photo.png");
+  if ("src" in n && (typeof n.src !== "string" || !/^assets\/[A-Za-z0-9][\w .,@%+()'-]{0,160}$/.test(n.src))) fail(i, op, "src is a file in the design's assets, like assets/photo.png");
   if (kind === "image" && !n.src) fail(i, op, "a picture needs src, its file in the design's assets");
   if ("alt" in n && typeof n.alt !== "string") fail(i, op, "alt must be text");
   if ((kind === "rect" || kind === "oval" || kind === "image") && !(n.w > 0 && n.h > 0)) fail(i, op, `a ${kind === "image" ? "picture" : kind} needs w and h above 0`);

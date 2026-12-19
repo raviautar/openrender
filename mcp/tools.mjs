@@ -3,7 +3,7 @@
 // and every open page updates live. No dependencies.
 //
 // makeTools({client, link, agent}) -> {list: [tool definitions], run(name, args) -> MCP content, call(name, args) -> its text}
-//   client.call(method, path, body?, {raw?, type?})   the HTTP API (see lib/http.mjs)
+//   client.call(method, path, body?, {raw?, type?, file?})   the HTTP API (see lib/http.mjs); file: {body, name, left}
 //   link(path)                                        a link people can open, e.g. link("/a/<id>")
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
@@ -20,6 +20,7 @@ import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD } from "../viewer/canvas-ops.js";
+import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
 
 export class ToolError extends Error {}
 
@@ -225,6 +226,7 @@ export const TOOLS = [
   ...DASH_TOOLS,
   ...DS_TOOLS,
   ...HOME_TOOLS,
+  ...FILE_TOOLS,
   {
     name: "list_comments",
     description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, or in a doc the quoted words, their tab and section), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
@@ -680,6 +682,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
+  Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.

@@ -1,0 +1,292 @@
+// A design out as one .html, its source and a PowerPoint, and its source back in (lib/design-files.mjs).
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import zlib from "node:zlib";
+import { startServer as start } from "./helpers.mjs";
+import { zip, unzip, readZip } from "../lib/zip.mjs";
+import { pptx } from "../lib/pptx.mjs";
+import { scaled, slideSize, notesFor } from "../lib/design-pptx.mjs";
+import { pixels, writePng, cutOut } from "../lib/png.mjs";
+import { exportUrl, saveAs, downloaded } from "../mcp/file-tools.mjs";
+import { findBrowser } from "../lib/thumbs.mjs";
+
+async function startServer(opts = {}) {
+  const s = await start({ watch: false, ...opts });
+  const call = async (method, p, body) => { const r = await fetch(s.url + p, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, body: await r.json() }; };
+  return { base: s.url, call, dataDir: s.dataDir, close: s.stop };
+}
+
+const PNG = writePng(Buffer.from([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0]), 2, 2);
+const WOFF2 = Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(60, 7)]);
+const board = (inner, css = "", head = "") => `<!doctype html>\n<html><head><meta charset="utf-8"><script src="./support.js"></script>${head}</head><body><x-dc><helmet><style>${css}</style></helmet>${inner}</x-dc></body></html>`;
+
+// The web, for these tests: a Google Fonts stylesheet with two ranges, its files, and nothing else.
+const asked = [];
+async function web(url) {
+  asked.push(url);
+  if (url.startsWith("https://fonts.googleapis.com/")) return { url, type: "text/css", buf: Buffer.from(`@font-face{font-family:'Inter';src:url(https://fonts.gstatic.com/cyr.woff2) format('woff2');unicode-range:U+0400-04FF}\n@font-face{font-family:'Inter';src:url(https://fonts.gstatic.com/lat.woff2) format('woff2');unicode-range:U+0000-00FF}`) };
+  if (url === "https://fonts.gstatic.com/lat.woff2") return { url, type: "font/woff2", buf: WOFF2 };
+  throw Object.assign(new Error("no"), { code: "ENOTFOUND" });
+}
+
+async function shop(s, { system = false } = {}) {
+  const { call } = s;
+  const d = (await call("POST", "/api/artifacts", { type: "design", title: `Bill's "Shop" / Round 2` })).body;
+  let sys = null;
+  if (system) {
+    sys = (await call("POST", "/api/artifacts", { type: "design-system", title: "Brand" })).body;
+    await call("PATCH", `/api/artifacts/${d.id}`, { designSystem: sys.id });
+  }
+  const put = (rel, body) => fetch(`${s.base}/api/artifacts/${d.id}/files/${rel.split("/").map(encodeURIComponent).join("/")}`, { method: "PUT", body });
+  assert.equal((await put("assets/photo one.png", PNG)).status, 200);
+  const ops = [
+    { op: "page.add", page: { id: "p2", name: "Second / \"page\"" } },
+    { op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 844, title: 'Home / "first"', is_interactive: true }, html: board(`<h1>Hello</h1><img src="../assets/photo one.png"><img src="../assets/photo%20one.png"><img src="https://gone.example/x.png"><a href="Pay.dc.html">Pay</a><a href="Away.dc.html">Away</a>`, "body{background:url('../assets/photo one.png')}", `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">`) },
+    { op: "board.add", file: "Pay.dc.html", entry: { page: "p1", x: 500, y: 0, w: 390, h: 844, title: "Pay" }, html: board(`<p>Pay</p><script>window.x = "</scr" + "ipt>";</script><a href="Home.dc.html">Back</a>`) },
+    { op: "board.add", file: "Away.dc.html", entry: { page: "p2", x: 0, y: 0, w: 1280, h: 800, title: "عربي" }, html: board(`<p dir="rtl">مرحبا</p>`) },
+    { op: "note.add", id: "s1", note: { page: "p1", x: 0, y: 900, w: 240, text: "Linen first", fill: "yellow", locked: true } },
+    { op: "note.add", id: "i1", note: { kind: "image", page: "p1", x: 300, y: 900, w: 100, h: 100, src: "assets/photo one.png", alt: "A photo" } },
+    { op: "note.add", id: "a1", note: { kind: "arrow", page: "p1", x: 0, y: 0, x2: 10, y2: 10, from: "n:s1", to: "b:Pay.dc.html" } },
+  ];
+  const r = await call("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  await call("POST", `/api/artifacts/${d.id}/comments`, { kind: "chat", text: "SECRET-CHAT" });
+  return { d, sys };
+}
+const file = async (s, q) => { const r = await fetch(`${s.base}${q}`); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()), ...downloaded(r.headers) }; };
+// What the player reads, as it reads it: the table's marks put back into an artboard's document.
+function opened(html) {
+  const data = JSON.parse(/<script type="application\/json" id="design">([\s\S]*?)<\/script>/.exec(html)[1]);
+  const full = (t) => t.replace(new RegExp(`or-${data.nonce}-(\\d+)\\.`, "g"), (_, i) => { const e = data.table[i]; return typeof e === "string" ? e : full(e.t); });
+  return { data, doc: (f) => full(data.boards[f].doc) };
+}
+
+test("one HTML file: pictures, fonts and the shim inside, what's missing said, nothing private in it", async () => {
+  const s = await startServer({ webFetch: web, browser: null });
+  try {
+    const { d } = await shop(s);
+    const r = await file(s, `/api/artifacts/${d.id}/export?format=html`);
+    assert.equal(r.status, 200);
+    assert.equal(r.name, `Bill's _Shop_ _ Round 2.html`);
+    const html = r.buf.toString("utf8"), { data, doc } = opened(html);
+    const home = doc("Home.dc.html");
+    assert.equal(home.split("data:image/png;base64,").length - 1, 3, "both pictures and the background");
+    assert.equal(data.table.filter((e) => typeof e === "string" && e.startsWith("data:image/png")).length, 1, "kept once");
+    assert.match(home, /font-family: ?'Inter'[\s\S]*data:font\/woff2;base64/);
+    assert.ok(!home.includes("cyr.woff2") && !asked.some((u) => u.includes("cyr.woff2")), "letters nobody uses are left out");
+    assert.ok(!/src="\.\/support\.js"/.test(home) && home.includes("oa-board"), "the shim is inside");
+    assert.ok(home.includes('src="https://gone.example/x.png"'), "what can't be had stays as it was");
+    assert.deepEqual(r.left.map((l) => [l.what, l.boards]), [["A file from gone.example", ['Home / "first"']]]);
+    assert.ok(html.includes("Not inside:"));
+    for (const no of ["SECRET-CHAT", s.dataDir, os.homedir(), "openrender.invalid", d.id]) assert.ok(!html.includes(no), no);
+    assert.match(data.notes.n1.src, /^or-/);
+    assert.equal(data.notes.n2.from, "n:n0");
+    // The page's own scripts run as they are written: each one parses.
+    for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(m[1]);
+    assert.doesNotThrow(() => opened(html).doc("Pay.dc.html"));
+
+    const one = await file(s, `/api/artifacts/${d.id}/export?format=html&board=Home.dc.html`);
+    assert.deepEqual(Object.keys(opened(one.buf.toString("utf8")).data.boards), ["Home.dc.html"]);
+    assert.ok(one.left.some((l) => l.what.startsWith("Links to")));
+    const page = opened((await file(s, `/api/artifacts/${d.id}/export?format=html&page=p1`)).buf.toString("utf8")).data;
+    assert.deepEqual(Object.keys(page.boards).sort(), ["Home.dc.html", "Pay.dc.html"]);
+    assert.equal((await file(s, `/api/artifacts/${d.id}/export?format=html&board=no.dc.html`)).status, 404);
+    assert.equal((await file(s, `/api/artifacts/${d.id}/export?format=pptx`)).status, 501, "PowerPoint needs the browser");
+  } finally { await s.close(); }
+});
+
+test("a board can't pull another render's or the server's files into its export", async () => {
+  const s = await startServer({ webFetch: web, browser: null });
+  try {
+    const other = (await s.call("POST", "/api/artifacts", { type: "design", title: "Other" })).body;
+    const d = (await s.call("POST", "/api/artifacts", { type: "design", title: "Mine" })).body;
+    const refs = [`/a/${other.id}/files/project/canvas.json`, "../../artifact.json", "./canvas.json", "../comments.json", `/api/artifacts/${other.id}`, "/a/../../etc/passwd", "file:///etc/passwd"];
+    await s.call("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "A.dc.html", entry: { x: 0, y: 0, w: 100, h: 100 }, html: board(refs.map((r) => `<img src="${r}">`).join("")) }] });
+    const r = await file(s, `/api/artifacts/${d.id}/export?format=html`);
+    const { data } = opened(r.buf.toString("utf8"));
+    assert.equal(data.table.filter((e) => typeof e === "string").length, 0);
+    assert.ok(r.left.length > 0);
+  } finally { await s.close(); }
+});
+
+test("the source comes back as the same design, its design system with it", async () => {
+  const s = await startServer({ browser: null }), t = await startServer({ browser: null });
+  try {
+    const { d, sys } = await shop(s, { system: true });
+    const z = await file(s, `/api/artifacts/${d.id}/export?format=source`);
+    assert.equal(z.name, `Bill's _Shop_ _ Round 2.zip`);
+    const parts = unzip(z.buf);
+    assert.ok(parts["project/canvas.json"] && parts["assets/photo one.png"] && parts["design-system.zip"]);
+    assert.ok(!Object.keys(parts).some((n) => /comments|artifact\.json|timer|history/.test(n)));
+    assert.ok(!Object.values(parts).some((b) => b.includes("SECRET-CHAT")));
+    for (const at of [s, t]) {
+      const res = await fetch(`${at.base}/api/artifacts/import`, { method: "POST", body: z.buf });
+      const r = await res.json();
+      assert.equal(res.status, 201, JSON.stringify(r));
+      assert.deepEqual(r.skipped, []);
+      assert.equal(r.title, d.title);
+      const was = (await s.call("GET", `/api/artifacts/${d.id}/canvas`)).body.canvas, now = (await at.call("GET", `/api/artifacts/${r.id}/canvas`)).body.canvas;
+      assert.deepEqual(now, was);
+      for (const f of ["project/Home.dc.html", "assets/photo one.png"]) assert.deepEqual((await file(at, `/a/${r.id}/files/${f.split("/").map(encodeURIComponent).join("/")}`)).buf, parts[f]);
+      const meta = (await at.call("GET", `/api/artifacts/${r.id}`)).body;
+      if (at === s) assert.equal(meta.designSystem, sys.id, "the system that is here already");
+      else { assert.ok(meta.designSystem && meta.designSystem !== sys.id); assert.equal((await at.call("GET", `/api/artifacts/${meta.designSystem}`)).body.title, "Brand"); }
+      assert.equal((await at.call("GET", `/api/artifacts/${r.id}/versions`)).body.length, 1);
+    }
+  } finally { await s.close(); await t.close(); }
+});
+
+// A zip as the Finder makes it: sizes and CRC after each file (a data descriptor), one folder round it all.
+function finderZip(files) {
+  const locals = [], centrals = [];
+  let at = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name), body = zlib.deflateRawSync(f.data), crc = zlib.crc32 ? zlib.crc32(f.data) : null;
+    const l = Buffer.alloc(30); l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(8, 6); l.writeUInt16LE(8, 8); l.writeUInt16LE(name.length, 26);
+    const dd = Buffer.alloc(16); dd.writeUInt32LE(0x08074b50, 0); dd.writeUInt32LE(crc, 4); dd.writeUInt32LE(body.length, 8); dd.writeUInt32LE(f.data.length, 12);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 8); c.writeUInt16LE(8, 10); c.writeUInt32LE(crc, 16); c.writeUInt32LE(body.length, 20); c.writeUInt32LE(f.data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(at, 42);
+    locals.push(l, name, body, dd); centrals.push(c, name); at += 46 + name.length + body.length;
+  }
+  const size = centrals.reduce((n, b) => n + b.length, 0), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(size, 12); end.writeUInt32LE(at, 16);
+  return Buffer.concat([...locals, ...centrals, end]);
+}
+
+test("a folder of artboards zipped by hand comes in; a bad zip is refused in plain words", { skip: !zlib.crc32 }, async () => {
+  const s = await startServer({ browser: null });
+  const bring = async (buf, q = "") => { const r = await fetch(`${s.base}/api/artifacts/import${q}`, { method: "POST", body: buf }); return { status: r.status, body: await r.json() }; };
+  try {
+    const r = await bring(finderZip([{ name: "My app/One.dc.html", data: Buffer.from(board("<div style=\"width:390px;height:844px\">1</div>")) }, { name: "My app/Two.dc.html", data: Buffer.from(board("2")) }, { name: "__MACOSX/My app/._One.dc.html", data: Buffer.from("x") }]), "?title=My%20app");
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.title, "My app");
+    const c = (await s.call("GET", `/api/artifacts/${r.body.id}/canvas`)).body.canvas;
+    assert.deepEqual(Object.values(c.boards).map((b) => [b.x, b.w, b.h]), [[0, 390, 844], [470, 1280, 800]]);
+    for (const [buf, say] of [[Buffer.from("hello"), /isn't a \.zip/], [zip([{ name: "a.txt", data: "x" }]), /no design/], [zip([{ name: "project/canvas.json", data: "{" }]), /damaged/]]) {
+      const b = await bring(buf);
+      assert.equal(b.status, 400);
+      assert.match(b.body.error, say);
+    }
+    const before = (await s.call("GET", "/api/artifacts")).body.length;
+    const big = zip([{ name: "project/a.txt", data: Buffer.alloc(60 << 20) }], { deflate: true });
+    assert.match((await bring(big)).body.error, /bigger than 50 MB/);
+    assert.equal((await s.call("GET", "/api/artifacts")).body.length, before, "nothing half made is left");
+  } finally { await s.close(); }
+});
+
+test("an import is taken apart with care: names, unknown things, and a picture posing as another's", async () => {
+  const s = await startServer({ browser: null });
+  try {
+    const hash = crypto.createHash("sha256").update(PNG).digest("hex").slice(0, 32);
+    const mine = (await s.call("POST", "/api/artifacts", { type: "design", title: "Mine" })).body;
+    await fetch(`${s.base}/api/artifacts/${mine.id}/files/assets/${hash}.png`, { method: "PUT", body: PNG });
+    const fake = Buffer.concat([PNG, Buffer.from("not it")]);
+    const canvas = { title: "T", pages: [{ id: "x", name: "X" }], boards: { "A.dc.html": { page: "nope", x: 0, y: 0, w: 100, h: 100 }, "B.dc.html": { x: "left" }, "../C.dc.html": { x: 0, y: 0, w: 1, h: 1 }, "Gone.dc.html": { x: 0, y: 0, w: 10, h: 10 } },
+      order: ["A.dc.html"], notes: { ok: { x: 1, y: 2, text: "hi", locked: true }, bad: { kind: "laser", x: 1, y: 1 }, img: { kind: "image", x: 0, y: 0, w: 5, h: 5, src: "https://evil.example/x.png" } }, noteOrder: [] };
+    const buf = zip([{ name: "openrender.json", data: JSON.stringify({ openrender: 1, type: "design", title: "T", designSystem: { id: "../../x" } }) }, { name: "project/canvas.json", data: JSON.stringify(canvas) },
+      { name: "project/A.dc.html", data: board(`<img src="/_blob/${hash}">`) }, { name: "project/B.dc.html", data: board("b") }, { name: "../../evil.txt", data: "x" }, { name: "project/../../evil2.txt", data: "x" }, { name: "artifact.json", data: "{}" },
+      { name: "project/comments.json", data: "{}" }, { name: `assets/${hash}.png`, data: fake }]);
+    const res = await fetch(`${s.base}/api/artifacts/import`, { method: "POST", body: buf });
+    const r = await res.json();
+    assert.equal(res.status, 201, JSON.stringify(r));
+    const c = (await s.call("GET", `/api/artifacts/${r.id}/canvas`)).body.canvas;
+    assert.deepEqual(Object.keys(c.boards), ["A.dc.html"]);
+    assert.deepEqual(Object.keys(c.notes), ["ok"]);
+    assert.equal(c.boards["A.dc.html"].page, "x");
+    const said = r.skipped.join("\n");
+    for (const w of ["evil.txt", "evil2.txt", "B.dc.html", "Gone.dc.html", "laser", "design system"]) assert.ok(said.includes(w), `${w} in ${said}`);
+    assert.deepEqual((await file(s, `/_blob/${hash}`)).buf, PNG, "the picture others use is still theirs");
+    const html = (await file(s, `/a/${r.id}/files/project/A.dc.html`)).buf.toString("utf8");
+    const own = /_blob\/([0-9a-f]{32})/.exec(html)[1];
+    assert.notEqual(own, hash);
+    assert.deepEqual((await file(s, `/_blob/${own}`)).buf, fake);
+  } finally { await s.close(); }
+});
+
+test("readZip: folders left out, a wrong CRC, a password and a bomb refused", () => {
+  const buf = zip([{ name: "a/b.txt", data: "hello ".repeat(50) }], { deflate: true });
+  assert.deepEqual(readZip(buf).map((f) => f.name), ["a/b.txt"]);
+  const bad = Buffer.from(buf); bad[40] ^= 255;
+  assert.throws(() => readZip(bad), /damaged/);
+  assert.throws(() => readZip(buf, { one: 10 }), /bigger/);
+  assert.throws(() => readZip(buf, { files: 0 }), /more than/);
+});
+
+test("PNG pieces: cut out, with the see-through edge gone", () => {
+  const px = Buffer.alloc(10 * 10 * 4);
+  for (const [x, y] of [[3, 4], [5, 6]]) px.set([9, 8, 7, 255], (y * 10 + x) * 4);
+  const img = pixels(writePng(px, 10, 10));
+  assert.deepEqual(img.px, px);
+  const c = cutOut(img, 1, 1, 8, 8);
+  assert.deepEqual([c.x, c.y, c.w, c.h], [3, 4, 3, 3]);
+  assert.equal(pixels(c.png).px[3], 255);
+  assert.equal(cutOut(img, 7, 7, 3, 3), null);
+});
+
+test("PowerPoint for designs: the slide size, the fit, the notes, gradients, shadows and right to left", () => {
+  const z = slideSize([{ w: 390, h: 844 }, { w: 1280, h: 800 }, { w: 390, h: 844 }]);
+  assert.deepEqual([z.w, z.h], [887, 1920]);
+  const at = z.of({ w: 1280, h: 800 });
+  assert.ok(Math.abs(at.k - 887 / 1280) < 1e-9 && at.dx === 0 && at.dy > 600);
+  const it = scaled({ kind: "text", x: 10, y: 10, w: 100, h: 20, size: 10, pad: [1, 1, 1, 1], paras: [{ runs: [{ text: "a", size: 10, spacing: 1 }] }] }, 2, 5, 0);
+  assert.deepEqual([it.x, it.w, it.size, it.pad[0], it.paras[0].runs[0].size], [25, 200, 20, 2, 20]);
+  const d = { boards: { "a.dc.html": { x: 0, y: 0, w: 100, h: 100 }, "b.dc.html": { x: 500, y: 0, w: 100, h: 100 } }, canvas: { notes: { n: { x: 480, y: 120, w: 50, text: "near b" }, m: { x: 0, y: 200, text: "  " } }, noteOrder: ["n"] }, pageOf: () => "p" };
+  assert.deepEqual([...notesFor(d, ["a.dc.html", "b.dc.html"])], [["b.dc.html", "near b"]]);
+  const parts = unzip(pptx({ w: 887, h: 1920, slides: [{ bg: "#000", notes: "say", items: [
+    { kind: "shape", geom: "rect", x: 0, y: 0, w: 10, h: 10, grad: { angle: 90, stops: [{ color: "rgb(1, 2, 3)", at: 0 }, { color: "rgba(1, 2, 3, 0)", at: 100 }] }, shadow: { color: "rgba(0, 0, 0, 0.5)", dx: 0, dy: 4, blur: 8 } },
+    { kind: "text", rtl: true, align: "right", x: 0, y: 0, w: 100, h: 40, paras: [{ runs: [{ text: "مرحبا", font: "Arial", size: 20, color: "#fff" }] }] },
+    { kind: "pic", data: PNG, alt: 'a "b" <c>', x: 0, y: 0, w: 10, h: 10 }] }] }));
+  const x = parts["ppt/slides/slide1.xml"].toString("utf8");
+  assert.match(x, /<a:gs pos="100000"><a:srgbClr val="010203"><a:alpha val="0"\/>/);
+  assert.match(x, /<a:lin ang="0" scaled="0"\/>/);
+  assert.match(x, /<a:outerShdw blurRad="50800" dist="25400" dir="5400000"/);
+  assert.match(x, /<a:pPr algn="r" rtl="1">/);
+  assert.match(x, /descr="a &quot;b&quot; &lt;c&gt;"/);
+  assert.ok(!parts["ppt/presentation.xml"].includes("screen4x3"));
+});
+
+test("PowerPoint from a real browser: words stay words, a drawing is a picture, notes kept", { skip: !findBrowser(), timeout: 120000 }, async () => {
+  const s = await startServer();
+  try {
+    const d = (await s.call("POST", "/api/artifacts", { type: "design", title: "Deck / me" })).body;
+    const svg = `<svg width="80" height="80"><circle cx="40" cy="40" r="40" fill="#f00"/></svg>`;
+    await s.call("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [
+      { op: "board.add", file: "A.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "A" }, html: board(`<h1 style="margin:20px">Real words</h1>${svg}<p dir="rtl">مرحبا</p>`, "body{margin:0;background:#101010;color:#fff}") },
+      { op: "board.add", file: "B.dc.html", entry: { x: 500, y: 0, w: 390, h: 844, title: "B" }, html: "<!doctype html><body>no shim here</body>" },
+      { op: "note.add", note: { x: 0, y: 900, w: 200, text: "Say hello" } }] });
+    const r = await file(s, `/api/artifacts/${d.id}/export?format=pptx`);
+    assert.equal(r.status, 200);
+    assert.equal(r.name, "Deck _ me.pptx");
+    const parts = unzip(r.buf), one = parts["ppt/slides/slide1.xml"].toString("utf8"), two = parts["ppt/slides/slide2.xml"].toString("utf8");
+    assert.match(one, /<a:t>Real words<\/a:t>/);
+    assert.match(one, /rtl="1"/);
+    assert.equal(one.split("<p:pic>").length - 1, 1);
+    assert.match(one, /<p:bg><p:bgPr><a:solidFill><a:srgbClr val="101010">/);
+    const pic = pixels(parts["ppt/media/image1.png"]);
+    assert.ok(Math.abs(pic.w - 240) < 3 && Math.abs(pic.h - 240) < 3, "cut to the drawing, three times its size");
+    assert.deepEqual([...pic.px.subarray(0, 4)], [0, 0, 0, 0], "see-through outside it");
+    assert.ok(!two.includes("<a:t>") && two.includes("<p:pic>"));
+    assert.ok(r.left.some((l) => l.boards.includes("B")));
+    assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString("utf8"), /Say hello/);
+  } finally { await s.close(); }
+});
+
+test("agents: the address per kind, what a kind doesn't have, and never over a file that is there", () => {
+  assert.equal(exportUrl({ id: "a", type: "design" }, {}).url, "/api/artifacts/a/export?format=html");
+  assert.equal(exportUrl({ id: "a", type: "design" }, { format: "png", board: "H.dc.html" }).url, "/api/artifacts/a/export?board=H.dc.html");
+  assert.equal(exportUrl({ id: "a", type: "sheet" }, { format: "csv" }).url, "/api/artifacts/a/sheet/export?format=csv");
+  assert.throws(() => exportUrl({ id: "a", type: "design" }, { format: "docx" }), /exports as html/);
+  assert.throws(() => exportUrl({ id: "a", type: "design" }, { format: "source", board: "x" }), /whole design/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-out-"));
+  try {
+    assert.equal(saveAs(Buffer.from("1"), "a b.html", dir), path.join(dir, "a b.html"));
+    assert.equal(saveAs(Buffer.from("2"), "a b.html", dir), path.join(dir, "a b (2).html"));
+    assert.equal(saveAs(Buffer.from("3"), "x.pptx", path.join(dir, "deck")), path.join(dir, "deck.pptx"));
+    assert.equal(fs.readFileSync(path.join(dir, "a b.html"), "utf8"), "1");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

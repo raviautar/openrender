@@ -7,6 +7,7 @@ import {
   themeMenuItems, getTheme, store, promptDialog,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
+import { importItem } from "./design-files.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 
@@ -469,13 +470,13 @@ function renderTiles() {
 }
 
 function newMenu(anchor, align = "left") {
-  openMenu(anchor, MENU_ORDER.map((t) => ({
+  openMenu(anchor, [...MENU_ORDER.map((t) => ({
     label: TYPES[t].one,
     iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
     disabled: !TYPES[t].creatable,
     badge: TYPES[t].creatable ? null : "Soon",
     onSelect: () => createAndOpen(t),
-  })), { align });
+  })), "-", importItem()], { align });
 }
 
 let creating = false;
