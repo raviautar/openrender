@@ -2,6 +2,10 @@
 // many files in one call (all or none), upload a binary (a font, a logo), and say which system a design or a deck
 // uses. Every call goes through the server's HTTP API as the agent, so the person's open page redraws at once.
 
+import { GENERATED, TEXT_EXT } from "../viewer/ds-compile.js";
+import { contentHash } from "../lib/base.mjs";
+import { makeSeen, isStale, staleText, unreadText } from "./seen.mjs";
+
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -25,6 +29,7 @@ export const DS_TOOLS = [
       id,
       files: { type: "object", description: "{\"tokens.json\": \"{...}\", \"README.md\": \"...\", \"components/Button/preview.html\": \"<!-- @dsCard group=\\\"Actions\\\" height=88 -->\\n...\", \"fonts/Brand.woff2\": {\"base64\": \"...\"}, \"old.md\": null}" },
       note: str("One line saying what changed, kept with the version. Optional."),
+      bases: { type: "object", description: "{\"README.md\": \"<base>\"}: for each text file you replace, the base read_design_system_file printed with it. The write is refused, all of it, when the user changed one since. Left out, they are the ones from your last reads and writes in this session." },
     }, ["id", "files"]),
   },
   {
@@ -43,7 +48,7 @@ export const DS_TOOLS = [
   },
 ];
 
-export function makeDsTools({ client, artifactLink, agent, ToolError }) {
+export function makeDsTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const base = (aid) => `/api/artifacts/${enc(aid)}/ds`;
   const dropLine = (d) => `${d.family}${d.name ? ` ${d.name}` : ""}${d.theme ? ` (${d.theme})` : ""}${d.field ? ` ${d.field}` : ""}: ${d.reason}`;
@@ -66,13 +71,35 @@ export function makeDsTools({ client, artifactLink, agent, ToolError }) {
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. README.md");
       const p = path.replace(/^project\//, "");
       const buf = await client.call("GET", `${base(aid)}/file?path=${enc(p)}`, null, { raw: true });
-      if (buf.includes(0) || /\.(woff2?|ttf|otf|ttc|png|jpe?g|gif|webp|avif|mp4|webm|pdf)$/i.test(p)) return `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`;
-      return buf.toString("utf8");
+      const note = `base: ${seen.note(aid, `project/${p}`, contentHash(buf))}`;
+      if (buf.includes(0) || /\.(woff2?|ttf|otf|ttc|png|jpe?g|gif|webp|avif|mp4|webm|pdf)$/i.test(p)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      return { text: buf.toString("utf8"), note };
     },
-    async write_design_system({ id: aid, files, note }) {
+    async write_design_system({ id: aid, files, note, bases: given = {} }) {
       await dsOf(aid);
       if (!files || typeof files !== "object" || Array.isArray(files)) throw new ToolError("files is {path: text | {base64} | null}");
-      const r = await client.call("POST", `${base(aid)}/files`, { files, ...(note ? { note } : {}), client: "mcp", ...as() });
+      if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base read_design_system_file printed}");
+      const rel = (p) => String(p).replace(/^\.\//, "").replace(/^project\//, "");
+      const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
+      for (const p of Object.keys(files).map(rel)) bases[p] ??= seen.get(aid, `project/${p}`) ?? undefined;
+      // Text files replaced with no base: fine when they aren't there, or nobody has written in this system yet.
+      const unknown = Object.entries(files).filter(([p, v]) => v !== null && bases[rel(p)] == null && TEXT_EXT.test(rel(p)) && !GENERATED(rel(p))).map(([p]) => rel(p));
+      const how = "Read it with read_design_system_file";
+      if (unknown.length) {
+        const now = await client.call("GET", base(aid));
+        const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
+        const unread = unknown.filter((p) => there.get(p)?.trim());
+        if (unread.length && now.version) throw new ToolError(unreadText(unread.join(", "), how, "write_design_system", "None of the files were written."));
+        for (const p of unknown) bases[p] = contentHash(there.has(p) ? there.get(p) : null);
+      }
+      let r;
+      try { r = await client.call("POST", `${base(aid)}/files`, { files, bases, ...(note ? { note } : {}), client: "mcp", ...as() }); } catch (e) {
+        if (isStale(e)) throw new ToolError(`${staleText(/^(.*?) changed since/.exec(e.message)[1], how, "write_design_system", "None of the files were written.")}`);
+        throw e;
+      }
+      for (const [p, h] of Object.entries(r.hashes || {})) {
+        if (r.wrote.includes(p)) seen.note(aid, `project/${p}`, h); else seen.advance(aid, `project/${p}`, r.before?.[p], h);
+      }
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);
       if (r.removed.length) out.push(`removed: ${r.removed.join(", ")}`);
@@ -87,7 +114,8 @@ export function makeDsTools({ client, artifactLink, agent, ToolError }) {
       await dsOf(aid);
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
       if (typeof base64 !== "string" || !base64) throw new ToolError("base64 is needed: the file's bytes");
-      const buf = Buffer.from(base64, "base64");
+      if (/[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 is not base64");
+      const buf = Buffer.from(base64.replace(/^data:[^,]*;base64,/, ""), "base64");
       const q = new URLSearchParams({ path: path.replace(/^project\//, ""), client: "mcp", as: "agent", name: agent() || "Agent", ...(family ? { family } : {}) });
       const r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" });
       const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];

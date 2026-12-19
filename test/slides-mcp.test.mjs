@@ -104,7 +104,7 @@ test("write_slide writes the file, and is refused when the user changed it since
   assert.equal(res.status, 200);
   const refused = await C.tool("write_slide", { id, slide: s.id, html: again.html.replace("Q3 in a word", "Lost") });
   assert.equal(refused.isError, true);
-  assert.match(refused.text, /changed while you were writing it/);
+  assert.match(refused.text, /Nothing was written: slide \w+ changed since you read it/);
   const now = (await C.ok("get_deck", { id, slide: s.id })).slides[0];
   assert.deepEqual(now.words, ["Q3 in a word", "For the team"]);
 });

@@ -2,7 +2,7 @@
 // talks to the server's HTTP API, so each write goes through the same store as the browser and the CLI,
 // and every open page updates live. No dependencies.
 //
-// makeTools({client, link, agent}) -> {list: [tool definitions], call(name, args) -> text}
+// makeTools({client, link, agent}) -> {list: [tool definitions], run(name, args) -> MCP content, call(name, args) -> its text}
 //   client.call(method, path, body?, {raw?, type?})   the HTTP API (see lib/http.mjs)
 //   link(path)                                        a link people can open, e.g. link("/a/<id>")
 //   agent()                                           the name replies are signed with (the MCP client's name)
@@ -16,6 +16,9 @@ import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
 import { DASH_TOOLS, makeDashTools } from "./dash-tools.mjs";
 import { DS_TOOLS, makeDsTools } from "./ds-tools.mjs";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
+import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+import { contentHash } from "../lib/base.mjs";
+import { BLANK_BOARD } from "../viewer/canvas-ops.js";
 
 export class ToolError extends Error {}
 
@@ -116,16 +119,17 @@ export const TOOLS = [
   },
   {
     name: "read_file",
-    description: "Read one file of an artifact, e.g. project/canvas.json or project/Home.dc.html. Read before you write: the user may have changed it in the meantime.",
+    description: "Read one file of an artifact, e.g. project/canvas.json or project/Home.dc.html, with its base (write_file and update_board take it). Read before you write: the user may have changed it in the meantime.",
     inputSchema: obj({ id, path: str("The file's path inside the artifact.") }, ["id", "path"]),
   },
   {
     name: "write_file",
-    description: "Write one file of an artifact (made if it is new). Open pages update at once. For boards and notes, add_board, update_board and add_note are easier than writing canvas.json by hand.",
+    description: "Write one file of an artifact, whole (made if it is new). To replace a file, read it first (read_file): your write is refused when it changed since, so the user's edits are never lost. Open pages update at once. For boards and notes use add_board, update_board and add_note, not canvas.json by hand; comments have their own tools (reply_to_comment), never a file.",
     inputSchema: obj({
       id, path: str("The file's path inside the artifact, e.g. project/Home.dc.html or assets/logo.png."),
       content: str("The file's content: text, or base64 when encoding is base64."),
       encoding: { type: "string", enum: ["utf8", "base64"], description: "utf8 (default) or base64 for images and other binary files." },
+      base: baseArg("the file", "read_file"),
     }, ["id", "path", "content"]),
   },
   {
@@ -140,8 +144,8 @@ export const TOOLS = [
   },
   {
     name: "update_board",
-    description: "Change a board: its markup (html), place, size, title, page, interactive flag or corner radius. Only the fields you give change.",
-    inputSchema: obj({ id, name: str("The board's file name, e.g. Home.dc.html."), ...boardFields }, ["id", "name"]),
+    description: "Change a board: its markup (html), place, size, title, page, interactive flag or corner radius. Only the fields you give change. html replaces the whole file: read it first (read_file, project/<name>.dc.html), since it is refused when the user changed the board since you read it.",
+    inputSchema: obj({ id, name: str("The board's file name, e.g. Home.dc.html."), ...boardFields, base: baseArg("the board's file", "read_file") }, ["id", "name"]),
   },
   {
     name: "remove_board",
@@ -239,7 +243,18 @@ export const TOOLS = [
 
 // ---------- the handlers
 
+// A path that climbs out ("..", "//") would reach another artifact once the address is worked out.
+function checkedClient(client) {
+  return { ...client, call(method, p, ...rest) {
+    const at = p.split(/[?#]/)[0];
+    if (new URL(p, "http://x").pathname !== at) throw new ToolError(`bad id or path in ${at.replace(/^\/api\/artifacts\//, "")}: no "." or ".." parts`);
+    return client.call(method, p, ...rest);
+  } };
+}
+
 export function makeTools({ client, link, agent = () => "Agent", platform = process.platform, opener = defaultOpener }) {
+  client = checkedClient(client);
+  const seen = makeSeen();
   const artifactLink = (aid, hash = "") => link(`/a/${enc(aid)}`) + hash;
   const pretty = (v) => JSON.stringify(v, null, 2);
 
@@ -252,8 +267,16 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return (await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}`, null, { raw: true })).toString("utf8");
   }
 
-  async function writeBytes(aid, p, body) {
-    return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?as=agent&name=${enc(agent() || "Agent")}`, body, { type: "application/octet-stream" });
+  async function writeBytes(aid, p, body, base) {
+    const q = new URLSearchParams({ as: "agent", name: agent() || "Agent", base });
+    return client.call("PUT", `/api/artifacts/${enc(aid)}/files/${encPath(p)}?${q}`, body, { type: "application/octet-stream" });
+  }
+  // A file's bytes, or null when there is none.
+  async function readBytes(aid, p) {
+    try { return await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(p)}`, null, { raw: true }); } catch (e) {
+      if (/^no file /.test(e.message)) return null;
+      throw e;
+    }
   }
 
   // A design's canvas, for changing: refuses read-only canvases and other types with a plain message.
@@ -262,8 +285,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (a.type !== "design") throw new ToolError(`${aid} is a ${a.type}; this tool works on designs`);
     if (write && a.readOnly) throw new ToolError(`${aid} is a pulled canvas and read-only; duplicate_artifact makes an editable copy`);
     const index = a.index || "project/canvas.json";
-    let c;
-    try { c = JSON.parse(await readText(aid, index)); } catch (e) {
+    let c, raw;
+    try { c = JSON.parse(raw = await readText(aid, index)); } catch (e) {
       if (e instanceof ToolError) throw e;
       throw new ToolError(`${index} in ${aid} is not valid JSON: ${e.message}`);
     }
@@ -274,7 +297,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     c.noteOrder = Array.isArray(c.noteOrder) ? c.noteOrder : [];
     if (!c.pages.length) c.pages.push({ id: "p1", name: "Page 1" });
     const dir = index.includes("/") ? index.slice(0, index.lastIndexOf("/") + 1) : "";
-    return { a, c, dir };
+    return { a, c, dir, index, raw };
   }
 
   // Changes go to the server as canvas ops (viewer/canvas-ops.js): it applies them to the latest canvas.json,
@@ -372,6 +395,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (m.length) throw new ToolError(`a ${kind === "title1" ? "title" : kind} needs ${m.join(", ")}`);
   }
 
+  const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);
   const handlers = {
     async list_artifacts() {
       const list = await client.call("GET", "/api/artifacts");
@@ -467,25 +491,39 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     async read_file({ id: aid, path }) {
       need(aid, "id"); need(path, "path");
       const buf = await client.call("GET", `/api/artifacts/${enc(aid)}/files/${encPath(path)}`, null, { raw: true });
-      if (buf.includes(0)) return `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`;
-      return buf.toString("utf8");
+      const note = `base: ${seen.note(aid, path, contentHash(buf))}`;
+      if (buf.includes(0)) return { text: `(binary, ${buf.length} bytes, base64)\n${buf.toString("base64")}`, note };
+      return { text: buf.toString("utf8"), note };
     },
 
-    async write_file({ id: aid, path, content, encoding = "utf8" }) {
+    async write_file({ id: aid, path, content, encoding = "utf8", base }) {
       need(aid, "id"); need(path, "path");
       if (typeof content !== "string") throw new ToolError("content must be text");
-      const body = encoding === "base64" ? Buffer.from(content, "base64") : Buffer.from(content, "utf8");
-      const r = await writeBytes(aid, path, body);
-      return pretty({ ...r, url: artifactLink(aid) });
+      if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
+      const body = encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
+      let from = base ?? seen.get(aid, path);
+      if (from == null) {
+        const cur = await readBytes(aid, path);
+        if (cur?.length && !cur.equals(body)) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
+        from = contentHash(cur);
+      }
+      let r;
+      try { r = await writeBytes(aid, path, body, from); } catch (e) {
+        if (isStale(e)) throw new ToolError(staleText(path, how, "write_file"));
+        throw e;
+      }
+      const { hash, ...rest } = r;
+      return pretty({ ...rest, base: seen.note(aid, path, contentHash(body)), url: artifactLink(aid) });
     },
 
     async get_canvas({ id: aid, page }) {
-      const { c, a } = await loadCanvas(aid, { write: false });
+      const { c, a, index, raw } = await loadCanvas(aid, { write: false });
       const sys = await systemNote(a);
       // versions: how many the design keeps (list_versions lists them); not part of canvas.json
       const versions = a.readOnly ? 0 : await versionCount(client, aid);
       const head = sys ? sys + "\n" : "";
-      if (page == null) return head + pretty({ versions, ...c });
+      if (page == null) return head + pretty({ versions, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
@@ -496,7 +534,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const file = boardFile(args.name);
       if (typeof args.html !== "string" || !args.html.trim()) throw new ToolError("html is needed: the board's markup");
       for (const k of ["w", "h"]) if (!isNum(args[k]) || args[k] <= 0) throw new ToolError(`${k} is needed: a number of pixels`);
-      const { c, a } = await loadCanvas(args.id);
+      const { c, a, dir } = await loadCanvas(args.id);
       if (c.boards[file]) throw new ToolError(`board ${file} is already there; use update_board to change it`);
       const page = pageFor(c, args.page);
       const spot = freeSpot(c, page);
@@ -504,25 +542,39 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
       const html = boardHtml(args.html, b.w, b.h);
       await ops(a.id, [{ op: "board.add", file, entry: b, html }]);
+      seen.note(a.id, dir + file, contentHash(html));
       return pretty({ board: file, ...b, url: artifactLink(a.id, `#artboard-${enc(file)}`), ...(html.includes("support.js") ? {} : { note: "this file does not load ./support.js, so <helmet> and links between boards will not work in it" }) });
     },
 
     async update_board(args) {
       const file = boardFile(args.name);
-      const { c, a } = await loadCanvas(args.id);
+      const { c, a, dir } = await loadCanvas(args.id);
       const b = c.boards[file];
       if (!b) throw new ToolError(`no board ${file}; the boards are ${Object.keys(c.boards).join(", ") || "none yet"}`);
       const set = boardPatch(args, {});
       if (args.page != null) set.page = pageFor(c, args.page);
       const list = [];
+      const path = dir + file, how = `Read it with read_file (path: ${JSON.stringify(path)})`;
+      let html = null;
       if (Object.keys(set).length) list.push({ op: "board.update", file, set });
       if (args.html != null) {
         if (typeof args.html !== "string" || !args.html.trim()) throw new ToolError("html must be the board's markup");
-        list.push({ op: "board.html", file, html: boardHtml(args.html, set.w ?? b.w, set.h ?? b.h) });
+        html = boardHtml(args.html, set.w ?? b.w, set.h ?? b.h);
+        let from = args.base ?? seen.get(a.id, path);
+        if (from == null) {
+          const cur = await readBytes(a.id, path);
+          if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, how, "update_board"));
+          from = contentHash(cur ?? "");
+        }
+        list.push({ op: "board.html", file, html, base: from });
       }
       if (!list.length) throw new ToolError("nothing to change: give html, x, y, w, h, title, page, interactive or radius");
-      await ops(a.id, list);
-      return pretty({ board: file, ...b, ...set, url: artifactLink(a.id, `#artboard-${enc(file)}`) });
+      try { await ops(a.id, list); } catch (e) {
+        if (isStale(e)) throw new ToolError(staleText(`board ${file}`, how, "update_board"));
+        throw e;
+      }
+      const base = html != null ? seen.note(a.id, path, contentHash(html)) : null;
+      return pretty({ board: file, ...b, ...set, ...(base ? { base } : {}), url: artifactLink(a.id, `#artboard-${enc(file)}`) });
     },
 
     async remove_board(args) {
@@ -618,12 +670,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   const board = makeBoardTools({ client, artifactLink, agent, ToolError });
   Object.assign(handlers, board.handlers);
-  Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeDocTools({ client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
-  Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
-  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   async function isBoard(aid) { return (await getArtifact(aid)).type === "whiteboard"; }
   // The design system an artifact uses, in a line an agent reads first.
   async function systemNote(a) {
@@ -677,14 +729,19 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     },
   });
 
-  async function call(name, args = {}) {
-    const h = handlers[name];
+  // What a tool answers, as MCP content: its text, and for a read also the base of what it read, in a part of its own
+  // so the text stays exactly what is in the file.
+  async function run(name, args = {}) {
+    const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
     if (args == null || typeof args !== "object" || Array.isArray(args)) throw new ToolError("arguments must be an object");
-    return h(args);
+    const r = await h(args);
+    return typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
   }
+  // The first part alone, as text.
+  const call = async (name, args) => (await run(name, args))[0].text;
 
-  return { list: TOOLS, call, has: (name) => !!handlers[name] };
+  return { list: TOOLS, call, run, has };
 }
 
 // ---------- board files
@@ -704,6 +761,13 @@ class Component extends DCLogic { renderVals() { return {}; } }
 </script>
 </body></html>
 `;
+}
+
+// The bytes of a base64 text (the web's alphabet too); anything else is refused rather than stored as a broken file.
+function fromBase64(text, name) {
+  const t = text.replace(/^data:[^,]*;base64,/, "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+  if (!t || /[^A-Za-z0-9+/]/.test(t) || t.length % 4 === 1) throw new ToolError(`${name} is not base64`);
+  return Buffer.from(t, "base64");
 }
 
 function need(v, name) {
