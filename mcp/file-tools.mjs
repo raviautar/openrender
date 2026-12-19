@@ -15,6 +15,7 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const FORMATS = {
   design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip"], whiteboard: ["png"],
   doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
+  data: ["html", "pdf", "csv"], code: ["file", "svg", "png"],
 };
 
 export const FILE_TOOLS = [
@@ -31,12 +32,13 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save an artifact as a file to send or open elsewhere, and get its path. A design: html (one file that works offline), source (a .zip for import_design), pptx, pdf, png. Slides: pdf, pptx, png (one slide), zip (a PNG each). A whiteboard: png. A doc: docx, pdf, html, md, txt. A sheet: xlsx, csv, tsv. A design system: zip, css. Tell the user what the answer says didn't come along. To look at something yourself: look_at.",
+    description: "Save an artifact as a file to send or open elsewhere, and get its path. A design: html (one file that works offline), source (a .zip for import_design), pptx, pdf, png. Slides: pdf, pptx, png (one slide), zip (a PNG each). A whiteboard: png. A doc: docx, pdf, html, md, txt. A sheet: xlsx, csv, tsv. A design system: zip, css. A dashboard: html (one file that works on its own, its rows in it), pdf, csv (a source's rows). Code: file (its own text); a diagram also svg, png; an SVG also png. Tell the user what the answer says didn't come along. To look at something yourself: look_at.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())], description: "The first for its type when left out." },
       board: str("A design: only this board."), page: str("A design or a whiteboard: only this page."), slide: str("png: the slide's number or id."),
       fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: the design's own fonts, ones every computer has, or a picture of each slide." },
+      source: str("csv: the dataset, when there are several."),
       path: str("A folder or a file; the Downloads folder when left out. A file there is never written over."),
     }, ["id"]),
   },
@@ -53,17 +55,18 @@ export const FILE_TOOLS = [
 ];
 
 // The address that exports an artifact: {url, format}. a: {id, type}. Throws a plain message for a format it doesn't have.
-export function exportUrl(a, { format, board, page, slide, fonts } = {}) {
+export function exportUrl(a, { format, board, page, slide, fonts, source } = {}) {
   const has = FORMATS[a.type];
-  if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
+  if (!has) throw new Error(`a ${a.type} can't be exported to a file`);
   format = String(format || has[0]).toLowerCase();
-  if (!has.includes(format)) throw new Error(`a ${a.type} exports as ${has.join(", ")}, not ${format}`);
+  if (!has.includes(format)) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} exports as ${has.join(", ")}, not ${format}`);
   const q = new URLSearchParams();
-  if (format !== "png" || a.type === "slides") q.set("format", format);
+  if (format !== "png" || ["slides", "data", "code"].includes(a.type)) q.set("format", format);
   if (a.type === "design" && ["source", "pdf"].includes(format) && (board || page)) throw new Error(`${format} is always the whole design; html, pptx and png take a board or a page`);
   if (board && a.type === "design") q.set("board", board);
   if (page && (a.type === "design" || a.type === "whiteboard")) q.set("page", page);
   if (slide && a.type === "slides") q.set("slide", slide);
+  if (source && a.type === "data") q.set("source", source);
   if (fonts && format === "pptx") q.set("fonts", fonts);
   const sub = { doc: "doc/", sheet: "sheet/", "design-system": "ds/" }[a.type] || "";
   return { url: `/api/artifacts/${enc(a.id)}/${sub}export?${q}`, format };

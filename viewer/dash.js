@@ -1490,6 +1490,7 @@ export async function startDash(A, ctx = {}) {
   function doPrint(f, height) {
     if (!S.printing || f !== S.frame) return;
     f.el.style.height = `${Math.max(200, height)}px`;
+    if (bare) { S.laidOut?.(); return; }      // the server's own browser prints it (lib/page-file.mjs)
     setTimeout(() => { try { window.print(); } catch {} if (!("onafterprint" in window)) afterPrint(); }, 80);
   }
   function afterPrint() {
@@ -1506,18 +1507,22 @@ export async function startDash(A, ctx = {}) {
     for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
     return `data:${blob.type || "font/woff2"};base64,${btoa(s)}`;
   }
+  // The page in one file that works without this server, with each source's rows in it.
+  async function pageHtml(f) {
+    const results = {};
+    await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
+      const e = S.cache.get(keyFor(f, id));
+      results[id] = e ? await e.p : await fetchSource(f, id);
+    }));
+    const look = await withFonts(sysLook(S.docs.look), async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; });
+    return buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look }).html;
+  }
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
     const busy = toast("Making the page…", { ms: 30000 });
     try {
-      const results = {};
-      await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
-        const e = S.cache.get(keyFor(f, id));
-        results[id] = e ? await e.p : await fetchSource(f, id);
-      }));
-      const look = await withFonts(sysLook(S.docs.look), async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; });
-      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
+      const html = await pageHtml(f);
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1528,6 +1533,15 @@ export async function startDash(A, ctx = {}) {
     } catch (e) { busy.remove(); toast(e.message, { error: true }); }
   }
 
+  // For an agent's export the server opens the bare page and asks it for the file a person would get (lib/page-file.mjs).
+  if (bare) window.openRenderFile = async (as) => {
+    for (const end = Date.now() + 25000; !(S.frame?.ready && ["passed", "failed"].includes(S.report?.check?.state)) && Date.now() < end;) await new Promise((r) => setTimeout(r, 80));
+    if (!S.frame?.ready) return { error: "the page didn't load in 25 seconds" };
+    if (as === "html") return { text: await pageHtml(S.frame) };
+    const laid = new Promise((r) => { S.laidOut = () => r(true); setTimeout(() => r(false), 8000); });
+    print();
+    return (await laid) ? { print: true } : { error: "the page didn't lay itself out for print" };
+  };
   function exportItems() {
     const ids = Object.keys(S.docs.datasets || {});
     return [
