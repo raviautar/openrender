@@ -2,6 +2,7 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
+import { tellLeft } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -554,7 +555,7 @@ export function createSide(X) {
       a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
-      toast(`Downloaded ${name}`);
+      if (!tellLeft(res, "About this file", "The numbers came along. Good to know before you send it on:")) toast(`Downloaded ${name}`);
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
   function openExport() {

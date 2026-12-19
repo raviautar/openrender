@@ -63,6 +63,10 @@ export const unguardCell = (s) => (typeof s === "string" && s.includes("'") ? pe
 // For a sheet, where a ' in front is how a text that looks like a formula is typed: that one stays.
 export const importCell = (s) => { const t = unguardCell(s); return typeof s === "string" && s[0] === "'" && t[0] !== "'" ? "'" + t : t; };
 
+// A CSV somebody saves says which letters it is written in (a byte order mark) when it has more than plain ones: without it
+// Excel shows € as â‚¬.
+export const csvFile = (text) => (/[^\x00-\x7f]/.test(text) ? "\ufeff" + text : text);
+
 export function toDelimited(rows, delim = ",") {
   const needs = delim === "\t" ? /["\r\n\t]/ : /["\r\n\t,;]/;
   return rows.map((r) => r.map((v) => {

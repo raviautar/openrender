@@ -105,3 +105,25 @@ test("PDF: a long word doesn't make the whole doc smaller, or go past the paper"
   await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: `Short. https://example.com/${"abcdefghij".repeat(20)}\n\n| A | B |\n| --- | --- |\n| ${"x".repeat(200)} | b |\n` });
   assert.equal(scaleOf(await bytes(pdf)), was);
 });
+
+test("Excel: columns nobody sized are as wide as here, rows a filter hides are hidden, and what is hidden is said", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "sheet", title: "S" }), ops = (o) => api("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops: o });
+  await ops([{ op: "cells.set", at: "A1", values: [["Who", "€"], ["Ann", 1], ["Bo", 2], ["Cy", 3]] }, { op: "table.add", range: "A1:B4", name: "T", id: "t1" }]);
+  const t = S.app.sheets.read(a.id).sheets.s1.tables[0].id;
+  await ops([{ op: "filter.set", table: t, col: "A", values: ["Ann"] }, { op: "cols.hide", at: "B", hidden: true }, { op: "sheet.add", name: "Pay", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["x"]] }, { op: "sheet.hide", sheet: "s2", hidden: true }]);
+  const r = S.app.sheets.exportFile(a.id, "xlsx"), x = part(r.body, "xl/worksheets/sheet1.xml");
+  assert.match(x, /<sheetFormatPr defaultColWidth="12\.43"/);
+  assert.deepEqual([...x.matchAll(/<row r="(\d)"[^>]* hidden="1"/g)].map((m) => m[1]), ["3", "4"]);
+  const said = r.left.map((l) => l.what).join("\n");
+  assert.match(said, /2 hidden rows and 1 hidden column on “Sheet1”/);
+  assert.match(said, /The hidden sheet “Pay”/);
+  const csv = S.app.sheets.exportFile(a.id, "csv");
+  assert.equal(csv.body.subarray(0, 3).toString("hex"), "efbbbf", "a CSV with more than plain letters says so to Excel");
+  assert.match(csv.left[0].what, /2 hidden rows and 1 hidden column/);
+  const b = await api("POST", "/api/artifacts", { type: "sheet", title: "Back" });
+  S.app.sheets.importFile(b.id, csv.body, { format: "csv", name: "x" });
+  const came = Object.values(S.app.sheets.read(b.id).sheets).map((s) => s.cells?.A1?.v).filter(Boolean);
+  assert.deepEqual(came, ["Who"], "and the mark doesn't come back as a letter");
+  await ops([{ op: "cells.set", at: "B1", values: [["EUR"]] }]);
+  assert.equal(S.app.sheets.exportFile(a.id, "csv").body[0], 0x57, "plain letters need no mark");
+});
