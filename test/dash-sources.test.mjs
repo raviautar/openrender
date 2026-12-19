@@ -276,3 +276,19 @@ test("a source that answers with a switch of protocols fails at once instead of 
   await new Promise((r) => s.listen(0, "127.0.0.1", r));
   try { assert.equal((await runSource({ kind: "url", url: `http://127.0.0.1:${s.address().port}/` }, { env: { OPENRENDER_DATA_HOSTS: "127.0.0.1" }, timeout: 3000 })).status, "error"); } finally { s.close(); }
 });
+
+test("a sheet's amounts stay numbers whatever colour or currency their format has; dates and times show as text", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  const post = async (p, b) => { const r = await fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }); assert.ok(r.ok, p); return r.json(); };
+  try {
+    const sheet = await post("/api/artifacts", { type: "sheet", title: "Money" });
+    const amounts = ["$#,##0;[Red]($#,##0)", "[Red]-0.00", "[Blue]0", "#,##0 [$USD]", "#,##0.00 [$kr-41D]", "#,##0\\ \\U\\S\\D", "0 \"days\"", "0.0%"];
+    const dates = { "yyyy-mm-dd": "2024-03-05", "[Red]dd.mm.yyyy": "05.03.2024", "h:mm": "12:00", "[$-409]mmm d, yyyy": "Mar 5, 2024" };
+    const fmts = [...amounts, ...Object.keys(dates)];
+    const ops = [{ op: "cells.set", at: "A1", values: [fmts.map((_, i) => `c${i}`), fmts.map(() => 45356.5)] },
+      ...fmts.map((fmt, i) => ({ op: "cells.format", range: `${String.fromCharCode(65 + i)}2`, fmt }))];
+    await post(`/api/artifacts/${sheet.id}/sheet/ops`, { ops });
+    const row = S.app.sheets.rows(sheet.id).rows[0];
+    fmts.forEach((f, i) => assert.equal(row[`c${i}`], dates[f] ?? 45356.5, f));
+  } finally { await S.stop(); }
+});
