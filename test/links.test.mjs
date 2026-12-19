@@ -3,14 +3,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { safeHref, webHref, typedHref, htmlHref, schemeOf, runsScript } from "../viewer/links.js";
-import { parseDoc, serializeDoc, docHtml, inlineHtml, normRuns, parseInline } from "../viewer/doc-md.js";
+import { docx } from "../lib/docx.mjs";
+import { parseDoc, serializeDoc, serializeInline, docHtml, inlineHtml, normRuns, parseInline } from "../viewer/doc-md.js";
 import { markRuns, spliceRuns } from "../viewer/doc-edits.js";
 import { normalize, applyBoardOps } from "../viewer/board-ops.js";
 import { applyChange, applyEdits } from "../viewer/board-source.js";
 import { preparePage, pencilEdits, PencilError } from "../viewer/dash-html.js";
 import { normalizeSheet } from "../viewer/sheet-ops.js";
 import { chartSvg } from "../viewer/sheet-chart.js";
-import { parseDelimited, toDelimited, guardCell, unguardCell } from "../viewer/sheet-io.js";
+import { parseDelimited, toDelimited, guardCell, unguardCell, importCell } from "../viewer/sheet-io.js";
 import { toCsv, parseCsv } from "../lib/dash-sources.mjs";
 
 const BAD = [
@@ -57,44 +58,59 @@ test("an address typed in a link card: a host with a port is a web address, not 
 
 const hrefs = (html) => [...html.matchAll(/<a[^>]*\bhref="([^"]*)"/g)].map((m) => m[1]);
 
-test("docs and design-system notes: a script link stays as the words it was written with, and nothing is lost on save", () => {
-  for (const u of BAD) {
+const isScript = (u) => /^(javascript|vbscript)$/.test(schemeOf(u));
+const APPS = ["vscode://file/x.js:3", "slack://channel?id=1", "PROJ:123", "foo.md:12", "ftp://x.example/a", "sms:123", "doi:10.1/x", "file:///a"];
+
+test("docs and design-system notes: a script or another app's address is never a link, and nothing is lost on save", () => {
+  for (const u of [...BAD, ...APPS]) {
     const md = `See [the report](<${u.replace(/[\r\n]/g, "\t")}>) now`;
     const blocks = parseDoc(md);
     // (a tab in a line is read as spaces, which a browser doesn't drop: what's left is an address in the app)
     const live = (bs) => hrefs(docHtml(bs)).filter((h) => !/^java( {2,}script|script {2,}):/.test(h));
     assert.deepEqual(live(blocks), [], JSON.stringify(u));
+    for (const b of blocks) delete b.src;
     const again = serializeDoc(blocks);
     assert.match(again, /the report/);
     assert.deepEqual(live(parseDoc(again)), []);
     assert.equal(serializeDoc(parseDoc(again)), again, "saving twice changes nothing");
   }
+  // A script's address leaves the words as they were written; another app's stays in the doc, unseen.
   assert.deepEqual(parseInline("[x](javascript:alert(1))"), [{ text: "[x](javascript:alert(1))" }]);
-  for (const u of ["https://example.com/a", "#heading", "/a/x", "assets/x.pdf", "mailto:a@b.example", "tel:+31"]) {
+  for (const u of APPS) {
+    assert.deepEqual(parseInline(`[x](${u})`), [{ text: "x", link: u }]);
+    assert.equal(serializeInline(parseInline(`[x](${u})`)), `[x](${u})`);
+    assert.equal(inlineHtml(parseInline(`[x](${u})`)), "x");
+  }
+  assert.equal(inlineHtml(parseInline("a ![logo](data:image/png;base64,AAAA) b")), "a !logo b", "a picture's data doesn't spill into the words");
+  for (const u of ["https://example.com/a", "#heading", "/a/x", "assets/x.pdf", "mailto:a@b.example", "tel:+31", "./a:b", "a/b:c", "?t=10:30"]) {
     assert.deepEqual(hrefs(docHtml(parseDoc(`[x](${u})`))), [u]);
     assert.equal(serializeDoc(parseDoc(`[x](${u})`)).trim(), `[x](${u})`);
   }
+  // In a Word file too.
+  const file = docx("T", parseDoc(`[x](vscode://a) [y](https://y.example)`)).toString("latin1");
+  assert.ok(Buffer.isBuffer(docx("T", [])) && !file.includes("vscode://a"));
 });
 
 test("docs: a script link set on words, typed in or read back from the page never becomes one", () => {
   for (const u of BAD) {
+    assert.doesNotMatch(inlineHtml([{ text: "a", link: u }]), /<a/);
+    if (!isScript(u)) continue;
     assert.deepEqual(markRuns([{ text: "hello" }], 0, 5, "link", u), [{ text: "hello" }]);
     assert.deepEqual(normRuns([{ text: "a", link: u }, { text: "b" }]), [{ text: "ab" }]);
     assert.deepEqual(spliceRuns([{ text: "ab" }], 1, 1, [{ text: "x", link: u }]), [{ text: "axb" }]);
-    assert.doesNotMatch(inlineHtml([{ text: "a", link: u }]), /<a/);
   }
   assert.deepEqual(markRuns([{ text: "hello" }], 0, 5, "link", "https://x.example"), [{ text: "hello", link: "https://x.example" }]);
 });
 
-test("whiteboards: a file's script link goes, a bare address gets its https://, and its numbers are numbers", () => {
+test("whiteboards: a file's script link goes, any other stays, and its numbers are numbers", () => {
   const item = (o) => normalize({ v: 2, pages: [{ id: "p1", name: "P" }], items: { a: { kind: "sticky", x: 0, y: 0, text: "x", ...o } }, order: ["a"] }).items.a;
-  for (const u of BAD) assert.equal("link" in item({ link: u }), false, JSON.stringify(u));
-  assert.equal(item({ link: "https://x.example/a" }).link, "https://x.example/a");
-  assert.equal(item({ link: "x.example" }).link, "https://x.example");
+  for (const u of BAD) if (isScript(u)) assert.equal("link" in item({ link: u }), false, JSON.stringify(u));
+  for (const u of ["https://x.example/a", "/a/abc", "//x.example/y", "http://a.example/c d", "slack://x"]) assert.equal(item({ link: u }).link, u, "an honest one stays in the file");
   assert.equal("link" in item({ link: { a: 1 } }), false);
-  const it = item({ size: '"><img src=x onerror=alert(1)>', x: "12", w: "wide", border: 2, link: null });
+  const it = item({ size: '"><img src=x onerror=alert(1)>', x: "12", h: "180px", w: "wide", border: 2, link: null });
   assert.equal("size" in it, false);
   assert.equal(it.x, 12);
+  assert.equal(it.h, 180);
   assert.equal("w" in it, false);
   assert.equal(it.border, 2);
   const b = normalize({});
@@ -142,11 +158,12 @@ test("sheet charts: a size or colour from a file is a number or escaped, never m
 });
 
 test("CSV and TSV out: a text that starts like a formula is guarded, plain negative numbers aren't, and ours reads back the same", () => {
-  for (const s of ['=HYPERLINK("http://evil.example","x")', "=1+1", "+cmd|' /C calc'!A0", "-2+3+cmd|' /C calc'!A0", "@SUM(1)", " =1", "\t=1", "\n=1", "＝1+1", "-", "- item", "--x"]) {
-    assert.equal(guardCell(s), "'" + s, s);
-    assert.equal(unguardCell("'" + s), s);
+  for (const s of ['=HYPERLINK("http://evil.example","x")', "=1+1", "+cmd|' /C calc'!A0", "-2+3+cmd|' /C calc'!A0", "@SUM(1)", " =1", "\t=1", "\n=1", "＝1+1", "-A1", "--x", "- cmd|' /C calc'!A0", "@evil(1)"]) {
+    assert.equal(guardCell(s).length, s.length + 1, s);
+    assert.match(guardCell(s), /^[\s]?'\s?[=+\-@＝]/, s);
+    assert.equal(unguardCell(guardCell(s)), s);
   }
-  for (const s of ["-5", "-0.5", "-.5", "+3", "-1,234.50", "-$1,234.50", "$-5", "-12%", "-1.5E+10", "-1 234,5 €", "-1:30", "+31 6 1234 5678", "hello", "'tis", "'90s", "", "a=b", "x@y.example"]) {
+  for (const s of ["-5", "-0.5", "-.5", "+3", "-1,234.50", "-$1,234.50", "$-5", "-12%", "-1.5E+10", "-1 234,5 €", "-1:30", "-", "--", "+", "- item", "- one\n- two", "-5 kr", "-₹500", "-12.3K", "@ravi", "+1 (555) 123", "+1-555-1234", "a; b", "+31 6 1234 5678", "hello", "'tis", "'90s", "", "a=b", "x@y.example"]) {
     assert.equal(guardCell(s), s, s);
     assert.equal(unguardCell(s), s, s);
   }
@@ -157,8 +174,16 @@ test("CSV and TSV out: a text that starts like a formula is guarded, plain negat
   const csv = toCsv(["=k", "v"], [{ "=k": "=1+1", v: -5 }, { "=k": "-x", v: "-5" }]);
   assert.equal(csv, "'=k,v\n'=1+1,-5\n'-x,-5\n");
   assert.deepEqual(parseCsv(csv), { columns: ["=k", "v"], rows: [{ "=k": "=1+1", v: "-5" }, { "=k": "-x", v: "-5" }] });
+  // Where ; separates cells, what follows one inside a text is a cell of its own.
+  for (const [t, safe] of [["note;=1+1", "note;'=1+1"], ["a\n=HYPERLINK(1)", "a\n'=HYPERLINK(1)"], ["a;-5;@SUM(1)", "a;-5;'@SUM(1)"]]) {
+    assert.equal(toDelimited([[t, "x"]]), `"${safe}",x\r\n`);
+    assert.equal(unguardCell(safe), t);
+    assert.equal(importCell(safe), t);
+  }
+  assert.equal(importCell("'=1+1"), "'=1+1", "a sheet types it as text");
   // a long run of spaces doesn't stall it
   const t0 = performance.now();
   guardCell("-1" + " ".repeat(200000) + "x");
+  guardCell("-" + " ".repeat(200000) + "=");
   assert.ok(performance.now() - t0 < 200);
 });
