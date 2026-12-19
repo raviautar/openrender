@@ -55,6 +55,10 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender archive <id> | openrender unarchive <id>   off the home page, kept and still found by search; or back
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
+  openrender room [--free cards|trash|pictures] [--days n]   what takes the room on the disk, and what of it can go without
+                                           losing work; --free (only when the user asks) clears card pictures (taken again
+                                           when they show), renders in the trash for over 30 days or n, or pictures no
+                                           render names any more
   openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
@@ -562,6 +566,16 @@ async function main(argv) {
       need(a, 2, "openrender storage-clear <id> personal|shared|all");
       const r = await call("DELETE", `${base}?scope=${enc(a[1])}`);
       return show(r, `cleared ${r.cleared}`);
+    }
+
+    case "room": {
+      const what = option(args, "--free"), days = option(args, "--days");
+      const size = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.ceil(n / 1000)} KB`);
+      if (what) { const r = await call("POST", "/api/room", { free: what, ...(days != null ? { days: Number(days) } : {}) }); return show(r, r.n ? `${size(r.bytes)} freed: ${r.n} ${{ cards: "card picture", trash: "render from the trash", pictures: "picture" }[r.what]}${r.n === 1 ? "" : r.what === "trash" ? "" : "s"}` : "nothing to free"); }
+      const r = await call("GET", "/api/room");
+      return show(r, [`${size(r.total)} in all${r.disk ? `; ${size(r.disk.free)} free on the disk` : ""}`, "",
+        ...r.parts.map((p) => `${size(p.bytes).padStart(9)}  ${p.what}${p.free ? `   (${size(p.free)} can go: openrender room --free ${p.what})` : ""}`), "", "the biggest renders:",
+        ...r.renders.slice(0, 10).map((a) => `${size(a.bytes).padStart(9)}  ${a.title}  ${a.id}${a.versions ? `, ${size(a.versions)} of it versions` : ""}`)].join("\n"));
     }
 
     case "rm": case "delete": {
