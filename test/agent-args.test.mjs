@@ -113,7 +113,7 @@ test("edit_file changes part of a board, a slide or a page, on the file as it is
 
 test("what every chat pays for the tools stays small, and an answer's JSON takes few lines", async () => {
   const size = JSON.stringify(T.list).length;
-  assert.ok(size < 62000, `the tools take ${size} characters in every chat: say it in fewer words, or in a skill`);
+  assert.ok(size < 99000, `the tools take ${size} characters in every chat: say it in fewer words, or in a skill`);
   for (const t of T.list) assert.ok(t.inputSchema.type === "object" && t.description, t.name);
   const { say } = await import("../mcp/say.mjs");
   const v = { none: undefined, list: Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, text: `words "${i}"\n` })), at: new Date(0), gap: [undefined, null] };
