@@ -85,3 +85,9 @@ test("number formats: text around the digits, thousands, digit groups, condition
   formats([[1234.5, "#,##0.00", "1.234,50"], [1234.5, "0.0E+0", "1,2E+3"]], "nl-NL");
   assert.deepEqual([changeDecimals("0.00E+00", 1), changeDecimals("0.00E+00", -1), changeDecimals("0%", 1)], ["0.000E+00", "0.0E+00", "0.0%"]);
 });
+
+test("MIN, MAX and a pivot's smallest and largest over a range of any length", () => {
+  const n = 150000;
+  const e = sheet([["Key", "n"], ...Array.from({ length: n }, (_, i) => ["a", (i * 7919) % n - 5])]);
+  for (const [f, want] of [["=MIN(B:B)", -5], ["=MAX(B2:B150001)", n - 6], ["=SUM(B:B)", (n * (n - 1)) / 2 - 5 * n], ['=INDEX(PIVOT(,"rows",A1:A150001,"min",B1:B150001),2,2)', -5], ['=INDEX(PIVOT(,"rows",A1:A150001,"max",B1:B150001),2,2)', n - 6]]) near(calc(e, f), want, f);
+});

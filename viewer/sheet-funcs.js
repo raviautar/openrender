@@ -89,6 +89,10 @@ function nums(args, X) {
   return out;
 }
 
+// The smallest and the largest of a list of any length (a call takes only so many arguments, a range has more cells).
+const least = (n) => n.reduce((a, b) => (b < a ? b : a));
+const most = (n) => n.reduce((a, b) => (b > a ? b : a));
+
 // Map a function over arrays given where it takes one value: =LEN(A1:A3) gives three lengths.
 function lift(fn, argc = 1) {
   return (args, X) => {
@@ -216,8 +220,8 @@ const def = (name, args, desc, fn) => { F[name] = { args, desc, fn }; };
 // Math
 def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.reduce((s, x) => s + x, 0); });
 def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s + x, 0) / n.length : E.DIV0; });
-def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? Math.min(...n) : 0; });
-def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? Math.max(...n) : 0; });
+def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? least(n) : 0; });
+def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? most(n) : 0; });
 def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => { let k = 0; for (const { v, ref } of each(a, X)) { if (typeof v === "number" || (!ref && v != null && !isErr(toNum(v)))) k++; } return k; });
 def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => { let k = 0; for (const { v } of each(a, X)) if (v != null && v !== "") k++; return k; });
 def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => { let k = 0; for (const { v } of each(a.slice(0, 1), X)) if (v == null || v === "") k++; return k; });
@@ -600,8 +604,8 @@ export function pivotCompute(a, X) {
       case "counta": return vs.filter((v) => v != null && v !== "").length;
       case "countunique": return new Set(vs.filter((v) => v != null && v !== "").map(pkey)).size;
       case "average": return ns.length ? ns.reduce((s, x) => s + x, 0) / ns.length : null;
-      case "min": return ns.length ? Math.min(...ns) : null;
-      case "max": return ns.length ? Math.max(...ns) : null;
+      case "min": return ns.length ? least(ns) : null;
+      case "max": return ns.length ? most(ns) : null;
       case "percent": { const s = ns.reduce((t, x) => t + x, 0); return grand ? s / grand : null; }
     }
     return null;
