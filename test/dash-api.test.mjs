@@ -356,3 +356,20 @@ test("a half-written file of a draft or a saved row: Save, Discard and an update
   assert.equal((await b.rows({ op: "update", path: "notes/x", data: { done: true } })).status, 409);
   assert.equal(fs.readFileSync(row, "utf8"), '{"text": "long wor');
 });
+
+test("restoring a version from before a rename brings its name back everywhere, and the next write renames nothing", async () => {
+  const b = await board("Old name"), title = async () => (await api("GET", `/api/artifacts/${b.id}`)).data.title;
+  await b.write([PAGE("<h1>a</h1>")]);
+  const first = (await b.versions())[0].id;
+  b.age(120);
+  await b.write([PAGE("<h1>b</h1>")]);
+  await api("PATCH", `/api/artifacts/${b.id}`, { title: "New name" });
+  const { events } = await collectEvents(S.url, (ev) => ev.some((e) => e.type === "renamed" && e.id === b.id), 3000);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await b.restore(first)).status, 200);
+  assert.deepEqual([await title(), (await b.get()).meta.title], ["Old name", "Old name"]);
+  assert.equal((await events).find((e) => e.type === "renamed" && e.id === b.id)?.title, "Old name");
+  await api("PATCH", `/api/artifacts/${b.id}`, { title: "Newest name" });
+  await b.write([{ op: "update", path: "dash/meta", data: { lang: "de" } }], AS);
+  assert.equal(await title(), "Newest name");
+});
