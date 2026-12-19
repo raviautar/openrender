@@ -9,7 +9,7 @@ export function startFrame() {
   document.body.append(canvas);
   const say = (m, move = []) => parent.postMessage({ source: "oa-motion-frame", ...m }, "*", move);
   let stage = null, next = null, busy = false, last = null, told = "";
-  const boxes = (list) => list.map((b) => ({ id: b.id, place: b.place, parent: b.parent, type: b.type, m: b.m.map((v) => Math.round(v * 1000) / 1000), x: b.x, y: b.y, w: b.w, h: b.h, o: Math.round(b.o * 1000) / 1000, size: b.size, over: b.over }));
+  const boxes = (list) => list.map((b) => ({ id: b.id, place: b.place, parent: b.parent, type: b.type, up: b.up, m: b.m.map((v) => Math.round(v * 1000) / 1000), x: b.x, y: b.y, w: b.w, h: b.h, o: Math.round(b.o * 1000) / 1000, size: b.size, over: b.over }));
   const troubles = () => { const p = stage.problems(), s = JSON.stringify(p); if (s !== told) { told = s; say({ type: "problems", problems: p }); } };
 
   // Only the newest time asked for is drawn: a slow frame never makes a queue.

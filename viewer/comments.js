@@ -145,7 +145,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const anchorLabel = (t) => (t.anchor?.w > 0 ? `Area · ${placeLabel(t)}` : placeLabel(t));
   function placeLabel(t) {
     const a = t.anchor || {};
-    if (a.board) return (host.board(a.board)?.title || a.board.replace(/\.dc\.html$/, "")) + (a.element ? ` · ${a.element}` : "");
+    if (a.board) return (host.board(a.board)?.title || a.board.replace(/\.dc\.html$/, "")) + (a.t != null ? ` · ${Math.round(a.t * 10) / 10} s` : "") + (a.element ? ` · ${a.element}` : "");
     if (a.note) {
       const n = host.note(a.note);
       if (!n) return "Note";
@@ -159,7 +159,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
-    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : host.kind === "code" ? "Render" : "Design";
+    return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : host.kind === "code" ? "Render" : host.kind === "motion" ? "Animation" : "Design";
   }
 
   // ---------- pins
@@ -405,7 +405,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   function anchorFor(w, hit) {
     if (hit?.board) {
       const b = host.board(hit.board);
-      return { anchor: { board: hit.board, x: w.x - b.x, y: w.y - b.y, cx: w.x, cy: w.y, ...(hit.element ? { element: hit.element } : {}) }, page: b.page ?? host.pageId() };
+      return { anchor: { board: hit.board, x: w.x - b.x, y: w.y - b.y, cx: w.x, cy: w.y, ...(hit.element ? { element: hit.element } : {}), ...(host.time ? { t: host.time(hit.board) } : {}) }, page: b.page ?? host.pageId() };
     }
     if (hit?.note) {
       const n = host.note(hit.note);
@@ -824,6 +824,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (t.kind === "chat") return false;
     const page = pageOfThread(t);
     if (page && page !== host.pageId()) host.go(page);
+    host.toThread?.(t);      // an animation goes to the moment it was made at
     const p = pointOf(t);
     const r = areaOf(t);
     // An area is shown whole, with room for its card.

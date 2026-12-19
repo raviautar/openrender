@@ -10,7 +10,7 @@
 #chat-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 #chat-btn[aria-pressed="true"]::after { display: none; }
 
-#stage.commenting, #stage.commenting *, #code-stage.commenting, #code-stage.commenting * {
+#stage.commenting, #stage.commenting *, #code-stage.commenting, #code-stage.commenting *, .mo-view.commenting, .mo-view.commenting * {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 21V11a8 8 0 1 1 8 8H3z' fill='%233d6df2' stroke='white' stroke-width='1.5'/%3E%3C/svg%3E") 3 21, crosshair !important;
 }
 

@@ -19,6 +19,7 @@
 //     el.move      {el, to?, scene?}            to: its place in the drawing order, 0 at the bottom
 //     key.set      {el | scene, prop, t, value, ease?}   scene: its camera's
 //     key.move     {el | scene, prop, t, to}    key.remove {el | scene, prop, t?}   without t: all of them
+//     patch        the page's undo (patchOf)
 //     caption.add  {caption: {...}}             caption.set {caption, set}, caption.remove {caption}
 //     sound.add    {sound: {...}}               sound.set {sound, set}, sound.remove {sound}
 //   leaves(m)                         a file as {path: value}, for what changed and who changed the same thing
@@ -427,6 +428,13 @@ export function applyOps(motion, ops) {
       return o.el != null ? { el: o.el } : { scene: o.scene };
     },
   };
+  // The page's own undo (patchOf): the fields as they were, whatever they belong to.
+  DO.patch = (o) => {
+    if (!isObj(o.set) || !isObj(o.order ?? {})) no("a patch has set and order");
+    const next = patched(m, o);
+    for (const k of Object.keys(m)) delete m[k];
+    Object.assign(m, next);
+  };
   for (const what of ["caption", "sound"]) {
     const check = what === "caption" ? caption : sound, fields = what === "caption" ? CAPTION : SOUND, all = `${what}s`;
     DO[`${what}.add`] = (o) => { const c = check(o[what]); m[all].push(c); if (what === "caption") m.captions.sort((a, b) => a.from - b.from); return { [what]: c.id }; };
@@ -440,6 +448,7 @@ export function applyOps(motion, ops) {
       results.push(f(o) || {});
     } catch (e) { if (ops.length > 1 && e instanceof OpError) e.message = `Op ${i + 1} (${String(o?.op).slice(0, 40)}): ${e.message}`; throw e; }
   });
+  if (ops.some((o) => o.op === "patch")) return { motion: checkMotion(m), results };
   whole(m);
   return { motion: m, results };
 }
@@ -474,6 +483,36 @@ export function leaves(m) {
   const out = new Map(), walk = (v, path) => { if (isObj(v) && path.length < 6) for (const k of Object.keys(v)) walk(v[k], [...path, k]); else out.set(path.join("/"), v); };
   walk(tree(m), []);
   return out;
+}
+
+// From a to b as one op, field by field, and back again on what is there by then: {op: "patch", set: {path: value | null},
+// order: {place: [before, after]}}.
+export function patchOf(a, b) {
+  const A = leaves(a), B = leaves(b), set = {}, order = {};
+  for (const p of new Set([...A.keys(), ...B.keys()])) {
+    if (same(A.get(p), B.get(p))) continue;
+    if (p.startsWith("orders/")) order[p.slice(7)] = [A.get(p) || [], B.get(p) || []];
+    else set[p] = B.get(p) ?? null;
+  }
+  return { op: "patch", set, order };
+}
+function patched(m, o) {
+  const t = clone(tree(m)), list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+  const made = new Set(Object.entries(o.set).filter(([p, v]) => v != null && /^\w+\/[^/]+\/(type|length|text|src)$/.test(p)).map(([p]) => p.split("/").slice(0, 2).join("/")));
+  for (const [p, v] of Object.entries(o.set)) {
+    const path = p.split("/"), last = path.at(-1);
+    if (path.some(badKey) || !["doc", "scene", "el", "caption", "sound", "place"].includes(path[0]) || path.length < 2) no("a patch names something that isn't in an animation");
+    // What somebody took out meanwhile stays out.
+    if (path.length > 2 && !own(t[path[0]], path[1]) && !made.has(path.slice(0, 2).join("/"))) continue;
+    const up = [t];
+    for (const k of path.slice(0, -1)) { const x = up.at(-1); if (!isObj(own(x, k))) { if (v === null) break; x[k] = {}; } up.push(x[k]); }
+    if (up.length < path.length) continue;
+    if (v !== null) { up.at(-1)[last] = v; continue; }
+    delete up.at(-1)[last];
+    for (let i = path.length - 1; i > 1 && !Object.keys(up[i]).length; i--) delete up[i - 1][path[i - 1]];
+  }
+  for (const [p, v] of Object.entries(o.order || {})) { if (badKey(p) || !Array.isArray(v)) no("a patch's order is {place: [before, after]}"); t.orders[p] = order(t.orders[p] || [], list(v[0]), list(v[1])); }
+  return untree(t);
 }
 
 export function mergeMotion(cur, from, to, clash = () => "to") {

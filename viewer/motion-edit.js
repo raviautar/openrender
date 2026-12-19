@@ -1,0 +1,199 @@
+// OpenRender motion: what a person does on the page, as ops (motion-ops.js). Pure: no page, no clock, so it is tested in
+// Node. m: the animation, as it is now.
+
+import { isNum, timeOf, spanOf, keyed, stateOf, KEYABLE, DEFAULT_SIZE } from "./motion-time.js";
+import { findEl, placeOf, lists, MAX_SECONDS } from "./motion-ops.js";
+
+const r3 = (v) => Math.round(v * 1000) / 1000;
+const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// An id nobody has: the word, or the word and a number.
+export function freshId(m, word, also = new Set()) {
+  const taken = new Set([...m.scenes.map((s) => s.id), ...m.captions.map((c) => c.id), ...m.sounds.map((s) => s.id), "under", "over", ...also]);
+  for (const [list] of lists(m)) for (const e of list) taken.add(e.id);
+  const w = String(word || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 40) || "item";
+  for (let n = 1; ; n++) { const id = n === 1 ? w : `${w.replace(/-\d+$/, "")}-${n}`; if (!taken.has(id)) return id; }
+}
+export const snapFrame = (t, fps) => r3(Math.round(t * fps) / fps);
+
+// ---------- a property set by hand: where it has keys, at the time shown; else its plain value
+
+export function setProps(m, id, props, lt) {
+  const { el } = findEl(m, id), ops = [], set = {};
+  for (const [p, v] of Object.entries(props)) {
+    if (el.keys?.[p]?.length && v != null) ops.push({ op: "key.set", el: id, prop: p, t: Math.max(0, snapFrame(lt, m.fps)), value: typeof v === "number" ? r3(v) : v });
+    else set[p] = typeof v === "number" ? r3(v) : v;
+  }
+  if (Object.keys(set).length) ops.unshift({ op: "el.set", el: id, set });
+  return ops;
+}
+// Moved by hand: a key at the time shown moves alone, else everything it does moves along.
+export function moveOps(m, id, dx, dy, lt) {
+  const { el, place } = findEl(m, id), s = placeOf(m, place), ops = [], by = {};
+  for (const [p, d] of [["x", dx], ["y", dy]]) {
+    if (!d) continue;
+    const at = el.keys?.[p]?.find((k) => Math.abs(timeOf(k[0], s) - lt) < 0.5 / m.fps);
+    if (at && el.keys[p].length > 1) ops.push({ op: "key.set", el: id, prop: p, t: at[0], value: r3(at[1] + d) }); else by[p] = r3(d);
+  }
+  if (Object.keys(by).length) ops.push({ op: "el.shift", el: id, ...by });
+  return ops;
+}
+// A key put in or taken out at lt. The value it has there stays what it is.
+export function toggleKey(m, id, prop, lt) {
+  const { el, place } = findEl(m, id), s = placeOf(m, place), t = Math.max(0, snapFrame(lt, m.fps)), ks = el.keys?.[prop];
+  const there = ks?.find((k) => Math.abs(timeOf(k[0], s) - t) < 0.5 / m.fps);
+  if (there) {
+    const ops = [{ op: "key.remove", el: id, prop, t: there[0] }];
+    // The last one gone: what it said stays as the plain value.
+    if (ks.length === 1) ops.push({ op: "el.set", el: id, set: { [prop]: there[1] } });
+    return ops;
+  }
+  const v = valueAt(m, id, prop, lt);
+  return v == null ? [] : [{ op: "key.set", el: id, prop, t, value: typeof v === "number" ? r3(v) : v }];
+}
+export function valueAt(m, id, prop, lt) {
+  const { el, place } = findEl(m, id), s = placeOf(m, place);
+  if (el.keys?.[prop]?.length) return keyed(el.keys[prop], lt, s);
+  if (el[prop] !== undefined) return el[prop];
+  const sp = spanOf(el, { scene: s }), st = stateOf({ ...el, loop: undefined }, Math.min(Math.max(lt, sp.from), Math.max(sp.from, sp.to - 1e-3)), { scene: s, W: m.size[0], H: m.size[1] });
+  return st?.[prop] ?? { size: DEFAULT_SIZE, color: "var(--ink)", fill: "var(--accent)" }[prop] ?? null;
+}
+export const canKey = (el, prop) => KEYABLE.includes(prop);
+
+// ---------- new things
+
+// What a new element starts as: in the middle, arriving softly, from the time shown on.
+export function newElement(m, kind, { lt = 0, media = null } = {}) {
+  const [W, H] = m.size, unit = Math.min(W, H), soft = { type: "fade" }, from = lt > 0.05 ? { from: snapFrame(lt, m.fps) } : {};
+  const id = freshId(m, kind === "rect" || kind === "ellipse" || kind === "line" ? { rect: "box", ellipse: "circle", line: "line" }[kind] : media?.name || kind);
+  if (kind === "text") return { id, type: "text", text: "Your words", x: W / 2, y: H / 2, size: Math.round(unit * 0.11), weight: 700, font: "heading", color: "var(--ink)", w: Math.round(W * 0.8), ...from, in: { type: "slide", by: "word" } };
+  if (kind === "rect") return { id, type: "shape", shape: "rect", x: W / 2, y: H / 2, w: Math.round(unit * 0.4), h: Math.round(unit * 0.25), radius: Math.round(unit * 0.02), fill: "var(--accent)", ...from, in: { type: "pop" } };
+  if (kind === "ellipse") return { id, type: "shape", shape: "ellipse", x: W / 2, y: H / 2, w: Math.round(unit * 0.3), h: Math.round(unit * 0.3), fill: "var(--accent)", ...from, in: { type: "pop" } };
+  if (kind === "line") return { id, type: "shape", shape: "line", x: W / 2, y: H / 2, w: Math.round(W * 0.4), stroke: "var(--accent)", strokeWidth: Math.max(4, Math.round(unit * 0.008)), ...from, in: { type: "draw" } };
+  const k = Math.min(1, (W * 0.8) / media.w, (H * 0.8) / media.h);
+  return { id, type: kind, src: media.src, x: W / 2, y: H / 2, w: Math.round(media.w * k), h: Math.round(media.h * k), ...from, ...(kind === "video" ? {} : { in: soft }), ...(media.alt ? { alt: media.alt } : {}) };
+}
+
+// The things in a scene under new ids; what names another one there names the new one.
+function copied(m, list) {
+  const ids = new Map(), also = new Set();
+  for (const e of list) { const id = freshId(m, e.id, also); ids.set(e.id, id); also.add(id); }
+  return { ids, list: list.map((e) => { const x = clone(e); x.id = ids.get(e.id); for (const k of ["parent", "clip"]) if (ids.has(x[k])) x[k] = ids.get(x[k]); return x; }) };
+}
+export function duplicateScene(m, id) {
+  const i = m.scenes.findIndex((s) => s.id === id), s = m.scenes[i], next = freshId(m, s.id), ops = [];
+  ops.push({ op: "scene.add", at: i + 1, scene: { ...clone(s), id: next, ...(s.name ? { name: `${s.name} copy`.slice(0, 120) } : {}), elements: copied(m, s.elements).list } });
+  const also = new Set([next]);
+  for (const c of m.captions) if (c.scene === id) { const n = freshId(m, c.id, also); also.add(n); ops.push({ op: "caption.add", caption: { ...c, id: n, scene: next } }); }
+  return { id: next, ops };
+}
+export function duplicateElement(m, id) {
+  const { el, list, place, at } = findEl(m, id), gone = new Set([id]);
+  for (let n = -1; n !== gone.size;) { n = gone.size; for (const e of list) if (gone.has(e.parent)) gone.add(e.id); }
+  const { ids, list: next } = copied(m, list.filter((e) => gone.has(e.id))), d = Math.round(Math.min(...m.size) * 0.03);
+  const ops = next.map((e, i) => ({ op: "el.add", scene: place, el: e, at: at + gone.size + i }));
+  if (el.parent == null) ops.push({ op: "el.shift", el: ids.get(id), x: d, y: d });
+  return { id: ids.get(id), ops };
+}
+
+// A scene cut in two at lt. What runs across the cut runs on in the second one as if nothing happened.
+export function splitScene(m, id, lt) {
+  const i = m.scenes.findIndex((s) => s.id === id), s = m.scenes[i], place = placeOf(m, id), t = snapFrame(lt, m.fps);
+  if (t < 0.1 || s.length - t < 0.1) return null;
+  const next = freshId(m, s.id), num = (v) => (isNum(v) ? v : r3(timeOf(v, place)));
+  const flat = (e) => { for (const k of ["from", "to"]) if (e[k] !== undefined) e[k] = num(e[k]); for (const p in e.keys || {}) for (const k of e.keys[p]) k[0] = num(k[0]); return e; };
+  const first = { ...clone(s), length: t }, second = clone(s);
+  // Its transition into the scene after it was the second half's; the first half's way in stays.
+  second.id = next;
+  delete second.transition;
+  if (s.name) second.name = `${s.name} 2`.slice(0, 120);
+  first.elements = first.elements.map(flat).filter((e) => (e.from ?? 0) < t - 1e-6).map((e) => { const to = e.to ?? Infinity; if (to > t) { delete e.to; delete e.out; } return e; });
+  const kept = new Set(first.elements.map((e) => e.id));
+  for (const e of first.elements) for (const k of ["parent", "clip"]) if (e[k] != null && !kept.has(e[k])) delete e[k];
+  if (first.camera) flat(first.camera);
+  if (second.camera) flat(second.camera);
+  second.elements = copied(m, second.elements.map(flat)).list;
+  const ops = [{ op: "scene.put", scene: first }, { op: "scene.add", at: i + 1, scene: second }, { op: "scene.trim", scene: next, edge: "start", by: t }];
+  for (const c of m.captions) if (c.scene === id && c.from >= t - 1e-6) ops.push({ op: "caption.set", caption: c.id, set: { scene: next, from: r3(c.from - t), to: r3(c.to - t) } });
+  for (const x of m.sounds) if (x.scene === id && (x.at ?? 0) >= t - 1e-6) ops.push({ op: "sound.set", sound: x.id, set: { scene: next, at: r3((x.at ?? 0) - t) } });
+  return { id: next, ops };
+}
+
+// Captions read from a file in place of the ones there are.
+export function captionOps(m, list) {
+  const also = new Set(), ops = m.captions.map((c) => ({ op: "caption.remove", caption: c.id })), rest = { ...m, captions: [] };
+  for (const c of list) { const id = freshId(rest, "c1", also); also.add(id); ops.push({ op: "caption.add", caption: { id, ...c } }); }
+  return ops;
+}
+
+// ---------- the timeline
+
+// What a drag there does. d: {what, id, edge?, prop?, t?, props?}, by: seconds moved, already on a frame.
+export function dragOps(m, d, by, { alt = false } = {}) {
+  by = r3(by);
+  if (!by) return [];
+  if (d.what === "scene") {
+    const s = m.scenes.find((x) => x.id === d.id);
+    if (!s) return [];
+    if (d.edge === "end") { const len = Math.min(MAX_SECONDS, Math.max(0.2, r3(s.length + by))); return alt ? [{ op: "scene.stretch", scene: s.id, length: len }] : [{ op: "scene.trim", scene: s.id, edge: "end", by: r3(s.length - len) }]; }
+    const cut = Math.min(by, r3(s.length - 0.2));
+    return alt ? [{ op: "scene.stretch", scene: s.id, length: r3(s.length - cut) }] : [{ op: "scene.trim", scene: s.id, edge: "start", by: cut }];
+  }
+  if (d.what === "el") {
+    const at = findEl(m, d.id);
+    if (!at) return [];
+    const s = placeOf(m, at.place), sp = spanOf(at.el, { scene: s });
+    if (!d.edge) return [{ op: "el.shift", el: d.id, by: Math.max(by, r3(-Math.max(0, sp.from))) }];
+    if (d.edge === "start") { const t = Math.min(Math.max(0, r3(sp.from + by)), r3(sp.leave - 0.1)); return [{ op: "el.set", el: d.id, set: { from: t || null } }]; }
+    const t = Math.max(r3(sp.leave + by), r3(sp.from + 0.1));
+    return [{ op: "el.set", el: d.id, set: { to: t >= s.length - 1e-6 ? null : t } }];
+  }
+  if (d.what === "key") {
+    const at = d.camera ? { place: d.id, el: m.scenes.find((s) => s.id === d.id)?.camera } : findEl(m, d.id);
+    if (!at?.el) return [];
+    const s = placeOf(m, at.place), ops = [];
+    for (const p of d.props) {
+      const k = at.el.keys?.[p]?.find((x) => Math.abs(timeOf(x[0], s) - d.t) < 0.5 / m.fps);
+      if (k) ops.push({ op: "key.move", ...(d.camera ? { scene: d.id } : { el: d.id }), prop: p, t: k[0], to: Math.min(Math.max(0, r3(timeOf(k[0], s) + by)), r3(s.tail)) });
+    }
+    return ops;
+  }
+  if (d.what === "caption") {
+    const c = m.captions.find((x) => x.id === d.id);
+    if (!c) return [];
+    if (d.edge === "start") return [{ op: "caption.set", caption: c.id, set: { from: Math.min(Math.max(0, r3(c.from + by)), r3(c.to - 0.1)) } }];
+    if (d.edge === "end") return [{ op: "caption.set", caption: c.id, set: { to: Math.max(r3(c.to + by), r3(c.from + 0.1)) } }];
+    const move = Math.max(by, -c.from);
+    return [{ op: "caption.set", caption: c.id, set: { from: r3(c.from + move), to: r3(c.to + move) } }];
+  }
+  if (d.what === "sound") {
+    const x = m.sounds.find((y) => y.id === d.id), at = x?.at ?? 0;
+    if (!x) return [];
+    if (d.edge === "end") return [{ op: "sound.set", sound: x.id, set: { length: Math.max(0.1, r3(d.length + by)) } }];
+    if (d.edge === "start") { const k = Math.min(Math.max(by, -at, -(x.start ?? 0)), r3(d.length - 0.1)); return [{ op: "sound.set", sound: x.id, set: { at: r3(at + k), start: r3((x.start ?? 0) + k), ...(x.length != null ? { length: r3(x.length - k) } : {}) } }]; }
+    return [{ op: "sound.set", sound: x.id, set: { at: Math.max(0, r3(at + by)) } }];
+  }
+  return [];
+}
+// The nearest of some times, within reach; t itself when there is none.
+export function snapTo(t, times, reach) {
+  let best = t, d = reach;
+  for (const x of times) if (Math.abs(x - t) < d) { d = Math.abs(x - t); best = x; }
+  return best;
+}
+export const clock = (t, { part = false } = {}) => { const s = Math.max(0, Math.round(t * 100) / 100), m = Math.floor(s / 60), r = s - m * 60; return `${m}:${part ? r.toFixed(2).padStart(5, "0") : String(Math.floor(r)).padStart(2, "0")}`; };
+// "1:04.5", "64.5" or "4" as seconds, or null.
+export function readClock(text) { const q = /^\s*(?:(\d+):)?(\d+(?:[.,]\d+)?)\s*s?\s*$/.exec(String(text)); return q ? Number(q[1] || 0) * 60 + Number(q[2].replace(",", ".")) : null; }
+
+// What a sound or a video file is, by its first bytes: "mp4", "mov", "webm", "m4a", "mp3", "wav", "ogg", "flac", "aac", or null.
+export function mediaType(b) {
+  const at = (i, t) => [...t].every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (at(4, "ftyp")) return at(8, "M4A ") || at(8, "M4B ") ? "m4a" : at(8, "qt  ") ? "mov" : "mp4";
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return "webm";
+  if (at(0, "RIFF") && at(8, "WAVE")) return "wav";
+  if (at(0, "OggS")) return "ogg";
+  if (at(0, "fLaC")) return "flac";
+  if (b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return "aac";
+  if (at(0, "ID3") || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return "mp3";
+  return null;
+}

@@ -8,7 +8,7 @@ import { face, shown } from "./threads.js";
 
 const enc = encodeURIComponent;
 const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day.";
-const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck", code: "render" };
+const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck", code: "render", motion: "animation" };
 
 async function req(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });

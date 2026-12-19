@@ -94,11 +94,12 @@ function drawText(g, el, s, lt, c, L, box) {
         if (p?.reveal || p?.wipe) g.clip(p, p.reveal ? { x: b.x - L.size, y: top - L.size * 0.02, w: b.w + 2 * L.size, h: L.lh + L.size * 0.1 } : { x: b.x, y: top - L.size * 0.2, w: b.w, h: L.lh + L.size * 0.4 }, L.lh * 1.15, b.w * 1.05);
         if (p && (p.x || p.y || p.s !== 1)) { const cx = b.x + b.w / 2, cy = top + L.lh / 2; g.add(mul(mul(move(cx + p.x, cy + p.y), size(p.s)), move(-cx, -cy))); }
         if (p?.b > 0.3) ctx.filter = `blur(${(p.b * g.k).toFixed(2)}px)`;
+        // A digit sits in the middle of a place as wide as the widest one. (Measuring sets the font: first.)
+        const dx = L.digit && /\d/.test(b.t) ? (b.w - L.gap - g.width(b.t, weight, L.size)) / 2 : 0;
         setFont(ctx, res, el, r.mark?.weight ?? weight, L.size);
         if (!single && "letterSpacing" in ctx) ctx.letterSpacing = `${L.gap}px`;
         ctx.fillStyle = r.mark?.color ? res.colour(r.mark.color) : ink;
-        // A digit sits in the middle of a place as wide as the widest one.
-        ctx.fillText(b.t, L.digit && /\d/.test(b.t) ? b.x + (b.w - L.gap - g.width(b.t, weight, L.size)) / 2 : b.x, base);
+        ctx.fillText(b.t, b.x + dx, base);
         g.pop();
       }
     }
@@ -242,11 +243,12 @@ export function drawFrame(ctx, m, t, { k = 1, res, skip = null, captions = true,
       const [ax, ay] = e.type === "group" ? [0, 0] : anchorOf(e.anchor), box = { x: -ax * w, y: -ay * h, w, h };
       g.push(1);
       if (e.parent == null) g.add(camera(s.depth));
+      const up = g.M;
       g.add(move(s.x, s.y));
       if (s.rotate) g.add(turn(s.rotate));
       g.add(size(s.scale * s.scaleX, s.scale * s.scaleY));
       if (f && (f.x || f.y || f.s !== 1)) { const cx = box.x + w / 2, cy = box.y + h / 2; g.add(mul(mul(move(cx + f.x, cy + f.y), size(f.s)), move(-cx, -cy))); }
-      if (!bare && seen) out.push({ id: e.id, place: place.scene?.id ?? place.name, type: e.type, parent: e.parent ?? null, m: g.M, ...box, o: o * g.alpha, ...(L2 ? { size: L2.size, lines: L2.lines.length, over: L2.widest > box.w * 1.01 } : {}) });
+      if (!bare && seen) out.push({ id: e.id, place: place.scene?.id ?? place.name, type: e.type, parent: e.parent ?? null, up, m: g.M, ...box, o: o * g.alpha, ...(L2 ? { size: L2.size, lines: L2.lines.length, over: L2.widest > box.w * 1.01 } : {}) });
       const draw = () => {
         if (f?.wipe || f?.reveal) g.clip(f, e.type === "group" && !w ? { x: -W, y: -H, w: 2 * W, h: 2 * H } : box, h * 1.02, w * 1.02);
         if (e.type === "text") drawText(g, e, s, lt, c, L2, box);
@@ -307,7 +309,7 @@ export function drawFrame(ctx, m, t, { k = 1, res, skip = null, captions = true,
 function drawCaption(g, m, cap, i) {
   const [W, H] = m.size, st = m.captionStyle || {}, px = st.size ?? Math.round(Math.min(W, H) * 0.045), el = { text: cap.text.replaceAll("{value}", "{ value }"), font: st.font || "body", weight: st.weight ?? 600, lineHeight: 1.25 };
   const L = layoutText(el, { size: px, w: W * 0.8 }, measurer(g.ctx, g.res, el)), w = Math.max(...L.lines.map((l) => l.w)), pad = px * 0.45;
-  const y = (st.position === "top" ? H * 0.08 : st.position === "middle" ? (H - L.h) / 2 : H * 0.92 - L.h) - i * (L.h + pad * 2.4) * (st.position === "top" ? -1 : 1), b = { x: (W - w) / 2, y, w, h: L.h };
+  const y = (st.position === "top" ? H * 0.08 : st.position === "middle" ? (H - L.h) / 2 : H * (H > W * 1.2 ? 0.79 : 0.92) - L.h) - i * (L.h + pad * 2.4) * (st.position === "top" ? -1 : 1), b = { x: (W - w) / 2, y, w, h: L.h };
   const { ctx, res } = g;
   g.push(1);
   if (st.plate !== "none") { ctx.fillStyle = res.colour(st.plate ?? "rgba(0, 0, 0, 0.62)"); rounded(ctx, { x: b.x - pad * 1.3, y: b.y - pad * 0.6, w: w + pad * 2.6, h: L.h + pad * 1.2 }, px * 0.28); ctx.fill(); }

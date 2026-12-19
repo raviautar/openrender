@@ -271,3 +271,11 @@ test("text: wrapped, shrunk to fit, its digits in equal places", () => {
   assert.equal(layoutText({ ...a, text: "one\n\ntwo" }, { size: 10 }, w(a)).lines.length, 3);
   assert.equal(layoutText({ ...a, text: "" }, { size: 10 }, w(a)).lines.length, 1);
 });
+
+test("a counter's digits are drawn as big as the words beside them", () => {
+  const log = [], ctx = fakeCtx(1920, 1080, log), m = checkMotion({ scenes: [{ id: "a", length: 2, elements: [{ id: "n", type: "text", text: "{value} min", size: 320, value: 126 }] }] });
+  drawFrame(ctx, m, 1, { k: 1, res: fakeRes({}, log) });
+  const fonts = log.filter((l) => l[0] === "fillText").map((l) => l.at(-1).font);
+  assert.ok(fonts.length > 1);
+  for (const f of fonts) assert.match(f, /\b320px/);
+});
