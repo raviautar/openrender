@@ -29,3 +29,39 @@ test("a table cell keeps a backtick, a backslash before a |, and code with a | i
   assert.deepEqual(parseDoc("| a | b |\n|---|---|\n| `x|y` | z |\n")[0].rows[1].map(plainOf2), ["x|y", "z"]);
 });
 const plainOf2 = (runs) => readText(runs);
+
+test("a picture in the middle of a line stays a picture: in a paragraph, a badge row, a heading, an item, a cell, a quote", () => {
+  for (const md of [
+    "See ![logo](logo.png) here\n",
+    "[![build](https://x.io/b.svg)](https://x.io/ci) [![npm](n.svg \"On npm\")](https://npm.im/x \"The package\")\n",
+    "## Title ![a](i.png)\n", "- item ![a](i.png \"Hover \\\"it\\\"\") end\n", "> quote ![a](i.png)\n",
+    "| ![a](i.png) | [![b](j.png)](u) |\n| --- | --- |\n| x ![c](<k l.png>) | ![d](m.png) |\n",
+    "**bold ![a](i.png) on**\n", "[words ![a](i.png) words](https://e.com)\n", "![a](i.png) ![b](j.png =20x10)\n",
+    "<details open><summary>More ![a](i.png)</summary>\n\n</details>\n",
+  ]) {
+    assert.equal(canon(md), md);
+    const pics = (bs) => bs.flatMap((b) => [...(b.inl || []), ...(b.rows || []).flat(2)]).filter((r) => r.atom === "img");
+    assert.ok(pics(parseDoc(md)).length, md);
+    assert.match(docHtml(parseDoc(md)), /<img src="[^"]+"[^>]* alt="[a-z]+">/, md);
+  }
+  const inl = parseDoc("See ![logo](assets/a.png) here")[0].inl;
+  assert.deepEqual(inl.map((r) => r.atom || r.text), ["See ", "img", " here"]);
+  assert.equal(plainOf({ type: "p", inl }).length, "See ".length + 1 + " here".length, "a picture is one character long, as a date is");
+  assert.equal(readText(inl), "See logo here");
+  assert.match(docHtml(parseDoc("See ![logo](assets/a.png) here"), { assetUrl: (s) => "/f/" + s }), /See <img src="\/f\/assets\/a.png" alt="logo"> here/);
+});
+
+test("a picture's alt and title, a link's title, and an address with spaces or brackets in it stay", () => {
+  for (const md of ["![a \\[b\\]](x.png \"Title\")\n", "[w](u \"Title\")\n", "[w](<a b> \"T (1)\")\n", "![a](<my pic (1).png>)\n", "[w](<a\\>b>)\n", "[w](https://e.com/a\\\\b)\n"]) assert.equal(canon(md), md);
+  assert.equal(canon("[w](u 'T') ![a](my pic.png 'T2')\n").includes("T2"), true);
+  assert.equal(canon("[w](my file.md)\n"), "[w](<my file.md>)\n");
+  assert.equal(readText(parseDoc("[w](see the thing)\n")[0].inl), "[w](see the thing)", "words in round brackets aren't an address");
+  assert.equal(canon("<img src=\"a.png\" alt=\"x\" width=\"40%\" title=\"T\">\n"), "<img src=\"a.png\" alt=\"x\" width=\"40%\" title=\"T\">\n");
+  // Words ending in ! before a link don't make a picture of it.
+  const inl = [{ text: "wow!" }, { text: "x", link: "u" }, { text: " so!" }, { text: "y", color: "red" }];
+  assert.deepEqual(parseDoc(serializeDoc(para(inl)))[0].inl, inl);
+});
+
+test("a date, a dropdown or a footnote keeps the bold, the link and the colour around it", () => {
+  for (const md of ["**due @2026-12-10 ok**\n", "[see @2026-12-10](https://e.com)\n", "[a [[select: A | *B]] b]{color=red}\n", "~~x[^1]~~\n\n[^1]: n\n"]) assert.equal(canon(md), md);
+});

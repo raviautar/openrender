@@ -81,7 +81,7 @@ test("docs and design-system notes: a script or another app's address is never a
     assert.equal(serializeInline(parseInline(`[x](${u})`)), `[x](${u})`);
     assert.equal(inlineHtml(parseInline(`[x](${u})`)), "x");
   }
-  assert.equal(inlineHtml(parseInline("a ![logo](data:image/png;base64,AAAA) b")), "a !logo b", "a picture's data doesn't spill into the words");
+  assert.equal(inlineHtml(parseInline("a ![logo](data:image/png;base64,AAAA) b")), `a <img src="data:image/png;base64,AAAA" alt="logo"> b`, "a picture's data doesn't spill into the words");
   for (const u of ["https://example.com/a", "#heading", "/a/x", "assets/x.pdf", "mailto:a@b.example", "tel:+31", "./a:b", "a/b:c", "?t=10:30"]) {
     assert.deepEqual(hrefs(docHtml(parseDoc(`[x](${u})`))), [u]);
     assert.equal(serializeDoc(parseDoc(`[x](${u})`)).trim(), `[x](${u})`);

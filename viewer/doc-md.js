@@ -7,7 +7,7 @@
 //   [[toc]]                              a table of contents
 //   @2026-12-10                          a date
 //   [[select: A | B | *C]]               a dropdown; * marks the choice
-//   ![alt](assets/x.png)                 an image; ![video](assets/x.mp4) a video
+//   ![alt](assets/x.png)                 an image; ![video](assets/x.mp4) a video; in the middle of a line, a picture there
 //   [words]{color=#c0392b bg=#fff3b0 font="Georgia" size=14}   colour, highlight, font and size of some words
 //   a block's last line ending in {align=center spacing=1.5 indent=1}; a table's line after it {header=off borders=rows width=full}
 //
@@ -15,7 +15,10 @@
 //   {type, indent, inl: runs, attrs: {align?, spacing?}, raw?}   type: p h1 h2 h3 bullet number check toggle quote callout
 //   code {lang, text}  divider  table {rows: [[runs]], aligns, header, borders, width}  image {src, alt, video}  toc
 //   footnote {fid, inl}; check has checked, toggle has open, callout has kind.
-// A run is {text, b?, i?, u?, s?, code?, link?, color?, bg?, font?, size?} or an atom {atom: "fn"|"date"|"select", ...}.
+// A run is {text, b?, i?, u?, s?, code?, link?, tip?, color?, bg?, font?, size?} or an atom, one character long:
+// {atom: "fn", id}, {atom: "date", value}, {atom: "select", options, selected} or a picture in the line, {atom: "img",
+// src, alt, title?, dim?}. An atom carries the marks and the link around it too. tip is the words a link shows on
+// hover, title a picture's own.
 // raw is the block's own Markdown as it was read; it is written back as it was while the block is unchanged, so an
 // agent's text keeps its shape. serializeDoc(parseDoc(serializeDoc(x))) === serializeDoc(x).
 
@@ -27,7 +30,7 @@ import { safeHref, runsScript } from "./links.js";
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
-const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "color", "bg", "font", "size"];
+const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size"];
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
 const TABLE_ATTRS = ["header", "borders", "width"];
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -55,7 +58,7 @@ export function pushRun(out, r) {
   if (last && sameRun(last, r)) last.text += r.text;
   else out.push({ ...r });
 }
-const unlinked = ({ link, ...r }) => r;
+const unlinked = ({ link, tip, ...r }) => r;
 // A link that runs a script (links.js) goes; its words stay. One to another app (slack:, a PROJ:123) stays as written
 // and is drawn as plain words.
 export function normRuns(runs) {
@@ -78,6 +81,7 @@ export function atomText(r) {
   if (r.atom === "fn") return `[${r.id}]`;
   if (r.atom === "date") return r.value;
   if (r.atom === "select") return r.options[r.selected] ?? r.options[0] ?? "";
+  if (r.atom === "img") return r.alt || "";
   return "";
 }
 // Words a person reads: atoms as their words.
@@ -179,24 +183,41 @@ function closeBracket(s, i) {
   return -1;
 }
 
-function closeParen(s, i) {
-  if (s[i + 1] === "<") { const e = s.indexOf(">", i + 2); return e > 0 && s[e + 1] === ")" ? e + 1 : -1; }
-  let depth = 0;
-  for (let j = i; j < s.length; j++) {
-    const c = s[j];
-    if (c === "\\") { j++; continue; }
-    if (c === "(") depth++;
-    else if (c === ")") { depth--; if (depth === 0) return j; }
-    else if (c === "\n") return -1;
+// The (address "title") after a ] or a ![..], its ( at i: {url, title, dim, end}, end the index of the ); null when it
+// isn't one. dim is the size some editors write after a picture's address (=100x200). An address with spaces in it that
+// was not put in <> is taken whole when it looks like a file or an address, so nothing after the space is lost.
+const TARGET_END = /^[ \t]*(?:("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^()\\])*\))[ \t]*|(=\d*%?x?\d*%?)[ \t]*)?\)/;
+const unescMd = (s) => s.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+function readTarget(s, i) {
+  let j = i + 1;
+  while (s[j] === " " || s[j] === "\t") j++;
+  const a = j;
+  const close = (url, at, spaced = true) => {
+    const m = TARGET_END.exec(s.slice(at, at + 2000));
+    if (!m || (m[1] || m[2]) && !spaced) return null;
+    return { url: unescMd(url), ...(m[1] ? { title: unescMd(m[1].slice(1, -1)) } : {}), ...(m[2] ? { dim: m[2] } : {}), end: at + m[0].length - 1 };
+  };
+  if (s[j] === "<") {
+    for (j++; j < s.length && s[j] !== ">" && s[j] !== "\n"; j++) if (s[j] === "\\") j++;
+    return s[j] === ">" ? close(s.slice(a + 1, j), j + 1, /[ \t]/.test(s[j + 1] || "")) : null;
   }
-  return -1;
+  for (let depth = 0; j < s.length && !/[ \t\n]/.test(s[j]); j++) {
+    if (s[j] === "\\") { j++; continue; }
+    if (s[j] === "(") depth++;
+    else if (s[j] === ")" && --depth < 0) break;
+  }
+  const hit = close(s.slice(a, j), j);
+  if (hit) return hit;
+  const m = /^([^()\n"<>]*[^\s()"<>])[ \t]*\)/.exec(s.slice(a, a + 2000));
+  return m && (/^(?:[a-z][a-z0-9+.-]*:|\.{0,2}\/|#)/i.test(m[1]) || /\.\w{1,5}(?:[?#].*)?$/.test(m[1])) ? { url: unescMd(m[1]), end: a + m[0].length - 1 } : null;
 }
 
-function unescapeUrl(u) {
-  u = u.trim();
-  if (u.startsWith("<") && u.endsWith(">")) u = u.slice(1, -1);
-  else u = u.split(/\s+/)[0];      // a title after the URL is dropped
-  return u.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+// ![alt](src "title") with its ! at i: {src, alt, title?, dim?, end}; null when it isn't a picture.
+function readPicture(s, i) {
+  const e = closeBracket(s, i + 1);
+  const t = e > 0 && s[e + 1] === "(" ? readTarget(s, e + 1) : null;
+  if (!t || !t.url) return null;
+  return { src: t.url, alt: unescMd(s.slice(i + 2, e)).replace(/\s*\n\s*/g, " "), ...(t.title ? { title: t.title } : {}), ...(t.dim ? { dim: t.dim } : {}), end: t.end };
 }
 
 // A web address written out in the words (GitHub-style): http(s):// or www., up to a space or <. Punctuation after it
@@ -218,7 +239,7 @@ export const urlHref = (url) => (/^www\./i.test(url) ? "https://" + url : url);
 function parseSeg(s, ctx, out) {
   let i = 0, buf = "";
   const flush = () => { if (buf) { pushRun(out, { ...ctx, text: buf }); buf = ""; } };
-  const atom = (a) => { flush(); out.push(a); };
+  const atom = (a) => { flush(); out.push({ ...ctx, ...a }); };
   while (i < s.length) {
     const c = s[i];
     // Only in plain words: inside bold, italic or struck words a link would split the style when written back.
@@ -297,6 +318,10 @@ function parseSeg(s, ctx, out) {
         flush(); pushRun(out, { ...ctx, text: m[1], link: m[1] }); i += m[0].length; continue;
       }
     }
+    if (c === "!" && s[i + 1] === "[") {
+      const p = readPicture(s, i);
+      if (p) { const { end, ...pic } = p; atom({ atom: "img", ...pic }); i = end + 1; continue; }
+    }
     if (c === "[") {
       let m;
       if (s.startsWith("[[select:", i)) {
@@ -316,15 +341,12 @@ function parseSeg(s, ctx, out) {
       if (e > 0) {
         const inner = s.slice(i + 1, e);
         if (s[e + 1] === "(") {
-          const pe = closeParen(s, e + 1);
-          const url = pe > 0 ? unescapeUrl(s.slice(e + 2, pe)) : "";
+          const to = readTarget(s, e + 1);
           // An address that runs a script ([x](javascript:…)) leaves the words as they were written.
-          if (pe > 0 && !runsScript(url)) {
+          if (to && to.url && !to.dim && !runsScript(to.url)) {
             flush();
-            const img = s[i - 1] === "!" && buf.endsWith("!");
-            if (img) buf = buf.slice(0, -1), flush();
-            parseSeg(inner, { ...ctx, link: url }, out);
-            i = pe + 1;
+            parseSeg(inner, { ...ctx, link: to.url, ...(to.title ? { tip: to.title } : {}) }, out);
+            i = to.end + 1;
             continue;
           }
         }
@@ -378,13 +400,14 @@ function trimMarks(runs) {
   for (const m of [...MARKS, "code"]) {
     let i = 0;
     while (i < chars.length) {
-      if (!chars[i][m] || chars[i].atom) { i++; continue; }
+      if (!chars[i][m]) { i++; continue; }
       let j = i;
-      while (j < chars.length && chars[j][m] && !chars[j].atom) j++;
+      while (j < chars.length && chars[j][m]) j++;
+      const blank = (c) => !c.atom && /\s/.test(c.text);
       if (m !== "code") {
         let a = i, z = j - 1;
-        while (a <= z && /\s/.test(chars[a].text)) { delete chars[a][m]; a++; }
-        while (z >= a && /\s/.test(chars[z].text)) { delete chars[z][m]; z--; }
+        while (a <= z && blank(chars[a])) { delete chars[a][m]; a++; }
+        while (z >= a && blank(chars[z])) { delete chars[z][m]; z--; }
       } else if (chars.slice(i, j).every((c) => c.text === " ")) for (let k = i; k < j; k++) delete chars[k].code;
       i = j;
     }
@@ -427,9 +450,17 @@ function codeSpan(t) {
   return f + pad + t + pad + f;
 }
 
+// An address inside the ( ) of a link or a picture, and the words it shows on hover.
+function targetMd(url, { title, dim } = {}) {
+  const u = String(url).replace(/\\/g, "\\\\").replace(/\n/g, "%0A");
+  return (/[\s()<>]/.test(u) ? `<${u.replace(/[<>]/g, "\\$&")}>` : u) + (title ? ` "${String(title).replace(/["\\]/g, "\\$&").replace(/\s*\n\s*/g, " ")}"` : "") + (dim ? ` ${dim}` : "");
+}
+const picMd = (p) => `![${String(p.alt || "").replace(/[[\]\\`]/g, "\\$&").replace(/\s*\n\s*/g, " ")}](${targetMd(p.src, p)})`;
+
 function atomMd(r) {
   if (r.atom === "fn") return `[^${r.id}]`;
   if (r.atom === "date") return `@${r.value}`;
+  if (r.atom === "img") return picMd(r);
   if (r.atom === "select") return `[[select: ${r.options.map((o, k) => (k === r.selected ? "*" : "") + String(o).replace(/[|\]\\]/g, (c) => "\\" + c)).join(" | ")}]]`;
   return "";
 }
@@ -443,18 +474,19 @@ export function serializeInline(runs, opts = {}) {
   return serLinks(runs, opts);
 }
 
+// A ! right before a [ would make a picture of the link after it.
+const beforeBracket = (out) => (/(?:^|[^\\])(?:\\\\)*!$/.test(out) ? out.slice(0, -1) + "\\!" : out);
+
 function serLinks(runs, opts) {
   let out = "";
   for (let i = 0; i < runs.length;) {
     const r = runs[i];
-    if (r.link && !r.atom) {
-      let j = i; while (j < runs.length && runs[j].link === r.link && !runs[j].atom) j++;
-      const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; return y; });
-      // (A \ in an address is written \\: before the ) it would escape it.)
-      const lk = r.link.replace(/\\/g, "\\\\");
-      const url = /[\s()<>]/.test(lk) ? `<${lk.replace(/>/g, "%3E")}>` : lk;
+    if (r.link) {
+      const same = (x) => x.link === r.link && (x.tip ?? null) === (r.tip ?? null);
+      let j = i; while (j < runs.length && same(runs[j])) j++;
+      const inner = runs.slice(i, j).map((x) => { const y = { ...x }; delete y.link; delete y.tip; return y; });
       // A link whose words are its own address is written as the bare address (read back the same).
-      const t = inner.length === 1 && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
+      const t = inner.length === 1 && !r.tip && !Object.keys(inner[0]).some((k) => k !== "text") ? inner[0].text : null;
       // ...only where it reads back the same: the end, a space, or punctuation then a space or the end (not a line
       // break, written with a backslash, nor anything glued on after the punctuation).
       const nx = runs[j];
@@ -464,18 +496,18 @@ function serLinks(runs, opts) {
         fits = !!pm && (!!pm[2] || j === runs.length - 1) && bareUrl(t + pm[1]) === t;
       }
       if (t && fits && urlHref(t) === r.link && bareUrl(t) === t && !/\\|&(#\d+|#x[0-9a-f]+|[a-z]+);/i.test(t) && !(opts?.table && t.includes("|")) && (!out || /[ \t(\n]$/.test(out))) { out += t; i = j; continue; }
-      out += `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${url})`;
+      out = beforeBracket(out) + `[${serSpans(normRuns(inner), { ...opts, inLink: true })}](${targetMd(r.link, { title: r.tip })})`;
       i = j;
       continue;
     }
-    let j = i; while (j < runs.length && !(runs[j].link && !runs[j].atom)) j++;
+    let j = i; while (j < runs.length && !runs[j].link) j++;
     out += serSpans(runs.slice(i, j), opts, runs, i);
     i = j;
   }
   return out;
 }
 
-const spanKey = (r) => (r.atom ? "" : SPAN.map((k) => (r[k] != null ? `${k}=${r[k]}` : "")).join("|").replace(/^\|+$/, ""));
+const spanKey = (r) => (SPAN.map((k) => (r[k] != null ? `${k}=${r[k]}` : "")).join("|").replace(/^\|+$/, ""));
 
 function serSpans(runs, opts) {
   let out = "";
@@ -485,7 +517,7 @@ function serSpans(runs, opts) {
     const part = runs.slice(i, j);
     if (key) {
       const inner = part.map((x) => { const y = { ...x }; for (const k of SPAN) delete y[k]; return y; });
-      out += `[${serMarks(normRuns(inner), opts)}]{${attrText(part[0], SPAN)}}`;
+      out = beforeBracket(out) + `[${serMarks(normRuns(inner), opts)}]{${attrText(part[0], SPAN)}}`;
     } else out += serMarks(part, opts);
     i = j;
   }
@@ -498,8 +530,8 @@ function serMarks(runs, opts) {
   // How each italic stretch is written: _x_, or <i>x</i> when a letter touches it outside.
   const italicHtml = new Map();
   for (let i = 0; i < runs.length;) {
-    if (!runs[i].i || runs[i].atom) { i++; continue; }
-    let j = i; while (j < runs.length && runs[j].i && !runs[j].atom) j++;
+    if (!runs[i].i) { i++; continue; }
+    let j = i; while (j < runs.length && runs[j].i) j++;
     const html = isWord(lastCh(runs, i - 1)) || isWord(firstCh(runs, j));
     for (let k = i; k < j; k++) italicHtml.set(k, html);
     i = j;
@@ -508,7 +540,7 @@ function serMarks(runs, opts) {
   const stack = [];
   for (let k = 0; k < runs.length; k++) {
     const r = runs[k];
-    const want = r.atom ? [] : MARKS.filter((m) => r[m]);
+    const want = MARKS.filter((m) => r[m]);
     // Close down to the first mark that is no longer wanted.
     let keep = 0;
     while (keep < stack.length && want.includes(stack[keep].m)) keep++;
@@ -667,6 +699,7 @@ function parseLines(lines, from, to, base, top) {
     if ((m = /^<img\s[^>]*>\s*$/i.exec(t)) && /\ssrc="[^"]+"/i.test(t)) {
       const at = (k) => { const x = new RegExp(`\\s${k}="([^"]*)"`, "i").exec(t); return x ? unescHtml(x[1]) : ""; };
       const b = { type: "image", src: at("src"), alt: at("alt"), video: false };
+      if (at("title")) b.title = at("title");
       // Only a share of the page sets the size (a width in pixels, as READMEs have, is left out).
       const w = /^(\d{1,3})%$/.exec(at("width"));
       if (w && +w[1] > 0 && +w[1] < 100) b.width = +w[1];
@@ -677,9 +710,9 @@ function parseLines(lines, from, to, base, top) {
       levels = [];
       continue;
     }
-    if ((m = /^!\[((?:\\.|[^\]\\])*)\]\((<[^>]*>|[^)\s]+)(?:\s+"[^"]*")?\)\s*$/.exec(t))) {
-      const alt = m[1].replace(/\\(.)/g, "$1"), src = unescapeUrl(m[2]);
-      add({ type: "image", src, alt, video: alt.toLowerCase() === "video" || VIDEO.test(src) }, start, ++i);
+    if ((m = t.startsWith("![") ? readPicture(t, 0) : null) && m.end === t.length - 1) {
+      const { end, ...pic } = m;
+      add({ type: "image", ...pic, video: pic.alt.toLowerCase() === "video" || VIDEO.test(pic.src) }, start, ++i);
       levels = [];
       continue;
     }
@@ -858,10 +891,8 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "", raw = false 
     case "toc": return "[[toc]]";
     case "image": {
       // A picture made smaller is written as an <img> with its width, which GitHub and most readers show the same.
-      if ((b.width || b.float) && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}"${b.width ? ` width="${b.width}%"` : ""}${b.float ? ` align="${b.float}"` : ""}>`;
-      const alt = b.video ? "video" : String(b.alt || "").replace(/[[\]\\]/g, (c) => "\\" + c);
-      const src = /[\s()<>]/.test(b.src) ? `<${b.src}>` : b.src;
-      return `![${alt}](${src})`;
+      if ((b.width || b.float) && !b.video) return `<img src="${escHtml(b.src)}" alt="${escHtml(b.alt || "")}"${b.width ? ` width="${b.width}%"` : ""}${b.float ? ` align="${b.float}"` : ""}${b.title ? ` title="${escHtml(b.title)}"` : ""}>`;
+      return picMd(b.video ? { ...b, alt: "video" } : b);
     }
     case "footnote": return `[^${b.fid}]: ${inlineText(b.inl).replace(/\\\n/g, "\\\n  ")}`.replace(/ +$/, "");
     case "table": {
@@ -1009,13 +1040,21 @@ export function escHtml(s) {
   return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-export function inlineHtml(runs, { footnotes = null } = {}) {
+// A picture in the line, as the export and the editor draw it (more: attributes for the editor). One that is really a
+// video plays there.
+export function picHtml(r, assetUrl = (s) => s, more = "") {
+  const size = /^=(\d*)x(\d*)$/.exec(r.dim || "");
+  const a = `src="${escHtml(assetUrl(r.src))}"${r.title ? ` title="${escHtml(r.title)}"` : ""}${size?.[1] ? ` width="${size[1]}"` : ""}${size?.[2] ? ` height="${size[2]}"` : ""}${more ? " " + more : ""}`;
+  return VIDEO.test(r.src) ? `<video ${a} controls preload="metadata"></video>` : `<img ${a} alt="${escHtml(r.alt || "")}">`;
+}
+
+export function inlineHtml(runs, { footnotes = null, assetUrl } = {}) {
   let out = "";
   for (const r of normRuns(runs)) {
     if (r.atom === "fn") { out += `<sup class="fn-ref"><a href="#fn-${escHtml(r.id)}">${escHtml(footnotes?.get(r.id) ?? r.id)}</a></sup>`; continue; }
-    if (r.atom === "date") { out += `<time datetime="${escHtml(r.value)}">${escHtml(prettyDate(r.value))}</time>`; continue; }
-    if (r.atom === "select") { out += `<span class="select">${escHtml(r.options[r.selected] ?? "")}</span>`; continue; }
-    let h = escHtml(r.text).replace(/\n/g, "<br>");
+    let h = r.atom === "date" ? `<time datetime="${escHtml(r.value)}">${escHtml(prettyDate(r.value))}</time>`
+      : r.atom === "select" ? `<span class="select">${escHtml(r.options[r.selected] ?? "")}</span>`
+        : r.atom === "img" ? picHtml(r, assetUrl) : escHtml(r.text).replace(/\n/g, "<br>");
     if (r.code) h = `<code>${h}</code>`;
     if (r.u) h = `<u>${h}</u>`;
     if (r.s) h = `<s>${h}</s>`;
@@ -1027,7 +1066,7 @@ export function inlineHtml(runs, { footnotes = null } = {}) {
     if (r.font) st.push(`font-family:${cssFont(r.font)}`);
     if (r.size) st.push(`font-size:${Number(r.size)}pt`);
     if (st.length) h = `<span style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}">${h}</a>`;
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}"` : ""}>${h}</a>`;
     out += h;
   }
   return out;
@@ -1063,7 +1102,7 @@ export function cssFont(f) {
 export function docHtml(blocks, { assetUrl = (s) => s } = {}) {
   const fnNum = new Map();
   for (const b of blocks) if (b.inl) for (const r of b.inl) if (r.atom === "fn" && !fnNum.has(r.id)) fnNum.set(r.id, String(fnNum.size + 1));
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum }, hs: headings(blocks), assetUrl, fnNum });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl }, hs: headings(blocks), assetUrl, fnNum });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1160,7 +1199,7 @@ pre{background:#f4f5f7;border-radius:8px;padding:12px 14px;overflow:auto;font:10
 code{font:0.92em ui-monospace,Menlo,Consolas,monospace;background:#f1f2f5;padding:1px 4px;border-radius:4px}pre code{background:none;padding:0}
 table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #d8dde6;padding:6px 9px;text-align:left;vertical-align:top}
 th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
-hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}h1,h2,h3,table,pre,hr,blockquote,.callout{clear:both}
+hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,table,pre,hr,blockquote,.callout{clear:both}
 ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done{color:#6b7280;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
 nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc a{color:#4a5468;text-decoration:none}
