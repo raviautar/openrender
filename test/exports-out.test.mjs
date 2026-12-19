@@ -138,6 +138,32 @@ test("a dashboard's source as CSV: numbers without the dust of adding up, and a 
   assert.equal(b, "\ufeffwho,v,n\nZoë,-0.24,12\n");
 });
 
+test("a dashboard's PDF has its last words, no row cut in two, no grey blocks, and all of what is wider than the paper", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "data", title: "Plan now" });
+  // Rows 31 px high, blue, each in its own box: one that runs over a page's end would be drawn on both pages.
+  const words = "Most of the growth came from the two northern quays that opened in spring. ".repeat(12);
+  const html = `<style>body{padding:20px}.c{box-shadow:0 8px 24px rgba(0,0,0,.3);background:#fff}table{border-collapse:collapse;width:1000px}td{padding:0;height:31px}td i{display:block;height:31px;width:50px;background:rgb(0,0,255)}</style><h1>T</h1><p>${words}</p><p>${words}</p><p>${words}</p><div class="c"><table><thead><tr><th>Head</th><th></th></tr></thead><tbody>${"<tr><td><i></i></td><td style=\"background:rgb(0,255,0)\"></td></tr>".repeat(90)}</tbody></table></div><svg width="300" height="80"><defs><linearGradient id="g"><stop offset="0" stop-color="red" stop-opacity=".5"/><stop offset="1" stop-color="red" stop-opacity="0"/></linearGradient></defs><rect width="300" height="80" fill="url(#g)"/></svg><div style="width:60px;height:17px;background:rgb(255,0,0)">z</div>`;
+  await api("POST", `/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: html } }] });
+  const b = await bytes(`/api/artifacts/${a.id}/export?format=pdf`), raw = b.toString("latin1");
+  assert.doesNotMatch(raw, /\/S \/Luminosity/, "a mask Preview draws as a grey block");
+  assert.match(raw, /\/Title\s*\(Plan now\)/, "its own title, without the app's name");
+  // Every page's drawing: where the page starts in the doc, and the boxes of one colour on it, from its top.
+  const pages = [];
+  for (const m of raw.matchAll(/stream\r?\n/g)) {
+    let s; try { s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"); } catch { continue; }
+    const at = /^\S+ 0 0 -\S+ 0 \S+ cm\s+q\s+[\d.]+ ([\d.]+) [\d.]+ ([\d.]+) re\s+W\* n\s+q\s+([\d.]+) 0 0 [\d.]+ [\d.]+ (-?[\d.]+) cm/.exec(s);
+    if (at) pages.push({ from: (Number(at[1]) - Number(at[4])) / Number(at[3]), high: Number(at[2]) / Number(at[3]), s });
+  }
+  assert.ok(pages.length >= 3, `${pages.length}`);
+  const boxes = (p, rgb) => { let on = false; const out = []; for (const l of p.s.split("\n")) { const c = /^(\S+ \S+ \S+) RG/.exec(l); if (c) on = c[1] === rgb; const r = on && /^(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+) re/.exec(l); if (r) out.push(r.slice(1).map(Number)); } return out; };
+  let rows = 0;
+  for (const p of pages) for (const [x, y, w, h] of boxes(p, "0 0 1")) { rows++; assert.ok(y >= p.from - 1 && y + h <= p.from + p.high + 1.5, `a row at ${y} on the page from ${p.from}`); }
+  assert.equal(rows, 90, "every row, once");
+  const wide = pages.flatMap((p) => boxes(p, "0 1 0"));
+  assert.ok(wide.length && wide.every(([x, , w]) => x + w <= 741), "what is wider than the paper is drawn smaller");
+  assert.equal(pages.flatMap((p) => boxes(p, "1 0 0")).filter(([, , w]) => w < 100).length, 1, "and the last thing on it is there");
+});
+
 // ---------- decks and designs
 
 test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview shows it whole", () => {

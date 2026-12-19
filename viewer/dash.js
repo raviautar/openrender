@@ -1606,12 +1606,20 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- print, download, CSV
 
+  // What a page of paper has room for inside Chrome's own margins, in CSS pixels (each page starts h further on).
+  const PAPER = { letter: { w: 740, h: 982 }, a4: { w: 718, h: 1049 } };
+
   function print() {
     if (!S.frame?.ready) { toast("The page is still loading"); return; }
     S.printing = true;
     document.body.classList.add("dx-printing");
     closeCard();
-    post(S.frame, { t: "print" });
+    // The frame is as wide as the paper before it lays itself out: measured on a wide screen, its end was missing on paper.
+    const p = PAPER[/[-_](US|CA|MX|CO|CL|VE|PH)\b/i.test(navigator.language) ? "letter" : "a4"], f = S.frame;
+    document.body.style.setProperty("--dx-paper", `${p.w}px`);
+    S.titled = document.title;
+    document.title = A.title;
+    setTimeout(() => { if (S.printing && f === S.frame) post(f, { t: "print", tall: p.h }); }, 150);
   }
   function doPrint(f, height) {
     if (!S.printing || f !== S.frame) return;
@@ -1621,6 +1629,7 @@ export async function startDash(A, ctx = {}) {
   function afterPrint() {
     if (!S.printing) return;
     S.printing = false;
+    if (S.titled) document.title = S.titled;
     document.body.classList.remove("dx-printing");
     if (S.frame) { S.frame.el.style.height = ""; post(S.frame, { t: "afterprint" }); }
   }

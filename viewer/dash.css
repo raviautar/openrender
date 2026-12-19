@@ -155,12 +155,12 @@ body.dx-viewing .dx-draftbar:not([hidden]) ~ .dx-version:not([hidden]) { top: 62
 
 /* printing: the page alone, its full height */
 body.dx-printing #dash-stage { position: static; }
-body.dx-printing .dx-frame { position: static; width: 100%; }
+body.dx-printing .dx-frame { position: static; width: var(--dx-paper, 100%); margin: 0 auto; }
 @media print {
   body.is-dash .topbar, body.is-dash .subbar, body.is-dash .toolbar, body.is-dash .doc-panel, body.is-dash .dx-card, body.is-dash .toasts, body.is-dash .c-panel, body.is-dash .chat-panel, body.is-dash .dx-version { display: none !important; }
   body.is-dash, body.is-dash #dash-stage { background: transparent; }
   body.is-dash #dash-stage { position: static !important; }
-  body.is-dash .dx-frame { position: static !important; width: 100% !important; }
+  body.is-dash .dx-frame { position: static !important; width: var(--dx-paper, 100%) !important; }
   body.is-dash .dx-frame.next, body.is-dash .dx-frame.version { display: none !important; }
 }
 
