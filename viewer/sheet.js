@@ -9,7 +9,7 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
@@ -585,6 +585,19 @@ export async function startSheet(A, ctx) {
     if (!keepRun) G.run = null;
     updateBars();
     grid.schedule();
+    tellSel();
+  }
+  // For a screen reader, once the selection rests: the cell and what it shows, or how big the range is.
+  let telling = null;
+  function tellSel() {
+    clearTimeout(telling);
+    telling = setTimeout(() => {
+      if (G.editing || document.activeElement !== sink) return;
+      const g = selRange(), n = (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), one = n === 1 || mergeAt(G.sheet(), g.r1, g.c1)?.r2 === g.r2 && mergeAt(G.sheet(), g.r1, g.c1)?.c2 === g.c2;
+      if (!one) { say(g.r2 >= FULL_R || g.c2 >= FULL_C ? rangeName(g) : `${rangeName(g)}, ${n} cells`); return; }
+      const text = String(G.engine.show(G.sid, g.r1, g.c1).text ?? "").slice(0, 300), f = G.sheet().cells[addr(g.r1, g.c1)]?.f;
+      say(`${addr(g.r1, g.c1)}, ${text || "empty"}${f ? ", formula" : ""}`);
+    }, 150);
   }
   function selRange() { return G.sel.ranges[G.sel.ranges.length - 1]; }
   function selRanges() { return G.sel.ranges; }

@@ -238,3 +238,20 @@ test("a formula finished on another tab widens its own column, and its text's se
   assert.deepEqual((await sheet()).rows, {});
   await done();
 });
+
+test("a screen reader hears the cell you are on and what it shows, or how many are selected", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Rent", 1200], ["Sum", "=B1*2"]] }]);
+  const heard = () => $(".say")?.textContent;
+  const arrow = (k, o) => key($(".sx-sink"), k, o);
+  shown("A1");
+  document.activeElement = $(".sx-sink");
+  arrow("ArrowRight");
+  await until(() => heard() === "B1, 1200");
+  arrow("ArrowDown");
+  await until(() => heard() === "B2, 2400, formula");
+  arrow("ArrowDown");
+  await until(() => heard() === "B3, empty");
+  arrow("ArrowUp", { shiftKey: true });
+  await until(() => heard() === "B2:B3, 2 cells");
+  await done();
+});
