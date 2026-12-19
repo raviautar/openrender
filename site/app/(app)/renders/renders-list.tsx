@@ -352,6 +352,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                         onFocus={(e) => { e.currentTarget.select(); keepInSight(e.currentTarget); }}
                         onClick={(e) => e.preventDefault()}
                         onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing || e.keyCode === 229) return;   // a word still being composed has the keyboard
                           if (e.key === "Enter") { e.preventDefault(); rename(r, e.currentTarget.value); }
                           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setRenaming(null); backTo(r.id); }
                         }}

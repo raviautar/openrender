@@ -95,7 +95,9 @@ export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start
   function down(e) {
     if (replaying || e.pointerType !== "touch") return;
     const first = touches.size === 0;
-    if (first && (!stage.contains(e.target) || (skip && e.target.closest?.(skip)))) return;
+    // A second finger on a bar or a button is that one's; on a comment pin, which sits over the canvas, it pinches.
+    if (!stage.contains(e.target) && (first || !e.target.closest?.(".pin"))) return;
+    if (first && skip && e.target.closest?.(skip)) return;
     touches.set(e.pointerId, local(e));
     if (first) {
       if (typeof PointerEvent === "undefined") { firstDown = { id: e.pointerId, target: e.target, x: e.clientX, y: e.clientY }; return; }

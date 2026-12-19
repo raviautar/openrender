@@ -4,7 +4,7 @@
 /* ---------- the side panel, on the right below the page bar */
 
 #side-panel {
-  position: fixed; top: calc(var(--bars-h) + 2px); right: 10px; bottom: 10px; z-index: 22; width: 284px;
+  position: fixed; top: calc(var(--bars-h) + 2px); right: 10px; bottom: calc(10px + var(--kb, 0px)); z-index: 22; width: 284px;
   display: flex; flex-direction: column; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu);
   font-size: 12.5px; color: var(--ink);
 }
@@ -236,7 +236,7 @@ body.no-guides .in-guide-box { display: none; }
 
 /* ---------- the keyboard shortcuts dialog */
 
-dialog.oa-dialog.keys-dialog { width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0; overflow: auto; }
+dialog.oa-dialog.keys-dialog { width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); padding: 0; overflow: auto; }
 .keys-dialog .sh-head {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
   padding: 16px 16px 10px 20px; background: var(--surface);

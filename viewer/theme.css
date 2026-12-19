@@ -188,8 +188,8 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color
 /* ---------- menus (ui.js openMenu) */
 
 .menu {
-  position: fixed; z-index: 60; min-width: 184px; max-width: 320px; max-height: calc(100vh - 24px); overflow: auto;
-  padding: 5px; border-radius: 11px; background: var(--surface); box-shadow: var(--shadow-menu);
+  position: fixed; z-index: 60; min-width: 184px; max-width: 320px; max-height: calc(100vh - 24px); max-height: calc(100dvh - var(--kb, 0px) - 16px); overflow: auto;
+  overscroll-behavior: contain; padding: 5px; border-radius: 11px; background: var(--surface); box-shadow: var(--shadow-menu);
 }
 .menu button {
   display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px;
@@ -237,7 +237,8 @@ dialog.oa-ask .oa-perms small { color: var(--muted); }
 
 /* ---------- toast */
 
-.toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 90; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
+/* (--kb: what a phone's keyboard covers, ui.js; the margin adds to whatever bottom a view gives it) */
+.toasts { position: fixed; left: 50%; bottom: 24px; margin-bottom: var(--kb, 0px); transform: translateX(-50%); z-index: 90; display: grid; gap: 8px; justify-items: center; pointer-events: none; }
 .toast {
   padding: 8px 14px; border-radius: 9px; background: var(--tip-bg); color: var(--tip-ink); font-size: 13px;
   box-shadow: var(--shadow-menu); animation: toast-in 0.18s ease-out;
@@ -308,6 +309,15 @@ dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-va
   .topbar .text-btn, .subbar .text-btn { height: 40px; border-radius: 10px; }
   .menu button[role^="menuitem"] { min-height: 44px; font-size: 15px; }
 }
+
+/* iPhone Safari zooms the whole page into any field under 16 px and leaves it there, with the bars off the screen: every
+   field of every bar, panel, dialog and menu is 16 px on a touch screen. Not the words typed on a canvas or in a cell,
+   which are as big as what they change, or drawn by a layer under them (those views don't zoom: pinch.js noPageZoom, ui.js). */
+@media (pointer: coarse) {
+  :is(input, select, textarea):not(.note-edit, .kb-catcher, .sx-editor textarea, .sx-input, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]) { font-size: 16px !important; }
+}
+/* A dialog sits in the middle of what shows above a phone's keyboard, and scrolls when it is taller than that. */
+dialog.oa-dialog { bottom: var(--kb, 0px); max-height: calc(100dvh - var(--kb, 0px) - 24px); overflow: auto; }
 
 /* A touch screen never reveals anything on hover. iPhone Safari takes the first tap on an element whose :hover would
    show something as a hover only and drops the click, so a tap on a board's Expand, a slide thumbnail or a doc

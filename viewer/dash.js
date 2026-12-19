@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api } from "./ui.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
 import { preparePage, outerOf, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -618,7 +618,7 @@ export async function startDash(A, ctx = {}) {
     card.hidden = false;
     const w = card.offsetWidth, h = card.offsetHeight;
     let x = sr.left + (rect ? rect.x : sr.width / 2 - w / 2), y = sr.top + (rect ? rect.y + rect.h + 10 : 80);
-    if (y + h > innerHeight - 70) y = Math.max(sr.top + 8, (rect ? sr.top + rect.y - h - 10 : innerHeight - h - 70));
+    if (y + h > shownBottom() - 70) y = Math.max(sr.top + 8, (rect ? sr.top + rect.y - h - 10 : shownBottom() - h - 70));
     x = Math.max(8, Math.min(x, innerWidth - w - 8 - (document.body.classList.contains("chat-open") || S.panel ? 360 : 0)));
     card.style.left = x + "px"; card.style.top = y + "px"; card.style.visibility = "";
   }

@@ -52,6 +52,9 @@ function drag(t, x, y, dx, dy, pointerType = "touch") {
   up(x + dx, y + dy);
 }
 function tap(t, x, y) { down(t, x, y); move(x + 3, y + 2); up(x + 3, y + 2); }
+// A finger's pan starts where it had gone 8 px, so the view moves by the rest and doesn't jump there.
+const pans = (...ways) => ways.reduce(([x, y], [dx, dy]) => { const k = 1 - 8 / Math.hypot(dx, dy); return [x + dx * k, y + dy * k]; }, [0, 0]);
+const near = (a, b, msg) => assert.ok(a.every((v, i) => Math.abs(v - b[i]) < 1e-6), `${msg || "the view"}: ${a} is not ${b}`);
 const marquee = () => document.querySelector("#overlay .marquee");
 
 // ---------- the design editor
@@ -103,7 +106,7 @@ test("design, finger: a drag on a note that isn't selected pans the view, select
   const { S, E, calls, at } = designCanvas();
   const [x, y] = at(150, 430);              // on note s1
   drag(stage, x, y, 60, -40);
-  assert.deepEqual([S.tx, S.ty], [60, -40], "the view moved with the finger");
+  near([S.tx, S.ty], pans([60, -40]), "the view moved with the finger");
   assert.deepEqual(E.selection(), [], "nothing selected");
   assert.equal(calls.previews.length + calls.commits.length, 0, "the note didn't move");
   assert.equal(stage.classList.contains("panning"), false, "no grabbing cursor left behind");
@@ -139,13 +142,13 @@ test("design, finger: a drag on a selected board (its picture or its name) pans 
   // A drag from inside it pans.
   let [x, y] = at(200, 150);
   drag(stage, x, y, -80, 50);
-  assert.deepEqual([S.tx, S.ty], [-80, 50], "the view moved");
+  near([S.tx, S.ty], pans([-80, 50]), "the view moved");
   assert.deepEqual(E.selection(), ["b:home.dc.html"], "still selected");
   // A drag on its name pans too.
   const name = labels["home.dc.html"].querySelector(".name");
   [x, y] = at(20, -10);
   drag(name, x, y, 30, 30);
-  assert.deepEqual([S.tx, S.ty], [-50, 80], "the name pans as well");
+  near([S.tx, S.ty], pans([-80, 50], [30, 30]), "the name pans as well");
   assert.equal(calls.previews.length + calls.commits.length, 0, "the board never moved");
   // A tap on the other board's name selects that board.
   tap(labels["detail.dc.html"].querySelector(".name"), ...at(520, -10));
@@ -164,7 +167,7 @@ test("design, finger: a drag on empty canvas pans with no marquee, and a tap the
   move(x - 120, y - 300); sawMarquee ||= !!marquee();   // over both notes: a marquee would select them
   up(x - 120, y - 300);
   assert.equal(sawMarquee, false, "no marquee box");
-  assert.deepEqual([S.tx, S.ty], [-120, -300]);
+  near([S.tx, S.ty], [-120 + 8 / Math.SQRT2, -300 + 8 / Math.SQRT2]);
   assert.deepEqual(E.selection(), ["n:s1"], "a pan keeps the selection");
   tap(stage, ...at(1000, 700));
   assert.deepEqual(E.selection(), [], "a tap on empty canvas clears it");
@@ -184,7 +187,7 @@ test("design, read-only finger: a drag on a selected note pans instead of moving
   tap(stage, ...at(150, 430));
   assert.deepEqual(E.selection(), ["n:s1"]);
   drag(stage, ...at(150, 430), 40, 20);
-  assert.deepEqual([S.tx, S.ty], [40, 20]);
+  near([S.tx, S.ty], pans([40, 20]));
   assert.equal(calls.previews.length + calls.commits.length, 0);
 });
 
@@ -314,8 +317,8 @@ function phoneView({ boards, vw = 390, vh = 844, exporting = false, coarse = tru
   assert.ok(from > 0 && to > from, "design.js has firstBoard and openView before fit");
   const calls = { fit: 0, view: null };
   const S = { boardsOnPage: boards.map(([file, x, y, w, h]) => ({ file, b: { x, y, w, h } })) };
-  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", src.slice(from, to) + "\nreturn { firstBoard, openView };");
-  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }));
+  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", "MIN_Z", src.slice(from, to) + "\nreturn { firstBoard, openView };");
+  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }), 0.01);
   return { ...api, calls };
 }
 // Ravani Mobile's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.

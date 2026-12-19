@@ -10,14 +10,22 @@
 // phone's messages app, and the arrow sends: a thumb hits the big Enter key by accident, and a long comment needs
 // lines. Cmd or Ctrl+Enter sends everywhere (an iPad with a keyboard).
 //
-// sendBox(ta, send, post) -> {sync, busy(on)}: post() reads ta.value itself and does the posting.
+// sendBox(ta, send, post) -> {sync, busy(on), composed()}: post() reads ta.value itself and does the posting;
+//   composed() resolves once no word is being composed in the box, when its value can be set.
 // sendsOnEnter(e): whether this keydown in a send box should post.
+// leftOver(sent, now): what stays in the box once it was posted, so words typed while it was sending aren't wiped.
 
 const touchOnly = () => typeof matchMedia === "function" && matchMedia("(hover: none) and (pointer: coarse)").matches;
 export function sendsOnEnter(e) {
   if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return false;
   if (e.metaKey || e.ctrlKey) return true;
   return !e.shiftKey && !e.altKey && !touchOnly();
+}
+
+// What a box holds once `sent` was posted: what was typed after it. Words changed inside what was sent stay whole.
+export function leftOver(sent, now) {
+  if (now.startsWith(sent)) return now.slice(sent.length).replace(/^\s+/, "");
+  return now.trim() === sent.trim() ? "" : now;
 }
 
 export function sendBox(ta, send, post) {
@@ -45,6 +53,10 @@ export function sendBox(ta, send, post) {
   sync();
   return {
     sync,
+    composed: () => (composing && ta.isConnected
+      // (Ten seconds at most: a box taken off the page mid-word may never say its composition ended.)
+      ? new Promise((done) => { setTimeout(done, 10000); for (const t of ["compositionend", "blur"]) ta.addEventListener(t, () => setTimeout(done), { once: true }); })
+      : Promise.resolve()),
     busy(on) { send.classList.toggle("busy", !!on); send.setAttribute("aria-busy", String(!!on)); },
   };
 }

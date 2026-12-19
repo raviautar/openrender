@@ -10,7 +10,7 @@
 //   what shows with nothing selected, textStyle(info): [options, value, onChange] for the Text style field}
 // hooks: {onPanel(which), duplicate(), ask(text), exportBoard(file)}
 
-import { icon, esc, toast } from "./ui.js";
+import { icon, esc, toast, placeUnder } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
@@ -846,9 +846,7 @@ export function initPanel(host, hooks = {}) {
       pop.className = "pop sp-pop";
       colorPicker(pop, hex, (v) => { pop.remove(); onSet(v); }, { none });
       document.body.append(pop);
-      const r = sw.getBoundingClientRect();
-      pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + "px";
-      pop.style.top = Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6) + "px";
+      placeUnder(pop, sw, { align: "right" });
       const off = (e) => { if (!pop.contains(e.target) && e.target !== sw) { pop.remove(); document.removeEventListener("pointerdown", off, true); } };
       document.addEventListener("pointerdown", off, true);
     });

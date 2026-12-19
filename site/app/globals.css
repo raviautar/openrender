@@ -226,6 +226,8 @@ a:hover > .arrow { transform: translateX(3px); }
   transform-origin: top center;
   pointer-events: none;
   transition: opacity 0.25s var(--ease), transform 0.4s var(--ease);
+  overflow-y: auto;      /* a phone held sideways: it scrolls, the page behind it doesn't */
+  overscroll-behavior: contain;
 }
 .sheet.open { opacity: 1; transform: none; pointer-events: auto; }
 .sheet a.big { font-size: 16px; font-weight: 600; padding: 13px 2px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
@@ -679,6 +681,8 @@ a.card:hover .icon, .card:hover .icon { transform: rotate(-8deg) scale(1.06); }
 .gs-trust { width: min(720px, 100%); }
 .gs-trust .marquee-item { color: var(--faint); font-size: 17px; }
 .gs-trust .eyebrow { margin-bottom: 14px; }
+/* iPhone Safari zooms the page into a field under 16 px and leaves it there. */
+@media (pointer: coarse) { input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; } }
 .field { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
 .field input { height: 50px; border-radius: 10px; border: 2px solid var(--line-2); padding: 0 14px; font: inherit; font-weight: 400; font-size: 16px; background: #fff; transition: border-color 0.2s, box-shadow 0.2s; }
 .field input:hover { border-color: #aab9d6; }

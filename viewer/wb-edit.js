@@ -10,7 +10,7 @@
 //
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -1244,7 +1244,7 @@ export function initBoardEdit(D) {
     if (!anchor.isConnected) { closePop(); return; }
     const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
     let top = r.bottom + 6;
-    if (top + h > innerHeight - 8) top = r.top - h - 6;
+    if (top + h > shownBottom() - 8) top = r.top - h - 6;
     el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px";
     el.style.top = Math.max(8, top) + "px";
   }
@@ -1569,6 +1569,7 @@ export function initBoardEdit(D) {
   stage.addEventListener("contextmenu", (e) => {
     if (e.target.closest("#float-bar, [contenteditable='plaintext-only']")) return;
     e.preventDefault();
+    if (E.act && (e.held || e.pointerType === "touch") && E.tool !== "select" && E.tool !== "hand") return;      // a finger drawing holds still
     panner.menu(e);
   });
   function contextMenu(e) {

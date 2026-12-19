@@ -231,6 +231,10 @@ export function initPageList(host) {
     });
     input.addEventListener("blur", () => finish(true));
     input.addEventListener("click", (e) => e.stopPropagation());
+    // A phone's keyboard makes the list shorter (artifact.css): the name being typed stays in it.
+    const vv = window.visualViewport;
+    const see = () => { if (input.isConnected) requestAnimationFrame(() => input.scrollIntoView({ block: "nearest" })); else vv.removeEventListener("resize", see); };
+    vv?.addEventListener("resize", see);
   }
 
   async function duplicate(id) {
@@ -265,7 +269,9 @@ export function initPageList(host) {
       });
       if (!ok) return;
     }
-    const opts = (await host.removeOpts?.(ids)) || {};
+    let opts;
+    try { opts = (await host.removeOpts?.(ids)) || {}; } catch (e) { toast(`Not deleted: ${e.message}`, { error: true }); return; }
+    if (!host.pages().some((p) => p.id === page.id)) return;      // gone meanwhile
     const wasHere = ids.includes(host.current());
     // Where it stood, so the page that takes its place (or the one before it, when it was last) opens next.
     const at = host.pages().findIndex((p) => p.id === page.id);
