@@ -726,6 +726,20 @@ test("a copy keeps its design system, and its own name after an edit", async () 
   assert.equal((await call("GET", `/api/artifacts/${dc}`)).title, "Sales (copy)");
 });
 
+test("a deck keeps the system's own --accent, --soft and --ink, and takes the look's for the rest", async () => {
+  const vars = async (colors) => {
+    const sys = await newSystem("Own names");
+    await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify({ color: { tokens: Object.entries(colors).map(([name, value]) => ({ name, value })) } }) } });
+    const deck = (await call("POST", "/api/artifacts", { type: "slides" })).id;
+    await call("PATCH", `/api/artifacts/${deck}`, { designSystem: sys });
+    return (await call("GET", `/api/artifacts/${deck}/system`)).vars;
+  };
+  const v = await vars({ foreground: "#111111", ink: "#7a1f1f", paper: "#ffe9c7", primary: "#2563eb", accent: "#ff5500", soft: "#ffd0d0", card: "#ffffff", line: "#00aa00" });
+  assert.deepEqual([v.ink, v.accent, v.soft, v.line, v["slide-bg"]], ["#7a1f1f", "#ff5500", "#ffd0d0", "#00aa00", "#ffe9c7"]);
+  // an accent that is a hover fill, nearly the ground itself, is not the colour of a deck's marks
+  assert.equal((await vars({ background: "#ffffff", foreground: "#09090b", primary: "#2563eb", accent: "#f4f4f5" })).accent, "#2563eb");
+});
+
 test("a design's or a deck's system as its open boards take it: /system, and tokens.css never cached", async () => {
   const sys = await newSystem("Followed");
   await call("POST", `/api/artifacts/${sys}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
