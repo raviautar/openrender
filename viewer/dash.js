@@ -17,7 +17,7 @@ import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, saveFile } from "./dash-saves.js";
-import { decodeText, freeId } from "./dash-page.js";
+import { decodeText, freeId, withFonts } from "./dash-page.js";
 import { checkFile } from "./save-wait.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
@@ -61,15 +61,17 @@ const SYS_LOOKS = new Map();
 const sysLook = (look) => { const id = look?.system?.designSystem; const l = id && SYS_LOOKS.get(id); return l ? { ...l, ...(look.tweaks ? { tweaks: look.tweaks } : {}) } : look; };
 
 // The frame's whole document: the look, the libraries, what the page needs to start, and the page.
-export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null }) {
+export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null, look = sysLook(docs.look) }) {
   const files = docs.files || {};
   const prep = preparePage(files["index.html"] || "", files);
   const init = {
     datasets: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, { title: v.title || k }])),
-    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, results: results || undefined, scripts: [], key: key || undefined,
+    defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, scripts: [], key: key || undefined,
+    // a downloaded copy: each source's rows, and the filters it uses
+    ...(results ? { results, filters: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, blanksOf(v.source)]).filter(([, v]) => v.length)) } : {}),
   };
   const lang = String(docs.meta?.lang || "en").replace(/[^A-Za-z0-9-]/g, "") || "en";
-  const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(sysLook(docs.look))}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}${bridge ? `<script>\n${noClose(bridge)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
+  const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(look)}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}${bridge ? `<script>\n${noClose(bridge)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
   const lines = head.split("\n").length - 1;
   init.scripts = prep.scripts.map((s) => ({ ...s, line: s.line + lines }));
   return { html: head.replace("@@INIT@@", () => safeJson(init)) + prep.html + "</div>\n</body>\n</html>\n", prep };
@@ -1365,6 +1367,12 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("afterprint", afterPrint);
 
+  async function dataUrl(blob) {
+    const b = new Uint8Array(await blob.arrayBuffer());
+    let s = "";
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return `data:${blob.type || "font/woff2"};base64,${btoa(s)}`;
+  }
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
@@ -1375,7 +1383,8 @@ export async function startDash(A, ctx = {}) {
         const e = S.cache.get(keyFor(f, id));
         results[id] = e ? await e.p : await fetchSource(f, id);
       }));
-      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results });
+      const look = await withFonts(sysLook(S.docs.look), async (url) => { const r = await fetch(url); return r.ok ? dataUrl(await r.blob()) : null; });
+      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
