@@ -183,6 +183,15 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
   box-shadow: 0 0 0 1px rgba(21, 32, 56, 0.12); pointer-events: auto; cursor: crosshair; touch-action: none; transition: transform 0.08s;
 }
 .wb-dot:hover { transform: scale(1.35); }
+/* A finger hits a dot from up to 24 px outside the item and never from inside it, so a small item can still be dragged;
+   a corner's handle and a table's + go before it. --hit: how far along the side (wb-edit.js). */
+@media (pointer: coarse) {
+  .wb-dot::before { content: ""; position: absolute; left: calc(50% - var(--hit) / 2); top: calc(50% - var(--hit) / 2); width: var(--hit); height: var(--hit); }
+  .wb-dot.d-top::before, .wb-dot.d-bottom::before { height: 36px; top: calc(50% - 24px); }
+  .wb-dot.d-left::before, .wb-dot.d-right::before { width: 36px; left: calc(50% - 24px); }
+  .wb-dot.d-bottom::before { top: calc(50% - 12px); }
+  .wb-dot.d-right::before { left: calc(50% - 12px); }
+}
 .wb-target { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 20%, transparent); border-radius: 3px; }
 .wb-group-box { border: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent); border-radius: 4px; }
 .wb-group-box.grouped { border-style: solid; }
@@ -210,6 +219,10 @@ body.wb-tray-open .wb-toolbar [data-tip]::after { display: none !important; }
 .wb-pen.on { transform: translateY(2px); }
 .wb-inks { display: flex; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
 .wb-ink { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15); }
+@media (pointer: coarse) {
+  .wb-ink { position: relative; }
+  .wb-ink::before { content: ""; position: absolute; inset: -11px -5px -8px; }      /* up to its neighbours and the tray's edge */
+}
 .wb-ink.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 
 .wb-shape-grid { display: grid; grid-template-columns: repeat(5, 32px); gap: 4px; }

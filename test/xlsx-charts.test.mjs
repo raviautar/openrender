@@ -8,90 +8,10 @@ import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { xlsx, readXlsx } from "../lib/xlsx.mjs";
 import { chartFrom } from "../lib/xlsx-charts.mjs";
+import { chartData, chartSvg } from "../viewer/sheet-chart.js";
 import { zip, unzip } from "../lib/zip.mjs";
+import { checkXml, checkPackage } from "./xlsx-strict.mjs";
 import { CHART_TYPES } from "../viewer/sheet-ops.js";
-
-// ---------- a strict reader
-
-// Well formed XML: one declaration at most, one root, tags that nest and close, quoted attributes without repeats,
-// only the five named entities and numeric ones, no stray < or &.
-function checkXml(name, text) {
-  let s = text;
-  if (s.startsWith("﻿")) s = s.slice(1);
-  let i = 0;
-  const fail = (m) => assert.fail(`${name}: ${m} near ${JSON.stringify(s.slice(Math.max(0, i - 40), i + 40))}`);
-  const stack = [];
-  let roots = 0;
-  const NAME = /^[A-Za-z_][\w.\-]*(?::[A-Za-z_][\w.\-]*)?/;
-  const text0 = (t) => { if (/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(t)) fail("a bare &"); if (t.includes("<")) fail("a bare <"); };
-  if (s.startsWith("<?xml")) { const e = s.indexOf("?>"); if (e < 0) fail("an open declaration"); i = e + 2; }
-  while (i < s.length) {
-    const lt = s.indexOf("<", i);
-    const chunk = lt < 0 ? s.slice(i) : s.slice(i, lt);
-    if (chunk.trim() && !stack.length) fail("text outside the root");
-    text0(chunk);
-    if (lt < 0) break;
-    i = lt;
-    if (s.startsWith("<!--", i)) { const e = s.indexOf("-->", i); if (e < 0) fail("an open comment"); i = e + 3; continue; }
-    if (s.startsWith("<![CDATA[", i)) { const e = s.indexOf("]]>", i); if (e < 0) fail("open CDATA"); i = e + 3; continue; }
-    if (s.startsWith("<?", i)) fail("a processing instruction after the start");
-    const gt = s.indexOf(">", i);
-    if (gt < 0) fail("an open tag");
-    const tag = s.slice(i + 1, gt);
-    i = gt + 1;
-    if (tag.startsWith("/")) {
-      const n = tag.slice(1).trim();
-      if (stack.pop() !== n) fail(`</${n}> closes nothing open`);
-      continue;
-    }
-    const selfClose = tag.endsWith("/");
-    const body = selfClose ? tag.slice(0, -1) : tag;
-    const m = NAME.exec(body);
-    if (!m) fail("a tag without a name");
-    const rest = body.slice(m[0].length);
-    const seen = new Set();
-    const attrRe = /\s+([A-Za-z_][\w.\-:]*)\s*=\s*("([^"<]*)"|'([^'<]*)')/y;
-    let k = 0;
-    while (k < rest.length) {
-      if (/^\s*$/.test(rest.slice(k))) break;
-      attrRe.lastIndex = k;
-      const a = attrRe.exec(rest);
-      if (!a) fail(`a bad attribute in <${m[0]}>`);
-      if (seen.has(a[1])) fail(`${a[1]} twice in <${m[0]}>`);
-      seen.add(a[1]);
-      text0(a[3] ?? a[4]);
-      k = attrRe.lastIndex;
-    }
-    if (!stack.length) { roots++; if (roots > 1) fail("two roots"); }
-    if (!selfClose) stack.push(m[0]);
-  }
-  if (stack.length) fail(`<${stack.at(-1)}> never closes`);
-  if (roots !== 1) fail("no root");
-}
-
-// The package: every XML part well formed, every relationship's target there, every part with a content type, and
-// every override naming a part that exists.
-function checkPackage(buf) {
-  const files = unzip(buf);
-  const names = Object.keys(files);
-  for (const n of names) if (/\.(xml|rels)$/.test(n)) checkXml(n, files[n].toString("utf8"));
-  const types = files["[Content_Types].xml"].toString("utf8");
-  const defaults = [...types.matchAll(/<Default Extension="([^"]+)"/g)].map((m) => m[1]);
-  const overrides = [...types.matchAll(/<Override PartName="\/([^"]+)"/g)].map((m) => m[1]);
-  for (const o of overrides) assert.ok(names.includes(o), `content type for a missing part ${o}`);
-  for (const n of names) if (n !== "[Content_Types].xml") assert.ok(overrides.includes(n) || defaults.includes(n.split(".").pop()), `${n} has no content type`);
-  for (const n of names.filter((x) => x.endsWith(".rels"))) {
-    const dir = n.replace(/_rels\/[^/]*\.rels$/, "");
-    for (const m of files[n].toString("utf8").matchAll(/<Relationship\b[^>]*\bTarget="([^"]+)"[^>]*>/g)) {
-      if (/TargetMode="External"/.test(m[0])) continue;
-      const parts = (m[1].startsWith("/") ? m[1].slice(1) : dir + m[1]).split("/");
-      const out = [];
-      for (const p of parts) { if (p === "..") out.pop(); else if (p && p !== ".") out.push(p); }
-      assert.ok(names.includes(out.join("/")), `${n} names ${m[1]}, which isn't in the file`);
-    }
-  }
-  return files;
-}
 
 // ---------- the sheet
 
@@ -160,7 +80,7 @@ test("each chart type goes out and comes back as itself", () => {
 
 test("a chart part another program wrote reads as ours", () => {
   // a chart part as another program writes it: a two-cell anchor, a stacked bar across, no frame size of ours
-  const ch = chartFrom('<c:chartSpace><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Hours</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:ser><c:tx><c:strRef><c:f>\'Log book\'!$B$1</c:f></c:strRef></c:tx><c:cat><c:strRef><c:f>\'Log book\'!$A$2:$A$9</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>\'Log book\'!$B$2:$B$9</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea><c:legend/></c:chart></c:chartSpace>');
+  const ch = chartFrom('<c:chartSpace><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Hours</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/><c:ser><c:tx><c:strRef><c:f>\'Log book\'!$B$1</c:f></c:strRef></c:tx><c:cat><c:strRef><c:f>\'Log book\'!$A$2:$A$9</c:f></c:strRef></c:cat><c:val><c:numRef><c:f>\'Log book\'!$B$2:$B$9</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea><c:legend/></c:chart></c:chartSpace>', { own: "Log book" });
   assert.deepEqual(ch, { type: "column", stacked: true, range: "A1:B9", title: "Hours" });
 });
 
@@ -199,4 +119,133 @@ test("a PIVOT formula in an uploaded file (as Claude's sheets write one) opens a
   files2["xl/worksheets/sheet2.xml"] = Buffer.from(files2["xl/worksheets/sheet2.xml"].toString().replace("<f>PIVOT(", "<f>_xludf.PIVOT("));
   const back2 = readXlsx(zip(Object.entries(files2).map(([name, data]) => ({ name, data }))));
   assert.match(back2.sheets.s2.cells.A1.f, /^=PIVOT\(/);
+});
+
+// ---------- charts of other cells than one block beside them
+
+const at = (m, sid = "s1") => m.sheets[sid].charts[0];
+const plotted = (m, sid = "s1") => { const d = chartData(createEngine(m), sid, at(m, sid), null, m.sheets[sid], m.sheets); return { labels: d.labels, series: d.series.map((s) => [s.name, ...s.values]) }; };
+const roundTrip = (m) => { const e = createEngine(m); const buf = xlsx(m, { value: e.value, engine: e }); return { files: checkPackage(buf), back: readXlsx(buf) }; };
+const ser = (tx, cat, val, i = 0) => `<c:ser><c:idx val="${i}"/><c:order val="${i}"/>${tx ? `<c:tx><c:strRef><c:f>${tx}</c:f></c:strRef></c:tx>` : ""}${cat ? `<c:cat><c:strRef><c:f>${cat}</c:f></c:strRef></c:cat>` : ""}<c:val><c:numRef><c:f>${val}</c:f></c:numRef></c:val></c:ser>`;
+const bars = (...s) => `<c:chartSpace><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>${s.join("")}</c:barChart></c:plotArea><c:legend/></c:chart></c:chartSpace>`;
+// our file with its first chart's part swapped for one another program wrote
+const withChart = (m, xml) => { const e = createEngine(m); const f = unzip(xlsx(m, { value: e.value, engine: e })); f["xl/charts/chart1.xml"] = Buffer.from(xml); return readXlsx(zip(Object.entries(f).map(([name, data]) => ({ name, data })))); };
+
+// Dashboard (s1), holding numbers of its own at the same addresses, charts Data (s2)
+function dashboard() {
+  const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "Dashboard" }, { id: "s2", name: "My data" }] }, sheets: { s1: emptySheet(), s2: emptySheet() } };
+  applySheetOps(m, [
+    { op: "cells.set", sheet: "s1", at: "A1", values: [["x", "wrong"], ["y", 99], ["z", 98]] },
+    { op: "cells.set", sheet: "s2", at: "A1", values: [["Month", "In", "Note", "Out"], ["Jan", 1, 50, 4], ["Feb", 2, 60, 5], ["Mar", 3, 70, 6]] },
+    { op: "chart.add", sheet: "s1", id: "ch", range: "'My data'!A1:B4" },
+  ]);
+  return m;
+}
+const IN = { labels: ["Jan", "Feb", "Mar"], series: [["In", 1, 2, 3]] };
+
+test("a chart of another sheet's cells plots them, not its own sheet's at that address, and goes to Excel and back", () => {
+  const m = dashboard();
+  assert.equal(at(m).range, "'My data'!A1:B4");
+  assert.deepEqual(plotted(m), IN);
+  const { files, back } = roundTrip(m);
+  assert.match(files["xl/charts/chart1.xml"].toString(), /<c:f>'My data'!\$B\$2:\$B\$4<\/c:f>/);
+  assert.equal(at(back).range, "'My data'!A1:B4");
+  assert.deepEqual(plotted(back), IN);
+  // a file's chart that names its own sheet needs no name
+  assert.equal(chartFrom(bars(ser("", "Dashboard!$A$2:$A$3", "Dashboard!$B$2:$B$3")), { own: "Dashboard" }).range, "A2:B3");
+  assert.throws(() => applySheetOps(m, [{ op: "chart.add", range: "Nowhere!A1:B4" }]), /no sheet/);
+});
+
+test("a chart follows its source sheet: renamed, rows and columns in and out, cells cut away, its sheet copied", () => {
+  const m = dashboard();
+  applySheetOps(m, [{ op: "sheet.rename", sheet: "s2", name: "Q1's" }, { op: "rows.insert", sheet: "s2", at: 1, count: 2 }, { op: "cols.insert", sheet: "s2", at: "A" }]);
+  assert.equal(at(m).range, "'Q1''s'!B3:C6");
+  assert.deepEqual(plotted(m), IN);
+  // the chart's own sheet changing leaves what it plots alone
+  applySheetOps(m, [{ op: "rows.delete", sheet: "s1", at: 1, count: 3 }]);
+  assert.equal(at(m).range, "'Q1''s'!B3:C6");
+  applySheetOps(m, [{ op: "cells.copy", sheet: "s2", from: "B3:C6", to: "H1", cut: true }]);
+  assert.equal(at(m).range, "'Q1''s'!H1:I4");
+  applySheetOps(m, [{ op: "sheet.duplicate", sheet: "s1", id: "s3" }]);
+  assert.deepEqual(plotted(m, "s3"), IN);
+});
+
+test("a chart whose source sheet is deleted says so, and undo brings it back", () => {
+  const m = dashboard();
+  const { undo } = applySheetOps(m, [{ op: "sheet.delete", sheet: "s2" }]);
+  assert.equal(at(m).range, "#REF!");
+  assert.deepEqual(plotted(m), { labels: [], series: [] });
+  assert.match(chartSvg(at(m), chartData(createEngine(m), "s1", at(m)), { w: 400, h: 240 }), /The cells of this chart were deleted/);
+  const { files, back } = roundTrip(m);
+  assert.match(files["xl/charts/chart1.xml"].toString(), /<c:f>#REF!<\/c:f>/);
+  assert.equal(at(back).range, "#REF!");
+  applySheetOps(m, undo);
+  assert.deepEqual(plotted(m), IN);
+});
+
+test("deleting every row or column a chart plots leaves it without cells, not on the ones that moved in", () => {
+  for (const op of [{ op: "rows.delete", at: 1, count: 4 }, { op: "cols.delete", at: "A", count: 3 }]) {
+    const m = training();
+    applySheetOps(m, [{ op: "cells.set", at: "A6", values: [["later", 7, 8], ["more", 9, 10]] }, { op: "cells.set", at: "E1", values: [["a", 1], ["b", 2]] }, { op: "chart.add", range: "A1:C4", id: "ch" }]);
+    const was = JSON.stringify(at(m));
+    const { undo } = applySheetOps(m, [op]);
+    assert.equal(at(m).range, "#REF!");
+    assert.equal(plotted(m).series.length, 0);
+    applySheetOps(m, undo);
+    assert.equal(JSON.stringify(at(m)), was);
+  }
+  // one of its blocks gone: the rest stays
+  const m = training();
+  applySheetOps(m, [{ op: "cells.set", at: "D1", values: [["Pause"], [1], [1], [1]] }, { op: "chart.add", range: "A1:B4,D1:D4", id: "ch" }, { op: "cols.delete", at: "B" }]);
+  assert.equal(at(m).range, "A1:A4,C1:C4");
+  applySheetOps(m, [{ op: "cols.delete", at: "C" }]);
+  assert.equal(at(m).range, "A1:A4");
+});
+
+test("series in columns apart plot only those columns, both ways", () => {
+  const m = dashboard();
+  const xml = bars(ser("'My data'!$B$1", "'My data'!$A$2:$A$4", "'My data'!$B$2:$B$4"), ser("'My data'!$D$1", "'My data'!$A$2:$A$4", "'My data'!$D$2:$D$4", 1));
+  const back = withChart(m, xml);
+  const want = { labels: ["Jan", "Feb", "Mar"], series: [["In", 1, 2, 3], ["Out", 4, 5, 6]] };
+  assert.equal(at(back).range, "'My data'!A1:B4,'My data'!D1:D4");
+  assert.deepEqual(plotted(back), want);
+  const again = roundTrip(back);
+  assert.doesNotMatch(again.files["xl/charts/chart1.xml"].toString(), /\$C\$/);
+  assert.deepEqual(plotted(again.back), want);
+  // labels with a column skipped after them
+  assert.equal(chartFrom(bars(ser("S!$C$1", "S!$A$2:$A$4", "S!$C$2:$C$4")), { own: "S" }).range, "A1:A4,C1:C4");
+  // rows left out, two blocks of one column, and a name apart from its numbers
+  assert.equal(chartFrom(bars(ser("S!$B$1", "(S!$A$2:$A$4,S!$A$8:$A$9)", "(S!$B$2:$B$4,S!$B$8:$B$9)")), { own: "S" }).range, "A1:B4,A8:B9");
+  assert.equal(chartFrom(bars(ser("", "S!$A$2:$A$4", "S!$B$2:$B$4"), ser("", "S!$A$2:$A$4", "S!$B$8:$B$10", 1)), { own: "S" }).range, "A2:B4,B8:B10");
+  const two = training();
+  applySheetOps(two, [{ op: "chart.add", range: "A2:B3,B4:B4", id: "a" }]);
+  assert.deepEqual(plotted(two).series, [["Series 1", 22, 28], ["Series 2", 25, null]]);
+  at(two).range = "A1:B2,A4:B4";
+  assert.deepEqual(plotted(two), { labels: ["Oct 5", "Oct 19"], series: [["Run km", 22, 25]] });
+  const { files, back: b2 } = roundTrip(two);
+  assert.match(files["xl/charts/chart1.xml"].toString(), /<c:f>\(Sheet1!\$B\$2,Sheet1!\$B\$4\)<\/c:f>/);
+  assert.deepEqual(plotted(b2), plotted(two));
+});
+
+test("a chart reads as the file says where the cells alone would read wrong: years for names or labels, series in rows", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[null, 2024, 2025], [2001, 5, 6], [2002, 7, 8]] }, { op: "chart.add", range: "A1:C3", id: "ch" }]);
+  const cols = withChart(m, bars(ser("Sheet1!$B$1", "Sheet1!$A$2:$A$3", "Sheet1!$B$2:$B$3"), ser("Sheet1!$C$1", "Sheet1!$A$2:$A$3", "Sheet1!$C$2:$C$3", 1)));
+  assert.deepEqual(plotted(cols), { labels: ["2001", "2002"], series: [["2024", 5, 7], ["2025", 6, 8]] });
+  assert.deepEqual(plotted(roundTrip(cols).back), plotted(cols));
+  const rows = withChart(m, bars(ser("Sheet1!$A$2", "Sheet1!$B$1:$C$1", "Sheet1!$B$2:$C$2"), ser("Sheet1!$A$3", "Sheet1!$B$1:$C$1", "Sheet1!$B$3:$C$3", 1)));
+  assert.deepEqual(plotted(rows), { labels: ["2024", "2025"], series: [["2001", 5, 6], ["2002", 7, 8]] });
+  assert.deepEqual(plotted(roundTrip(rows).back), plotted(rows));
+  // the row of names gone, the numbers are numbers
+  applySheetOps(cols, [{ op: "rows.delete", at: 1 }]);
+  assert.deepEqual(plotted(cols).series, [["Series 1", 5, 7], ["Series 2", 6, 8]]);
+});
+
+test("a chart part without the usual prefixes, or on a named range, reads all the same", () => {
+  const m = dashboard();
+  const ns = 'xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+  const bare = bars(ser("'My data'!$B$1", "'My data'!$A$2:$A$4", "'My data'!$B$2:$B$4")).replace(/<(\/?)c:/g, "<$1").replace("<chartSpace>", `<chartSpace ${ns}>`);
+  assert.deepEqual(plotted(withChart(m, bare)), IN);
+  applySheetOps(m, [{ op: "name.set", name: "Takings", ref: "'My data'!B2:B4" }]);
+  assert.deepEqual(plotted(withChart(m, bars(ser("'My data'!$B$1", "'My data'!$A$2:$A$4", "book.xlsx!Takings")))), IN);
 });

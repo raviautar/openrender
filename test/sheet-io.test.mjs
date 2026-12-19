@@ -145,3 +145,25 @@ test("xlsx export and import through the API: a fresh book takes the file's shee
   const bad = await j("POST", `/api/artifacts/${b.id}/sheet/import?format=xlsx`, Buffer.from("nope"), "application/octet-stream");
   assert.equal(bad.status, 400);
 });
+
+test("an Excel file whose tab or name the book has already keeps its own formulas and charts together", async () => {
+  const s = await startServer({ watch: false });
+  try {
+    const send = (p, body) => fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const make = async (v) => {
+      const a = await send("/api/artifacts", { type: "sheet", title: "T" });
+      await send(`/api/artifacts/${a.id}/sheet/ops`, { ops: [{ op: "sheet.rename", sheet: "s1", name: "Data" }, { op: "cells.set", sheet: "s1", at: "A1", values: [["k", "v"], ["a", v], ["b", v]] }, { op: "name.set", name: "Total", ref: "Data!B2:B3" },
+        { op: "sheet.add", id: "s2", name: "Sum" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=SUM(Total)+Data!B2"]] }, { op: "chart.add", sheet: "s2", type: "bar", range: "Data!A1:B3" }] });
+      return a.id;
+    };
+    const one = await make(1), two = await make(100);
+    const file = Buffer.from(await (await fetch(`${s.url}/api/artifacts/${two}/sheet/export?format=xlsx`)).arrayBuffer());
+    const r = await (await fetch(`${s.url}/api/artifacts/${one}/sheet/import?format=xlsx&name=x.xlsx`, { method: "POST", body: file })).json();
+    assert.deepEqual(r.sheets.map((x) => x.name), ["Data 2", "Sum 2"]);
+    const shown = async (sheet) => (await (await fetch(`${s.url}/api/artifacts/${one}/sheet/values?sheet=${encodeURIComponent(sheet)}`)).json());
+    assert.equal((await shown("Sum")).rows[0][0], "3");
+    const sum2 = await shown("Sum 2");
+    assert.equal(sum2.rows[0][0], "300");
+    assert.match(sum2.charts[0].range, /^'Data 2'!A1:B3$/);
+  } finally { await s.stop(); }
+});

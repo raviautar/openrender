@@ -103,7 +103,8 @@ export function createGrid(G, stage) {
   }
 
   // What is under a point given in client pixels.
-  function hit(clientX, clientY) {
+  // finger: a wider reach for the fill handle.
+  function hit(clientX, clientY, finger = false) {
     const b = canvas.getBoundingClientRect();
     const vx = clientX - b.left, vy = clientY - b.top;
     const sx = scroller.scrollLeft, sy = scroller.scrollTop;
@@ -129,7 +130,8 @@ export function createGrid(G, stage) {
     const r = toR(vy), c = toC(vx);
     // the fill handle: the dot at the selection's bottom right
     const fh = G.fillHandle?.();
-    if (fh && Math.abs(vx - fh.x) <= 5 && Math.abs(vy - fh.y) <= 5) return { ...out, area: "fill", r, c };
+    const reach = finger ? 16 : 5;
+    if (fh && Math.abs(vx - fh.x) <= reach && Math.abs(vy - fh.y) <= reach) return { ...out, area: "fill", r, c };
     return { ...out, area: "cell", r, c };
   }
 

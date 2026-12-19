@@ -865,7 +865,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (ok) return r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
-        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it." });
+        if (attempt >= 1) return jsonOut(409, { error: "This render changed somewhere else meanwhile. Reload to see it.", again: true });
       }
     });
   }

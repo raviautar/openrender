@@ -5,7 +5,7 @@
 // last one used is remembered), and the pages with their parents, filtered as you type; arrows and Return pick.
 // Mention puts a chip in the words, Link the page's name as a link, Card a page card on the board under the item.
 
-import { icon, esc, store } from "./ui.js";
+import { icon, esc, store, shownBottom } from "./ui.js";
 import { parseRefs, hasRefs, mention, pageLink, DELETED } from "./page-refs.js";
 
 const TAB_KEY = "oa-wb-at-tab";
@@ -37,12 +37,25 @@ export function fillRich(host, text, pageOf) {
 
 export { hasRefs };
 
-// The words typed in el, with its refs written back in their stored form.
+// The words typed in el, with its refs in their stored form; el stays as it is, so typing can go on.
 export function readRich(el) {
-  for (const ch of el.querySelectorAll("[data-md]")) ch.replaceWith(document.createTextNode(ch.dataset.md));
+  let words = "";
+  const read = (n) => {
+    for (const ch of n.childNodes) {
+      if (ch.nodeType === 3) words += ch.data;
+      else if (ch.dataset?.md) words += ch.dataset.md;
+      else if (ch.tagName === "BR") words += "\n";
+      else if (ch.childNodes) read(ch);
+    }
+  };
+  if (el.querySelector("[data-md]")) read(el); else words = el.innerText;
   // The space put after a page picked last is not kept at the end.
-  return el.innerText.replace(/(\]\(page:[A-Za-z0-9_.-]+\))[ \u00a0]$/, "$1");
+  return words.replace(/(\]\(page:[A-Za-z0-9_.-]+\))[ \u00a0]$/, "$1");
 }
+
+// A key that is part of a word being composed (Japanese, Chinese, Korean) is the keyboard's: its Enter ends the word,
+// not the typing. Safari sends that Enter after the composition ended, as key code 229.
+export const composing = (e) => e.isComposing || e.keyCode === 229;
 
 // The "@" popover on an element being typed in. opts: {pages() -> [{id, name, parentName}], onCard(pageId)}.
 // Returns {keydown(e) -> true when it took the key, close()}.
@@ -107,7 +120,8 @@ export function atMenu(el, opts) {
     const w = pop.offsetWidth, h = pop.offsetHeight;
     let x = Math.max(8, Math.min(innerWidth - w - 8, r.left - 12));
     let y = r.top - h - 8;
-    if (y < 8) y = r.bottom + 8;
+    if (y < 8 + (window.visualViewport?.offsetTop || 0)) y = r.bottom + 8;
+    y = Math.max(8, Math.min(y, shownBottom() - h - 8));      // a phone's keyboard is up
     pop.style.left = x + "px";
     pop.style.top = y + "px";
   }
@@ -157,7 +171,7 @@ export function atMenu(el, opts) {
   return {
     get open() { return !!pop; },
     keydown(e) {
-      if (!pop) return false;
+      if (!pop || composing(e)) return false;
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         if (list.length) idx = (idx + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length;
         draw();

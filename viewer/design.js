@@ -884,7 +884,7 @@ async function send() {
       batch.sent = true;
       let res = null, j = null;
       try { res = await postOps(batch); j = await res.json().catch(() => null); } catch { /* no answer */ }
-      if (!res || LATER.includes(res.status) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
+      if (!res || LATER.includes(res.status) || (!res.ok && j?.again) || (res.status >= 500 && (batch.tries || 0) < MAX_BROKEN) || (res.ok && !j)) {
         batch.tries = (batch.tries || 0) + 1;
         batch.sent = false;
         await waitABit(batch, j?.error);
