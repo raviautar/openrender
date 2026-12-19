@@ -69,3 +69,12 @@ test("an older version is read without bringing it back", async () => {
   assert.match(s, /as it was in version/);
   await refused("get_dashboard", { id, version: "nope" }, /no version nope/);
 });
+
+test("a saved row that was there is said to be replaced, and undo brings it back", async () => {
+  await fetch(`${S.url}/api/artifacts/${id}/dash/rows`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op: "set", path: "notes/a", data: { text: "mine" } }) });
+  assert.equal((await ok("edit_dashboard", { id, writes: [{ op: "set", path: "data/notes/b", data: { text: "new" } }] })).replaced, undefined);
+  assert.match((await ok("edit_dashboard", { id, writes: [{ op: "set", path: "data/notes/a", data: { text: "over" } }] })).replaced, /data\/notes\/a held a saved row/);
+  await ok("undo_change", { id, writes: 1 });
+  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "datasets/notes", data: { source: { kind: "store", path: "notes" } } }] });
+  assert.match(JSON.stringify(await ok("query_source", { id, dataset: "notes" })), /mine/);
+});
