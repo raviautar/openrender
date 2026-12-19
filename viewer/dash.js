@@ -14,6 +14,7 @@ import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
 import { K } from "./keys.js";
 import { webHref } from "./links.js";
+import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
 const $ = (s) => document.querySelector(s);
@@ -1061,8 +1062,10 @@ export async function startDash(A, ctx = {}) {
 
   async function pickFormat(kind, { from = null, when = null } = {}) {
     if (A.readOnly || !FORMATS[kind]) return;
-    let r;
-    try { r = await req("POST", `${base}/drafts`, { kind, ...(from ? { from } : {}) }); } catch (e) { toast(e.message, { error: true }); return; }
+    let out;
+    try { out = await startDraft({ post: postDash, ask: confirmDialog, kind, from, formats: FORMATS }); } catch (e) { toast(e.message, { error: true }); return; }
+    if (out.kept) { openDraft(out.kept); return; }
+    const r = out.started;
     S.draft = { id: r.id, kind };
     keepDraft();
     S.docs = await req("GET", base);
@@ -1076,6 +1079,15 @@ export async function startDash(A, ctx = {}) {
     try { await threads?.create({ kind: "chat", text }); ctx.chat?.()?.open(""); } catch (e) { toast(e.message, { error: true }); }
     toast(`Draft started: the agent is writing the ${name}`);
   }
+  const postDash = (p, body) => req("POST", `${base}/${p}`, body);
+  async function openDraft({ id, kind }) {
+    S.draft = { id, kind };
+    keepDraft();
+    S.docs = await req("GET", base);
+    if (S.versionFrame) closeVersion();
+    if (S.panel?.kind === "props") renderProps();
+    showDraft();
+  }
   function showDraft() {
     if (!S.draft) return;
     const d = S.docs.drafts?.[S.draft.id];
@@ -1083,6 +1095,12 @@ export async function startDash(A, ctx = {}) {
     if (S.tool === "pencil") setTool("select");
     const page = d.files?.["index.html"];
     const sig = JSON.stringify([d.files, d.datasets, d.params]);
+    // another draft's page isn't this one's, even while this one has none yet
+    if (S.draftFrame && S.draftFrame.draft !== S.draft.id) {
+      dropFrame(S.draftFrame);
+      S.draftFrame = null;
+      if (!S.versionFrame) document.body.classList.remove("dx-viewing");
+    }
     if (page && (!S.draftFrame || S.draftFrame.sig !== sig)) {
       if (S.draftFrame) dropFrame(S.draftFrame);
       S.draftFrame = makeFrame(draftDocs(d), { version: `draft:${S.draft.id}`, draft: S.draft.id });
@@ -1107,15 +1125,21 @@ export async function startDash(A, ctx = {}) {
   }
   async function saveDraft() {
     if (!S.draft) return;
-    try { await req("POST", `${base}/drafts/${enc(S.draft.id)}/save`, {}); } catch (e) { toast(e.message, { error: true }); return; }
+    try {
+      const r = await saveAsking({ post: postDash, ask: confirmDialog, id: S.draft.id, datasets: S.docs.datasets });
+      if (r.cancelled) return;
+    } catch (e) { toast(e.message, { error: true }); return; }
     closeDraft();
     toast("Saved: the draft is the page now. History keeps the page before.");
   }
   async function discardDraft() {
     if (!S.draft) return;
-    try { await req("POST", `${base}/drafts/${enc(S.draft.id)}/discard`, {}); } catch (e) { if (e.status !== 404) { toast(e.message, { error: true }); return; } }
+    const d = S.draft;
+    let r = null;
+    try { r = await postDash(`drafts/${enc(d.id)}/discard`, {}); } catch (e) { if (e.status !== 404) { toast(e.message, { error: true }); return; } }
     closeDraft();
-    toast("Draft discarded");
+    const undo = async () => { try { await openDraft(await postDash(`drafts/${enc(d.id)}/restore`, {})); } catch (e) { toast(e.message, { error: true }); } };
+    toast("Draft discarded", r?.kept ? { ms: 8000, action: { label: "Undo", onClick: undo } } : {});
   }
   function remixMenu(anchor, v) {
     openMenu(anchor, [{ head: "Remix as a new draft" }, ...Object.entries(FORMATS).map(([k, l]) => ({ label: l, iconHtml: FI[k], onSelect: () => pickFormat(k, { from: v.id, when: day(v.at) }) }))]);
