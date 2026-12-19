@@ -113,3 +113,18 @@ test("the sticker picker doesn't raise the keyboard on a phone, and its words ar
   }
   net.touch = true;
 });
+
+test("two fingers zoom the board also when the first one lands on the words being typed, which stay open", () => {
+  globalThis.openRender.setView(1, 0, 0);
+  fire(stage, "dblclick", at(310, 610));
+  const t = open();
+  globalThis.PointerEvent ||= class { constructor(type, init) { Object.assign(this, init, { type }); } };
+  const finger = (type, id, x, y, target) => tell(type, { pointerId: id, pointerType: "touch", clientX: x, clientY: y, target, cancelable: true, preventDefault() {}, stopImmediatePropagation() {} });
+  finger("pointerdown", 1, 100, 100, t);
+  finger("pointerdown", 2, 200, 100, stage);
+  finger("pointermove", 2, 300, 100, stage);
+  assert.equal(view().z, 2);
+  finger("pointerup", 1, 100, 100, t); finger("pointerup", 2, 300, 100, stage);
+  assert.equal(open(), t);
+  key("Escape", {}, t);
+});

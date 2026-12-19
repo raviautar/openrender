@@ -471,10 +471,11 @@ function bindUi() {
     if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
   });
   window.addEventListener("resize", () => frame());
-  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
+  // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js), also from the
+  // words being typed: a lone finger there is the text's, as its press goes on to it.
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => setView(z, tx, ty), zoomAt, min: MIN_Z, max: MAX_Z,
-    skip: ".wb-pop, .pop, .menu, input, textarea, [contenteditable]",
+    skip: ".wb-pop, .pop, .menu, input, textarea",
   });
   // Scroll pans; pinch, or ⌘ or Ctrl with the wheel, zooms around the pointer.
   stage.addEventListener("wheel", (e) => {
