@@ -265,7 +265,7 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
   const scopeOf = (v) => (v.shared === true ? "shared" : "personal");
   const handlers = {
     claude: (v, signal, onText) => claude(v, signal, onText),
-    "storage.get": (v, s) => callJson(id, "GET", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}`, undefined, s),
+    "storage.get": async (v, s) => { const r = await callJson(id, "GET", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}`, undefined, s); return { key: r.key, value: r.value, shared: r.shared }; },
     "storage.set": async (v, s) => {
       if (typeof v.value !== "string") throw new Refusal("bad_value", "A storage value is text: use JSON.stringify for anything else.");
       const r = await callJson(id, "PUT", "/storage", { scope: scopeOf(v), key: String(v.key), value: v.value, client: CLIENT }, s);
