@@ -294,6 +294,18 @@ test("the README keeps the author's part and gets the generated sections; cards 
   assert.deepEqual(man.storage, { x: 1 }, "islands carried over");
 });
 
+test("the README's author text stays, before the generated part, under a rule of its own and after the generated part", () => {
+  const sys = { title: "H", namespace: "H", components: [], fonts: [{ family: "Sans", file: "fonts/s.woff2" }], sections: [], assets: [], hasBundleCss: false, hasBundle: false, libraries: [] };
+  const own = "# Harbor\n\nBe calm.\n\n---\n\n## Index of rules\n\n- Never shout.\n\n## Voice\n\nPlain.";
+  const md = withGenerated(own, sys);
+  assert.equal(authorPart(md), own);
+  assert.equal(withGenerated(md, sys), md);
+  assert.equal(authorPart(`${md}\n## More\n\nWords at the end.\n`), `${own}\n\n## More\n\nWords at the end.`);
+  assert.equal(authorPart(`${md}\n- A rule at the end.\n`), `${own}\n\n- A rule at the end.`);
+  assert.equal(authorPart(withGenerated("", sys)), "");
+  assert.equal(authorPart("Hi.\n\n---\n\n## Consuming this system (generated \u2014 do not edit)\n\nold\n\n## Voice\n\nPlain."), "Hi.\n\n## Voice\n\nPlain.");
+});
+
 test("a dashboard's look from a system", () => {
   const m = parseTokens({
     color: { themes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }], tokens: [
@@ -448,6 +460,14 @@ test("uploads: a font joins type.fonts, an asset its group; the index title rena
   await call("PATCH", `/api/artifacts/${id}`, { title: "Again" });
   t = JSON.parse((await call("GET", `/api/artifacts/${id}/ds/file?path=design-system.json`, null, { raw: true })).buf.toString());
   assert.equal(t.title, "Again");
+});
+
+test("a README too long to show is kept whole on a save", async () => {
+  const id = await newSystem("Long");
+  const f = path.join(S.dataDir, "artifacts", id, "project", "README.md");
+  fs.writeFileSync(f, `# Long\n\n${"words ".repeat(110000)}end.\n`);
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS) } });
+  assert.match(fs.readFileSync(f, "utf8"), /^# Long\n\nwords [\s\S]*end\.\n\n---\n\n## Consuming/);
 });
 
 test("the frame a preview runs in, the cover on the gallery card", async () => {

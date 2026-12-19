@@ -767,16 +767,27 @@ export function sectionsOf(files) {
 
 // ---------- the README: the author's part, and the two generated sections
 
-const GEN_HEAD = /^##\s+(Consuming this system|Index)\b|^##\s+.*do not edit\)\s*$/;
+// A generated section: its heading says so, "(generated, do not edit)", with any dash in place of the comma. Ours is
+// the heading and the list right under it; one from elsewhere runs to the next heading of its size. Everything else
+// is the author's, before and after alike: what stands after the generated part moves in front of it on a save.
+const GEN_HEAD = /^##\s.*\(generated\b.*\bdo not edit\)\s*$/i;
+const GEN_OURS = /\(generated, do not edit\)\s*$/;
 export function authorPart(md) {
   const lines = String(md || "").split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() !== "---") continue;
-    let j = i + 1;
-    while (j < lines.length && !lines[j].trim()) j++;
-    if (j < lines.length && GEN_HEAD.test(lines[j])) return lines.slice(0, i).join("\n").replace(/\s+$/, "");
+  const blank = (i) => i < lines.length && !lines[i].trim();
+  const parts = [[]];
+  for (let i = 0; i < lines.length;) {
+    let j = i;
+    if (lines[i].trim() === "---") { j++; while (blank(j)) j++; }
+    if (!(j < lines.length && GEN_HEAD.test(lines[j]))) { parts.at(-1).push(lines[i++]); continue; }
+    i = j + 1;
+    if (GEN_OURS.test(lines[j])) {
+      while (blank(i)) i++;
+      while (i < lines.length && /^- /.test(lines[i])) i++;
+    } else while (i < lines.length && !/^##?\s/.test(lines[i]) && lines[i].trim() !== "---") i++;
+    parts.push([]);
   }
-  return String(md || "").replace(/\s+$/, "");
+  return parts.map((x, i) => { const t = x.join("\n").replace(/\s+$/, ""); return i ? t.replace(/^\s*\n/, "") : t; }).filter((t) => t.trim()).join("\n\n");
 }
 
 export function generatedReadme(sys) {
