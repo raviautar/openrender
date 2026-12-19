@@ -792,7 +792,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (b.classList.contains("c-close")) closePop();
     else if (b.classList.contains("c-resolve")) {
       const was = !!t.resolved;
-      threads.resolve(t.id, !was).then(() => { if (!was) { toast("Resolved"); closePop(); } }).catch((er) => toast(er.message, { error: true }));
+      const tid = t.id, set = (on) => threads.resolve(tid, on).catch((er) => { toast(er.message, { error: true }); throw er; });
+      set(!was).then(() => {
+        if (was) return;
+        if (C.pop?.tid === tid) closePop();
+        toast("Resolved", { ms: 6000, action: { label: "Undo", onClick: () => set(false).catch(() => {}) } });
+      }, () => {});
     } else if (b.classList.contains("c-more")) {
       const m = t.messages.find((x) => x.id === b.dataset.m);
       if (!m) return;
