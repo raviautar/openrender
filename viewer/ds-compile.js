@@ -1,7 +1,7 @@
 // OpenRender design systems: the tokens.json grammar, tokens.css as compiled from it, the cards an agent reads
 // (api/*.md), manifest.json, the README's generated sections, the preview marker, which paths a system may hold,
 // colours (parsing, contrast, the picker's maths) and a dashboard's look made from a system. Shared by the page
-// (viewer/ds.js) and the server (lib/ds.mjs), so both read a system the same way. No dependencies.
+// (viewer/ds.js) and the server (lib/ds.mjs), so both read a system the same way. No packages.
 //
 // tokens.json: {name?, version?, color: {themes: [{id, name}], tokens: [{name, value, usage}]},
 //   type: {fonts: [{family, file, weight, style, features?, unicodeRange?}], families: {key: stack},
@@ -9,6 +9,8 @@
 //          opticalSize?, family?, sample?, usage?}]}]},
 //   spacing: {tokens: [...]}, radius: {tokens: [...]}, shadow: {note?, tokens: [...]}, <other>: {note?, tokens: [...]}}
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
+
+import { DEFAULT_LOOK } from "./dash-looks.js";
 
 export const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 export const CAPS = { themes: 8, colors: 600, fonts: 4096, families: 12, groups: 12, styles: 80, other: 60, otherFamilies: 12, note: 400, usage: 1000, sample: 200 };
@@ -942,48 +944,134 @@ export function manifestOf({ index = {}, components = [], namespace = null, libr
 }
 
 // ---------- a dashboard's look from a system: ground, card, text, muted, border, good, warning, bad, eight chart colours
+//
+// Colours are picked by name. A name is read as its words, in small letters, without the words that say nothing
+// (NOISE): --md-sys-color-on-surface-variant is on-surface-variant, fgColor-muted is fg-muted, canvas.default is
+// canvas. names: what shadcn, Material, Radix, Tailwind's kin and plain systems call the role, the surest first; a
+// number after one counts too (surface-100). grey: for a system that names only greys, their steps (Tailwind's 50 to
+// 950, Radix's 1 to 12), white and black. need: the contrast words in this colour must reach on the ground and on
+// the card; a name that falls short is passed over for the next.
 
-const ROLE = [
-  ["muted", /(muted|secondary|subtle|tertiary|placeholder|faint|weak)/i],
-  ["border", /(border|line|stroke|divider|outline|rule|hairline|separator)/i],
-  ["bad", /(bad|error|danger|negative|critical|destructive|alert)/i],
-  ["warning", /(warn|warning|caution|attention)/i],
-  ["good", /(good|success|positive|ok\b|valid|confirm)/i],
-  ["card", /(card|panel|raised|elevated|surface-?(2|200|raised)|popover|sheet)/i],
-  ["ground", /(ground|background|^bg|bg-|canvas|page|surface|base|paper)/i],
-  ["text", /(ink|text|^fg|foreground|content|body|on-surface)/i],
-];
-export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "" } = {}) {
+const ROLES = {
+  ground: {
+    names: ["background", "bg", "ground", "background-primary", "bg-primary", "bg-layout", "bg-base", "bg-canvas", "bg-page", "body-bg", "canvas", "page", "paper", "base", "surface", "surface-primary", "backdrop"],
+    grey: ["50", "1", "white", "950", "900", "black"],
+  },
+  card: {
+    names: ["card", "panel", "panel-solid", "background-paper", "bg-card", "bg-panel", "bg-container", "bg-elevated", "bg-surface", "surface-raised", "surface-elevated", "surface-container-low", "surface-container", "surface-card", "raised", "elevated", "layer", "surface", "base", "bg", "background", "popover", "sheet"],
+    grey: ["white", "2", "900", "800"],
+  },
+  text: {
+    names: ["foreground", "text", "fg", "ink", "on-surface", "on-background", "text-primary", "fg-primary", "foreground-primary", "ink-primary", "content-primary", "label-primary", "primary-text", "content", "base-content", "body-text", "text-body", "body", "copy", "text-strong", "text-high", "text-base"],
+    grey: ["900", "950", "12", "800", "black", "50", "100", "white"],
+    need: 4.5,
+  },
+  muted: {
+    names: ["muted-foreground", "text-muted", "fg-muted", "ink-muted", "foreground-muted", "content-muted", "on-surface-variant", "text-secondary", "fg-secondary", "ink-secondary", "foreground-secondary", "content-secondary", "label-secondary", "secondary-text", "text-subtle", "fg-subtle", "ink-subtle", "foreground-subtle", "text-low", "text-2", "ink-2", "fg-2", "text-soft", "ink-soft", "muted", "subtle", "text-tertiary", "fg-tertiary", "ink-faint", "text-faint", "text-weak", "faint", "weak", "placeholder"],
+    grey: ["500", "600", "11", "400"],
+    need: 3,
+  },
+  border: {
+    names: ["border", "line", "divider", "outline-variant", "border-subtle", "border-primary", "stroke", "separator", "hairline", "rule", "outline", "input"],
+    grey: ["200", "6", "300", "800", "700"],
+  },
+  // a mark's colour, seen beside words: 3 when the system has one that reaches it, else its own as it is
+  bad: { names: ["bad", "danger", "error", "destructive", "negative", "critical", "invalid", "failure", "alert"] },
+  warning: { names: ["warning", "warn", "caution", "attention"] },
+  good: { names: ["good", "success", "positive", "valid", "ok", "confirm", "confirmed"] },
+};
+const NOISE = new Set(["color", "colors", "colour", "colours", "clr", "md", "sys", "ref", "palette", "theme", "token", "tokens", "default", "main", "bs"]);
+const GREYS = new Set(["gray", "grey", "slate", "zinc", "neutral", "stone", "mauve", "sage", "olive", "sand"]);
+const set = (s) => new Set(s.split(" "));
+// What the words of a name say it is for, for names that are in no list: harbor-ink is text, danger-bg a ground.
+const WORDS = {
+  ground: set("background bg ground canvas page paper surface base backdrop container layer"),
+  card: set("card panel popover sheet raised elevated"),
+  text: set("ink text fg foreground content copy body label title heading headings headline"),
+  muted: set("muted secondary subtle tertiary placeholder faint weak soft dim variant disabled"),
+  border: set("border borders line lines stroke divider outline rule hairline separator input"),
+  state: set([...ROLES.bad.names, ...ROLES.warning.names, ...ROLES.good.names].filter((n) => n !== "alert").join(" ")),
+  brand: set("primary accent brand link info hover active focus ring chart"),
+  other: set("on inverse scrim shadow tint overlay"),
+};
+// The words a name in no list may say beside its role's own.
+const BESIDE = { ground: set(""), card: WORDS.ground, text: set(""), muted: WORDS.text, border: new Set([...WORDS.muted, ...WORDS.card]), bad: set("text fg ink brand") };
+BESIDE.warning = BESIDE.good = BESIDE.bad;
+
+const wordsOf = (name) => {
+  const all = String(name).replace(/([a-z0-9])([A-Z])/g, "$1-$2").replace(/([A-Za-z])(\d)/g, "$1-$2").toLowerCase().split(/[-_.]+/).filter(Boolean);
+  const said = all.filter((w) => !NOISE.has(w));
+  return said.length ? said : all;
+};
+
+// A system's themes as light and dark: {light, dark}, dark null when it has none.
+export function appearancesOf(model) {
   const th = model.themes;
   const dark = th.find((t) => /dark|night|dim/i.test(t.id + " " + t.name)) || null;
-  const light = th.find((t) => t !== dark && /light|day/i.test(t.id + " " + t.name)) || th.find((t) => t !== dark) || th[0];
-  const pal = (theme) => {
-    const out = {};
-    const used = new Set();
-    for (const [role, re] of ROLE) {
-      if (out[role]) continue;
-      const cands = model.colors.filter((c) => re.test(c.name) && !used.has(c.name) && !/^on-/.test(c.name));
-      if (!cands.length) continue;
-      // grounds: the lightest in a light theme, the darkest in a dark one; cards next; text: the most contrast
-      let pick = cands[0];
-      const lum = (c) => { const r = colorIn(model, c.name, theme.id)?.rgb; return r ? luminance(r) : 0.5; };
-      const isDark = theme === dark;
-      if (role === "ground") pick = cands.reduce((a, b) => ((isDark ? lum(b) < lum(a) : lum(b) > lum(a)) ? b : a));
-      if (role === "text") pick = cands.reduce((a, b) => ((isDark ? lum(b) > lum(a) : lum(b) < lum(a)) ? b : a));
-      out[role] = colorIn(model, pick.name, theme.id)?.css;
-      used.add(pick.name);
+  return { dark, light: th.find((t) => t !== dark && /light|day/i.test(t.id + " " + t.name)) || th.find((t) => t !== dark) || th[0] };
+}
+
+export function lookFromSystem(model, { name = "Design system", id = null, fontBase = "" } = {}) {
+  const { light, dark } = appearancesOf(model);
+  const pal = (theme, isDark) => {
+    const all = model.colors.map((c) => {
+      const v = colorIn(model, c.name, theme.id), w = wordsOf(c.name);
+      return v?.rgb ? { name: c.name, css: v.css, rgb: v.rgb, w, key: w.join("-"), grey: w.length === 2 && GREYS.has(w[0]) ? w[1] : w.length === 1 && /^(white|black)$/.test(w[0]) ? w[0] : null } : null;
+    }).filter(Boolean);
+    const isDarkRgb = (rgb) => luminance(rgb) < 0.18;
+    const base = (d) => (d ? DEFAULT_LOOK.dark : DEFAULT_LOOK.light);
+    const used = new Set(), got = {};
+    const onDark = () => (got.ground ? isDarkRgb(got.ground.rgb) : isDark);
+    const groundRgb = () => got.ground?.rgb || toRgb(base(isDark).ground);
+    // a see-through card as it looks on the ground
+    const solid = ({ r, g, b, a = 1 }, on = groundRgb()) => ({ r: r * a + on.r * (1 - a), g: g * a + on.g * (1 - a), b: b * a + on.b * (1 - a) });
+    // the least contrast of a colour on the ground and the card, the default look's where the system has none
+    const least = (rgb) => Math.min(contrast(rgb, groundRgb()), contrast(rgb, solid(got.card?.rgb || toRgb(base(onDark()).card))));
+    const fits = {
+      ground: (c) => isDarkRgb(c.rgb) === isDark,
+      card: (c) => isDarkRgb(solid(c.rgb)) === onDark(),
+      border: (c) => least(c.rgb) < 3,
+    };
+    for (const k of ["text", "muted", "bad", "warning", "good"]) fits[k] = (c) => least(c.rgb) >= (ROLES[k].need || 3);
+    const says = (c, role) => {
+      const own = WORDS[role] || new Set(ROLES[role].names);
+      return c.w.some((w) => own.has(w)) && (role !== "muted" || c.w.some((w) => WORDS.text.has(w)))
+        && c.w.every((w) => own.has(w) || BESIDE[role].has(w) || !Object.values(WORDS).some((ws) => ws.has(w)));
+    };
+    for (const role of ["ground", "card", "text", "muted", "border", "bad", "warning", "good"]) {
+      const { names, grey = [] } = ROLES[role];
+      const free = all.filter((c) => !used.has(c.name));
+      const named = names.flatMap((n) => [...free.filter((c) => c.key === n), ...free.filter((c) => c.key.startsWith(`${n}-`) && /^\d+$/.test(c.key.slice(n.length + 1)))]);
+      const cands = [...named, ...free.filter((c) => !c.grey && !named.includes(c) && says(c, role))];
+      // words in steps, ink-100 to ink-900: the strongest is the text
+      if (role === "text" && /\d$/.test(cands[0]?.key || "")) cands.sort((a, b) => least(b.rgb) - least(a.rgb));
+      // a ground and a border are what they are called; a card has to go with its ground, and words have to read
+      const strict = role === "card" || role === "text" || role === "muted";
+      const pick = (role === "ground" || role === "border" ? null : cands.find(fits[role])) || (strict ? null : cands[0])
+        || grey.flatMap((g) => free.filter((c) => c.grey === g)).find(fits[role]);
+      if (pick) { got[role] = pick; used.add(pick.name); }
     }
-    const neutral = (c) => { const r = colorIn(model, c.name, theme.id)?.rgb; if (!r) return true; const { s, v } = rgbToHsv(r); return s < 0.18 || v < 0.12; };
-    const accents = model.colors.filter((c) => !used.has(c.name) && !ROLE.some(([, re]) => re.test(c.name)) && !/^on-/.test(c.name) && !neutral(c));
+    const out = {};
+    for (const [role, c] of Object.entries(got)) out[role] = c.css;
+    // What the system doesn't name comes from the default look: on a ground of the other kind (a light one in the dark
+    // appearance) that is the look made for such a ground. Words that still don't read turn plain black or white.
+    if (onDark() !== isDark) for (const k of ["card", "text", "muted", "border", "good", "warning", "bad"]) out[k] ??= base(onDark())[k];
+    for (const k of ["text", "muted"]) {
+      if (least(toRgb(out[k] || base(isDark)[k])) >= ROLES[k].need) continue;
+      out[k] = ["#000000", "#ffffff"].sort((a, b) => least(toRgb(b)) - least(toRgb(a)))[0];
+    }
+    const neutral = ({ rgb }) => { const { s, v } = rgbToHsv(rgb); return s < 0.18 || v < 0.12; };
+    const roleWord = (w) => Object.entries(WORDS).some(([k, ws]) => k !== "brand" && ws.has(w));
+    const accents = all.filter((c) => !used.has(c.name) && !GREYS.has(c.w[0]) && !c.w.some(roleWord) && !neutral(c));
     accents.sort((a, b) => (/(brand|primary|accent)/i.test(b.name) ? 1 : 0) - (/(brand|primary|accent)/i.test(a.name) ? 1 : 0));
-    out.charts = [...new Set(accents.map((c) => colorIn(model, c.name, theme.id)?.css).filter(Boolean))].slice(0, 8);
-    for (const k of Object.keys(out)) if (out[k] == null) delete out[k];
+    out.charts = [...new Set(accents.map((c) => c.css))].slice(0, 8);
     return out;
   };
-  const L = pal(light), D = dark ? pal(dark) : { ...L };
+  // A system with one theme is shown with it in both appearances.
+  const L = pal(light, false), D = pal(dark || light, true);
   const fams = Object.values(model.type.families);
   const serif = fams.find((s) => /serif/i.test(s) && !/sans-serif/i.test(s)) || null;
-  const sans = fams.find((s) => !serif || s !== serif) || serif;
+  const sans = fams.find((s) => s !== serif && !/mono/i.test(s)) || fams.find((s) => s !== serif) || serif;
   const body = model.type.groups.flatMap((g) => g.styles).find((s) => /body|text|base|paragraph/i.test(s.name));
   const radius = model.radius.find((r) => /md|medium|card|default|base/i.test(r.name)) || model.radius[Math.floor(model.radius.length / 2)];
   const look = { system: { name, ...(id ? { designSystem: id } : {}) }, light: L, dark: D };
