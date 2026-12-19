@@ -5,7 +5,7 @@ import { commands } from "./commands";
 
 export type Token = { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null };
 
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" }) : "never");
+const day = (iso: string) => new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
 
 function Copy({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -52,7 +52,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
     const res = await fetch("/api/tokens", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) }).catch(() => null);
     const body = await res?.json().catch(() => null);
     setBusy(false);
-    if (!res?.ok || !body?.token) { setError(body?.error || "The token machine hiccuped. Try again?"); return; }
+    if (!res?.ok || !body?.token) { setError(body?.error || "Couldn't make a token just now. Try again."); return; }
     setLeaving(false);
     setMade({ token: body.token, id: body.row.id });
     setTokens((list) => [body.row, ...list]);
@@ -63,7 +63,7 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
     setRevoking((ids) => [...ids, t.id]);
     const res = await fetch(`/api/tokens/${encodeURIComponent(t.id)}`, { method: "DELETE" }).catch(() => null);
     setRevoking((ids) => ids.filter((x) => x !== t.id));
-    if (!res?.ok && res?.status !== 404) { setError("Couldn't revoke it just now. Give it another go."); return; }
+    if (!res?.ok && res?.status !== 404) { setError("Couldn't revoke it just now. Try again."); return; }
     setTokens((list) => list.filter((x) => x.id !== t.id));
     if (made?.id === t.id) setMade(null);
   }
@@ -75,13 +75,13 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
           <h2 className="app-h2">1. Make a token</h2>
           {made ? (
             <div className="app-token-made" role="status">
-              <p className="app-token-note"><strong>Here&apos;s your token!</strong> Copy it now: it&apos;s shy and won&apos;t show up again. It&apos;s already filled in under step 2.</p>
+              <p className="app-token-note"><strong>Here&apos;s your token.</strong> Copy it now: it won&apos;t be shown again. It&apos;s already filled in under step 2.</p>
               <Snippet text={made.token} />
               {leaving ? (
                 <span className="app-ask">
-                  <span>Got it copied? This one won&apos;t show again.</span>
+                  <span>Make another token? This one won&apos;t be shown again.</span>
                   <button type="button" className="btn btn-sm btn-dark" onClick={() => { setLeaving(false); setMade(null); }}>Make another</button>
-                  <button type="button" className="app-link" onClick={() => setLeaving(false)}>Keep it here</button>
+                  <button type="button" className="app-link" onClick={() => setLeaving(false)}>Cancel</button>
                 </span>
               ) : <button type="button" className="app-link" onClick={() => setLeaving(true)}>Make another</button>}
             </div>
@@ -99,34 +99,34 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
         <section>
           <h2 className="app-h2">2. Add OpenRender to your agent</h2>
           <p className="app-sub app-sub-tight">
-            The server is <code>{mcpUrl}</code>. {made ? "Your new token is filled in below." : "Make a token first and it's filled in below."}
+            OpenRender&apos;s address for agents (its MCP server) is <code>{mcpUrl}</code>. {made ? "Your new token is filled in below." : "Make a token first and it's filled in below."}
           </p>
           <Snippet label="Claude Code" text={c.claude} />
-          <Snippet label="Cursor, Windsurf and other MCP clients (mcp.json)" text={c.json} />
+          <Snippet label="Cursor, Windsurf and other agents that use MCP (in mcp.json)" text={c.json} />
           <Snippet
             label={<>Claude Desktop (claude_desktop_config.json: on a Mac in ~/Library/Application Support/Claude, on Windows in %APPDATA%\Claude)</>}
             text={c.desktop}
           />
-          <p className="app-sub app-sub-tight">Then ask it for a design or a doc. It hands you a link, you open it here, everybody&apos;s happy.</p>
+          <p className="app-sub app-sub-tight">Then ask it for a design or a doc. It gives you a link that opens here.</p>
         </section>
       </div>
 
       <h2 className="app-h2 app-gap">Your tokens</h2>
-      {tokens.length === 0 ? <p className="app-empty-help">No tokens yet. Make one above and your agent&apos;s good to go.</p> : (
+      {tokens.length === 0 ? <p className="app-empty-help">No tokens yet. Make one above to connect your agent.</p> : (
         <ul className="app-list app-tokens">
           {tokens.map((t) => (
             <li key={t.id} className={asking === t.id ? "app-row app-row-asking" : "app-row"}>
               <div className="app-open app-open-static">
                 <span className="app-title">{t.name}</span>
                 <code className="app-prefix">{t.prefix}…</code>
-                <span className="app-when" suppressHydrationWarning>Made {day(t.created_at)} · used {day(t.last_used_at)}</span>
+                <span className="app-when" suppressHydrationWarning>Made {day(t.created_at)} · {t.last_used_at ? `last used ${day(t.last_used_at)}` : "never used"}</span>
               </div>
               <div className="app-del">
                 {revoking.includes(t.id) ? <span className="app-when" role="status">Revoking…</span> : asking === t.id ? (
                   <span className="app-ask">
-                    <span>Sure? The agent loses access right away.</span>
+                    <span>Revoke it? The agent loses access right away.</span>
                     <button type="button" className="btn btn-sm btn-dark" onClick={() => revoke(t)}>Revoke</button>
-                    <button type="button" className="app-link" onClick={() => setAsking(null)}>Keep</button>
+                    <button type="button" className="app-link" onClick={() => setAsking(null)}>Cancel</button>
                   </span>
                 ) : (
                   <button type="button" className="app-link" aria-label={`Revoke ${t.name}`} onClick={() => setAsking(t.id)}>Revoke</button>

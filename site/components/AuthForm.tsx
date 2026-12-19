@@ -16,19 +16,19 @@ const PENDING = "or-pending";
 
 // Only our own words ever show on the card: the URL carries a code, never text, so a link can't put words in our mouth.
 const ERRORS: Record<string, string> = {
-  rate_limited: "Whoa, lots of tries there. Give it a minute and go again.",
-  bad_email: "That email looks a bit off. Mind checking it?",
-  missing_fields: "We'll need your email for that one.",
-  link_expired: "That link's gone stale or was already used. Grab a fresh one below.",
-  google_soon: "Google sign-in is nearly here. Use your email for now.",
-  google_failed: "Google didn't play along that time. Try again, or use your email.",
-  github_soon: "GitHub sign-in is nearly here. Use your email for now.",
-  github_failed: "GitHub didn't play along that time. Try again, or use your email.",
-  not_configured: "Sign-in is still warming up. Pop back soon.",
-  session_ended: "You've been signed out for a bit. Sign in and pick up right where you left off.",
-  email_unavailable: "Our postie is having a moment. Try again in a minute.",
+  rate_limited: "Too many tries. Wait a minute, then try again.",
+  bad_email: "That email address doesn't look right. Check it, then try again.",
+  missing_fields: "Type your email address first.",
+  link_expired: "That link has expired or was already used. Get a new one below.",
+  google_soon: "Google sign-in isn't ready yet. Use your email for now.",
+  google_failed: "Couldn't sign you in with Google. Try again, or use your email.",
+  github_soon: "GitHub sign-in isn't ready yet. Use your email for now.",
+  github_failed: "Couldn't sign you in with GitHub. Try again, or use your email.",
+  not_configured: "Sign-in isn't open yet. Come back soon.",
+  session_ended: "You were signed out. Sign in to go on where you left off.",
+  email_unavailable: "Couldn't send the email. Try again in a minute.",
 };
-const errorText = (code: string) => ERRORS[code] ?? "Hmm, that didn't work. Mind trying again?";
+const errorText = (code: string) => ERRORS[code] ?? "That didn't work. Try again.";
 
 function GoogleG() {
   return (
@@ -93,7 +93,7 @@ export function AuthForm() {
       if (pending.email) setEmail(pending.email);
     } else if (sp.has("signedout")) setNotice({ kind: "ok", text: nextOk?.startsWith("/a/")
       ? "Signed out. Now sign in with the account that render belongs to."
-      : "You're signed out. Your renders will wait right here for you." });
+      : "You're signed out. Your renders are safe in your account." });
     // Shown once: a refresh gives a clean card (the sent state stays while this tab is open).
     if (err || sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
     const l = localStorage.getItem(LAST);
@@ -125,7 +125,7 @@ export function AuthForm() {
                 {" "}to <b style={{ color: "var(--ink)" }}>{sent}</b>
               </>
             ) : null}
-            . Tap it on any device and you're in. It works once and goes stale within the hour.
+            . Open it on any device to sign in. It works once, within the hour.
           </p>
           <div className="gs-sent-actions">
             <button
@@ -137,7 +137,7 @@ export function AuthForm() {
                 history.replaceState(null, "", location.pathname + q);
               }}
             >
-              Oops, different email
+              Use another email
             </button>
             {sent && (
               <form method="post" action="/api/auth/magic" onSubmit={() => setBusy(true)}>
@@ -157,11 +157,11 @@ export function AuthForm() {
   return (
     <div className="gs-card">
       <Peeker />
-      <h1 className="gs-title">Hey there</h1>
+      <h1 className="gs-title">Welcome to OpenRender</h1>
       {/* Here from a render's link: say up front that it opens only for the account that made it. */}
       <p className="gs-sub">{next?.startsWith("/a/")
         ? "Sign in to open that render. Renders are private, so it opens only for the account that made it."
-        : "Sign in or make a free account in one go. No passwords, and your renders are for your eyes only."}</p>
+        : "Sign in or make a free account, all in one. No password, and only you can see your renders."}</p>
 
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
@@ -202,13 +202,13 @@ export function AuthForm() {
               <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
             <button className={`btn btn-block gs-submit ${GOOGLE || GITHUB ? "btn-dark" : "btn-primary"}`} disabled={busy}>
-              {busy ? "Hang tight…" : "Email me a magic link"}
+              {busy ? "Sending…" : "Email me a sign-in link"}
             </button>
           </form>
         </>
       )}
 
-      {none && <div className="notice ok">Sign-in opens very soon. Check back in a little while.</div>}
+      {none && <div className="notice ok">Sign-in isn't open yet. Come back soon.</div>}
 
       <p className="gs-fine">
         Carrying on means you're fine with the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy</Link> notes.

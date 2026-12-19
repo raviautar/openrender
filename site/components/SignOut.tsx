@@ -20,9 +20,9 @@ export function SignOut() {
     <div className="auth-card center" style={{ justifyItems: "center", minHeight: 280 }}>
       {state === "in" && (
         <>
-          <h1 className="h3">Heading off?</h1>
+          <h1 className="h3">Sign out?</h1>
           <p className="muted" style={{ margin: 0 }}>
-            Your renders stay tucked up safe in your account. Pop back in any time.
+            Your renders stay in your account. Sign in again any time to open them.
           </p>
           <form method="post" action="/api/auth/signout" style={{ width: "100%" }}>
             <button className="btn btn-dark btn-block" style={{ height: 48 }}>
@@ -30,7 +30,7 @@ export function SignOut() {
             </button>
           </form>
           <Link className="linkish small" href="/renders">
-            Nah, back to my renders
+            Back to your renders
           </Link>
         </>
       )}

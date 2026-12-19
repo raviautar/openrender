@@ -179,7 +179,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) {
       setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
-      flash({ r, at, error: "Hmm, that one wouldn't budge. Try deleting it again." });
+      flash({ r, at, error: "Couldn't delete it just now. Try again." });
       return;
     }
     flash({ r, at });
@@ -200,23 +200,23 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     backTo(r.id);
     if ((await patch(r.id, { pinned }))?.ok) return;
     put(!pinned);
-    flash({ r, at: 0, error: `Couldn't ${pinned ? "pin" : "unpin"} that one just now. Try again?` });
+    flash({ r, at: 0, error: `Couldn't ${pinned ? "pin" : "unpin"} it just now. Try again.` });
   }
 
   async function duplicate(r: Render) {
     backTo(r.id);
     hold();
-    setToast({ r, at: 0, note: `Copying ${name(r)}…` });   // a big one takes a moment
+    setToast({ r, at: 0, note: `Duplicating “${name(r)}”…` });   // a big one takes a moment
     const res = await fetch(`/api/artifacts/${encodeURIComponent(r.id)}/duplicate`, { method: "POST" }).catch(() => null);
     const made = res?.ok ? await res.json().catch(() => null) : null;
-    if (!made) { flash({ r, at: 0, error: "Couldn't copy that one just now. Try again?" }); return; }
+    if (!made) { flash({ r, at: 0, error: "Couldn't duplicate it just now. Try again." }); return; }
     await refresh();
-    flash({ r, at: 0, note: `Made ${made.title || "a copy"}` });
+    flash({ r, at: 0, note: made.title ? `Made “${made.title}”` : "Made a copy" });
   }
 
   async function copyLink(r: Render) {
     backTo(r.id);
-    try { await navigator.clipboard.writeText(location.origin + url(r)); flash({ r, at: 0, note: "Link copied. It only opens for you, for now." }); }
+    try { await navigator.clipboard.writeText(location.origin + url(r)); flash({ r, at: 0, note: "Link copied. Only you can open it, for now." }); }
     catch { flash({ r, at: 0, error: "Couldn't copy the link. Open the render and copy its address instead." }); }
   }
 
@@ -240,7 +240,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const res = await patch(r.id, { title: t.slice(0, 200) });
     if (!res?.ok) {
       setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: r.title } : x)));
-      flash({ r, at: 0, error: "Couldn't rename that one just now. Try again?" });
+      flash({ r, at: 0, error: "Couldn't rename it just now. Try again." });
     }
   }
 
@@ -252,7 +252,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setToast({ r, at, busy: true });   // a restore takes a moment: say it's on its way
     const done = () => setToast((t) => (t?.busy && t.r.id === r.id ? null : t));   // a newer toast stays
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
-    if (!res?.ok) { flash({ r, at, error: "Couldn't fish it back out just now. Give it a sec and try again." }); return; }
+    if (!res?.ok) { flash({ r, at, error: "Couldn't restore it just now. Try again in a moment." }); return; }
     // One deleted from its own page isn't in this list: the list comes again, with it.
     if (at < 0) {
       await refresh();
@@ -322,14 +322,14 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="app-empty-art" src={items.length ? "/art/empty/empty-search.svg" : "/art/empty/empty-renders.svg"} alt="" width={160} height={107} />
-          <p className="app-empty-title">{items.length ? "Nothing here, oddly" : "A blank slate!"}</p>
-          <p className="app-empty-help">{!items.length ? "Start a design or a doc up top, or ask your agent to whip something up."
-            : term.length > 1 && !answered ? "Nothing by that name. Looking inside renders…"
-            : on ? `${term ? "Nothing with those words among what you picked" : "Nothing matches what you picked"}: ${inWords(choice, kinds)}.`
-            : term.length < 2 ? "Keep typing: from two letters, search looks inside renders too."
-            : found.failed ? "Nothing by that name, and we couldn't look inside renders just now. Try again in a moment."
-            : "Nothing by that name or inside one. Try other words."}</p>
-          {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Show all renders"}</button>}
+          <p className="app-empty-title">{!items.length ? "Nothing here yet" : term ? `Nothing matches “${term}”` : "Nothing here matches the filter"}</p>
+          <p className="app-empty-help">{!items.length ? "Make something new above, or connect your agent and ask it."
+            : term.length > 1 && !answered ? "No name matches. Looking inside your renders…"
+            : on ? `The filter shows only ${inWords(choice, kinds)}.`
+            : term.length < 2 ? "Type one more letter and search looks inside your renders too."
+            : found.failed ? "No name matches, and we couldn't look inside your renders just now. Try again in a moment."
+            : "Try another word, or clear the search."}</p>
+          {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (
         <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}`}>
@@ -362,8 +362,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 {opened
-                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>opened {when(opened, clock)}</time>
-                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `Changed ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>}
+                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>Opened {when(opened, clock)}</time>
+                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `Edited ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>}
               </a>
               <button type="button" className="app-dots" data-menu={r.id} aria-label={`More for ${name(r, local)}`} aria-haspopup="menu" aria-expanded={menu?.id === r.id}
                 onClick={(e) => setMenu(menu?.id === r.id ? null : { id: r.id, anchor: e.currentTarget })}
@@ -383,15 +383,15 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           ); })}
         </ul>
       )}
-      {answered && found.total > found.hits.size && <p className="app-trash-foot">The best {found.hits.size} of {found.total} are here. One more word narrows it down.</p>}
-      {answered && found.unread > 0 && <p className="app-trash-foot">Lots of renders could hold that, so search read the newest ones. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} looked into: one more word narrows it down.</p>}
+      {answered && found.total > found.hits.size && <p className="app-trash-foot">The best {found.hits.size} of {found.total} are here. Add a word to narrow it down.</p>}
+      {answered && found.unread > 0 && <p className="app-trash-foot">Search looked inside your newest renders. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} searched. Add a word to narrow it down.</p>}
       {menuFor && menu && <CardMenu key={menu.id} anchor={menu.anchor} label={name(menuFor, local)} items={menuItems(menuFor)} onClose={() => setMenu(null)} />}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
-      {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there {TRASH_DAYS} days.</p>}
+      {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
       <div className="app-toast-wrap" aria-live="polite">
         {toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
-            <span>{toast.error || toast.note || (toast.busy ? <>Bringing back <strong>{name(toast.r)}</strong>…</> : <>Moved <strong>{name(toast.r)}</strong> to the <a href="/trash">Trash</a>.</>)}</span>
+            <span>{toast.error || toast.note || (toast.busy ? <>Restoring “<strong>{name(toast.r)}</strong>”…</> : <>Moved “<strong>{name(toast.r)}</strong>” to the <a href="/trash">Trash</a></>)}</span>
             {!toast.error && !toast.note && !toast.busy && <button type="button" onClick={undo}>Undo</button>}
           </div>
         )}
