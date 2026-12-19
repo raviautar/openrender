@@ -334,6 +334,12 @@ test("PowerPoint: an item with a list in it keeps its number and its styled word
   for (const [n, t] of [["1", "One"], ["2", "Two bold words"], ["3", "Three too"]]) assert.ok(said.some(([a, b]) => a === n && b === t), `${n}. ${t} in ${JSON.stringify(said)}`);
 });
 
+test("PowerPoint: linked words keep their own colour", chrome, async () => {
+  const id = await deckOf([{ html: '<p style="font-size:30px"><a href="https://example.com/" style="color:#ffffff">Read it</a></p>', bg: "#123" }]);
+  const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), s = part(z, parts(z).find((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)));
+  assert.match(s, /<a:hlinkClick r:id="\w+"><a:extLst><a:ext uri="\{A12FA001-AC4F-418D-AE19-62706E023703\}"><ahyp:hlinkClr [^>]*val="tx"\/><\/a:ext><\/a:extLst><\/a:hlinkClick><\/a:rPr><a:t>Read it/);
+});
+
 test("PowerPoint: a deck's export says which fonts the other computer needs", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "slides", title: "F" });
   await api("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", html: "<h1>Words</h1>" }] });
