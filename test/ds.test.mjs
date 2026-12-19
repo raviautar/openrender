@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { startServer } from "./helpers.mjs";
+import { startServer, collectEvents } from "./helpers.mjs";
 import { unzip } from "../lib/zip.mjs";
 import {
   parseTokens, compileCss, checkColor, toRgb, contrast, contrastBadge, groundsOf, checkPath, parseMarker, componentsOf,
@@ -590,6 +590,30 @@ test("a font whose name holds a # is found; base64 with a data: address in front
   const bad = await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/a.png": { base64: "https://example.invalid/a.png" } } });
   assert.equal(bad.status, 400);
   assert.match(bad.error, /isn't base64/);
+});
+
+test("files changed straight on disk: what is generated follows, the person's own files aren't touched, and it ends there", async () => {
+  const s = await startServer({ browser: null });
+  try {
+    const api = async (method, p, body) => (await fetch(s.url + p, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+    const { id } = await api("POST", "/api/artifacts", { type: "design-system", title: "On disk" });
+    await api("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": JSON.stringify(TOKENS), "README.md": "Calm." } });
+    const file = (p) => path.join(s.dataDir, "artifacts", id, "project", p);
+    const read = (p) => fs.readFileSync(file(p), "utf8");
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    await wait(1300);                       // past the moment a write counts as the server's own
+    const readme = "Calm, by hand.\n", tokens = JSON.stringify({ ...TOKENS, color: { tokens: [{ name: "harbor", value: "#ff0000" }] } });
+    const index = read("design-system.json");
+    const told = await collectEvents(s.url, () => false, 3000);
+    fs.writeFileSync(file("README.md"), readme);
+    fs.writeFileSync(file("tokens.json"), tokens);
+    for (let i = 0; i < 50 && !/#ff0000/.test(read("tokens.css")); i++) await wait(100);
+    assert.match(read("tokens.css"), /--harbor: #ff0000;/);
+    assert.match(read("api/tokens.md"), /`harbor` \| #ff0000/);
+    assert.deepEqual([read("README.md"), read("tokens.json"), read("design-system.json")], [readme, tokens, index]);
+    const made = (await told.events).filter((e) => e.id === id && e.paths?.includes("project/tokens.css"));
+    assert.equal(made.length, 1, "told once, and no round after it");
+  } finally { await s.stop(); }
 });
 
 test("the frame a preview runs in, the cover on the gallery card", async () => {
