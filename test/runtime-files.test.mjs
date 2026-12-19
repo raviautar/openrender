@@ -461,6 +461,26 @@ test("the disk keeps its room: refused before the upload and after it, in words;
   assert.equal((await odd.add(oid, "a", "a")).status, 201, "a disk that doesn't say isn't full");
 });
 
+test("an upload goes to the disk as it comes; one that runs out of disk on the way, or at its entry, leaves nothing", async (t) => {
+  const s = await setup(t), id = await s.make(), full = () => Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+  const u = slow(s, `/api/artifacts/${id}/runtime/files?name=long`);
+  for (let n = 0; n < 12; n++) u.req.write(bytes(MB, n));
+  await until(() => { const [p] = s.ls(id, "in"); return p && fs.statSync(s.dir(id, "in", p)).size === 12 * MB; });
+  u.req.end();
+  assert.equal((await u.answer).size, 12 * MB);
+  const open = fs.promises.open;
+  fs.promises.open = async (...a) => { const fh = await open(...a); let n = 0; const write = fh.writeFile.bind(fh); fh.writeFile = async (c) => { if (n++) throw full(); return write(c); }; return fh; };
+  let r;
+  try { r = await s.add(id, "movie.mp4", bytes(3 * MB)); } finally { fs.promises.open = open; }
+  assert.deepEqual([r.status, r.code], [507, "disk"]);
+  assert.match(r.error, /^This computer is out of room, so movie\.mp4 wasn't kept\./);
+  const sync = fs.openSync;
+  fs.openSync = (f, ...a) => { if (/personal.*oa-tmp/.test(f)) throw full(); return sync(f, ...a); };
+  try { r = await s.add(id, "movie.mp4", bytes(3 * MB)); } finally { fs.openSync = sync; }
+  assert.equal(r.code, "disk");
+  assert.deepEqual([s.ls(id, "in"), s.ls(id, "blobs").length, (await s.all(id)).files.length], [[], 1, 1]);
+});
+
 // ---------- 8
 
 test("what an agent clears can be put back for 30 days, each call a set of its own; what the person deletes is gone", async (t) => {
@@ -575,14 +595,19 @@ test("a copy takes the shared files with the same ids and nobody's own; the tras
 });
 
 test("a render deleted while a file goes up: nothing is made in its place", async (t) => {
-  const s = await setup(t), id = await s.make();
-  const u = slow(s, `/api/artifacts/${id}/runtime/files?name=a`);
-  u.req.write("a");
-  await until(() => s.ls(id, "in").length === 1);
-  await s.req("DELETE", `/api/artifacts/${id}`);
-  u.req.end("b");
-  assert.equal((await u.answer).status, 404);
-  assert.equal(fs.existsSync(path.join(s.dataDir, "artifacts", id)), false);
+  const s = await setup(t);
+  for (let n = 0; n < 8; n++) {
+    const id = await s.make(), u = slow(s, `/api/artifacts/${id}/runtime/files?name=a`);
+    u.req.write("a");
+    await until(() => s.ls(id, "in").length === 1);
+    const gone = s.req("DELETE", `/api/artifacts/${id}`);
+    if (n % 2) await gone;
+    u.req.end("b");
+    const r = await u.answer;
+    assert.ok(r.status === 404 || (r.status === 201 && !(n % 2)), `${r.status} ${r.error}`);
+    await gone;
+    assert.equal(fs.existsSync(path.join(s.dataDir, "artifacts", id)), false);
+  }
 });
 
 // ---------- 10
