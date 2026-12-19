@@ -255,3 +255,17 @@ test("a screen reader hears the cell you are on and what it shows, or how many a
   await until(() => heard() === "B2:B3, 2 cells");
   await done();
 });
+
+test("a title over a frozen column and the rest shows its words in both", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Budget"]] }, { op: "merge", range: "A1:F1" }, { op: "freeze", rows: 0, cols: 1 }]);
+  const pen = document.createElement("canvas").getContext("2d"), at = [];
+  let clip = null;
+  Object.assign($(".sg-scroll"), { scrollLeft: 0, scrollTop: 0 });
+  pen.rect = (...b) => { if (b[3] > 60) clip = b; };       // (a part of the page, not a cell)
+  pen.fillText = (words) => { if (words === "Budget") at.push(clip[0]); };
+  type("B3", "x");                                       // (drawn again)
+  await until(() => new Set(at).size >= 2, 5000).catch(() => {});
+  delete pen.rect; delete pen.fillText;
+  assert.equal(new Set(at).size, 2, "the words are drawn in the frozen part and beside it");
+  await done();
+});

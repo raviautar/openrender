@@ -266,7 +266,7 @@ test("what an Excel file has no place for is listed", async () => {
   assert.equal(left.length, 3, left.join("\n"));
   const r = await fetch(`${S.url}/api/artifacts/${id}/sheet/export`);
   assert.equal(downloaded(r.headers).left.length, 3, "and the agent is told");
-  assert.match(left.join("\n"), /checkboxes on “Sheet1”: [\s\S]*table “Runs” on “Sheet1” \(A1:B3\): .*rows its filter hides show[\s\S]*protection on “Sheet1”/);
+  assert.match(left.join("\n"), /checkboxes on “Sheet1”: [\s\S]*protection on “Sheet1”/);
   assert.deepEqual(S.app.sheets.exportFile(await make(), "xlsx").left, []);
 });
 

@@ -854,7 +854,7 @@ export function generatedReadme(sys) {
   const { title, namespace, components, fonts, sections, assets, hasBundleCss, hasBundle, libraries } = sys;
   const L = ["## Consuming this system (generated, do not edit)", ""];
   L.push("- In an OpenRender design or deck: `use_design_system` loads the tokens in every board and slide. Use them as `var(--name)` and the type styles as classes. Components don't load there: write their markup out, styled with the tokens.");
-  L.push(`- In code: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""}; set \`data-theme\` on \`<html>\` to pick a theme. Fonts are declared in tokens.css with \`@font-face\`.`);
+  L.push(`- In code: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""}; set \`data-theme\` on \`<html>\` to pick a theme.${fonts?.length ? " Fonts are declared in tokens.css with \`@font-face\`." : ""}`);
   if (hasBundle) {
     const libs = (libraries || []).map((l) => `\`project/${l.file}\` (${l.name}${l.version ? ` ${l.version}` : ""})`).join(", ");
     L.push(`- Components: ${libs ? `load ${libs}, then ` : "load "}\`project/components/bundle.js\`; it assigns \`window.${namespace || "DS"}\`${components.length ? ` with ${components.slice(0, 12).map((c) => `\`${c.name}\``).join(", ")}${components.length > 12 ? " and more" : ""}` : ""}.`);
@@ -930,14 +930,15 @@ export function propsOf(dts, comp) {
 }
 
 // source: its own file where the system has no bundle (one brought in from code: lib/ds-from-code.mjs); then that is what to use.
-export function componentCard(c, { namespace, dts = "", source = null } = {}) {
+export function componentCard(c, { namespace, dts = "", source = null, bundle = true } = {}) {
   const ns = namespace || "DS";
   const props = propsOf(dts, c.name);
   const L = [`# ${c.name}`, "", c.summary || "(no usage notes yet)", ""];
   if (c.group) L.push(`Group: ${c.group}`, "");
   if (source) L.push("## Use", "", `This system has no bundle to load. Its source is \`project/${source}\`: in the codebase it came from, import it; elsewhere, build from it with the tokens.`, "");
+  else if (!bundle) L.push("## Use", "", `This system has no bundle to load.${c.preview ? ` Its markup is in \`project/${c.preview}\`: copy it, on a page that has the tokens.` : " Build it with the tokens."}`, "");
   else L.push("## Use", "", "```html", `<script src="project/components/bundle.js"></script>`, `<script>const { ${c.name} } = window.${ns};</script>`, "```", "");
-  if (!source) L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
+  if (!source && bundle) L.push("```jsx", `<x-import component="${c.name}" from="${ns}" />`, `React.createElement(window.${ns}.${c.name}, { /* props */ })`, "```", "");
   if (props.length) {
     L.push("## Props", "", "| Prop | Type | Note |", "|---|---|---|");
     for (const p of props) L.push(`| \`${p.name}\`${p.optional ? "" : " (required)"} | \`${mdEsc(p.type)}\` | ${mdEsc(p.note)} |`);

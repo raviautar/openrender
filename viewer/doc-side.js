@@ -5,12 +5,13 @@
 //       onPanel(which), showVersion}
 
 import { icon, esc, toast, openMenu, relTime, confirmDialog, glide } from "./ui.js";
-import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
+import { tellLeft } from "./design-files.js";
 import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
@@ -106,6 +107,7 @@ export function initDocSide(ctx) {
   // ---------- loading suggestions
 
   async function loadSuggestions() {
+    if (PLAIN) return;
     takeKept();
     try {
       const r = await req("GET", `${base}/suggestions`);
@@ -1350,7 +1352,7 @@ export function initDocSide(ctx) {
           a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           busy.remove();
-          toast(`Downloaded ${name}`);
+          if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:")) toast(`Downloaded ${name}`);
           d.close();
         } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
       });

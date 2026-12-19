@@ -259,7 +259,14 @@
       it.x = cx - w / 2; it.y = cy - h / 2; it.w = w; it.h = h; it.rotate = t.rotate;
       return it;
     };
-    var words = function (el, nodes, r, clip, cs, t, whole) {
+    // The bullet or the number of a list's item, on the words it stands before.
+    var marked = function (el, cs, it) {
+      if (cs.display !== "list-item" || cs.listStyleType === "none") return;
+      it.bullet = cs.listStyleType;
+      if (cs.listStyleType === "decimal" && el.tagName === "LI") it.start = [].filter.call(el.parentElement.children, function (x) { return x.tagName === "LI"; }).indexOf(el) + (el.parentElement.start || 1);
+      else if (cs.listStyleType === "decimal") { var num = 0; for (var e = el; e; e = e.previousElementSibling) { var ecs = css(e); if (ecs.display !== "list-item") continue; var set = /list-item (-?\d+)/.exec(ecs.counterSet || ""); if (set) { num += parseInt(set[1], 10); break; } num++; } it.start = num; }
+    };
+    var words = function (el, nodes, r, clip, cs, t, whole, first) {
       var p = paragraphs(nodes, el);
       if (!p.paras.some(function (q) { return q.runs.length; })) return;
       var it = { kind: "text", paras: p.paras, align: p.align, lineHeight: p.lineHeight, size: p.size, bullet: null, pad: [0, 0, 0, 0], valign: "start" };
@@ -269,30 +276,34 @@
       if (style) it.style = style[1];
       if (whole) {
         it.pad = ["Top", "Right", "Bottom", "Left"].map(function (s) { return px(cs["padding" + s]) + px(cs["border" + s + "Width"]); });
-        if (cs.display === "list-item" && cs.listStyleType !== "none") {
-          it.bullet = cs.listStyleType;
-          if (cs.listStyleType === "decimal" && el.tagName === "LI") it.start = [].filter.call(el.parentElement.children, function (x) { return x.tagName === "LI"; }).indexOf(el) + (el.parentElement.start || 1);
-          else if (cs.listStyleType === "decimal") { var num = 0; for (var e = el; e; e = e.previousElementSibling) { var ecs = css(e); if (ecs.display !== "list-item") continue; var set = /list-item (-?\d+)/.exec(ecs.counterSet || ""); if (set) { num += parseInt(set[1], 10); break; } num++; } it.start = num; }
-        }
+        marked(el, cs, it);
         if (/flex|grid/.test(cs.display)) { it.valign = /row/.test(cs.flexDirection) || /grid/.test(cs.display) ? cs.alignItems : cs.justifyContent; if (/center/.test(/row/.test(cs.flexDirection) ? cs.justifyContent : cs.alignItems)) it.align = "center"; }
         else if (cs.display === "table-cell") it.valign = cs.verticalAlign === "middle" ? "center" : cs.verticalAlign === "bottom" ? "end" : "start";
       }
+      else if (first) marked(el, cs, it);
       var got = add(el, it, r, clip);
       if (got) { rotated(el, got, t); if (whole && el === owner) got.own = owns; }
     };
     var owner = null, owns = 0;
+    var flows = function (c) { return !!c && (c.nodeType === 3 || c.nodeType === 1 && !SKIP[c.tagName.toUpperCase()] && /^inline$/.test(css(c).display) && !(c.tagName.toUpperCase() in REPLACED) && c.tagName !== "BR" && inlineOnly(c) && !strange(css(c)) && boxOf(c, css(c), rectOf(c)).none); };
     var walk = function (el, clip) {
+      var ecs = css(el), runs = /^(block|list-item)$/.test(ecs.display), first = true;
       for (var c = el.firstChild; c; c = c.nextSibling) {
-        if (c.nodeType === 3) {
-          // Words beside boxes of their own (an icon, a badge): placed where they are.
-          if (!/\S/.test(c.nodeValue) || css(el).visibility === "hidden") continue;
-          var rg = document.createRange();
-          rg.selectNodeContents(c);
+        if (c.nodeType === 3 || runs && /\S/.test(c.textContent) && flows(c)) {
+          // Words beside boxes of their own (an icon, a badge, the list inside an item): placed where they are, with the
+          // styled words that go on in their line.
+          if (!/\S/.test(c.textContent) || ecs.visibility === "hidden") continue;
+          var rg = document.createRange(), run = [c];
+          while (runs && flows(c.nextSibling)) run.push(c = c.nextSibling);
+          rg.setStartBefore(run[0]); rg.setEndAfter(c);
           var rr = rg.getBoundingClientRect();
-          if (rr.width && rr.height) words(el, [c], box(rr), clip, css(el), null, false);
+          // (An item's words have the item's width, as those of an item without a list in it.)
+          if (rr.width && rr.height) { var wr = box(rr), er = rectOf(el); if (first && ecs.display === "list-item" && ecs.direction !== "rtl") wr.w = Math.max(wr.w, er.x + er.w - wr.x); words(el, run, wr, clip, ecs, null, false, first); }
+          first = false;
           continue;
         }
         if (c.nodeType !== 1 || SKIP[c.tagName.toUpperCase()]) continue;
+        first = false;
         one(c, clip);
       }
     };

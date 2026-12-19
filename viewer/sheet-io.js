@@ -60,8 +60,18 @@ const perPart = (s, f) => (/[;\t\r\n]/.test(s) ? s.split(/([;\t\r\n])/).map((x, 
 export const guardCell = (s) => perPart(s, (x) => (risky(x) ? "'" + x : x));
 // ...and back: only a ' that guards something is taken off ('tis stays).
 export const unguardCell = (s) => (typeof s === "string" && s.includes("'") ? perPart(s, (x) => (x[0] === "'" && risky(x.slice(1)) ? x.slice(1) : x)) : s);
-// For a sheet, where a ' in front is how a text that looks like a formula is typed: that one stays.
-export const importCell = (s) => { const t = unguardCell(s); return typeof s === "string" && s[0] === "'" && t[0] !== "'" ? "'" + t : t; };
+// For a sheet, where a ' in front is how a text is typed: the one of a text that looks like a formula stays, and a code that
+// a number can't hold gets one: 0031 would come in as 31, and a card's sixteen digits with the last ones changed.
+const CODE = /^\s*(0\d+|\d{16,})\s*$/;
+export const importCell = (s) => {
+  if (typeof s === "string" && CODE.test(s)) return "'" + s;
+  const t = unguardCell(s);
+  return typeof s === "string" && s[0] === "'" && t[0] !== "'" ? "'" + t : t;
+};
+
+// A CSV somebody saves says which letters it is written in (a byte order mark) when it has more than plain ones: without it
+// Excel shows € as â‚¬.
+export const csvFile = (text) => (/[^\x00-\x7f]/.test(text) ? "\ufeff" + text : text);
 
 export function toDelimited(rows, delim = ",") {
   const needs = delim === "\t" ? /["\r\n\t]/ : /["\r\n\t,;]/;
