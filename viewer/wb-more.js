@@ -5,7 +5,7 @@
 // and the agent see it like any other change.
 
 import { icon, toast, openMenu } from "./ui.js";
-import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX } from "./board-ops.js";
+import { FILLS, TABLE_ROW, TABLE_COL, TABLE_MAX, tableGrid } from "./board-ops.js";
 import { fillOf } from "./wb-draw.js";
 import { safeHref, webHref, typedHref } from "./links.js";
 import { fillRich, readRich, atMenu, pagesForAt, hasRefs, composing } from "./wb-refs.js";
@@ -30,7 +30,8 @@ export function initBoardMore(X) {
     const it = item(id);
     if (!it || it.kind !== "table") return null;
     const rows = rowsOf(it), cols = colsOf(it);
-    const c = Math.floor(((w.x - it.x) / it.w) * cols), r = Math.floor(((w.y - it.y) / it.h) * rows.length);
+    const grid = tableGrid(it), at = (list, v) => { if (v < 0) return -1; let i = 0; for (; i < list.length && v >= list[i]; i++) v -= list[i]; return i; };
+    const c = at(grid.cols, w.x - it.x), r = at(grid.rows, w.y - it.y);
     if (r < 0 || c < 0 || r >= rows.length || c >= cols) return null;
     return { id, r, c };
   }
@@ -70,7 +71,7 @@ export function initBoardMore(X) {
     if (!it) return false;
     const rows = square(rowsOf(it), colsOf(it));
     if (rows.length >= TABLE_MAX.rows) { toast(`A table has at most ${TABLE_MAX.rows} rows`); return false; }
-    const rh = it.h / rows.length;
+    const grid = tableGrid(it), rh = grid.wraps ? (TABLE_ROW * grid.size) / 14 : it.h / rows.length;
     const i = at ?? rows.length;
     rows.splice(i, 0, Array(colsOf(it)).fill(""));
     return setTable(id, { rows, h: Math.round(it.h + rh), fills: shiftFills(it.fills, "r", i, 1) }, "Add row");
@@ -84,7 +85,7 @@ export function initBoardMore(X) {
     const i = at ?? cols;
     const rows = square(rowsOf(it), cols).map((r) => { const n = r.slice(); n.splice(i, 0, ""); return n; });
     const heat = (it.heat || []).map((c) => (c >= i ? c + 1 : c));
-    return setTable(id, { rows, w: Math.round(it.w + cw), fills: shiftFills(it.fills, "c", i, 1), heat: heat.length ? heat : null }, "Add column");
+    return setTable(id, { rows, w: Math.round(it.w + cw), ...widths(it, (list) => list.splice(i, 0, cw)), fills: shiftFills(it.fills, "c", i, 1), heat: heat.length ? heat : null }, "Add column");
   }
   function delRow(id, i) {
     const it = item(id);
@@ -92,7 +93,7 @@ export function initBoardMore(X) {
     const rows = square(rowsOf(it), colsOf(it));
     if (i >= rows.length) return;
     if (rows.length < 2) { toast("A table keeps one row at least"); return; }
-    const rh = it.h / rows.length;
+    const rh = tableGrid(it).rows[i];
     rows.splice(i, 1);
     M.cell = null;
     setTable(id, { rows, h: Math.round(it.h - rh), fills: shiftFills(it.fills, "r", i, -1) }, "Delete row");
@@ -103,11 +104,19 @@ export function initBoardMore(X) {
     const cols = colsOf(it);
     if (i >= cols) return;
     if (cols < 2) { toast("A table keeps one column at least"); return; }
-    const cw = it.w / cols;
+    const cw = tableGrid(it).cols[i];
     const rows = square(rowsOf(it), cols).map((r) => r.filter((_, c) => c !== i));
     const heat = (it.heat || []).filter((c) => c !== i).map((c) => (c > i ? c - 1 : c));
     M.cell = null;
-    setTable(id, { rows, w: Math.round(it.w - cw), fills: shiftFills(it.fills, "c", i, -1), heat: heat.length ? heat : null }, "Delete column");
+    setTable(id, { rows, w: Math.round(it.w - cw), ...widths(it, (list) => list.splice(i, 1)), fills: shiftFills(it.fills, "c", i, -1), heat: heat.length ? heat : null }, "Delete column");
+  }
+  // The column widths after a column added or taken away, in a table that has its own.
+  function widths(it, change) {
+    const grid = tableGrid(it);
+    if (!grid.wraps) return {};
+    const cols = grid.cols.map((w) => Math.max(1, Math.round(w)));
+    change(cols);
+    return { cols };
   }
   // The fills of the cells after a row or column added (d 1) or taken away (d -1) at i.
   function shiftFills(fills, axis, i, d) {

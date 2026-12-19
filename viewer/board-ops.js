@@ -13,15 +13,17 @@
 //   text       {x, y, w, text, size?, bold?, italic?, underline?, color?, align?}     h is the text's own height
 //   shape      {x, y, w, h, shape, text?, fill?, border?, textSize?, bold?, italic?, underline?, color?, align?}
 //              shape: rect, ellipse, pill, diamond, hexagon, parallelogram, cylinder, queue, document, cloud, person
-//   section    {x, y, w, h, title?, fill?}
+//   section    {x, y, w, h, title?, size?, fill?}     size: the title's (14 by default)
 //   connector  {from, to, route?: elbow | straight, label?, head?: end | both | none, dash?, color?, width?}
 //              an end is {item, side?} (side: top, right, bottom, left; the nearest when left out) or {x, y}
 //   stroke     {x, y, w, h, d, tool?: pen | marker | highlighter, color?, width?}    d is relative to (x, y)
 //   sticker    {x, y, size?, name, initial?}
 //   image      {x, y, w, h, src}       src: an asset path in the artifact (assets/<name>) or an http(s) URL
 //   video      {x, y, w, h, src, poster?}   src and poster as an image's src; it plays in place
-//   table      {x, y, w, h, rows, fills?, heat?, header?}   rows: [[cell, ...], ...] short words; the first row
-//              is bold unless header is false; fills {"r,c": fill}; heat: the columns that show a heat map
+//   table      {x, y, w, h, rows, cols?, size?, fills?, heat?, header?}   rows: [[cell, ...], ...] short words; the
+//              first row is bold unless header is false; fills {"r,c": fill}; heat: the columns that show a heat map;
+//              size: its text's (14). cols: each column's width, shares of w. With cols a cell's words wrap and the
+//              table grows to hold them; without, the columns are equal and each cell is one line, cut where it ends
 //   pagecard   {x, y, w, h, target}    a card that opens page `target`: a small picture of it, its name, its parent
 //
 // sticky, shape and text may also have list (bullet | number: each line an item) and link (an http(s) URL).
@@ -31,7 +33,8 @@
 // Ops:
 //   item.add     {id?, item, at?}       an id is made when none is given; at = place in order (a section goes to
 //                                       the bottom and everything else to the top when left out)
-//   item.update  {id, set}              shallow merge; a null value removes the key; the kind can't change
+//   item.update  {id, set}              shallow merge; a null value removes the key; the kind can't change. set.page
+//                                       takes an item to another page, a section with what it holds
 //   table.cells  {id, cells}            the words of some cells, {"row,column": text}, from 0; the others stay
 //   item.remove  {id}                   also removes the connectors attached to it, and frees its children
 //   page.add     {page, at?}            page = {id?, name, parent?}; a subpage goes after its parent's last one
@@ -43,6 +46,10 @@
 //   ungroup      {ids?, group?}         takes the group off these items, or off every item in the group
 //   undo.board   takes back what a batch changed where it is still so (board-undo.js makes and applies it); never
 //                refused for what others did meanwhile
+//
+// A field the item's kind doesn't have (FIELDS below) is refused; section is taken for parent. An item belongs only to a
+// section on its own page: one that goes to another page leaves a section that stays, and an arrow whose two ends are
+// on different pages then goes. The result of such an op says so in `note`.
 //
 // A locked item can't be moved, resized or removed: an update that touches its place or size is refused unless
 // it only sets `locked`.
@@ -74,6 +81,138 @@ export const FILLS = dict({
 });
 export const INKS = dict({ ink: "#1f2433", terracotta: "#c4623f", blue: "#2f6fe0", green: "#2e8a57", purple: "#7a4fd6" });
 export const STICKY_SIZE = 180;
+
+// The fields an item has, by kind, besides these that every kind has.
+const ANY = ["kind", "id", "page", "parent", "locked", "group", "author"], BOX = ["x", "y", "w", "h"];
+const WORDS = ["text", "bold", "italic", "underline", "color", "align", "list", "link"];
+export const FIELDS = dict({
+  sticky: [...BOX, ...WORDS, "size", "fill", "rot"],
+  text: [...BOX, ...WORDS, "size"],
+  shape: [...BOX, "shape", ...WORDS, "textSize", "fill", "border", "borderColor"],
+  section: [...BOX, "title", "size", "fill"],
+  connector: ["from", "to", "label", "route", "head", "dash", "color", "width"],
+  stroke: [...BOX, "d", "tool", "color", "width"],
+  sticker: [...BOX, "name", "size", "initial"],
+  image: [...BOX, "src", "alt"],
+  table: [...BOX, "rows", "cols", "size", "header", "heat", "fills"],
+  video: [...BOX, "src", "poster"],
+  pagecard: [...BOX, "target"],
+});
+// Another name for a field the kind has, taken as meant.
+const ALSO = dict({ section: "parent", textSize: "size", size: "textSize", text: "title", title: "text" });
+// What to use for a name nobody has, where it isn't the one spelled most like it.
+const MEANT = dict({ name: ["title", "text"], label: ["text", "title"], colour: ["fill", "color"], color: ["fill"], fill: ["color", "fills"], background: ["fill"], fontSize: ["size", "textSize"], width: ["w"], height: ["h"], columns: ["cols"], colWidths: ["cols"], cells: ["rows"], url: ["link", "src"], href: ["link", "src"], font: ["size", "textSize"], type: ["shape", "kind"], style: ["dash"], arrow: ["head"], rotation: ["rot"] });
+
+// ---------- tables: how wide and how high their cells are, the same for the page, a click and an agent's tool
+
+const CELL_PAD = 21, CELL_LINE = 1.35, CELL_ROOM = 17, COL_MOST = 320;      // left, right and border; line height; above, below and border
+const tableRows = (it) => (Array.isArray(it.rows) && it.rows.length ? it.rows.map((r) => (Array.isArray(r) && r.length ? r : [""])) : [[""]]);
+// A mention shows as its page's name, with an icon.
+const asShown = (t) => String(t ?? "").replace(REF, (_all, at, name) => (at ? `ooo ${name}` : name));
+
+// How wide some words are, near enough: each letter counts by its kind.
+export function textWidth(s, size, bold = false) {
+  let n = 0;
+  for (const ch of String(s)) n += /[ilj.,:;'|!()[\]]/.test(ch) ? 0.29 : /[mwMW@%]/.test(ch) ? 0.86 : /[A-Z0-9]/.test(ch) ? 0.64 : ch === " " ? 0.27 : ch.charCodeAt(0) > 0x2e80 ? 1 : 0.54;
+  return n * size * (bold ? 1.06 : 1);
+}
+// Words as the lines they take in a width. A word wider than that is a line of its own.
+export function wrapWords(text, width, size, bold) {
+  const out = [];
+  for (const para of String(text).split("\n")) {
+    let line = "";
+    for (const word of para.split(/ +/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && textWidth(next, size, bold) > width) { out.push(line); line = word; } else line = next;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+const tableSize = (it) => (it.size > 0 ? it.size : 14);
+const hasCols = (it, n) => Array.isArray(it.cols) && it.cols.length === n && it.cols.every((w) => isNum(w) && w > 0);
+// A table as drawn: {size, cols: [width], rows: [height], h, wraps, cut: ["row,column" whose words are cut or, where they
+// wrap, broken inside a word]}.
+export function tableGrid(it) {
+  const rows = tableRows(it), n = Math.max(...rows.map((r) => r.length)), size = tableSize(it), head = it.header !== false;
+  const wraps = hasCols(it, n), sum = wraps ? it.cols.reduce((a, b) => a + b, 0) : n, w = it.w || sum, cut = [];
+  const cols = Array.from({ length: n }, (_, c) => ((wraps ? it.cols[c] : 1) / sum) * w);
+  const need = rows.map((r, y) => {
+    let lines = 1;
+    r.forEach((t, c) => {
+      const room = Math.max(size, cols[c] - CELL_PAD) + 1, bold = head && y === 0, ls = wraps ? wrapWords(asShown(t), room, size, bold) : [asShown(t)];
+      const wide = ls.map((l) => textWidth(l, size, bold));
+      if (wide.some((v) => v > room)) cut.push(`${y},${c}`);
+      lines = Math.max(lines, wide.reduce((s, v) => s + Math.max(1, Math.ceil(v / room)), 0));
+    });
+    return wraps ? Math.max((TABLE_ROW * size) / 14, lines * size * CELL_LINE + CELL_ROOM) : 0;
+  });
+  const total = Math.ceil(need.reduce((a, b) => a + b, 0)), h = Math.max(it.h || 0, total);
+  return { size, cols, rows: need.map((v) => v + (h - total) / rows.length), h, wraps, cut };
+}
+// Column widths that suit the words: as wide as their longest line, up to 320, the rest wraps. In a width that is
+// given: equal while every line fits, else shared out by what each column holds. Returns {cols, w}.
+export function fitCols(it, w = null) {
+  const rows = tableRows(it), n = Math.max(...rows.map((r) => r.length)), size = tableSize(it), k = size / 14;
+  const most = Array(n).fill(0), least = Array(n).fill(0);
+  rows.forEach((r, y) => r.forEach((t, c) => {
+    const bold = it.header !== false && y === 0, s = asShown(t);
+    most[c] = Math.max(most[c], textWidth(s, size, bold) + CELL_PAD + 2);
+    least[c] = Math.max(least[c], 48, ...s.split(" ").map((x) => textWidth(x, size, bold) + CELL_PAD + 2));
+  }));
+  const add = (a) => a.reduce((x, y) => x + y, 0), whole = (a) => a.map((v) => Math.max(1, Math.round(v)));
+  if (w == null) {
+    const cols = whole(most.map((v, c) => Math.max(TABLE_COL * k, least[c], Math.min(COL_MOST * k, v))).map(Math.ceil));
+    return { cols, w: add(cols) };
+  }
+  let cols;
+  if (Math.max(...most) <= w / n) cols = Array(n).fill(w / n);
+  else if (add(most) <= w) cols = most.map((v) => v + (w - add(most)) / n);
+  else if (add(least) >= w) cols = least.map((v) => (v / add(least)) * w);
+  else {
+    // A column that is short goes on one line; the long ones share what is left.
+    cols = Array(n).fill(0);
+    let rest = w, open = cols.map((_, c) => c), go = true;
+    const need = (cs) => add(cs.map((c) => least[c]));
+    while (go) {
+      const c = open.filter((x) => most[x] <= rest / open.length).sort((x, y) => most[x] - most[y])[0];
+      go = c !== undefined && rest - most[c] >= need(open.filter((x) => x !== c));
+      if (go) { cols[c] = most[c]; rest -= most[c]; open = open.filter((x) => x !== c); }
+    }
+    const more = add(open.map((c) => most[c] - least[c])) || 1;
+    for (const c of open) cols[c] = least[c] + ((rest - need(open)) * (most[c] - least[c])) / more;
+  }
+  return { cols: whole(cols), w };
+}
+// A table whose cells wrap is never lower than its words.
+function fitTable(it) {
+  if (it.kind !== "table" || !Array.isArray(it.rows) || !it.rows.length || !it.rows.every((r) => Array.isArray(r) && r.length) || !(it.w > 0)) return;
+  const g = tableGrid(it);
+  if (g.wraps && !(it.h >= g.h)) it.h = g.h;
+}
+// Rows that came without column widths: the columns that are there keep theirs, a new one gets the average.
+function keepCols(next, was) {
+  const n = Array.isArray(next.rows) ? Math.max(1, ...next.rows.map((r) => (Array.isArray(r) ? r.length : 1))) : 0, old = was.cols;
+  if (!n || !Array.isArray(old) || !old.length || old.length === n) return;
+  const mean = Math.round(old.reduce((a, b) => a + b, 0) / old.length) || TABLE_COL;
+  next.cols = Array.from({ length: n }, (_, i) => old[i] ?? mean);
+}
+
+// ---------- fields
+
+const hasField = (kind, k) => ANY.includes(k) || FIELDS[kind]?.includes(k);
+// The field of `kind` that k stands for: k itself, the one it is another name of, or null.
+export function fieldOf(kind, k) {
+  if (hasField(kind, k)) return k;
+  return ALSO[k] && hasField(kind, ALSO[k]) ? ALSO[k] : null;
+}
+// "a table has no field foo: use rows. It has ...": what is wrong with a field, and what there is.
+export function noField(kind, k) {
+  const fields = FIELDS[kind] || [], plain = (w) => String(w).replace(/[^a-z0-9]/gi, "").toLowerCase(), w = plain(k);
+  const near = (MEANT[k] || []).find((f) => fields.includes(f)) || fields.find((f) => plain(f) === w) || (w.length > 2 ? fields.find((f) => f.length > 2 && (plain(f).includes(w) || w.includes(plain(f)))) : null);
+  return `a ${kind} has no field ${JSON.stringify(k)}${near ? `: use ${near}` : ""}. It has ${[...fields, "section", "page", "locked"].join(", ")}`;
+}
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const MOVE_KEYS = ["x", "y", "w", "h", "d", "page", "from", "to", "size", "rot"];
@@ -122,6 +261,7 @@ function cleanItem(it) {
     const n = typeof it[k] === "string" && it[k].trim() ? Number(it[k].trim().replace(/px$/i, "")) : NaN;
     if (isNum(n)) it[k] = n; else delete it[k];
   }
+  if ("section" in it) delete it.section;       // (the section an item is in is its parent)
   if (it.link != null && (typeof it.link !== "string" || runsScript(it.link))) delete it.link;
 }
 
@@ -216,21 +356,36 @@ function checkItem(i, op, b, it, selfId) {
   if ("border" in it && it.border < 0) fail(i, op, "border must be 0 or more");
 }
 
+// The fields given, under the names the kind has them by; one it doesn't have is refused. A null takes a field off,
+// whatever its name.
+function named(i, op, kind, given) {
+  const out = {};
+  for (const [k, v] of Object.entries(given)) {
+    const f = !KINDS.includes(kind) || badKey(k) ? k : fieldOf(kind, k) ?? (v === null ? k : fail(i, op, noField(kind, k)));
+    if (f !== k && given[f] != null && v != null && given[f] !== v) fail(i, op, `${k} and ${f} are the same field of a ${kind}, and they differ`);
+    if (f === k || given[f] === undefined) out[f] = v;
+  }
+  return out;
+}
+
 function checkTable(i, op, it) {
   const rows = it.rows;
   if (!Array.isArray(rows) || !rows.length || !rows.every((r) => Array.isArray(r) && r.length)) fail(i, op, 'a table\'s rows are a list of rows, each a list of cells: [["a", "b"], ["1", "2"]]');
   if (rows.length > TABLE_MAX.rows) fail(i, op, `a table has at most ${TABLE_MAX.rows} rows`);
   const cols = Math.max(...rows.map((r) => r.length));
   if (cols > TABLE_MAX.cols) fail(i, op, `a table has at most ${TABLE_MAX.cols} columns`);
-  for (const r of rows) for (const c of r) {
+  rows.forEach((r, y) => r.forEach((c, x) => {
     if (typeof c !== "string") fail(i, op, "a table's cells are text");
-    if (c.length > TABLE_MAX.cell) fail(i, op, `a table cell holds at most ${TABLE_MAX.cell} characters: short words`);
-  }
+    if (c.length > TABLE_MAX.cell) fail(i, op, `a table cell holds at most ${TABLE_MAX.cell} characters; cell ${y},${x} has ${c.length}`);
+  }));
   if ("fills" in it) {
     if (!isObj(it.fills)) fail(i, op, 'fills is {"row,column": fill}');
     for (const [k, v] of Object.entries(it.fills)) {
       if (!/^\d+,\d+$/.test(k) || typeof v !== "string") fail(i, op, 'fills is {"row,column": fill}, rows and columns from 0');
     }
+  }
+  if (op.set ? "cols" in op.set : "cols" in it) {
+    if (!Array.isArray(it.cols) || it.cols.length !== cols || !it.cols.every((w) => isNum(w) && w > 0)) fail(i, op, `cols is the width of each column in pixels: ${cols} number${cols === 1 ? "" : "s"}`);
   }
   if ("heat" in it && (!Array.isArray(it.heat) || !it.heat.every((c) => Number.isInteger(c) && c >= 0 && c < cols))) fail(i, op, "heat is a list of column numbers, from 0");
 }
@@ -242,9 +397,10 @@ function lockRefuses(item, set) {
   return keys.some((k) => MOVE_KEYS.includes(k));
 }
 
+// (Not the next number: comments and links would take a new page for a removed one with that id.)
 function nextPageId(b) {
-  let n = b.pages.length + 1, id;
-  do id = `p${n++}`; while (b.pages.some((p) => p.id === id));
+  let id;
+  do id = "pg" + randomId(6); while (b.pages.some((p) => p.id === id));
   return id;
 }
 
@@ -252,6 +408,13 @@ const attachedTo = (b, id) => Object.keys(b.items).filter((k) => {
   const c = b.items[k];
   return c.kind === "connector" && (c.from?.item === id || c.to?.item === id);
 });
+// What a section holds, and what the sections in it hold.
+export function heldBy(b, id) {
+  const out = new Set([id]);
+  for (const k of out) for (const c of childrenOf(b, k)) out.add(c);
+  out.delete(id);
+  return [...out];
+}
 const childrenOf = (b, id) => Object.keys(b.items).filter((k) => b.items[k].parent === id);
 
 // Take an item away with what hangs on it: its connectors go, its children stay where they are, free.
@@ -274,10 +437,14 @@ function applyOne(b, op, i, ctx) {
       if (id === undefined) { do id = "i" + randomId(10); while (b.items[id]); }
       if (typeof id !== "string" || !ID.test(id)) fail(i, op, `bad item id ${JSON.stringify(id)}`);
       if (b.items[id]) fail(i, op, `item ${id} is already there`);
-      const it = clone(op.item);
+      if (!isObj(op.item)) fail(i, op, "an item is an object");
+      const it = clone(named(i, op, op.item.kind, op.item));
+      fitTable(it);
       checkItem(i, op, b, it, id);
+      if (it.page === undefined && it.parent !== undefined) it.page = pageOfItem(b, b.items[it.parent]);
       if (it.page === undefined) it.page = ctx.defaultPage && b.pages.some((p) => p.id === ctx.defaultPage) ? ctx.defaultPage : firstPage(b);
       b.items[id] = it;
+      ctx.touched.set(id, i);
       const at = op.at ?? (it.kind === "section" ? 0 : undefined);
       b.order = insertAt(ordered(b).filter((k) => k !== id), id, at);
       return { id };
@@ -288,11 +455,21 @@ function applyOne(b, op, i, ctx) {
       if (!isObj(op.set)) fail(i, op, "set is an object");
       checkKeys(i, op, op.set, "set");
       if ("kind" in op.set && op.set.kind !== it.kind) fail(i, op, "an item's kind can't change");
-      if (lockRefuses(it, op.set)) fail(i, op, `item ${op.id} is locked`);
+      const set = named(i, op, it.kind, op.set);
+      if (lockRefuses(it, set)) fail(i, op, `item ${op.id} is locked`);
       const next = clone(it);
-      merge(next, op.set);
+      merge(next, set);
+      if (it.kind === "table" && "rows" in set && !("cols" in set)) keepCols(next, it);
+      fitTable(next);
       checkItem(i, op, b, next, op.id);
+      const was = pageOfItem(b, it), now = pageOfItem(b, next);
       b.items[op.id] = next;
+      ctx.touched.set(op.id, i);
+      if (now !== was) {
+        ctx.moved.set(op.id, i);
+        // A section takes what it holds along.
+        if (it.kind === "section") for (const k of heldBy(b, op.id)) if (pageOfItem(b, b.items[k]) === was) { b.items[k] = { ...b.items[k], page: now }; ctx.moved.set(k, i); }
+      }
       return { id: op.id };
     }
     case "table.cells": {
@@ -308,6 +485,7 @@ function applyOne(b, op, i, ctx) {
         while (next.rows[r].length <= c) next.rows[r].push("");
         next.rows[r][c] = text;
       }
+      fitTable(next);
       checkItem(i, op, b, next, op.id);
       b.items[op.id] = next;
       return { id: op.id };
@@ -466,9 +644,32 @@ export function applyBoardOps(board, ops, { defaultPage } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new OpError("ops is a list of one or more operations");
   if (ops.length > MAX_OPS) throw new OpError(`at most ${MAX_OPS} ops at once`);
   const b = normalize(clone(board));
-  const ctx = { defaultPage };
+  const ctx = { defaultPage, touched: new Map(), moved: new Map() };
   const results = ops.map((op, i) => applyOne(b, op, i, ctx));
+  onePage(b, ctx, results);
   return { board: b, results };
+}
+
+// What was changed belongs to a section on its own page, and an arrow joins things on one page.
+function onePage(b, { touched, moved }, results) {
+  const note = (i, s) => { results[i].note = [results[i].note, s].filter(Boolean).join("; "); };
+  for (const [id, i] of new Map([...moved, ...touched])) {
+    const it = b.items[id], sec = b.items[it?.parent];
+    if (!sec || pageOfItem(b, sec) === pageOfItem(b, it)) continue;
+    note(i, `${id} is on page ${pageOfItem(b, it)} and section ${it.parent} on page ${pageOfItem(b, sec)}, so it is in no section`);
+    b.items[id] = { ...it };
+    delete b.items[id].parent;
+  }
+  if (!moved.size) return;
+  for (const [id, c] of Object.entries(b.items)) {
+    if (c.kind !== "connector") continue;
+    const ends = [c.from?.item, c.to?.item].filter((k) => b.items[k]), hit = ends.find((k) => moved.has(k));
+    if (!hit) continue;
+    const pages = new Set(ends.map((k) => pageOfItem(b, b.items[k])));
+    if (pages.size === 1) { const [page] = pages; if (pageOfItem(b, c) !== page) b.items[id] = { ...c, page }; continue; }
+    note(moved.get(hit), `connector ${id} is removed: its two ends are on different pages now`);
+    removeItem(b, id);
+  }
 }
 
 // The ops that undo `ops` on `board` (board-undo.js): none when they change nothing.
@@ -486,6 +687,12 @@ function copyable(b, list) {
   return list.filter(({ id, item }) => !gone.has(id) && !gone.has(item.from?.item) && !gone.has(item.to?.item));
 }
 
+// A copy without fields a file written by hand may hold and nobody reads.
+function known(it) {
+  for (const k of Object.keys(it)) if (KINDS.includes(it.kind) && !hasField(it.kind, k)) delete it[k];
+  return it;
+}
+
 // The ops that put copied items on a page, dx and dy from where they were: list [{id, item}], bottom to top. They get
 // new ids, and what they hang on (sections, connectors, groups) is each other. Sections go under what is on the board
 // and the rest on top, stacked as they were. Returns {ops, ids: the new ids, left: how many couldn't come}.
@@ -499,7 +706,7 @@ export function pasteOps(board, list, { page, dx = 0, dy = 0, itemIdOf = () => "
   // A section before what it holds, connectors last: each finds what it hangs on there.
   const adds = [...by.values()].sort((x, y) => rank(x) - rank(y) || (rank(x) ? 0 : depth(x) - depth(y)) || x.i - y.i);
   const ops = adds.map((c, n) => {
-    const it = clone(c.item);
+    const it = known(clone(c.item));
     delete it.locked;
     it.page = page;
     if (it.parent !== undefined) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
@@ -545,7 +752,7 @@ export function duplicatePageOps(board, pageId, { pageIdOf = () => "pg" + random
   for (const k of ids) { let n; do n = itemIdOf(); while (b.items[n] || [...map.values()].includes(n)); map.set(k, n); }
   const self = (s) => String(s).replace(REF, (all, at2, nm, ref) => (ref === pageId ? `${at2}[${nm}](page:${pid})` : all));
   const copy = (k) => {
-    let it = mapItemWords(clone(b.items[k]), self);
+    let it = mapItemWords(known(clone(b.items[k])), self);
     it = { ...it, page: pid };
     if (it.parent) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
     if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); }
