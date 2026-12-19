@@ -34,11 +34,11 @@ class Stop extends Error {}
 // Functions that ask where a reference is, not what is in it: =ROW(A5) in A5 is no loop.
 const PLACE_FNS = new Set(["OFFSET", "ROW", "COLUMN", "ROWS", "COLUMNS", "AREAS", "ISREF", "SHEET", "FORMULATEXT", "ISFORMULA"]);
 const DATE_FNS = new Set(["TODAY", "DATE", "EDATE", "EOMONTH"]);
-const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
+const KEEP_FMT_FNS = new Set(["SUM", "AVERAGE", "MIN", "MAX", "ROUND", "ROUNDUP", "ROUNDDOWN", "ABS", "MEDIAN", "LARGE", "SMALL", "SUMIF", "SUMIFS", "AVERAGEIF", "AVERAGEIFS", "MAXIFS", "MINIFS", "MODE", "MODE.SNGL", "MODE.MULT", "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "TRIMMEAN", "INDEX", "VLOOKUP", "HLOOKUP", "XLOOKUP", "IF", "IFERROR", "IFS", "CHOOSE"]);
 // the arguments a result's format comes from, where not all count
 const pickArgs = (...at) => (a) => at.map((i) => a[i]);
 const summed = (a) => [a[2] && a[2].t !== "blank" ? a[2] : a[0]];
-const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
+const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAGEIFS: pickArgs(0), MAXIFS: pickArgs(0), MINIFS: pickArgs(0), PERCENTILE: pickArgs(0), "PERCENTILE.INC": pickArgs(0), "PERCENTILE.EXC": pickArgs(0), QUARTILE: pickArgs(0), "QUARTILE.INC": pickArgs(0), "QUARTILE.EXC": pickArgs(0), TRIMMEAN: pickArgs(0), IF: pickArgs(1, 2), IFERROR: pickArgs(0, 1), IFS: (a) => a.filter((_, i) => i % 2), CHOOSE: (a) => a.slice(1),
   XLOOKUP: pickArgs(2, 3), INDEX: pickArgs(0), VLOOKUP: () => [], HLOOKUP: () => [], LARGE: pickArgs(0), SMALL: pickArgs(0), ROUND: pickArgs(0), ROUNDUP: pickArgs(0), ROUNDDOWN: pickArgs(0) };
 
 // opts.steps: how many steps all formulas together may take. opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
@@ -65,6 +65,7 @@ export function createEngine(model, opts = {}) {
     return { id, name, cells: new Map(), maxR: -1, maxC: -1, spills: new Map(), anchors: new Set(), single: new Map(), blocks: new Map(), tall: new Map(), wide: new Set() };
   }
   let vols = new Set();              // the formulas worked out on every change
+  let totals = new Set();            // SUBTOTAL and AGGREGATE, which go by what is hidden
   let mix = null;                    // what RAND goes by: the content of the book, as a number
   let hides = new Map();             // sid -> the rows its filters hide, while SUBTOTAL asks
 
@@ -87,7 +88,7 @@ export function createEngine(model, opts = {}) {
 
   function rebuild() {
     sheets.clear();
-    vols = new Set(); mix = null;
+    vols = new Set(); totals = new Set(); mix = null;
     loadNames();
     for (const s of model.book?.sheets || []) sheets.set(s.id, newSheet(s.id, s.name));
     const all = [];
@@ -186,6 +187,7 @@ export function createEngine(model, opts = {}) {
   function register(rec) {
     try { rec.deps = depsOf(rec); } catch { rec.ast = null; rec.deps = []; }      // brackets thousands deep
     if (rec.vol) vols.add(rec);
+    if (/\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(rec.f)) totals.add(rec);
     enter(rec, rec.deps);
   }
   function enter(rec, deps) {
@@ -218,7 +220,7 @@ export function createEngine(model, opts = {}) {
   }
 
   function unregister(rec) {
-    vols.delete(rec);
+    vols.delete(rec); totals.delete(rec);
     const deps = [...rec.deps, ...(rec.dyn || [])];
     rec.deps = []; rec.dyn = null;
     leave(rec, deps);
@@ -302,7 +304,8 @@ export function createEngine(model, opts = {}) {
     },
     // 0 shown, 1 hidden by a filter everyone sees, 2 hidden by hand or in a closed group
     hidden(sid, r) {
-      if (model.sheets?.[sid]?.rows?.[r + 1]?.hidden) return 2;
+      const S = model.sheets?.[sid];
+      if (S?.rows?.[r + 1]?.hidden || S?.groups?.some((g) => g.closed && /^\d/.test(g.range) && r >= parseRange(g.range).r1 && r <= parseRange(g.range).r2)) return 2;
       let set = hides.get(sid);
       if (!set) { hides.set(sid, (set = new Set())); const is = filterHides(sid); hides.set(sid, (set = is)); }
       return set.has(r) ? 1 : 0;
@@ -310,7 +313,7 @@ export function createEngine(model, opts = {}) {
     rand,
     call,
   };
-  const filterHides = (sid) => { const S = model.sheets?.[sid]; return S?.tables?.some((t) => t.filters || t.query) ? filteredRows(S, sid, show) : new Set(); };
+  const filterHides = (sid) => { const S = model.sheets?.[sid]; return S?.tables?.some((t) => t.filters || t.query) ? filteredRows(S, sid, show, null) : new Set(); };
 
   // Random numbers made from what the book holds: new ones with every change, and the same on the page and the server.
   let roll = 0;
@@ -650,7 +653,7 @@ export function createEngine(model, opts = {}) {
         let moved = false;
         for (const [sid, was] of hides) { const is = filterHides(sid); if (is.size !== was.size || [...is].some((r) => !was.has(r))) { hides.set(sid, is); moved = true; } }
         if (!moved || pass > 8) return;
-        dirty = new Set([...vols].filter((rec) => /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(rec.f)));
+        dirty = new Set(totals);
       }
     }
   }
@@ -828,7 +831,7 @@ export function createEngine(model, opts = {}) {
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
     formulaCount() { let n = 0; for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.f) n++; return n; },
     // rows were hidden or a filter set: SUBTOTAL counts others now
-    relaid() { const d = new Set([...vols].filter((rec) => /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(rec.f))); if (d.size) recalc(d, []); },
+    relaid() { const d = new Set(totals); if (d.size) recalc(d, []); },
     tick() { if (vols.size) recalc(new Set(vols), []); },
     setClock(fn) { clock = fn; },
   };

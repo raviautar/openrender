@@ -353,9 +353,29 @@ export function moveFormula(text, dr, dc) {
   });
 }
 
-// Rows or columns inserted (count > 0) or deleted (count < 0) at index at (0-based) of the sheet named sheet.
-// here: the name of the sheet the formula sits on (its plain references point there).
-export function shiftFormula(text, { sheet, axis, at, count, here }) {
+// ---------- rows or columns put in, taken out or moved. A shift is {axis, at, count}: count > 0 put in, < 0 taken out;
+// with to as well, the count ones at at go in front of the one that was at to.
+
+// Where index i is after it; null when it was taken out.
+export function shiftIndex(i, at, count, to = null) {
+  if (to != null) {
+    if (i >= at && i < at + count) return to <= at ? to + i - at : to - count + i - at;
+    return to <= at ? (i >= to && i < at ? i + count : i) : i >= at + count && i < to ? i - count : i;
+  }
+  if (count > 0) return i >= at ? i + count : i;
+  return i >= at - count ? i + count : i >= at ? null : i;
+}
+// Where lo to hi is after a move. It goes along when all of it moves, stays when rows only change places in it, takes
+// in what lands between its ends, and else is what did not move of it.
+export function moveSpan(lo, hi, at, count, to) {
+  const end = at + count, f = (i) => shiftIndex(i, at, count, to), first = lo >= at && lo < end ? end : lo, last = hi >= at && hi < end ? at - 1 : hi;
+  if (first > last) return [f(lo), f(hi)];
+  return at >= lo && end - 1 <= hi && to >= lo && to <= hi + 1 ? [lo, hi] : [f(first), f(last)];
+}
+
+// The formula after a shift of the sheet named sheet. here: the name of the sheet the formula sits on (its plain
+// references point there).
+export function shiftFormula(text, { sheet, axis, at, count, to = null, here }) {
   return rewriteRefs(text, (t) => {
     const target = t.sheet != null ? t.sheet : here;
     if (String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
@@ -363,6 +383,13 @@ export function shiftFormula(text, { sheet, axis, at, count, here }) {
     if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;   // whole columns don't move on rows
     const parts = t.parts.map((p) => ({ ...p }));
     const prefix = t.sheet != null ? sheetRef(t.sheet) + "!" : "";
+    if (to != null) {
+      if (t.kind === "cell") { const i = shiftIndex(parts[0][key], at, count, to); if (i === parts[0][key]) return undefined; parts[0][key] = i; return refTokenText({ ...t, parts }); }
+      const [a, b] = parts[0][key] <= parts[1][key] ? parts : [parts[1], parts[0]], [lo, hi] = moveSpan(a[key], b[key], at, count, to);
+      if (lo === a[key] && hi === b[key]) return undefined;
+      a[key] = lo; b[key] = hi;
+      return refTokenText({ ...t, parts });
+    }
     if (count > 0) {
       let changed = false;
       if (parts.length === 1 || t.kind === "cell") {

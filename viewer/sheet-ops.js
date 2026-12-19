@@ -3,7 +3,8 @@
 //
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
 //   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?}}, rows: {"1": {h?, hidden?}}, frozen: {rows, cols},
-//                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"]}
+//                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
+//                              groups: [group], views: [view]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
 //                             e.g. "0.00%", "$#,##0.00", "yyyy-mm-dd", "@" for plain text), s (style: b, i, u, st, al, va,
 //                             color, fill, size, wrap, bt, bb, bl, br), type ("checkbox", "dropdown", "date", "person"),
@@ -15,20 +16,25 @@
 //                             blocks and name other sheets: "Data!A1:A9,Data!C1:C9" (viewer/sheet-chart-range.js).
 //                             head and labels say whether the first row holds names and the first column labels, where
 //                             the cells alone would read wrong; byRows: each row is a series, not each column
+//   a group                   {id, range: "3:7" | "B:D", closed?: true}   rows or columns that fold; one inside another is a level deeper
+//   a view                    {id, name, tables: {<table id>: {filters?: {B: as a table's}, query?, sort?: [{col: "B", desc?}]}}}
+//                             a saved way to look at the sheet's tables; who opens it sees it alone
 //   a conditional format      {id, range, rule: {kind: "scale", min?, max?} | {kind: "gt"|"lt"|"between"|"contains"|"eq",
 //                             value, value2?, fill?, color?}}
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
-//   cells.set {sheet, at, values: [[...]], raw?}   a block from at: "=..." is a formula, text is read as typed ("12%",
+//   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
 //                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields
 //   cells.put {sheet, cells: {A1: cell | null}}    whole cells, as they are
 //   cells.clear {sheet, range, what?: all | contents | formats}
 //   cells.format {sheet, range, fmt?, style?: {b, i, ...: value | null}, type?, options?}
 //   cells.borders {sheet, range, kind: all | outer | inner | top | bottom | left | right | none, color?, style?}
-//   cells.fill {sheet, from, to, skip?: [row numbers]}   the fill handle: a series (numbers, dates, weekdays, months,
+//   cells.fill {sheet, from, to, skip?: [row numbers], fromRows?, toRows?}   the fill handle: a series (numbers, dates, weekdays, months,
 //                                                  "Item 1") or copies, formulas moving; the rows in skip (hidden by a
-//                                                  filter) are passed over
-//   cells.copy {sheet, from, to, fromSheet?, values?, cut?, skip?}   paste: formulas move with the block (without the
+//                                                  filter) are passed over; fromRows and toRows name
+//                                                  the rows one by one, as someone who sorted for
+//                                                  themselves sees them
+//   cells.copy {sheet, from, to, fromSheet?, values?, cut?, skip?, fromRows?, toRows?}   paste: formulas move with the block (without the
 //                                                  rows in skip); after a cut, references
 //                                                  to the cut cells, anywhere in the book, follow them
 //   cells.replace {sheet | all: true, find, replace, range?, matchCase?, whole?, in?: values | formulas | both, skip?}   find and
@@ -36,7 +42,13 @@
 //                                                  formulas, or both; whole: only cells that are all of find. What comes out
 //                                                  is read as typed. A formula that would not parse stays -> {count, cells, kept}
 //   rows.insert | rows.delete {sheet, at: 1-based row, count?}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
+//   rows.move {sheet, at, count?, to: the row they go in front of} | cols.move {sheet, at: "C", count?, to: "F"}
+//                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
+//   rows.group | cols.group {sheet, at, count?, id?}   a group to fold, a level deeper where there is one already;
+//   rows.ungroup | cols.ungroup {sheet, at, count?}   a level less; rows.fold | cols.fold {sheet, group? | at?, count?, closed}
+//                                                  close or open that group, the innermost at that line, the ones those
+//                                                  lines touch, or with neither every one
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
@@ -45,6 +57,11 @@
 //                                                  (a total) stay at the bottom
 //   filter.set {sheet, table, col, values? (the ones to show), test?: gt | lt | gte | lte | eq | ne | between | contains | empty |
 //                                                  notEmpty, value?, value2?, query?}; filter.clear {sheet, table, col?}
+//                                                  these and sort are for everyone; a view is for who opens it
+//   view.add {sheet, name, table?, filters?: [{col, values? | test?, value?, value2?}], query?, sort?: [{col, desc?}], id?}
+//                                                  or tables: {<table id>: ...} as a view holds them;
+//   view.update {sheet, view, ...}, view.remove {sheet, view}; view.apply {sheet, view}   shows it to everyone: its filters
+//                                                  become the tables' and its sort moves the rows
 //   chart.add {sheet, type, range, at?, dx?, dy?, w?, h?, title?, legend?, stacked?, head?, labels?, byRows?, id?},
 //   chart.update {sheet, chart, ...}   a new range reads its names, labels and direction afresh
 //   chart.remove {sheet, chart}; a chart's range may name another sheet
@@ -58,13 +75,13 @@
 //
 // applySheetOps(model, ops, opts) changes model ({book, sheets: {id: sheet}}) in place and returns {results, undo,
 // changed: {cells: Map(sid -> Set(addr)), sheets: Set(sid), structure: Set(sid) (formulas must be read again), layout: Set(sid)
-// (sizes, charts, tables and the like), book, shifts: [{sheet, axis, at, count}] (rows or columns put in or taken out),
+// (sizes, charts, tables and the like), book, shifts: [{sheet, axis, at, count, to?}] (rows or columns put in, taken out or moved),
 // renames: [{sheet, from, to}], sorts: [{sheet, at, count, c1, c2}] (the rows and columns a sort moved cells in)}}.
 // A bad op throws SheetOpError and leaves the model as it was. undo is the list of ops that takes back what the batch
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, inRange, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, editText } from "./sheet-format.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
@@ -85,7 +102,7 @@ const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
 
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
-export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [] }; }
+export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [], groups: [], views: [] }; }
 
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
@@ -109,6 +126,7 @@ export function normalizeSheet(s) {
   // one whose range can't be read is nowhere on the sheet
   const place = { merges: (x) => typeof x === "string" && x, tables: (x) => x.range, cf: (x) => x.rule && x.range, protectedRanges: (x) => typeof x === "string" && x };
   for (const [k, at] of Object.entries(place)) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => x && parseRange(at(x)));
+  for (const k of ["groups", "views"]) if (Array.isArray(s[k])) out[k] = s[k].filter((x) => typeof x?.id === "string" && !wrongPart(k, x.id, x));
   if (Array.isArray(s.charts)) out.charts = s.charts.filter((x) => x && typeof x === "object").map(cleanChart);
   return out;
 }
@@ -118,6 +136,9 @@ function cleanChart(c) {
   const n = (v, d) => { const x = typeof v === "string" && v.trim() ? Number(v) : v; return typeof x === "number" && Number.isFinite(x) ? x : d; };
   return { ...c, dx: n(c.dx, 0), dy: n(c.dy, 0), w: clamp(n(c.w, 400), 160, 2400), h: clamp(n(c.h, 240), 120, 1600) };
 }
+const isCol = (k) => typeof k === "string" && /^[A-Z]{1,3}$/.test(k) && colIndex(k) < MAX_COLS;
+// A group's range is whole rows (3:7) or whole columns (B:D).
+export const axisOf = (range) => { const g = typeof range === "string" ? parseRange(range) : null; return !g ? null : /^\d+:\d+$/.test(range) ? "rows" : /^[A-Z]+:[A-Z]+$/.test(range) ? "cols" : null; };
 // What is wrong with a part of a sheet as undo.sheet names it (cols: {B: {w: 80}}, merges: {"A1:B2": true}), or null.
 function wrongPart(kind, k, x) {
   const num = (v) => v == null || (typeof v === "number" && Number.isFinite(v)), text = (v) => v == null || typeof v === "string";
@@ -134,6 +155,11 @@ function wrongPart(kind, k, x) {
       if (!obj(x) || !range(x.range)) return "a table has a range like A1:C3";
       if (!text(x.name) || !text(x.query)) return "a table's name and query are text";
       return x.filters == null || (obj(x.filters) && Object.values(x.filters).every((f) => obj(f) && (f.values == null || Array.isArray(f.values)))) ? null : "a table's filters are {<column>: {values: [...]}}";
+    case "groups": return obj(x) && axisOf(x.range) ? null : "a group has a range like 3:7 or B:D";
+    case "views":
+      if (!obj(x) || typeof x.name !== "string" || !obj(x.tables)) return "a view has a name and tables: {<table>: {filters?, query?, sort?}}";
+      return Object.values(x.tables).every((t) => obj(t) && text(t.query) && (t.filters == null || (obj(t.filters) && Object.entries(t.filters).every(([c, f]) => isCol(c) && obj(f) && (f.values == null || Array.isArray(f.values)))))
+        && (t.sort == null || (Array.isArray(t.sort) && t.sort.every((y) => obj(y) && isCol(y.col))))) ? null : "a view's filters are {B: {values: [...]}} and its sort [{col: \"B\"}]";
     case "charts":
       if (!obj(x) || !CHART_TYPES.includes(x.type)) return `a chart's type is one of ${CHART_TYPES.join(", ")}`;
       for (const f of ["w", "h", "dx", "dy"]) if (!num(x[f])) return `a chart's ${f} is a number`;
@@ -149,7 +175,7 @@ export function sheetText(s) {
   const keys = Object.keys(s.cells || {}).sort((a, b) => { const x = parseAddr(a), y = parseAddr(b); return x.r - y.r || x.c - y.c; });
   keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
   lines.push("  },");
-  const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges"];
+  const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views"].filter((k) => s[k]?.length)];
   rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
   lines.push("}");
   return lines.join("\n") + "\n";
@@ -187,6 +213,14 @@ function rowOf(v, what = "at") {
   if (!Number.isInteger(n) || n < 1 || n > MAX_ROWS) fail(`${what} ${JSON.stringify(v)} is not a row number`);
   return n - 1;
 }
+// rows named one by one (1-based) -> indexes, or null when none are
+function rowList(v, what) {
+  if (v == null) return null;
+  if (!Array.isArray(v) || !v.length || v.length > 100000) fail(`${what} is a list of row numbers`);
+  const out = v.map((r) => rowOf(r, what));
+  if (new Set(out).size !== out.length) fail(`${what} names a row twice`);
+  return out;
+}
 const posInt = (v, def = 1, what = "count") => { if (v == null) return def; const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > 100000) fail(`${what} must be a whole number from 1`); return n; };
 export const usedOf = (sheet) => {
   let r = -1, c = -1;
@@ -202,7 +236,7 @@ const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 // ---------- applying
 
 // Ops that move cells or whole sheets: each has an op of its own that undoes it. The rest are undone by what they changed.
-const MOVES = /^((rows|cols)\.(insert|delete)|sort|sheet\.(add|duplicate|delete|rename|move)|pivot\.add|undo\.(shift|sort|added|deleted))$/;
+const MOVES = /^((rows|cols)\.(insert|delete|move)|sort|sheet\.(add|duplicate|delete|rename|move)|pivot\.add|view\.apply|undo\.(shift|move|sort|added|deleted))$/;
 const restOf = ({ cells, ...rest }) => rest;
 
 export function applySheetOps(model, ops, opts = {}) {
@@ -358,21 +392,17 @@ function cellFromValue(old, val, { raw, locale }) {
 
 // ---------- shifting everything that names rows or columns
 
-export function shiftIndex(i, at, count) {
-  if (count > 0) return i >= at ? i + count : i;
-  const n = -count;
-  if (i >= at + n) return i - n;
-  if (i >= at) return null;
-  return i;
-}
-export function shiftRangeText(text, axis, at, count) {
+export { shiftIndex };
+// The range after a shift (sheet-formula.js); null when all of it was taken out.
+export function shiftRangeText(text, axis, at, count, to = null) {
   const g = parseRange(text);
   if (!g) return text;
   const k1 = axis === "rows" ? "r1" : "c1", k2 = axis === "rows" ? "r2" : "c2";
   const whole = axis === "rows" ? (g.r1 === 0 && g.r2 === MAX_ROWS - 1) : (g.c1 === 0 && g.c2 === MAX_COLS - 1);
   if (whole) return text;
   let a = g[k1], b = g[k2];
-  if (count > 0) {
+  if (to != null) [a, b] = moveSpan(a, b, at, count, to);
+  else if (count > 0) {
     if (a >= at) a += count;
     if (b >= at) b = Math.min(b + count, (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1);
     if (a > b) return null;
@@ -386,34 +416,60 @@ export function shiftRangeText(text, axis, at, count) {
   return rangeText({ ...g, [k1]: a, [k2]: b });
 }
 
-function shiftTable(t, axis, at, count) {
-  const nr = shiftRangeText(t.range, axis, at, count);
+// Every place a range's rows (or columns) go in a move, as ranges: a rule or a lock goes with its cells, in pieces if need be.
+function movedPieces(text, axis, at, count, to) {
+  const g = parseRange(text), [k1, k2, last] = axis === "rows" ? ["r1", "r2", MAX_ROWS - 1] : ["c1", "c2", MAX_COLS - 1];
+  if (!g || (g[k1] === 0 && g[k2] === last)) return [text];
+  const cuts = [...new Set([g[k1], at, at + count, to].filter((i) => i >= g[k1] && i <= g[k2]))].sort((a, b) => a - b);
+  const runs = cuts.map((a, i) => [shiftIndex(a, at, count, to), (cuts[i + 1] ?? g[k2] + 1) - a]).sort((a, b) => a[0] - b[0]), out = [];
+  for (const [a, n] of runs) { const l = out.at(-1); if (l && l[0] + l[1] === a) l[1] += n; else out.push([a, n]); }
+  return out.map(([a, n]) => rangeText({ ...g, [k1]: a, [k2]: a + n - 1 }));
+}
+
+function shiftTable(t, axis, at, count, to = null) {
+  let nr = shiftRangeText(t.range, axis, at, count, to);
+  const g = parseRange(t.range);
+  // rows that go above its header leave the table: the header stays its first row
+  if (to != null && axis === "rows" && t.header !== false && to === g.r1 && at > g.r1 && at + count - 1 <= g.r2) nr = rangeText({ ...g, r1: g.r1 + count });
   if (!nr) return null;
   const out = { ...t, range: nr };
   if (axis === "cols" && t.filters) {
-    const g0 = parseRange(t.range), g1 = parseRange(nr);
-    const f = {};
-    for (const [k, v] of Object.entries(t.filters)) { const abs = g0.c1 + Number(k); const j = shiftIndex(abs, at, count); if (j != null) f[j - g1.c1] = v; }
+    const g0 = parseRange(t.range), g1 = parseRange(nr), f = {};
+    for (const [k, v] of Object.entries(t.filters)) { const j = shiftIndex(g0.c1 + Number(k), at, count, to); if (j != null && j >= g1.c1 && j <= g1.c2) f[j - g1.c1] = v; }
     out.filters = f;
   }
   return out;
 }
+// A view ({tables: {<id>: {filters: {B: ...}, query, sort: [{col: "B"}]}}}) after a shift: it names its columns.
+export function shiftView(v, { axis, at, count, to = null }) {
+  if (axis !== "cols") return v;
+  const go = (k) => { const j = shiftIndex(colIndex(k), at, count, to); return j == null ? null : colName(j); };
+  const tables = Object.fromEntries(Object.entries(v.tables || {}).map(([id, x]) => {
+    const out = { ...x };
+    if (x.filters) { out.filters = {}; for (const [k, f] of Object.entries(x.filters)) { const j = go(k); if (j) out.filters[j] = f; } }
+    if (x.sort) out.sort = x.sort.map((k) => ({ ...k, col: go(k.col) })).filter((k) => k.col);
+    return [id, out];
+  }));
+  return { ...v, tables };
+}
 
-function shiftSheet(model, sid, axis, at, count, R) {
-  R.sheet(sid);
-  R.shifted({ sheet: sid, axis, at, count });
-  R.undoWith({ op: "undo.shift", sheet: sid, axis, at, count: -count });
+// Rows or columns put in, taken out or (to) moved, and all that names them.
+function shiftSheet(model, sid, axis, at, count, R, to = null, back = false) {
   const S = model.sheets[sid];
+  if (to != null) canMove(S, axis, at, count, to, back);
+  R.sheet(sid);
+  R.shifted({ sheet: sid, axis, at, count, ...(to != null ? { to } : {}) });
+  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count });
   const name = model.book.sheets.find((s) => s.id === sid).name;
   const last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1;
-  if (count > 0) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
+  if (count > 0 && to == null) for (const [a, cell] of Object.entries(S.cells)) { const i = parseAddr(a)[axis === "rows" ? "r" : "c"]; if (i >= at && i + count > last && hasContent(cell)) fail(`that would push ${a} off the sheet`); }
   const cells = {};
   for (const [a, cell] of Object.entries(S.cells)) {
     const p = parseAddr(a);
-    const r = axis === "rows" ? shiftIndex(p.r, at, count) : p.r;
-    const c = axis === "cols" ? shiftIndex(p.c, at, count) : p.c;
+    const r = axis === "rows" ? shiftIndex(p.r, at, count, to) : p.r;
+    const c = axis === "cols" ? shiftIndex(p.c, at, count, to) : p.c;
     if (r == null || c == null || r >= MAX_ROWS || c >= MAX_COLS) continue;
-    const nc = cell.f ? { ...cell, f: shiftFormula(cell.f, { sheet: name, axis, at, count, here: name }) } : cell;
+    const nc = cell.f ? { ...cell, f: shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: name }) } : cell;
     cells[addr(r, c)] = nc;
   }
   S.cells = cells;
@@ -422,38 +478,70 @@ function shiftSheet(model, sid, axis, at, count, R) {
   const sizes = {};
   for (const [k, v] of Object.entries(S[key] || {})) {
     const i = axis === "rows" ? Number(k) - 1 : colIndex(k);
-    const j = shiftIndex(i, at, count);
+    const j = shiftIndex(i, at, count, to);
     if (j == null || j < 0) continue;
     sizes[axis === "rows" ? String(j + 1) : colName(j)] = v;
   }
   S[key] = sizes;
   const fk = axis === "rows" ? "rows" : "cols";
-  if (S.frozen?.[fk] > at) S.frozen[fk] = Math.max(at, S.frozen[fk] + count);
-  S.merges = S.merges.map((m) => shiftRangeText(m, axis, at, count)).filter((m) => m && parseRange(m) && (parseRange(m).r1 !== parseRange(m).r2 || parseRange(m).c1 !== parseRange(m).c2));
-  S.protectedRanges = (S.protectedRanges || []).map((m) => shiftRangeText(m, axis, at, count)).filter(Boolean);
-  S.cf = (S.cf || []).map((f) => ({ ...f, range: shiftRangeText(f.range, axis, at, count) })).filter((f) => f.range);
-  S.tables = (S.tables || []).map((t) => shiftTable(t, axis, at, count)).filter(Boolean);
+  if (S.frozen) S.frozen[fk] = shiftFrozen(S.frozen[fk] || 0, at, count, to);
+  S.merges = S.merges.map((m) => shiftRangeText(m, axis, at, count, to)).filter((m) => m && parseRange(m) && (parseRange(m).r1 !== parseRange(m).r2 || parseRange(m).c1 !== parseRange(m).c2));
+  if (to != null) {
+    S.protectedRanges = [...new Set((S.protectedRanges || []).flatMap((m) => movedPieces(m, axis, at, count, to)))];
+    const own = (S.cf || []).slice();
+    S.cf = own.slice().flatMap((f) => movedPieces(f.range, axis, at, count, to).map((range, i) => { const x = { ...f, range, id: i ? freeId(own, `${f.id}-${i + 1}`) : f.id }; if (i) own.push(x); return x; }));
+  } else {
+    S.protectedRanges = (S.protectedRanges || []).map((m) => shiftRangeText(m, axis, at, count)).filter(Boolean);
+    S.cf = (S.cf || []).map((f) => ({ ...f, range: shiftRangeText(f.range, axis, at, count) })).filter((f) => f.range);
+  }
+  // what others see of the tables, and what only this page shows (mine), by their columns
+  if (S.views) S.views = S.views.map((v) => shiftView(v, { axis, at, count, to }));
+  if (S.mine) S.mine = shiftView(S.mine, { axis, at, count, to });
+  S.tables = (S.tables || []).map((t) => shiftTable(t, axis, at, count, to)).filter(Boolean);
+  if (S.groups) S.groups = S.groups.map((g) => ({ ...g, range: axisOf(g.range) === axis ? shiftRangeText(g.range, axis, at, count, to) : g.range })).filter((g) => g.range);
   S.charts = (S.charts || []).map((ch) => {
     const out = { ...ch };
     const p = parseAddr(ch.at || "A1");
-    if (p) { const r = axis === "rows" ? shiftIndex(p.r, at, count) ?? at : p.r; const c = axis === "cols" ? shiftIndex(p.c, at, count) ?? at : p.c; out.at = addr(Math.min(MAX_ROWS - 1, Math.max(0, r)), Math.min(MAX_COLS - 1, Math.max(0, c))); }
+    if (p) { const r = axis === "rows" ? shiftIndex(p.r, at, count, to) ?? at : p.r; const c = axis === "cols" ? shiftIndex(p.c, at, count, to) ?? at : p.c; out.at = addr(Math.min(MAX_ROWS - 1, Math.max(0, r)), Math.min(MAX_COLS - 1, Math.max(0, c))); }
     return out;
   });
   // the cells each chart plots, on any sheet: a chart with none left says so ("#REF!") and stays
-  eachChart(model, R, (ch, s) => shiftChart(ch, (x) => (x ?? s.name).toLowerCase() === name.toLowerCase(), axis, at, count, (t) => shiftRangeText(t, axis, at, count)));
+  eachChart(model, R, (ch, s) => shiftChart(ch, (x) => (x ?? s.name).toLowerCase() === name.toLowerCase(), axis, at, count, (t) => shiftRangeText(t, axis, at, count, to), to));
   // formulas on other sheets that name this one
   for (const s of model.book.sheets) {
     if (s.id === sid || !model.sheets[s.id]) continue;
     for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
       if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
-      const f = shiftFormula(cell.f, { sheet: name, axis, at, count, here: s.name });
+      const f = shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: s.name });
       if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
     }
   }
   // named ranges
   const names = {};
-  for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count), (f) => shiftFormula(f, { sheet: name, axis, at, count, here: "" })); if (r) names[n] = r; }
+  for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
   if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+}
+// The move that takes a move back.
+const moveBack = (at, count, to) => (to <= at ? { at: to, count, to: at + count } : { at: to - count, count, to: at });
+// How many rows (or columns) stay put after a shift. A moved one is frozen when it lands among the frozen ones.
+function shiftFrozen(n, at, count, to = null) {
+  if (to == null) return n > at ? Math.max(at, n + count) : n;
+  const inside = Math.max(0, Math.min(n, at + count) - at);
+  return to < n || (to === n && inside) ? n - inside + count : n - inside;
+}
+const freeId = (list, id) => { let out = id.slice(0, 36), k = 2; while (list.some((x) => x.id === out)) out = `${id.slice(0, 32)}-${k++}`; return out; };
+// A move that would tear a merged cell apart, or (unless it is an undo) a table from its header, is refused.
+function canMove(S, axis, at, count, to, back) {
+  const [k1, k2] = axis === "rows" ? ["r1", "r2"] : ["c1", "c2"], end = at + count - 1;
+  for (const m of S.merges || []) {
+    const g = parseRange(m), lo = g[k1], hi = g[k2];
+    const all = at <= lo && end >= hi, none = at > hi || end < lo;
+    if ((!all && !none) || (to > lo && to <= hi && !all)) fail(`that would split the merged cells ${m}; unmerge them first`);
+  }
+  if (axis === "rows" && !back) for (const t of S.tables || []) {
+    const g = parseRange(t.range);
+    if (t.header !== false && at <= g.r1 && end >= g.r1 && end < g.r2) fail(`that would take the table ${t.name || t.range} from its header; move all of its rows`);
+  }
 }
 // A named range after rows or columns of the sheet called sheetName moved; null when all of it went.
 function shiftName(ref, model, sheetName, shift, formula) {
@@ -498,18 +586,19 @@ function chartFlags(ch, op) {
   if (op.byRows !== undefined) { if (op.byRows) ch.byRows = true; else delete ch.byRows; }
 }
 
-// The rows from at on, in the columns c1 to c2, in another order: the one at at + i is the one that was at at + order[i].
+// These rows, in these columns, in another order: the cells of rows[i] are the ones that were in rows[order[i]].
 // back: an undo. A formula written since that would point off the sheet from its row's place keeps pointing where it did.
-function orderRows(model, sid, at, c1, c2, order, R, back = false) {
+function orderRows(model, sid, rows, cols, order, R, back = false) {
   if (order.every((from, i) => from === i)) return;
-  const S = model.sheets[sid], old = order.map((_, i) => { const row = []; for (let c = c1; c <= c2; c++) row.push(S.cells[addr(at + i, c)] || null); return row; });
+  const S = model.sheets[sid], old = rows.map((r) => cols.map((c) => S.cells[addr(r, c)] || null));
   order.forEach((from, i) => old[from].forEach((was, k) => {
-    const a = addr(at + i, c1 + k), f = was?.f && moveFormula(was.f, i - from, 0), off = back && f && f.split("#REF!").length > was.f.split("#REF!").length;
+    const a = addr(rows[i], cols[k]), f = was?.f && moveFormula(was.f, rows[i] - rows[from], 0), off = back && f && f.split("#REF!").length > was.f.split("#REF!").length;
     const cell = f && !off ? { ...was, f } : was;
     if (JSON.stringify(cell) !== JSON.stringify(S.cells[a] || null)) setCell(model, sid, a, clone(cell), R);
   }));
-  R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order });
-  R.sorted({ sheet: sid, at, count: order.length, c1, c2 });
+  R.undoWith(sortOp({ sheet: sid, order }, { rows, cols }));
+  const at = Math.min(...rows), c1 = Math.min(...cols);
+  R.sorted({ sheet: sid, at, count: Math.max(...rows) - at + 1, c1, c2: Math.max(...cols), rows: together(rows) ? null : rows, order });
 }
 
 // Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
@@ -559,16 +648,16 @@ function calledNow(names, id, name) {
 }
 
 function carryOp(move, op, names) {
-  const { sheet, axis, at, count } = move, name = move.from ?? names.get(sheet);
+  const { sheet, axis, at, count } = move, to = axis ? move.to ?? null : null, name = move.from ?? names.get(sheet);
   if (name == null) return { ops: [op], moves: [move] };
-  const renamed = move.to != null, same = (x) => String(x).toLowerCase() === name.toLowerCase();
-  const range = (t) => shiftRangeText(t, axis, at, count), index = (i) => shiftIndex(i, at, count), k = axis === "rows" ? "r" : "c";
+  const renamed = !axis, same = (x) => String(x).toLowerCase() === name.toLowerCase();
+  const range = (t) => shiftRangeText(t, axis, at, count, to), index = (i) => shiftIndex(i, at, count, to), k = axis === "rows" ? "r" : "c";
   const formula = (cell, here) => {
     if (!cell?.f) return cell;
-    const f = renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, here });
+    const f = renamed ? renameSheetIn(cell.f, name, move.to) : shiftFormula(cell.f, { sheet: name, axis, at, count, to, here });
     return f === cell.f ? cell : { ...cell, f };
   };
-  const chart = (ch, here) => (renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range));
+  const chart = (ch, here) => (renamed ? renameInChart(ch, name, move.to) : shiftChart(ch, (x) => same(x ?? here), axis, at, count, range, to));
   const each = (o, fn) => Object.fromEntries(Object.entries(o).map(([key, v]) => [key, v && fn(v)]));
   const rekey = (o, fn) => { const out = {}; for (const [key, v] of Object.entries(o)) { const j = fn(key); if (j != null) out[j] = v; } return out; };
   const cellAt = (a) => { const p = parseAddr(a), i = index(p[k]); return i == null ? null : addr(...(k === "r" ? [i, p.c] : [p.r, i])); };
@@ -583,10 +672,12 @@ function carryOp(move, op, names) {
       if (part.charts) out.charts = each(part.charts, (ch) => chart(ch, here));
       if (!own) return out;
       if (part[axis]) out[axis] = rekey(part[axis], (x) => { const i = index(axis === "rows" ? Number(x) - 1 : colIndex(x)); return i == null ? null : axis === "rows" ? String(i + 1) : colName(i); });
-      if (part.frozen?.[axis] > at) out.frozen = { ...part.frozen, [axis]: Math.max(at, part.frozen[axis] + count) };
+      if (part.frozen?.[axis] != null) out.frozen = { ...part.frozen, [axis]: shiftFrozen(part.frozen[axis], at, count, to) };
       if (part.merges) out.merges = rekey(part.merges, merge);
       if (part.protectedRanges) out.protectedRanges = rekey(part.protectedRanges, range);
-      if (part.tables) out.tables = each(part.tables, (t) => shiftTable(t, axis, at, count));
+      if (part.tables) out.tables = each(part.tables, (t) => shiftTable(t, axis, at, count, to));
+      if (part.views) out.views = each(part.views, (v) => shiftView(v, move));
+      if (part.groups) out.groups = each(part.groups, (g) => { const r = axisOf(g.range) === axis ? range(g.range) : g.range; return r ? { ...g, range: r } : null; });
       if (part.cf) out.cf = each(part.cf, (x) => { const r = range(x.range); return r ? { ...x, range: r } : null; });
       if (out.charts) out.charts = each(out.charts, (ch) => { const p = parseAddr(ch.at || "A1"); p[k] = index(p[k]) ?? at; return { ...ch, at: addr(p.r, p.c) }; });
       return out;
@@ -615,7 +706,8 @@ function carryOp(move, op, names) {
   // the sheet goes, or had the name before: a move on it is nothing below, or is one from that name
   if (op.op === "undo.added" && op.sheet === sheet) return { ops: [op], moves: [] };
   if (op.op === "sheet.rename" && op.sheet === sheet && renamed) return { ops: [op], moves: [{ ...move, from: op.name }] };
-  if (op.op === "undo.shift" && op.sheet === sheet && op.axis === axis && !renamed) return carryShift(move, op);
+  if (op.op === "undo.shift" && op.sheet === sheet && op.axis === axis && !renamed && to == null) return carryShift(move, op);
+  if ((op.op === "undo.shift" || op.op === "undo.move") && op.sheet === sheet && op.axis === axis && !renamed) return carryRuns(move, op);
   return { ops: [op], moves: [move] };
 }
 
@@ -646,7 +738,15 @@ function carryShift(move, op) {
 // Someone's rows or columns against a sort. Rows put in between the sorted ones stay where they are; rows taken out from
 // among them were, before the sort, the ones it put there.
 function carrySort(move, op) {
-  const { axis, at, count } = move, n = op.order.length, i = at - op.at;
+  const { axis, at, count, to } = move, n = op.order.length;
+  if (to != null || op.rows || op.cols) {
+    // the rows (or columns) it sorted may lie apart now: it names each
+    const own = axis === "rows" ? "rows" : "cols", list = sortLines(op)[own].map((i) => shiftIndex(i, at, count, to ?? null));
+    if (own === "rows" && list.includes(null)) return { ops: [], moves: [move] };
+    const left = list.filter((i) => i != null);
+    return { ops: left.length ? [sortOp(op, { ...sortLines(op), [own]: left })] : [], moves: [move] };
+  }
+  const i = at - op.at;
   if (axis === "cols") {
     const g = parseRange(shiftRangeText(rangeText({ r1: 0, r2: 1, c1: op.c1, c2: op.c2 }), axis, at, count) || "");
     return { ops: g ? [{ ...op, c1: g.c1, c2: g.c2 }] : [], moves: [move] };
@@ -666,6 +766,119 @@ function carrySort(move, op) {
   for (const r of rows.sort((a, b) => b - a)) { const last = moves.at(-1); if (last && last.at === r + 1) { last.at = r; last.count--; } else moves.push({ ...move, at: r, count: -1 }); }
   return { ops: left.length ? [{ ...op, at: Math.min(op.at, at), order: left.map((to) => places.indexOf(to)) }] : [], moves };
 }
+// The rows and columns an undo.sort is about, each by its index; and the op that says so, short when they lie together.
+const upTo = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const sortLines = (op) => ({ rows: op.rows || upTo(op.at, op.at + op.order.length - 1), cols: op.cols || upTo(op.c1, op.c2) });
+const together = (list) => list.every((x, i) => x === list[0] + i);
+function sortOp({ sheet, order }, { rows, cols }) {
+  return { op: "undo.sort", sheet, ...(together(rows) ? { at: rows[0] } : { rows }), ...(together(cols) ? { c1: cols[0], c2: cols.at(-1) } : { cols }), order };
+}
+
+// ---------- a move against the rows (or columns) an undo puts back, takes out or moves back
+//
+// The sheet's rows as runs of the ones there were before either: {k: "o" a row that was there, "m" one the move put in,
+// "x" one the undo puts in; at, n}. m then o' comes to the same rows as o then m'.
+
+const EVERY = 2 ** 40;
+function cutAt(seq, i) { let p = 0; for (let j = 0; j < seq.length; j++) { if (p === i) return j; const r = seq[j]; if (p + r.n > i) { seq.splice(j, 1, { ...r, n: i - p }, { ...r, at: r.at + i - p, n: p + r.n - i }); return j + 1; } p += r.n; } return seq.length; }
+function shiftRuns(seq, { at, count, to = null }, k) {
+  const out = seq.map((r) => ({ ...r }));
+  if (to == null && count > 0) { out.splice(cutAt(out, at), 0, { k, at: 0, n: count }); return out; }
+  const a = cutAt(out, at), b = cutAt(out, at + Math.abs(count)), got = out.splice(a, b - a);
+  if (to != null) out.splice(cutAt(out, to <= at ? to : to - count), 0, ...got);
+  return out;
+}
+// seq without the rows named in the runs of ids; and those rows, in seq's order
+function without(seq, ids) {
+  const left = [], got = [];
+  for (const r of seq) {
+    let parts = [r];
+    for (const x of ids) if (x.k === r.k) parts = parts.flatMap((p) => {
+      if (p.got) return [p];
+      const a = Math.max(p.at, x.at), b = Math.min(p.at + p.n, x.at + x.n);
+      return a >= b ? [p] : [{ ...p, n: a - p.at }, { ...p, at: a, n: b - a, got: true }, { ...p, at: b, n: p.at + p.n - b }].filter((q) => q.n > 0);
+    });
+    for (const p of parts) { const { got: g, ...q } = p; (g ? got : left).push(q); }
+  }
+  return { left: joined(left), got: joined(got) };
+}
+function joined(seq) { const out = []; for (const r of seq) { const l = out.at(-1); if (l && l.k === r.k && l.at + l.n === r.at) l.n += r.n; else out.push({ ...r }); } return out; }
+// rows put into seq behind the last of the rows before gap (one not in shy while there is one), else in front of the first after it
+function putBehind(seq, gap, rows, shy = []) {
+  const find = (list) => { let best = null; for (const r of list) if (r.k === "o" && r.at < gap) { const id = Math.min(r.at + r.n, gap) - 1; if (best == null || id > best) best = id; } return best; };
+  let id = find(without(seq, shy).left);
+  if (id == null) id = find(seq);
+  const out = seq.map((r) => ({ ...r }));
+  let p = 0;
+  if (id != null) { for (const r of out) { if (r.k === "o" && id >= r.at && id < r.at + r.n) { p += id - r.at + 1; break; } p += r.n; } }
+  else { let first = null; for (const r of out) if (r.k === "o" && r.at >= gap && (first == null || r.at < first)) first = r.at; for (const r of out) { if (r.k === "o" && r.at === first) break; p += r.n; } }
+  out.splice(cutAt(out, p), 0, ...rows);
+  return joined(out);
+}
+// The shifts that make one order of rows from another; those in own move, where that will do it.
+function stepsTo(from, to, own) {
+  const steps = [];
+  let cur = joined(from);
+  const gone = without(cur, to).left;
+  for (;;) {
+    let p = 0, hit = null;
+    for (const r of cur) { for (const x of gone) if (x.k === r.k) { const a = Math.max(x.at, r.at), b = Math.min(x.at + x.n, r.at + r.n); if (a < b) hit = { at: p + a - r.at, count: a - b }; } p += r.n; }
+    if (!hit) break;
+    steps.push(hit);
+    cur = joined(shiftRuns(cur, hit));
+  }
+  const fresh = without(to, from).left, kept = without(to, fresh).left;
+  const place = (r) => { let p = 0; for (const x of cur) { if (x.k === r.k && r.at >= x.at && r.at < x.at + x.n) return { p: p + r.at - x.at, n: Math.min(r.n, x.at + x.n - r.at) }; p += x.n; } return null; };
+  const settle = (only) => {
+    for (let guard = 0; guard < 10000; guard++) {
+      let step = null, behind = 0;
+      // each row stands behind the one before it in the new order
+      for (const r of kept) {
+        for (let d = 0; d < r.n && !step;) {
+          const x = place({ ...r, at: r.at + d, n: r.n - d });
+          const mine = only ? without([{ ...r, at: r.at + d, n: x.n }], only).got[0] : { at: r.at + d, n: x.n };
+          if (x.p !== behind && mine && mine.at === r.at + d) step = { at: x.p, count: Math.min(x.n, mine.n), to: behind };
+          behind = x.p + x.n;
+          d += x.n;
+        }
+        if (step) break;
+      }
+      if (!step || (step.to >= step.at && step.to <= step.at + step.count)) return;
+      steps.push(step);
+      cur = joined(shiftRuns(cur, step));
+    }
+  };
+  if (own) settle(own);
+  settle(null);
+  let p = 0;
+  for (const r of to) {
+    if (without([r], fresh).got.length) steps.push({ at: p, count: r.n });
+    p += r.n;
+  }
+  return steps;
+}
+function carryRuns(move, op) {
+  const all = [{ k: "o", at: 0, n: EVERY }], block = (s) => (s.to != null ? [{ k: "o", at: s.at, n: s.count }] : []);
+  const s1 = joined(shiftRuns(all, move, "m")), s2 = joined(shiftRuns(all, op, "x"));
+  let s3;
+  if (move.to != null) {
+    // what the undo puts in among the moved rows goes along with them
+    const { got } = without(s2, block(move));
+    const first = s2.findIndex((r) => without([r], got).got.length), last = s2.findLastIndex((r) => without([r], got).got.length);
+    const along = first >= 0 && s2.slice(first + 1, last).every((r) => r.k === "x" || without([r], got).got.length) ? s2.slice(first, last + 1).filter((r) => r.k === "x") : [];
+    const parts = without(s2, [...got, ...along]);
+    s3 = parts.got.length ? putBehind(parts.left, move.to, parts.got, block(op)) : s2;
+  } else if (move.count > 0) {
+    const inBlock = op.to != null && move.at > op.at && move.at < op.at + op.count;
+    s3 = putBehind(s2, move.at, [{ k: "m", at: 0, n: move.count }], inBlock ? [] : block(op));
+  } else s3 = without(s2, [{ k: "o", at: move.at, n: -move.count }]).left;
+  s3 = joined(s3);
+  return {
+    ops: stepsTo(s1, s3, block(op)).map((s) => ({ op: s.to != null ? "undo.move" : "undo.shift", sheet: op.sheet, axis: op.axis, ...s })),
+    moves: stepsTo(s2, s3, block(move)).map((s) => ({ ...move, to: undefined, ...s })).map(({ to, ...m }) => (to === undefined ? m : { ...m, to })),
+  };
+}
+
 // ---------- series for the fill handle
 
 const WEEKDAYS = [["sun", "mon", "tue", "wed", "thu", "fri", "sat"], ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]];
@@ -721,9 +934,10 @@ const OPS = {
     const p = addrOf(op.at);
     if (!Array.isArray(op.values) || !op.values.every(Array.isArray)) fail("values is a list of rows, e.g. [[\"Day\", \"Run km\"], [\"Mon\", 5]]");
     if (op.values.length * Math.max(0, ...op.values.map((r) => r.length)) > 500000) fail("at most 500,000 cells at once");
-    const S = model.sheets[s.id];
+    const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
+    if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
     op.values.forEach((row, i) => row.forEach((val, j) => {
-      const r = p.r + i, c = p.c + j;
+      const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
@@ -838,16 +1052,19 @@ const OPS = {
     else fail("to is from made longer in one direction: down, up, right or left");
     const vertical = dir === "down" || dir === "up";
     const skip = new Set(Array.isArray(op.skip) ? op.skip.map((r) => Number(r) - 1) : []);
+    const fromRows = rowList(op.fromRows, "fromRows"), toRows = rowList(op.toRows, "toRows");
     const lines = vertical ? [f.c1, f.c2] : [f.r1, f.r2];
     for (let L = lines[0]; L <= lines[1]; L++) {
       const srcPos = [], rows = [];
       if (!vertical && skip.has(L)) continue;
-      if (vertical) for (let r = f.r1; r <= f.r2; r++) { if (!skip.has(r) || f.r1 === f.r2) srcPos.push([r, L]); } else for (let c = f.c1; c <= f.c2; c++) srcPos.push([L, c]);
+      if (vertical && fromRows) for (const r of fromRows) srcPos.push([r, L]);
+      else if (vertical) for (let r = f.r1; r <= f.r2; r++) { if (!skip.has(r) || f.r1 === f.r2) srcPos.push([r, L]); } else for (let c = f.c1; c <= f.c2; c++) srcPos.push([L, c]);
       if (dir === "up" || dir === "left") srcPos.reverse();
       const src = srcPos.map(([r, c]) => S.cells[addr(r, c)] || null);
       if (!src.length) continue;
-      if (dir === "down") for (let r = f.r2 + 1; r <= t.r2; r++) { if (!skip.has(r)) rows.push(r); }
-      if (dir === "up") for (let r = f.r1 - 1; r >= t.r1; r--) { if (!skip.has(r)) rows.push(r); }
+      if (vertical && toRows) rows.push(...toRows);
+      else if (dir === "down") for (let r = f.r2 + 1; r <= t.r2; r++) { if (!skip.has(r)) rows.push(r); }
+      else if (dir === "up") for (let r = f.r1 - 1; r >= t.r1; r--) { if (!skip.has(r)) rows.push(r); }
       const n = vertical ? rows.length : (t.c2 - t.c1) - (f.c2 - f.c1);
       const seq = src.some((x) => x && (x.v != null || x.f)) ? seriesFrom(src, n) : Array.from({ length: n }, (_, i) => ({ cell: src[i % src.length] ? { ...src[i % src.length] } : null, from: i % src.length }));
       seq.forEach((o, i) => {
@@ -869,7 +1086,8 @@ const OPS = {
     // the rows of the block that go along: after a cut all of them, else without the ones in skip
     const skip = new Set(!op.cut && Array.isArray(op.skip) ? op.skip.map((r) => Number(r) - 1) : []);
     const rows = [];
-    for (let r = f.r1; r <= f.r2; r++) if (!skip.has(r)) rows.push(r);
+    const fromRows = op.cut ? null : rowList(op.fromRows, "fromRows"), toRows = op.cut ? null : rowList(op.toRows, "toRows");
+    if (fromRows) rows.push(...fromRows); else for (let r = f.r1; r <= f.r2; r++) if (!skip.has(r)) rows.push(r);
     if (!rows.length) return { range: null };
     const tg = typeof op.to === "string" && op.to.includes(":") ? rangeOf(op.to, "to") : (() => { const p = addrOf(op.to, "to"); return { r1: p.r, c1: p.c, r2: p.r + rows.length - 1, c2: p.c + f.c2 - f.c1 }; })();
     const H = rows.length, W = f.c2 - f.c1 + 1;
@@ -902,8 +1120,8 @@ const OPS = {
       eachChart(model, R, (ch, own) => moveInChart(ch, own.name, from.name, f, s.name, tg.r1 - f.r1, tg.c1 - f.c1));
     }
     const TH = Math.max(H, (tg.r2 - tg.r1 + 1) - ((tg.r2 - tg.r1 + 1) % H)), TW = Math.max(W, (tg.c2 - tg.c1 + 1) - ((tg.c2 - tg.c1 + 1) % W));
-    for (let r = 0; r < TH; r++) for (let c = 0; c < TW; c++) {
-      const tr = tg.r1 + r, tc = tg.c1 + c;
+    for (let r = 0; r < (toRows ? toRows.length : TH); r++) for (let c = 0; c < TW; c++) {
+      const tr = toRows ? toRows[r] : tg.r1 + r, tc = tg.c1 + c;
       if (tr >= MAX_ROWS || tc >= MAX_COLS) continue;
       let cell = block[r % H][c % W];
       cell = cell ? { ...cell } : null;
@@ -914,6 +1132,7 @@ const OPS = {
       }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
+    if (toRows) return { range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }) };
     return { range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
   },
 
@@ -934,10 +1153,19 @@ const OPS = {
   "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
   "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R); },
 
+  "rows.move"(model, op, R) { return moveOp(model, op, R, "rows"); },
+  "cols.move"(model, op, R) { return moveOp(model, op, R, "cols"); },
+
   "rows.resize"(model, op, R) { sizeOp(model, op, R, "rows", "h"); },
   "cols.resize"(model, op, R) { sizeOp(model, op, R, "cols", "w"); },
   "rows.hide"(model, op, R) { sizeOp(model, op, R, "rows", "hidden"); },
   "cols.hide"(model, op, R) { sizeOp(model, op, R, "cols", "hidden"); },
+  "rows.group"(model, op, R) { return groupOp(model, op, R, "rows", 1); },
+  "cols.group"(model, op, R) { return groupOp(model, op, R, "cols", 1); },
+  "rows.ungroup"(model, op, R) { return groupOp(model, op, R, "rows", -1); },
+  "cols.ungroup"(model, op, R) { return groupOp(model, op, R, "cols", -1); },
+  "rows.fold"(model, op, R) { return foldOp(model, op, R, "rows"); },
+  "cols.fold"(model, op, R) { return foldOp(model, op, R, "cols"); },
 
   "sheet.add"(model, op, R) {
     R.book();
@@ -993,7 +1221,10 @@ const OPS = {
     // An id of its own for good: one that was a deleted sheet's would pass for it in a change still to be undone.
     if (!id) { let n = model.book.sheets.length + 1; do id = `s${n++}${rid("")}`; while (model.book.sheets.some((x) => x.id === id) || model.sheets[id]); }
     for (const ch of data.charts || []) ch.id = `${ch.id}-${id}`.slice(0, 40);
-    for (const t of data.tables || []) t.id = `${t.id}-${id}`.slice(0, 40);
+    delete data.mine;
+    const own = (x) => `${x}-${id}`.slice(0, 40);
+    for (const v of data.views || []) v.tables = Object.fromEntries(Object.entries(v.tables).map(([t, x]) => [own(t), x]));
+    for (const t of data.tables || []) t.id = own(t.id);
     return OPS["sheet.add"](model, { name: op.name || `${s.name} copy`, at, data, id }, R);
   },
   "sheet.hide"(model, op, R) {
@@ -1098,19 +1329,43 @@ const OPS = {
     g = { ...g, r2: lastDataRow(S, g, r1) };
     if (r1 > g.r2) return;
     const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
-    const rows = [];
-    for (let r = r1; r <= g.r2; r++) rows.push({ r, keys: keys.map((k) => value(s.id, r, k.c)) });
-    const sorted = rows.slice().sort((a, b) => {
-      for (let i = 0; i < keys.length; i++) {
-        const x = a.keys[i], y = b.keys[i];
-        const ex = x == null || x === "", ey = y == null || y === "";
-        if (ex !== ey) return ex ? 1 : -1;        // empty last, either way
-        const k = compareValues(x, y);
-        if (k) return keys[i].desc ? -k : k;
-      }
-      return a.r - b.r;
-    });
-    orderRows(model, s.id, r1, g.c1, g.c2, sorted.map((row) => row.r - r1), R);
+    orderRows(model, s.id, upTo(r1, g.r2), upTo(g.c1, g.c2), sortedRows(upTo(r1, g.r2), keys, (r, c) => value(s.id, r, c)).map((r) => r - r1), R);
+  },
+
+  "view.add"(model, op, R) {
+    const s = sheetOf(model, op.sheet), S = model.sheets[s.id];
+    if ((S.views || []).length >= 100) fail("a sheet has at most 100 views");
+    const name = viewName(S, op.name);
+    const view = { id: op.id && /^[A-Za-z0-9_-]{1,40}$/.test(op.id) ? op.id : rid("v"), name, tables: viewTables(model, op, {}) };
+    if ((S.views || []).some((v) => v.id === view.id)) fail(`there is a view ${view.id} already`);
+    R.meta(s.id);
+    S.views = [...(S.views || []), view];
+    return { id: view.id };
+  },
+  "view.update"(model, op, R) {
+    const { s, S, v } = viewOp(model, op);
+    const next = { ...v, ...(op.name != null ? { name: viewName(S, op.name, v) } : {}), tables: viewTables(model, op, v.tables) };
+    R.meta(s.id);
+    S.views = S.views.map((x) => (x === v ? next : x));
+    return { id: v.id };
+  },
+  "view.remove"(model, op, R) {
+    const { s, S, v } = viewOp(model, op);
+    R.meta(s.id);
+    S.views = S.views.filter((x) => x !== v);
+  },
+  "view.apply"(model, op, R, opts) {
+    const { s, S, v } = viewOp(model, op);
+    R.meta(s.id);
+    for (const t of S.tables) {
+      const x = v.tables[t.id], g = parseRange(t.range);
+      if (!x) continue;
+      const { filters, query, sort } = viewOf(x, g);
+      if (filters.length) t.filters = Object.fromEntries(filters.map(([c, f]) => [c - g.c1, clone(f)])); else delete t.filters;
+      if (query) t.query = query; else delete t.query;
+      if (sort.length) OPS.sort(model, { sheet: s.id, table: t.id, by: sort.map((k) => ({ col: colName(k.c), desc: k.desc })) }, R, opts);
+    }
+    return { id: v.id };
   },
 
   "filter.set"(model, op, R) {
@@ -1120,12 +1375,7 @@ const OPS = {
     if (op.col != null) {
       const c = colOf(op.col, "col");
       if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in the table`);
-      const f = {};
-      if (op.values != null) { if (!Array.isArray(op.values)) fail("values is the list of values to show"); f.values = op.values.map((v) => (v == null ? "" : String(v))); }
-      if (op.test != null) {
-        if (!["gt", "lt", "gte", "lte", "eq", "ne", "between", "contains", "empty", "notEmpty"].includes(op.test)) fail("test is gt, lt, gte, lte, eq, ne, between, contains, empty or notEmpty");
-        f.op = op.test; if (op.value !== undefined) f.value = op.value; if (op.value2 !== undefined) f.value2 = op.value2;
-      }
+      const f = filterFrom(op);
       t.filters = { ...(t.filters || {}) };
       if (!Object.keys(f).length) delete t.filters[c - g.c1]; else t.filters[c - g.c1] = f;
       if (!Object.keys(t.filters).length) delete t.filters;
@@ -1357,11 +1607,16 @@ const OPS = {
   },
   "undo.sort"(model, op, R) {
     const s = sheetOf(model, op.sheet);
-    const { at, c1, c2, order } = op;
-    if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !Array.isArray(order) || order.slice().sort((a, b) => a - b).some((x, i) => x !== i)) fail("undo.sort has at, c1, c2 and order");
-    const from = [];
+    const { order } = op, index = (x) => Number.isInteger(x) && x >= 0, list = (x) => Array.isArray(x) && x.length > 0 && x.every(index) && new Set(x).size === x.length;
+    if (!list(order) || Math.max(...order) !== order.length - 1 || !(op.rows ? list(op.rows) && op.rows.length === order.length : index(op.at)) || !(op.cols ? list(op.cols) : index(op.c1) && index(op.c2) && op.c2 >= op.c1 && op.c2 < MAX_COLS)) fail("undo.sort has at or rows, c1 and c2 or cols, and order");
+    const from = [], { rows, cols } = sortLines(op);
     order.forEach((to, i) => { from[to] = i; });
-    orderRows(model, s.id, at, c1, c2, from, R, true);
+    orderRows(model, s.id, rows, cols, from, R, true);
+  },
+  "undo.move"(model, op, R) {
+    const s = sheetOf(model, op.sheet), { axis, at, count, to } = op;
+    if (!["rows", "cols"].includes(axis) || ![at, count, to].every((x) => Number.isInteger(x) && x >= 0) || !count || count > 100000) fail("undo.move has axis, at, count and to");
+    if (to < at || to > at + count) shiftSheet(model, s.id, axis, at, count, R, to, true);
   },
   "undo.added"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -1517,6 +1772,138 @@ function pivotSpecFromFields(op, names, src, before) {
   return { sheet: src.s.name, r1: g.r1, r2: g.r2, col, rows, values, filters };
 }
 
+function filterFrom(op) {
+  const f = {};
+  if (op.values != null) { if (!Array.isArray(op.values)) fail("values is the list of values to show"); f.values = op.values.map((v) => (v == null ? "" : String(v))); }
+  if (op.test != null) {
+    if (!["gt", "lt", "gte", "lte", "eq", "ne", "between", "contains", "empty", "notEmpty"].includes(op.test)) fail("test is gt, lt, gte, lte, eq, ne, between, contains, empty or notEmpty");
+    f.op = op.test; if (op.value !== undefined) f.value = op.value; if (op.value2 !== undefined) f.value2 = op.value2;
+  }
+  return f;
+}
+function viewOp(model, op) {
+  const s = sheetOf(model, op.sheet), S = model.sheets[s.id], list = S.views || [], k = String(op.view ?? "").toLowerCase();
+  const v = list.find((x) => x.id === op.view) || list.find((x) => x.name.toLowerCase() === k);
+  if (!v) fail(`no view ${JSON.stringify(op.view)}; the views are ${list.map((x) => `${x.id} (${x.name})`).join(", ") || "none"}`);
+  return { s, S, v };
+}
+function viewName(S, name, own) {
+  const n = String(name ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (!n) fail("a view has a name");
+  if ((S.views || []).some((v) => v !== own && v.name.toLowerCase() === n.toLowerCase())) fail(`there is a view called ${n} already`);
+  return n;
+}
+// The tables of a view.add or view.update: given as a view holds them, or one table's filters, query and sort.
+function viewTables(model, op, was) {
+  if (op.tables != null) {
+    const wrong = wrongPart("views", "", { name: "", tables: op.tables });
+    if (wrong || JSON.stringify(op.tables).length > 200000) fail(wrong || "that view is too big");
+    return clone(op.tables);
+  }
+  if (op.filters == null && op.query == null && op.sort == null) return was;
+  const { t, g } = tableOp(model, op, true), x = { ...was[t.id] };
+  const col = (v) => { const c = colOf(v, "col"); if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in the table`); return colName(c); };
+  if (op.filters != null) {
+    if (!Array.isArray(op.filters)) fail("filters is a list: [{col: \"B\", values: [\"Open\"]}]");
+    x.filters = Object.fromEntries(op.filters.map((f) => [col(f?.col), filterFrom(f)]));
+  }
+  if (op.query != null) { if (op.query) x.query = String(op.query).slice(0, 200); else delete x.query; }
+  if (op.sort != null) { if (!Array.isArray(op.sort)) fail("sort is a list: [{col: \"B\", desc: true}]"); x.sort = op.sort.map((k) => ({ col: col(k?.col), ...(k.desc ? { desc: true } : {}) })); }
+  return { ...was, [t.id]: x };
+}
+
+// ---------- groups of rows or columns that fold
+
+// The groups of one axis after n levels more (or less) on the lines a to b: those that still cover what they did keep
+// their id and whether they are closed.
+function regroup(groups, axis, a, b, n, id) {
+  const k = axis === "rows" ? ["r1", "r2"] : ["c1", "c2"], own = groups.filter((g) => axisOf(g.range) === axis).map((g) => { const x = parseRange(g.range); return { g, a: x[k[0]], b: x[k[1]] }; });
+  const cuts = [...new Set([a, b + 1, ...own.flatMap((o) => [o.a, o.b + 1])])].sort((x, y) => x - y);
+  const level = cuts.slice(0, -1).map((at) => Math.max(0, own.filter((o) => at >= o.a && at <= o.b).length + (at >= a && at <= b ? n : 0)));
+  if (Math.max(0, ...level) > 7) fail("groups go seven levels deep");
+  const runs = [];
+  for (let d = 1; d <= Math.max(0, ...level); d++) for (let i = 0; i < level.length; i++) if (level[i] >= d) { let j = i; while (j + 1 < level.length && level[j + 1] >= d) j++; runs.push({ a: cuts[i], b: cuts[j + 1] - 1 }); i = j; }
+  const left = new Set(own), take = (r, fits) => { if (r.g) return; for (const o of left) if (fits(o, r)) { r.g = o.g; left.delete(o); return; } };
+  for (const r of runs) take(r, (o) => o.a === r.a && o.b === r.b);
+  for (const r of runs) take(r, (o) => o.a <= r.b && o.b >= r.a);
+  const text = (r) => (axis === "rows" ? `${r.a + 1}:${r.b + 1}` : `${colName(r.a)}:${colName(r.b)}`), now = new Map(runs.filter((r) => r.g).map((r) => [r.g, text(r)]));
+  const out = groups.filter((g) => axisOf(g.range) !== axis || now.has(g)).map((g) => (now.has(g) && now.get(g) !== g.range ? { ...g, range: now.get(g) } : g));
+  for (const r of runs) if (!r.g) out.push({ id: freeId(out.concat(groups), id), range: text(r) });
+  return out;
+}
+function groupOp(model, op, R, axis, n) {
+  const s = sheetOf(model, op.sheet), S = model.sheets[s.id], rows = axis === "rows";
+  const at = rows ? rowOf(op.at) : colOf(op.at), end = at + posInt(op.count) - 1;
+  if (end >= (rows ? MAX_ROWS : MAX_COLS) - 1 && at === 0) fail(`leave one of the ${rows ? "rows" : "columns"} out of the group`);
+  if (end >= (rows ? MAX_ROWS : MAX_COLS)) fail(`there are only ${rows ? MAX_ROWS + " rows" : MAX_COLS + " columns"}`);
+  const groups = regroup(S.groups || [], axis, at, end, n, op.id && /^[A-Za-z0-9_-]{1,40}$/.test(op.id) ? op.id : rid("g"));
+  R.meta(s.id);
+  S.groups = groups;
+  return { groups: groups.filter((g) => axisOf(g.range) === axis) };
+}
+function foldOp(model, op, R, axis) {
+  const s = sheetOf(model, op.sheet), S = model.sheets[s.id], rows = axis === "rows", [k1, k2] = rows ? ["r1", "r2"] : ["c1", "c2"];
+  const list = (S.groups || []).filter((g) => axisOf(g.range) === axis).map((g) => ({ g, x: parseRange(g.range) })), closed = op.closed !== false;
+  let hit = list;
+  if (op.group != null) hit = list.filter((o) => o.g.id === op.group || o.g.range === op.group);
+  else if (op.at != null) {
+    const a = rows ? rowOf(op.at) : colOf(op.at), b = a + posInt(op.count) - 1;
+    hit = list.filter((o) => o.x[k1] <= b && o.x[k2] >= a);
+    if (op.count == null) hit = hit.filter((o) => !!o.g.closed !== closed).sort((p, q) => p.x[k2] - p.x[k1] - (q.x[k2] - q.x[k1])).slice(0, 1);
+  }
+  if (!hit.length && (op.group != null || !list.length)) fail(`no group ${op.group != null ? JSON.stringify(op.group) : `of ${rows ? "rows" : "columns"}`}; the groups are ${list.map((o) => `${o.g.id} (${o.g.range})`).join(", ") || "none"}`);
+  const on = new Set(hit.map((o) => o.g));
+  R.meta(s.id);
+  S.groups = S.groups.map((g) => { if (!on.has(g) || !!g.closed === closed) return g; const { closed: _, ...x } = g; return closed ? { ...x, closed: true } : x; });
+}
+// The rows or columns (0-based) in closed groups. mine: what this page folds for itself (a reader's), {<group id>: closed}.
+export function foldedLines(sheet, axis, mine = null) {
+  const out = new Set();
+  for (const g of sheet?.groups || []) {
+    if (axisOf(g.range) !== axis || !(mine?.[g.id] ?? g.closed)) continue;
+    const x = parseRange(g.range);
+    for (let i = axis === "rows" ? x.r1 : x.c1; i <= (axis === "rows" ? x.r2 : x.c2); i++) out.add(i);
+  }
+  return out;
+}
+
+// How many groups each row or column (0-based) is in: Map(index -> level).
+export function groupLevels(sheet, axis) {
+  const out = new Map();
+  for (const g of sheet?.groups || []) {
+    if (axisOf(g.range) !== axis) continue;
+    const x = parseRange(g.range);
+    for (let i = axis === "rows" ? x.r1 : x.c1; i <= (axis === "rows" ? x.r2 : x.c2); i++) out.set(i, (out.get(i) || 0) + 1);
+  }
+  return out;
+}
+// The groups that say the same: lines is Map(index -> {level, hidden, mark: a closed group is beside it}), before: whether
+// the mark is on the line before a group, else the one behind it. Gives [{id, range, closed?}], the outer ones first.
+export function groupsFrom(lines, axis, before) {
+  const at = [...lines.keys()].filter((i) => lines.get(i).level > 0).sort((a, b) => a - b), out = [], shut = [];
+  for (let d = 1; d <= 7; d++) for (let i = 0; i < at.length; i++) {
+    if (lines.get(at[i]).level < d) continue;
+    let j = i;
+    while (j + 1 < at.length && at[j + 1] === at[j] + 1 && lines.get(at[j + 1]).level >= d) j++;
+    const a = at[i], b = at[j], hidden = at.slice(i, j + 1).every((x) => lines.get(x).hidden);
+    const closed = hidden && (!!lines.get(before ? a - 1 : b + 1)?.mark || !shut.some((x) => a >= x[0] && b <= x[1]));
+    if (closed) shut.push([a, b]);
+    out.push({ id: `${axis[0]}${out.length + 1}`, range: axis === "rows" ? `${a + 1}:${b + 1}` : `${colName(a)}:${colName(b)}`, ...(closed ? { closed: true } : {}) });
+    i = j;
+  }
+  return out;
+}
+
+function moveOp(model, op, R, axis) {
+  const s = sheetOf(model, op.sheet), rows = axis === "rows", last = rows ? MAX_ROWS : MAX_COLS, count = posInt(op.count);
+  const at = rows ? rowOf(op.at) : colOf(op.at), to = op.to === last + 1 ? last : rows ? rowOf(op.to, "to") : colOf(op.to, "to");
+  if (at + count > last) fail(`there are only ${last} ${rows ? "rows" : "columns"}`);
+  if (to >= at && to <= at + count) return { sheet: s.id, at: op.at };
+  shiftSheet(model, s.id, axis, at, count, R, to);
+  const now = shiftIndex(at, at, count, to);
+  return { sheet: s.id, at: rows ? now + 1 : colName(now) };
+}
+
 function sizeOp(model, op, R, axis, field) {
   const s = sheetOf(model, op.sheet);
   const S = model.sheets[s.id];
@@ -1636,16 +2023,33 @@ export function filterTest(f) {
   return (v, text) => tests.every((t) => t(v, text));
 }
 
-// show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide.
-export function filteredRows(sheet, sid, show) {
+// What a view says of a table in the range g: {filters: [[column index, filter]], query, sort: [{c, desc}]}, without the
+// columns that are no longer the table's.
+export function viewOf(x, g) {
+  const own = (k) => { const c = colIndex(k); return c >= g.c1 && c <= g.c2 ? c : -1; };
+  return {
+    filters: Object.entries(x.filters || {}).map(([k, f]) => [own(k), f]).filter(([c]) => c >= 0), query: x.query || "",
+    sort: (x.sort || []).map((k) => ({ c: own(k.col), desc: !!k.desc })).filter((k) => k.c >= 0),
+  };
+}
+// What everyone sees of a table, as a view says it.
+export function sharedView(t) {
+  const g = parseRange(t.range);
+  return { ...(t.filters ? { filters: Object.fromEntries(Object.entries(t.filters).map(([k, f]) => [colName(g.c1 + Number(k)), f])) } : {}), ...(t.query ? { query: t.query } : {}) };
+}
+
+// show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide. view: {tables}, what is seen of
+// the tables it names instead of what everyone sees; by default the page's own (sheet.mine), null for everyone's.
+export function filteredRows(sheet, sid, show, view = sheet.mine) {
   const hidden = new Set();
   for (const t of sheet.tables || []) {
-    if (!t.filters && !t.query) continue;
-    const g = parseRange(t.range);
-    if (!g) continue;
+    const g = parseRange(t.range), x = view?.tables?.[t.id];
+    if (!g || (!x && !t.filters && !t.query)) continue;
+    const { filters, query } = viewOf(x || sharedView(t), g);
+    if (!filters.length && !query) continue;
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
-    const tests = Object.entries(t.filters || {}).map(([k, f]) => [g.c1 + Number(k), filterTest(f)]);
-    const q = t.query ? String(t.query).toLowerCase() : null;
+    const tests = filters.map(([c, f]) => [c, filterTest(f)]);
+    const q = query ? String(query).toLowerCase() : null;
     for (let r = r0; r <= g.r2; r++) {
       let ok = true;
       for (const [c, test] of tests) { const s = show(sid, r, c); if (!test(s.value, s.text)) { ok = false; break; } }
@@ -1654,4 +2058,39 @@ export function filteredRows(sheet, sid, show) {
     }
   }
   return hidden;
+}
+
+// rows in the order of their values in the columns keys ([{c, desc}]), the first first: empty ones last either way, and
+// equal ones as they were. value(r, c).
+function sortedRows(rows, keys, value) {
+  return rows.map((r, i) => ({ r, i, keys: keys.map((k) => value(r, k.c)) })).sort((a, b) => {
+    for (let i = 0; i < keys.length; i++) {
+      const x = a.keys[i], y = b.keys[i], ex = x == null || x === "", ey = y == null || y === "";
+      if (ex !== ey) return ex ? 1 : -1;
+      const k = compareValues(x, y);
+      if (k) return keys[i].desc ? -k : k;
+    }
+    return a.i - b.i;
+  }).map((x) => x.r);
+}
+// The order someone sees a sheet's tables in who sorts them for themselves: [{table, at: the first row, rows: the row at
+// each place from there}]. No cell moves. A table with a merge over more than one of its rows stays as it is. value(r, c).
+export function viewOrder(sheet, value, view = sheet.mine) {
+  const out = [];
+  for (const t of sheet.tables || []) {
+    const x = view?.tables?.[t.id], g = x && parseRange(t.range);
+    if (!g) continue;
+    const { sort } = viewOf(x, g), r1 = g.r1 + (t.header !== false ? 1 : 0), r2 = lastDataRow(sheet, g, r1);
+    if (!sort.length || r2 <= r1 || sortBlocked(sheet, t)) continue;
+    const rows = upTo(r1, r2), order = sortedRows(rows, sort, value);
+    if (out.some((o) => o.at <= r2 && o.at + o.rows.length > r1)) continue;    // a row can't follow two tables side by side
+    if (order.some((r, i) => r !== rows[i])) out.push({ table: t.id, at: r1, rows: order });
+  }
+  return out;
+}
+// Why a table can't be sorted for one person: the rows move on the screen, and so does all that is beside it on them.
+export function sortBlocked(sheet, t) {
+  const g = parseRange(t.range), r1 = g.r1 + (t.header !== false ? 1 : 0);
+  for (const m of sheet.merges || []) { const x = parseRange(m); if (x.r2 > x.r1 && x.r1 <= g.r2 && x.r2 >= r1) return `the merged cells ${m} run over more than one of its rows`; }
+  return sheet.frozen?.rows > r1 && sheet.frozen.rows <= g.r2 ? "some of its rows are frozen" : null;
 }

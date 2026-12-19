@@ -176,6 +176,11 @@ function makeUp({ int, pick, maybe }, who, kinds, m) {
     clear: () => ({ op: "cells.clear", sheet, range, what: "all" }),
     insert: () => ({ op: `${axis}.insert`, sheet, at: int(1, 6), count: int(1, 3) }),
     delete: () => ({ op: `${axis}.delete`, sheet, at: int(1, 5), count: int(1, 2) }),
+    moveRows: () => ({ op: `${axis}.move`, sheet, at: int(1, 5), count: int(1, 2), to: int(1, 8) }),
+    group: () => ({ op: `${axis}.group`, sheet, at: int(2, 5), count: int(1, 3), id: `g${who}${n++}` }),
+    fold: () => ({ op: `${axis}.fold`, sheet, closed: maybe(0.6) }),
+    ungroup: () => ({ op: `${axis}.ungroup`, sheet, at: int(2, 5), count: int(1, 2) }),
+    view: () => ({ op: "view.add", sheet, id: `v${n++}`, name: word(), tables: { t0: { filters: { [pick(["A", "B", "C"])]: { values: ["x"] } }, sort: [{ col: pick(["A", "D"]) }] } } }),
     size: () => ({ op: `${axis}.resize`, sheet, at: int(1, 6), size: int(20, 300) }),
     merge: () => ({ op: "merge", sheet, range }),
     table: () => ({ op: "table.add", sheet, id: `t${n++}`, range: `${at}:${addr(r + 2, c + 1)}` }),
@@ -195,12 +200,12 @@ function batch(d, who, kinds, m) {
   for (let i = d.int(1, 3); i--;) { const op = makeUp(d, who, kinds, trial); try { applySheetOps(trial, [clone(op)]); ops.push(op); } catch {} }
   return [who, ...ops];
 }
-const EDITS = ["set", "set", "formula", "format", "clear", "size", "merge", "table", "chart", "name"], MOVES = ["insert", "insert", "delete"], SHEETS = ["addSheet", "deleteSheet", "move"];
+const EDITS = ["set", "set", "formula", "format", "clear", "size", "merge", "table", "chart", "name", "group", "ungroup", "fold", "view"], MOVES = ["insert", "insert", "delete"], SHEETS = ["addSheet", "deleteSheet", "move"];
 
 test("nobody else wrote: the book is exactly as before, and the undo taken back gives the change again", () => {
   for (let seed = 1; seed <= 120; seed++) {
     const d = dice(seed), s = story(BASE), before = clone(s.m);
-    for (let i = d.int(1, 4); i--;) s.undo = go(s.m, s.undo, [batch(d, "agent", [...EDITS, ...MOVES, ...SHEETS, "rename", "sort", "cut"], s.m)]);
+    for (let i = d.int(1, 4); i--;) s.undo = go(s.m, s.undo, [batch(d, "agent", [...EDITS, ...MOVES, "moveRows", "moveRows", ...SHEETS, "rename", "sort", "cut"], s.m)]);
     const r = takeBack(s);
     assert.deepEqual([r.asked, sorted(r.m)], [[], sorted(before)], `story ${seed}`);
     assert.deepEqual(sorted(takeBack({ m: r.m, undo: r.back }).m), sorted(s.m), `story ${seed}, back`);
@@ -227,7 +232,8 @@ test("whatever a person did before, between and after stays, beside the same cel
   let asked = 0, followed = 0;
   for (let seed = 1; seed <= 250; seed++) {
     const d = dice(seed * 7919), s = story(BASE), say = `story ${seed}`;
-    const agent = [...EDITS, ...MOVES, ...MOVES, ...(seed % 3 ? [] : [...SHEETS, "rename"])], me = ["set", "set", "formula", "format", "size", "merge", "table", "chart", ...MOVES];
+    const turns = seed % 2 === 0;         // the agent moves rows too: taken back, they are beside others again
+    const agent = [...EDITS, ...MOVES, ...MOVES, ...(turns ? ["moveRows", "moveRows"] : []), ...(seed % 3 ? [] : [...SHEETS, "rename"])], me = ["set", "set", "formula", "format", "size", "merge", "table", "chart", "view", ...MOVES, "moveRows"];
     for (let i = d.int(2, 5); i--;) s.undo = go(s.m, s.undo, [d.maybe(0.5) ? batch(d, "agent", agent, s.m) : batch(d, "me", me, s.m)]);
     const r = takeBack(s), was = words(s.m), now = words(r.m);
     asked += r.asked.length ? 1 : 0;
@@ -235,7 +241,7 @@ test("whatever a person did before, between and after stays, beside the same cel
       if (!word.startsWith("me") || !a) continue;
       const b = now.get(word);
       assert.ok(b, `${say}: ${word} is gone`);
-      for (const [beside, x] of was) {
+      if (!turns) for (const [beside, x] of was) {
         const y = now.get(beside);
         if (!x || !y || x.sheet !== a.sheet) continue;
         assert.deepEqual([y.sheet === b.sheet, Math.sign(y.r - b.r), Math.sign(y.c - b.c)], [true, Math.sign(x.r - a.r), Math.sign(x.c - a.c)], `${say}: ${word} and ${beside}`);
@@ -246,7 +252,7 @@ test("whatever a person did before, between and after stays, beside the same cel
       if (read && now.get(read)) { followed++; assert.equal(reads(r.m).get(tag), read, `${say}: ${tag}`); }
     }
     // Colours and charts too: each says whose it is.
-    const marks = (m) => new Set(JSON.stringify(m.sheets).match(/"(fill|title)":"me \d+"/g));
+    const marks = (m) => new Set(JSON.stringify(m.sheets).match(/"(fill|title|name)":"me \d+"/g));
     for (const x of marks(s.m)) assert.ok(marks(r.m).has(x), `${say}: ${x}`);
     assert.deepEqual(sorted(takeBack({ m: r.m, undo: r.back }).m), sorted(s.m), `${say}, back`);
   }
