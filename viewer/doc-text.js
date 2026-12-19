@@ -78,8 +78,9 @@ export function plainText(title, blocks) {
 export function outwardLinks(blocks, origin = "") {
   const fix = (list) => (list || []).map((r) => {
     if (!r.link) return r;
-    if (/^\/(?!\/)/.test(r.link) && origin) return { ...r, link: origin.replace(/\/$/, "") + r.link };
-    if (/^#(person|tab)=/.test(r.link)) { const { link, tip, ...rest } = r; return rest; }
+    const ours = /^\/(?!\/)/.test(r.link);
+    if (ours && origin) return { ...r, link: origin.replace(/\/$/, "") + r.link };
+    if (ours || /^#(person|tab)=/.test(r.link)) { const { link, tip, ...rest } = r; return rest; }
     return r;
   });
   return blocks.map((b) => (b.inl ? { ...b, inl: fix(b.inl) } : b.rows ? { ...b, rows: b.rows.map((r) => r.map(fix)) } : b));

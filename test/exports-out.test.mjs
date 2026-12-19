@@ -52,6 +52,20 @@ test("a word no column can hold breaks, the others don't", () => {
   assert.match(h, /<td>short/);
 });
 
+test("a link to another render says no address of this computer", async () => {
+  assert.equal(outwardLinks(parseDoc("[Budget](/a/x1)\n"), "")[0].inl[0].link, undefined);
+  const a = await api("POST", "/api/artifacts", { type: "doc", title: "Links" });
+  await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "See [the budget](/a/abc123).\n\n| A |\n| --- |\n| [cell](/a/abc123) |\n" });
+  for (const f of ["html", "txt", "docx"]) {
+    const b = await bytes(`/api/artifacts/${a.id}/doc/export?format=${f}`), all = f === "docx" ? Object.values(unzip(b)).join("") : b.toString();
+    assert.match(all, /the budget/);
+    assert.doesNotMatch(all, /127\.0\.0\.1|localhost|\/a\/abc123/, f);
+  }
+});
+
+const RPR = ["rStyle", "rFonts", "b", "i", "strike", "color", "sz", "szCs", "u", "shd", "vertAlign", "rtl", "lang"];
+const PPR = ["pStyle", "keepNext", "numPr", "pBdr", "shd", "bidi", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"];
+
 test("PDF: a long word doesn't make the whole doc smaller, or go past the paper", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "doc", title: "Long" }), pdf = `/api/artifacts/${a.id}/doc/export?format=pdf`;
   const scaleOf = (b) => { for (const m of b.toString("latin1").matchAll(/stream\r?\n/g)) { try { const s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"), k = /^\s*([\d.]+) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm/.exec(s); if (k) return Number(k[1]); } catch {} } return null; };
