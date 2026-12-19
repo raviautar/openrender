@@ -113,3 +113,23 @@ test("a file fills too; what can't be read changes nothing; a formula in it stay
   assert.deepEqual([val("A3"), X.G.sheet().sources.length], [null, 0]);
   await p.stop();
 });
+
+test("someone gives it another address while the old one is read: what came is not put in", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  const X = hooks.X;
+  csv = "Name,Amount\nAnn,12\n";
+  const { id } = await X.sources.fill({ url, at: { r: 1, c: 1 } });
+  await saved(p);
+  csv = "Name,Amount\nBo,13\n";
+  let open;
+  const held = new Promise((ok) => { open = ok; });
+  net.gate = async (u, o, go) => { if (u.includes("/pull")) await held; return go(); };
+  const go = X.sources.refresh(id);
+  X.apply([{ op: "source.update", source: id, url: url + "?other" }]);
+  open();
+  assert.equal(await go, null);
+  net.gate = null;
+  assert.equal(val("B3"), "Ann");
+  assert.match(document.body.textContent, /somewhere else by now/);
+  await p.stop();
+});

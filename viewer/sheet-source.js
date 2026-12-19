@@ -63,7 +63,7 @@ export function createSources(X, { redraw }) {
     let grewOk = false, guarded = false, over = false;
     for (;;) {
       const x = was?.(), S = G.model.sheets[sid];
-      if (!S || (was && !x) || at?.gone) { toast("Nothing changed: the range is gone", { error: true }); return null; }
+      if (!S || (was && !x) || at?.gone) { toast(was && find(sid, op.source) ? "Nothing changed: it fills from somewhere else by now. Refresh it again." : "Nothing changed: the range is gone", { error: true }); return null; }
       const g = x ? parseRange(x.range) : { r1: at.r, c1: at.c, r2: at.r - 1, c2: at.c };
       const { to, hit } = fillOver(S, got.values, g);
       const grew = !!x && sourceGrew(x), fresh = hit.filter((a) => !yes.has(a));
@@ -79,7 +79,7 @@ export function createSources(X, { redraw }) {
       if (!out) return null;
       if (sid === G.sid) redraw();
       const n = got.values.length - 1;
-      toast(`${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} from ${op.url || x?.url ? nameOf({ kind: "url", url: op.url || x.url }) : op.name || x?.name}${got.truncated ? ", the first 50,000" : ""}`);
+      toast(`${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} from ${op.url || x?.url ? nameOf({ kind: "url", url: op.url || x.url }) : op.name || x?.name}${got.truncated ? ", the first 50,000" : ""}${got.message ? `. ${got.message}` : ""}`, got.message ? { ms: 8000 } : {});
       return out.results[0];
     }
   }
@@ -110,7 +110,11 @@ export function createSources(X, { redraw }) {
       }
       const got = await pull(what);
       if (!got) return null;
-      const r = await put(sid, got, { op: "source.fill", source: id, ...(what.file ? { name: what.file.name } : url ? { url } : {}) }, () => find(sid, id));
+      const r = await put(sid, got, { op: "source.fill", source: id, ...(what.file ? { name: what.file.name } : url ? { url } : {}) }, () => {
+        const now = find(sid, id);
+        // someone gave it another address while the old one was read: what came is not what it fills from
+        return now && (now.kind !== x.kind || (now.url !== x.url && !url)) ? null : now;
+      });
       if (r && handle) shelf.put(key(id), handle);
       return r;
     } finally { busy.delete(id); place(); }

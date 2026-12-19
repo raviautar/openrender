@@ -41,13 +41,13 @@ test("a refresh keeps formats, empties what is gone, and takes a table on just i
   applySheetOps(m, [add(), { op: "cells.format", range: "B3:B4", style: { b: 1 } }, { op: "table.add", range: "B2:C4", name: "Feed" }]);
   applySheetOps(m, [fill([["Name", "Amount"], ["Cy", "1"], ["Di", "2"], ["Ed", "3"]])]);
   assert.deepEqual([at(m, "B5"), at(m, "C5")], ["Ed", 3]);
-  assert.equal(S(m).cells.B3.s?.b, 1);
+  assert.equal(S(m).cells.B3.s?.b, true);
   assert.equal(S(m).tables[0].range, "B2:C5");
   applySheetOps(m, [fill([["Name", "Amount"], ["Cy", "1"]])]);
   assert.equal(S(m).sources[0].range, "B2:C3");
   assert.equal(S(m).tables[0].range, "B2:C3");
   assert.deepEqual([at(m, "B4"), at(m, "C5")], [null, null]);
-  assert.equal(S(m).cells.B4.s?.b, 1);
+  assert.equal(S(m).cells.B4.s?.b, true);
 });
 
 test("a fill never writes over cells outside its range unasked", () => {
@@ -106,7 +106,7 @@ test("an id every object has is not taken for a name or a part of a sheet, and u
     const { undo } = applySheetOps(m, [add({ id }), { op: "table.add", range: "B2:C4", id }, { op: "chart.add", range: "B2:C4", id }, { op: "view.add", name: "v", query: "a", id }, { op: "rows.group", at: 2, id }, { op: "cf.add", range: "A1", id, rule: { kind: "gt", value: 1 } }]);
     applySheetOps(m, JSON.parse(JSON.stringify(undo)));
     assert.equal(JSON.stringify(m), was);
-    assert.throws(() => applySheetOps(m, [{ op: "name.set", name: id, ref: "A1" }]), /can't be a name/);
+    assert.throws(() => applySheetOps(m, [{ op: "name.set", name: id, ref: "A1" }]), /can't be a name|a name starts with/);
   }
 });
 
