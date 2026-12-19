@@ -326,6 +326,28 @@ test("a dashboard: columns and filters called constructor", () => {
   }
 });
 
+// ---------- design systems
+
+test("a design system: themes, families, sets and files called constructor", async () => {
+  const t = parseTokens({ color: { themes: ["light", "constructor"], tokens: [{ name: "ink", value: { light: "#111111" } }, { name: "ground", value: { light: "#ffffff", constructor: "#000000" } }, { name: "text", value: "{ink}" }] },
+    type: { groups: [{ name: "Body", family: "constructor", styles: [{ name: "body", fontSize: "16px" }] }] } });
+  const css = compileCss(t);
+  assert.doesNotMatch(css, /undefined|native code/);
+  assert.match(css, /\[data-theme="constructor"\] \{\n  --ground: #000000;/);
+  assert.equal(parseTokens({ type: { families: { constructor: "Inter, sans-serif" } } }).type.families.constructor, "Inter, sans-serif");
+  assert.deepEqual(assetsOf(["assets/Logos/a.svg"], { groups: ["constructor"], assetGroups: {} }).map((g) => g.name), ["Logos"]);
+
+  const id = await make("design-system"), files = (f) => api("POST", `artifacts/${id}/ds/files`, `{"files":${f},"as":"agent","name":"A"}`);
+  ok(await files('{"__proto__":{"base64":"AAEC"},"constructor":{"base64":"AAEC"},"notes.md":"# One"}'));
+  olderVersion(path.join(S.dataDir, "artifacts", id, ".ds-history", "index.json"));
+  ok(await files('{"__proto__":null,"toString":{"base64":"AAEC"}}'));
+  const vs = ok(await api("GET", `artifacts/${id}/ds/versions`));
+  ok(await api("POST", `artifacts/${id}/ds/versions/${vs[1].id}/restore`, {}));
+  const there = ok(await api("GET", `artifacts/${id}/ds`)).files.map((f) => f.path);
+  assert.ok(there.includes("__proto__") && there.includes("constructor"), "what the version held is back");
+  assert.ok(!there.includes("toString"), "what it didn't hold is gone");
+});
+
 // ---------- looks, links and words in files
 
 test("names in files that pick from a list of ours", () => {
