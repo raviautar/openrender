@@ -22,7 +22,7 @@ export function createGroups(X) {
   const { G, grid } = X, host = grid.over.parentElement, stage = host.parentElement;
   const strips = { rows: document.createElement("div"), cols: document.createElement("div") };
   for (const axis of ["rows", "cols"]) {
-    strips[axis].className = `sx-strip ${axis}`;
+    strips[axis].className = `sx-folds ${axis}`;
     strips[axis].hidden = true;
     stage.append(strips[axis]);
     strips[axis].addEventListener("click", (e) => {
@@ -130,13 +130,15 @@ export function createGroups(X) {
     };
     const end = (ok) => {
       clearInterval(scroll);
-      removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", stop); removeEventListener("keydown", key, true);
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", stop); removeEventListener("keydown", key, true); sc.removeEventListener("contextmenu", held); X.onMoved.delete(held);
       line.remove(); ghost.remove(); document.body.classList.remove("sx-moving");
       if (ok && on && to != null) move(rows ? "rows" : "cols", a, count, to);
       done(on);
     };
-    const up = () => end(true), stop = () => end(false), key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); on = true; end(false); } };
+    const up = () => end(true), stop = () => end(false), held = () => { on = true; end(false); }, key = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); on = true; end(false); } };
     addEventListener("pointermove", mv); addEventListener("pointerup", up); addEventListener("pointercancel", stop); addEventListener("keydown", key, true);
+    // a finger that rests opens the menu of all that is selected, and rows that others move are no longer the ones picked up
+    sc.addEventListener("contextmenu", held); X.onMoved.add(held);
     return true;
   }
   // A finger on a selected header carries it too, rather than scrolling the grid.

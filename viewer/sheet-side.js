@@ -8,7 +8,7 @@ import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
-import { CHART_TYPES, followAnchor, replacements } from "./sheet-ops.js";
+import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
 import { editText } from "./sheet-format.js";
 import { toDelimited } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
@@ -279,6 +279,7 @@ export function createSide(X) {
   // moved is in the comments the server sends).
   function moved(trail, mine = true) {
     if (!trail.length) return;
+    followFound(trail);
     if (mine) { for (const t of cellThreads()) t.anchor = followAnchor(t.anchor, trail); rebuildMarks(); renderPanel(); }
     if (!cardFor?.new) return;
     const { sid, a } = cardFor.new, an = followAnchor({ sheet: sid, cell: a }, trail), key = draftKey();
@@ -324,7 +325,7 @@ export function createSide(X) {
     const key = draftKey();
     if (!ta || !key) return;
     if (drafts.has(key)) { ta.value = drafts.get(key); ta.setSelectionRange(ta.value.length, ta.value.length); }
-    ta.addEventListener("input", () => { if (ta.value.trim()) drafts.set(key, ta.value); else drafts.delete(key); });
+    ta.addEventListener("input", () => { const key = draftKey(); if (ta.value.trim()) drafts.set(key, ta.value); else drafts.delete(key); });
   }
   function placeCard() {
     if (card.hidden || !cardFor) return;
@@ -551,6 +552,7 @@ export function createSide(X) {
         const r = await res.json();
         if (!res.ok) throw new Error(r.error || res.statusText);
         busy.remove();
+        await X.settled();      // the sheet is read once our own edits are in
         await X.refetch();
         const target = r.sheet || r.sheets?.[0]?.id;
         if (target && G.model.sheets[target]) X.switchSheet(target);
@@ -617,6 +619,12 @@ export function createSide(X) {
 
   // ---------- find and replace: in this tab, every tab or what is selected; in what cells show and, asked to, in formulas
 
+  let found = { hits: [], opts: {} };      // what the last search gave, and where it looked
+  function followFound(trail) {
+    for (const h of found.hits) { const an = h.a && followAnchor({ sheet: h.sid, cell: h.a }, trail); if (!an || an.cell === h.a && !an.gone) continue; h.a = an.gone ? null : an.cell; if (h.a) Object.assign(h, parseAddr(h.a)); }
+    const { opts } = found;
+    for (const s of opts.ranges ? trail : []) if (s.axis && s.sheet === opts.sid) opts.ranges = opts.ranges.map((g) => parseRange(shiftRangeText(rangeText(g), s.axis, s.at, s.count, s.to) || "")).filter(Boolean);
+  }
   // Where to look, as the parts of a cells.replace: rows out of sight in a filter are left alone, as by a paste.
   function scopes(opts) {
     if (opts.scope === "sel") return [{ sheet: opts.sid ?? G.sid, range: (opts.ranges || X.selRanges().map(X.clip)).map(rangeText), ...X.hiddenRows(G.sid) }];
@@ -640,11 +648,12 @@ export function createSide(X) {
         else if (opts.formulas && cell.f && fits(cell.f)) hits.push({ p, a, t: cell.f });
       }
       hits.sort((x, y) => x.p.r - y.p.r || x.p.c - y.p.c);
-      for (const h of hits.slice(0, 2000)) out.push({
-        sid, a: h.a, r: h.p.r, c: h.p.c, label: `${h.a}: ${h.t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null,
-        go: () => { if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.p.r, h.p.c); X.reveal(h.p.r, h.p.c); },
-      });
+      for (const { a, p, t } of hits.slice(0, 2000)) {
+        const h = { sid, a, ...p, label: `${a}: ${t}`, pageName: G.model.book.sheets.length > 1 ? X.sheetName(sid) : null, go: () => { if (!h.a) return; if (G.sid !== sid) X.switchSheet(sid); X.setSel(h.r, h.c); X.reveal(h.r, h.c); } };
+        out.push(h);
+      }
     }
+    found = { hits: out, opts };
     return out;
   }
   // The match that comes after another, tab by tab in the order find goes through them.
@@ -652,12 +661,13 @@ export function createSide(X) {
   // One match or all of them, as one step back -> how many were changed, or null when nothing may be.
   async function replaceIn(q, words, all, hit, opts = {}) {
     if (G.readOnly) { toast("This sheet can't be edited here", { error: true }); return null; }
-    const how = { op: "cells.replace", find: q, replace: words, in: opts.formulas ? "both" : "values", ...(opts.matchCase ? { matchCase: true } : {}), ...(opts.whole ? { whole: true } : {}) };
+    if (!all && !hit.a) return 0;       // its row or column is gone
+    const still = X.still(), how = { op: "cells.replace", find: q, replace: words, in: opts.formulas ? "both" : "values", ...(opts.matchCase ? { matchCase: true } : {}), ...(opts.whole ? { whole: true } : {}) };
     const ops = all ? scopes(opts).map((at) => ({ ...how, ...at })) : [{ ...how, sheet: hit.sid, range: hit.a }];
     const found = ops.map((op) => replacements(G.model, op)), list = found.flatMap((f) => f.list), kept = found.flatMap((f) => f.kept);
     const said = kept.length ? ` ${kept.length === 1 ? `The formula in ${kept[0]} was` : `${kept.length} formulas were`} left as ${kept.length === 1 ? "it is: it" : "they are: they"} wouldn't work any more.` : "";
     if (!list.length) { if (said) toast(said.trim()); return 0; }
-    if (list.some((x) => { const p = parseAddr(x.a); return X.isProtected(p.r, p.c, x.sid); }) && !(await confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they are not changed by mistake.", confirm: "Change them" }))) return null;
+    if (list.some((x) => { const p = parseAddr(x.a); return X.isProtected(p.r, p.c, x.sid); }) && !(await confirmDialog({ title: "Change protected cells?", body: "Some of these cells are protected so they are not changed by mistake.", confirm: "Change them" }) && still())) return null;
     const out = X.apply(ops.filter((op, i) => found[i].list.length));
     if (!out) return null;
     const n = list.reduce((s, x) => s + x.n, 0);

@@ -11,11 +11,11 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime } from "./ui.js";
 import { K } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, shiftSteps, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
@@ -141,8 +141,18 @@ export async function startSheet(A, ctx) {
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
-    focus: () => focusSink(), settled,
+    focus: () => focusSink(), settled, shownRuns,
   };
+  // While something is asked or read, others may move rows and columns. pin({r, c}): a cell that goes along (gone: it was
+  // deleted), until unpin(it). still() -> ask(): whether none were moved on this tab since; if some were, it says that
+  // nothing was done.
+  // onMoved: told when they are.
+  const pins = new Set();
+  let timesMoved = 0;
+  X.onMoved = new Set();
+  X.pin = (at) => { at.sid ??= G.sid; pins.add(at); return at; };
+  X.unpin = (at) => pins.delete(at);
+  X.still = () => { const n = timesMoved; return () => n === timesMoved || (toast("Someone moved rows or columns meanwhile, so nothing was changed. Try again.", { error: true }), false); };
   // What everyone's filters hide of a tab: charts go by that, as SUBTOTAL does.
   X.hiddenForAll = () => (G.sheet() ? filteredRows(G.sheet(), G.sid, (sid, r, c) => G.engine.show(sid, r, c), null) : new Set());
   // What this person sees of the tables for themselves (sheet-mine.js): read back before anything is drawn.
@@ -302,6 +312,7 @@ export async function startSheet(A, ctx) {
     });
   }
 
+  let lastStep = null;       // the step the last apply made, if it made one
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
   function apply(ops, { record = true, sel = null, refused = "" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
@@ -314,10 +325,12 @@ export async function startSheet(A, ctx) {
     afterLocal(out.changed);
     let entry = null;
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
+    lastStep = entry;
     out.batch = send(ops, entry);
     return out;
   }
-  // more ops that belong to the last undo step (a table made from what was just typed, say)
+  // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
+  // none was
   function applyMore(ops) {
     ops = withIds(ops);
     let out;
@@ -325,8 +338,8 @@ export async function startSheet(A, ctx) {
     for (const sh of out.changed.shifts) { shiftClip(sh); followOrder(sh); }
     side.moved(out.changed.trail);
     afterLocal(out.changed);
-    const last = U.undo.at(-1);
-    if (last) last.undo = [...out.undo, ...last.undo];
+    if (lastStep && U.undo.at(-1) === lastStep) lastStep.undo = [...out.undo, ...lastStep.undo];
+    else if (out.undo.length) { U.undo.push((lastStep = { undo: out.undo, sid: G.sid, sel: snapSel() })); U.redo = []; send(ops, lastStep); return out; }
     send(ops);
     return out;
   }
@@ -465,15 +478,39 @@ export async function startSheet(A, ctx) {
     const names = new Map(model.book.sheets.map((s) => [s.id, s.name]));
     for (const s of d.book.sheets) if (names.has(s.id) && names.get(s.id) !== s.name) for (const steps of stacks) shiftSteps(model, steps, { sheet: s.id, from: names.get(s.id), to: s.name });
   }
-  // Rows or columns someone else put in or took out: the cell being typed in, the selection and what was copied go
-  // along with their cells.
+  // Rows or columns someone else put in or took out: the cell being typed in, the cells its formula reads, the selection
+  // and what was copied go along with their cells. A menu or a drag is about the cells as they were: it ends.
   function followShift(sh) {
+    if (G.sid === sh.sheet) {
+      timesMoved++;
+      closeMenu();
+      menus.closePop();
+      if (drag && drag.kind !== "cells") { drag = null; G.fillTo = null; }
+      for (const fn of [...X.onMoved]) fn();
+    }
     side.moved([sh], false);
     shiftClip(sh);
     followOrder(sh);
     const k = sh.axis === "rows" ? "r" : "c";
-    if (G.editing?.sid === sh.sheet) G.editing[k] = shiftIndex(G.editing[k], sh.at, sh.count, sh.to) ?? sh.at;
+    for (const p of new Set([...pins, G.editing])) {
+      if (p?.sid !== sh.sheet) continue;
+      const i = p.gone ? null : shiftIndex(p[k], sh.at, sh.count, sh.to);
+      if (i == null) p.gone = true;
+      p[k] = i ?? Math.min(p[k], sh.at);
+    }
+    if (G.editing) followTyping(sh);
     if (G.sid === sh.sheet) G.sel = movedSel(G.sel, sh);
+  }
+  function followTyping(sh) {
+    const E = G.editing, go = (t) => { try { return t.startsWith("=") ? shiftFormula(t, { ...sh, sheet: sheetName(sh.sheet), here: sheetName(E.sid) }) : t; } catch { return t; } };
+    E.orig = go(E.orig);
+    const el = E.from === "bar" ? inputEl : edText, was = el.value, now = go(was);
+    if (now === was) return;
+    const p = Math.max(0, Math.min(now.length, go(was.slice(0, el.selectionStart)).length));
+    edText.value = inputEl.value = now;
+    el.setSelectionRange(p, p);
+    E.point = null;
+    paintEdit();
   }
   function movedSel(sel, sh) {
     const k = sh.axis === "rows" ? "r" : "c", go = (i) => shiftIndex(i, sh.at, sh.count, sh.to) ?? sh.at;
@@ -547,10 +584,19 @@ export async function startSheet(A, ctx) {
     if (!e) return;
     e.toast?.remove();
     const out = apply(e.undo, { record: false, refused: `Can't ${verb} that: ` });
-    if (!out) return;
+    if (!out) { staysDone(from, e.undo); return; }
     if (!changes(out)) { toast(`Can't ${verb} that: it was changed since`, { error: true }); return; }
     to.push({ undo: out.undo, sid: e.sid, sel: e.sel, batch: out.batch });
     restoreSel(e.sel);
+  }
+  // A step that can't be taken back: the rows and columns it moved stay as they are, and the steps before it go by that.
+  function staysDone(steps, ops) {
+    for (const o of ops.slice().reverse()) {
+      if (o.op !== "undo.shift" && o.op !== "undo.move") continue;
+      const m = { sheet: o.sheet, axis: o.axis, ...(o.op === "undo.move" ? moveBack(o.at, o.count, o.to) : { at: o.at, count: -o.count }) };
+      shiftSteps(G.model, steps, m);
+      for (const s of steps) if (s.sel?.sid === m.sheet) s.sel = { ...s.sel, sel: movedSel(s.sel.sel, m) };
+    }
   }
   function undo() {
     if (G.editing) return cancelEdit();
@@ -684,7 +730,13 @@ export async function startSheet(A, ctx) {
     if (S.cells[addr(r, c)]?.protected) return true;
     return (S.protectedRanges || []).some((p) => { const g = parseRange(p); return g && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2; });
   }
+  // Whether these cells may be changed, asked where some are protected; not when others moved rows or columns meanwhile.
   async function guard(ranges = selRanges(), sid = G.sid) {
+    const still = X.still(), yes = await asked(ranges, sid);
+    return yes && still();
+  }
+  async function asked(ranges, sid) {
+    if (G.readOnly) return true;       // the edit itself says that it can't
     let hit = false;
     const S = G.model.sheets[sid];
     if (G.model.book.sheets.find((s) => s.id === sid)?.protected) hit = true;
@@ -951,16 +1003,16 @@ export async function startSheet(A, ctx) {
       updateBars(); focusSink();
       return true;
     }
+    const put = () => {
+      if (E.gone) { toast(`Not saved: the row or column you were typing in was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 }); return true; }
+      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : text;
+      const done = !!apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }], { sel: { sid: E.sid, sel: { r: E.r, c: E.c, ranges: [{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], end: { r: E.r, c: E.c } } } });
+      if (done) afterTyped(E.sid, E.r, E.c);
+      return done;
+    };
     if (text !== E.orig) {
-      const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)];
-      let val = text;
-      if (cell?.fmt === "@" && !text.startsWith("=")) val = { v: text };
-      if (isProtected(E.r, E.c, E.sid)) {
-        guard([{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], E.sid).then((yes) => { if (yes) { apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }]); afterTyped(E.sid, E.r, E.c); } });
-      } else {
-        ok = !!apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }], { sel: { sid: E.sid, sel: { r: E.r, c: E.c, ranges: [{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], end: { r: E.r, c: E.c } } } });
-        if (ok) afterTyped(E.sid, E.r, E.c);
-      }
+      if (!E.gone && isProtected(E.r, E.c, E.sid)) { X.pin(E); asked([{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], E.sid).then((yes) => { X.unpin(E); if (yes) put(); }); }
+      else ok = put();
     }
     if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
@@ -1347,7 +1399,9 @@ export async function startSheet(A, ctx) {
       if (!toRows.length || !fromRows.length) return;
       ops = [{ op: "cells.fill", from: rangeText(from), to: rangeText(to), fromRows: oneBased(fromRows), toRows: oneBased(toRows) }];
     }
-    if (apply(ops)) setSel(G.order.row(to.r1), to.c1, { ranges: runs });
+    if (!apply(ops)) return false;
+    setSel(G.order.row(to.r1), to.c1, { ranges: runs });
+    return true;
   }
 
   // column and row edges: drag to resize, double-click to fit
@@ -1375,15 +1429,16 @@ export async function startSheet(A, ctx) {
     const place = (v) => { const b = grid.cellBox(isCol ? 0 : idx, isCol ? idx : 0); if (isCol) { line.style.left = (b.x + v) + "px"; } else line.style.top = (b.y + v) + "px"; };
     let size = size0;
     place(size);
+    const stop = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); X.onMoved.delete(stop); line.remove(); };
     const mv = (ev) => { size = Math.max(isCol ? 20 : 12, size0 + ((isCol ? ev.clientX : ev.clientY) - start)); place(size); };
     const up = () => {
-      removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
-      line.remove();
+      stop();
       if (Math.round(size) === size0) return;
       apply([isCol ? { op: "cols.resize", at: colName(span[0]), count: span[1] - span[0] + 1, size: Math.round(size) } : { op: "rows.resize", at: span[0] + 1, count: span[1] - span[0] + 1, size: Math.round(size) }]);
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", up);
+    X.onMoved.add(stop);
   }
 
   // right-click: the cell menu, or a header's
@@ -1498,8 +1553,10 @@ export async function startSheet(A, ctx) {
         if (down) { from = g.r1 === g.r2 ? { ...g, r1: g.r1 - 1, r2: g.r1 - 1 } : { ...g, r2: g.r1 }; to = { ...g, r1: from.r1 }; }
         else { from = g.c1 === g.c2 ? { ...g, c1: g.c1 - 1, c2: g.c1 - 1 } : { ...g, c2: g.c1 }; to = { ...g, c1: from.c1 }; }
         if (from.r1 < 0 || from.c1 < 0) return;
+        // the row above is the one that shows there, not one a filter hides in between
+        if (down && g.r1 === g.r2) while (from.r1 > 0 && G.hiddenRows.has(G.order.row(from.r1))) to.r1 = from.r1 = from.r2 = from.r1 - 1;
         const keep = snapSel();
-        fill(from, to).then(() => restoreSel(keep));
+        fill(from, to).then((done) => done && restoreSel(keep));
         return;
       }
     }
@@ -1510,7 +1567,7 @@ export async function startSheet(A, ctx) {
     if (k === " " && X.cell(G.sel.r, G.sel.c)?.type === "checkbox") { e.preventDefault(); toggleCheck(G.sel.r, G.sel.c); return; }
     if (!mod && !e.altKey && k.length === 1) {
       e.preventDefault();
-      if (k === "@") { menus.atMenu(); return; }
+      if (k === "@" && !G.readOnly) { menus.atMenu(); return; }
       const cell = X.cell(G.sel.r, G.sel.c);
       if (cell?.type === "checkbox") return;
       if (isProtected(G.sel.r, G.sel.c)) { guard([{ r1: G.sel.r, c1: G.sel.c, r2: G.sel.r, c2: G.sel.c }]).then((y) => y && startEdit({ text: k, origin: "type" })); return; }
@@ -1753,7 +1810,7 @@ export async function startSheet(A, ctx) {
   // A cell still open when the page goes is saved as it stands; one that can't be (a formula half typed, a protected
   // cell) asks first.
   const typed = () => { const E = G.editing; return !!E && edText.value !== E.orig; };
-  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(t); } catch { return false; } return true; };
+  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(t); } catch { return false; } return true; };
   bindSaveQueue(Q, {
     before() { if (typed() && savable()) commitEdit(); },
     draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[closeBrackets(edText.value)]] }]; },

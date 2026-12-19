@@ -302,18 +302,18 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 .sx-views.on { color: var(--accent); }
 
 /* ---------- groups that fold: the strips beside the row numbers and above the column letters */
-.sx-strip { position: absolute; z-index: 3; overflow: hidden; background: var(--stage); }
-.sx-strip[hidden] { display: none; }
-.sx-strip.rows { left: 0; top: 0; bottom: 0; border-right: 1px solid var(--line); }
-.sx-strip.cols { left: 0; right: 0; top: 0; border-bottom: 1px solid var(--line); }
-.sx-strip i { position: absolute; box-sizing: border-box; pointer-events: none; }
-.sx-strip.rows i { border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); }
-.sx-strip.cols i { border-top: 1.5px solid var(--line-strong); border-right: 1.5px solid var(--line-strong); }
-.sx-strip button {
+.sx-folds { position: absolute; z-index: 3; overflow: hidden; background: var(--stage); }
+.sx-folds[hidden] { display: none; }
+.sx-folds.rows { left: 0; top: 0; bottom: 0; border-right: 1px solid var(--line); }
+.sx-folds.cols { left: 0; right: 0; top: 0; border-bottom: 1px solid var(--line); }
+.sx-folds i { position: absolute; box-sizing: border-box; pointer-events: none; }
+.sx-folds.rows i { border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); }
+.sx-folds.cols i { border-top: 1.5px solid var(--line-strong); border-right: 1.5px solid var(--line-strong); }
+.sx-folds button {
   position: absolute; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--surface);
   color: var(--ink-2); font: 600 12px/1 var(--sx-font); cursor: pointer;
 }
-.sx-strip button:hover { border-color: var(--accent); color: var(--accent); }
+.sx-folds button:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- rows and columns carried by their headers */
 .sx-drop, .sx-ghost { position: absolute; pointer-events: none; z-index: 4; }

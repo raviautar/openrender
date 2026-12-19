@@ -146,9 +146,10 @@ export function createMenus(X) {
   const curStyle = () => curCell()?.s || {};
   async function fmtRanges(patch) {
     if (!(await X.guard())) return;
-    const r = X.selRanges();
-    apply(r.map((g) => ({ op: "cells.format", range: rangeText(clipFormat(g)), ...patch })));
+    apply(shownSel().map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })));
   }
+  // What is selected, without the rows a filter hides: those are left as they are.
+  const shownSel = () => X.selRanges().flatMap((g) => X.shownRuns(clipFormat(g)));
   // formats go on whole columns and rows as far as the used part, plus a little
   function clipFormat(g) {
     const b = G.engine.bounds(G.sid);
@@ -304,7 +305,8 @@ export function createMenus(X) {
     const filled = [];
     for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 50); c++) if ((r !== g.r1 || c !== g.c1) && G.engine.value(G.sid, r, c) != null) filled.push(1);
     const go = () => apply([{ op: "merge", range: rangeText(X.clip(g)) }]);
-    if (filled.length) confirmDialog({ title: "Merge cells?", body: "Merging keeps only the top left cell's value.", confirm: "Merge" }).then((y) => y && go()); else go();
+    const still = X.still();
+    if (filled.length) confirmDialog({ title: "Merge cells?", body: "Merging keeps only the top left cell's value.", confirm: "Merge" }).then((y) => y && still() && go()); else go();
   }
   function askAgent(extra = "") {
     const g = X.clip(sel());
@@ -433,12 +435,10 @@ export function createMenus(X) {
     }
     if (type === "checkbox") {
       if (!(await X.guard())) return;
-      const ops = [{ op: "cells.format", range: rangeText(g), type: "checkbox" }];
       // empty cells start unticked; text becomes TRUE or FALSE
-      const vals = [];
-      for (let r = g.r1; r <= g.r2; r++) { const rowv = []; for (let c = g.c1; c <= g.c2; c++) { const v = G.engine.value(G.sid, r, c); const cell = X.cell(r, c); rowv.push(cell?.f ? undefined : { v: v === true || v === 1 || String(v).toLowerCase() === "true" || String(v).toLowerCase() === "yes" }); } vals.push(rowv); }
-      ops.push({ op: "cells.set", at: addr(g.r1, g.c1), values: vals });
-      apply(ops);
+      const ticked = (r, c) => { const v = G.engine.value(G.sid, r, c); return X.cell(r, c)?.f ? undefined : { v: v === true || v === 1 || /^(true|yes)$/i.test(String(v)) }; };
+      const gs = X.blockRuns().flatMap((x) => X.shownRuns(X.clip(x))), list = (a, b, fn) => Array.from({ length: b - a + 1 }, (_, i) => fn(a + i));
+      apply([...gs.map((x) => ({ op: "cells.format", range: rangeText(x), type: "checkbox" })), ...gs.map((x) => ({ op: "cells.set", at: addr(x.r1, x.c1), values: list(x.r1, x.r2, (r) => list(x.c1, x.c2, (c) => ticked(r, c))) }))]);
       return;
     }
     if (type === "date") {
@@ -457,6 +457,7 @@ export function createMenus(X) {
   function editOptions(start, done) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-options";
+    const still = X.still();
     let opts = start.map((o) => (typeof o === "string" ? { label: o, color: CHIP.gray } : { ...o }));
     const render = () => {
       d.innerHTML = `<h2>Dropdown options</h2><div class="sx-presets">${Object.keys(PRESETS).map((k) => `<button type="button" class="chipbtn" data-p="${esc(k)}">${esc(k)}</button>`).join("")}</div>
@@ -474,7 +475,7 @@ export function createMenus(X) {
       const dot = e.target.closest(".sx-dot");
       if (dot) { read(); const i = Number(dot.closest(".sx-opt").dataset.i); const list = Object.values(CHIP); opts[i].color = list[(list.indexOf(opts[i].color) + 1) % list.length]; render(); return; }
       const b = e.target.closest(".actions button");
-      if (b) { read(); d.close(); if (b.value === "yes") done(opts.filter((o) => o.label.trim()).map((o) => ({ label: o.label.trim(), color: o.color }))); }
+      if (b) { read(); d.close(); if (b.value === "yes" && still()) done(opts.filter((o) => o.label.trim()).map((o) => ({ label: o.label.trim(), color: o.color }))); }
     });
     d.addEventListener("keydown", (e) => e.stopPropagation());
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
@@ -576,12 +577,12 @@ export function createMenus(X) {
 
   // ---------- insert and delete rows and columns
 
-  // The rows of the block at hand; several runs of them when this person sorted and they lie apart in the sheet.
-  const rowRuns = () => X.blockRuns().map((g) => ({ at: g.r1 + 1, n: Math.min(g.r2, g.r1 + 99999) - g.r1 + 1 }));
-  const goRows = (op) => rowRuns().sort((a, b) => b.at - a.at).map(({ at, n }) => ({ ...op, at, count: n }));      // from the bottom up
+  // an op on the rows selected that show: the ones a filter hides in between stay
+  const goRows = (op) => X.blockRuns().flatMap((g) => X.shownRuns({ ...g, r2: Math.min(g.r2, g.r1 + 99999) })).map((g) => ({ at: g.r1 + 1, n: g.r2 - g.r1 + 1 })).sort((a, b) => b.at - a.at).map(({ at, n }) => ({ ...op, at, count: n }));      // from the bottom up
   function rowsSel() { const g = sel(); return { at: g.r1 + 1, n: Math.min(g.r2, g.r1 + 999) - g.r1 + 1 }; }
   function colsSel() { const g = sel(); return { at: g.c1, n: Math.min(g.c2, g.c1 + 199) - g.c1 + 1 }; }
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const someApart = () => X.blockRuns().length > 1 || X.shownRuns(X.clip(sel())).length > 1;
   function insertRowItems() {
     const { at, n } = rowsSel();
     return [
@@ -601,7 +602,7 @@ export function createMenus(X) {
     const g = sel();
     const del = (...ops) => async () => { if (await X.guard(ops[0].op === "rows.delete" ? X.blockRuns() : [g])) { if (apply(ops)) X.setSel(Math.min(g.r1, FULL_R), Math.min(g.c1, FULL_C)); } };
     return [
-      { label: rowRuns().length > 1 ? `Delete these ${X.blockRows().length} rows` : `Delete ${n === 1 ? `row ${at}` : `rows ${at} to ${at + n - 1}`}`, onSelect: del(...goRows({ op: "rows.delete" })) },
+      { label: someApart() ? `Delete these ${X.blockRows().length} rows` : `Delete ${n === 1 ? `row ${at}` : `rows ${at} to ${at + n - 1}`}`, onSelect: del(...goRows({ op: "rows.delete" })) },
       { label: `Delete ${cs.n === 1 ? `column ${colName(cs.at)}` : `columns ${colName(cs.at)} to ${colName(cs.at + cs.n - 1)}`}`, onSelect: del({ op: "cols.delete", at: colName(cs.at), count: cs.n }) },
     ];
   }
@@ -670,8 +671,8 @@ export function createMenus(X) {
       "-",
       { label: "Clear", icon: "x", items: [
         { label: "Contents", hint: "⌫", onSelect: () => X.clearSel() },
-        { label: "Formatting", onSelect: async () => { if (await X.guard()) apply(X.selRanges().map((r) => ({ op: "cells.clear", range: rangeText(clipFormat(r)), what: "formats" }))); } },
-        { label: "Everything", onSelect: async () => { if (await X.guard()) apply(X.selRanges().map((r) => ({ op: "cells.clear", range: rangeText(clipFormat(r)), what: "all" }))); } },
+        { label: "Formatting", onSelect: async () => { if (await X.guard()) apply(shownSel().map((r) => ({ op: "cells.clear", range: rangeText(r), what: "formats" }))); } },
+        { label: "Everything", onSelect: async () => { if (await X.guard()) apply(shownSel().map((r) => ({ op: "cells.clear", range: rangeText(r), what: "all" }))); } },
       ] },
       { label: "Delete rows or columns", icon: "trash", items: deleteItems() },
       "-",
@@ -721,7 +722,7 @@ export function createMenus(X) {
     const S = G.sheet();
     const isCol = kind === "col";
     const n = isCol ? g.c2 - g.c1 + 1 : Math.min(g.r2, g.r1 + 999) - g.r1 + 1;
-    const name = isCol ? (n === 1 ? `column ${colName(g.c1)}` : `columns ${colName(g.c1)} to ${colName(g.c2)}`) : X.blockRuns().length > 1 ? `these ${X.blockRows().length} rows` : (n === 1 ? `row ${g.r1 + 1}` : `rows ${g.r1 + 1} to ${g.r2 + 1}`);
+    const name = isCol ? (n === 1 ? `column ${colName(g.c1)}` : `columns ${colName(g.c1)} to ${colName(g.c2)}`) : someApart() ? `these ${X.blockRows().length} rows` : (n === 1 ? `row ${g.r1 + 1}` : `rows ${g.r1 + 1} to ${g.r2 + 1}`);
     const hiddenNear = isCol ? [g.c1 - 1, g.c2 + 1].some((c) => c >= 0 && S.cols?.[colName(c)]?.hidden) || [...Array(n).keys()].some((i) => S.cols?.[colName(g.c1 + i)]?.hidden)
       : [g.r1 - 1, g.r2 + 1].some((r) => r >= 0 && S.rows?.[r + 1]?.hidden);
     const items = isCol ? [
@@ -730,7 +731,7 @@ export function createMenus(X) {
       { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard([g])) apply([{ op: "cols.delete", at: colName(g.c1), count: n }]); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply([{ op: "cols.hide", at: colName(g.c1), count: n, hidden: true }]) },
       ...(hiddenNear ? [{ label: "Show hidden columns", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let c = Math.max(0, g.c1 - 1); c <= g.c2 + 1; c++) if (S.cols?.[colName(c)]?.hidden) ops.push({ op: "cols.hide", at: colName(c), hidden: false }); apply(ops); } }] : []),
-      { label: "Resize column", icon: "sizeText", onSelect: async () => { const v = await promptDialog({ title: `Width of ${name}`, label: "Pixels", value: String(grid.colW(g.c1) || 92), confirm: "Resize" }); if (v && Number(v) > 0) apply([{ op: "cols.resize", at: colName(g.c1), count: n, size: Math.round(Number(v)) }]); } },
+      { label: "Resize column", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Width of ${name}`, label: "Pixels", value: String(grid.colW(g.c1) || 92), confirm: "Resize" }); if (v && Number(v) > 0 && still()) apply([{ op: "cols.resize", at: colName(g.c1), count: n, size: Math.round(Number(v)) }]); } },
       { label: "Fit to data", onSelect: () => { const ops = []; for (let c = g.c1; c <= g.c2; c++) ops.push({ op: "cols.resize", at: colName(c), size: grid.fitWidth(c) }); apply(ops); } },
       "-",
       ...X.groups.items("cols"),
@@ -744,7 +745,7 @@ export function createMenus(X) {
       { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard(X.blockRuns())) apply(goRows({ op: "rows.delete" })); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply(goRows({ op: "rows.hide", hidden: true })) },
       ...(hiddenNear ? [{ label: "Show hidden rows", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let r = Math.max(0, g.r1 - 1); r <= g.r2 + 1; r++) if (S.rows?.[r + 1]?.hidden) ops.push({ op: "rows.hide", at: r + 1, hidden: false }); apply(ops); } }] : []),
-      { label: "Resize row", icon: "sizeText", onSelect: async () => { const v = await promptDialog({ title: `Height of ${name}`, label: "Pixels", value: String(grid.rowH(g.r1) || 23), confirm: "Resize" }); if (v && Number(v) > 0) apply([{ op: "rows.resize", at: g.r1 + 1, count: n, size: Math.round(Number(v)) }]); } },
+      { label: "Resize row", icon: "sizeText", onSelect: async () => { const still = X.still(), v = await promptDialog({ title: `Height of ${name}`, label: "Pixels", value: String(grid.rowH(g.r1) || 23), confirm: "Resize" }); if (v && Number(v) > 0 && still()) apply([{ op: "rows.resize", at: g.r1 + 1, count: n, size: Math.round(Number(v)) }]); } },
       { label: "Fit to data", onSelect: () => { const ops = []; for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 200); r++) ops.push({ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }); apply(ops); } },
       "-",
       ...X.groups.items("rows"),
@@ -832,6 +833,7 @@ export function createMenus(X) {
     const shown = new Set(f.values || values);
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-filter";
+    const still = X.still();
     const title = (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
     d.innerHTML = `<h2>Filter by ${esc(title)}</h2>${X.mine.switchHtml(X.mine.who(t))}
       <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-t="values" aria-selected="${!f.op}">Values</button><button type="button" role="tab" data-t="cond" aria-selected="${!!f.op}">Condition</button></div>
@@ -855,6 +857,7 @@ export function createMenus(X) {
       if (!b) return;
       const w = X.mine.readSwitch(d), set = (filter) => X.mine.set(t, { col: colName(c), filter }, w);
       d.close();
+      if (b.value === "no" || !still()) return;
       if (b.value === "clear") { set(null); return; }
       if (b.value !== "yes") return;
       if (!d.querySelector(".sx-fc").hidden) {
@@ -881,6 +884,7 @@ export function createMenus(X) {
     let by = was.length ? was : [{ col: Math.max(g.c1, Math.min(g.c2, G.sel.c)), desc: false }], w = t ? X.mine.who(t) : "all";
     const d = document.createElement("dialog");
     d.className = "oa-dialog sx-sort";
+    const still = X.still();
     const render = () => {
       d.innerHTML = `<h2>Custom sort</h2>${t ? X.mine.switchHtml(w) : ""}<div class="sx-sortrows">${by.map((s, i) => `<div class="sx-srow" data-i="${i}"><span class="k">${i ? "Then by" : "Sort by"}</span><select class="c">${cols.map((c) => `<option value="${c}" ${c === s.col ? "selected" : ""}>${esc(name(c))}</option>`).join("")}</select><select class="o"><option value="a" ${!s.desc ? "selected" : ""}>Smallest first</option><option value="d" ${s.desc ? "selected" : ""}>Largest first</option></select>${i ? `<button type="button" class="icon-btn" data-del="${i}" aria-label="Remove">${icon("x", 14)}</button>` : ""}</div>`).join("")}</div>
         ${by.length < cols.length ? `<button type="button" class="text-btn sx-addsort">${icon("plus", 14)}Add another column</button>` : ""}
@@ -896,8 +900,9 @@ export function createMenus(X) {
       const del = e.target.closest("[data-del]"); if (del) { read(); by.splice(Number(del.dataset.del), 1); render(); return; }
       const bt = e.target.closest(".actions button"); if (!bt) return;
       read(); d.close();
-      if (bt.value === "yes" && t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
-      else if (bt.value === "yes") apply([{ op: "sort", ...(t ? { table: t.id } : { range: b.range, header }), by: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }]);
+      if (bt.value !== "yes" || !still()) return;
+      if (t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
+      else apply([{ op: "sort", ...(t ? { table: t.id } : { range: b.range, header }), by: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }]);
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
     d.showModal();
@@ -922,7 +927,7 @@ export function createMenus(X) {
   }
   function cfRule(kind, label, two) {
     const g = X.clip(sel());
-    const d = document.createElement("dialog");
+    const d = document.createElement("dialog"), still = X.still();
     d.className = "oa-dialog sx-cf";
     let fill = PALETTE[4][2];
     d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.</p>
@@ -936,7 +941,7 @@ export function createMenus(X) {
       const b = e.target.closest(".actions button"); if (!b) return;
       const v1 = d.querySelector(".v1").value, v2 = d.querySelector(".v2")?.value;
       d.close();
-      if (b.value !== "yes" || v1 === "") return;
+      if (b.value !== "yes" || v1 === "" || !still()) return;
       const num = (s) => (kind === "contains" ? s : Number(s));
       apply([{ op: "cf.add", range: rangeText(g), rule: { kind, value: num(v1), ...(two ? { value2: num(v2) } : {}), fill } }]);
     });
@@ -955,9 +960,9 @@ export function createMenus(X) {
     const names = Object.entries(G.model.book.names);
     return [
       { label: "Name this range…", onSelect: async () => {
-        const g = X.clip(sel());
+        const g = X.clip(sel()), still = X.still();
         const n = await promptDialog({ title: "Name a range", label: `A name for ${rangeText(g)}, used in formulas: =SUM(Name)`, placeholder: "Sales", confirm: "Name it" });
-        if (n) apply([{ op: "name.set", name: n.replace(/\s+/g, "_"), ref: `${sheetRef(X.sheetName())}!${rangeText(g)}` }]);
+        if (n && still()) apply([{ op: "name.set", name: n.replace(/\s+/g, "_"), ref: `${sheetRef(X.sheetName())}!${rangeText(g)}` }]);
       } },
       { label: "Name a formula…", onSelect: () => nameFormula() },
       ...(names.length ? ["-", ...names.map(([n, ref]) => ({ label: n, hint: ref, items: [

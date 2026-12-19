@@ -161,7 +161,7 @@ test("the page: rows carried by their header, groups folded for everyone and for
     X.groups.items("rows").find((x) => x.label === "Fold the group").onSelect();
     assert.deepEqual([1, 2, 3, 4].map((r) => grid.rowH(r) > 0), [true, false, false, true]);
     X.groups.place();
-    assert.equal($(".sx-strip.rows button").getAttribute("aria-expanded"), "false");
+    assert.equal($(".sx-folds.rows button").getAttribute("aria-expanded"), "false");
     X.undo(); X.undo();
     assert.deepEqual(G.sheet().groups, []);
     await saved(p);

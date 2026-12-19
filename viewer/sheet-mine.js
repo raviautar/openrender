@@ -41,6 +41,7 @@ export function createMine(X, { button, redraw }) {
   const sheet = () => G.sheet(), own = (t) => sheet().mine?.tables?.[t.id] || null;
   const seen = (t) => own(t) || sharedView(t);
   const who = (t) => (own(t) || G.readOnly ? "me" : who0);
+  const now = (t) => (sheet().tables || []).find((x) => x.id === t.id) || null;
   const viewNow = () => (sheet().views || []).find((v) => v.id === sheet().mine?.view) || null;
   const changedView = () => { const v = viewNow(); return !!v && JSON.stringify(v.tables) !== JSON.stringify(sheet().mine.tables); };
 
@@ -75,7 +76,10 @@ export function createMine(X, { button, redraw }) {
   function setOwn(t, x) { const S = sheet(); S.mine = { ...S.mine, tables: { ...S.mine?.tables, [t.id]: x } }; }
   function dropOwn(t) { const S = sheet(); if (!own(t)) return; const { [t.id]: _, ...tables } = S.mine.tables; S.mine = { ...S.mine, tables }; if (!Object.keys(tables).length) delete S.mine.view; }
   // what: {col: "B", filter: f | null}, {query}, {clear: true} or {sort: [{col, desc}]}; w: "me" or "all"
+  // t may be the table as it was when a menu opened
   function set(t, what, w = who(t)) {
+    t = now(t);
+    if (!t) return false;
     if (G.readOnly) w = "me"; else remember(w);
     if (w === "me") {
       if (what.sort?.length) { const no = sortBlocked(sheet(), t); if (no) { toast(`Can't sort this just for you: ${no}`, { error: true }); return false; } }
@@ -100,6 +104,8 @@ export function createMine(X, { button, redraw }) {
   }
   // Just you: from what everyone sees on, changes are yours. Everyone: back to what everyone sees.
   function turn(t, w) {
+    t = now(t);
+    if (!t) return;
     if (!G.readOnly) remember(w);
     if (w === "me") { if (!own(t)) setOwn(t, clone(seen(t))); } else dropOwn(t);
     shown();

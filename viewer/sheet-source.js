@@ -56,13 +56,14 @@ export function createSources(X, { redraw }) {
     } catch (e) { toast(`Nothing changed: ${e.message}`, { error: true, ms: 6000 }); return null; } finally { t?.remove?.(); }
   }
   const some = (a) => `${a.slice(0, 5).join(", ")}${a.length > 5 ? ` and ${a.length - 5} more` : ""}`;
-  // The op, once what it would write over was agreed to. was(): the source as it is by now (null for a new one).
+  // The op, once what it would write over was agreed to. was(): the source as it is by now (null for a new one, which
+  // starts at `at`: a pinned cell, X.pin).
   async function put(sid, got, op, was, at) {
     const yes = new Set();
     let grewOk = false, guarded = false, over = false;
     for (;;) {
       const x = was?.(), S = G.model.sheets[sid];
-      if (!S || (was && !x)) { toast("Nothing changed: the range is gone", { error: true }); return null; }
+      if (!S || (was && !x) || at?.gone) { toast("Nothing changed: the range is gone", { error: true }); return null; }
       const g = x ? parseRange(x.range) : { r1: at.r, c1: at.c, r2: at.r - 1, c2: at.c };
       const { to, hit } = fillOver(S, got.values, g);
       const grew = !!x && sourceGrew(x), fresh = hit.filter((a) => !yes.has(a));
@@ -74,7 +75,7 @@ export function createSources(X, { redraw }) {
         continue;
       }
       if (!guarded) { guarded = true; if (!(await X.guard([x ? { r1: g.r1, c1: g.c1, r2: Math.min(MAX_ROWS - 1, Math.max(g.r2, to.r2)), c2: Math.min(MAX_COLS - 1, Math.max(g.c2, to.c2)) } : to], sid))) return null; continue; }
-      const out = X.apply([{ ...op, sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}) }], { refused: "Nothing changed: " });
+      const out = X.apply([{ ...op, ...(at ? { at: addr(at.r, at.c) } : {}), sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}) }], { refused: "Nothing changed: " });
       if (!out) return null;
       if (sid === G.sid) redraw();
       const n = got.values.length - 1;
@@ -84,11 +85,14 @@ export function createSources(X, { redraw }) {
   }
   async function fill({ url, file, handle, at }) {
     if (G.readOnly) return null;
-    const sid = G.sid, got = await pull({ url, file });
-    if (!got) return null;
-    const id = X.rid("i"), r = await put(sid, got, { op: "source.add", id, at: addr(at.r, at.c), kind: url ? "url" : "file", ...(url ? { url } : { name: file.name }) }, null, at);
-    if (r && handle) shelf.put(key(id), handle);
-    return r;
+    X.pin(at);
+    try {
+      const got = await pull({ url, file });
+      if (!got) return null;
+      const id = X.rid("i"), r = await put(at.sid, got, { op: "source.add", id, kind: url ? "url" : "file", ...(url ? { url } : { name: file.name }) }, null, at);
+      if (r && handle) shelf.put(key(id), handle);
+      return r;
+    } finally { X.unpin(at); }
   }
   async function refresh(id, { url = null, again = false } = {}) {
     const sid = G.sid, x = find(sid, id);
@@ -115,10 +119,11 @@ export function createSources(X, { redraw }) {
   // ---------- menus
 
   async function askUrl(at) {
+    X.pin(at);
     const url = await promptDialog({ title: "Fill from a web address", label: `A CSV, or JSON that is a list. It fills from ${addr(at.r, at.c)}, and everyone who can open the sheet sees the address`, placeholder: "https://example.com/data.csv", confirm: "Fill" });
-    if (url?.trim()) await fill({ url: url.trim(), at });
+    if (url?.trim()) await fill({ url: url.trim(), at }); else X.unpin(at);
   }
-  async function askFile(at) { const p = await pick(); if (p) await fill({ ...p, at }); }
+  async function askFile(at) { X.pin(at); const p = await pick(); if (p) await fill({ ...p, at }); else X.unpin(at); }
   function menuOf(x) {
     const ro = G.readOnly, web = x.kind === "url";
     return [
