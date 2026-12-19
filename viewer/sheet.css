@@ -135,7 +135,7 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-charts { position: absolute; inset: 0; pointer-events: none; }
 .sx-chart {
   position: absolute; top: 0; left: 0; pointer-events: auto; background: var(--surface); border-radius: 8px; box-shadow: 0 0 0 1px var(--line), 0 2px 10px rgba(21, 32, 56, 0.06);
-  cursor: move; user-select: none;
+  cursor: move; user-select: none; -webkit-user-select: none; touch-action: none;
 }
 .sx-chart.on { box-shadow: 0 0 0 1.5px var(--accent), 0 4px 16px rgba(21, 32, 56, 0.1); }
 .sx-chart-svg, .sx-chart-svg svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -209,6 +209,10 @@ body.chat-open .sx-pivot { right: 374px; }
   font-size: 13.5px;
 }
 .sx-card[hidden] { display: none; }
+@media (max-width: 640px) {
+  .sx-card { width: calc(100vw - 16px); overflow: auto; }
+  body.is-sheet .toasts { bottom: 106px; }
+}
 .sx-card .mc-head .icon-btn { width: 26px; height: 26px; }
 .sx-card .mc-quote { margin-top: 0; }
 .sx-card .mc-foot .btn { height: 30px; }
@@ -222,6 +226,9 @@ body.chat-open .sx-pivot { right: 374px; }
 .sx-pop .sx-list { max-height: min(60vh, 520px); overflow: auto; }
 .sx-pop button .hint { white-space: nowrap; }
 .sx-cc { grid-template-columns: repeat(9, 28px); }
+/* a swatch is a square, not a menu's row with its padding */
+.menu .cc { width: 28px; height: 28px; min-height: 0; padding: 0; justify-content: center; }
+@media (pointer: coarse) { .sx-cc { grid-template-columns: repeat(9, 31px); } .menu .cc { width: 31px; height: 31px; } .menu .cc span { width: 24px; height: 24px; } }
 .sx-colors .cc span, .sx-cf .cc span, .sx-borders .cc span { display: grid; place-items: center; }
 .sx-bgrid { display: grid; grid-template-columns: repeat(4, 32px); gap: 4px; padding: 4px; }
 .sx-bgrid .icon-btn { width: 32px; height: 32px; }
@@ -285,3 +292,4 @@ dialog.oa-dialog .actions .grow { flex: 1; }
   .sx-version { left: 8px; right: 8px; transform: none; flex-wrap: wrap; white-space: normal; }
   .sx-version > span:first-child { flex: 1 0 100%; }
 }
+.sx-comment-cell { margin: 0 10px; }

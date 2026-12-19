@@ -259,6 +259,8 @@ export function createGrid(G, stage) {
         const x = X(m.c1), y = Y(m.r1), w = L.colX[m.c2 + 1] - L.colX[m.c1], h = L.rowY[m.r2 + 1] - L.rowY[m.r1];
         ctx.fillStyle = fillOf(S, cells[addr(m.r1, m.c1)], m.r1, m.c1, cfs, tables) || theme.bg;
         ctx.fillRect(x, y, w - 1, h - 1);
+        // Begun in a frozen part, or scrolled past: the piece of its words that lies here.
+        if (x < X(c1) || y < Y(r1)) drawCell(S, sid, m.r1, m.c1, x, y, w, h, cfs, tables, c2, P, true);
       }
       // text and controls
       for (let r = r1; r <= r2; r++) {

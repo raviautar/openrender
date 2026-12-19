@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -18,10 +18,11 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote } from "./dash-page.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote, docsToSend } from "./dash-page.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
+import { keepFresh, minutesOf, everyText, INTERVALS } from "./dash-refresh.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -183,7 +184,7 @@ export async function startDash(A, ctx = {}) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
   }
-  const hash = decodeURIComponent(location.hash.slice(1));
+  const hash = decoded(location.hash.slice(1));
   if (hash && !/^(comment-|chat$|sheet=|tab=)/.test(hash) && !bare) { S.embed = hash; document.body.classList.add("dx-embed"); }
 
   // ---------- the page's parts
@@ -199,7 +200,7 @@ export async function startDash(A, ctx = {}) {
 
   if (!bare) {
     const left = $(".subbar .left"), right = $(".subbar .right");
-    left.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn dx-updated" data-tip="Load every source again" data-tip-pos="right"></button>`);
+    left.insertAdjacentHTML("afterbegin", `<span class="split"><button type="button" class="text-btn dx-updated" data-tip="Load every source again" data-tip-pos="right"></button><button type="button" class="icon-btn caret" id="dx-refresh-more" aria-label="Refresh options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
     right.insertAdjacentHTML("afterbegin", `
       <button type="button" class="icon-btn" id="dx-props" aria-pressed="false" aria-label="Properties" data-tip="Properties" data-tip-pos="left">${icon("sliders", 16)}</button>
       <button type="button" class="icon-btn wide" id="dx-sources" aria-pressed="false" aria-label="Sources" data-tip="Sources" data-tip-pos="left">${DI.db}<span class="dx-count"></span></button>
@@ -222,13 +223,14 @@ export async function startDash(A, ctx = {}) {
       else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
+    $("#dx-refresh-more").addEventListener("click", (e) => openMenu(e.currentTarget, refreshItems()));
     $("#dx-props").addEventListener("click", () => (S.panel?.kind === "props" ? closePanel() : openProps()));
     $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources()));
     $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
-    $("#dx-comments-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
+    menuButton($("#dx-comments-more"), () => [
       { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
       { label: S.pinsHidden ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { S.pinsHidden = !S.pinsHidden; sendPins(); } },
-    ], { align: "right" }));
+    ], { align: "right" });
     $("#dx-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   }
 
@@ -439,7 +441,48 @@ export async function startDash(A, ctx = {}) {
     for (const e of S.cache.values()) { const ds = S.docs.datasets?.[e.id]; if (ds && pred(ds, e.id) && !S.frame?.wanted.has(e.id)) e.old = true; }
     refreshPanel("data");
   }
-  function reloadData() { S.cache.clear(); redeliver(() => true); toast("Loading every source again"); }
+  function reloadData() { S.cache.clear(); redeliver(() => true); S.refreshedAt = Date.now(); renderSub(); toast("Loading every source again"); }
+
+  // ---------- loaded again by itself, on the interval picked (dash-refresh.js): dash/settings {refresh: {minutes}}
+
+  S.refreshedAt = Date.now();
+  const every = () => (bare ? 0 : minutesOf(S.docs.settings));
+  // Something being edited, or something else in the dashboard's place: the new numbers wait.
+  const TYPING = "input, textarea, select, [contenteditable]";
+  async function inTheWay() {
+    const f = S.frame;
+    if (!f?.ready || S.next || S.draftFrame || S.printing || SPEAK || S.tool === "pencil" || f.typing || occupied() || !card.hidden || S.panel?.editing || boxWords()) return true;
+    if (document.querySelector("dialog[open], .menu") || document.activeElement?.closest?.(TYPING)) return true;
+    // The dashboard's own fields: a frame that doesn't answer is left alone too.
+    const said = await new Promise((done) => { f.busy = done; post(f, { t: "busy" }); setTimeout(() => done(true), 1500); });
+    return said || f !== S.frame;
+  }
+  async function loadAgain() {
+    const f = S.frame;
+    redeliver((ds) => ds.source?.kind !== "file");       // a file's rows are in the file: they can't have changed
+    await Promise.all([...f.asked.values()].map((e) => e.p));
+    S.refreshedAt = Date.now();
+    renderSub();
+  }
+  const fresh = keepFresh({ every, last: () => S.refreshedAt, busy: inTheWay, go: loadAgain });
+  async function setEvery(minutes) {
+    try {
+      const r = await postDash("write", { writes: [{ op: "update", path: "dash/settings", data: { refresh: { minutes } } }] });
+      S.docs.settings = { ...(S.docs.settings || {}), refresh: { minutes } };
+      S.docs.bases = { ...S.docs.bases, ...r.bases };
+      renderSub();
+      toast(minutes ? `${everyText(minutes)} while the page is open` : "Refreshes only when it opens");
+    } catch (e) { toast(e.message, { error: true }); }
+  }
+  function refreshItems() {
+    const at = every(), list = INTERVALS.some(([m]) => m === at) ? INTERVALS : [...INTERVALS, [at, everyText(at)]].sort((x, y) => x[0] - y[0]);
+    return [
+      { head: `Last refreshed ${day(S.refreshedAt).replace(/^[TY]/, (c) => c.toLowerCase())}` },
+      { label: "Refresh now", icon: "refresh", onSelect: () => reloadData() },
+      "-",
+      ...list.map(([m, label]) => ({ label, checked: m === at, disabled: A.readOnly, onSelect: () => { if (m !== at) setEvery(m); } })),
+    ];
+  }
 
   // ---------- messages from the frames
 
@@ -462,6 +505,7 @@ export async function startDash(A, ctx = {}) {
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
       case "pencil": f.typing = false; if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []); break;
+      case "busy": f.busy?.(!!m.on); break;
       case "saved": f.typing = false; f.saved?.(); break;
       case "report":
         // the page the person sees reports: the dashboard itself, or the draft shown in its place
@@ -541,7 +585,7 @@ export async function startDash(A, ctx = {}) {
   }
 
   function onFrameKey(m) {
-    if (m.key === "Escape") { if (!card.hidden) closeCard(); return; }
+    if (m.key === "Escape") { if (!card.hidden) closeCard(); else window.dispatchEvent(new Event("oa-escape")); return; }
     if (m.meta && m.key.toLowerCase() === "z" && !m.shift && S.tool === "pencil") { undoPencil(); return; }
     if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
   }
@@ -647,7 +691,11 @@ export async function startDash(A, ctx = {}) {
     times.push(A.updatedAt);
     const last = times.filter(Boolean).sort().at(-1);
     const u = $(".dx-updated");
-    if (u) u.textContent = `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
+    if (u) {
+      const n = every();
+      u.textContent = n ? `Refreshed ${new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
+      u.dataset.tip = n ? `${everyText(n)}. Load every source again` : "Load every source again";
+    }
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
@@ -779,8 +827,9 @@ export async function startDash(A, ctx = {}) {
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
-    if (info.source && !bare) openSources({ view: info.source, pick: info });
+    if (innerWidth > 640) showSource(info);       // on a phone it would cover the page: the small bar has Source
   }
+  function showSource(info) { if (info.source && !bare) openSources({ view: info.source, pick: info }); }
   function aboutText(info) {
     if (!info) return "";
     const t = titleOf(info.source);
@@ -792,6 +841,7 @@ export async function startDash(A, ctx = {}) {
   function onBar(action, info) {
     if (action === "ask") ctx.chat?.()?.open(aboutText(info));
     else if (action === "comment") newComment(info);
+    else if (action === "source") showSource(info);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 
@@ -1481,7 +1531,7 @@ export async function startDash(A, ctx = {}) {
     const list = dashThreads().filter((t) => (p.filter === "resolved" ? t.resolved : p.filter === "all" ? true : !t.resolved));
     p.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : "No comments yet. Click a figure, a chart or any part of the page, then the comment button in the small bar."}</p>`}</div>`;
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : `No comments yet. ${touchOnly() ? "Tap" : "Click"} a figure, a chart or any part of the page, then the comment button in the small bar.`}</p>`}</div>`;
     const box = p.el.querySelector(".dp-list");
     for (const t of list) {
       const it = document.createElement("button");
@@ -1489,7 +1539,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
-      it.addEventListener("click", () => openThread(t.id));
+      it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);
@@ -1558,12 +1608,20 @@ export async function startDash(A, ctx = {}) {
 
   // ---------- print, download, CSV
 
+  // What a page of paper has room for inside Chrome's own margins, in CSS pixels (each page starts h further on).
+  const PAPER = { letter: { w: 740, h: 982 }, a4: { w: 718, h: 1049 } };
+
   function print() {
     if (!S.frame?.ready) { toast("The page is still loading"); return; }
     S.printing = true;
     document.body.classList.add("dx-printing");
     closeCard();
-    post(S.frame, { t: "print" });
+    // The frame is as wide as the paper before it lays itself out: measured on a wide screen, its end was missing on paper.
+    const p = PAPER[/[-_](US|CA|MX|CO|CL|VE|PH)\b/i.test(navigator.language) ? "letter" : "a4"], f = S.frame;
+    document.body.style.setProperty("--dx-paper", `${p.w}px`);
+    S.titled = document.title;
+    document.title = A.title;
+    setTimeout(() => { if (S.printing && f === S.frame) post(f, { t: "print", tall: p.h }); }, 150);
   }
   function doPrint(f, height) {
     if (!S.printing || f !== S.frame) return;
@@ -1573,6 +1631,7 @@ export async function startDash(A, ctx = {}) {
   function afterPrint() {
     if (!S.printing) return;
     S.printing = false;
+    if (S.titled) document.title = S.titled;
     document.body.classList.remove("dx-printing");
     if (S.frame) { S.frame.el.style.height = ""; post(S.frame, { t: "afterprint" }); }
   }
@@ -1583,13 +1642,13 @@ export async function startDash(A, ctx = {}) {
     if (!f) return;
     const busy = toast("Making the page…", { ms: 30000 });
     try {
-      const results = {};
-      await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
+      const results = {}, sent = docsToSend(S.docs, f.wanted);
+      await Promise.all(Object.keys(sent.datasets).map(async (id) => {
         const e = S.cache.get(keyFor(f, id));
         results[id] = e ? await e.p : await fetchSource(f, id);
       }));
       const look = await withFonts(sysLook(S.docs.look), readFont);
-      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
+      const { html } = buildSrcdoc(sent, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1628,7 +1687,9 @@ export async function startDash(A, ctx = {}) {
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
-      { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
+      ...(Hh.fullItem ? [Hh.fullItem] : []),
+      { label: "Refresh", icon: "refresh", items: refreshItems() },
+      { label: "Reload the page", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
@@ -1688,6 +1749,6 @@ export async function startDash(A, ctx = {}) {
       };
     },
     // for tests in a browser
-    _state: S,
+    _state: S, _fresh: fresh,
   };
 }

@@ -7,6 +7,8 @@ import path from "node:path";
 import { contentHash } from "../lib/base.mjs";
 import { overlapText } from "../mcp/change-tools.mjs";
 import { GENERATED } from "../viewer/ds-compile.js";
+import { asMeant } from "../viewer/deck-ops.js";
+import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
 
@@ -57,8 +59,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
-  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), or a design from a .zip that export
-                                           source made; prints its id, its URL and what didn't come along
+  openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
+                                           design from a .zip that export source made; prints its id, its URL and what didn't come along
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
@@ -105,7 +107,9 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender dash <id>                     a dashboard: its meta, filters, look, datasets, files and the last report
                                            (--json for every document; --report waits up to 20 s for a fresh report)
   openrender dash-write <id> [file|-]      write a dashboard's documents in one batch, all or none, from JSON:
-                                           [{"op": "set", "path": "datasets/sales", "data": {...}}] (set, update, delete)
+                                           [{"op": "set", "path": "datasets/sales", "data": {...}}] (set, update, delete).
+                                           One that replaces something takes "base", from bases in dash --json; --force
+                                           writes over it
   openrender dash-upload <id> <file>       store a file a dataset can name; prints its url (/_blob/<hash>)
   openrender ds <id> [path]                a design system: its README first, then tokens, components, assets and what was
                                            skipped (--json for every file); with a path, that file under project/
@@ -119,7 +123,10 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
                                            "bases": {"README.md": "<the base ds <id> README.md printed>"}}
-  openrender ds-upload <id> <file> <path>  store a font (fonts/...) or an asset (assets/<Group>/...) in a design system
+  openrender ds-upload <id> <file> <path> [--base b | --force]
+                                           store a font (fonts/...) or an asset (assets/<Group>/...) in a design system.
+                                           One that is there already needs its base (openrender ds <id> <path> prints it) or
+                                           --force
   openrender code <id> [--version v]       a code render's text; its kind, version and hash go to stderr
                                            (--json for everything, with any problem found and its last run)
   openrender code-write <id> [file|-] [--base h] [--kind k] [--language l]
@@ -212,9 +219,18 @@ async function fileBytes(id, p) {
   }
 }
 
+// A design system's file now, or null when there is none.
+async function dsFile(id, p) {
+  try { return await call("GET", `/api/artifacts/${enc(id)}/ds/file?path=${enc(p)}`, null, { raw: true }); } catch (e) {
+    if (e instanceof CliError && /^no file /.test(e.message)) return null;
+    throw e;
+  }
+}
+
 // An op that writes a whole board, slide or a slide's notes over says what it was made from, as put does.
 async function knowsWhat(id, list, kind) {
   if (!Array.isArray(list)) return;
+  if (kind === "deck") list = list.map(asMeant);
   const deck = kind === "deck" && list.some((o) => o?.op === "slide.html" || o?.op === "slide.update") ? (await call("GET", `/api/artifacts/${enc(id)}/deck`)).deck : null;
   const made = new Set(list.filter((o) => o?.op === "board.add").map((o) => o.file));
   for (const o of list) {
@@ -778,13 +794,19 @@ async function main(argv) {
     }
 
     case "dash-write": {
-      need(args, 1, "openrender dash-write <id> [file|-]");
+      const force = option(args, "--force", { flag: true });
+      need(args, 1, "openrender dash-write <id> [file|-] [--force]");
       const [id, from = "-"] = args;
       const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the writes must be JSON: a list of writes, or {\"writes\": [...]}"); }
       if (!Array.isArray(list)) list = list?.writes;
       if (!Array.isArray(list) || !list.length) throw new CliError("the writes are a list: [{\"op\": \"set\", \"path\": \"dash/meta\", \"data\": {\"title\": \"Sales\"}}]");
+      if (!force) {
+        const { writes, unread } = await basedWrites(list, { read: () => call("GET", `/api/artifacts/${enc(id)}/dash`) });
+        if (unread.length) throw new CliError(`nothing was written: ${unread.join(", ")} ${unread.length === 1 ? "is" : "are"} there already, and the user may have changed ${unread.length === 1 ? "it" : "them"}. Read ${unread.length === 1 ? "it" : "them"} with: openrender dash ${id} --json, make your change on that, and add "base": "<its line under bases>" to ${unread.length === 1 ? "the write" : "each write"}. --force writes over ${unread.length === 1 ? "it as it is" : "them as they are"} now`);
+        list = writes;
+      }
       const r = await call("POST", `/api/artifacts/${enc(id)}/dash/write`, { writes: list, client: "cli", as: "agent", name: AGENT });
       return show(r, `${id}\t${r.paths.length} written: ${r.paths.join(", ")}`);
     }
@@ -846,6 +868,13 @@ async function main(argv) {
         const there = new Set(now.version ? now.files.filter((x) => x.text?.trim()).map((x) => x.path) : []);
         const same = (p) => now.files.find((x) => x.path === p)?.text === files[p];
         const blind = Object.keys(files).filter((p) => bases[p] == null && there.has(p.replace(/^(\.\/|project\/)/, "")) && !same(p) && !GENERATED(p.replace(/^(\.\/|project\/)/, "")));
+        // fonts and pictures, by their bytes
+        for (const p of Object.keys(files)) {
+          const rel = p.replace(/^(\.\/|project\/)/, "");
+          if (bases[p] != null || blind.includes(p) || !now.files.some((x) => x.path === rel && x.text == null && x.size)) continue;
+          const old = await dsFile(id, rel);
+          if (old?.length && !(files[p]?.base64 != null && old.equals(Buffer.from(String(files[p].base64).replace(/^data:[^,]*;base64,/, ""), "base64")))) blind.push(p);
+        }
         if (blind.length) throw new CliError(`nothing was written: ${blind.join(", ")} ${blind.length === 1 ? "is" : "are"} already there, and the user may have changed ${blind.length === 1 ? "it" : "them"}. Read each with: openrender ds ${id} <path>, make your change on that, and give the base it prints: {"files": {...}, "bases": {${JSON.stringify(blind[0])}: "<base>"}}. --force writes over ${blind.length === 1 ? "it" : "them"}`);
       }
       const r = await call("POST", `/api/artifacts/${enc(id)}/ds/files`, { files, bases, note, client: "cli", as: "agent", name: AGENT });
@@ -859,11 +888,18 @@ async function main(argv) {
     }
 
     case "ds-upload": {
-      need(args, 3, "openrender ds-upload <id> <file> <path>");
-      const [id, file, to] = args;
+      let base = option(args, "--base");
+      const force = option(args, "--force", { flag: true });
+      need(args, 3, "openrender ds-upload <id> <file> <path> [--base b | --force]");
+      const [id, file] = args, to = args[2].replace(/^\.\//, "").replace(/^project\//, "");
       let buf;
       try { buf = fs.readFileSync(file); } catch (e) { throw new CliError(`cannot read ${file}: ${e.code || e.message}`); }
-      const q = new URLSearchParams({ path: to.replace(/^project\//, ""), client: "cli", as: "agent", name: AGENT });
+      if (base == null && !force) {
+        const old = await dsFile(id, to);
+        if (old?.length && !old.equals(buf)) throw new CliError(`nothing was written: ${to} is there already, and the user may have put it there. Give it another path, or look at it (openrender ds ${id} ${to} > file) and add --base <the base it prints>. --force writes over it as it is now`);
+        base = contentHash(old);
+      }
+      const q = new URLSearchParams({ path: to, client: "cli", as: "agent", name: AGENT, ...(base != null ? { base } : {}) });
       const r = await call("POST", `/api/artifacts/${enc(id)}/ds/upload?${q}`, buf, { type: "application/octet-stream" });
       return show(r, `${r.path}\t${r.size} bytes${r.wrote.includes("tokens.json") ? "\tadded to type.fonts" : ""}`);
     }

@@ -100,6 +100,15 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
   .al-sign .al-where { display: none; }
   .al-card, body.is-sheet .al-card, body.slides-mode .al-card { left: 10px; right: 10px; width: auto; bottom: 76px; }
 }
+@media (max-width: 640px) and (hover: none) and (pointer: coarse) {
+  /* one line: what changed (a tap on it shows it), Undo, close */
+  .al-card { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px; padding: 6px 6px 6px 16px; }
+  .al-b { grid-column: 2; grid-row: 1; margin: 0; }
+  .al-b > .text-btn, .al-more { display: none; }
+  .al-x { grid-column: 3; grid-row: 1; margin: 0; }
+  .al-b .btn { height: 40px; }
+  body.doc-draft-kept .al-card { display: none; }      /* a comment waiting to be finished has that place */
+}
 @media (pointer: coarse), (max-width: 640px) {
   .al-sign { height: 40px; }
   .al-x { width: 40px; height: 40px; margin: -10px -10px 0 0; }

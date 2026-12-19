@@ -106,6 +106,51 @@ test("a comment whose words went doesn't hop to the same words in the next line,
   assert.equal(d.S.draft.text, "This", "what was typed is still there");
 });
 
+test("a posted comment whose line is deleted says its words are gone; it doesn't take to the same words elsewhere, and Undo brings it back", () => {
+  const three = "- step two\n- step two\n- step two\n";
+  for (const [md, i, n, m] of [
+    [three, 1, 0, 8], [three, 0, 0, 8], [three, 2, 0, 8],
+    ["We ship the app soon.\n\nMore.\n\nWe ship the app soon.\n", 0, 0, 21],
+    ["Pay the rent now.\n\nPay the rent later.\n", 0, 0, 12],
+    ["Then call the customer.\n\nA\n\nB\n\nC\n\nFirst call the customer back.\n", 0, 5, 22],
+  ]) {
+    const d = openDoc(md, { comments: [on(md, i, n, i, m)] }), why = `${md} ${i}`;
+    assert.equal(marked(d, "c1").length, 1, why);
+    const id = d.E.blocks[i].id;
+    d.E.removeBlock(id); d.side.refresh(); d.side.refresh();
+    assert.deepEqual(marked(d, "c1"), [], why);
+    d.E.undo(); d.side.refresh();
+    assert.deepEqual(marked(d, "c1").length, 1, why);
+    assert.equal(d.root.querySelector("[data-thread=c1]").closest(".blk").dataset.bid, id, why);
+  }
+  // Only the words go, and the line has them once more.
+  const md = "step two, then step two\n", d = openDoc(md, { comments: [on(md, 0, 0, 0, 8)] });
+  d.E.deleteSelection({ a: { bid: d.E.blocks[0].id, off: 0 }, f: { bid: d.E.blocks[0].id, off: 8 } }); d.side.refresh();
+  assert.deepEqual(marked(d, "c1"), []);
+});
+
+test("a comment goes along with words cut and pasted in another line, and stays when its line is changed on both sides of it", () => {
+  const md = "The big deal now.\n\nOther words.\n", d = openDoc(md, { comments: [on(md, 0, 4, 0, 12)] });
+  const line = (i, text) => { d.E.updateBlock(d.E.blocks[i].id, (b) => { b.inl = [{ text }]; }); d.side.refresh(); };
+  line(0, "A big deal then!");
+  assert.deepEqual(marked(d, "c1"), ["big deal"]);
+  line(0, "A then!");
+  assert.deepEqual(marked(d, "c1"), []);
+  line(1, "Other big deal words.");
+  assert.deepEqual(marked(d, "c1"), [], "the same words typed elsewhere aren't them");
+  line(1, "Other A big deal then! words.");
+  assert.deepEqual(marked(d, "c1"), ["big deal"]);
+});
+
+test("looked for after a reload, a comment's words in another line count only with the words around them", () => {
+  const find = (md, i, n, m, now) => locateSpan(parseDoc(now), anchorSpan(parseDoc(md), i, n, i, m))?.bi ?? null;
+  assert.equal(find("Pay the rent now.\n\nPay the rent later.\n", 0, 0, 12, "More.\n\nPay the rent later.\n"), null);
+  assert.equal(find("Then call the customer.\n\nFirst call the customer back.\n", 0, 5, 22, "A\n\nFirst call the customer back.\n"), null);
+  assert.equal(find("We pay the rent now.\n", 0, 3, 15, "A\n\nB\n\nC\n\nD\n\nWe pay the rent now.\n"), 4, "lines put in above it");
+  assert.equal(find("Every month on the first we pay the rent now.\n", 0, 28, 40, "A\n\nEvery month on the first we pay the rent, always.\n"), 1, "and the words after it changed");
+  assert.equal(find("We pay the rent now.\n", 0, 3, 15, "They pay the rent, always.\n"), 0, "in its own place whatever is around it");
+});
+
 test("after a reload the draft is found where its words were when the page closed", () => {
   const d = openDoc("- step two\n- step two\n- step two\n");
   start(d, 2, 0, 8); words(box(d), "Kept");
@@ -161,6 +206,20 @@ test("an open @ list goes over to the box that takes its box's place, and goes w
   assert.equal(lists().length, 0);
 });
 
+test("on a phone, writing in commented words puts their card away", () => {
+  const md = "One two three\n";
+  const d = openDoc(md, { comments: [on(md, 0, 0, 0, 3)] }), wide = innerWidth;
+  const card = () => d.margin.querySelector(".mcard.on");
+  d.side.activate("thread", "c1");
+  fire(d.E.root, "beforeinput", { inputType: "insertText", data: "a" });
+  assert.ok(card(), "beside the words on a wide window it stays");
+  try {
+    globalThis.innerWidth = 402;
+    fire(d.E.root, "beforeinput", { inputType: "insertText", data: "b" });
+    assert.ok(!card());
+  } finally { globalThis.innerWidth = wide; }
+});
+
 test("a press on Comment that is dragged off leaves no words behind", () => {
   const btn = document.createElement("button"), other = document.createElement("div");
   document.body.append(btn); document.body.append(other);
@@ -189,9 +248,34 @@ test("a comment on a long paragraph keeps all its words", async () => {
 
 test("on a phone, what sits at the bottom of a doc sits above the keyboard", () => {
   const css = fs.readFileSync(new URL("../viewer/doc.css", import.meta.url), "utf8");
-  for (const sel of ["body.is-doc .toasts", "body.doc-draft-kept .toasts", ".mcard.draft.kept", ".doc-dock"]) {
+  for (const sel of [".mcard.draft.kept", ".doc-dock"]) {
     const rules = css.split("}").filter((r) => r.split("{")[0].trim().endsWith(sel) && /[\s;{]bottom: (?!auto)/.test(r));
     assert.ok(rules.length, `${sel} has a place at the bottom`);
     for (const r of rules) assert.match(r, /bottom: calc\([^;]*var\(--kb, 0px\)\)/, sel);
   }
+  // Messages are lifted once, by the margin every view has: a view's own place adds no keyboard to it.
+  const dir = new URL("../viewer/", import.meta.url), toasts = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".css"))) for (const r of fs.readFileSync(new URL(f, dir), "utf8").split("}")) {
+    const [sel, body = ""] = r.split("{").slice(-2);
+    if (/\.toasts\s*$/.test(sel)) toasts.push([f, sel.trim(), body]);
+  }
+  assert.deepEqual(toasts.filter(([, , b]) => b.includes("--kb")).map(([f]) => f), ["theme.css"]);
+  assert.match(toasts.find(([f]) => f === "theme.css")[2], /margin-bottom: var\(--kb, 0px\)/);
+  for (const sel of ["body.is-doc .toasts", "body.doc-draft-kept .toasts"]) assert.ok(toasts.some(([f, s, b]) => f === "doc.css" && s.endsWith(sel) && /bottom: \d+px/.test(b)), `${sel} stands above the tool bar`);
+});
+
+test("a link to a resolved comment opens the Resolved list on it, with its words selected", () => {
+  const md = "One two three four\n";
+  const d = openDoc(md, { comments: [{ ...on(md, 0, 4, 0, 13), resolved: true }, on(md, 0, 0, 0, 3, "c2")] });
+  d.side.activate("thread", "c1", true);
+  const panel = document.querySelector(".doc-panel");
+  assert.equal(panel?.querySelector('[data-f="resolved"]').getAttribute("aria-selected"), "true");
+  assert.deepEqual(panel.querySelectorAll(".dp-item").map((x) => x.dataset.tid), ["c1"]);
+  assert.equal(String(getSelection().getRangeAt(0).toString?.() ?? ""), "two three");
+  // Its words gone, it is listed all the same.
+  const gone = openDoc("Other words\n", { comments: [{ ...on(md, 0, 4, 0, 13), resolved: true }] });
+  gone.side.activate("thread", "c1", true);
+  assert.equal(document.querySelector('.doc-panel .dp-item').dataset.tid, "c1");
+  // An open one goes to its words as before.
+  d.side.activate("thread", "c2", true);
 });

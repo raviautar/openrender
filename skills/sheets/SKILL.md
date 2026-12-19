@@ -9,7 +9,7 @@ A sheet is a workbook of tabs, each a grid of cells with formulas the server wor
 
 ## The loop
 
-Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types.
+Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.
 
 ## Writing cells
 
@@ -84,5 +84,5 @@ A header row that stands out (bold, a light fill), frozen when there's much belo
 ## Good to know
 
 - A comment's anchor has `anchor.sheet` (the tab's id), `anchor.sheetName`, `anchor.cell` (like `B6`), and the cell's shown `anchor.value` and `anchor.formula`. Read around it with `get_sheet {id, sheet, range, formulas: true}`; the rest is the comments skill.
-- `export_artifact` saves it as Excel (every tab, formulas, charts, drop-downs and conditional colours; the answer lists what Excel can't hold) or CSV (one tab, as shown).
+- `export_artifact` saves it as Excel (every tab, formulas, charts, tables, drop-downs and conditional colours; the answer lists what Excel can't hold) or CSV (one tab, as shown).
 - On disk a sheet is `project/sheet.json` (tabs, locale, time zone, named ranges) and one `project/sheets/<id>.json` per tab, one cell per line.

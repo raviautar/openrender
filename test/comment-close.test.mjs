@@ -127,6 +127,48 @@ test("an empty new comment just goes on a click away", () => {
   assert.equal(draftPin(), null);
 });
 
+test("a phone: a tap away from a new comment's box closes it and puts the tool down, so the next tap starts none; so does sending one", async () => {
+  const tap = (x, y) => fire(stage, "pointerdown", { clientX: x, clientY: y, pointerType: "touch" });
+  C.setMode(true);
+  tap(100, 100);
+  assert.ok(composer());
+  tap(400, 300);
+  assert.equal(composer(), null, "an empty box goes, and no other opens");
+  tap(400, 320);
+  assert.equal(composer(), null, "the tool is down");
+  C.setMode(true);
+  tap(100, 100);
+  type(composer().querySelector("textarea"), "Half of it");
+  tap(400, 300);
+  assert.equal(composer().hidden, true, "words stay as a draft");
+  assert.ok(!stage.classList.contains("commenting"));
+  fire(draftPin(), "click");
+  globalThis.matchMedia = () => ({ matches: true });
+  C.setMode(true);
+  fire(composer().querySelector(".c-send"), "click");
+  await new Promise((r) => realTimeout(r, 0)); await new Promise((r) => realTimeout(r, 0));
+  delete globalThis.matchMedia;
+  assert.equal(composer(), null);
+  assert.equal(created.at(-1).text, "Half of it");
+  assert.ok(!stage.classList.contains("commenting"), "one comment, then the design again");
+});
+
+test("a new comment's pin hangs below its point where it would stand on an artboard's name, as a posted one's does", () => {
+  const label = document.createElement("div");
+  label.className = "board-label";
+  label.getBoundingClientRect = () => ({ left: 90, right: 300, top: 180, bottom: 200 });
+  document.body.append(label);
+  C.setMode(true);
+  for (const [y, below] of [[205, true], [400, false]]) {
+    fire(stage, "pointerdown", { clientX: 100, clientY: y });
+    fire(stage, "pointerup", { clientX: 100, clientY: y });
+    assert.equal(draftPin().classList.contains("below"), below, `at ${y}`);
+    fire(document.body, "keydown", { key: "Escape" });
+  }
+  label.remove();
+  C.setMode(false);
+});
+
 test("an open thread closes on a click away, and a reply typed in it comes back", () => {
   const pin = document.querySelector('.pin[data-thread="t1"]');
   assert.ok(pin, "the thread's pin is drawn");
@@ -286,4 +328,19 @@ test("comment mode drops the selection, and leaves Escape in a field to that fie
   assert.equal(C.on, false, "Escape on the design does");
   input.remove();
   delete host.clearSelection;
+});
+
+test("Resolve closes the thread and offers Undo, which opens it again in the list", async () => {
+  const said = [];
+  threads.resolve = async (id, on) => { said.push([id, on]); T.resolved = on; };
+  if (!globalThis.document.querySelector(".c-thread")) fire(globalThis.document.querySelector('.pin[data-thread="t1"]'), "click");
+  fire(globalThis.document.querySelector(".c-thread .c-resolve"), "click");
+  await new Promise((r) => realTimeout(r, 0));
+  assert.equal(globalThis.document.querySelector(".c-thread"), null);
+  const undo = globalThis.document.querySelectorAll(".toast button").find((b) => b.textContent === "Undo");
+  assert.ok(undo, "the toast has Undo");
+  fire(undo, "click");
+  await new Promise((r) => realTimeout(r, 0));
+  assert.deepEqual(said, [["t1", true], ["t1", false]]);
+  assert.equal(T.resolved, false);
 });

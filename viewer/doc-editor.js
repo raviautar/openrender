@@ -11,9 +11,9 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun,
+  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers,
 } from "./doc-md.js";
-import { sliceRuns, spliceRuns, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
+import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
 import { createHistory } from "./doc-history.js";
 import { withoutPending } from "./doc-pending.js";
@@ -53,6 +53,7 @@ export function createEditor(root, opts = {}) {
   root.spellcheck = true;
   root.setAttribute("role", "textbox");
   root.setAttribute("aria-multiline", "true");
+  root.setAttribute("aria-label", "The doc's text");
   const assetUrl = opts.assetUrl || ((s) => s);
   const byId = (id) => E.blocks.find((b) => b.id === id) || null;
   const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
@@ -246,12 +247,15 @@ export function createEditor(root, opts = {}) {
       default: el.innerHTML = tx();
     }
     const t = el.querySelector(":scope > .tx");
+    // What a screen reader says of it: the blocks are plain elements, with no heading or list around them.
+    if (/^h[1-6]$/.test(b.type)) { t.setAttribute("role", "heading"); t.setAttribute("aria-level", b.type[1]); }
+    else if (LIST_TYPES.includes(b.type)) { el.setAttribute("role", "listitem"); el.setAttribute("aria-level", String(ind + 1)); }
     if (t) t.classList.toggle("empty", !plainOf(b).length && !deco?.inserts?.length);
     el._sig = sigOf(b);
     return el;
   }
 
-  const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : (b.inl || []).filter((r) => r.atom === "fn").map((r) => E.fnNum?.get(r.id)).join(","));
+  const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : notesIn(b).map((r) => E.fnNum?.get(r.id)).join(","));
   const sigOf = (b) => `${blockKey(b)}|${isOpen(b) ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
 
   // Draw a block again; a caret inside it stays at the same offset.
@@ -269,10 +273,7 @@ export function createEditor(root, opts = {}) {
 
   // Footnote numbers in reading order, and the numbers of numbered lists.
   function numberAll() {
-    const fn = new Map();
-    let k = 0;
-    for (const b of E.blocks) for (const r of b.inl || []) if (r.atom === "fn" && !fn.has(r.id)) fn.set(r.id, String(++k));
-    E.fnNum = fn;
+    E.fnNum = noteNumbers(E.blocks);
     E.numLabels = new Map();          // a numbered item's label by block id, for blocks drawn outside the page too
     const count = [], prevType = [];
     for (const b of E.blocks) {
@@ -613,6 +614,7 @@ export function createEditor(root, opts = {}) {
     clearTimeout(histTimer);
     const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
     const to = E.hist[which](now);
+    if (E.hist.stayed) opts.onToast?.("Some of your words stay: someone moved them or changed their lines.");
     if (!to) return false;
     // Blocks it leaves alone stay as they are, with their own Markdown.
     E.blocks = to.blocks.map((b) => live.get(b) || cloneBlock(b));
@@ -910,7 +912,8 @@ export function createEditor(root, opts = {}) {
     return true;
   }
 
-  function insertTextAt(sel, text) {
+  // runs: the text with its style, when that isn't what typing at the place gives it.
+  function insertTextAt(sel, text, runs = text) {
     const b = byId(sel.a.bid);
     if (sel.a.cell) {
       const [r, c] = sel.a.cell;
@@ -920,7 +923,7 @@ export function createEditor(root, opts = {}) {
     }
     if (b.type === "code") { b.text = (b.text || "").slice(0, sel.a.off) + text + (b.text || "").slice(sel.a.off); dirty(b); draw(b); caret(b.id, sel.a.off + text.length); return; }
     if (!isText(b)) return;
-    b.inl = spliceRuns(b.inl, sel.a.off, sel.a.bid === sel.f.bid ? sel.f.off : sel.a.off, text);
+    b.inl = spliceRuns(b.inl, sel.a.off, sel.a.bid === sel.f.bid ? sel.f.off : sel.a.off, runs);
     dirty(b); draw(b); caret(b.id, sel.a.off + text.length);
   }
 
@@ -1060,11 +1063,17 @@ export function createEditor(root, opts = {}) {
     if (multi || (sel.a.cell && sel.f.cell && (sel.a.cell[0] !== sel.f.cell[0] || sel.a.cell[1] !== sel.f.cell[1]))) {
       if (/^(insert|delete)/.test(t) && t !== "insertFromPaste") {
         e.preventDefault();
+        // Words typed, dictated or put in by a spell checker, which gives them in dataTransfer.
+        const says = /^insert(Text|ReplacementText|DictationResult|FromYank)$/.test(t), text = says ? e.data ?? e.dataTransfer?.getData("text/plain") : "";
+        if (says && !text) return;
         // Typing over a selection is one step with the words typed after it: one Undo brings the selected words back.
-        remember(!(t === "insertText" || t === "insertReplacementText"));
+        remember(!says);
+        // In the style of the first of those words (their link only from inside it).
+        const over = byId(cut.a.bid), runs = says && multi && isText(over) ? textOver(over.inl, cut.a.off, textOf(over).length, text) : text;
+        if (runs[0]?.link && !marksAt(over.inl, cut.a.off).link) delete runs[0].link;
         deleteSelection(cut);
         const s2 = getSel();
-        if (t === "insertText" || t === "insertReplacementText") { if (e.data && s2) insertTextAt(s2, e.data); }
+        if (says) { if (s2) insertTextAt(s2, text, runs); }
         else if (t === "insertParagraph" && s2) enter(s2);
         changed();
       }
@@ -1162,6 +1171,14 @@ export function createEditor(root, opts = {}) {
         tail = now.length - r.toString().length;
       }
       E.compStart = null;
+      // Words selected over several lines: the browser joined those lines, so all of them are drawn again from the doc.
+      if (at.a.bid !== at.f.bid) {
+        for (const x of E.blocks.slice(indexOf(at.a.bid), indexOf(at.f.bid) + 1)) draw(x);
+        reconcile();
+        setSel(at.a, at.f);
+        if (e.data) opts.onSuggestCompose(suggestSel(e, at), e.data);
+        return;
+      }
       if (b) { draw(b); setSel(at.a, at.f); }
       // Compared with the line as the doc has it now (drawn again), so a suggestion that came in meanwhile isn't
       // mistaken for what was typed.
@@ -1194,9 +1211,11 @@ export function createEditor(root, opts = {}) {
     remember();          // the pause that ends a step may have come while composing
     onInput({ inputType: "insertCompositionText" });
   });
-  // What waited for the composing to end (an agent's words to merge in: drawing the line again would break it off).
-  root.addEventListener("compositionend", () => opts.onComposed?.());
-  root.addEventListener("focusout", () => setTimeout(() => { if (E.composing && !root.contains(document.activeElement)) { E.composing = false; opts.onComposed?.(); } }, 0));
+  // What waited for the composing to end: an agent's words to merge in, and the line's new marks (late). Drawing the
+  // line again would break it off.
+  const composed = () => { const late = E.late; E.late = false; opts.onComposed?.(late); };
+  root.addEventListener("compositionend", composed);
+  root.addEventListener("focusout", () => setTimeout(() => { if (E.composing && !root.contains(document.activeElement)) { E.composing = false; composed(); } }, 0));
   root.addEventListener("input", (e) => { if (!E.composing) onInput(e); });
 
   function onInput(e) {
@@ -1976,15 +1995,24 @@ export function createEditor(root, opts = {}) {
   }
 
   function setDecorations(map) {
+    // The line letters are being composed in stays as it is drawn, marks and all, until they are done (composed).
+    const here = E.composing ? (E.compStart || E.lastSel)?.a.bid : null;
+    if (here) { const was = E.decos.get(here); map = new Map(map); if (was) map.set(here, was); else map.delete(here); E.late = true; }
     E.decos = map;
     const sel = getSel();
     const focused = sel && (root.contains(document.activeElement) || document.activeElement === root);
     let touched = false;
     for (const b of E.blocks) {
       const el = E.els.get(b.id);
-      if (el && el._sig !== sigOf(b)) { draw(b); touched = true; }
+      if (el && b.id !== here && el._sig !== sigOf(b)) { draw(b); touched = true; }
     }
-    if (touched) { numberAll(); applyVisibility(); if (focused) setSel(sel.a, sel.f); }
+    if (touched) { numberAll(); applyVisibility(); if (focused && !here) setSel(sel.a, sel.f); }
+  }
+  // A suggestion has its id from the server: its words on the page go by it at once, so the caret in them is found by it.
+  function renameMark(old, id) {
+    for (const el of root.querySelectorAll(`[data-sg="${CSS.escape(old)}"]`)) el.dataset.sg = id;
+    for (const d of E.decos.values()) for (const m of [...(d.marks || []), ...(d.inserts || [])]) if (m.data.sg === old) m.data.sg = id;
+    for (const p of [E.compStart?.a, E.compStart?.f]) { if (p?.ins === old) p.ins = id; if (p?.past) p.past = p.past.map((x) => (x === old ? id : x)); }
   }
   function setGhosts(list) { E.ghosts = list; placeGhosts(); }
 
@@ -2031,7 +2059,7 @@ export function createEditor(root, opts = {}) {
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, setGhosts, selectText,
+    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },

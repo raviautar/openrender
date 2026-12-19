@@ -18,14 +18,20 @@ const isIOS = () => typeof navigator !== "undefined"
 
 const OWN = "input, textarea, select, a[href], [contenteditable]:not([contenteditable=false]), iframe, video";
 
+const FIELD = "input, textarea, [contenteditable]:not([contenteditable=false])", JUST_OPENED = 1500;
+
 export function longPress(win = window, { ios = isIOS(), hold = HOLD } = {}) {
   if (!ios) return;
   let press = null, opened = false;      // opened: this touch opened a menu; what its lift would do is off
+  // A double-tap on a sticky opens its words with the first tap. With its keyboard coming up, iOS may never tell the
+  // page that the second finger lifted: no menu out of that, it would end the typing.
+  let typing = -Infinity;
+  win.addEventListener("focusin", (e) => { if (e.target?.closest?.(FIELD)) typing = Date.now(); }, true);
   const drop = () => { if (press) win.clearTimeout(press.timer); press = null; };
   const fire = () => {
     const { target, x, y } = press;
     press = null;
-    if (!target.isConnected) return;
+    if (!target.isConnected || Date.now() - typing < JUST_OPENED) return;
     const e = new win.MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: win, button: 2, clientX: x, clientY: y, screenX: x, screenY: y });
     e.held = true;      // from a finger, as Android's says by its pointerType
     target.dispatchEvent(e);

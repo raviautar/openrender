@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { designChanges } from "../lib/versions.mjs";
+import { docChanges } from "../lib/docs.mjs";
 
 const base = () => ({
   pages: [{ id: "p1", name: "Home" }, { id: "p2", name: "Gallery" }],
@@ -34,4 +35,16 @@ test("pages added, renamed, a board moved to another page; long lists say how ma
   delete b.notes.n1;
   const s = designChanges(base(), b);
   assert.match(s, /^page "Power test" added · page "Gallery" renamed "Shots" · 1 board added and 2 more$/);
+});
+
+test("a doc's version: lines changed, added and removed, tabs, and which tab", () => {
+  const v = (md, tabs = { t1: "Plan" }) => ({ tabs: Object.entries(tabs).map(([id, title]) => ({ id, title })), md: typeof md === "string" ? { t1: md } : md });
+  const two = { t1: "Plan", t2: "Notes" }, A = "# Head\n\nOne.\n\nTwo.\n\n- a\n- b\n";
+  assert.equal(docChanges(null, v(A)), "First version");
+  assert.equal(docChanges(v(A), v(A)), "");
+  assert.equal(docChanges(v(A), v(A.replace("One.", "One more."))), "1 line changed");
+  assert.equal(docChanges(v(A), v(A.replace("One.", "One more.").replace("- a\n", "") + "- c\n- d\n")), "1 line changed · 2 lines added · 1 line removed");
+  assert.equal(docChanges(v({ t1: A, t2: "x\n" }, two), v({ t1: A, t2: "x\n\ny\n" }, two)), "1 line added, in Notes");
+  assert.equal(docChanges(v(A), v({ t1: A, t2: "" }, two)), "tab “Notes” added");
+  assert.equal(docChanges(v({ t1: A, t2: "" }, two), v(A, { t1: "The plan" })), "tab “Plan” renamed “The plan” · tab “Notes” removed");
 });

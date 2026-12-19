@@ -1,8 +1,9 @@
 // OpenRender whiteboard: words typed on a phone stay above its keyboard. When the keyboard comes up over the item being
 // typed in, the view moves so the item shows, or the caret when the item is taller than what is left; typing on past the
-// edge moves it again. In between the view is the person's: their own pan is never taken back, nor is this one.
+// edge moves it again. Once the keyboard goes, the view goes back to where it was, unless the person moved it since:
+// their own pan is never taken back.
 
-import { shownBottom } from "./ui.js";
+import { shownBottom, shownTop } from "./ui.js";
 
 const PAD = 8, GAP = 16;
 
@@ -26,20 +27,32 @@ function caretLine(target) {
   return target.textContent ? { top: r.bottom - h, bottom: r.bottom } : { top: r.top, bottom: r.top + h };
 }
 
-// From the focus on until open() says no. stage: the board's element; item: the element to show; pan(dy) moves the view.
-export function keepAboveKeyboard({ stage, item, target, open, pan }) {
+// From the focus on until open() says no. stage: the board's element; item: the element to show; pan(dy) moves the
+// view; at(): where the view is, to tell whether the person moved it.
+export function keepAboveKeyboard({ stage, item, target, open, pan, at = null }) {
   const vv = window.visualViewport;
   if (!vv) return;
-  let full = innerHeight, last = Infinity;
+  let full = innerHeight, last = Infinity, moved = 0, left = null;
+  const here = () => JSON.stringify(at());
+  const back = () => { if (moved && at && here() === left) pan(-moved); moved = 0; };
   const check = (typing) => {
-    if (!open()) { vv.removeEventListener("resize", resized); return; }
+    if (!open()) {
+      vv.removeEventListener("resize", resized);
+      back();
+      return;
+    }
     full = Math.max(full, innerHeight);
     const bottom = shownBottom(), came = bottom < last - 1;
     last = bottom;
-    if (bottom > full - 100 || !(typing || came)) return;      // no keyboard, or it only stays up
-    const top = Math.max(stage.getBoundingClientRect().top, vv.offsetTop);
+    if (bottom > full - 100) { if (!typing) back(); return; }      // no keyboard
+    if (!(typing || came)) return;      // it only stays up
+    const top = Math.max(stage.getBoundingClientRect().top, shownTop());
     const dy = sightShift({ top, bottom, box: item.getBoundingClientRect(), caret: caretLine(target), typing });
-    if (dy) pan(Math.round(dy));
+    if (!dy) return;
+    if (at && left != null && here() !== left) moved = 0;      // the person's own pan in between: from there
+    pan(Math.round(dy));
+    moved += Math.round(dy);
+    if (at) left = here();
   };
   const resized = () => check(false);
   vv.addEventListener("resize", resized);

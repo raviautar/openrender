@@ -2,6 +2,7 @@
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
 import { KINDS, KIND_ORDER } from "./code-kinds.js";
+import { once } from "./asked-once.js";
 import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
@@ -197,6 +198,9 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// An address as words. One typed by hand or cut off may hold a % that is no code: it stays as it is.
+export const decoded = (s) => { try { return decodeURIComponent(s); } catch { return String(s); } };
+
 // ---------- the API
 
 async function req(method, url, body) {
@@ -223,13 +227,14 @@ export function takePrefetch(key) {
 export const api = {
   list: () => req("GET", "/api/artifacts"),
   get: (id) => req("GET", `/api/artifacts/${enc(id)}`),
-  create: (type, title, kind, more = {}) => req("POST", "/api/artifacts", { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...more }),
+  create: (type, title, kind, more = {}) => { const what = { type, ...(title ? { title } : {}), ...(kind ? { kind } : {}), ...more }; return once(`oa-new:${JSON.stringify(what)}`, (mid) => req("POST", "/api/artifacts", { ...what, mid })); },
   patch: (id, patch) => req("PATCH", `/api/artifacts/${enc(id)}`, patch),
   remove: (id) => req("DELETE", `/api/artifacts/${enc(id)}`),
-  duplicate: (id) => req("POST", `/api/artifacts/${enc(id)}/duplicate`),
+  duplicate: (id) => once(`oa-copy:${id}`, (mid) => req("POST", `/api/artifacts/${enc(id)}/duplicate`, { mid })),
   trash: () => req("GET", "/api/trash"),
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
+  together: (id) => req("GET", `/api/artifacts/${enc(id)}/together`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
   turnInto: (id, to, more = {}) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { ...more, to }),
 };
@@ -249,14 +254,15 @@ export const artifactReadUrl = (id, part) => (SHOWN_VERSION ? `/api/artifacts/${
 // open tab holds one. So a page lets go of it as soon as it is left (or about to be), and a tab hidden for a while
 // lets go too and reconnects, reading again, when it is shown: a click on a link never waits behind them.
 const HIDDEN_MS = 10000;
-export function onEvents(handler, onReconnect = () => {}) {
+// onState(there): the server doesn't answer, or does again.
+export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
   let es = null, lost = false, stopped = false, hideTimer = null;
   const open = () => {
     if (es || stopped) return;
     es = new EventSource("/api/events");
     es.onmessage = (m) => { try { handler(JSON.parse(m.data)); } catch {} };
-    es.addEventListener("hello", () => { if (lost) { lost = false; onReconnect(); } });
-    es.onerror = () => { lost = true; };
+    es.addEventListener("hello", () => { onState(true); if (lost) { lost = false; onReconnect(); } });
+    es.onerror = () => { lost = true; onState(false); };
   };
   const shut = () => {
     if (!es) return;
@@ -393,7 +399,7 @@ export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
   const put = () => {
     if (!anchor.isConnected) return;
     const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
-    const top0 = Math.round(window.visualViewport?.offsetTop || 0) + 8, bottom = shownBottom() - 8;
+    const top0 = Math.round(shownTop()) + 8, bottom = shownBottom() - 8;
     let top = r.bottom + gap;
     if (top + h > bottom) top = r.top - h - gap >= top0 ? r.top - h - gap : bottom - h;
     const left = align === "right" ? r.right - w : r.left + r.width / 2 - w / 2;
@@ -409,13 +415,56 @@ export function placeUnder(el, anchor, { align = "center", gap = 6 } = {}) {
   vv.addEventListener("scroll", again);
 }
 
+// The right of what can be seen: the left edge of the side panels over the canvas (Chat, Properties, All comments, the
+// versions), else the window's. One over the whole width (a phone's) leaves nothing beside it to keep to.
+export function shownRight() {
+  let right = innerWidth;
+  for (const el of document.querySelectorAll("#chat-panel, #side-panel, #comments-panel, .vh-panel")) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.left > innerWidth * 0.3) right = Math.min(right, r.left);
+  }
+  return right;
+}
+// The left of a selection's bar, w wide and wanted at x, on the stage: in sight beside a side panel.
+export const barLeft = (x, w, stage) => Math.max(8, Math.min(Math.min(stage.clientWidth, shownRight() - stage.getBoundingClientRect().left) - w - 8, x));
+// fn runs when a side panel opened or closed. (Not for a toast or a menu, which are put in the page too.)
+export function onPanels(fn) {
+  let right = null;
+  const look = () => { const now = shownRight(); if (now !== right) { right = now; fn(); } };
+  if (typeof MutationObserver !== "undefined") new MutationObserver(look).observe(document.body, { childList: true, attributes: true, attributeFilter: ["class"] });
+}
+
 // The bottom of what can be seen: above a phone's keyboard when one is up (iPhone Safari also counts its keyboard's
 // ^ v Done bar as visible), else the window's.
 export function shownBottom() {
   const vv = window.visualViewport;
-  if (!vv || vv.height >= innerHeight - 120) return innerHeight;
-  return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+  if (!vv || (!keyboardUp() && vv.height >= innerHeight - 120)) return innerHeight;
+  return shownTop() + vv.height - keyboardBar();
 }
+// And its top. When iPhone Safari scrolled the page for the keyboard, places on it are told from what shows already.
+export function shownTop() {
+  const d = window.visualViewport?.offsetTop || 0;
+  return window.scrollY > 0 && Math.abs(window.scrollY - d) <= 2 ? 0 : d;
+}
+// A phone's keyboard is up. iPhone Safari (27) makes the window itself shorter with it, so what shows is measured
+// against the tallest the window has been at this width.
+let tall = { w: 0, h: 0 };
+export function keyboardUp() {
+  const vv = window.visualViewport;
+  tall = tall.w === innerWidth ? { w: innerWidth, h: Math.max(tall.h, innerHeight) } : { w: innerWidth, h: innerHeight };
+  return !!vv && vv.height * (vv.scale || 1) < tall.h - 120;
+}
+// The ^ v Done bar iPhone Safari lays over the page above its keyboard, which it counts as visible. Not while its
+// address still floats over that bar, though (until the page scrolls): what shows ends above the address then, some
+// 100 px higher than a keyboard alone (330 or so, and the 60 above the page) makes it. The app has no such bar.
+export function keyboardBar() {
+  if (window.__OPENRENDER_APP__) return 0;
+  if (!/iPhone|iPad/.test(navigator.userAgent) || !keyboardUp()) return 0;
+  const vv = window.visualViewport;
+  const address = window.screen?.height > window.screen?.width && innerWidth <= 500 && window.screen.height - vv.height * (vv.scale || 1) > 440;
+  return address ? 0 : 60;
+}
+if (typeof window !== "undefined" && typeof innerWidth !== "undefined") { keyboardUp(); window.addEventListener?.("resize", () => keyboardUp()); }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
@@ -443,7 +492,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     if (!el || el === document.body || el === document.documentElement) {
       // No scroller around it (a sheet's cell editor): the page goes back when the box still shows above the keyboard.
       const f = document.activeElement;
-      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= shownBottom() - d - 8) window.scrollTo(0, 0);
+      if (f && f !== document.body && f.getBoundingClientRect().bottom + d <= window.visualViewport.height - keyboardBar() - 8) window.scrollTo(0, 0);
       return;
     }
     if (el.scrollHeight - el.clientHeight - el.scrollTop < d) return;   // it can't take it all: iOS's scroll keeps the caret clear
@@ -455,7 +504,14 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   const vv = window.visualViewport;
   if (vv) {
     // The keyboard's room comes in after iOS may already have scrolled: the hand-over is tried again once it's there.
-    const kb = () => { document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - shownBottom())) + "px"); requestAnimationFrame(handOff); };
+    // While iPhone Safari has the page scrolled up it may say the window is only as tall as what shows, and no room is
+    // left out: it's measured as it will be with the page back first (a chat's box then moves up and lets it go back).
+    const room = (px) => document.documentElement.style.setProperty("--kb", Math.max(0, Math.round(px)) + "px");
+    const kb = () => {
+      const pushed = window.scrollY > 0 && keyboardUp();
+      room(pushed ? tall.h - vv.height + keyboardBar() : innerHeight - shownBottom());
+      requestAnimationFrame(() => { handOff(); if (pushed && window.scrollY > 0) room(innerHeight - shownBottom()); });
+    };
     vv.addEventListener("resize", kb);
     vv.addEventListener("scroll", kb);
   }
@@ -483,11 +539,25 @@ export function addToolsToggle(bar, onFold = () => bar.querySelector('[data-tool
 }
 
 // items: [{label, icon?, hint?, onSelect, disabled?, tip?, danger?, checked?, badge?, items?} | "-" | {head} | {el: () => element}]
+// A phone or tablet with no mouse: no keyboard shortcuts in its menus, and its words say tap.
+export const touchOnly = () => !!globalThis.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+
+// Rows put before a menu's own, after its heading (phone-bar.js: what a phone's one bar leaves to ···).
+let menuExtras = null;
+export function setMenuExtras(fn) { menuExtras = fn; }
+// A button that opens a menu; its rows can be asked for, to show them elsewhere.
+export function menuButton(btn, items, opts) {
+  btn.menuItems = items;
+  btn.addEventListener("click", () => openMenu(btn, items(), opts));
+}
+
 // keys: opened by keyboard at a point of the page (Shift+F10): the first item takes the focus.
 export function openMenu(anchor, items, { align = "left", x, y, keys = false, label = "" } = {}) {
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
+  const extra = menuExtras?.(anchor);
+  if (extra?.length) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
   const before = document.activeElement;
   const el = menuPanel(items);
   if (label) el.setAttribute("aria-label", label);

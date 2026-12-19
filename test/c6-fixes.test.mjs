@@ -117,6 +117,9 @@ async function inspectHarness(boardHtml, hitOf, infoOf) {
   const listeners = [];
   globalThis.window = { addEventListener: (t, fn) => { if (t === "message") listeners.push(fn); } };
   globalThis.document = stub();
+  globalThis.innerHeight = 800;          // and a phone's keyboard is told by how high it is
+  globalThis.innerWidth = 1200;          // a selection's bar keeps beside a side panel, so it asks how wide the window is
+  globalThis.document.querySelectorAll = () => [];   // and no panel is open
   Object.defineProperty(globalThis, "localStorage", { value: { getItem: () => null, setItem() {}, removeItem() {} }, configurable: true });
   globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => boardHtml, json: async () => ({}) });
   const asked = [];

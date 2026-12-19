@@ -10,7 +10,7 @@
 //
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
@@ -260,7 +260,18 @@ export function initBoardEdit(D) {
     const right = rightPress(e);
     if (e.target.closest(right ? "#float-bar, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']"
       : "#float-bar, .handle, .wb-dot, .pop, .menu, .wb-ghost, .wb-pop, [contenteditable='plaintext-only']")) return;
-    if (E.editing) { finishEdit(); return; }
+    // A press beside the words being typed ends the typing and is a click like any other. A making tool in the hand makes
+    // nothing with it, and a finger only lets go: its swipe would start while the keyboard goes down.
+    if (E.editing) {
+      // A double-tap: its first tap opened the words, the second lands on the same item, and typing goes on. (Ending it
+      // there left iPhone Safari with half a page: it had begun to make room for the keyboard.)
+      if (e.pointerType === "touch" && hitTest(D.toWorld(e.clientX, e.clientY)) === E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.target, undefined, 2000); return; }
+      finishEdit();
+      if (e.button === 0 && !right && !E.space && E.tool !== "hand" && (E.tool !== "select" || e.pointerType === "touch")) {
+        if (!hitTest(D.toWorld(e.clientX, e.clientY))) setSel([]);
+        return;
+      }
+    }
     if (E.act) return;
     closePop();
     closeTrays();
@@ -923,6 +934,7 @@ export function initBoardEdit(D) {
     const it = item(hit);
     if (it.locked) return;
     if (it.kind === "table") { const c = more.cellAt(hit, w); if (c) { setSel([hit]); more.editCell(hit, c.r, c.c); } return; }
+    if (E.editing?.id === hit) return;      // a double-tap's first tap opened it already
     if (TEXTY.has(it.kind) || it.kind === "connector") { setSel([hit]); startEdit(hit); }
     else if (it.kind === "section" && inBox(w, titleBox(it))) { setSel([hit]); startEdit(hit); }
   });
@@ -990,7 +1002,7 @@ export function initBoardEdit(D) {
     target.addEventListener("pointerdown", (ev) => ev.stopPropagation());
   }
 
-  const aboveKeyboard = (target, el, open) => keepAboveKeyboard({ stage, item: el, target, open, pan: (dy) => D.setView(S.z, S.tx, S.ty + dy, true) });
+  const aboveKeyboard = (target, el, open) => keepAboveKeyboard({ stage, item: el, target, open, pan: (dy) => D.setView(S.z, S.tx, S.ty + dy, true), at: () => [S.z, S.tx, S.ty, S.pageId] });
 
   function midOf(pts) {
     let total = 0;
@@ -1137,6 +1149,7 @@ export function initBoardEdit(D) {
     if (popOpen) el.querySelector(`[data-b="${popOpen}"]`)?.click();
   }
 
+  onPanels(() => placeBar());
   function placeBar() {
     const el = E.floatBar;
     if (!el) return;
@@ -1146,7 +1159,7 @@ export function initBoardEdit(D) {
     const w = el.offsetWidth, h = el.offsetHeight;
     let x = (a.x + b.x) / 2 - w / 2, y = a.y - h - 22;
     if (y < 8) y = b.y + 22;
-    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    x = barLeft(x, w, stage);
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (E.pop) placePop();
   }
@@ -1678,7 +1691,7 @@ export function initBoardEdit(D) {
       + `<span class="shape-group">${btn("shape", { label: SHAPE_LABELS[E.shape], key: "R" }, "", shapeIcon(E.shape, 17))}<button type="button" class="icon-btn shape-more" aria-label="Shapes" aria-haspopup="menu" aria-expanded="false" data-tip="Shapes" data-tip-pos="top"${ro ? ' aria-disabled="true"' : ""}>${icon("down", 12)}</button></span>`
       + btn("connector", TOOLS.connector) + btn("sticker", TOOLS.sticker) + btn("media", TOOLS.media)
       + '<span class="sep" aria-hidden="true"></span>'
-      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about the selection" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
+      + `<button type="button" class="text-btn ask" data-tip="Ask your agent about this board" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
     if (!ro) addToolsToggle(bar, () => { closeTrays(false); setTool("select"); });
     bar.hidden = false;
     for (const b of bar.querySelectorAll("[data-tool]")) {

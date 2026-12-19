@@ -152,3 +152,14 @@ test("two people typing under the same table: it grows as far as the longer of t
   assert.equal(m.sheets.s1.tables[0].range, "A1:D6");
   assert.equal(run(m, [{ op: "table.update", table: "t1", range: "A1:D4" }]).m.sheets.s1.tables[0].range, "A1:D4");
 });
+
+test("rows and columns frozen up to one that was moved meanwhile are frozen up to where it is now", () => {
+  const S = sheet(["a", "b", "c", "d", "e", "f"]);
+  const frozen = (theirs, mine) => {
+    const t = run(S, theirs);
+    return run(t.m, followOps([{ op: "freeze", sheet: "s1", ...mine }], othersSince(t.moves.map((m, i) => ({ seq: i + 1, client: "they", ...m })), { seq: 0, by: ["me"] }), t.m.book).ops).m.sheets.s1.frozen;
+  };
+  // The same as when it had been frozen before they moved it.
+  for (const theirs of [[{ op: "rows.insert", at: 1, count: 2 }], [{ op: "rows.insert", at: 4 }], [{ op: "rows.insert", at: 5 }], [{ op: "rows.delete", at: 2, count: 2 }], [{ op: "rows.delete", at: 4, count: 2 }], [{ op: "cols.insert", at: "A" }], [{ op: "cols.delete", at: "B" }]])
+    for (const mine of [{ rows: 4 }, { cols: 2 }, { rows: 0 }, { rows: 4, cols: 2 }]) assert.deepEqual(frozen(theirs, mine), run(run(S, [{ op: "freeze", sheet: "s1", ...mine }]).m, theirs).m.sheets.s1.frozen, JSON.stringify([theirs, mine]));
+});

@@ -6,7 +6,7 @@
 // Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
 // are drawn again only when they change. ?perf shows frames per second.
 
-import { icon, typeMark, esc, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
@@ -20,6 +20,7 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
 import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
+import { votesOn, voteItems, initTotals, totalText } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");
@@ -27,6 +28,9 @@ const stage = $("#stage"), world = $("#world");
 const MIN_Z = 0.05, MAX_Z = 6;
 const CLIENT = "tab-" + randomId(8);
 const EXPORTING = new URLSearchParams(location.search).has("export");
+// ?export=<w>x<h>: the size of the picture. Chrome opens the page in a lower window than it was asked for and makes it that
+// size only for the picture, when the page has been fitted already.
+const [EXPORT_W, EXPORT_H] = (new URLSearchParams(location.search).get("export") || "").split("x").map(Number);
 const GRID = 24;
 
 const S = {
@@ -70,6 +74,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   S.shown = S.data;
   E = initBoardEdit(api);
   keyboard();
+  if (!EXPORTING) totals();
   bindUi();
   // What is being typed goes with the page: saved when it closes, kept in this browser when it is only put away.
   if (!S.readOnly) bindSaveQueue(sync.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
@@ -78,6 +83,19 @@ export async function startWhiteboard(artifact, { user } = {}) {
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   fromHash(true);
+}
+
+// Votes (votes.js): what was voted on, on this page, and the totals on it.
+const votes = () => votesOn(S.shown, S.pageId, (id) => itemBox(id));
+const votedOn = (id) => { const v = votes().find((x) => x.id === id); return v ? totalText(v) : ""; };
+export const voteRows = () => (S.shown && S.pageId ? voteItems(votes(), S.shown.items, showItem) : []);
+function totals() {
+  const T = initTotals({
+    layer: $("#labels"), toScreen: (x, y) => api.toScreen(x, y), zoom: () => S.z, boxOf: (id) => itemBox(id),
+    open: (el) => openMenu(el, [{ head: "Votes on this page" }, ...voteRows()], { label: "Votes on this page" }),
+  });
+  on("render", () => T.render(votes()));
+  on("view", T.place);
 }
 
 // By keyboard (keyboard.js): Tab goes along the items in reading order, a group as one; Return goes into a group or the words.
@@ -132,7 +150,7 @@ function keyboard() {
       if (!ids.length) return null;
       const l = level(), group = ids.length > 1 && groupOf(ids[0]).length === ids.length;
       return { key: ids.join(), box: around(ids), name: ids.length > 1 ? (group ? `Group of ${ids.length}` : `${ids.length} selected`) : nameOf(ids[0]),
-        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: ids.every((id) => S.shown.items[id].locked) ? "locked" : "" };
+        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: [ids.every((id) => S.shown.items[id].locked) && "locked", ids.length === 1 && votedOn(ids[0])].filter(Boolean).join(", ") };
     },
     quiet: () => E.busy() || E.typing(),
   });
@@ -155,7 +173,7 @@ function assetUrl(src) {
 
 // #page-<id> opens a page; #item-<id> opens the page an item is on and centres it.
 function fromHash(first) {
-  const h = decodeURIComponent(location.hash || "");
+  const h = decoded(location.hash || "");
   let m = h.match(/^#page-(.+)$/);
   if (m) return go(m[1], false);
   if (/^#(comment-.+|chat)$/.test(h)) { if (first || !S.pageId) go(null, false, true); return; }
@@ -385,7 +403,7 @@ function updateEmpty(n) {
   const any = Object.keys(S.shown.items).length > 0;
   el.className = "stage-empty wb-empty";
   el.innerHTML = any
-    ? `<div class="card"><p>Nothing on this page yet.</p></div>`
+    ? `<div class="card"><p>Nothing on this page yet.</p>${S.readOnly ? "" : "<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>"}</div>`
     : `<div class="card">${typeMark("whiteboard", 40, 22)}<h2>This whiteboard is empty</h2>${S.readOnly ? "" : `<p>Add a sticky note, a shape or a section from the bar below, or drop in a picture.</p>
        <p class="tip"><span>Tip</span> Ask your agent to lay it out: “map our launch plan as a flow on this whiteboard”.</p>`}</div>`;
 }
@@ -483,7 +501,7 @@ function pageBounds() {
 const READABLE = 0.5;
 function fit(now = true, { open = false } = {}) {
   const u = pageBounds();
-  const vw = stage.clientWidth, vh = stage.clientHeight;
+  const vw = EXPORT_H ? EXPORT_W : stage.clientWidth, vh = EXPORT_H || stage.clientHeight;
   if (!u) { setView(1, vw / 2, vh / 2 - 40, now); return; }
   // ?export (lib/export.mjs): the page alone, fitted to the window with a small margin.
   const exp = EXPORTING, narrow = !exp && vw < 640;

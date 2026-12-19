@@ -141,7 +141,7 @@ async function openPage(d, { live = true, kept = new Map(), hosted = false } = {
   }
   const st = page._state;
   const p = {
-    page, st, doc, A, clip, threads, fire: (t, e = {}) => { for (const f of heard.get(t) || []) f(e); },
+    page, st, doc, A, clip, st_fresh: () => page._fresh.look(), threads, fire: (t, e = {}) => { for (const f of heard.get(t) || []) f(e); },
     close: () => { ctrl.abort(); timers.forEach(clearInterval); doc.body.innerHTML = ""; },
     q: (s) => doc.querySelector(s), all: (s) => doc.querySelectorAll(s),
     text: (s, f = st.frame) => f?.el.frame?.document.querySelector(s)?.textContent,
@@ -199,6 +199,45 @@ test("a new filter value: until its answer is in, the old number is marked as lo
   assert.ok(!net.seen.some((x) => /report/.test(x.p) && /"state":"passed"/.test(x.body)), "no check passes on it");
   go();
   await until(() => p.text("#k") === "7", "the new number");
+});
+
+test("on an interval the sources load again by themselves, but not over what is being edited", async () => {
+  const d = await board([...(await sales()), html(REGION + '<form><input id="f" type="text"></form>')]);
+  const p = await openPage(d);
+  await until(() => p.text("#k") === "100", "the first number");
+  assert.match(p.q(".dx-updated").textContent, /^Updated/);
+  p.q("#dx-refresh-more").click();
+  assert.ok(p.all(".menu .head, .menu [class*=head]").some((x) => /Last refreshed today at \d/.test(x.textContent)), "when it loaded last");
+  p.all(".menu button").find((b) => /Every 5 minutes/.test(b.textContent)).click();
+  await until(async () => (await d.get()).settings?.refresh?.minutes === 5, "kept with the dashboard");
+  await until(() => /^Refreshed \d/.test(p.q(".dx-updated").textContent), "the time of it");
+  await until(() => !p.st.next && p.st.frame.ready, "the page is quiet");
+  const asks = () => net.seen.filter((x) => /source\/sales/.test(x.p)).length, due = () => { p.st.refreshedAt -= 6 * 60000; };
+  let n = asks();
+  assert.equal(await p.st_fresh(), false, "not due");
+  due();
+  await until(() => p.st_fresh(), "a load");
+  assert.equal(asks(), n + 1);
+  assert.ok(Date.now() - p.st.refreshedAt < 5000);
+  n = asks();
+  // The pencil, a form begun inside the dashboard, and a hidden page
+  await p.pencil(); due();
+  assert.equal(await p.st_fresh(), false);
+  p.q('[data-tool="select"]').click();
+  p.el("#f").value = "half a wo";
+  assert.equal(await p.st_fresh(), false, "a form begun");
+  p.el("#f").value = "";
+  p.doc.visibilityState = "hidden";
+  assert.equal(await p.st_fresh(), false);
+  p.doc.visibilityState = "visible";
+  assert.equal(asks(), n);
+  await until(() => p.st_fresh(), "then it loads");
+  assert.equal(asks(), n + 1);
+  // Somebody else (or an agent) turns it off
+  await d.write([{ op: "update", path: "dash/settings", data: { refresh: { minutes: 0 } } }]);
+  await until(() => /^Updated/.test(p.q(".dx-updated").textContent), "off again");
+  due();
+  assert.equal(await p.st_fresh(), false);
 });
 
 test("an older answer never replaces a newer one for the same filters", async () => {
@@ -351,6 +390,23 @@ test("an agent writes while the person types: both are on the page, and the same
   await p.type("#p", "Words being typed, and more"); await p.saved();
   await until(async () => /and more/.test(await d.stored()), "typed on");
   assert.deepEqual(p.toasts().filter((t) => !/Copied/.test(t)), []);
+});
+
+test("on a phone a picked figure shows its small bar, and its source only when asked for", async () => {
+  const d = await board([...(await sales()), html(WORDS)]);
+  const p = await openPage(d);
+  const frame = p.st.frame, from = (data) => p.fire("message", { source: frame.el.contentWindow, data: { oa: "dash", ...data } });
+  const info = { elId: "p", kind: "figure", source: "sales" };
+  innerWidth = 402;
+  try {
+    from({ t: "pick", info }); await sleep(50);
+    assert.equal(p.q(".doc-panel"), null);
+    from({ t: "bar", action: "source", info }); await sleep(50);
+    assert.ok(p.q(".doc-panel"));
+    p.q(".dp-close").click();
+  } finally { innerWidth = 1200; }
+  from({ t: "pick", info }); await sleep(50);
+  assert.ok(p.q(".doc-panel"), "a wide window shows it beside the page");
 });
 
 test("a comment and a source's request being written stay when the agent writes", async () => {

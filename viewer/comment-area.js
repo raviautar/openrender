@@ -8,7 +8,10 @@
 //   insideWords(nodes, area)   what is inside an area of an artboard, in words, for the agent
 //   insideBoard(board, page, area), insideCanvas(canvas, page, area)   the items, or the boards and notes, inside it
 //
-// The last two run on the server (lib/comments.mjs); the rest in the page.
+//   cutTo(r, box)              the part of a rectangle that is on a box (a slide), or null where hardly any is
+//   tapOnly(e, onTap)          a finger's tap, on a page whose own panning doesn't tell of one
+//
+// insideBoard and insideCanvas run on the server (lib/comments.mjs); the rest in the page.
 
 import { boxOf } from "./board-geom.js";
 
@@ -87,6 +90,22 @@ export function areaOn(rect, boxes) {
   return home && outer.every((b) => b.in === home) ? { item: home } : null;
 }
 
+export function cutTo(r, b, least = 4) {
+  const x = Math.max(r.x, b.x), y = Math.max(r.y, b.y), w = Math.min(r.x + r.w, b.x + b.w) - x, h = Math.min(r.y + r.h, b.y + b.h) - y;
+  return w >= least && h >= least ? { x, y, w, h } : null;
+}
+
+// Returns what calls it off.
+export function tapOnly(e, onTap, { doc = document } = {}) {
+  const stop = () => { for (const [t, fn] of Object.entries(on)) doc.removeEventListener(t, fn, true); };
+  const on = {
+    pointerup(ev) { if (ev.pointerId !== e.pointerId) return; stop(); if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) <= TOUCH_SLOP) onTap(); },
+    pointercancel: stop, pointerdown(ev) { if (ev.pointerId !== e.pointerId) stop(); },
+  };
+  for (const [t, fn] of Object.entries(on)) doc.addEventListener(t, fn, true);
+  return stop;
+}
+
 // r: the rectangle on the screen (its pin stands on its top left corner); card and area as cardSpot's in comments.js.
 export function areaSpot(r, { w, h }, { W, H, Y0 = 0 }, gap = 10) {
   const y = Math.max(Y0 + 8, Math.min(r.y, H - h - 8));
@@ -100,7 +119,7 @@ export function areaSpot(r, { w, h }, { W, H, Y0 = 0 }, gap = 10) {
 
 // ---------- what is inside
 
-const HOLDS = new Set(["Column", "Row", "Frame", "List"]);
+const HOLDS = new Set(["Column", "Row", "Rows", "Frame", "List"]);
 const most = (box, area) => size(box) > 0 && shared(box, area) >= size(box) * 0.5;
 
 // nodes: an artboard's elements, {path, role, words, kids, rect}. Each is named once: a button, not also its words.
@@ -112,7 +131,7 @@ export function insideWords(nodes, area, max = 24) {
     if (taken.some((p) => p.length < n.path.length && p.every((x, i) => x === n.path[i]))) continue;
     const words = String(n.words || "").replace(/\s+/g, " ").trim();
     if (HOLDS.has(n.role) || (n.role === "Text" && n.kids && !words)) continue;
-    if (!words && n.role === "Text") continue;
+    if (!words && (n.role === "Text" || n.role === "Cell")) continue;
     taken.push(n.path);
     if (out.length < max) out.push(words ? `${n.role} "${words.length > 60 ? words.slice(0, 59) + "…" : words}"` : n.role);
   }

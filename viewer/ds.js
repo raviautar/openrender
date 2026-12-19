@@ -7,7 +7,7 @@
 // (/a/<id>/files/project/components/<C>/preview.html?frame=<theme>); a token edit reaches them at once by message.
 // The grammar, the compiler and the colour maths are viewer/ds-compile.js, shared with the server.
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom } from "./ui.js";
+import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import {
   parseTokens, compileCss, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
@@ -204,7 +204,7 @@ export async function startDs(A, ctx = {}) {
 
   // a popover or the picker belongs to the place it opened from: scrolling the column closes it
   scroller.addEventListener("scroll", () => { if (pop && !pop.contains(document.activeElement)) leavePop(); if (picker && !picker.el.contains(document.activeElement)) closePicker(); bar?.remove(); bar = null; }, { passive: true });
-  addEventListener("hashchange", () => { const h = decodeURIComponent(location.hash.slice(1)); if (h && !h.startsWith("comment-") && h !== current) go(h === "typography" ? "type" : h, { smooth: false }); });
+  addEventListener("hashchange", () => { const h = decoded(location.hash.slice(1)); if (h && !h.startsWith("comment-") && h !== current) go(h === "typography" ? "type" : h, { smooth: false }); });
 
   // ---------- search: tokens, styles, components and assets by name and usage
 
@@ -294,7 +294,7 @@ export async function startDs(A, ctx = {}) {
     const cover = c ? `<div class="ds-cover" style="--h:${c.marker.height}"><iframe class="ds-frame" data-frame="cover" data-path="${esc(c.path)}" data-h="${c.marker.height}" title="Cover" sandbox="${S.data.static ? "" : "allow-scripts"}" scrolling="no"></iframe></div>` : "";
     return `<section class="ds-card ds-over" data-sec="readme">${cover}
       <div class="ds-readme${readme ? "" : " empty"}" data-md="README.md" data-find="${esc(readme.slice(0, 100000))}"></div>
-      ${ro() ? "" : `<p class="ds-hint">Markdown shortcuts · select text to format · ${K("⌘")}/ for all shortcuts</p>`}
+      ${ro() || touchOnly() ? "" : `<p class="ds-hint">Markdown shortcuts · select text to format · ${K("⌘")}/ for all shortcuts</p>`}
       ${!readme && !ro() ? "" : ""}
     </section>`;
   }
@@ -650,10 +650,10 @@ export async function startDs(A, ctx = {}) {
     }, 60);
   });
   $("#ds-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
-  $("#ds-comments-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
+  menuButton($("#ds-comments-more"), () => [
     { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
     { label: document.body.classList.contains("hide-pins") ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { document.body.classList.toggle("hide-pins"); threads?.subscribe && render(); } },
-  ], { align: "right" }));
+  ], { align: "right" });
 
   // ---------- panels on the right: comments, history
 
@@ -686,7 +686,7 @@ export async function startDs(A, ctx = {}) {
     const list = dsThreads().filter((t) => (p.filter === "resolved" ? t.resolved : p.filter === "all" ? true : !t.resolved));
     p.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : "No comments yet. Hover a row, a component or a section and press the comment button."}</p>`}</div>`;
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : touchOnly() ? "No comments yet. Tap the comment button of a row, a component or a section." : "No comments yet. Hover a row, a component or a section and press the comment button."}</p>`}</div>`;
     const box = p.el.querySelector(".dp-list");
     for (const t of list) {
       const it = document.createElement("button");
@@ -694,7 +694,7 @@ export async function startDs(A, ctx = {}) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
-      it.addEventListener("click", () => openThread(t.id));
+      it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }
     p.el.querySelector(".dp-close").addEventListener("click", closePanel);
@@ -1365,6 +1365,7 @@ export async function startDs(A, ctx = {}) {
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Hide header for session", icon: "eyeOff", onSelect: () => hideHeader(true) },
+      ...(H.fullItem ? [H.fullItem] : []),
       { label: "Refresh", icon: "refresh", onSelect: () => refresh().then(() => toast("Refreshed")) },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         header: { hidden: () => document.body.classList.contains("ds-noheader"), set: (on) => hideHeader(on) },
@@ -1418,7 +1419,7 @@ export async function startDs(A, ctx = {}) {
   // ---------- start
 
   render();
-  const h = decodeURIComponent(location.hash.slice(1));
+  const h = decoded(location.hash.slice(1));
   const cm = /^comment-(.+)$/.exec(h);
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
   else if (h) requestAnimationFrame(() => go(h === "type" || h === "typography" ? "type" : h, { smooth: false }));

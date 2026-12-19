@@ -22,14 +22,19 @@ function listDialog(title, lead, lines) {
   d.showModal();
 }
 
+// Says what there is to know about a file that was just saved; false when there is nothing.
+export function tellLeft(res, title, lead, which = () => true) {
+  const left = leftOut(res).filter(which);
+  if (left.length) toast("Exported, with something to know", { ms: 8000, action: { label: "See what", onClick: () => listDialog(title, lead, left.map(sentence)) } });
+  return left.length > 0;
+}
+
 // The Export items for a design's files. ctx: share.js exportItems'; i: /api/info; get(query, fallback, done): share.js download.
 export function designFileItems(ctx, i, get) {
   const board = ctx.board?.(), page = ctx.page?.();
   const pick = "Select an artboard first";
   const run = (query, fallback) => get(ctx.id, query, fallback, (res) => {
-    const left = leftOut(res);
-    if (!left.length) return toast(query.format === "html" ? "Exported. It opens with no network" : "Exported");
-    toast("Exported, with something to know", { ms: 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the file", "The rest came along. These didn't come along as they are:", left.map(sentence)) } });
+    if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:")) toast(query.format === "html" ? "Exported. It opens with no network" : "Exported");
   });
   const items = [
     { label: "One HTML file", icon: "download", items: [
@@ -48,10 +53,10 @@ export function designFileItems(ctx, i, get) {
   return items;
 }
 
-// ---------- in: a .zip with a design's source, or a PowerPoint file as a deck
+// ---------- in: a .zip with a design's source, a PowerPoint file as a deck, or a Markdown file as a doc
 
-const KINDS = { deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed" };
-const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm)$/i;
+const KINDS = { doc: ".md,.markdown,.mdown,.mkd,text/markdown", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed" };
+const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn)$/i;
 export const canImport = (file) => IN.test(file?.name || "");
 
 // What didn't come along, before its page opens.
@@ -60,7 +65,7 @@ function report(r) {
   d.className = "oa-dialog";
   d.setAttribute("aria-label", "Imported");
   d.innerHTML = `<h2>Imported, but not all of it</h2><p>${deck ? `${r.slides} slide${r.slides === 1 ? "" : "s"} came in. What differs from the file, with a marked place on the slide where something is missing:` : "These parts were left out:"}</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>
-    <div class="actions"><button type="button" class="btn primary">Open the ${deck ? "deck" : "design"}</button></div>`;
+    <div class="actions"><button type="button" class="btn primary">Open the ${deck ? "deck" : r.type === "doc" ? "doc" : "design"}</button></div>`;
   document.body.append(d);
   const go = () => { location.href = r.url; };
   d.querySelector("button").addEventListener("click", go);
@@ -72,7 +77,7 @@ let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in.
 export async function importFile(file, { folder } = {}) {
   if (!file || busy) return;
-  if (!canImport(file)) { toast(/\.(ppt|key|odp)$/i.test(file.name) ? "Save it as a PowerPoint file (.pptx) first, then import that" : "Only a PowerPoint file (.pptx) or a design's .zip can be imported", { error: true, ms: 6000 }); return; }
+  if (!canImport(file)) { toast(/\.(ppt|key|odp)$/i.test(file.name) ? "Save it as a PowerPoint file (.pptx) first, then import that" : "Only a PowerPoint file (.pptx), a Markdown file (.md) or a design's .zip can be imported", { error: true, ms: 6000 }); return; }
   busy = true;
   // One whose answer never came keeps its id in this tab, so the same file imported again is there once.
   const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
@@ -103,6 +108,7 @@ function pickFile(kind, opt) {
 // The New menus' rows. opt(): importFile's options, asked when the file is picked.
 export const importItems = (opt) => [
   { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
+  { label: "Import a Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
   { label: "Import a design…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
 ];
 
@@ -112,7 +118,7 @@ export function dropToImport(opt) {
   const sign = document.createElement("div");
   sign.className = "import-drop";
   sign.hidden = true;
-  sign.innerHTML = "<div>Drop a PowerPoint file or a design's .zip to import it</div>";
+  sign.innerHTML = "<div>Drop a PowerPoint file, a Markdown file or a design's .zip to import it</div>";
   document.body.append(sign);
   let off = 0;
   document.addEventListener("dragover", (e) => {

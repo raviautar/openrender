@@ -11,6 +11,7 @@ const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
 const sheet = str("A sheet's id (s1) or name; left out, the first.");
+const base = str("From your last read or write; refused if rows or columns moved.");
 
 export const SHEET_TOOLS = [
   {
@@ -24,7 +25,7 @@ export const SHEET_TOOLS = [
     inputSchema: obj({
       id, sheet, at: str("The block's top left cell, e.g. A1."),
       values: { type: "array", description: "Rows of values, e.g. [[\"Item\", \"Price\"], [\"Tea\", 3.5], [\"Total\", \"=SUM(B2:B2)\"]].", items: { type: "array", items: {} } },
-      raw: { type: "boolean", description: "Keep text as text." },
+      raw: { type: "boolean", description: "Keep text as text." }, base,
     }, ["id", "at", "values"]),
   },
   {
@@ -38,7 +39,7 @@ export const SHEET_TOOLS = [
       align: { type: "string", enum: ["left", "center", "right"] }, valign: { type: "string", enum: ["top", "middle", "bottom"] },
       wrap: { type: "string", enum: ["wrap", "overflow", "clip"] }, size: { type: "number", description: "Font size in points (default 10)." },
       borders: { type: "string", enum: ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] },
-      borderColor: str("The borders' colour."), borderStyle: { type: "string", enum: ["thin", "medium", "thick", "dashed", "dotted"] },
+      borderColor: str("The borders' colour."), borderStyle: { type: "string", enum: ["thin", "medium", "thick", "dashed", "dotted"] }, base,
       type: { type: ["string", "null"], enum: ["checkbox", "dropdown", "date", "person", null], description: "A cell type, or null for plain cells." },
       options: { type: "array", description: "A dropdown's options: text or {label, color}.", items: {} },
     }, ["id", "range"]),
@@ -55,7 +56,7 @@ export const SHEET_TOOLS = [
       "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, value2?, fill?, color?}}, cf.remove {id}, name.set {name, ref: \"Sheet1!A1:B9\"}, name.remove {name}, book.update {locale?, timeZone?}",
       "pivot.add {from: \"Sheet1!A1:C9\" (header in, Total row out), rows: [field | {field, order?: asc|desc, heading?}], cols?: [field] (one, with one value), values: [{field, by: sum|count|counta|countunique|average|min|max|percent, sort?: asc|desc, heading?}], filters?: [{field, keep: [values]} | {field, match: \">=10\"}], at? (default a new sheet)}, pivot.update {at?, ...}. A field is its header or column letter.",
     ].join("\n"),
-    inputSchema: obj({ id, ops: { type: "array", description: "E.g. [{\"op\": \"rows.insert\", \"at\": 5}].", items: { type: "object" } } }, ["id", "ops"]),
+    inputSchema: obj({ id, ops: { type: "array", description: "E.g. [{\"op\": \"rows.insert\", \"at\": 5}].", items: { type: "object" } }, base }, ["id", "ops"]),
   },
 ];
 
@@ -106,7 +107,7 @@ function colName(c) { let s = ""; c += 1; while (c > 0) { const k = (c - 1) % 26
 
 export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
-  const base = (aid) => `/api/artifacts/${enc(aid)}/sheet`;
+  const url = (aid) => `/api/artifacts/${enc(aid)}/sheet`;
   const pretty = say;
 
   async function sheetOf(aid) {
@@ -116,21 +117,27 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
     return a;
   }
   // How far this agent has read each sheet. Someone who put in, took out or sorted rows after that moved the cells it
-  // knows, and the cell it wrote to may be another one than it meant: the answer says so.
+  // knows: the server refuses the write, and nothing is in the wrong row. Where this map doesn't live on (the hosted
+  // site), the agent gives the base that was printed.
   const read = new Map(), me = `mcp-${Math.random().toString(36).slice(2, 10)}`;
-  async function send(aid, list) {
-    const since = read.get(aid), r = await client.call("POST", `${base(aid)}/ops`, { ops: list, client: me, ...(since ? { since } : {}), ...as() });
-    return { ...r, note: r.moved ? "Someone put in, took out or sorted rows or columns here after you last read the sheet, so the cells you named may not be the ones you meant. Read it with get_sheet and put right what went to the wrong place." : "" };
+  const baseText = ({ seq, run }) => `${seq}.${run}`;
+  function sinceOf(aid, given) {
+    if (given == null || given === "") return read.get(aid);
+    const m = /^(\d+)\.(.+)$/.exec(String(given));
+    if (!m) throw new ToolError("base is what get_sheet printed after “base:”, or leave it out");
+    return { seq: Number(m[1]), run: m[2] };
   }
-  async function ops(aid, list) {
-    const f = fitted(list);
+  const send = (aid, list, since) => client.call("POST", `${url(aid)}/ops`, { ops: list, client: me, ...(since ? { since } : {}), ...as() });
+  async function ops(aid, list, given) {
+    const since = sinceOf(aid, given), f = fitted(list);
     let r;
-    try { r = await send(aid, f.ops); } catch (e) {
+    try { r = await send(aid, f.ops, since); } catch (e) {
       // a server from before cols.fit: the write goes on without it
       if (f.ops.length === list.length || !/unknown op "cols\.fit"/.test(e.message)) throw e;
-      return send(aid, list);
+      r = await send(aid, list, since);
+      return { ...r, base: baseText(r) };
     }
-    return { ...r, results: f.at.map((i) => r.results[i] ?? null) };
+    return { ...r, base: baseText(r), results: f.at.map((i) => r.results[i] ?? null) };
   }
   const called = (r, sid) => (r.names?.[sid] ? `“${r.names[sid]}”` : sid);
   // The cells that newly show an error, a few with their formula, the rest counted. but(e): one the answer shows already.
@@ -170,7 +177,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
     for (const { sid, g } of blocks) { const v = await values(aid, { sheet: sid, range: rangeText(g) }); out[`“${v.sheet.name}” ${v.range}`] = sheetTable(v).split("\n"); }
     return out;
   }
-  const values = (aid, q) => client.call("GET", `${base(aid)}/values?${new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([, v]) => v != null && v !== false).map(([k, v]) => [k, String(v === true ? 1 : v)])))}`);
+  const values = (aid, q) => client.call("GET", `${url(aid)}/values?${new URLSearchParams(Object.fromEntries(Object.entries(q).filter(([, v]) => v != null && v !== false).map(([k, v]) => [k, String(v === true ? 1 : v)])))}`);
 
   const handlers = {
     async get_sheet({ id: aid, sheet: s, range, formulas, formats, full }) {
@@ -181,6 +188,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       const out = [
         `Sheet “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Sheets: ${sheets}`,
+        ...(v.run ? [`base: ${baseText(v)}`] : []),
         `${v.used ? `Used ${v.used}` : "Empty"} · showing ${v.range}${v.truncated ? " (cut short: ask for a range)" : ""}`,
         "",
         sheetTable(v, { full }),
@@ -210,15 +218,15 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       return out.join("\n");
     },
 
-    async set_cells({ id: aid, sheet: s, at, values: vals, raw }) {
+    async set_cells({ id: aid, sheet: s, at, values: vals, raw, base: given }) {
       await sheetOf(aid);
       if (typeof at !== "string" || !at) throw new ToolError("at is needed: the top left cell, e.g. A1");
       if (!Array.isArray(vals) || !vals.every(Array.isArray)) throw new ToolError("values is a list of rows, e.g. [[\"Item\", \"Price\"], [\"Tea\", 3.5]]");
-      const r = await ops(aid, [{ op: "cells.set", ...(s ? { sheet: s } : {}), at, values: vals, ...(raw ? { raw: true } : {}) }]);
+      const r = await ops(aid, [{ op: "cells.set", ...(s ? { sheet: s } : {}), at, values: vals, ...(raw ? { raw: true } : {}) }], given);
       const range = r.results[0].range;
       const v = await values(aid, { sheet: r.results[0].sheet, range });
       const g = parseRange(range), bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return e.sheet === v.sheet.id && p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2; });
-      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}. It shows:\n${sheetTable(v)}\n${bad.length ? `Cells elsewhere that now show an error:\n${bad.join("\n")}\n` : ""}${r.note ? `${r.note}\n` : ""}${artifactLink(aid)}`;
+      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}. It shows:\n${sheetTable(v)}\n${bad.length ? `Cells elsewhere that now show an error:\n${bad.join("\n")}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
     },
 
     async format_cells(args) {
@@ -237,14 +245,14 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       if (f.style || "fmt" in f || "type" in f || "options" in f) list.push(f);
       if (args.borders) list.push({ op: "cells.borders", ...(s ? { sheet: s } : {}), range, kind: args.borders, ...(args.borderColor ? { color: args.borderColor } : {}), ...(args.borderStyle ? { style: args.borderStyle } : {}) });
       if (!list.length) throw new ToolError("nothing to change: give fmt, a style, borders or a type");
-      const r = await ops(aid, list);
-      return `Formatted ${range}. ${r.note ? `${r.note} ` : ""}${artifactLink(aid)}`;
+      const r = await ops(aid, list, args.base);
+      return `Formatted ${range}. ${artifactLink(aid)}\nbase: ${r.base}`;
     },
 
-    async edit_sheet({ id: aid, ops: list }) {
+    async edit_sheet({ id: aid, ops: list, base: given }) {
       await sheetOf(aid);
       if (!Array.isArray(list) || !list.length) throw new ToolError("ops is a list with at least one op, e.g. [{\"op\": \"rows.insert\", \"at\": 5}]");
-      const r = await ops(aid, list);
+      const r = await ops(aid, list, given);
       const made = r.results.map((x, i) => {
         const op = list[i].op, chart = r.charts?.find((c) => c.id === (x?.id ?? list[i].chart));
         if (x?.formula) return `${op}: ${x.at} on ${x.name ? `“${x.name}” (${x.sheet})` : x.sheet} ${x.formula}`;
@@ -254,7 +262,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
       const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r);
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), ...(r.note ? { note: r.note } : {}), url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
   return { handlers };

@@ -10,7 +10,7 @@
 // Paths: a live board's elements are named by their path in the frame ("run"), the file's by their path in the
 // file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
 
-import { icon, esc, toast, placeUnder } from "./ui.js";
+import { icon, esc, toast, placeUnder, barLeft, onPanels } from "./ui.js";
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
@@ -102,6 +102,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     else if (I.active && I.file === file && !I.editing) reselect();
     pushTweaks(file);
   });
+  onPanels(() => { if (I.bar) draw(); });
   D.on("boardfile", (file) => { if (!D.frameWindow(file)) models.delete(file); emit(); });
   function frameReady(file, ms = 10000) {
     D.pinFrame(file, true);
@@ -116,8 +117,8 @@ export function initInspect(D, { readOnly = false } = {}) {
 
   // ---------- the board as layers: the file's elements, matched with the live board's
 
-  async function fetchText(file) {
-    if (D.boardText) return D.boardText(file);   // a deck's: words the server doesn't have yet are in it (slides.js)
+  async function fetchText(file, how) {
+    if (D.boardText) return D.boardText(file, how);   // a deck's: words the server doesn't have yet are in it (slides.js)
     const res = await fetch(D.boardUrl(file), { cache: "no-store" });
     await checkFile(res, `could not read ${file}`);
     return res.text();
@@ -154,7 +155,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       const node = {
         file, run, src, tag: r ? r.t : s.tag, made: !s,
         locked: r ? !!r.a?.locked : s ? B.attrOf(s, "data-oa-locked") != null : false,
-        words: r ? r.x : B.textOf(s, text).slice(0, 48),
+        words: r ? r.x : B.nameWords(s, text).slice(0, 48),
         display: r ? r.d : lay.display, dir: r ? r.f : lay.dir, kids,
       };
       const rk = r ? r.k : null, sk = s ? B.kids(s) : [];
@@ -187,6 +188,21 @@ export function initInspect(D, { readOnly = false } = {}) {
     } else B.kids(body).forEach((c, i) => nodes.push(make(null, c, [i], [i])));
     if (runTree && runTree.length !== B.kids(body).length) same = false;
     return { file, text, root, nodes, byRun, bySrc, live: !!runTree, same: !!runTree && same };
+  }
+
+  // After words changed: the elements around them are named by them too.
+  async function renamed(file, runs) {
+    const m = await models.get(file)?.catch(() => null), keys = new Map();
+    for (const run of runs) for (let i = 1; i <= run.length; i++) keys.set(pathKey(run.slice(0, i)), run.slice(0, i));
+    const said = m?.live ? await ask(file, "words", { paths: [...keys.values()] }) : null;
+    if (!Array.isArray(said)) return;
+    [...keys.keys()].forEach((k, i) => {
+      const n = m.byRun.get(k);
+      if (!n || typeof said[i] !== "string") return;
+      n.words = said[i];
+      n.name = B.layerName(n.role, n.words);
+    });
+    emit();
   }
 
   // The layers people see: the wrapper of the screen (x-dc) left out, its elements in its place.
@@ -500,7 +516,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     // A slide: the bar keeps to the slide's top margin, so it never covers the line above the text.
     if (D.barY) y = D.barY(y, r, h);
     if (y < 8) y = r.y + r.h + 10;
-    x = Math.max(8, Math.min(stage.clientWidth - w - 8, x));
+    x = barLeft(x, w, stage);
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (I.pop) placePop();
   }
@@ -675,6 +691,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       draw();
       emit();
     }
+    if (patch.text != null) renamed(file, targets.map((t) => t.run));
     const res = await write(file, edits);
     if (!res) { D.reloadFrame(file); return false; }
     if (!res.same) record(file, res.before, res.checked, label, merge);
@@ -715,6 +732,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         delete patch.path; delete patch.tag; delete patch.was;
         await ask(file, "apply", { path: node.run, change: patch });
         if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
+        if (patch.text != null) renamed(file, [node.run]);
       }
       return true;
     }
@@ -727,7 +745,8 @@ export function initInspect(D, { readOnly = false } = {}) {
   }
 
   // An undo or a redo: the edits put on the file as it is now, and on the live board.
-  // false when it could not be done (the element changed or went since): the step leaves the undo list.
+  // false when it could not be done (the element changed or went since): the step leaves the undo list. "kept" when the
+  // artboard couldn't be read or written now: the step stays, to be done again.
   // An undo or redo being written: a nudge pressed meanwhile waits for it (inspect-more.js), and goes on from where
   // it put the element.
   let replaying = 0, replayed = Promise.resolve();
@@ -738,7 +757,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     return p;
   }
   async function replayNow(file, edits) {
-    const res = await write(file, edits);
+    const why = {}, res = await write(file, edits, why);
+    if (!res && why.said) return why.later ? "kept" : false;
     if (!res) { toast("Can't undo that: the element changed since", { error: true }); return false; }
     const live = await liveApply(file, res.edits);
     const structural = res.edits.some((e) => e.op);
@@ -759,16 +779,18 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Writes to one board go one after another; each reads the file as it is, makes the edits there, and writes
   // with the hash of what it read. Refused because it changed meanwhile: read again and make them on that.
   const queues = new Map();
-  function write(file, edits) {
-    const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(file, edits));
+  // why: filled in when it wasn't written. said: the person was told; later: it may go another time. Neither: the edit
+  // doesn't fit the board any more.
+  function write(file, edits, why = null) {
+    const run = (queues.get(file) || Promise.resolve()).then(() => writeNow(file, edits, why));
     queues.set(file, run.catch(() => {}));
     return run;
   }
   // An edit that wasn't taken because the session ended or nobody answered waits there, and the next ones behind it
   // (save-wait.js).
   const waiting = new Set();          // the files with such an edit
-  async function writeNow(file, build) {
-    const at = { broken: 0, sent: null, last: null }, loaded = loads.get(file) || 0;
+  async function writeNow(file, build, why) {
+    const at = { broken: 0, sent: null, last: null, why }, loaded = loads.get(file) || 0;
     I.busy++;
     try {
       let waited = false;
@@ -785,15 +807,15 @@ export function initInspect(D, { readOnly = false } = {}) {
   // at.sent: the edit as it was sent, when it isn't known whether it arrived. It goes again as it is, under the same id,
   // so the server can tell that it has it; at.last is the same one after the server found the file changed.
   async function writeOnce(file, build, at) {
+    const no = (text, another) => { Object.assign(at.why || {}, { said: true, later: another }); toast(text, { error: true }); return null; };
     const later = (status, why, again) => { const is = isLater(status, why, at.broken, again); if (status >= 500) at.broken++; return is; };
     for (let i = 0; i < 6; i++) {
       let e = at.sent;
       if (!e) {
         let text;
-        try { text = await fetchText(file); } catch (err) {
+        try { text = await fetchText(file, { undoing: !!at.why }); } catch (err) {
           if (later(err.status, err.message)) return { later: err.status ? err.message : null };
-          toast(err.message, { error: true });
-          return null;
+          return no(err.message, err.status !== 404);
         }
         if (at.last && text === at.last.next) return written(file, at.last);     // it had arrived
         try {
@@ -805,7 +827,7 @@ export function initInspect(D, { readOnly = false } = {}) {
             edits: list, checked: out.checked, select: Array.isArray(built) || !built.edits ? undefined : built.select, paths: out.paths,
           };
         } catch (err) {
-          toast(`Not saved: ${err.message}`, { error: true });
+          if (!at.why) toast(`Not saved: ${err.message}`, { error: true });      // an undo says it its own way
           return null;
         }
         if (e.next === text) return { before: e.before, same: true, edits: e.edits, checked: e.checked, select: e.select, paths: e.paths, text };
@@ -813,7 +835,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       let res = null, j = null;
       try {
         // A design writes its board with a board.html op; a deck its slide with slide.html (D.writeBoard).
-        res = D.writeBoard ? await D.writeBoard(file, e.next, B.textHash(e.text)) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
+        res = D.writeBoard ? await D.writeBoard(file, e.next, B.textHash(e.text), { undoing: !!at.why }) : await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/canvas/ops`, {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ ops: [{ op: "board.html", file, html: e.next, base: B.textHash(e.text) }], batch: e.id, client: D.CLIENT }),
         });
@@ -824,11 +846,9 @@ export function initInspect(D, { readOnly = false } = {}) {
       at.last = e;
       if (res?.status === 409) continue;
       if (later(res?.ok ? 0 : res?.status, j?.error, j?.again)) { at.sent = e; return { later: j?.error || null }; }
-      toast(`Not saved: ${j?.error || "the server said no"}`, { error: true });
-      return null;
+      return no(`Not saved: ${j?.error || "the server said no"}`, res?.status >= 500);
     }
-    toast("Not saved: the board keeps changing; try again", { error: true });
-    return null;
+    return no("Not saved: the board keeps changing; try again", true);
   }
   function written(file, { text, next, before, edits, checked, select, paths }) {
     const m = models.get(file);
@@ -984,6 +1004,7 @@ export function initInspect(D, { readOnly = false } = {}) {
           return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
         });
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
+        if (res) renamed(file, [m.path]);
         if (draft?.file === file && pathKey(draft.path) === pathKey(m.path)) draft = null;
         if (!res) D.reloadFrame(file);
       } else D.reloadFrame(file);
@@ -1104,7 +1125,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     take: async (file, run) => { await select(file, run); return I.active && I.file === file; },
     onKey: (e) => more.onKey(e),
     menu: (e, file, w) => more.menu(e, file, w),
-    addTable: (file, w) => more.addTable(file, w),
+    addTable: (file, w, width) => more.addTable(file, w, width),
     addDrawn: (file, kind, g) => more.addDrawn(file, kind, g),
     paste: (e) => more.pasteEvent(e),
     alignKey: (which) => more.align(which),
