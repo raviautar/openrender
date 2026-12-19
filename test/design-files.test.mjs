@@ -8,7 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import zlib from "node:zlib";
-import { startServer as start } from "./helpers.mjs";
+import { spawn } from "node:child_process";
+import { startServer as start, ROOT } from "./helpers.mjs";
+import { makeTools } from "../mcp/tools.mjs";
 import { zip, unzip, readZip } from "../lib/zip.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { scaled, slideSize, notesFor } from "../lib/design-pptx.mjs";
@@ -289,4 +291,41 @@ test("agents: the address per kind, what a kind doesn't have, and never over a f
     assert.equal(saveAs(Buffer.from("3"), "x.pptx", path.join(dir, "deck")), path.join(dir, "deck.pptx"));
     assert.equal(fs.readFileSync(path.join(dir, "a b.html"), "utf8"), "1");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("MCP and the CLI: a design out to a file and back in; on the hosted site a link instead", async () => {
+  const s = await startServer({ browser: null, webFetch: web }), dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-agent-"));
+  try {
+    const { d } = await shop(s);
+    const client = { async call(method, p, body, { raw, type, file: whole } = {}) {
+      const r = await fetch(s.base + p, { method, headers: body ? { "content-type": type || "application/json" } : {}, body: body ? (type ? body : JSON.stringify(body)) : undefined });
+      if (!r.ok) throw new Error((await r.json()).error);
+      if (whole) return { body: Buffer.from(await r.arrayBuffer()), ...downloaded(r.headers) };
+      return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
+    } };
+    const T = makeTools({ client, link: (p) => `http://or.test${p}` });
+    assert.match(await T.call("export_artifact", { id: d.id, path: `${dir}/` }), /Saved .*Round 2\.html \(\d+ KB\)\nWhat did not come along[\s\S]*gone\.example/);
+    assert.match(await T.call("export_artifact", { id: d.id, format: "source", path: path.join(dir, "mine.zip") }), /mine\.zip/);
+    assert.match(await T.call("import_design", { path: path.join(dir, "mine.zip") }), /Made the design "Bill's "Shop" \/ Round 2" \(\w+\): 3 artboards on 2 pages\nhttp:\/\/or\.test\/a\//);
+    await assert.rejects(T.call("export_artifact", { id: d.id, format: "docx" }), /exports as html/);
+    await assert.rejects(T.call("import_design", { path: path.join(dir, "nope.zip") }), /cannot read/);
+    const note = JSON.parse(await T.call("add_note", { id: d.id, kind: "image", x: 1, y: 2, w: 30, h: 40, src: "assets/photo one.png", alt: "A photo" }));
+    assert.ok(note.id || note.note);
+    await assert.rejects(T.call("add_note", { id: d.id, kind: "image", x: 1, y: 2 }), /a image needs|an image needs/);
+    const H = makeTools({ client, link: (p) => `https://site.test${p}`, platform: "hosted" });
+    assert.match(await H.call("export_artifact", { id: d.id, format: "source" }), /https:\/\/site\.test\/api\/artifacts\/\w+\/export\?format=source/);
+    await assert.rejects(H.call("import_design", { path: "/etc/passwd" }), /can't be read from here/);
+
+    const cli = (...args) => new Promise((resolve) => {
+      const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), ...args], { env: { ...process.env, OPENRENDER_URL: s.base, OPENRENDER_PUBLIC_URL: "" }, stdio: ["ignore", "pipe", "pipe"] });
+      let out = "", err = "";
+      p.stdout.on("data", (b) => (out += b)); p.stderr.on("data", (b) => (err += b));
+      p.on("close", (code) => resolve({ code, out, err }));
+    });
+    const out = await cli("export", d.id, "html", "--board", "Pay.dc.html", "--to", dir);
+    assert.equal(out.code, 0, out.err);
+    assert.match(out.out, /Pay\.html\nleft out: Links to “Home \/ "first"”/);
+    assert.match((await cli("import", path.join(dir, "mine.zip"), "Again")).out, /Made the design/);
+    assert.equal((await cli("export", d.id, "pdf", "--page", "p1")).code, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); await s.close(); }
 });

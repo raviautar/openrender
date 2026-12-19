@@ -158,7 +158,7 @@ export const TOOLS = [
   },
   {
     name: "add_note",
-    description: "Add a note to a design's canvas: a sticky (a coloured note with text), a title (big text above a row of boards), an arrow or line between two points, a rect or oval shape, a pen stroke, or an image (a picture stored in the artifact first: write_file to assets/<name>, then src "assets/<name>"). Returns the note's id.",
+    description: "Add a note to a design's canvas: a sticky (a coloured note with text), a title (big text above a row of boards), an arrow or line between two points, a rect or oval shape, a pen stroke, or an image (a picture stored in the artifact first: write_file to assets/<name>, then src is that path). Returns the note's id.",
     inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS, description: "What to add." }, ...noteFields }, ["id", "kind", "x", "y"]),
   },
   {
@@ -399,7 +399,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const want = { sticky: ["x", "y", "text"], title1: ["x", "y", "text"], arrow: ["x", "y", "x2", "y2"], line: ["x", "y", "x2", "y2"],
       rect: ["x", "y", "w", "h"], oval: ["x", "y", "w", "h"], pen: ["x", "y", "d"], image: ["x", "y", "w", "h", "src"] }[kind];
     const m = miss(want);
-    if (m.length) throw new ToolError(`a ${kind === "title1" ? "title" : kind} needs ${m.join(", ")}`);
+    if (m.length) throw new ToolError(`${kind === "image" || kind === "oval" || kind === "arrow" ? "an" : "a"} ${kind === "title1" ? "title" : kind} needs ${m.join(", ")}`);
   }
 
   const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);

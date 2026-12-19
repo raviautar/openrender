@@ -986,7 +986,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p === "/api/artifacts/import") {
         const person = await personOf(user);
         const r = await runApp(person.app, method, pathAndQuery, h, body);
-        if (r.status === 201) await adoptNew(supabase, user, person);
+        // The design system that came with it first, so the design's row never names one that isn't there.
+        const sys = r.status === 201 ? JSON.parse(r.body.toString()).designSystem : null;
+        if (sys) await adoptNew(supabase, user, person, { status: 201, body: Buffer.from(JSON.stringify({ id: sys })) });
+        await adoptNew(supabase, user, person, r);
         return r;
       }
       let m = p.match(/^\/api\/artifacts\/([^/]+)(\/.*)?$/) || p.match(/^\/a\/([^/]+)(\/.*)?$/);
