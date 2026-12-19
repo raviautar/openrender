@@ -460,7 +460,8 @@ function mergeLine(n, a2c, a2p, np, keep) {
   }
   return out;
 }
-function mergeTable(A, C, P, undo, whole = false) {
+// whole: a cell is one thing, not words. win: where both changed the same cell, p's.
+function mergeTable(A, C, P, undo, whole = false, win = false) {
   const cellKey = (r) => serializeInline(r || []);
   const wide = (b) => Math.max(1, ...b.rows.map((r) => r.length));
   const cols = (b) => Array.from({ length: wide(b) }, (_, k) => b.rows.map((r) => plainRuns(r[k])).join("\n"));
@@ -480,7 +481,7 @@ function mergeTable(A, C, P, undo, whole = false) {
     const ka = cellKey(a), kc = cellKey(c), kp = cellKey(p);
     if (kp === ka || kp === kc) return c;
     if (kc === ka) return p;
-    if (whole) { if (!undo) clash = true; return c; }
+    if (whole) { if (win) return p; if (!undo) clash = true; return c; }
     const toks = (undo ? revertTokens : mergeTokens)(tokens(a), tokens(c), tokens(p));
     if (!toks) { clash = true; return c; }
     return runsOf(toks);
@@ -490,19 +491,80 @@ function mergeTable(A, C, P, undo, whole = false) {
   return { ...meta(A, C, P), rows: out, aligns: K.map((k) => (k.c == null ? al(P, k.p) : k.p == null || k.a == null ? al(C, k.c) : pick(al(A, k.a), al(C, k.c), al(P, k.p))) || "") };
 }
 
+// Lines changed on both sides: line by line, theirs where both changed the same one, and the lines either added. Null when
+// they are too long to go through.
+function linesFor(base, mine, theirs) {
+  if (mine === base || mine === theirs) return theirs;
+  if (theirs === base) return mine;
+  const [A, C, P] = [base, mine, theirs].map((t) => t.split("\n"));
+  if (A.length * Math.max(C.length, P.length) > 4e6) return null;
+  const toC = lineOf(A, C), toP = lineOf(A, P), out = [];
+  let c = 0, p = 0;
+  const added = (c1, p1) => {
+    const v = C.slice(c, c1), w = P.slice(p, p1);
+    out.push(...v, ...w.filter((l) => !v.includes(l)));
+  };
+  A.forEach((l, i) => {
+    const m = toC.get(i), t = toP.get(i);
+    added(m ?? c, t ?? p);
+    if (m != null) c = m + 1;
+    if (t != null) p = t + 1;
+    if (t == null) return;                                                  // they took it out
+    if (m == null) { if (P[t] !== l) out.push(P[t]); return; }      // I took it out, and they left it as it was
+    out.push(C[m] === l ? P[t] : P[t] === l ? C[m] : mergeText(l, C[m], P[t]) ?? P[t]);
+  });
+  added(C.length, P.length);
+  return out.join("\n");
+}
+// Where each line of a is in b: the same line, or between two of those the one most like it.
+function lineOf(a, b) {
+  const to = new Map();
+  let i0 = 0, j0 = 0;
+  for (const [i1, j1] of [...lcs(a, b), [a.length, b.length]]) {
+    if ((i1 - i0) * (j1 - j0) <= 2500) {
+      for (let i = i0, j = j0; i < i1; i++) {
+        let best = -1, like = 0.4;
+        for (let k = j; k < j1; k++) { const s = a[i].trim() && b[k].trim() ? alike(a[i], b[k]) : 0; if (s > like) { best = k; like = s; } }
+        if (best >= 0) { to.set(i, best); j = best + 1; }
+      }
+    }
+    if (i1 < a.length) to.set(i1, j1);
+    i0 = i1 + 1; j0 = j1 + 1;
+  }
+  return to;
+}
+
 // A chart or a diagram. Its settings go one by one; a chart's table cell by cell (a number is one thing: 12 made 15 here
-// and 18 there is the same cell changed both ways), a diagram's code word by word.
-function mergeArt(a, c, p, undo) {
-  const [x, y, z] = [a, c, p].map((b) => { const { problem, kind, rows, code, ...own } = readArt(b); return { own: { ...own, ...(kind && problem ? { type: kind } : {}) }, rows, code }; });
-  const out = { ...pickKeys(x.own, y.own, z.own), rows: y.rows, code: y.code };
+// and 18 there is the same cell changed both ways), a diagram's code word by word, and so are a title, a caption and a
+// description. Settings it doesn't know are lines: what each side added stays, what either took out goes. win: p was
+// just accepted, so where both changed the same thing it is p's, and nothing else of c's goes.
+export function mergeArt(a, c, p, undo = false, win = false) {
+  const [x, y, z] = [a, c, p].map((b) => { const { problem, big, kind, rows, code, more, ...own } = readArt(b); return { own: { ...own, ...(kind && problem ? { type: kind } : {}) }, rows, code, more: more || [], big }; });
+  // (Too big to go through cell by cell: one side's, or both as they are.)
+  if ((x.big || y.big || z.big) && !eq(x.rows, y.rows) && !eq(x.rows, z.rows) && !eq(y.rows, z.rows)) return null;
+  const own = pickKeys(x.own, y.own, z.own);
+  for (const k of Object.keys(z.own)) {
+    const [u, v, w] = [x.own[k], y.own[k], z.own[k]];
+    if (undo || eq(v, u) || eq(w, u) || eq(v, w)) continue;
+    if (win) { own[k] = w; continue; }
+    if (k !== "title" && k !== "caption" && k !== "alt") continue;
+    const both = mergeText(u || "", v || "", w || "");
+    if (both == null) return null;
+    own[k] = both;
+  }
+  const more = [...y.more.filter((l) => !x.more.includes(l) || z.more.includes(l)), ...z.more.filter((l) => !x.more.includes(l) && !y.more.includes(l))];
+  const out = { ...own, more, rows: y.rows, code: y.code };
   if (a.type === "chart") {
     const t = (v) => ({ type: "table", rows: v.rows.map((r) => r.map((s) => (s ? [{ text: s }] : []))), aligns: [] });
     if (eq(y.rows, x.rows)) out.rows = z.rows;
     else if (!eq(z.rows, x.rows) && !eq(z.rows, y.rows)) {
-      const m = [x, y, z].every((v) => v.rows.length) ? mergeTable(t(x), t(y), t(z), undo, true) : null;
+      const m = [x, y, z].every((v) => v.rows.length) ? mergeTable(t(x), t(y), t(z), undo, true, win) : win ? { rows: t(z).rows } : null;
       if (!m && !undo) return null;
       if (m) out.rows = m.rows.map((r) => r.map(plainRuns));
     }
+  } else if (win) {
+    out.code = linesFor(x.code, y.code, z.code);
+    if (out.code == null) return null;
   } else {
     const t = (v) => ({ type: "code", id: "c", text: v.code });
     const m = mergeWords([t(x)], [t(y)], [t(z)], undo);

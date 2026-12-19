@@ -6,7 +6,7 @@
 // is open shows here too.
 
 import { icon, esc, toast, openMenu } from "./ui.js";
-import { readArt, writeArt, isArt, artAlt, cellNumber, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName } from "./doc-art.js";
+import { readArt, writeArt, csvOf, isArt, artAlt, cellNumber, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName } from "./doc-art.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
 
@@ -261,7 +261,7 @@ export function initDocArt(ctx) {
     P.big = data.length > MAX_ROWS;
     if (P.big) {
       // A long table is quicker as text, and the page stays quick.
-      const csv = b.text.split("\n").slice(writeArt("chart", { ...readArt(b), rows: [] }).split("\n").length + 1).join("\n");
+      const csv = csvOf(data).join("\n");
       box.innerHTML = `<textarea class="ap-csv" spellcheck="false" aria-label="The numbers, as comma-separated text">${esc(csv)}</textarea><p class="ap-hint">${data.length - 1} rows, as comma-separated text.</p>`;
       return;
     }

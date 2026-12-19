@@ -496,6 +496,15 @@ export function createEditor(root, opts = {}) {
     return { node: tx, offset: tx.childNodes.length };
   }
 
+  // Whether a point in a block without words of its own comes after something in it.
+  function pastStart(blk, node, offset) {
+    if (node === blk) return offset > 0;
+    const r = document.createRange();
+    r.setStart(blk, 0);
+    try { r.setEnd(node, offset); } catch { return false; }
+    return !!r.toString().trim();
+  }
+
   function pointOf(node, offset) {
     if (!node || !root.contains(node)) return null;
     if (node === root) {
@@ -517,7 +526,8 @@ export function createEditor(root, opts = {}) {
     const cellEl = el.closest(".cell");
     const cell = cellEl ? [Number(cellEl.dataset.r), Number(cellEl.dataset.c)] : null;
     const tx = cellEl || blk.querySelector(":scope > .tx");
-    if (!tx) return { bid: b.id, off: 0, cell: null };
+    // (A chart or a diagram has no words to stand in: 1 is after it, so a selection up to its start leaves it alone.)
+    if (!tx) return { bid: b.id, off: isArt(b) && pastStart(blk, node, offset) ? 1 : 0, cell: null };
     if (!tx.contains(node) && node !== tx) {
       // In the block's chrome: before the words, or after them when the point is after the words.
       const after = tx.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
@@ -839,7 +849,7 @@ export function createEditor(root, opts = {}) {
     if (sel.a.bid === sel.f.bid || sel.a.cell || sel.f.cell || sel.f.off !== 0) return null;
     // Only a line with words starts "at 0": a picture, a rule or a table at the end is part of what is selected.
     const F = byId(sel.f.bid);
-    if (!F || !(isText(F) || F.type === "code")) return null;
+    if (!F || !(isText(F) || F.type === "code" || isArt(F))) return null;
     const ia = indexOf(sel.a.bid), ifi = indexOf(sel.f.bid);
     if (ifi <= ia) return null;
     let j = ifi - 1;
@@ -860,8 +870,17 @@ export function createEditor(root, opts = {}) {
       }
       return false;
     }
-    const ia = indexOf(a.bid), ifi = indexOf(f.bid);
-    const A = E.blocks[ia], F = E.blocks[ifi];
+    const ia = indexOf(a.bid);
+    const ifi = indexOf(f.bid);
+    const A = E.blocks[ia];
+    if (ifi > ia && f.off === 0 && isArt(E.blocks[ifi]) && (isText(A) || A.type === "code")) {
+      // Up to the start of a chart or a diagram: it stays, and the words before the selection end there.
+      E.blocks.splice(ia + 1, ifi - ia - 1);
+      if (isText(A)) A.inl = sliceRuns(A.inl, 0, a.off); else A.text = (A.text || "").slice(0, a.off);
+      dirty(A); reconcile(); caret(A.id, a.off);
+      return true;
+    }
+    const F = E.blocks[ifi];
     if (ia === ifi) {
       if (A.type === "code") A.text = (A.text || "").slice(0, a.off) + (A.text || "").slice(f.off);
       else if (isText(A)) A.inl = spliceRuns(A.inl, a.off, f.off, "");
@@ -1765,7 +1784,9 @@ export function createEditor(root, opts = {}) {
 
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
-    if (!sel.collapsed) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
+    // Over a picked chart or diagram: below it, so a paste doesn't take it away.
+    const onArt = isArt(byId(sel.a.bid)) && (sel.a.bid === sel.f.bid || (sel.f.off === 0 && !sel.f.cell && indexOf(sel.f.bid) === indexOf(sel.a.bid) + 1));
+    if (!sel.collapsed && !onArt) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
     const list = freshArt(parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true })), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
