@@ -253,7 +253,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, codeRenders: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { app, dataDir, loaded: new Map(), thumbsSeen: null, thumbsSent: new Set() };
+      const made = { app, dataDir, loaded: new Map(), loading: new Set(), thumbsSeen: null, thumbsSent: new Set() };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -402,6 +402,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   async function hydrate(supabase, user, p, row, { full = true } = {}) {
+    p.loading.add(row.id);
+    try { await unpack(supabase, user, p, row, { full }); } finally { p.loading.delete(row.id); }
+  }
+
+  async function unpack(supabase, user, p, row, { full }) {
     const dir = path.join(p.dataDir, "artifacts", row.id);
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true });
@@ -517,26 +522,26 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return true;
   }
 
-  // Folders the app made during a request (create, duplicate, turn-into) become rows of their own.
-  async function adoptNew(supabase, user, p) {
-    const root = path.join(p.dataDir, "artifacts");
-    const made = [];
-    for (const id of fs.readdirSync(root)) {
-      if (p.loaded.has(id) || !ID_RE.test(id)) continue;
-      const dir = path.join(root, id);
-      if (!fs.existsSync(path.join(dir, "artifact.json"))) continue;
+  // The render a request made (create, duplicate, turn-into answer 201 with its id) becomes a row of its own. Only ever
+  // that one: any other folder without a row loaded is another request's, still being written, and neither to store nor
+  // to clear away.
+  async function adoptNew(supabase, user, p, r) {
+    if (r.status !== 201) return;
+    let id = null;
+    try { id = JSON.parse(r.body.toString()).id; } catch {}
+    if (typeof id !== "string" || !ID_RE.test(id) || p.loaded.has(id) || p.loading.has(id)) return;
+    const dir = path.join(p.dataDir, "artifacts", id);
+    if (!fs.existsSync(path.join(dir, "artifact.json"))) return;
+    try {
       const { content, meta, snap } = await pack(supabase, user, id, dir, null);
-      const kind = KINDS.includes(meta.type) ? meta.type : null;
-      if (!kind) { fs.rmSync(dir, { recursive: true, force: true }); continue; }
+      if (!KINDS.includes(meta.type)) throw new HostError(400, `no such kind ${meta.type}`);
       const { data, error } = await supabase.from("renders")
-        .insert({ id, kind, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
+        .insert({ id, kind: meta.type, title: String(meta.title || "").slice(0, 300), content, pinned: !!meta.pinned })
         .select("rev").single();
-      if (error) { fs.rmSync(dir, { recursive: true, force: true }); throw new HostError(502, `could not save the new render: ${error.message}`); }
+      if (error) throw new HostError(502, `could not save the new render: ${error.message}`);
       p.loaded.set(id, { rev: data.rev, snap, meta: metaKey(dir), skipped: new Map(), blobs: content.blobs, retryAt: 0 });
-      await saveCard(supabase, p, id);
-      made.push(id);
-    }
-    return made;
+    } catch (e) { fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+    await saveCard(supabase, p, id);
   }
 
   // The renders list in the shape the viewer's /api/artifacts gives.
@@ -744,7 +749,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = await personOf(user);
     const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost" }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "could not make it");
-    await adoptNew(supabase, user, p);
+    await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
   }
 
@@ -818,6 +823,21 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
   }
 
+  // An upload named by its id alone (/_blob/<id>): the render that holds it, when this instance hasn't opened it yet.
+  async function loadForBlob(supabase, user, p, name) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name) || p.app.store.findBlob(name)) return;
+    const like = `%/${name.replace(/_/g, "\\_")}%`;
+    // Pictures are in the bucket, a small SVG is one of the row's text files.
+    for (const where of ["content->>blobs", "content->>files"]) {
+      const { data, error } = await supabase.from("renders").select("id").eq("owner_id", user.id).is("deleted_at", null).ilike(where, like).order("updated_at", { ascending: false }).limit(5);
+      if (error) throw new HostError(502, `could not read the renders: ${error.message}`);
+      for (const r of data) {
+        await loadAlso(supabase, user, p, r.id);
+        if (p.app.store.findBlob(name)) return;
+      }
+    }
+  }
+
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
@@ -831,8 +851,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (!row) throw new HostError(404, `no artifact ${id}`);
         for (const sys of systemsFor(p, id, body)) await loadAlso(supabase, user, p, sys);
         const r = await runApp(p.app, method, url, headers, body);
-        const ok = await flush(supabase, user, p, id);
-        await adoptNew(supabase, user, p);
+        let ok;
+        // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
+        try { ok = await flush(supabase, user, p, id); } catch (e) { p.loaded.delete(id); throw e; }
+        await adoptNew(supabase, user, p, r);
         if (ok) return r;
         p.loaded.delete(id);   // stale: read the row again
         if (method === "GET" || method === "HEAD") return r;
@@ -1001,7 +1023,11 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         await loadForComments(supabase, user, person, u.searchParams.get("id"));
         return await runApp(person.app, method, pathAndQuery, h, body);
       }
-      if (p.startsWith("/_blob/")) return await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
+      if (p.startsWith("/_blob/")) {
+        const person = await personOf(user);
+        await loadForBlob(supabase, user, person, p.slice("/_blob/".length).split("/")[0]);
+        return await runApp(person.app, method, pathAndQuery, h, body);
+      }
       if (p.startsWith("/thumbs/")) {
         const person = await personOf(user);
         await thumbFile(supabase, user, person, p.slice("/thumbs/".length));

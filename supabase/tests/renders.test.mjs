@@ -576,3 +576,72 @@ test("hosted, with a browser: board pictures are taken after the response, kept 
   await one.close();
   await two.close();
 });
+
+test("hosted: a render being loaded is nobody else's: another request ending meanwhile neither stores nor clears its folder", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h20a") }), two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h20b") });
+  const ctx = { supabase: A.client, user: A.user };
+  const d = await one.create(A.client, A.user, { kind: "design", title: "Pictures" }), doc = await one.create(A.client, A.user, { kind: "doc", title: "Other tab" });
+  const ops = [{ op: "board.add", file: "Home.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 300, title: "Home" }, html: "<h1>Hi</h1>\n" }];
+  assert.equal((await one.handle(req("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops }), ctx)).status, 200);
+  const pic = (i) => ({ method: "PUT", url: `http://localhost:3000/api/artifacts/${d.id}/files/project/assets/p${i}.png`, headers: {}, body: Buffer.from([137, 80, 78, 71, 0, 255, i]) });
+  for (let i = 0; i < 3; i++) assert.ok((await one.handle(pic(i), ctx)).status < 300);
+  // The second instance opens the design; its pictures come down slowly, and another tab asks about the doc meanwhile.
+  const slow = Object.create(A.client, { storage: { value: { from: (b) => {
+    const real = A.client.storage.from(b);
+    return new Proxy(real, { get: (t, k) => (k === "download" ? async (...a) => { await new Promise((r) => setTimeout(r, 600)); return t.download(...a); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) });
+  } } } });
+  await two.handle(req("GET", `/api/artifacts/${doc.id}`), ctx);
+  const opening = two.handle(req("GET", `/api/artifacts/${d.id}/canvas`), { supabase: slow, user: A.user });
+  await new Promise((r) => setTimeout(r, 200));
+  for (let i = 0; i < 3; i++) assert.equal((await two.handle(req("GET", `/api/artifacts/${doc.id}/comments`), ctx)).status, 200, "the other tab's own request");
+  const saved = await two.handle(req("POST", `/api/artifacts/${doc.id}/comments`, { text: "hi" }), ctx);
+  assert.equal(saved.status, 201);
+  const canvas = await opening;
+  assert.equal(canvas.status, 200, canvas.body.toString());
+  assert.equal((await two.handle(req("POST", `/api/artifacts/${d.id}/comments`, { text: "keep it" }), ctx)).status, 201);
+  const { files } = (await A.client.from("renders").select("content").eq("id", d.id).single()).data.content;
+  assert.ok(files["project/Home.dc.html"] && files["project/canvas.json"], Object.keys(files).join());
+  // And one being made while the other tab asks.
+  const [made, ...rest] = await Promise.all([two.create(A.client, A.user, { kind: "doc", title: "New" }), ...Array.from({ length: 6 }, () => two.handle(req("GET", `/api/artifacts/${doc.id}/comments`), ctx))]);
+  assert.deepEqual(rest.map((r) => r.status), rest.map(() => 200));
+  for (const id of [d.id, doc.id, made.id]) await one.purge(A.client, A.user, id);
+  await one.close();
+  await two.close();
+});
+
+test("hosted: a save that failed isn't saved later by another request, and sending it again works", async () => {
+  const host = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h21") });
+  const ctx = { supabase: A.client, user: A.user };
+  const doc = await host.create(A.client, A.user, { kind: "doc", title: "Slow day" });
+  let down = false;
+  const no = { eq: () => no, select: async () => ({ data: null, error: { message: "timeout" } }) };
+  const flaky = Object.create(A.client, { from: { value: (t) => new Proxy(A.client.from(t), { get: (q, k) => (k === "update" && down ? () => no : typeof q[k] === "function" ? q[k].bind(q) : q[k]) }) } });
+  const bad = { supabase: flaky, user: A.user }, tab = `/api/artifacts/${doc.id}/doc/tabs/t1`;
+  const t = asJson(await host.handle(req("GET", tab), bad));
+  down = true;
+  assert.equal((await host.handle(req("PUT", tab, { markdown: "# Mine\n", base: t.hash }), bad)).status, 502);
+  assert.equal((await host.handle(req("POST", `/api/artifacts/${doc.id}/comments`, { text: "once" }), bad)).status, 502);
+  down = false;
+  assert.equal(asJson(await host.handle(req("GET", `/api/artifacts/${doc.id}/comments`), ctx)).threads.length, 0, "what was said to have failed isn't there");
+  assert.equal((await host.handle(req("PUT", tab, { markdown: "# Mine\n", base: t.hash }), bad)).status, 200, "the same save again");
+  assert.equal((await host.handle(req("POST", `/api/artifacts/${doc.id}/comments`, { text: "once" }), bad)).status, 201);
+  assert.equal(asJson(await host.handle(req("GET", `/api/artifacts/${doc.id}/comments`), ctx)).threads.length, 1);
+  await host.purge(A.client, A.user, doc.id);
+  await host.close();
+});
+
+test("hosted: an upload named by its id alone is found in a render this instance hasn't opened, the owner's only", async () => {
+  const one = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h22a") }), two = createHost({ repoRoot: REPO, tmpRoot: path.join(tmp, "h22b") });
+  const d = await one.create(A.client, A.user, { kind: "design", title: "Uploads" }), id = `${run}${"0".repeat(24)}`;
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 255]);
+  const put = await one.handle({ method: "PUT", url: `http://localhost:3000/api/artifacts/${d.id}/files/project/blobs/${id}`, headers: {}, body: png }, { supabase: A.client, user: A.user });
+  assert.ok(put.status < 300, put.body.toString());
+  const got = await two.handle(req("GET", `/_blob/${id}`), { supabase: A.client, user: A.user });
+  assert.equal(got.status, 200);
+  assert.ok(got.body.equals(png));
+  // As a file pass asks: with a client nothing holds back.
+  assert.equal((await two.handle(req("GET", `/_blob/${id}`), { supabase: admin, user: { id: B.user.id, email: null, name: null } })).status, 404);
+  await one.purge(A.client, A.user, d.id);
+  await one.close();
+  await two.close();
+});
