@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { addr, parseAddr } from "../viewer/sheet-formula.js";
-import { formatValue } from "../viewer/sheet-format.js";
+import { formatValue, changeDecimals } from "../viewer/sheet-format.js";
 
 const NOW = Date.UTC(2026, 11, 10, 12);     // Thursday 10 December 2026, noon
 
@@ -60,4 +60,28 @@ test("ROUND, ROUNDUP and ROUNDDOWN, and a format agrees with ROUND", () => {
   for (let k = 1; k < 4000; k += 7) for (const n of [k / 1000, -k / 1000, (k + 0.5) / 100, k * 1.1]) {
     assert.equal(Number(formatValue(n, "0.00").text), calc(e, `=ROUND(${n},2)`), String(n));
   }
+});
+
+test("number formats: text around the digits, thousands, digit groups, conditions", () => {
+  formats([
+    [12.5, '"EUR" 0.00', "EUR 12.50"],
+    [12.5, "[$€-2] #,##0.00", "€ 12.50"],
+    [1234.5, "_($* #,##0.00_)", " $1,234.50 "],
+    [1500, '#,##0.0,"K"', "1.5K"],
+    [-2500000, '0.0,,"M"', "-2.5M"],
+    [1234567, "#,##0,", "1,235"],
+    [123456789, "000-00-0000", "123-45-6789"],
+    [2125551234, "(000) 000-0000", "(212) 555-1234"],
+    [7, "0,000", "0,007"],
+    [-5, '[>999]0.0,"K";0', "-5"],
+    [1500, '[>999]0.0,"K";0', "1.5K"],
+    [-5, "[Red][<0]-0;0", "-5"],
+    [5, 'General" km"', "5 km"],
+    [1.5, "# ?/?", "1.5"],
+    [1.5, ".00", "1.50"],
+    [0.5, "#%", "50%"],
+    [0, '0;-0;"none"', "none"],
+  ]);
+  formats([[1234.5, "#,##0.00", "1.234,50"], [1234.5, "0.0E+0", "1,2E+3"]], "nl-NL");
+  assert.deepEqual([changeDecimals("0.00E+00", 1), changeDecimals("0.00E+00", -1), changeDecimals("0%", 1)], ["0.000E+00", "0.0E+00", "0.0%"]);
 });

@@ -134,60 +134,64 @@ export function isDateFormat(fmt) {
 }
 export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"/g, "")); }
 
-// A literal piece and a placeholder piece of a numeric section.
-function numberPart(n, s, L) {
-  // literals out, placeholders in
-  let pct = 0;
-  const lit = [];
-  let pat = "";
+// |n| in a numeric section, as {text, zero}: zero when every digit shown is 0. The section is read into pieces: {lit}
+// text, {d} a digit place (0 # ?), {dot}, {exp} and {general}. Digits go into the places right to left, around any text
+// between them (000-00-0000), and what is left over goes into the first place.
+function numberPart(n, s, locale) {
+  const L = loc(locale);
+  // a fraction (# ?/?) shows its number: the value is right, where digits in its places would not be
+  if (/[0#?]\s*\/\s*[0-9#?]/.test(s.replace(/"[^"]*"|\\./g, ""))) return { text: displayGeneral(Math.abs(n), locale), zero: n === 0 };
+  const ps = [];
+  let shift = 0;
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    if (ch === '"') { const j = s.indexOf('"', i + 1); lit.push(s.slice(i + 1, j < 0 ? s.length : j)); pat += `\u0000${lit.length - 1}\u0000`; i = j < 0 ? s.length : j; continue; }
-    if (ch === "\\") { lit.push(s[i + 1] || ""); pat += `\u0000${lit.length - 1}\u0000`; i++; continue; }
-    if (ch === "_") { lit.push(" "); pat += `\u0000${lit.length - 1}\u0000`; i++; continue; }
+    if (ch === '"') { const j = s.indexOf('"', i + 1); ps.push({ lit: s.slice(i + 1, j < 0 ? s.length : j) }); i = j < 0 ? s.length : j; continue; }
+    if (ch === "\\") { ps.push({ lit: s[++i] || "" }); continue; }
+    if (ch === "_") { ps.push({ lit: " " }); i++; continue; }
     if (ch === "*") { i++; continue; }
-    if (ch === "%") pct++;
-    pat += ch;
+    const word = /^(?:general|E[+-][0#]+)/i.exec(s.slice(i));
+    if (word) { ps.push(/^g/i.test(word[0]) ? { general: true } : { exp: word[0] }); i += word[0].length - 1; continue; }
+    if (ch === "%") shift += 2;
+    if (ch === "0" || ch === "#" || ch === "?") ps.push({ d: ch });
+    else if (ch === "." && !ps.some((p) => p.dot)) ps.push({ dot: true });
+    else ps.push(ch === "," ? { comma: true } : { lit: ch });
   }
-  // scientific
-  const sci = /([0#?.,]+)E([+-])([0#]+)/i.exec(pat);
-  let body;
+  const show = () => ps.map((p) => p.lit ?? "").join("");
+  if (ps.some((p) => p.general)) { for (const p of ps) if (p.general) p.lit = displayGeneral(Math.abs(n), locale); return { text: show(), zero: n === 0 }; }
+  const places = ps.filter((p) => p.d);
+  if (!places.length) { for (const p of ps) if (p.comma) p.lit = ","; else if (p.dot) p.lit = "."; return { text: show(), zero: false }; }
+  // a comma between two digit places groups by thousands; commas right after the last one each divide by 1000
+  const last = ps.indexOf(places[places.length - 1]);
+  let grouping = false;
+  for (let k = last + 1; ps[k]?.comma; k++) { shift -= 3; ps[k].lit = ""; }
+  const dot = ps.findIndex((p) => p.dot);
+  for (let k = dot - 1; dot > 0 && ps[k]?.comma; k--) { shift -= 3; ps[k].lit = ""; }
+  for (const [k, p] of ps.entries()) if (p.comma && p.lit == null) { if (k < last && k > ps.indexOf(places[0])) { grouping = true; p.lit = ""; } else p.lit = ","; }
+  const whole = [], decs = [];
+  for (const [k, p] of ps.entries()) if (p.d) (dot >= 0 && k > dot ? decs : whole).push(p);
+  const sci = ps.find((p) => p.exp);
+  let is, ds;
   if (sci) {
-    const mant = sci[1];
-    const decs = (mant.split(".")[1] || "").replace(/[^0#?]/g, "").length;
-    let exp = n === 0 ? 0 : Number(n.toExponential(14).split("e")[1]) + 2 * pct;
-    let [is, ds] = fixedDigits(n, decs, 2 * pct - exp);
+    let exp = n === 0 ? 0 : Number(n.toExponential(14).split("e")[1]) + shift;
+    [is, ds] = fixedDigits(n, decs.length, shift - exp);
     if (is === "10") { exp++; is = "1"; }
-    const es = String(Math.abs(exp)).padStart(sci[3].length, "0");
-    body = pat.replace(sci[0], is + (decs ? L.dec + ds : "") + "E" + (exp < 0 ? "-" : sci[2] === "+" ? "+" : "") + es);
-  } else {
-    const m = /[0#?][0#?,]*(?:\.[0#?]*)?|\.[0#?]+/.exec(pat);
-    if (!m) body = pat;
-    else {
-      const spec = m[0];
-      let [ip, dp = ""] = spec.split(".");
-      // trailing commas scale by 1000
-      let scale = 0;
-      while (ip.endsWith(",")) { scale++; ip = ip.slice(0, -1); }
-      const grouping = ip.includes(",");
-      ip = ip.replace(/,/g, "");
-      const decs = dp.length;
-      let [is, ds] = fixedDigits(n, decs, 2 * pct - 3 * scale);
-      // optional decimals (#) drop trailing zeros
-      if (decs) {
-        let keep = decs;
-        for (let k = decs - 1; k >= 0 && dp[k] === "#" && ds[k] === "0"; k--) keep = k;
-        ds = ds.slice(0, keep);
-      }
-      const minInt = (ip.match(/0/g) || []).length;
-      if (is === "0" && minInt === 0) is = "";
-      is = is.padStart(minInt, "0");
-      if (grouping) is = is.replace(/\B(?=(\d{3})+(?!\d))/g, L.group);
-      const numText = is + (spec.includes(".") && (ds.length || /0/.test(dp)) ? L.dec + ds : "");
-      body = pat.slice(0, m.index) + numText + pat.slice(m.index + spec.length);
-    }
-  }
-  return body.replace(/\u0000(\d+)\u0000/g, (x, k) => lit[Number(k)]);
+    sci.lit = "E" + (exp < 0 ? "-" : sci.exp[1] === "+" ? "+" : "") + String(Math.abs(exp)).padStart(sci.exp.length - 2, "0");
+  } else [is, ds] = fixedDigits(n, decs.length, shift);
+  const zero = /^0*$/.test(is + ds);
+  if (is === "0") is = "";
+  whole.forEach((p, k) => {
+    const at = whole.length - 1 - k;         // how many places stand to its right
+    const digits = k ? is[is.length - 1 - at] ?? "" : is.slice(0, Math.max(0, is.length - at));
+    p.lit = "";
+    const text = digits || (p.d === "0" ? "0" : "");
+    for (let x = 0; x < text.length; x++) { const right = at + text.length - 1 - x; p.lit += text[x] + (grouping && right && right % 3 === 0 ? L.group : ""); }
+  });
+  // optional decimals (#) drop trailing zeros
+  let keep = decs.length;
+  while (keep && decs[keep - 1].d !== "0" && ds[keep - 1] === "0") keep--;
+  decs.forEach((p, k) => { p.lit = k < keep ? ds[k] : ""; });
+  if (dot >= 0) ps[dot].lit = (whole.length ? "" : is) + (keep ? L.dec : "");
+  return { text: show(), zero };
 }
 
 function datePart(n, s) {
@@ -272,7 +276,8 @@ export function formatValue(v, fmt, locale = "en-US") {
   if (conds) {
     const test = (cd) => cd && (cd.op === ">" ? n > cd.v : cd.op === ">=" ? n >= cd.v : cd.op === "<" ? n < cd.v : cd.op === "<=" ? n <= cd.v : cd.op === "=" ? n === cd.v : n !== cd.v);
     sec = sx.find((x) => test(x.cond)) || sx.find((x) => !x.cond) || sx[0];
-    if (sec !== sx[0] && n < 0) n = -n;
+    // the minus sign stays, unless the section is for negative numbers alone and writes its own
+    neg = n < 0 && !(sec.cond && /^</.test(sec.cond.op) && sec.cond.v <= 0 && /[-(]/.test(sec.raw));
   } else if (n < 0 && sx.length >= 2) { sec = sx[1]; n = -n; }
   else if (n === 0 && sx.length >= 3) sec = sx[2];
   else { sec = sx[0]; if (n < 0) neg = true; }
@@ -281,8 +286,8 @@ export function formatValue(v, fmt, locale = "en-US") {
     if (n < 0) return { text: "#NUM!", error: true };
     text = datePart(n, sec.raw);
   } else {
-    text = numberPart(neg ? -n : n, sec.raw, L);
-    if (neg && /[0-9]/.test(text) && Number(text.replace(/[^0-9]/g, "")) !== 0) text = "-" + text;
+    const part = numberPart(n, sec.raw, locale);
+    text = neg && !part.zero && /[0-9]/.test(part.text) ? "-" + part.text : part.text;
   }
   return { text, color: COLORS[sec.color] || undefined };
 }
@@ -307,16 +312,17 @@ export function changeDecimals(fmt, by, value) {
     return "0." + "0".repeat(Math.max(1, d + Math.max(0, by)));
   }
   if (isDateFormat(fmt)) return fmt;
-  return splitSections(fmt).map((sec) => {
+  return splitSections(fmt).map((full) => {
+    const tail = /E[+-][0#]+.*$/is.exec(full)?.[0] || "";      // the exponent has no decimals
+    const sec = full.slice(0, full.length - tail.length), at = (t) => t + tail;
     const last = sec.search(/[0#](?!.*[0#])/s);
-    if (last < 0) return sec;
+    if (last < 0) return full;
     const dot = sec.lastIndexOf(".", last);
     const hasDot = dot >= 0 && /^[0#]*$/.test(sec.slice(dot + 1, last + 1));
-    if (by > 0) return hasDot ? sec.slice(0, last + 1) + "0" + sec.slice(last + 1) : sec.slice(0, last + 1) + ".0" + sec.slice(last + 1);
-    if (!hasDot) return sec;
+    if (by > 0) return at(sec.slice(0, last + 1) + (hasDot ? "0" : ".0") + sec.slice(last + 1));
+    if (!hasDot) return full;
     const decs = last - dot;
-    if (decs <= 1) return sec.slice(0, dot) + sec.slice(last + 1);
-    return sec.slice(0, last) + sec.slice(last + 1);
+    return at(sec.slice(0, decs <= 1 ? dot : last) + sec.slice(last + 1));
   }).join(";");
 }
 
