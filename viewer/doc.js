@@ -16,6 +16,7 @@ import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { initDocArt } from "./doc-art-panel.js";
+import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
@@ -94,7 +95,7 @@ export async function startDoc(A, ctx) {
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
-      if (bars.slashKey(e) || at.key(e) || art.key(e)) return true;
+      if (bars.slashKey(e) || at.key(e) || art.key(e) || keys.key(e)) return true;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.shiftKey && e.key.toLowerCase() === "k") { e.preventDefault(); if (D.mode === "suggest") toast("Switch to Editing to add or change a link"); else bars.bar.querySelector('[data-a="link"]').click(); return true; }
       if (mod && e.altKey && e.code === "KeyM") { e.preventDefault(); comment(); return true; }
@@ -154,6 +155,7 @@ export async function startDoc(A, ctx) {
   });
 
   // "@" and ":" in the words (doc-at.js).
+  const keys = initDocKeys({ E, bars, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", get art() { return art; }, toast } });
   const at = initDocAt({ E, id: A.id, page: { tabs: () => D.info.tabs, tab: () => D.tab, people: () => side.people(), readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest" } });
 
   let sideTimer = null;
@@ -873,6 +875,7 @@ export async function startDoc(A, ctx) {
 
   // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,
   // Details (with our Copy link and Open chat), Delete.
+  const touchScreen = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
   function moreMenu(anchor, H) {
     const n = E.words().words;
     const items = [
@@ -890,13 +893,14 @@ export async function startDoc(A, ctx) {
         { label: "Wide page", checked: !!D.info.wide, disabled: !!A.readOnly, onSelect: () => setWide(!D.info.wide) },
         { label: "Show outline on page", checked: showOnPage, onSelect: () => setPinned(!showOnPage) },
         { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; side.setHideMargin(hideMargin); } },
+        ...(touchScreen() ? [] : ["-", { label: "Keyboard shortcuts", hint: K("⌘/"), onSelect: () => keys.list() }]),
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
       // A phone reloads its own way (pull down), as on the other kinds.
-      ...(matchMedia("(hover: none) and (pointer: coarse)").matches ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
+      ...(touchScreen() ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${origin()}/a/${enc(A.id)}${D.info.tabs.length > 1 ? `#tab=${enc(D.tab)}` : ""}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat()?.open("") },

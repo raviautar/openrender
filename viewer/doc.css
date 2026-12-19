@@ -618,7 +618,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 /* A phone with no mouse: the doc reads first. The insert dock shows while you're writing in the doc, not over the
    text you're reading. */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
-  body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock { display: none; }
+  body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock:not(:focus-within) { display: none; }
   /* 16 px words: iPhone Safari zooms the whole page in when you tap into anything editable set smaller */
   .doc-blocks { font-size: 16px; }
 }

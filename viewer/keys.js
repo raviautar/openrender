@@ -59,9 +59,26 @@ const SLIDES = [
     ["Zoom to 100%", "⇧0"], ["Hold to move the view", "Space"], ["Show or hide the slide thumbnails", "⌘\\"]]],
 ];
 
+const DOC = [
+  ["General", [["Keyboard shortcuts", "⌘/", "?"], ["Undo", "⌘Z"], ["Redo", "⇧⌘Z", "⌘Y"], ["Select all", "⌘A"], ["Find", "⌘F"],
+    ["Search every render, outside the text", "⌘K"], ["To the toolbar, or the table’s or chart’s menu, and back", "F6", "⌥F10"],
+    ["Close a menu, a card or a comment", "Esc"]]],
+  ["Insert while typing", [["A block: table, chart, diagram, list…", "/"], ["A date, person, tab or render", "@"], ["An emoji by name", ":"]]],
+  ["Text", [["Bold", "⌘B"], ["Italic", "⌘I"], ["Underline", "⌘U"], ["Strikethrough", "⇧⌘X", "⇧⌘S"], ["Code", "⌘E"], ["Link", "⌘K"],
+    ["Open the link", "⌥↵"]]],
+  ["Blocks", [["Normal text", "⌥⌘0"], ["Heading 1 to 6", "⌥⌘1–6"], ["Fold or open the section", "⌥⌘↵"], ["Numbered list", "⇧⌘7"],
+    ["Bulleted list", "⇧⌘8"], ["Checklist", "⇧⌘9"], ["Tick the item, or open the toggle", "⌘↵"], ["Quote", "⇧⌘B"], ["Code block", "⌥⌘C"],
+    ["New line in the same block", "⇧↵"], ["Indent", "⇥", "⌘]"], ["Outdent", "⇧⇥", "⌘["]]],
+  ["Tables, charts and diagrams", [["Next cell, or a new row from the last", "⇥"], ["Cell before", "⇧⇥"], ["Change the chart or diagram", "↵"],
+    ["Delete the chart or diagram", "⌫"]]],
+  ["Comments", [["Comment on what is selected", "⌥⌘M"], ["Post the comment", "↵"], ["New line in a comment", "⇧↵"]]],
+];
+// A doc you can only read.
+const DOC_READ = [["General", [["Keyboard shortcuts", "⌘/", "?"], ["Select all", "⌘A"], ["Find", "⌘F"], ["Search every render", "⌘K"]]]];
+
 const MOD_NAMES = { "⇧": "Shift", "⌥": "Alt", "⌘": "Ctrl" };
 function caps(k) {
-  if (/^(Space|Page Down|Page Up|1–9)$/.test(k)) return `<kbd class="wide">${esc(k)}</kbd>`;
+  if (/^(Space|Page Down|Page Up|1–9|Esc|F6)$/.test(k)) return `<kbd class="wide">${esc(k)}</kbd>`;
   const mods = [], rest = [];
   for (const c of k) (MOD_NAMES[c] ? mods : rest).push(c);
   const parts = [...mods.map((m) => (IS_MAC ? m : MOD_NAMES[m])), rest.join("")];
@@ -79,16 +96,16 @@ const CODE = [
 ];
 export function openShortcuts(kind = "design", { readOnly = false } = {}) {
   document.querySelector(".keys-dialog")?.close();
-  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : kind === "code" ? CODE : readOnly ? readOnlyDesignKeys() : DESIGN;
+  const groups = kind === "whiteboard" ? WHITEBOARD : kind === "slides" ? SLIDES : kind === "code" ? CODE : kind === "doc" ? (readOnly ? DOC_READ : DOC) : readOnly ? readOnlyDesignKeys() : DESIGN;
   const d = document.createElement("dialog");
   d.className = "oa-dialog keys-dialog";
   d.setAttribute("aria-labelledby", "keys-title");
   const col = (gs) => gs.map(([g, rows]) => `<section><h3>${esc(g)}</h3>${rows.map(([name, ...keys]) =>
     `<div class="krow"><span>${esc(name)}</span><span class="kk">${keys.map(caps).join('<span class="or">or</span>')}</span></div>`).join("")}</section>`).join("");
-  const half = kind === "design" && !readOnly ? 4 : 2;
+  const half = kind === "doc" ? 3 : kind === "design" && !readOnly ? 4 : 2;
   d.innerHTML = `<div class="sh-head"><h2 id="keys-title">Keyboard shortcuts</h2><button type="button" class="icon-btn sh-close" aria-label="Close">${icon("x", 16)}</button></div>
     <div class="kcols"><div>${col(groups.slice(0, half))}</div><div>${col(groups.slice(half))}</div></div>
-    <label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">Tools and actions on one key, like V, T or [. Turn them off when they get in the way.</span></span>
+    <label class="kswitch"><span><strong>Single-key shortcuts</strong><span class="faint">${kind === "doc" ? "? opens this list while you aren’t typing. Turn it off when it gets in the way." : "Tools and actions on one key, like V, T or [. Turn them off when they get in the way."}</span></span>
       <input type="checkbox" role="switch" ${singleKeys() ? "checked" : ""}></label>`;
   document.body.append(d);
   d.querySelector(".sh-close").addEventListener("click", () => d.close());
