@@ -66,7 +66,9 @@ test("Delete, the arrows and Cmd+Z in the middle of a drag do nothing; the drag 
   await tick();
   assert.deepEqual(D.commits, []);
   assert.deepEqual(S.undone, []);
+  assert.equal(E.dragging(), true, "the view's keys wait too");
   up(80, 60);
+  assert.equal(E.dragging(), false);
   assert.equal(D.commits.length, 1);
   assert.deepEqual([S.data.notes.s1.x, S.data.notes.s1.y], [30, 10]);
   key("Backspace");

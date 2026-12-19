@@ -7,7 +7,7 @@
 // design editor's (inspect.js and inspect-more.js): the slide is a board to it, and its writes go as slide.html.
 // Presenting is present.js.
 
-import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom } from "./ui.js";
 import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
@@ -404,7 +404,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     document.body.append(pop);
     const r = anchor.getBoundingClientRect();
     pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + "px";
-    pop.style.top = Math.max(8, Math.min(innerHeight - pop.offsetHeight - 8, r.bottom + 6)) + "px";
+    pop.style.top = Math.max(8, Math.min(shownBottom() - pop.offsetHeight - 8, r.bottom + 6)) + "px";
     const close = () => { pop.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc_, true); };
     const away = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
     const esc_ = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
@@ -918,8 +918,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const st = inside.state;
     if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-image"] != null) pickFile("image");
   });
+  stage.addEventListener("pointercancel", () => { touchAt = null; });
   stage.addEventListener("contextmenu", (e) => {
     e.preventDefault();
+    if (S.tool && (e.held || e.pointerType === "touch")) return;      // a finger placing something holds still
+    touchAt = null;      // a held finger's lift types nothing behind the menu
     const w = D.toWorld(e.clientX, e.clientY);
     if (current() && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h) inside.menu(e, curFile(), w);
   });

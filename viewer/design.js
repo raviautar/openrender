@@ -1575,6 +1575,8 @@ function bindUi() {
     if (P?.file && (e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); return; }
     if (P?.file || e.target.closest?.("input, select, textarea, [contenteditable], .menu, dialog")) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version over the design: hands off it
+    // Something is being dragged or drawn: the view stays still under it (only the browser's own zoom is kept off).
+    if (E?.dragging()) { if ((e.metaKey || e.ctrlKey) && /^[0=+\-_]$/.test(e.key)) e.preventDefault(); return; }
     // A right-click menu open: keys that move the view or the selection would leave it acting on something else.
     if (menuOpen()) { if ((e.metaKey || e.ctrlKey) && /^[0=+\-_]$/.test(e.key)) e.preventDefault(); return; }    // not the browser's zoom either
     // A letter typed on a selected text of an artboard goes into it (edit.js), and is no shortcut here as well.
@@ -1700,6 +1702,7 @@ export function commentHost() {
     focusOpen: () => !!P?.file,
     leaveFocus: () => P?.back(),
     typingInto,
+    dragging: () => !!E?.dragging(),
     panTap: (e, onTap) => E?.panTap(e, onTap),
     clearSelection: () => { api.inside?.exit(); E?.select([]); },
   };

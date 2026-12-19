@@ -290,9 +290,9 @@ dialog.oa-activity .act-people li span:last-child { color: var(--muted); font-va
 
 /* iPhone Safari zooms the whole page into any field under 16 px and leaves it there, with the bars off the screen: every
    field of every bar, panel, dialog and menu is 16 px on a touch screen. Not the words typed on a canvas or in a cell,
-   which are as big as what they change (those views don't zoom: pinch.js noPageZoom, ui.js). */
+   which are as big as what they change, or drawn by a layer under them (those views don't zoom: pinch.js noPageZoom, ui.js). */
 @media (pointer: coarse) {
-  :is(input, select, textarea):not(.note-edit, .kb-catcher, .sx-editor, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]) { font-size: 16px !important; }
+  :is(input, select, textarea):not(.note-edit, .kb-catcher, .sx-editor textarea, .sx-input, [type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]) { font-size: 16px !important; }
 }
 /* A dialog sits in the middle of what shows above a phone's keyboard, and scrolls when it is taller than that. */
 dialog.oa-dialog { bottom: var(--kb, 0px); max-height: calc(100dvh - var(--kb, 0px) - 24px); overflow: auto; }

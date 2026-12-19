@@ -1,7 +1,7 @@
 // OpenRender shared UI: icons, the API, live events, menus, a confirm dialog, toasts, times, the theme.
 // Every icon here is drawn for OpenRender: simple strokes on a 24 grid.
 
-import { composedKeys, longPress } from "./touch-press.js";
+import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 
 // A menu hint that is a keyboard shortcut ("⌘Z", "⇧1", "Ctrl+Z", "C"), hidden on a phone; other hints (values, sizes) stay.
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
@@ -393,7 +393,7 @@ export function shownBottom() {
   return vv.offsetTop + vv.height - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
 }
 
-if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); }
+if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
 // The page itself never scrolls (each view scrolls inside), but with a phone keyboard up iOS scrolls it anyway to keep
 // the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the

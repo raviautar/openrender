@@ -855,7 +855,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.on) { e.stopImmediatePropagation(); setMode(false); }
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen()) return;
+    if (e.target.closest?.("input, textarea, select, [contenteditable], dialog") || host.focusOpen() || host.dragging?.()) return;
     if (document.body.classList.contains("vh-viewing")) return;     // an old version on screen
     if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") { e.preventDefault(); setMode(!C.on); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;

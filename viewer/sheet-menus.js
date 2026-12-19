@@ -3,7 +3,7 @@
 // "@" menu, dropdown options, the date picker, tables (sort, filter, which rows to show), conditional formats, named
 // ranges and charts.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, MENU_ORDER } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, MENU_ORDER, shownBottom } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
@@ -92,8 +92,8 @@ export function createMenus(X) {
       const w = el.offsetWidth, h = el.offsetHeight;
       let left = Math.max(8, Math.min(r.left, innerWidth - w - 8));
       let top = above ? r.top - h - 8 : r.bottom + 6;
-      if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
-      if (top < 8) top = Math.min(innerHeight - h - 8, r.bottom + 6);
+      if (top + h > shownBottom() - 8) top = Math.max(8, r.top - h - 6);
+      if (top < 8) top = Math.min(shownBottom() - h - 8, r.bottom + 6);
       el.style.left = left + "px"; el.style.top = top + "px";
     };
     const onDown = (e) => { if (!el.contains(e.target) && !(anchor && anchor.contains?.(e.target)) && !e.target.closest(".sx-sub") && !e.target.closest(".menu")) closePop(); };
@@ -135,7 +135,7 @@ export function createMenus(X) {
     let left = r.right + 4;
     if (left + w > innerWidth - 8) left = Math.max(8, r.left - w - 4);
     s.style.left = left + "px";
-    s.style.top = Math.max(8, Math.min(r.top - 5, innerHeight - h - 8)) + "px";
+    s.style.top = Math.max(8, Math.min(r.top - 5, shownBottom() - h - 8)) + "px";
   }
 
   // ---------- what is selected

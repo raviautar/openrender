@@ -1988,6 +1988,7 @@ export function initEdit(D) {
       touchPan(e, onTap);
     },
     rendered() { renderOverlay(); },
+    dragging: () => !!E.act,
     finishTyping() { if (E.editing) finishEdit(); },
     viewChanged() { if (E.sel.size) renderOverlay(false); },
     pageChanged() {

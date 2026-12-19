@@ -18,7 +18,7 @@ Object.assign(globalThis, {
 });
 const create = document.createElement.bind(document);
 document.createElement = (tag) => { const el = create(tag); if (tag === "input") el.select = () => {}; return el; };
-const { longPress, composedKeys, composedKey } = await import("../viewer/touch-press.js");
+const { longPress, menuTakesPress, composedKeys, composedKey } = await import("../viewer/touch-press.js");
 const { subSpot } = await import("../viewer/ui.js");
 const { listTop, mentionBox } = await import("../viewer/mentions.js");
 const { wheelZoom, zoomFor, recentred } = await import("../viewer/view.js");
@@ -80,7 +80,7 @@ test("the Enter that ends a Japanese word reaches no field; a real Enter does, o
   composedKeys({ addEventListener: (t, f, c) => { fn = f; capture = c; } });
   assert.equal(capture, true, "heard before every field");
   const e = (o) => ({ key: "Enter", keyCode: 229, stopImmediatePropagation: () => { stopped++; }, ...o });
-  fn(e({ target: {} })); fn(e({ target: {}, keyCode: 13 })); fn(e({ target: { isContentEditable: true } }));
+  fn(e({ target: {} })); fn(e({ target: {}, keyCode: 13 }));
   assert.equal(stopped, 1);
   assert.ok((winOn.keydown || []).length >= 1, "set up by ui.js, so every page has it");
 });
@@ -169,7 +169,7 @@ test("on a touch screen every field is 16 px, but for words typed on a canvas or
   const css = fs.readFileSync(new URL("../viewer/theme.css", import.meta.url), "utf8");
   const m = /@media \(pointer: coarse\) \{\s*:is\(input, select, textarea\):not\(([^{]*)\) \{ font-size: 16px !important; \}/.exec(css);
   assert.ok(m);
-  for (const c of [".note-edit", ".sx-editor", ".kb-catcher"]) assert.ok(m[1].includes(c));
+  for (const c of [".note-edit", ".sx-editor textarea", ".sx-input", ".kb-catcher"]) assert.ok(m[1].includes(c));
   const list = /#page-list \{[^}]*\}/.exec(fs.readFileSync(new URL("../viewer/artifact.css", import.meta.url), "utf8"))[0];
   assert.match(list, /100dvh/);
   assert.match(list, /--kb/);
@@ -181,4 +181,54 @@ test("designs, whiteboards and slides all zoom with the wheel by the same sum", 
     assert.match(src, /wheelZoom\(e, stage\.clientHeight\)/, f);
     assert.doesNotMatch(src, /Math\.exp\(-e\.deltaY/, f);
   }
+});
+
+test("a menu that opens under a finger calls off what its press had started; a drawing finger with no menu goes on", () => {
+  const on = {}, timers = [];
+  const win = {
+    document, addEventListener: (t, fn) => { (on[t] ||= []).push(fn); }, setTimeout: (fn) => timers.push(fn),
+    PointerEvent: class { constructor(type, o) { Object.assign(this, o, { type }); } },
+  };
+  let open = true;
+  menuTakesPress(win, { open: () => open });
+  const { el } = thing(), got = [];
+  el.addEventListener("pointercancel", (e) => got.push(e.pointerId));
+  const send = (type, o = {}) => { for (const fn of on[type]) fn({ type, pointerId: 7, pointerType: "touch", target: el, clientX: 1, clientY: 2, defaultPrevented: true, ...o }); };
+  const run = () => { for (const f of timers.splice(0)) f(); };
+  send("pointerdown"); send("contextmenu"); run();
+  assert.deepEqual(got, [7]);
+  send("pointerup");
+  open = false;
+  send("pointerdown"); send("contextmenu"); run(); send("pointerup");
+  open = true;
+  send("pointerdown", { pointerType: "mouse" }); send("contextmenu"); run(); send("pointerup");
+  send("pointerdown"); send("pointerup"); send("contextmenu"); run();
+  assert.deepEqual(got, [7]);
+});
+
+test("the composed Enter is kept from text on boards and titles too, and from a doc's editor never", () => {
+  let hear;
+  composedKeys({ addEventListener: (t, fn) => { hear = fn; } });
+  const heard = (el) => { let stopped = false; hear({ key: "Enter", keyCode: 229, target: el, stopImmediatePropagation() { stopped = true; } }); return !stopped; };
+  const title = document.createElement("h1"), doc = document.createElement("div"), p = document.createElement("p");
+  title.isContentEditable = p.isContentEditable = true;
+  doc.className = "doc-blocks";
+  doc.append(p);
+  document.body.append(title, doc);
+  assert.equal(heard(title), false);
+  assert.equal(heard(p), true);
+});
+
+test("typing inside an artboard or a slide: the composed Enter ends the word, not the typing", () => {
+  const src = fs.readFileSync(new URL("../viewer/dc-shim.js", import.meta.url), "utf8");
+  const from = src.indexOf("function onEditKey(e) {"), to = src.indexOf("// Keys kept while this element", from);
+  assert.ok(from > 0 && to > from);
+  const did = [];
+  const key = Function("stopEdit", "enterKey", "tabKey", "document", "editing", "post", src.slice(from, to) + "\nreturn onEditKey;")(
+    () => did.push("stop"), () => did.push("enter"), () => did.push("tab"), { body: { classList: { contains: () => true } } }, null, () => {});
+  const e = (o) => ({ key: "Enter", keyCode: 13, preventDefault() {}, ...o });
+  key(e({ keyCode: 229, isComposing: true })); key(e({ keyCode: 229 })); key(e({ key: "Escape", keyCode: 27, isComposing: true }));
+  assert.deepEqual(did, []);
+  key(e({})); key(e({ key: "Escape", keyCode: 27 }));
+  assert.deepEqual(did, ["enter", "stop"]);
 });
