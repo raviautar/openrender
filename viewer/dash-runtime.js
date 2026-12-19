@@ -1460,10 +1460,14 @@
     select(null, { quiet: true });
     for (const s of document.querySelectorAll("#dash-root section[hidden], #dash-root [role='tabpanel'][hidden]")) { s.removeAttribute("hidden"); unhidden.push(s); }
     try { window.dispatchEvent(new Event("beforeprint")); } catch {}
-    printFoot = document.createElement("div");
-    printFoot.className = "oa-ui oa-print-foot";
-    printFoot.textContent = `Data as of ${new Date().toLocaleString()}`;
-    rootEl()?.append(printFoot);
+    // When the oldest of the numbers was loaded, not when it is printed.
+    const times = [...raws.values()].map((r) => Date.parse(r?.at)).filter(Number.isFinite);
+    if (times.length) {
+      printFoot = document.createElement("div");
+      printFoot.className = "oa-ui oa-print-foot";
+      printFoot.textContent = `Data as of ${new Date(Math.min(...times)).toLocaleString()}`;
+      rootEl()?.append(printFoot);
+    }
     rerunAll();
     const t0 = Date.now();
     const wait = () => { if (busy() && Date.now() - t0 < 20000) { setTimeout(wait, 120); return; } setTimeout(() => {
