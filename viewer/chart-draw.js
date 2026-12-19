@@ -46,7 +46,7 @@ export function chartSvg(chart, d, { w, h, ink = "#152038", muted = "#5b6886", l
   if (bg !== "transparent") out.push(`<rect width="${w}" height="${h}" fill="${bg}"/>`);
   if (title) out.push(`<text x="14" y="22" font-size="13.5" font-weight="600" fill="${ink}">${esc(title)}</text>`);
   if (!d.series.length) {
-    out.push(`<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="12.5" fill="${muted}">No numbers in ${esc(chart.range)}</text></svg>`);
+    out.push(`<text x="${w / 2}" y="${h / 2}" text-anchor="middle" font-size="12.5" fill="${muted}">${esc(d.empty || "No numbers yet")}</text></svg>`);
     return out.join("");
   }
   const legH = legend ? 24 : 0;

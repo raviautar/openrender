@@ -1,6 +1,6 @@
 // OpenRender presenting: the slides on black, as large as they fit, with a pill (‹ n / N ›, notes, full screen,
 // ×) that fades when the pointer rests. Arrows, Space, Page Up and Down, Home and End, a number then Enter (or 1-9)
-// and Esc. Skipped slides and empty placeholders are left out. Transitions: Fade, Push, and Magic move (the
+// and Esc; a finger taps a side of the slide or swipes. Skipped slides and empty placeholders are left out. Transitions: Fade, Push, and Magic move (the
 // elements two slides share, matched by id or the same words, move and resize; the rest fade in).
 //
 // New window: the presenter view (viewer/presenter.html: this slide, the next one, the notes and the time) opens
@@ -10,9 +10,11 @@ import { icon, esc } from "./ui.js";
 
 const enc = encodeURIComponent;
 const MS = 520;
+// Keys of a word being composed (Japanese, Chinese, Korean) are the keyboard's: its Enter ends the word and nothing else.
+export const composing = (e) => !!e.isComposing || e.keyCode === 229;
 
 // A slide's frame, loaded ?present (placeholders hidden), and a promise that it is drawn.
-function slideFrame(id, file, w, h, v = 0) {
+function slideFrame(id, file, w, h, after = null) {
   const f = document.createElement("iframe");
   f.setAttribute("sandbox", "allow-scripts");
   f.setAttribute("scrolling", "no");
@@ -20,7 +22,7 @@ function slideFrame(id, file, w, h, v = 0) {
   f.width = w;
   f.height = h;
   f.title = "Slide";
-  f.src = `/a/${enc(id)}/files/project/${enc(file)}?present=1&v=${v}`;
+  const load = () => { f.src = `/a/${enc(id)}/files/project/${enc(file)}?present=1`; setTimeout(() => { removeEventListener("message", on); done(false); }, 5000); };
   let done;
   f.ready = new Promise((r) => { done = r; });
   const on = (ev) => {
@@ -29,7 +31,7 @@ function slideFrame(id, file, w, h, v = 0) {
     done(true);
   };
   addEventListener("message", on);
-  setTimeout(() => done(false), 5000);
+  if (after) after.then(load); else load();
   return f;
 }
 
@@ -62,12 +64,62 @@ export function pairUp(from, to) {
   return items;
 }
 
+// Where the show is. Quick presses add up, and it goes straight to the last place asked for, not through each one on
+// the way. show(i, dir) shows a slide; the next one waits for it. -> {to(i), step(by), at, settled}
+export function walker({ count, at, show }) {
+  let want = at, moving = false;
+  async function walk(i, dir) {
+    moving = true;
+    for (;;) {
+      at = i;
+      try { await show(i, dir); } catch (e) { console.error(e); }
+      if (want === at) break;
+      dir = want > at ? 1 : -1;
+      i = want;
+    }
+    moving = false;
+  }
+  return {
+    start: () => walk(at, 1),
+    to(i) { want = Math.max(0, Math.min(count - 1, i)); if (!moving && want !== at) walk(want, want > at ? 1 : -1); },
+    step(by) { this.to(want + by); },
+    get at() { return at; },
+    get settled() { return want === at; },
+  };
+}
+
+// A finger's swipe over an element: on(1) to the left, on(-1) to the right. Not a drag up or down, not two fingers,
+// and not while the page is zoomed in (the finger moves around in it then).
+export function onSwipe(el, on) {
+  let from = null;
+  el.addEventListener("touchstart", (e) => {
+    const t = e.touches[0];
+    from = e.touches.length === 1 && !((window.visualViewport?.scale || 1) > 1.01) ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  el.addEventListener("touchcancel", () => { from = null; });
+  el.addEventListener("touchend", (e) => {
+    const a = from, t = e.changedTouches[0];
+    from = null;
+    if (!a || !t) return;
+    const dx = t.clientX - a.x, dy = t.clientY - a.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) on(dx < 0 ? 1 : -1, e);
+  });
+}
+
+// An iPhone has no full screen for a page.
+export const canFullScreen = () => typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
+
+// The presenter window needs a screen beside the one the room sees: a phone opens it as a tab over the slides.
+export const canPresenterView = () => !(matchMedia("(hover: none) and (pointer: coarse)").matches && Math.min(screen.width, screen.height) < 600);
+
 // The slides shown when presenting: not the skipped ones.
 const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 
 // The audience view. mode: "full" (full screen), "window" (this window), "presenter" (this window, driven by a
-// presenter window opened for it).
-export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, onExit = () => {} }) {
+// presenter window opened for it). saved: a promise that the words just typed on a slide are written; the slides load
+// after it, or after 2 s.
+export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {} }) {
+  const after = saved && Promise.race([saved.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const list = shownOf(deck).length ? shownOf(deck) : deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === start));
   if (start && at === 0 && list[0]?.id !== start) {
@@ -87,7 +139,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
       <button type="button" class="pl-btn" data-a="next" aria-label="Next slide">${icon("right", 18)}</button>
       <span class="pl-sep"></span>
       <button type="button" class="pl-btn" data-a="notes" aria-label="Speaker notes" aria-pressed="${notes}">${icon("notes", 17)}</button>
-      <button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>
+      ${canFullScreen() ? `<button type="button" class="pl-btn" data-a="full" aria-label="Full screen">${icon("fullscreen", 17)}</button>` : ""}
       <button type="button" class="pl-btn" data-a="exit" aria-label="Stop presenting">${icon("x", 17)}</button>
     </div>`;
   document.body.append(root);
@@ -96,12 +148,13 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   boxEl.style.width = w + "px";
   boxEl.style.height = h + "px";
   const frames = new Map();       // slide id -> iframe
-  let shown = null, busy = Promise.resolve(), typed = "", typedT = null, closed = false;
+  let shown = null, typed = "", typedT = null, closed = false;
+  let heard = 0;                  // the number of the presenter window's last word
   const chan = "BroadcastChannel" in window ? new BroadcastChannel(`oa-present-${id}`) : null;
 
   function frameOf(s) {
     let f = frames.get(s.id);
-    if (!f) { f = slideFrame(id, s.file, w, h); f.className = "pl-frame"; boxEl.append(f); frames.set(s.id, f); }
+    if (!f) { f = slideFrame(id, s.file, w, h, after); f.className = "pl-frame"; boxEl.append(f); frames.set(s.id, f); }
     return f;
   }
   // Keep this slide and its neighbours loaded.
@@ -119,8 +172,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   const ro = new ResizeObserver(size);
   ro.observe(stageEl);
 
-  async function show(i, dir = 1) {
-    i = Math.max(0, Math.min(list.length - 1, i));
+  async function show(i, dir) {
     const s = list[i];
     const f = frameOf(s);
     const was = shown;
@@ -167,11 +219,18 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     notesEl.classList.toggle("empty", !n);
     notesEl.hidden = !root.classList.contains("with-notes");
     size();
-    chan?.postMessage({ type: "at", slide: list[at]?.id, index: at });
+    // Where the show is, for the presenter window: not while it is still on its way somewhere else.
+    if (walk.settled) chan?.postMessage({ type: "at", slide: list[at]?.id, n: heard });
   }
 
-  const step = (d) => { busy = busy.then(() => show(at + d, d)); };
-  const goTo = (i) => { const d = i >= at ? 1 : -1; busy = busy.then(() => show(i, d)); };
+  const walk = walker({ count: list.length, at, show });
+  const step = (d) => walk.step(d), goTo = (i) => walk.to(i);
+
+  function showNotes(on) {
+    root.classList.toggle("with-notes", on);
+    root.querySelector('[data-a="notes"]').setAttribute("aria-pressed", String(on));
+    render();
+  }
 
   // The pill fades while the pointer rests.
   let fade = null;
@@ -179,15 +238,22 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   root.addEventListener("pointermove", (e) => { if (e.pointerType !== "touch") wake(); });
   wake();
 
+  let swiped = -Infinity;
+  onSwipe(stageEl, (d, e) => { swiped = e.timeStamp; step(d); });
   root.addEventListener("click", (e) => {
+    if (e.timeStamp - swiped < 400) return;      // the click some browsers send after a swipe
     // A finger has no hover: a tap brings the pill (and its Stop) back. On the click, not the touch: iPhone Safari drops
     // a tap's click when the touch itself changes what shows.
+    const asleep = root.classList.contains("idle");
     wake();
     const b = e.target.closest("[data-a]");
     // A click on the slide goes on. A finger: the right third goes on, the left third back, the middle only brings
     // the controls.
     if (!b) {
       if (!e.target.closest(".pl-stage")) return;
+      // Where the faded pill is, the first tap brings it back: it was meant for a button.
+      const p = root.querySelector(".pl-pill").getBoundingClientRect();
+      if (asleep && e.clientX >= p.left - 6 && e.clientX <= p.right + 6 && e.clientY >= p.top - 6 && e.clientY <= p.bottom + 6) return;
       if (e.pointerType ? e.pointerType !== "touch" : !matchMedia("(hover: none)").matches) { step(1); return; }
       const third = e.clientX < innerWidth / 3 ? -1 : e.clientX > (innerWidth * 2) / 3 ? 1 : 0;
       if (third) step(third);
@@ -196,13 +262,13 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     const a = b.dataset.a;
     if (a === "prev") step(-1);
     else if (a === "next") step(1);
-    else if (a === "notes") { root.classList.toggle("with-notes"); b.setAttribute("aria-pressed", String(root.classList.contains("with-notes"))); render(); }
+    else if (a === "notes") showNotes(!root.classList.contains("with-notes"));
     else if (a === "full") toggleFull();
     else if (a === "exit") close();
   });
 
   function onKey(e) {
-    if (closed) return;
+    if (closed || composing(e)) return;
     const k = e.key;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (["ArrowRight", "ArrowDown", "PageDown", " ", "n"].includes(k)) { e.preventDefault(); step(1); }
@@ -222,25 +288,27 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   }
   document.addEventListener("keydown", onKey, true);
 
+  // The button and F leave full screen and go on in the window; the browser's own way out (Esc) ends a presentation
+  // that started in full screen.
+  let wasFull = false, leaving = false;
   function toggleFull() {
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    else root.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement) { leaving = true; document.exitFullscreen?.().catch(() => { leaving = false; }); }
+    else if (canFullScreen()) root.requestFullscreen().catch(() => {});
   }
-  // Leaving full screen (Esc) ends a full-screen presentation.
-  let wasFull = false;
   const onFs = () => {
-    if (document.fullscreenElement) { wasFull = true; return; }
-    if (wasFull && mode === "full") close();
-    wasFull = false;
+    const full = !!document.fullscreenElement;
+    root.querySelector('[data-a="full"]')?.setAttribute("aria-label", full ? "Leave full screen" : "Full screen");
+    if (wasFull && !full && !leaving && mode === "full") close();
+    wasFull = full;
+    leaving = false;
   };
   document.addEventListener("fullscreenchange", onFs);
 
-  // The presenter window drives this one.
+  // The presenter window drives this one. Its words are numbered, and the answer says which was the last one heard.
   chan?.addEventListener("message", (ev) => {
     const m = ev.data || {};
-    if (m.type === "go" && Number.isInteger(m.index)) goTo(m.index);
-    else if (m.type === "step") step(m.dir > 0 ? 1 : -1);
-    else if (m.type === "hello") render();
+    if (m.type === "go") { heard = m.n; const i = list.findIndex((s) => s.id === m.slide); if (i >= 0) goTo(i); if (walk.settled) render(); }
+    else if (m.type === "hello") { heard = 0; chan.postMessage({ type: "slides", slides: list }); render(); }
     else if (m.type === "end") close();
   });
 
@@ -258,13 +326,21 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     onExit(list[at]?.id);
   }
 
-  if (mode === "full") root.requestFullscreen?.().catch(() => {});
+  if (mode === "full" && canFullScreen()) root.requestFullscreen().catch(() => {});
   if (mode === "presenter") {
     const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
-    if (!win) notesEl.hidden = false;
+    if (!win || win.closed) {
+      showNotes(true);
+      const say = document.createElement("div");
+      say.className = "pl-say";
+      say.setAttribute("role", "status");
+      say.textContent = "The browser blocked the presenter window, so the notes are here. Allow pop-ups for this site to get the window.";
+      root.append(say);
+      setTimeout(() => say.remove(), 10000);
+    }
   }
   root.focus({ preventScroll: true });
-  show(at, 1);
+  walk.start();
   return { close, go: goTo, get index() { return at; } };
 }
 
@@ -278,7 +354,7 @@ export async function startPresenter() {
   const app = document.querySelector("#presenter");
   if (!d) { app.innerHTML = `<p class="pr-gone">This deck could not be read.</p>`; return; }
   const { w, h } = d;
-  const list = shownOf(d.deck).length ? shownOf(d.deck) : d.deck.slides;
+  let list = shownOf(d.deck).length ? shownOf(d.deck) : d.deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === q.get("slide")));
   const t0 = Date.now();
   document.title = "Presenter view";
@@ -302,7 +378,8 @@ export async function startPresenter() {
   // deck in a wide window): then as tall as the room it has, centred.
   const fitFrame = (b, f) => {
     const p = b.parentElement;
-    const room = b.dataset.k === "cur" ? p.getBoundingClientRect().bottom - b.getBoundingClientRect().top : Infinity;
+    // One column (a narrow window): the page scrolls, so the width alone counts.
+    const room = b.dataset.k === "cur" && !matchMedia("(max-width: 720px)").matches ? p.getBoundingClientRect().bottom - b.getBoundingClientRect().top : Infinity;
     const z = Math.max(0.05, Math.min(p.clientWidth / w, room / h));
     f.style.transform = `scale(${z})`;
     b.style.width = w * z + "px";
@@ -316,19 +393,25 @@ export async function startPresenter() {
     app.querySelector(".pr-notes").innerHTML = n ? esc(n).replace(/\n/g, "<br>") : '<span class="faint">No notes for this slide.</span>';
   }
   addEventListener("resize", () => { for (const b of Object.values(boxes)) { const f = b.querySelector("iframe"); if (f) fitFrame(b, f); } });
-  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); chan.postMessage({ type: "go", index: at }); };
+  let sent = 0;
+  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); };
   app.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { chan.postMessage({ type: "end" }); window.close(); }
   });
   addEventListener("keydown", (e) => {
+    if (composing(e)) return;
     if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(at + 1); }
     else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); go(at - 1); }
     else if (e.key === "Home") go(0); else if (e.key === "End") go(list.length - 1);
   });
   chan.addEventListener("message", (ev) => {
     const m = ev.data || {};
-    if (m.type === "at" && Number.isInteger(m.index) && m.index !== at) { at = m.index; render(); }
+    // The slides the room goes through, its notes too: the deck may have changed since it began.
+    if (m.type === "slides" && m.slides?.length) { const id = list[at]?.id; list = m.slides; at = Math.max(0, list.findIndex((s) => s.id === id)); render(); }
+    // Said before it heard the last press here: not where it is going.
+    const i = m.type === "at" && m.n >= sent ? list.findIndex((s) => s.id === m.slide) : -1;
+    if (i >= 0 && i !== at) { at = i; render(); }
     if (m.type === "closed") window.close();
   });
   setInterval(() => {

@@ -1,7 +1,7 @@
 // Sheet ops: a list applies all or none, the undo list puts things back, and the ops a person and an agent use most.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
+import { applySheetOps, normalizeSheet, emptyBook, emptySheet, SheetOpError, sheetText, filteredRows } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, withUnit } from "../viewer/sheet-chart.js";
 
@@ -220,4 +220,48 @@ test("a second chart of the same data goes under the first, not on it", () => {
   const at = (id) => m.sheets.s1.charts.find((c) => c.id === id).at;
   assert.equal(at(a.id), "D1");
   assert.equal(at(b.id), "D13");
+});
+
+test("the fill handle passes over the rows a filter hides", () => {
+  const m = book([[1], [2], ["hidden"], [null], ["hidden too"], [null]]);
+  applySheetOps(m, [{ op: "cells.fill", from: "A1:A2", to: "A1:A6", skip: [3, 5] }]);
+  assert.deepEqual(["A1", "A2", "A3", "A4", "A5", "A6"].map((a) => raw(m, a)), [1, 2, "hidden", 3, "hidden too", 4]);
+  const x = book([["=B1*2", 5], ["keep", 6], [null, 7]]);
+  applySheetOps(x, [{ op: "cells.fill", from: "A1", to: "A1:A3", skip: [2] }]);
+  assert.deepEqual(["A2", "A3"].map((a) => raw(x, a)), ["keep", "=B3*2"]);
+});
+
+test("a block copied with a filter on leaves the hidden rows behind, also pasted over itself", () => {
+  const m = book([[1], ["hidden"], [3], ["=A3+1"]]);
+  applySheetOps(m, [{ op: "cells.copy", from: "A1:A4", to: "A3", skip: [2] }]);
+  assert.deepEqual(["A1", "A2", "A3", "A4", "A5"].map((a) => raw(m, a)), [1, "hidden", 1, 3, "=A4+1"]);
+});
+
+test("a sort goes by the values the ops before it in the same batch leave, and a refused batch leaves the engine as it was", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[1], [2], [3]] }]);
+  const engine = createEngine(m);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[9], ["=4+4"], [7]] }, { op: "sort", range: "A1:A3", by: [{ col: "A" }] }], { engine });
+  assert.deepEqual(["A1", "A2", "A3"].map((a) => m.sheets.s1.cells[a].v ?? m.sheets.s1.cells[a].f), [7, "=4+4", 9]);
+  engine.rebuild();
+  assert.throws(() => applySheetOps(m, [{ op: "cells.set", at: "A1", values: [[100]] }, { op: "sort", range: "A1:A3", by: [{ col: "A" }] }, { op: "merge", range: "A1" }], { engine }));
+  assert.equal(engine.value("s1", 0, 0), 7);
+});
+
+test("rows and columns put in never push cells off the sheet, and a chart or table that would go is gone, not broken", () => {
+  const m = book([[1, 2], [3, 4]]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1048576", values: [["last"]] }]);
+  const before = clone(m);
+  assert.throws(() => applySheetOps(m, [{ op: "rows.insert", at: 1 }]), (e) => e instanceof SheetOpError && /push A1048576 off/.test(e.message));
+  assert.deepEqual(m, before);
+  const e = book();
+  const { undo } = applySheetOps(e, [{ op: "chart.add", id: "c1", range: "A1:B3" }, { op: "table.add", id: "t1", range: "A1:B3" }, { op: "merge", range: "XFC1:XFD2" }]) && applySheetOps(e, [{ op: "cols.insert", at: "A", count: 16384 }]);
+  assert.deepEqual([e.sheets.s1.charts[0].range, e.sheets.s1.tables, e.sheets.s1.merges], ["#REF!", [], []]);
+  applySheetOps(e, undo);
+  assert.deepEqual([e.sheets.s1.charts[0].range, e.sheets.s1.tables[0].range, e.sheets.s1.merges], ["A1:B3", "A1:B3", ["XFC1:XFD2"]]);
+});
+
+test("a sheet's file with ranges that can't be read opens without those parts", () => {
+  const S = normalizeSheet({ tables: [{ id: "t", range: "zz" }, { id: "u", range: "A1:B2" }, 5], merges: ["x", 5, "A1:B1"], cf: [{ range: "A1" }, { range: "A1", rule: { kind: "scale" } }], protectedRanges: [{}], charts: ["x", { id: "c" }] });
+  assert.deepEqual([S.tables.length, S.merges, S.cf.length, S.protectedRanges, S.charts.length], [1, ["A1:B1"], 1, [], 1]);
 });

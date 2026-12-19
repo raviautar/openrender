@@ -411,3 +411,79 @@ test("a snippet as pieces: text stays text, marks never overlap or run out", () 
   assert.equal(F.hitLabel({ kind: "text", where: "Slide 2" }), "Slide 2");
   assert.equal(F.hitLabel({ kind: "text", where: "" }), "");
 });
+
+// ---------- two instances of the site, one render: an edit answered as saved is saved, once
+
+// Ann's client, whose next saves of a render wait for before(), which is told which save it is.
+function saveAfter(ctx, before) {
+  let n = 0;
+  return { ...ctx, supabase: { ...ctx.supabase, from: (table) => {
+    const q = ctx.supabase.from(table), { update, then } = q;
+    q.update = (v) => { if (v.content) { const k = n++; q.then = (ok, no) => Promise.resolve(before(k)).then(() => new Promise((y, f) => then(y, f))).then(ok, no); } return update(v); };
+    return q;
+  } } };
+}
+const send = async (host, ctx, url, body) => {
+  const r = await host.handle({ method: "POST", url, headers: { "content-type": "application/json" }, body: Buffer.from(JSON.stringify(body)) }, ctx);
+  return { status: r.status, body: JSON.parse(r.body.toString()) };
+};
+const note = (id, text) => ({ op: "item.add", item: { id, kind: "sticky", x: 0, y: 0, w: 100, h: 100, text } });
+const slide = (notes) => ({ op: "slide.add", notes });
+const KINDS = [
+  { type: "design", at: "canvas", mine: [{ op: "note.add", note: { id: "a1", page: "p1", x: 0, y: 0, w: 100, h: 100, text: "mine" } }], theirs: [{ op: "note.add", note: { id: "b1", page: "p1", x: 9, y: 9, w: 100, h: 100, text: "theirs" } }],
+    has: (d) => Object.values(d.canvas.notes || {}).map((x) => x.text).sort() },
+  { type: "sheet", at: "sheet", mine: [{ op: "rows.insert", sheet: "s1", at: 1, count: 1 }, { op: "cells.set", sheet: "s1", at: "A1", values: [["mine"]] }], theirs: [{ op: "cells.set", sheet: "s1", at: "C3", values: [["theirs"]] }],
+    has: (d) => Object.values(d.sheets.s1.cells).map((c) => c.v).sort() },
+  { type: "whiteboard", at: "board", mine: [note("a1", "mine")], theirs: [note("b1", "theirs")], has: (d) => Object.values(d.board.items).map((x) => x.text).filter(Boolean).sort() },
+  { type: "slides", at: "deck", mine: [slide("mine")], theirs: [slide("theirs")], has: (d) => d.deck.slides.map((x) => x.notes).filter((x) => /^(mine|theirs)$/.test(x)).sort() },
+];
+
+for (const K of KINDS) test(`hosted ${K.type}: an edit answered 200 is there when another instance saved in between, and once when it is sent again`, async (t) => {
+  const { newHost, person } = setup(t), ann = person("ann"), two = newHost(), one = newHost();
+  const made = await ann.call("POST", "/api/artifacts", { type: K.type, title: "Plan" }, two);
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const at = `/api/artifacts/${made.body.id}/${K.at}`;
+  const has = async (host) => { const r = await ann.call("GET", at, null, host); assert.equal(r.status, 200, JSON.stringify(r.body)); return K.has(r.body); };
+  await has(one);
+  const between = saveAfter(ann.ctx, async (k) => { if (!k) assert.equal((await send(two, ann.ctx, `${at}/ops`, { ops: K.theirs, batch: "theirs-001" })).status, 200); });
+  const r = await send(one, between, `${at}/ops`, { ops: K.mine, batch: "mine-00001" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(!r.body.repeated);
+  for (const host of [two, one, newHost()]) assert.deepEqual(await has(host), ["mine", "theirs"]);
+  // No answer came: the same batch again, wherever it lands.
+  for (const host of [two, one, newHost()]) {
+    const again = await send(host, ann.ctx, `${at}/ops`, { ops: K.mine, batch: "mine-00001" });
+    assert.equal(again.status, 200);
+    assert.equal(again.body.repeated, true);
+    assert.deepEqual(await has(host), ["mine", "theirs"]);
+  }
+});
+
+test("hosted: a save that fails, or loses to others twice, is not said or known to be saved; sent again it is, once", async (t) => {
+  for (const K of KINDS) {
+    const { newHost, person, db } = setup(t), ann = person("ann"), two = newHost(), one = newHost();
+    const at = `/api/artifacts/${(await ann.call("POST", "/api/artifacts", { type: K.type, title: "Plan" }, two)).body.id}/${K.at}`;
+    const broken = { ...ann.ctx, supabase: { ...ann.ctx.supabase, from: (x) => { const q = ann.ctx.supabase.from(x), { update } = q; q.update = (v) => { update(v); if (v.content) q.then = (ok) => ok({ data: null, error: { message: "it broke" } }); return q; }; return q; } } };
+    assert.equal((await send(one, broken, `${at}/ops`, { ops: K.mine, batch: "mine-00001" })).status, 502);
+    const busy = saveAfter(ann.ctx, () => { for (const r of db.rows) r.rev++; });
+    const lost = await send(one, busy, `${at}/ops`, { ops: K.mine, batch: "mine-00001" });
+    assert.equal(lost.status, 409);
+    assert.equal(lost.body.again, true);   // for the page: later, not no
+    const r = await send(one, ann.ctx, `${at}/ops`, { ops: K.mine, batch: "mine-00001" });
+    assert.ok(r.status === 200 && !r.body.repeated, JSON.stringify(r.body));
+    assert.equal((await send(two, ann.ctx, `${at}/ops`, { ops: K.mine, batch: "mine-00001" })).body.repeated, true);
+    assert.deepEqual(K.has((await ann.call("GET", at, null, two)).body), ["mine"]);
+  }
+});
+
+test("hosted sheet: rows put in by a save that lost are listed once, under a new run, so undo on a page moves by them once", async (t) => {
+  const { newHost, person } = setup(t), ann = person("ann"), two = newHost(), one = newHost(), K = KINDS.find((k) => k.type === "sheet");
+  const at = `/api/artifacts/${(await ann.call("POST", "/api/artifacts", { type: "sheet", title: "Plan" }, two)).body.id}/sheet`;
+  const before = (await ann.call("GET", at, null, one)).body;
+  const between = saveAfter(ann.ctx, async (k) => { if (!k) await send(two, ann.ctx, `${at}/ops`, { ops: K.theirs }); });
+  const r = await send(one, between, `${at}/ops`, { ops: K.mine, batch: "mine-00001" });
+  assert.notEqual(r.body.run, before.run);
+  const now = (await ann.call("GET", at, null, one)).body;
+  assert.equal(now.run, r.body.run);
+  assert.equal(now.moves.length, 1);
+});

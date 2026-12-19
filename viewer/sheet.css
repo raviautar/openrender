@@ -30,6 +30,8 @@ body.is-sheet.sx-panel-open .subbar, body.is-sheet.chat-open .subbar { right: 36
 .sx-input::placeholder { color: var(--faint); font-family: var(--sx-font); font-size: 13.5px; }
 .sx-input::selection { background: var(--accent-soft); color: transparent; }
 .sx-field.spill .sx-hl { color: var(--faint); }
+.sx-bigtype :is(.sx-name, .sx-sink, .sx-field .sx-hl, .sx-field .sx-input, .sx-editor .sx-hl, .sx-editor textarea) { font-size: 16px !important; }
+.sx-saving.waiting { color: var(--danger, #b42318); }
 .sx-saving { color: var(--faint); font-size: 12px; white-space: nowrap; min-width: 50px; text-align: right; }
 
 /* ---------- the grid's stage */
@@ -43,6 +45,7 @@ body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage { right: 360px; }
 .sg-over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; clip-path: inset(24px 0 0 46px); }
 .sg-over > * { pointer-events: auto; }
 .sx-sink { position: fixed; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; pointer-events: none; }
+.sx-sink.composing { z-index: 30; opacity: 1; padding: 1px 5px; background: var(--surface); color: var(--ink); font: 13.3px/20px var(--sx-font); box-shadow: 0 0 0 2px var(--accent); outline: 0; overflow: hidden; }
 
 .sx-editor { position: absolute; z-index: 5; background: var(--surface); box-shadow: 0 0 0 2px var(--accent), var(--shadow-menu); border-radius: 1px; }
 .sx-editor[hidden] { display: none; }

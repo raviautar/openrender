@@ -32,6 +32,7 @@
 //   item.add     {id?, item, at?}       an id is made when none is given; at = place in order (a section goes to
 //                                       the bottom and everything else to the top when left out)
 //   item.update  {id, set}              shallow merge; a null value removes the key; the kind can't change
+//   table.cells  {id, cells}            the words of some cells, {"row,column": text}, from 0; the others stay
 //   item.remove  {id}                   also removes the connectors attached to it, and frees its children
 //   page.add     {page, at?}            page = {id?, name, parent?}; a subpage goes after its parent's last one
 //   page.update  {id, set}              set.parent moves it under another page (null: to the top); a loop is refused
@@ -40,13 +41,16 @@
 //   order.set    {order}                bottom to top; ids not there are skipped, the rest keep their place after
 //   group        {ids, group?}          gives the items one group id (made when none is given)
 //   ungroup      {ids?, group?}         takes the group off these items, or off every item in the group
+//   undo.board   takes back what a batch changed where it is still so (board-undo.js makes and applies it); never
+//                refused for what others did meanwhile
 //
 // A locked item can't be moved, resized or removed: an update that touches its place or size is refused unless
 // it only sets `locked`.
 
-import { OpError, randomId, merge, insertAt, prevValues, pageTree, subtreeIds, tidyPages, movePageIn, siblingIndex } from "./canvas-ops.js";
+import { OpError, randomId, merge, insertAt, pageTree, subtreeIds, tidyPages, movePageIn } from "./canvas-ops.js";
 import { renameRefs, mapItemWords, REF } from "./page-refs.js";
 import { webHref, runsScript } from "./links.js";
+import { undoOf, undoBoard } from "./board-undo.js";
 
 export { OpError, randomId, pageTree, subtreeIds };
 
@@ -60,7 +64,7 @@ export const ROUTES = ["elbow", "straight"];
 export const HEADS = ["end", "both", "none"];
 export const PEN_TOOLS = ["pen", "marker", "highlighter"];
 export const ALIGNS = ["left", "center", "right"];
-export const OP_NAMES = ["item.add", "item.update", "item.remove", "page.add", "page.update", "page.remove", "page.move", "order.set", "group", "ungroup"];
+export const OP_NAMES = ["item.add", "item.update", "table.cells", "item.remove", "page.add", "page.update", "page.remove", "page.move", "order.set", "group", "ungroup"];
 
 // Block colours (stickies, shapes, sections) and line colours (drawing, connectors, text).
 export const FILLS = {
@@ -291,6 +295,23 @@ function applyOne(b, op, i, ctx) {
       b.items[op.id] = next;
       return { id: op.id };
     }
+    case "table.cells": {
+      const it = b.items[op.id];
+      if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
+      if (it.kind !== "table") fail(i, op, `item ${op.id} is not a table`);
+      if (!isObj(op.cells)) fail(i, op, 'cells is {"row,column": text}, from 0');
+      const next = { ...it, rows: it.rows.map((r) => r.slice()) };
+      const cols = Math.max(...next.rows.map((r) => r.length));
+      for (const [k, text] of Object.entries(op.cells)) {
+        const [r, c] = /^\d+,\d+$/.test(k) ? k.split(",").map(Number) : [];
+        if (!next.rows[r] || !(c < cols)) fail(i, op, `no cell ${k}`);
+        while (next.rows[r].length <= c) next.rows[r].push("");
+        next.rows[r][c] = text;
+      }
+      checkItem(i, op, b, next, op.id);
+      b.items[op.id] = next;
+      return { id: op.id };
+    }
     case "item.remove": {
       const it = b.items[op.id];
       if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
@@ -398,8 +419,33 @@ function applyOne(b, op, i, ctx) {
       for (const k of ids) delete b.items[k].group;
       return { ids };
     }
+    case "undo.board": {
+      checkUndo(i, op);
+      undoBoard(b, op, { fits: (id, it) => { try { checkItem(i, { op: op.op }, b, it, id); return true; } catch { return false; } } });
+      return {};
+    }
     default:
       fail(i, op, `unknown op; one of ${OP_NAMES.join(", ")}`);
+  }
+}
+
+// An undo's parts are maps of ids to objects, as undoOf makes them.
+function checkUndo(i, op) {
+  for (const part of [op, op.pages || {}]) {
+    if (!isObj(part)) fail(i, op, "pages is an object");
+    for (const k of ["set", "back", "go", "place"]) {
+      if (part[k] === undefined) continue;
+      if (!isObj(part[k])) fail(i, op, `${k} is an object`);
+      for (const [id, v] of Object.entries(part[k])) {
+        if (!ID.test(id) || BAD_KEYS.has(id)) fail(i, op, `bad id ${JSON.stringify(id)}`);
+        if (!isObj(v)) fail(i, op, `${k}.${id} is an object`);
+        checkKeys(i, op, v, k);
+        if (k === "set") for (const side of ["was", "now"]) { if (!isObj(v[side])) fail(i, op, `${k}.${id} is {was, now}`); checkKeys(i, op, v[side], k); }
+        if (k === "place" && (!isObj(v.was) || !isNum(v.was.at))) fail(i, op, `${k}.${id} is {was: {below, above, at}, now?}`);
+      }
+    }
+    for (const id of Object.keys(part.back || {})) if (!part.place?.[id]) fail(i, op, `place.${id} is missing`);
+    if (part !== op) for (const p of Object.values(part.back || {})) if (typeof p.name !== "string" || !p.name.trim()) fail(i, op, "a page needs a name");
   }
 }
 
@@ -425,59 +471,55 @@ export function applyBoardOps(board, ops, { defaultPage } = {}) {
   return { board: b, results };
 }
 
-// The ops that undo `ops` on `board`, in the order to apply them.
+// The ops that undo `ops` on `board` (board-undo.js): none when they change nothing.
 export function invertBoardOps(board, ops) {
   const b = normalize(clone(board));
-  const ctx = {};
-  const undo = [];
-  // An item and what hangs on it, to bring back: the item, its connectors, its children's parent.
-  const back = (id, pageOverride) => {
-    const order = ordered(b);
-    const out = [];
-    const adds = [id, ...attachedTo(b, id)].map((k) => ({ k, at: order.indexOf(k) })).sort((x, y) => x.at - y.at);
-    for (const { k, at } of adds) {
-      const item = clone(b.items[k]);
-      if (pageOverride && item.page === undefined) item.page = pageOverride;
-      out.push({ op: "item.add", id: k, item, at });
-    }
-    for (const k of childrenOf(b, id)) out.push({ op: "item.update", id: k, set: { parent: id } });
-    return out;
-  };
-  ops.forEach((op, i) => {
-    const inv = [];
-    switch (op?.op) {
-      case "item.update": inv.push({ op: "item.update", id: op.id, set: prevValues(b.items[op.id] || {}, op.set) }); break;
-      case "item.remove": if (b.items[op.id]) inv.push(...back(op.id)); break;
-      case "page.update": {
-        const p = b.pages.find((q) => q.id === op.id) || {};
-        inv.push({ op: "page.update", id: op.id, set: prevValues(p, op.set) });
-        if (op.set && "parent" in op.set && p.id) inv.push({ op: "page.move", id: op.id, at: siblingIndex(b.pages, op.id) });
-        break;
+  const undo = undoOf(b, applyBoardOps(b, ops).board);
+  return undo ? [undo] : [];
+}
+
+// Of copied items, {id, item}, those that can be made again: not a card to a page that isn't there, nor a connector to
+// one of them.
+function copyable(b, list) {
+  const pages = new Set(b.pages.map((p) => p.id));
+  const gone = new Set(list.filter(({ item }) => item.kind === "pagecard" && !pages.has(item.target)).map((c) => c.id));
+  return list.filter(({ id, item }) => !gone.has(id) && !gone.has(item.from?.item) && !gone.has(item.to?.item));
+}
+
+// The ops that put copied items on a page, dx and dy from where they were: list [{id, item}], bottom to top. They get
+// new ids, and what they hang on (sections, connectors, groups) is each other. Sections go under what is on the board
+// and the rest on top, stacked as they were. Returns {ops, ids: the new ids, left: how many couldn't come}.
+export function pasteOps(board, list, { page, dx = 0, dy = 0, itemIdOf = () => "i" + randomId(10) }) {
+  const b = normalize(clone(board));
+  const items = copyable(b, list), map = new Map(), groups = new Map();
+  for (const { id } of items) { let n; do n = itemIdOf(); while (b.items[n] || [...map.values()].includes(n)); map.set(id, n); }
+  const by = new Map(items.map((c, i) => [c.id, { ...c, i }]));
+  const depth = (c) => { let d = 0, p = by.get(c.item.parent); while (p && d < 50) { d++; p = by.get(p.item.parent); } return d; };
+  const rank = ({ item }) => (item.kind === "section" ? 0 : item.kind === "connector" ? 2 : 1);
+  // A section before what it holds, connectors last: each finds what it hangs on there.
+  const adds = [...by.values()].sort((x, y) => rank(x) - rank(y) || (rank(x) ? 0 : depth(x) - depth(y)) || x.i - y.i);
+  const ops = adds.map((c, n) => {
+    const it = clone(c.item);
+    delete it.locked;
+    it.page = page;
+    if (it.parent !== undefined) { if (map.has(it.parent)) it.parent = map.get(it.parent); else delete it.parent; }
+    if (it.group) { if (!groups.has(it.group)) groups.set(it.group, "g" + randomId(8)); it.group = groups.get(it.group); }
+    if (it.kind === "connector") {
+      for (const end of ["from", "to"]) {
+        const e = it[end];
+        if (e?.item != null) it[end] = { ...e, item: map.get(e.item) };
+        else if (e) it[end] = { x: Math.round(e.x + dx), y: Math.round(e.y + dy) };
       }
-      case "page.remove": {
-        const gone = new Set(subtreeIds(b.pages, op.id));
-        b.pages.forEach((p, idx) => { if (gone.has(p.id)) inv.push({ op: "page.add", page: clone(p), at: idx }); });
-        const order = ordered(b);
-        const held = [...gone].flatMap((pid) => onPage(b, pid)).sort((x, y) => order.indexOf(x) - order.indexOf(y));
-        for (const k of held) inv.push({ op: "item.add", id: k, item: { ...clone(b.items[k]), page: pageOfItem(b, b.items[k]) }, at: order.indexOf(k) });
-        break;
-      }
-      case "page.move": inv.push({ op: "page.move", id: op.id, at: siblingIndex(b.pages, op.id) }); break;
-      case "order.set": inv.push({ op: "order.set", order: ordered(b) }); break;
-      case "group": for (const k of op.ids || []) if (b.items[k]) inv.push({ op: "item.update", id: k, set: { group: b.items[k].group ?? null } }); break;
-      case "ungroup": {
-        let ids = [];
-        try { ids = ungroupIds(b, op, i); } catch {}
-        for (const k of ids) inv.push({ op: "item.update", id: k, set: { group: b.items[k].group } });
-        break;
-      }
-    }
-    const r = applyOne(b, op, i, ctx);
-    if (op?.op === "item.add") inv.push({ op: "item.remove", id: r.id });
-    if (op?.op === "page.add") inv.push({ op: "page.remove", id: r.id, force: true });
-    undo.push(inv);
+    } else { it.x = Math.round(it.x + dx); it.y = Math.round(it.y + dy); }
+    const at = rank(c) ? {} : { at: adds.slice(0, n).filter((o) => o.i < c.i).length };
+    return { op: "item.add", id: map.get(c.id), item: it, ...at };
   });
-  return undo.reverse().flat();
+  const tops = adds.filter(rank);
+  if (tops.some((c, n) => n && c.i < tops[n - 1].i)) {
+    const inOrder = [...by.values()].map((c) => ({ id: map.get(c.id), top: rank(c) > 0 }));
+    ops.push({ op: "order.set", order: [...inOrder.filter((c) => !c.top).map((c) => c.id), ...ordered(b), ...inOrder.filter((c) => c.top).map((c) => c.id)] });
+  }
+  return { ops, ids: items.map((c) => map.get(c.id)), left: list.length - items.length };
 }
 
 // The ops that copy a page right after it, among its siblings: "<name> copy", with its items under new ids. What
@@ -497,7 +539,8 @@ export function duplicatePageOps(board, pageId, { pageIdOf = () => "pg" + random
   const page = { id: pid, name };
   if (src.parent) page.parent = src.parent;
   const ops = [{ op: "page.add", page, at }];
-  const ids = ordered(b).filter((k) => pageOfItem(b, b.items[k]) === pageId);
+  const here = ordered(b).filter((k) => pageOfItem(b, b.items[k]) === pageId), can = new Set(copyable(b, here.map((k) => ({ id: k, item: b.items[k] }))).map((c) => c.id));
+  const ids = here.filter((k) => can.has(k));
   const map = new Map(), groups = new Map();
   for (const k of ids) { let n; do n = itemIdOf(); while (b.items[n] || [...map.values()].includes(n)); map.set(k, n); }
   const self = (s) => String(s).replace(REF, (all, at2, nm, ref) => (ref === pageId ? `${at2}[${nm}](page:${pid})` : all));
