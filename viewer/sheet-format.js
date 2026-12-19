@@ -172,8 +172,8 @@ export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).repl
 // between them (000-00-0000), and what is left over goes into the first place.
 function numberPart(n, s, locale) {
   const L = loc(locale);
-  // a fraction (# ?/?) shows its number: the value is right, where digits in its places would not be
-  if (/[0#?]\s*\/\s*[0-9#?]/.test(s.replace(/"[^"]*"|\\./g, ""))) return { text: displayGeneral(Math.abs(n), locale), zero: n === 0 };
+  const at = fractionAt(s);
+  if (at) return fractionPart(Math.abs(n), s.slice(0, at.index), at[2], s.slice(at.index + at[0].length), locale);
   const ps = [];
   let shift = 0;
   for (let i = 0; i < s.length; i++) {
@@ -225,6 +225,22 @@ function numberPart(n, s, locale) {
   decs.forEach((p, k) => { p.lit = k < keep ? ds[k] : ""; });
   if (dot >= 0) ps[dot].lit = (whole.length ? "" : is) + (keep ? L.dec : "");
   return { text: show(), zero };
+}
+
+// where the fraction stands in a section, with its text in quotes blanked out
+const fractionAt = (s) => /([0#?]+)\s*\/\s*([0-9#?]+)/.exec(s.replace(/"[^"]*"|\\./g, (t) => "\0".repeat(t.length)));
+// |n| as a fraction: # ?/? the nearest with as many digits below the line as places (up to 3), # ?/8 in eighths. Whole
+// numbers go before it when the format has a place for them, and a whole number shows no fraction.
+function fractionPart(n, before, below, after, locale) {
+  const mixed = /[0#?]/.test(before.replace(/"[^"]*"|\\./g, "")), set = /[1-9]/.test(below) ? Number(below.replace(/[#?]/g, "0")) : 0;
+  let whole = mixed ? Math.floor(n) : 0, rest = n - whole, d = set || 1, up = Math.round(rest * d);
+  if (!set) for (let x = 2, most = 10 ** Math.min(3, below.length) - 1; x <= most; x++) {
+    const u = Math.round(rest * x);
+    if (Math.abs(rest - u / x) < Math.abs(rest - up / d) - 1e-12) { d = x; up = u; }
+  }
+  if (mixed && up === d) { whole++; up = 0; }
+  const lead = numberPart(whole, mixed && !whole && !up ? before.replace(/[#?](?=[^0#?]*$)/, "0") : before, locale).text;
+  return { text: ((mixed && !up ? lead.trimEnd() : lead + up + "/" + d) + numberPart(0, after, locale).text).trim(), zero: !whole && !up };
 }
 
 function datePart(n, s) {
@@ -350,6 +366,7 @@ export function changeDecimals(fmt, by, value) {
   }
   if (isDateFormat(fmt)) return fmt;
   return splitSections(fmt).map((full) => {
+    if (fractionAt(full)) return full;
     const tail = /E[+-][0#]+.*$/is.exec(full)?.[0] || "";      // the exponent has no decimals
     const sec = full.slice(0, full.length - tail.length), at = (t) => t + tail;
     const last = sec.search(/[0#](?!.*[0#])/s);
