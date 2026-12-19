@@ -52,10 +52,18 @@ export function scalar(v, X) {
   if (isArr(v)) return v[0]?.[0] ?? null;
   return v;
 }
-// The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null.
+// The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null. No number is written
+// in more than LONG characters, so a long text costs nothing to look at.
+// What the texts looked at last read as is kept: a condition looks at the same ones again and again.
+const LONG = 1000, KEPT = 2000, seen = new Map();
 function textNum(s, locale) {
-  const v = /\d/.test(s) ? parseInput(s.trim(), locale).v : null;
-  return typeof v === "number" ? v : null;
+  if (s.length > LONG || !/\d/.test(s)) return null;
+  const key = `${locale} ${s}`, had = seen.get(key);
+  if (had !== undefined) return had;
+  const v = parseInput(s.trim(), locale).v, n = typeof v === "number" ? v : null;
+  if (seen.size >= KEPT) seen.clear();
+  seen.set(key, n);
+  return n;
 }
 export function toNum(v, locale) {
   if (typeof v === "number") return v;
@@ -96,17 +104,21 @@ export function* each(args, X) {
   }
 }
 // Numbers for SUM and the like: in references only numbers count; typed arguments are coerced.
-export function nums(args, X) {
-  const out = [];
-  for (const { v, ref } of each(args, X)) {
-    if (isErr(v)) return v;
-    if (ref) { if (typeof v === "number") out.push(v); continue; }
-    if (v == null) continue;
-    const n = toNum(v, X.locale);
+export function nums(args, X) { const out = []; return eachNum(args, X, (n) => { out.push(n); }) || out; }
+// fn(number) for each of them, in order; gives the first error there is.
+export function eachNum(args, X, fn) {
+  for (const a of args) {
+    if (isRef(a) || isArr(a)) {
+      const t = toArr(a, X);
+      for (let r = 0; r < t.length; r++) for (let row = t[r], i = 0; i < row.length; i++) { const v = row[i]; if (typeof v === "number") fn(v); else if (isErr(v)) return v; }
+      continue;
+    }
+    if (a === undefined) continue;
+    const n = toNum(a, X.locale);
     if (isErr(n)) return n;
-    out.push(n);
+    fn(n);
   }
-  return out;
+  return null;
 }
 
 // The smallest and the largest of a list of any length (a call takes only so many arguments, a range has more cells).
@@ -121,20 +133,28 @@ export function pick(arr, r, c) {
 }
 export const many = (a) => isArr(a) || (isRef(a) && !a.single);
 
+// The steps a text takes to go through.
+export const weight = (v) => (typeof v === "string" ? v.length >> 3 : 0);
+
 // Map a function over arrays given where it takes one value: =LEN(A1:A3) gives three lengths.
 export function lift(fn, argc = 1) {
+  // a long text it makes is as much work as it has characters
+  const one = (vs, X) => { const out = fn(vs, X), n = weight(out); if (n > 8) X.step(n); return out; };
   return (args, X) => {
     const vals = args.map((a, i) => (i >= argc ? a : many(a) ? toArr(a, X) : scalar(a, X)));
     const arrs = vals.slice(0, argc).filter(isArr);
-    if (!arrs.length) return fn(vals, X);
+    const each = vals.reduce((n, v) => n + weight(v), 0);
+    if (!arrs.length) { if (each) X.step(each); return one(vals, X); }
     const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
-    X.step(R * C * 2);
+    X.step(R * C * (8 + each));
     const out = [];
     for (let r = 0; r < R; r++) {
       const row = [];
       for (let c = 0; c < C; c++) {
-        const vs = vals.map((v, i) => (i < argc && isArr(v) ? pick(v, r, c) : v));
-        row.push(fn(vs, X));
+        let more = 0;
+        const vs = vals.map((v, i) => { if (i >= argc || !isArr(v)) return v; const x = pick(v, r, c); more += weight(x); return x; });
+        if (more) X.step(more);
+        row.push(one(vs, X));
       }
       out.push(row);
     }
@@ -142,14 +162,14 @@ export function lift(fn, argc = 1) {
   };
 }
 // The same for a function that takes ranges and one value side by side: an array where at(i) holds gives one result per
-// item (=SUMIF(A:A,{"x","y"},B:B), =LARGE(A:A,{1,2,3})). The ranges are read once.
+// item (=SUMIF(A:A,{"x","y"},B:B), =LARGE(A:A,{1,2,3})).
 export const spread = (at, fn) => (args, X) => {
   const lifted = args.map((a, i) => at(i) && many(a) && toArr(a, X)), arrs = lifted.filter(Boolean);
   if (!arrs.length) return fn(args, X);
-  const reads = new Map();
-  const once = Object.create(X, { read: { value: (ref) => { let v = reads.get(ref); if (!v) reads.set(ref, (v = X.read(ref))); else X.step((v.length * (v[0]?.length || 0)) >> 3); return v; } } });
   const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
-  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), once), X)));
+  // every item goes through the arrays that are no reference again
+  const each = 10 + args.reduce((n, a, i) => n + (!lifted[i] && isArr(a) ? a.length * (a[0]?.length || 0) : 0), 0) / 2;
+  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => { X.step(each); return scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), X), X); }));
 };
 export const firstErr = (...v) => v.find(isErr);
 export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); return isErr(n) ? n : fn(n); });
@@ -222,7 +242,8 @@ export function criterion(c, locale) {
 export const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);
 export function sameText(s) {
   const re = /[*?~]/.test(s) ? wild(s) : null, low = s.toLowerCase();
-  return (v) => typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === low);
+  // in small letters a text is as long as it was, or longer
+  return (v) => typeof v === "string" && (re ? re.test(v) : v.length <= low.length && v.toLowerCase() === low);
 }
 export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
 

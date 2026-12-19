@@ -202,7 +202,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       const r = await client.call("POST", `${base(aid)}/sources${source ? `/${enc(source)}/refresh` : ""}`, { ...(s ? { sheet: s } : {}), ...(at ? { at } : {}), ...from, ...(format ? { format } : {}), ...(over ? { over: true } : {}), client: "mcp", ...as() });
       const sheetId = r.results[0].sheet, g = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(r.range), last = Math.min(Number(g[4] || g[2]), Number(g[2]) + 10);
       const v = await values(aid, { sheet: sheetId, range: `${g[1]}${g[2]}:${g[3] || g[1]}${last}` });
-      return `${source ? "Refreshed" : "Filled"} ${r.range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""} with ${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more; it stops at 50,000)" : ""}; its source id is ${r.source}. It starts:\n${sheetTable(v)}\n${artifactLink(aid)}`;
+      return `${source ? "Refreshed" : "Filled"} ${r.range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""} with ${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more; it stops at 50,000)" : ""}; its source id is ${r.source}.${r.message ? ` Not all of it is in: ${r.message}.` : ""} It starts:\n${sheetTable(v)}\n${artifactLink(aid)}`;
     },
 
     async edit_sheet({ id: aid, ops: list }) {

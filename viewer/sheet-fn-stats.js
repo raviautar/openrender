@@ -38,7 +38,7 @@ function ranged(names, args, desc, at, kinds, prep, fn) {
 
 // The numbers of a sample: as in SUM, but an argument left empty between commas is a 0.
 const sample = (args, X) => nums(args.map((v) => (v === null ? 0 : v)), X);
-const sorted = (args, X) => { const n = sample(args, X); return isErr(n) ? n : Float64Array.from(n).sort(); };
+const sorted = (args, X) => { const n = sample(args, X); if (isErr(n)) return n; X.step(n.length * 3); return Float64Array.from(n).sort(); };
 // For the functions ending in A: in ranges text is 0, TRUE is 1 and FALSE 0.
 function samplesA(args, X) {
   const out = [];

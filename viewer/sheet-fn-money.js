@@ -163,7 +163,8 @@ def("MIRR", "values, finance_rate, reinvest_rate", "The rate of return with a ra
 // The amounts and days XNPV and XIRR take: as many of each, text is no amount, a row empty in both is passed over.
 function dated(values, dates, X) {
   const v = toArr(values, X).flat(), d = toArr(dates, X).flat(), out = [];
-  const bad = [...v, ...d].find(isErr);
+  X.step((v.length + d.length) * 5);
+  const bad = v.find(isErr) || d.find(isErr);
   if (bad) return bad;
   if (v.length !== d.length) return E.NUM;
   for (let i = 0; i < v.length; i++) {
@@ -467,12 +468,12 @@ function picked(a, X, noField) {
   if (f == null && noField) col = null;
   else if (!(col >= 0 && col < heads.length)) return E.VALUE;
   if (!asks.length) return E.VALUE;
-  const any = [];
+  const any = [], under = new Map(heads.map((h, i) => [h, i]).reverse()), where = names.map((n) => (n == null ? -1 : under.get(low(n)) ?? -1));
   for (const [r, ask] of asks.entries()) {
     const all = [];
     for (const [i, c] of ask.entries()) {
       if (c == null || c === "") continue;
-      const at = names[i] == null ? -1 : heads.indexOf(low(names[i]));
+      const at = where[i];
       if (at >= 0) { const test = dbTest(c, X.locale); all.push((row) => test(row[at])); continue; }
       // under a header the database doesn't have: a condition, TRUE or FALSE for every record. One that looks at the
       // first record (=C7>10) Excel works out again for each; that can't be done here, so it is an error, not a guess
@@ -483,7 +484,7 @@ function picked(a, X, noField) {
     }
     any.push(all);
   }
-  X.step(rows.length * any.length);
+  X.step(rows.length * any.reduce((n, all) => n + all.length + 1, 0));
   const hit = any.some((all) => !all.length) ? rows : rows.filter((row) => any.some((all) => all.every((test) => test(row))));
   return hit.map((row) => (col === null ? 1 : row[col]));
 }

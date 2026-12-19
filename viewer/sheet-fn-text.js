@@ -67,7 +67,7 @@ def("ENCODEURL", "text", "Text made safe to put in a web address.", text1((s) =>
 // ---------- numbers as text, and text as numbers
 
 // a number with this many decimals (fewer than 0 rounds tens, hundreds), as a format shows it
-const shown = (n, places, group, X) => formatValue(roundTo(n, places), (group ? "#,##0" : "0") + (places > 0 ? "." + "0".repeat(places) : ""), X.locale).text;
+const shown = (n, places, group, X) => { X.step(50); return formatValue(roundTo(n, places), (group ? "#,##0" : "0") + (places > 0 ? "." + "0".repeat(places) : ""), X.locale).text; };
 def("FIXED", "number, [decimals], [no_commas]", "A number as text with this many decimals.", withDefaults([0, 2, false], lift(([v, d, plain], X) => {
   const n = toNum(v, X.locale), p = whole(d, X), bare = toBool(plain); if (firstErr(n, p, bare)) return firstErr(n, p, bare);
   return p > 127 ? E.VALUE : shown(n, p, !bare, X);
@@ -134,7 +134,8 @@ const fold = (s) => (/^[\x00-\x7f]*$/.test(s) ? s.toLowerCase() : Array.from({ l
 function delimiters(v, X, anyCase) {
   const out = [];
   for (const row of toArr(v, X)) for (const x of row) { const s = toStr(x, X.locale); if (isErr(s)) return s; out.push(anyCase ? fold(s) : s); }
-  return out.sort((a, b) => b.length - a.length);      // the longest first where two start at the same place
+  X.step(out.length * 8);
+  return [...new Set(out)].sort((a, b) => b.length - a.length);      // the longest first where two start at the same place
 }
 // Where the delimiters stand in a text, [start, end] one after another; back: from the end, the last one first.
 function* places(s, ds, back = false) {
@@ -163,7 +164,7 @@ const around = (after) => spread((i) => i === 0 || (i > 1 && i < 5), (a, X) => {
   let hit = null;
   if (ds.includes("")) hit = n > 0 ? [0, 0] : [s.length, s.length];
   else {
-    X.step(s.length / 10);
+    X.step(ds.length * (s.length / 16 + 8));
     let k = 0;
     for (const at of places(anyCase ? fold(s) : s, ds, n < 0)) if (++k === Math.abs(n)) { hit = at; break; }
     if (!hit && end && k + 1 === Math.abs(n)) hit = n > 0 ? [s.length, s.length] : [0, 0];
@@ -184,7 +185,7 @@ def("TEXTSPLIT", "text, col_delimiter, [row_delimiter], [ignore_empty], [match_m
   const s = toStr(scalar(a[0], X), X.locale), skip = toBool(scalar(a[3] ?? false, X)), anyCase = zeroOne(scalar(a[4] ?? 0, X), X); if (firstErr(s, skip, anyCase)) return firstErr(s, skip, anyCase);
   const cols = a[1] == null ? null : delimiters(a[1], X, anyCase), rows = a[2] == null ? null : delimiters(a[2], X, anyCase); if (firstErr(cols, rows)) return firstErr(cols, rows);
   if ((!cols && !rows) || cols?.includes("") || rows?.includes("")) return E.VALUE;
-  X.step(s.length);
+  X.step(((cols?.length || 0) + (rows?.length || 0)) * (s.length + 8));
   let out = rows ? pieces(s, rows, anyCase) : [s];
   if (skip) out = out.filter(Boolean);
   out = out.map((r) => { const p = cols ? pieces(r, cols, anyCase) : [r]; return skip ? p.filter(Boolean) : p; });
@@ -198,10 +199,10 @@ def("TEXTSPLIT", "text, col_delimiter, [row_delimiter], [ignore_empty], [match_m
 def("SPLIT", "text, delimiter, [split_by_each], [remove_empty_text]", "Splits text into cells at each character of the delimiter.", (a, X) => {
   const d = toStr(scalar(a[1], X), X.locale), each = toBool(scalar(a[2] ?? true, X)), skip = toBool(scalar(a[3] ?? true, X)); if (firstErr(d, each, skip)) return firstErr(d, each, skip);
   if (!d) return E.VALUE;
-  const ds = each ? [...d] : [d], list = toArr(a[0], X).flat();
+  const ds = each ? [...new Set(d)] : [d], list = toArr(a[0], X).flat();
   const rows = list.map((v) => {
     const s = toStr(v, X.locale); if (isErr(s)) return [s];
-    X.step(s.length);
+    X.step(ds.length * (s.length + 8));
     const p = pieces(s, ds, false);
     // what reads as a number or a date becomes one, as when it is typed
     return (skip ? p.filter(Boolean) : p).map((x) => { const n = /\d/.test(x) ? parseInput(x.trim(), X.locale).v : null; return typeof n === "number" ? n : x; });
@@ -593,7 +594,7 @@ const withPattern = (s, src, icase, X, fn) => {
   if (firstErr(s, src, icase)) return firstErr(s, src, icase);
   const re = s.length > MAX_TEXT ? null : pattern(src, icase === 1);
   if (!re) return E.VALUE;
-  X.step(src.length);
+  X.step(src.length + 40);
   try { return fn(re); } catch (e) { if (e instanceof TooLong) return E.VALUE; throw e; }
 };
 const group = (s, m, g) => (m[2 * g] < 0 || m[2 * g + 1] < 0 ? "" : s.slice(m[2 * g], m[2 * g + 1]));

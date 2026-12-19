@@ -240,3 +240,32 @@ test("a zip that leaves its sizes to the list at its end opens (Google Sheets an
   end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(dir.length / 2, 8); end.writeUInt16LE(dir.length / 2, 10); end.writeUInt32LE(list.length, 12); end.writeUInt32LE(at, 16);
   assert.equal(readXlsx(Buffer.concat([...parts, list, end])).sheets.s1.cells.A1.v, "hello");
 });
+
+// ---------- out and back, the formula as it was
+
+test("formulas go out and come back as they were: lists in them, @ranges, what a formula spills, names of functions, a deleted spill", () => {
+  const list = ["=LARGE(A1:A4,{1,2,3})", "=WEEKDAY({1,2;3,4})", "=REDUCE(0,{1,2;3,4},SUM)", "=SUM({1,2;3,4},{5,6})", "=ROUND({1.5,2.5},0)", "=@A1:A40", "=SUM(@A1:A40,1)", "=@Nums", "=B1:B2", "=SUM(#REF!#)", "=SUM(I1#)", "=A1#",
+    "=LET(sum,A1,b,sum*2,b&\"_xlfn.SORT(\")", "=LAMBDA(a,[b],IF(ISOMITTED(b),a,b))(3)", "=MAP(A1:A3,LAMBDA(q,Twice(q)))", "=Twice(A1:A3)", "=BYROW(A1:B3,SUM)"];
+  const m = bookOf(["A1", [[1, "x"], [2, "y"], [3, 5], [4, 6]]], ["I1", [["=SEQUENCE(3)"]]]);
+  applySheetOps(m, [{ op: "name.set", name: "Nums", ref: "Sheet1!A1:A40" }, { op: "name.set", name: "Twice", ref: "=LAMBDA(x,x*2)" }]);
+  list.forEach((f, i) => applySheetOps(m, [{ op: "cells.set", at: `${"CDEFG"[i % 5]}${Math.floor(i / 5) * 9 + 1}`, values: [[f]] }]));
+  const { buf } = write(m), back = readXlsx(buf), [a, b] = [createEngine(m), createEngine(back)];
+  for (const [at, c] of Object.entries(m.sheets.s1.cells)) assert.deepEqual([at, back.sheets.s1.cells[at]?.f ?? back.sheets.s1.cells[at]?.v], [at, c.f ?? c.v]);
+  assert.deepEqual(Object.keys(back.sheets.s1.cells).sort(), Object.keys(m.sheets.s1.cells).sort(), "nothing a formula spilled is a cell of its own");
+  for (let r = 0; r < 40; r++) for (let c = 0; c < 12; c++) assert.equal(b.show("s1", r, c).text, a.show("s1", r, c).text, `row ${r + 1}, column ${c + 1}`);
+  assert.deepEqual(back.book.names, m.book.names);
+});
+
+test("a whole column that can't spill where it stands stays a formula, and errors a formula spilled are not typed errors", () => {
+  const m = bookOf(["A1", [[1], [0], ["x"]]], ["C5", [["=A:A", "=1/A1:A3"]]]);
+  const back = readXlsx(write(m).buf);
+  assert.deepEqual([back.sheets.s1.cells.C5.f, back.sheets.s1.cells.D5.f, back.sheets.s1.cells.D6], ["=A:A", "=1/A1:A3", undefined]);
+  assert.deepEqual([show(back, "D5"), show(back, "D6"), show(back, "D7")], ["1", "#DIV/0!", "#VALUE!"]);
+});
+
+test("a name this workbook can't have stays out by itself, and formulas that use it keep their numbers", () => {
+  const names = '<definedNames><definedName name="constructor">Sheet1!$A$1</definedName><definedName name="Rate">Sheet1!$A$1</definedName></definedNames>';
+  const back = read('<row r="1"><c r="A1"><v>4</v></c><c r="B1"><f>constructor*2</f><v>8</v></c><c r="C1"><f>Rate*3</f><v>12</v></c></row>', { wb: names });
+  assert.deepEqual(back.book.names, { Rate: "Sheet1!$A$1" });
+  assert.deepEqual([show(back, "B1"), show(back, "C1"), back.sheets.s1.cells.C1.f], ["8", "12", "=Rate*3"]);
+});

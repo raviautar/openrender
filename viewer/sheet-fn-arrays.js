@@ -22,7 +22,7 @@ const cell = (t, r, c) => t[r]?.[c] ?? null;
 function build(X, R, C, at) {
   if (R < 1 || C < 1) return E.CALC;
   if (R * C > MAX_CELLS) return E.NUM;
-  X.step(R * C);
+  X.step(R * (C * 2 + 4));
   return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => at(r, c)));
 }
 const flip = (t, X) => build(X, t[0]?.length || 0, t.length, (r, c) => cell(t, c, r));

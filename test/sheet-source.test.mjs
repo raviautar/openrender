@@ -79,6 +79,37 @@ test("rows or columns put in between are asked about before they are written ove
   }
 });
 
+test("someone's row put in between is seen also when as many of the filled rows were taken out, or moved out", () => {
+  const four = [["Name", "Amount"], ["a", "1"], ["b", "2"], ["c", "3"]], mine = { op: "cells.set", at: "B4", values: [["mine"]] }, put = { op: "rows.insert", at: 4 };
+  for (const out of [[{ op: "rows.delete", at: 3 }, { ...put, at: 4 }, mine], [put, mine, { op: "rows.delete", at: 6 }], [{ op: "rows.move", at: 5, to: 9 }, put, mine], [put, mine, { op: "rows.move", at: 2, count: 2, to: 1 }, { op: "rows.delete", at: 6 }]]) {
+    const m = book();
+    applySheetOps(m, [add({ values: four }), ...out]);
+    assert.throws(() => applySheetOps(m, [fill(four)]), /added inside/, JSON.stringify(out));
+    applySheetOps(m, [fill(four, { over: true }), fill(four)]);
+  }
+  // rows taken out, or put in and undone, ask nothing
+  const m = book();
+  applySheetOps(m, [add({ values: four }), { op: "rows.delete", at: 4 }]);
+  const there = applySheetOps(m, [{ op: "rows.insert", at: 3 }]).undo, gone = applySheetOps(m, there).undo;
+  applySheetOps(m, [fill(four)]);
+  applySheetOps(m, gone);
+  assert.throws(() => applySheetOps(m, [fill(four)]), /added inside/);
+  const cut = applySheetOps(m, [fill(four, { over: true }), { op: "rows.delete", at: 4 }]).undo;
+  assert.equal(S(m).sources[0].rows, 2);
+  applySheetOps(m, cut);
+  assert.equal(S(m).sources[0].range, "B2:C6");
+});
+
+test("an id every object has is not taken for a name or a part of a sheet, and undo finds all it made", () => {
+  for (const id of ["__proto__", "constructor"]) {
+    const m = book(), was = JSON.stringify(m);
+    const { undo } = applySheetOps(m, [add({ id }), { op: "table.add", range: "B2:C4", id }, { op: "chart.add", range: "B2:C4", id }, { op: "view.add", name: "v", query: "a", id }, { op: "rows.group", at: 2, id }, { op: "cf.add", range: "A1", id, rule: { kind: "gt", value: 1 } }]);
+    applySheetOps(m, JSON.parse(JSON.stringify(undo)));
+    assert.equal(JSON.stringify(m), was);
+    assert.throws(() => applySheetOps(m, [{ op: "name.set", name: id, ref: "A1" }]), /can't be a name/);
+  }
+});
+
 test("the range follows rows and columns put in, taken out and moved, and goes with its last cell", () => {
   const m = book();
   applySheetOps(m, [add(), { op: "rows.insert", at: 1, count: 2 }, { op: "cols.move", from: "B:C", to: "F" }].slice(0, 2));
@@ -119,7 +150,7 @@ test("stopping keeps the cells; a copy of the sheet has its own", () => {
 
 let srv, feed, feedUrl, answer = { type: "text/csv", body: "Name,Amount\nAnn,12\n" }, id;
 before(async () => {
-  feed = http.createServer((q, r) => { r.writeHead(answer.status || 200, { "content-type": answer.type }); r.end(answer.body); });
+  feed = http.createServer(async (q, r) => { if (answer.wait) await answer.wait; if (answer.headers) { r.writeHead(answer.status, answer.headers); return r.end(); } r.writeHead(answer.status || 200, { "content-type": answer.type }); r.end(answer.body); });
   await new Promise((ok) => feed.listen(0, "127.0.0.1", ok));
   feedUrl = `http://127.0.0.1:${feed.address().port}/feed`;
   process.env.OPENRENDER_DATA_HOSTS = `127.0.0.1:${feed.address().port}`;
@@ -194,4 +225,82 @@ test("an agent's fill and refresh are undone as one change, the list of sources 
   assert.equal(u.status, 200, JSON.stringify(u.body));
   const now = await shown(), full = (v) => v.rows.map((x) => x.join("|").replace(/\|+$/, ""));
   assert.deepEqual([now.sources, full(now)], [was.sources, full(was)]);
+});
+
+// ---------- what happens while an address is read
+
+// The feed answers once fn is done: {r: what the refresh said, sheet: the first sheet after it}.
+async function during(body, refresh, fn) {
+  let go;
+  answer = { type: "text/csv", body, wait: new Promise((ok) => { go = ok; }) };
+  const r = refresh();
+  await fn();
+  go();
+  return r;
+}
+const files = async () => (await srv.api("GET", `/api/artifacts/${id}/sheet`)).body;
+const ops = (...list) => post("ops", { ops: list });
+async function fresh(body = "Name,Amount\nAnn,1\nBo,2\n") {
+  id = (await srv.api("POST", "/api/artifacts", { type: "sheet", title: "Feed" })).body.id;
+  answer = { type: "text/csv", body };
+  return (await post("sources", { url: feedUrl, at: "B2" })).body;
+}
+
+test("rows put in above, a new name and a copy of the sheet while an address is read: it fills its own range", async () => {
+  const src = await fresh();
+  const r = await during("Name,Amount\nCy,3\nDi,4\nEd,5\n", () => post(`sources/${src.source}/refresh`, { sheet: "Sheet1" }),
+    () => ops({ op: "rows.insert", at: 1, count: 2 }, { op: "cells.set", at: "B1", values: [["above"]] }, { op: "sheet.rename", sheet: "s1", name: "Feed" }, { op: "sheet.duplicate", sheet: "s1", id: "s9", name: "Sheet1" }));
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const { sheets } = await files();
+  assert.equal(r.body.range, "B4:C7");
+  assert.deepEqual([sheets.s1.cells.B1.v, sheets.s1.cells.B7.v, sheets.s9.cells.B5.v, sheets.s9.cells.B7], ["above", "Ed", "Ann", undefined]);
+  assert.equal(sheets.s9.sources[0].range, "B4:C6");
+});
+
+test("a range that is gone, or fills from another address by now, is not written", async () => {
+  for (const [op, status] of [[{ op: "source.remove", source: null }, 404], [{ op: "source.update", source: null, url: "https://example.com/new.csv" }, 409], [{ op: "sheet.delete", sheet: "s1" }, 404]]) {
+    const src = await fresh();
+    await ops({ op: "sheet.add", id: "s2", name: "Two" });
+    let was;
+    const r = await during("Name,Amount\nCy,3\n", () => post(`sources/${src.source}/refresh`, {}), async () => { assert.equal((await ops(op.source === null ? { ...op, source: src.source } : op)).status, 200); was = await files(); });
+    assert.equal(r.status, status, JSON.stringify(r.body));
+    assert.deepEqual((await files()).sheets, was.sheets);
+  }
+});
+
+test("one id or range on two sheets: which one is asked, not guessed", async () => {
+  await fresh();
+  await ops({ op: "sheet.add", id: "s2", name: "Two" });
+  await post("sources", { url: feedUrl, at: "B2", sheet: "Two" });
+  const r = await post(`sources/${encodeURIComponent("B2:C4")}/refresh`, {});
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /Sheet1 and on Two/);
+  assert.equal((await post(`sources/${encodeURIComponent("B2:C4")}/refresh`, { sheet: "Two" })).status, 200);
+});
+
+test("two refreshes at once leave one whole answer, and each is undone on its own", async () => {
+  const src = await fresh();
+  answer = { type: "text/csv", body: "Name,Amount\nCy,3\nDi,4\nEd,5\n" };
+  const both = await Promise.all([1, 2].map((n) => post(`sources/${src.source}/refresh`, { as: "agent", name: `A${n}` })));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  assert.equal((await files()).sheets.s1.cells.B5.v, "Ed");
+  for (const n of [2, 1]) { const r = await srv.api("POST", `/api/artifacts/${id}/agent/changes/latest/undo`, { as: "agent", name: `A${n}`, overlaps: "keep" }); assert.equal(r.status, 200, JSON.stringify(r.body)); }
+  const { s1 } = (await files()).sheets;
+  assert.deepEqual([s1.cells.B3.v, s1.cells.B4.v, s1.cells.B5, s1.sources[0].range], ["Ann", "Bo", undefined, "B2:C4"]);
+});
+
+test("a redirect to a private address is refused; odd names and cells come in as they are, and what is left out is said", async () => {
+  const src = await fresh();
+  const was = await files();
+  answer = { status: 302, headers: { location: "http://127.0.0.1:1/x" } };
+  assert.equal((await post(`sources/${src.source}/refresh`, {})).status, 403);
+  assert.deepEqual((await files()).sheets, was.sheets);
+  answer = { type: "application/json", body: '[{"__proto__":1,"constructor":"c"},{"a":2}]' };
+  assert.deepEqual((await post("pull", { url: feedUrl })).body.values, [["__proto__", "constructor", "a"], [1, "c", null], [null, null, 2]]);
+  assert.equal((await post(`sources/${src.source}/refresh`, {})).status, 200);
+  answer = { type: "text/csv", body: "\ufeffa;b\n\"x;\"\"y\"\"\nz\";1;2\n=1+1\n" };
+  const r = await post(`sources/${src.source}/refresh`, {});
+  assert.match(r.body.message, /more cells than the header/);
+  const { cells } = (await files()).sheets.s1;
+  assert.deepEqual([cells.B3.v, cells.C3.v, cells.B4.v, cells.B4.f], ['x;"y"\nz', 1, "=1+1", undefined]);
 });

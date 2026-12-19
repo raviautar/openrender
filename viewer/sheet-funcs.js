@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, roundTo } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
+import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
 import "./sheet-fn-math.js";
@@ -16,17 +16,25 @@ import "./sheet-fn-arrays.js";
 import "./sheet-fn-info.js";
 
 // Math
-def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.reduce((s, x) => s + x, 0); });
-def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s + x, 0) / n.length : E.DIV0; });
-def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? least(n) : 0; });
-def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? most(n) : 0; });
-def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => { let k = 0; for (const { v, ref } of each(a, X)) { if (typeof v === "number" || (!ref && v != null && !isErr(toNum(v)))) k++; } return k; });
-def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => { let k = 0; for (const { v } of each(a, X)) if (v != null) k++; return k; });
-def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => { let k = 0; for (const { v } of each(a.slice(0, 1), X)) if (v == null || v === "") k++; return k; });
+def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (a, X) => { let s = 0; return eachNum(a, X, (n) => { s += n; }) || s; });
+def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { let s = 0, k = 0; return eachNum(a, X, (n) => { s += n; k++; }) || (k ? s / k : E.DIV0); });
+def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n < m) m = n; }) || m || 0; });
+def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n > m) m = n; }) || m || 0; });
+// How many values hold: in references and arrays by is, the others by own.
+function tally(args, X, is, own = is) {
+  let k = 0;
+  for (const a of args) {
+    if (isRef(a) || Array.isArray(a)) { for (const row of toArr(a, X)) for (let i = 0; i < row.length; i++) if (is(row[i])) k++; } else if (own(a === null ? 0 : a)) k++;
+  }
+  return k;
+}
+def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => tally(a, X, (v) => typeof v === "number", (v) => v != null && !isErr(toNum(v))));
+def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => tally(a, X, (v) => v != null));
+def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => tally(a.slice(0, 1), X, (v) => v == null || v === ""));
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; });
-def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
-def("LARGE", "range, k", "The k-th largest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
-def("SMALL", "range, k", "The k-th smallest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; n.sort((x, y) => x - y); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
+def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; X.step(n.length * 6); n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
+def("LARGE", "range, k", "The k-th largest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; X.step(n.length * 6); n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
+def("SMALL", "range, k", "The k-th smallest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; X.step(n.length * 6); n.sort((x, y) => x - y); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
 def("SUMPRODUCT", "array1, [array2, …]", "Multiplies the arrays item by item and adds the results.", (a, X) => {
   const arrs = a.map((x) => toArr(x, X));
   const R = arrs[0].length, C = arrs[0][0]?.length || 0;
@@ -128,7 +136,7 @@ def("ISTEXT", "value", "TRUE for text.", lift(([v]) => typeof v === "string"));
 def("ISERROR", "value", "TRUE for any error.", lift(([v]) => isErr(v)));
 def("ISNA", "value", "TRUE for #N/A.", lift(([v]) => v === E.NA));
 def("NA", "", "The error #N/A.", () => E.NA);
-const count = (n, X) => { X.step(n); return Array.from({ length: n }, (_, i) => i); };
+const count = (n, X) => { X.step(n * 4); return Array.from({ length: n }, (_, i) => i); };
 def("ROWS", "range", "How many rows the range has.", (a, X) => (isRef(a[0]) ? a[0].rows : toArr(a[0], X).length));
 def("COLUMNS", "range", "How many columns the range has.", (a, X) => (isRef(a[0]) ? a[0].cols : toArr(a[0], X)[0]?.length || 0));
 def("ROW", "[cell]", "The row number.", (a, X) => (!isRef(a[0]) ? X.here.r + 1 : a[0].rows === 1 ? a[0].r1 + 1 : count(a[0].rows, X).map((r) => [a[0].r1 + r + 1])));
@@ -229,7 +237,10 @@ def("SUBSTITUTE", "text, search_for, replace_with, [occurrence]", "Replaces text
   const s = toStr(t, X.locale), a0 = toStr(f, X.locale), b = toStr(r, X.locale);
   if (firstErr(s, a0, b)) return firstErr(s, a0, b);
   if (!a0) return s;
-  if (n == null) return s.split(a0).join(b);
+  if (n == null) {
+    const parts = s.split(a0);
+    return s.length + (parts.length - 1) * (b.length - a0.length) > 32767 ? E.VALUE : parts.join(b);
+  }
   const k = toNum(n); if (isErr(k)) return k;
   if (k < 1) return E.VALUE;
   let idx = -1;
@@ -244,7 +255,7 @@ def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?
   const i = wild(a0).find(s.slice(k - 1));
   return i < 0 ? E.VALUE : i + k;
 }, 3));
-def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
+def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); X.step(50 + fs.length); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
 def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
 def("REPT", "text, times", "Text repeated.", lift(([t, n], X) => { const s = toStr(t, X.locale), k = toNum(n); if (firstErr(s, k)) return firstErr(s, k); return k < 0 || s.length * k > 32767.5 ? E.VALUE : s.repeat(Math.trunc(k)); }, 2));
 def("EXACT", "text1, text2", "TRUE when two texts are the same, case and all.", lift(([a, b], X) => { const s = toStr(a, X.locale), t = toStr(b, X.locale); return firstErr(s, t) || s === t; }, 2));
@@ -302,6 +313,7 @@ def("SEQUENCE", "rows, [columns], [start], [step]", "A grid of numbers in order.
   const R = toNum(scalar(a[0], X)), C = a[1] == null ? 1 : toNum(scalar(a[1], X)), st = a[2] == null ? 1 : toNum(scalar(a[2], X)), sp = a[3] == null ? 1 : toNum(scalar(a[3], X));
   if (firstErr(R, C, st, sp)) return firstErr(R, C, st, sp);
   if (R < 1 || C < 1 || R * C > 1e6) return E.VALUE;
+  X.step(R * (C * 2 + 4));
   const out = [];
   for (let r = 0; r < Math.trunc(R); r++) { const row = []; for (let c = 0; c < Math.trunc(C); c++) row.push(st + (r * Math.trunc(C) + c) * sp); out.push(row); }
   return out;
@@ -395,6 +407,7 @@ export function pivotCompute(a, X) {
   if (col && valsF.length > 1) valsF = valsF.slice(0, 1);
   const all = [...fields, ...(col ? [col] : [])];
   const n = Math.max(0, ...all.map((f) => f.data.length));
+  X.step(n * (all.length + 1) * 10);
   const name = (f) => (f.heading ? f.heading : toStr(f.head, X.locale));
   // which rows count: not empty, and kept by every filter
   const tests = filters.map((f) => {
@@ -444,9 +457,10 @@ export function pivotCompute(a, X) {
     if (!g) groups.set(k, (g = { keys, idx: [] }));
     g.idx.push(i);
   }
-  const orders = rowsF.map((f) => distinct(f, rowsIn).map(pkey));
+  const orders = rowsF.map((f) => new Map(distinct(f, rowsIn).map((v, i) => [pkey(v), i])));
+  for (const g of groups.values()) g.at = g.keys.map((v, j) => orders[j].get(pkey(v)));
   let list = [...groups.values()].sort((x, y) => {
-    for (let j = 0; j < rowsF.length; j++) { const d = orders[j].indexOf(pkey(x.keys[j])) - orders[j].indexOf(pkey(y.keys[j])); if (d) return d; }
+    for (let j = 0; j < rowsF.length; j++) { const d = x.at[j] - y.at[j]; if (d) return d; }
     return 0;
   });
   const sorter = valsF.findIndex((f) => /^(asc|desc)$/i.test(String(f.sort || "")));
@@ -470,7 +484,9 @@ export function pivotCompute(a, X) {
   if (col && valsF.length) {
     const v = valsF[0];
     const ckeys = distinct(col, rowsIn);
-    const byCol = (idx) => ckeys.map((ck) => idx.filter((i) => pkey(col.data[i] ?? null) === pkey(ck)));
+    const place = new Map(ckeys.map((ck, k) => [pkey(ck), k]));
+    const byCol = (idx) => { const at = ckeys.map(() => []); for (const i of idx) at[place.get(pkey(col.data[i] ?? null))].push(i); return at; };
+    X.step((list.length + 2) * (ckeys.length + lead.length) * 10);
     out.push([...lead, v.heading || pivotLabel(v.kind, toStr(v.head, X.locale)), ...ckeys.map((k) => (k == null ? "" : k))]);
     out.push([...pad("Total"), agg(v, rowsIn, grands[0]), ...byCol(rowsIn).map((idx) => agg(v, idx, grands[0]))]);
     if (rowsF.length) for (const g of list) out.push([...g.keys, agg(v, g.idx, grands[0]), ...byCol(g.idx).map((idx) => agg(v, idx, grands[0]))]);

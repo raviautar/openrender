@@ -206,7 +206,7 @@ def("RANDARRAY", "[rows], [columns], [min], [max], [whole_numbers]", "A grid of 
   const rows = Math.trunc(R), cols = Math.trunc(C);
   if (rows < 0 || cols < 0 || rows * cols > MOST_CELLS || lo > hi || (whole && !(Number.isInteger(lo) && Number.isInteger(hi)))) return E.VALUE;
   if (!rows || !cols) return E.CALC;
-  X.step(rows * cols);
+  X.step(rows * (cols * 8 + 4));
   return Array.from({ length: rows }, () => Array.from({ length: cols }, () => (whole ? randInt(lo, hi, X) : lo + X.rand() * (hi - lo))));
 }), { volatile: true });
 
@@ -335,8 +335,9 @@ const isTotal = (f) => f != null && /\b(SUBTOTAL|AGGREGATE)\s*\(/i.test(f.replac
 // What is in the cells of a reference, without the empty ones, the rows hidden from a level on (3: none are left out), and
 // the totals and errors when asked.
 function cellsOf(ref, X, hides, noTotals, noErrors) {
-  const out = [];
-  X.read(ref).forEach((row, i) => {
+  const out = [], t = X.read(ref);
+  X.step(t.length * 4);
+  t.forEach((row, i) => {
     if (hides(X.hidden(ref.sheet, ref.r1 + i))) return;
     row.forEach((v, j) => { if (v != null && !(noErrors && isErr(v)) && !(noTotals && isTotal(X.formulaAt(ref.sheet, ref.r1 + i, ref.c1 + j)))) out.push(v); });
   });

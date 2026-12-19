@@ -111,9 +111,9 @@ export function tokenize(text) {
       i = j; continue;
     }
     if (ch === "#") {
-      // A1# is all that A1 spills
+      // A1# is all that A1 spills; #REF!# is what is left of it when A1 is deleted
       const last = out.at(-1), m = at(ERR_RE, s, i);
-      if (!m && last?.end === i && (last.type === "rp" || (last.type === "ref" && last.kind === "cell"))) { push("hash", i, i + 1); i++; continue; }
+      if (!m && last?.end === i && (last.type === "rp" || (last.type === "ref" && last.kind === "cell") || last.value === "#REF!" && last.type === "err")) { push("hash", i, i + 1); i++; continue; }
       if (m) { push("err", i, i + m[0].length, { value: m[0].toUpperCase() }); i += m[0].length; continue; }
     }
     // A reference, unless what follows makes it a name or a function (LOG10( is a function, not column LOG row 10).

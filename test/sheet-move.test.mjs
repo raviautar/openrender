@@ -209,6 +209,11 @@ test("groups go out to .xlsx, closed ones too, and come back; rows hidden by han
   const read = readXlsx(xlsx(m)), back = read.sheets[read.book.sheets[0].id];
   assert.deepEqual(back.groups.map((g) => [g.range, !!g.closed]), [["2:6", false], ["10:12", false], ["3:4", true], ["B:D", true]]);
   assert.deepEqual([back.rows, back.cols], [{ 8: { hidden: true } }, {}]);
+  // one right behind the other, one of them closed
+  for (const groups of [["2:3", "4:6 closed"], ["2:3 closed", "4:6"], ["2:3 closed", "4:6 closed"], ["2:7", "3:4", "5:6 closed"]]) {
+    const r = readXlsx(xlsx(model({}, { groups: groups.map((g, i) => ({ id: `g${i}`, range: g.split(" ")[0], ...(/closed/.test(g) ? { closed: true } : {}) })) })));
+    assert.deepEqual(r.sheets[r.book.sheets[0].id].groups.map((g) => g.range + (g.closed ? " closed" : "")), groups);
+  }
   // Excel's own way: the line after a group says it is closed
   const lines = new Map([[1, { level: 1, hidden: true }], [2, { level: 2, hidden: true }], [3, { level: 1, hidden: true, mark: true }], [4, { level: 0, mark: true }]]);
   assert.deepEqual(groupsFrom(lines, "rows", false).map((g) => [g.range, !!g.closed]), [["2:4", true], ["3:3", true]]);
@@ -220,4 +225,26 @@ test("a closed group's rows count as hidden by hand: SUBTOTAL(109) leaves them o
   applySheetOps(m, [{ op: "rows.group", at: 3, count: 2 }, { op: "rows.fold", at: 3 }]);
   engine.relaid();
   assert.deepEqual([at("C1"), at("D1")], [1, 7]);
+});
+
+test("groups made, moved and closed every which way go out to .xlsx and come back, with the rows they hide and the formulas", () => {
+  const say = (S) => (S.groups || []).map((g) => g.range + (g.closed ? " closed" : "")).sort();
+  let closed = 0;
+  for (let seed = 1; seed <= 150; seed++) {
+    const R = randomness(seed), int = (a, b) => a + Math.floor(R.next() * (b - a + 1)), m = model({ B2: 2, B3: 3, C9: "=SUM(B2:B4)", D12: "=SORT(B2:B3)", C14: "=SUM(D12#)", E2: "=LET(x,B2:B3,x*2)" });
+    for (let k = 0; k < 14; k++) {
+      const ax = R.next() < 0.6 ? "rows" : "cols", at = (i) => (ax === "rows" ? i + 1 : "ABCDEFGHIJKLMNOP"[i]), i = int(1, 9), count = int(1, 4);
+      const op = [{ op: ax + ".group", at: at(i), count }, { op: ax + ".group", at: at(i), count: count + 2 }, { op: ax + ".fold", at: at(i), closed: R.next() < 0.7 }, { op: ax + ".move", at: at(i), count, to: at(int(1, 13)) }, { op: ax + ".insert", at: at(i), count }, { op: ax + ".ungroup", at: at(i), count }][int(0, 5)];
+      try { applySheetOps(m, [op]); } catch (e) { if (!(e instanceof SheetOpError)) throw e; }
+    }
+    const e = createEngine(m), read = readXlsx(xlsx(m, { value: e.value, engine: e })), S = m.sheets.s1, back = read.sheets[read.book.sheets[0].id], e2 = createEngine(read);
+    // what a file can't say: which of the groups that start on a line are closed, and where one ends when another, as open
+    // or closed, is right behind it
+    const starts = (S.groups || []).map((g) => g.range.split(":")[0]), line = (x) => (/\d/.test(x) ? Number(x) : x.charCodeAt(0));
+    if (new Set(starts).size === starts.length && !S.groups?.some((g) => starts.some((x) => /\d/.test(x) === /\d/.test(g.range) && line(x) === line(g.range.split(":")[1]) + 1))) { assert.deepEqual(say(back), say(S), `seed ${seed}`); closed += say(S).filter((g) => /closed/.test(g)).length; }
+    for (const ax of ["rows", "cols"]) assert.deepEqual([...foldedLines(back, ax)].sort(), [...foldedLines(S, ax)].sort(), `seed ${seed}: what ${ax} are folded`);
+    assert.deepEqual(Object.fromEntries(Object.entries(back.cells).map(([a, c]) => [a, c.f ?? c.v]).sort()), Object.fromEntries(Object.entries(S.cells).map(([a, c]) => [a, c.f ?? c.v]).sort()), `seed ${seed}`);
+    for (const [a, c] of Object.entries(S.cells)) if (c.f) { const p = parseAddr(a); assert.equal(e2.show(read.book.sheets[0].id, p.r, p.c).text, e.show("s1", p.r, p.c).text, `seed ${seed}: ${a}`); }
+  }
+  assert.ok(closed > 20, `${closed} closed groups`);
 });

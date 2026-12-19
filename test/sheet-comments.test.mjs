@@ -97,3 +97,8 @@ test("on the page: marks and the comment being written go along with rows moved 
   assert.deepEqual(made[0], { b: { text: "this one", anchor: { sheet: "s1", cell: "A6" }, page: "s1" }, server: "c" });
   await p.stop();
 });
+
+test("rows sorted in columns that lie apart take along only the comments in those columns", () => {
+  const trail = [{ sheet: "s1", at: 1, count: 2, c1: 0, c2: 2, cols: [0, 2], order: [1, 0] }], to = (cell) => followAnchor({ sheet: "s1", cell }, trail).cell;
+  assert.deepEqual([to("A2"), to("B2"), to("C3")], ["A3", "B2", "C2"]);
+});
