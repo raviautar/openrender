@@ -16,7 +16,9 @@ import { K } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
-import { saveOn, savePencil as sendPencil } from "./dash-saves.js";
+import { saveOn, savePencil as sendPencil, saveFile } from "./dash-saves.js";
+import { decodeText, freeId } from "./dash-page.js";
+import { checkFile } from "./save-wait.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
 
 const $ = (s) => document.querySelector(s);
@@ -764,22 +766,26 @@ export async function startDash(A, ctx = {}) {
   }
   function pickFiles() { fileInput().click(); }
   async function addFiles(files) {
-    let last = null;
+    const added = [];
     for (const f of files) {
       if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`${f.name}: only CSV, TSV and JSON files`, { ms: 4000 }); continue; }
       try {
         const up = await req("POST", `${base}/upload?name=${enc(f.name)}`, f, "application/octet-stream");
-        const stem = f.name.replace(/\.[^.]+$/, "");
-        let id = stem.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "data";
-        for (let i = 2; S.docs.datasets?.[id]; i++) id = `${id.replace(/-\d+$/, "")}-${i}`;
-        await req("POST", `${base}/write`, { writes: [{ op: "set", path: `datasets/${id}`, data: { title: stem, source: { kind: "file", url: up.url, name: up.name, format: up.format } } }], client: CLIENT });
-        last = id;
+        let id = null;
+        // the id is free on the server too, or it is picked again there
+        await saveOn({ post: postDash, read: () => req("GET", base), docs: S.docs, tries: 20, build: (docs) => {
+          id = freeId(f.name, docs.datasets);
+          return [{ op: "set", path: `datasets/${id}`, data: { title: f.name.replace(/\.[^.]+$/, ""), source: { kind: "file", url: up.url, name: up.name, format: up.format } } }];
+        } });
+        S.docs = await req("GET", base).catch(() => S.docs);
+        added.push(id);
       } catch (e) { toast(`${f.name} wasn't added: ${e.message}`, { ms: 5000 }); }
     }
-    if (last) {
-      toast(files.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
-      setTimeout(() => { if (S.docs.datasets?.[last]) openSources({ view: last }); }, 400);
-    }
+    if (!added.length) return;
+    toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
+    renderSub();
+    if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
+    else refreshPanel("docs");
   }
   // "The page shows 99, but Runs (km) is 41.2"
   function offText(m) {
@@ -871,7 +877,7 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
     p.el.querySelectorAll(".dx-filebar [data-a], .dx-req [data-a]").forEach((b) => b.addEventListener("click", () => sourceAction(id, b.dataset.a, b)));
     p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
-    if (ds?.source?.kind === "file" && ds.source.url) blobText(ds.source.url).then((t) => { const el = p.el.querySelector(".dx-bytes"); if (el && t != null) el.textContent = ` · ${bytes(new Blob([t]).size)}`; });
+    if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
   function resultHtml(v, hlRow, hlField) {
     if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
@@ -902,9 +908,10 @@ export async function startDash(A, ctx = {}) {
     return `<div class="dx-req">${lines.join("")}${A.readOnly || src.kind === "store" ? "" : `<div class="dx-req-acts"><span class="grow"></span><button type="button" class="btn" data-a="editsrc">${icon("edit", 14)}Edit request</button></div>`}</div>`;
   }
   const ruleText = (r) => (r.enum ? `one of ${r.enum.join(", ")}` : r.pattern ? `matches ${r.pattern}` : r.type === "number" ? `a number${r.minimum != null ? ` from ${r.minimum}` : ""}${r.maximum != null ? ` to ${r.maximum}` : ""}` : r.items ? `a list${r.minItems != null ? ` of at least ${r.minItems}` : ""}${r.maxItems != null ? `, at most ${r.maxItems}` : ""}` : "a rule");
+  // A file's bytes, or null when they can't be read now (the next time asks again).
   const blobCache = new Map();
-  function blobText(url) {
-    if (!blobCache.has(url)) blobCache.set(url, fetch(`/a/${enc(A.id)}${url}`).then((r) => (r.ok ? r.text() : null)).catch(() => null));
+  function blobBytes(url) {
+    if (!blobCache.has(url)) blobCache.set(url, fetch(`/a/${enc(A.id)}${url}`).then(async (r) => { await checkFile(r, "not read"); return new Uint8Array(await r.arrayBuffer()); }).catch(() => null).then((b) => { if (!b) blobCache.delete(url); return b; }));
     return blobCache.get(url);
   }
   const csvUrl = (id) => `${base}/source/${enc(id)}?format=csv&params=${enc(JSON.stringify(S.setVals))}`;
@@ -964,12 +971,21 @@ export async function startDash(A, ctx = {}) {
     }
   }
 
+  // Whether a source's request or a file is being edited and isn't saved.
+  let openFile = null;
+  const boxWords = () => {
+    const ta = S.panel?.editing ? S.panel.el.querySelector(".dx-req-text") : null;
+    return !!openFile?.() || (!!ta && ta.value !== JSON.stringify(S.docs.datasets?.[S.panel.view]?.source || {}, null, 2));
+  };
+
   // Edit file: a new file uploaded or its text changed, tested, then saved.
   async function editFile(id) {
     const ds = S.docs.datasets?.[id];
     if (!ds) return;
     const src = ds.source || {};
-    const original = (await blobText(src.url)) ?? "";
+    const opened = S.docs.bases?.[`datasets/${id}`] ?? null;
+    const stored = await blobBytes(src.url);
+    if (!stored) { toast("The file can't be read right now, so it can't be edited. Try again in a moment.", { error: true }); return; }
     let name = src.name || "data.csv", format = src.format || "csv";
     const d = document.createElement("dialog");
     d.className = "oa-dialog dx-edit";
@@ -982,7 +998,8 @@ export async function startDash(A, ctx = {}) {
       <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save" disabled>Save</button></div>`;
     document.body.append(d);
     const ta = d.querySelector("textarea"), out = d.querySelector(".dx-req-out"), save = d.querySelector('[data-a="save"]'), meta = d.querySelector(".dx-fmeta");
-    ta.value = original;
+    ta.value = decodeText(stored);
+    const original = ta.value;    // as the box has it
     const showMeta = () => { meta.textContent = `${name} · ${format.toUpperCase()} · ${bytes(new Blob([ta.value]).size)}`; save.disabled = ta.value === original && name === src.name; };
     showMeta();
     ta.addEventListener("input", showMeta);
@@ -992,7 +1009,7 @@ export async function startDash(A, ctx = {}) {
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
       if (!file) return;
-      ta.value = await file.text();
+      ta.value = decodeText(await file.arrayBuffer());
       name = file.name;
       const ext = (name.split(".").pop() || "").toLowerCase();
       format = ["csv", "tsv", "json"].includes(ext) ? ext : ext === "txt" ? "text" : format;
@@ -1013,16 +1030,19 @@ export async function startDash(A, ctx = {}) {
         save.disabled = true;
         try {
           const up = await req("POST", `${base}/upload?name=${enc(name)}`, ta.value, "application/octet-stream");
-          await req("POST", `${base}/write`, { writes: [{ op: "update", path: `datasets/${id}`, data: { source: { kind: "file", url: up.url, name: up.name, format } } }], client: CLIENT });
-          S.docs = await req("GET", base);
-          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
+          const r = await saveFile({ post: postDash, read: () => req("GET", base), ask: confirmDialog, id, title: ds.title, was: src, base: opened, source: { kind: "file", url: up.url, name: up.name, format } });
+          if (!r) { out.textContent = "Not saved. Your text is still here."; save.disabled = false; return; }
           d.close();
           toast("File saved. The page shows the new rows.");
+          S.docs = await req("GET", base);
+          if (S.frame) { S.frame.docs = { ...S.frame.docs, datasets: S.docs.datasets }; deliver(S.frame, id, { force: true }); }
           renderSources();
         } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; save.disabled = false; }
       }
     });
-    d.addEventListener("close", () => d.remove());
+    d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
+    const words = () => ta.value !== original;
+    openFile = words;
     d.showModal();
     ta.focus();
   }
