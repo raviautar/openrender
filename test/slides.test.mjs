@@ -27,7 +27,7 @@ test("every op is known, and an empty or unknown list is refused", () => {
 test("an update's fields may sit in a set; a deck.update that says nothing is refused, not called done", () => {
   const { deck } = apply(emptyDeck(), [{ op: "slide.add", id: "a", layout: "title", text: { title: "Hello" } }]);
   const r = apply(deck, [{ op: "slide.update", id: "a", set: { notes: "Say hello" } }], { [deck.slides[0].file]: "<p>x</p>" });
-  assert.equal(r.deck.slides[0].notes, "Say hello");
+  assert.equal(r.deck.slides[0].notes, "Say hello", "and the slide may be named as id, as slide.add names it");
   assert.throws(() => apply(deck, [{ op: "deck.update", title: "New" }]), /size or background/);
 });
 

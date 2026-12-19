@@ -205,6 +205,7 @@ function applyOne(d, op, ctx, undo) {
   if (!isObj(op) || typeof op.op !== "string") throw new Error("an op is {op: \"slide.add\", ...}");
   // The fields in a set, as the other types' ops have them: meant the same here.
   if (isObj(op.set) && /^(slide|section|deck)\.update$/.test(op.op)) { const { set, ...rest } = op; op = { ...set, ...rest }; }
+  if (op.slide == null && op.id != null && /^slide\.(update|html|layout|remove|move)$/.test(op.op)) op = { ...op, slide: op.id };
   switch (op.op) {
     case "slide.add": {
       let id = op.id != null ? String(op.id) : null;
