@@ -788,7 +788,20 @@ export function initDocSide(ctx) {
     });
   }
 
+  // A resolved comment has no mark in the words: it is shown in the Resolved list, with its words selected while they
+  // are still there.
+  function showResolved(t) {
+    if (S.panel?.kind === "comments") { S.panel.filter = "resolved"; renderPanel(); } else openPanel("resolved");
+    const it = S.panel.el.querySelector(`.dp-item[data-tid="${CSS.escape(t.id)}"]`);
+    it?.scrollIntoView?.({ block: "nearest" });
+    const at = t.anchor.tab === ctx.tab() ? locateSpan(E.blocks, t.anchor) : null;
+    if (at) E.selectText(at.bi, at.start, at.end, at.bi2);
+    it?.focus({ preventScroll: true });
+  }
+
   function activate(kind, cid, scroll = false) {
+    const done = kind === "thread" ? threads.thread(cid) : null;
+    if (done?.resolved && typeof done.anchor?.quote === "string") { showResolved(done); return; }
     S.active = kind ? { kind, id: cid } : null;
     if (kind === "thread" && location.hash !== `#comment-${cid}`) history.replaceState(null, "", `#comment-${cid}`);
     refresh();
@@ -1286,8 +1299,11 @@ export function initDocSide(ctx) {
       const blocks = ops.map((o) => o.block);
       const cls = new Map(ops.map((o) => [o.block, o.op === "add" ? "v-add" : o.op === "del" ? "v-del" : ""]));
       const added = ops.filter((o) => o.op === "add").length, removed = ops.filter((o) => o.op === "del").length;
+      // A picture that was replaced or deleted since shows as it was then.
+      let html = E.renderStatic(blocks, (b) => cls.get(b) || "");
+      for (const rel of Object.keys(data.pictures || {})) html = html.replaceAll(`"/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}"`, `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
       ctx.openVersion({
-        v, tab, html: E.renderStatic(blocks, (b) => cls.get(b) || ""),
+        v, tab, html,
         summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
         restore: async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
