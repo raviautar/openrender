@@ -25,6 +25,14 @@
   pointer-events: none;
 }
 
+/* A comment's area: the one being drawn, and the open thread's. */
+.c-area {
+  --pin: var(--accent); pointer-events: none; border-radius: 3px;
+  box-shadow: 0 0 0 1.5px var(--pin), 0 0 0 3px color-mix(in srgb, var(--surface) 70%, transparent);
+  background: color-mix(in srgb, var(--pin) 9%, transparent);
+}
+.c-area.drawing { background: color-mix(in srgb, var(--pin) 14%, transparent); }
+
 .pin {
   touch-action: none;   /* a finger drag from a pin goes to the design (comments.js), not the browser */
   --pin: var(--accent);

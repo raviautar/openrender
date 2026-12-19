@@ -17,6 +17,7 @@ import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 import { checkFile, isLater, keepTrying } from "./save-wait.js";
+import { insideWords } from "./comment-area.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const K = (s) => (IS_MAC ? s : s.replace(/⇧/g, "Shift+").replace(/⌥/g, "Alt+").replace(/⌘/g, "Ctrl+"));
@@ -1027,6 +1028,15 @@ export function initInspect(D, { readOnly = false } = {}) {
       const b = D.canvas.boards[file];
       if (!b || !D.frameReady(file)) return Promise.resolve(null);
       return ask(file, "drawn", { x: w.x - b.x, y: w.y - b.y }, 400);
+    },
+    // What most of which is inside an area of the board ({x, y, w, h} from its top left), in words (comment-area.js).
+    async inArea(file, area) {
+      if (!(await frameReady(file))) return null;
+      const m = await model(file).catch(() => null);
+      const nodes = m ? [...m.byRun.values()].slice(0, 2000) : [];
+      const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
+      if (!I.active) D.pinFrame(null, false);
+      return rects ? insideWords(nodes.map((n, i) => ({ path: n.run, role: n.role, words: n.words, kids: n.kids.length, rect: rects[i] })), area) : null;
     },
     // Select the element at run of the board; true when it is selected.
     take: async (file, run) => { await select(file, run); return I.active && I.file === file; },

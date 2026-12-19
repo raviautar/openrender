@@ -9,6 +9,8 @@
 //   z() -> zoom, pageId() -> the page shown (null on a whiteboard), pages() -> [{id, name}], go(pageId)
 //   centerOn(x, y, z?), board(file) -> {x, y, w, h, title, page} | null, note(id) -> {x, y, box, kind, text, page} | null
 //   item(id) -> {x, y, box, kind, text, page} | null        a whiteboard's item
+//   areas() -> [{board | note | item, box, in?}] what an area can sit on (a design's and a whiteboard's: comment-area.js),
+//   describeArea(file, {x, y, w, h}) -> [what is in it, in words], panTap(e, onTap) and endPan() for a finger
 //   hit({x, y}) -> {board} | {note} | {item} | null, onView(fn), onRender(fn), focusOpen() -> bool, leaveFocus(), clearSelection()
 // }
 
@@ -19,6 +21,7 @@ import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 import { keepTouchFocus } from "./pinch.js";
+import { areaPress, areaOn, areaSpot } from "./comment-area.js";
 
 const PIN = 28;
 const GAP = 8;
@@ -98,6 +101,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }, { passive: false });
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", hover: null, forced: null,
+    drawn: null, peek: null,       // the area being drawn, and the pin the mouse is on
   };
   // Words typed and not posted, kept in this browser across a reload: the new comment's draft ("new": {anchor, page,
   // text}), replies by thread, and an edit to a message by thread ({mid, text}).
@@ -132,7 +136,14 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   // A draft's page: the board or note it is on, wherever that went since (Move to page), as a posted thread's.
   const draftPage = (d) => (d ? pageOfThread({ anchor: d.anchor, page: d.page }) : null);
 
-  function anchorLabel(t) {
+  // The rectangle of a comment on an area, where it is now; null for one on a point.
+  function areaOf(t) {
+    const a = t?.anchor, p = a?.w > 0 && a?.h > 0 ? pointOf(t) : null;
+    return p && { x: p.x, y: p.y, w: a.w, h: a.h };
+  }
+
+  const anchorLabel = (t) => (t.anchor?.w > 0 ? `Area · ${placeLabel(t)}` : placeLabel(t));
+  function placeLabel(t) {
     const a = t.anchor || {};
     if (a.board) return (host.board(a.board)?.title || a.board.replace(/\.dc\.html$/, "")) + (a.element ? ` · ${a.element}` : "");
     if (a.note) {
@@ -171,6 +182,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
           if (el.dataset.dragged) { delete el.dataset.dragged; return; }
           if (C.open === t.id) closePop(); else openThread(t.id);
         });
+        // Its area shows while the mouse is on the pin.
+        el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { C.peek = t.id; placeArea(); } });
+        el.addEventListener("pointerleave", () => { if (C.peek === t.id) { C.peek = null; placeArea(); } });
         layer.append(el);
         pins.set(t.id, el);
       }
@@ -215,25 +229,42 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       const dp = draftPage(C.draft);
       C.draft.pin.hidden = dp != null && dp !== host.pageId();
       C.draft.pin.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y - PIN)}px)`;
-      if (!C.draft.kept) placeCard(C.draft.card, s);
+      if (!C.draft.kept) placeCard(C.draft.card, s, areaOf(C.draft));
     }
     if (C.pop) {
       const t = threads.thread(C.pop.tid);
       const p = t && pointOf(t);
-      if (p) placeCard(C.pop.card, host.toScreen(p.x, p.y));
+      if (p) placeCard(C.pop.card, host.toScreen(p.x, p.y), areaOf(t));
     }
+    placeArea();
     if (C.hover) placeHover();
   }
 
   // A card next to its pin, never over it: to the right, else to the left, and on a narrow screen (a phone) under
   // it or above it. Kept inside the part of the stage that shows, above a phone's keyboard.
-  function placeCard(card, s) {
+  function placeCard(card, s, r = null) {
     const area = shownArea();
     // Never taller than what shows (a phone's keyboard up): its messages scroll, its reply box stays in sight.
     const mh = Math.round(Math.min(520, area.H - (area.Y0 || 0) - 2 * GAP)) + "px";
     if (card.style.maxHeight !== mh) card.style.maxHeight = mh;
-    const { x, y } = cardSpot(s, { w: card.offsetWidth, h: card.offsetHeight }, area);
+    const size = { w: card.offsetWidth, h: card.offsetHeight }, z = host.z();
+    const { x, y } = (r && areaSpot({ x: s.x, y: s.y, w: r.w * z, h: r.h * z }, size, area)) || cardSpot(s, size, area);
     card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+
+  // The outline of an area: the one being drawn, the new comment's, the open thread's, or that of the pin pointed at.
+  function placeArea() {
+    const open = C.pop && threads.thread(C.pop.tid), peek = C.peek && threads.thread(C.peek);
+    const here = (t) => { const p = pageOfThread(t); return p == null || p === host.pageId(); };
+    const r = C.drawn || (C.draft && here(C.draft) ? areaOf(C.draft) : null) || (open && here(open) && areaOf(open)) || (peek && here(peek) && areaOf(peek)) || null;
+    let el = layer.querySelector(".c-area");
+    if (!r) { el?.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.className = "c-area"; layer.insertBefore(el, layer.firstChild); }
+    const who = C.drawn || C.draft ? threads.state.user : (open || peek).messages[0]?.author;
+    const a = host.toScreen(r.x, r.y), z = host.z();
+    el.style.setProperty("--pin", avatarColor(who));
+    el.classList.toggle("drawing", !!C.drawn);
+    Object.assign(el.style, { left: a.x + "px", top: a.y + "px", width: r.w * z + "px", height: r.h * z + "px" });
   }
 
   // The layer's visible part: the visual viewport shrinks when a phone keyboard opens, the layer doesn't.
@@ -287,7 +318,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.on = on;
     stage.classList.toggle("commenting", on);
     btn?.setAttribute("aria-pressed", String(on));
-    if (!on) { setHover(null); keepDraft(); }
+    if (!on) { setHover(null); keepDraft(); endArea?.(); }
+    // A finger pans in comment mode, so how it draws an area is said once.
+    else if (host.areas && matchMedia("(hover: none) and (pointer: coarse)").matches) {
+      try { if (localStorage.getItem("oa-area-told")) return; localStorage.setItem("oa-area-told", "1"); } catch { return; }
+      toast("Tap to comment on a spot. Hold, then drag, to comment on an area.", { ms: 6000 });
+    }
   }
 
   function hitAt(e) {
@@ -299,7 +335,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.hover = hit;
     let el = layer.querySelector(".c-hover");
     if (!hit) { el?.remove(); return; }
-    if (!el) { el = document.createElement("div"); el.className = "c-hover"; layer.prepend(el); }
+    if (!el) { el = document.createElement("div"); el.className = "c-hover"; layer.insertBefore(el, layer.firstChild); }
     placeHover();
   }
   function placeHover() {
@@ -317,19 +353,42 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     e.preventDefault();
     e.stopImmediatePropagation();
     // A finger: one that moves pans the design (as with Select); one that lifts where it was comments there.
+    // On a design or a whiteboard one that holds still first draws an area, as a mouse does by dragging.
+    if (host.areas) {
+      const touch = e.pointerType === "touch";
+      const shut = touch ? false : closing();
+      endArea?.();
+      const stop = areaPress(e, {
+        stage, toWorld: (x, y) => host.toWorld(x, y),
+        show(r) { C.drawn = r; if (r) setHover(null); else if (endArea === stop) endArea = null; placeArea(); },
+        held() { host.endPan?.(); closing(); },
+        tap() { if (!shut) startAt(e); },
+        done(r) { startDraft({ x: r.x, y: r.y }, areaOn(r, host.areas()), r); if (touch) keepKeyboard(); },
+      });
+      endArea = stop;
+      if (touch && host.panTap) host.panTap(e, () => commentPress(e));
+      return;
+    }
     if (e.pointerType === "touch" && host.panTap) { host.panTap(e, () => commentPress(e)); return; }
     commentPress(e);
   }, true);
-  function commentPress(e) {
+  let endArea = null;      // stops the area being drawn
+  function commentPress(e) { if (!closing()) startAt(e); }
+  // True when the press only closed what was open.
+  function closing() {
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
-    if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return; }
+    if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return true; }
     // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
-    if (C.pop) { closePop(); return; }
+    if (C.pop) { closePop(); return true; }
+    return false;
+  }
+  function startAt(e) {
     const { w, hit } = hitAt(e);
     startDraft(w, hit);
-    // From a finger: the phone's own mouse press after the tap would take the focus (and the keyboard) away.
-    if (e.pointerType === "touch" && C.draft && document.activeElement === C.draft.ta) keepTouchFocus(C.draft.ta);
+    if (e.pointerType === "touch") keepKeyboard();
   }
+  // From a finger: the phone's own mouse press after the tap would take the focus (and the keyboard) away.
+  function keepKeyboard() { if (C.draft && document.activeElement === C.draft.ta) keepTouchFocus(C.draft.ta); }
   for (const type of ["dblclick", "contextmenu"]) {
     stage.addEventListener(type, (e) => { if (C.on) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   }
@@ -364,15 +423,23 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     return pointOf({ anchor: d.anchor }) || { x: d.anchor.cx ?? d.anchor.x, y: d.anchor.cy ?? d.anchor.y };
   }
 
-  function startDraft(w, hit) {
+  // area: the rectangle it is on, w its top left corner.
+  function startDraft(w, hit, area = null) {
     if (hasWords()) {
-      askDiscard().then((yes) => { if (yes) { cancelDraft(); startDraft(w, hit); } else reopenDraft(); });
+      askDiscard().then((yes) => { if (yes) { cancelDraft(); startDraft(w, hit, area); } else reopenDraft(); });
       return;
     }
     cancelDraft();
     const { anchor, page } = anchorFor(w, hit);
+    if (area) Object.assign(anchor, { w: Math.round(area.w * 10) / 10, h: Math.round(area.h * 10) / 10 });
     makeDraft(anchor, page);
     C.draft.ta.focus({ preventScroll: true });
+    // What is in an area of an artboard, in words, for the agent: only the page can see where the elements are.
+    if (area && anchor.board && host.describeArea) {
+      const d = C.draft;
+      d.reading = host.describeArea(anchor.board, anchor).then((list) => { if (list?.length) { anchor.inside = list; if (C.draft === d) saveDraft(); } }).catch(() => {});
+      return;
+    }
     // On a slide, the element at the point, in words, for the agent (slides.js).
     if (anchor.board && !anchor.element && host.describeAt) {
       host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) { anchor.element = el; saveDraft(); } }).catch(() => {});
@@ -393,6 +460,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const box = composer({
       placeholder: "Add a comment",
       onPost: async (text, rest) => {
+        // (What its area holds is nearly always read by now; a slow artboard is not waited for.)
+        if (C.draft?.pin === pin && C.draft.reading) await Promise.race([C.draft.reading, new Promise((r) => setTimeout(r, 1500))]);
         const t = await threads.create({ text, anchor, page });
         await box.composed();
         // Words typed while it was posting are the start of a reply to it: kept on its thread, which opens on them.
@@ -756,7 +825,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const page = pageOfThread(t);
     if (page && page !== host.pageId()) host.go(page);
     const p = pointOf(t);
-    if (p) host.centerOn(p.x, p.y, Math.max(host.z(), 0.4));
+    const r = areaOf(t);
+    // An area is shown whole, with room for its card.
+    if (r) host.centerOn(r.x + r.w / 2, r.y + r.h / 2, Math.min(Math.max(host.z(), 0.4), (stage.clientWidth * 0.6) / r.w, (stage.clientHeight * 0.7) / r.h));
+    else if (p) host.centerOn(p.x, p.y, Math.max(host.z(), 0.4));
     if (t.resolved) C.forced = t.id;
     openThread(t.id);
     return true;
@@ -842,7 +914,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       }
       html += "</section>";
     }
-    const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere on the design to add one.", resolved: "No resolved comments." }[C.filter];
+    const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere on the design to add one" + (host.areas ? ", or drag over an area." : "."), resolved: "No resolved comments." }[C.filter];
     body.innerHTML = html || `<p class="c-empty">${esc(empty)}</p>`;
     C.panel.querySelector(".c-resolve-all").disabled = !threads.comments().some((t) => !t.resolved);
   }

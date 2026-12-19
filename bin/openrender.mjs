@@ -242,6 +242,14 @@ const codeRefused = (e) => (e.status === 409 && !/isn't in the code/.test(e.mess
 
 const AGENT = (process.env.OPENRENDER_AGENT || "").trim() || "Agent";
 
+// A comment on an area: its size and what is in it.
+function areaWords(an) {
+  if (!an?.area) return "";
+  const names = (an.inside || []).map((x) => (typeof x === "string" ? x : `${x.kind || "artboard"} ${x.title || (x.text ? `“${x.text.slice(0, 40)}”` : x.item || x.note || x.board)}`));
+  const rest = names.length - 8 + (an.more || 0);
+  return `area ${Math.round(an.area.w)} × ${Math.round(an.area.h)}${names.length ? `, holding ${names.slice(0, 8).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}` : ""}`;
+}
+
 function threadLines(list) {
   if (!list.length) return "no comments";
   return list.map((t) => {
@@ -249,7 +257,7 @@ function threadLines(list) {
       : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element && JSON.stringify(t.anchor.element)].filter(Boolean).join(" · "))
       : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
       : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
-        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
+        : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas"), areaWords(t.anchor)].filter(Boolean).join(" · ");
     const head = `${t.artifact.id}  ${t.thread}  [${t.status}]  ${t.artifact.title} · ${where}`;
     const msgs = t.messages.map((m) => `    ${m.from}${m.kind === "agent" ? " (agent)" : ""}: ${m.text.replace(/\n/g, "\n      ")}`);
     return [head, ...msgs, `    ${LINK}${t.link}`].join("\n");
