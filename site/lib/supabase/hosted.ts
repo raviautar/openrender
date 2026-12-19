@@ -11,7 +11,7 @@ import { isConfigured, supabaseAnonKey, supabaseUrl } from "./env";
 import { personForToken, tokenOf } from "./agent.mjs";
 import { nameAndPhoto } from "./person";
 import { createClient as createServiceClient } from "@supabase/supabase-js";
-import { FILE_PASS, PASS_PATH, readPass } from "./file-pass.mjs";
+import { FILE_PASS, PASS_BLOB, PASS_PATH, readFontKey, readPass, withFontKeys } from "./file-pass.mjs";
 
 type Host = ReturnType<typeof createHost>;
 let host: Host | null = null;
@@ -105,23 +105,36 @@ a:focus-visible{outline:2px solid #3d6df2;outline-offset:2px}</style></head>
   return new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 }
 
-// The person a file pass stands for, for a GET of a render's files they own, acting through a service client (the
+// The person a file pass (or a font's own key) stands for, for a GET of a render's files they own, acting through a service client (the
 // owner is checked here, since that client is not held back by row level security); nobody otherwise.
 let service: SupabaseClient | null = null;
 async function personForPass(request: Request, url: URL): Promise<Person> {
   const nobody = { supabase: null, user: null } as const;
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!secret || !isConfigured() || (request.method !== "GET" && request.method !== "HEAD")) return nobody;
-  const m = PASS_PATH.exec(url.pathname);
-  if (!m) return nobody;
+  const m = PASS_PATH.exec(url.pathname), blob = PASS_BLOB.test(url.pathname);
+  if (!m && !blob) return nobody;
   const value = new RegExp(`(?:^|;\\s*)${FILE_PASS}=([^;]+)`).exec(request.headers.get("cookie") || "")?.[1];
-  const pass = await readPass(secret, value ? decodeURIComponent(value) : undefined);
+  const pass = (await readPass(secret, value ? decodeURIComponent(value) : undefined)) || (await readFontKey(secret, url.searchParams.get("k") || undefined, url.pathname));
   if (!pass) return nobody;
   service ||= createServiceClient(supabaseUrl(), secret, { auth: { persistSession: false, autoRefreshToken: false } });
-  const { data } = await service.from("renders").select("owner_id").eq("id", decodeURIComponent(m[1])).is("deleted_at", null).maybeSingle();
-  if (!data || data.owner_id !== pass.userId) return nobody;
+  if (m) {
+    const { data } = await service.from("renders").select("owner_id").eq("id", m[1] || m[2]).is("deleted_at", null).maybeSingle();
+    if (!data || data.owner_id !== pass.userId) return nobody;
+  }
   return { supabase: service, user: { id: pass.userId, email: null, name: null } };   // name: what their session said
 }
+
+// What a frame shows or a stylesheet it loads: the fonts it names get their keys (file-pass.mjs). Not for the page's own
+// script, which reads a board to write it back.
+const FRAMED = new Set(["iframe", "frame", "document", "style"]);
+async function keyedFonts(request: Request, url: URL, userId: string, r: { status: number; headers: Record<string, unknown>; body: Uint8Array }) {
+  const secret = process.env.SUPABASE_SERVICE_ROLE_KEY, type = String(r.headers["content-type"] || "");
+  if (!secret || r.status !== 200 || !FRAMED.has(request.headers.get("sec-fetch-dest") || "") || !/^text\/(html|css)\b/.test(type) || !PASS_PATH.test(url.pathname)) return r.body;
+  const text = Buffer.from(r.body).toString("utf8"), out = await withFontKeys(secret, userId, text, url.href);
+  return out === text ? r.body : Buffer.from(out);
+}
+
 // A web Request, answered by OpenRender's own server code for the signed-in person.
 export async function serve(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -167,7 +180,8 @@ export async function serve(request: Request): Promise<Response> {
     // A board picture (/thumbs/<hash>) is the same picture forever and the host says so; it stays private.
     if (!isViewer && !(url.pathname.startsWith("/thumbs/") && r.status === 200)) out.set("cache-control", "private, no-store");
     const empty = method === "HEAD" || r.status === 204 || r.status === 304;
-    return new Response(empty ? null : new Uint8Array(r.body), { status: r.status, headers: out });
+    const sent = !empty && ctx.user ? await keyedFonts(request, url, ctx.user.id, r) : r.body;
+    return new Response(empty ? null : new Uint8Array(sent), { status: r.status, headers: out });
   } catch (e) {
     console.error(e);
     if (isApi) return Response.json({ error: "something went wrong" }, { status: 500 });

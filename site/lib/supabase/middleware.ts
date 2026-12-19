@@ -53,14 +53,14 @@ async function keepFilePass(request: NextRequest, response: NextResponse, userId
   const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const have = request.cookies.get(FILE_PASS)?.value;
   if (!userId) {
-    if (have) response.cookies.set(FILE_PASS, "", { path: "/a/", maxAge: 0, httpOnly: true, secure: true, sameSite: "none" });
+    if (have) response.cookies.set(FILE_PASS, "", { path: "/", maxAge: 0, httpOnly: true, secure: true, sameSite: "none" });
     return;
   }
   if (!secret) return;
   const pass = have ? await readPass(secret, have) : null;
   if (pass && pass.userId === userId && pass.exp * 1000 - Date.now() > (PASS_HOURS / 2) * 3600 * 1000) return;
   const value = await makePass(secret, userId);
-  if (value) response.cookies.set(FILE_PASS, value, { path: "/a/", maxAge: PASS_HOURS * 3600, httpOnly: true, secure: true, sameSite: "none" });
+  if (value) response.cookies.set(FILE_PASS, value, { path: "/", maxAge: PASS_HOURS * 3600, httpOnly: true, secure: true, sameSite: "none" });
 }
 
 export const proxy = updateSession;

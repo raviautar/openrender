@@ -115,7 +115,7 @@ async function opens(id) {
   return r;
 }
 
-const BOARD = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body><h1>Hello</h1><img src="assets/pic.png"></body></html>\n`;
+const BOARD = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script><style>@font-face{font-family:A;src:url(fonts/a.woff2)}</style></head><body><h1>Hello</h1><img src="assets/pic.png"></body></html>\n`;
 
 test("a design: boards, pictures, a design system's look, an edit, a comment, PNG and PDF, thumbnails", { skip }, async () => {
   const d = await make("design", "Walked design"), at = `/a/${d.id}/files/project`;
@@ -139,8 +139,13 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
 
   ok(await me.img(`${at}/assets/pic.png`), "a picture on the page");
   for (const [p, dest] of [["support.js", "script"], ["assets/pic.png", "image"], ["assets/mark.svg", "image"]]) ok(await me.inFrame(`${at}/${p}`, dest), `the board's ${p}`);
-  ok(await me.inFrame("/_blob/0123456789abcdef0123456789abcdef"), "an upload in the board");
-  ok(await me.inFrameCors(`${at}/fonts/a.woff2`), "the board's font");
+  const missing = [];   // what the board asked for and didn't get, all of it
+  const loads = async (r, what) => { if ((await r).status !== 200) missing.push(`${what}: ${(await r).status}`); };
+  await loads(me.inFrame("/_blob/0123456789abcdef0123456789abcdef"), "an upload");
+  // No cookie goes with a frame's font: its address brings a key, and without one it stays closed.
+  const fontIn = (r, base) => new URL(/url\("?([^")]+\.woff2[^")]*)/.exec(r.text)[1], new URL(base, SITE)).href;
+  await loads(me.inFrameCors(fontIn(board, `${at}/Home.dc.html`)), "its font");
+  assert.ok((await me.inFrameCors(`${at}/fonts/a.woff2`)).status >= 300, "a font without its key");
   // What a board must not get.
   for (const p of [`/api/artifacts/${d.id}/canvas`, `${at}/canvas.json`, "/api/artifacts"]) assert.ok((await me.inFrame(p, "empty")).status >= 300, `${p} in a frame`);
 
@@ -151,7 +156,10 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
   const shim = ok(await me.inFrame(`${at}/support.js`, "script"), "the shim").text;
   const href = /l\.href="([^"]+)"/.exec(shim)?.[1];
   assert.ok(href, "the shim names the system's tokens");
-  ok(await me.inFrame(href, "style"), `the system's ${href} in the board`);
+  ok(await me.page(`/api/artifacts/${sys.id}/ds/upload?path=fonts/Brand.woff2`, { method: "POST", body: Buffer.concat([Buffer.from("wOF2"), Buffer.alloc(40, 7)]), headers: { "content-type": "application/octet-stream" } }), "its font");
+  const tokens = await me.inFrame(href, "style");
+  await loads(tokens, "the design system's tokens.css");
+  if (tokens.status === 200) await loads(me.inFrameCors(fontIn(tokens, href)), "the design system's font");
 
   // Edit its words, comment, and read it back.
   const now = ok(await me.page(`${at}/Home.dc.html`), "read").text;
@@ -164,7 +172,7 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
   assert.match(row.content.files["project/Home.dc.html"], /Edited here/, "the edit is in the row");
   assert.match(row.content.files["comments.json"], /Make it blue/);
 
-  if (!(await me.page("/api/info")).json.export) return;
+  if (!(await me.page("/api/info")).json.export) return assert.deepEqual(missing, []);
   const png = ok(await me.page(`/api/artifacts/${d.id}/export`, { json: { board: "Home.dc.html" } }), "PNG");
   assert.equal(png.headers["content-type"], "image/png");
   assert.equal(png.buf.subarray(1, 4).toString(), "PNG");
@@ -174,6 +182,7 @@ test("a design: boards, pictures, a design system's look, an edit, a comment, PN
   for (let i = 0; i < 30 && !thumbs["Home.dc.html"]; i++) { thumbs = ok(await me.page(`/api/artifacts/${d.id}/thumbs?page=p1`), "thumbs").json.thumbs; if (!thumbs["Home.dc.html"]) await new Promise((r) => setTimeout(r, 1000)); }
   const pic = ok(await me.img(thumbs["Home.dc.html"]), "a board picture");
   assert.equal(pic.headers["content-type"], "image/jpeg");
+  assert.deepEqual(missing, [], "everything the board asked for came");
 });
 
 test("slides: a slide in its frame, an edit, PDF and PNG", { skip }, async () => {
@@ -241,6 +250,57 @@ test("a design system: a preview in its frame with its own scripts, its zip", { 
   ok(await me.inFrame(`/a/${d.id}/files/project/components/bundle.css`, "style"), "its css");
   ok(await me.inFrame(`/a/${d.id}/files/project/components/bundle.js`, "script"), "its script");
   assert.equal(ok(await me.page(`/api/artifacts/${d.id}/ds/export?format=zip`), "zip").buf.subarray(0, 2).toString(), "PK");
+});
+
+test("home's search, filters, card menu; folders and the archive are refused in words", { skip }, async () => {
+  const word = `zebra${run}`, find = async (b, q, more = "") => ok(await b.page(`/api/search?limit=200&q=${encodeURIComponent(q)}${more}`), `search ${q}`).json;
+  const titled = await make("slides", `The ${word} deck`), inside = await make("doc", "Plain name");
+  const tab = `/api/artifacts/${inside.id}/doc/tabs/t1`;
+  ok(await me.page(tab, { method: "PUT", json: { markdown: `# Notes\n\nWe saw a ${word} & a "caf\u00e9" <b>50%_off\n`, base: (await me.page(tab)).json.hash } }), "type");
+  let r = await find(me, word);
+  assert.deepEqual(r.results.map((x) => x.id).sort(), [titled.id, inside.id].sort());
+  assert.equal(r.total, 2);
+  const t = r.results.find((x) => x.id === titled.id), i = r.results.find((x) => x.id === inside.id);
+  assert.ok(t.titleMarks.length && t.title.slice(...t.titleMarks[0]).toLowerCase() === word, JSON.stringify(t));
+  assert.ok(i.hits.length && i.hits[0].text.slice(...i.hits[0].marks[0]) === word, JSON.stringify(i));
+  ok(await me.open(i.hits[0].url), "a hit opens");
+  assert.deepEqual((await find(me, word, "&type=doc")).results.map((x) => x.id), [inside.id]);
+  assert.deepEqual((await find(me, word, "&type=doc,slides")).total, 2);
+  assert.equal((await me.page(`/api/search?q=${word}&type=nonsense`)).status, 400);
+  assert.equal((await find(me, `nothing${run}`)).total, 0);
+  for (const q of ["", " ", "%", "_", "*", "%%%", "50%_off", "\\", "'\"`", "(", "a,b.c", ")or(id.neq.x", "\u{1F600}", "\u0000", "<b>", "&", "caf\u00e9", "\uD55C", "x".repeat(5000)]) await find(me, q);
+  assert.equal((await me.page("/api/search?q=%E0%A4%A")).status < 500, true, "a broken address");
+  assert.equal((await find(me, `${word} caf\u00e9`)).total, 1, "with its accent");
+
+  const other = browser();
+  await signIn(other, `other-${run}@test.openrender.local`);
+  assert.equal((await find(other, word)).total, 0, "never another person's");
+  for (const p of [`/api/artifacts/${inside.id}`, `/a/${inside.id}/files/doc/t1.md`, `/a/${inside.id}`]) assert.equal((await other.page(p)).status, 404, p);
+  for (const [p, o] of [[`/api/artifacts/${inside.id}`, { method: "PATCH", json: { title: "Mine" } }], [`/api/artifacts/${inside.id}/duplicate`, { method: "POST" }]]) assert.equal((await other.page(p, o)).status, 404, p);
+  assert.equal((await browser().page(`/api/search?q=${word}`)).status, 401);
+
+  // What the list's filters read: type, pinned, when.
+  const listed = async () => ok(await me.page("/api/renders"), "the list").json;
+  const before = (await listed()).find((x) => x.id === inside.id);
+  ok(await me.page(`/api/artifacts/${inside.id}`, { method: "PATCH", json: { pinned: true } }), "pin");
+  const pinned = (await listed()).find((x) => x.id === inside.id);
+  assert.equal(pinned.pinned, true);
+  assert.equal(pinned.updatedAt, before.updatedAt, "a pin isn't an edit");
+  ok(await me.page(`/api/artifacts/${inside.id}`, { method: "PATCH", json: { title: "New name" } }), "rename");
+  assert.equal((await listed()).find((x) => x.id === inside.id).title, "New name");
+  const copy = ok(await me.page(`/api/artifacts/${inside.id}/duplicate`, { method: "POST" }), "make a copy").json;
+  assert.notEqual(copy.id, inside.id);
+  const its = ok(await me.page(`/api/artifacts/${copy.id}`), "the copy").json;
+  assert.equal(its.basedOn?.id, inside.id);
+  assert.match((await me.page(`/api/artifacts/${copy.id}/doc/tabs/t1`)).text, new RegExp(word));
+  await opens(copy.id);
+
+  for (const [p, o] of [["/api/folders", {}], ["/api/folders", { json: { name: "x" } }], [`/api/search?q=x&folder=a`, {}], [`/api/search?q=x&archived=1`, {}]]) {
+    const no = await me.page(p, o);
+    assert.ok([400, 404].includes(no.status), `${p} ${no.status}`);
+    assert.match(no.json.error, /aren't on the hosted site yet/);
+  }
+  for (const json of [{ folder: "x" }, { archived: true }]) assert.equal((await me.page(`/api/artifacts/${inside.id}`, { method: "PATCH", json })).status, 400);
 });
 
 test("home, the Trash and back, an agent over MCP, another site, signing out", { skip }, async () => {
