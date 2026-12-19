@@ -8,8 +8,8 @@
 // Undo.
 
 import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
-import { parseDoc, headings, readText, plainOf, plainRuns, slug, urlHref, bareUrl, TEXT_TYPES } from "./doc-md.js";
-import { spliceRuns, sliceRuns } from "./doc-edits.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
+import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
 import { webPicture } from "./doc-pictures.js";

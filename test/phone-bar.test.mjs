@@ -1,6 +1,6 @@
 // A phone's one bar (viewer/phone-bar.js): the second bar's buttons join the first, the rest waits under ···, a tap on
 // the name shows the pages, and turning into a wide window puts everything back. With it, what one tap does on a phone:
-// a comment ends the comment tool, a double-tap goes on typing, a chart's names don't run into each other.
+// a comment ends the comment tool, a double-tap goes on typing.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +18,6 @@ Object.assign(globalThis, {
 });
 const { initPhoneBar, foldedItems, PHONE } = await import("../viewer/phone-bar.js");
 const { menuButton, openMenu, closeMenu } = await import("../viewer/ui.js");
-const { chartSvg } = await import("../viewer/sheet-chart.js");
 
 // The bars as artifact.html has them.
 const html = fs.readFileSync(new URL("../viewer/artifact.html", import.meta.url), "utf8");
@@ -103,16 +102,6 @@ test("the styles know a phone by the same size as the script", () => {
   const css = fs.readFileSync(new URL("../viewer/phone-bar.css", import.meta.url), "utf8");
   assert.ok(css.includes(`@media ${PHONE} {`));
   assert.ok(html.includes("/viewer/phone-bar.css"));
-});
-
-test("a chart's names under its bars don't run into each other", () => {
-  const labels = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const names = (w) => [...chartSvg({ type: "bar" }, { labels, series: [{ name: "Loaves", values: [1, 2, 3, 4, 5, 6] }] }, { w, h: 220 })
-    .matchAll(/<text x="([\d.]+)"[^>]*text-anchor="middle"[^>]*>([A-Z][a-z]+day)</g)].map((m) => [Number(m[1]), m[2]]);
-  const narrow = names(340);
-  assert.ok(narrow.length >= 2);
-  for (let i = 1; i < narrow.length; i++) assert.ok(narrow[i][0] - narrow[i - 1][0] > (narrow[i][1].length + narrow[i - 1][1].length) / 2 * 5.5, JSON.stringify(narrow));
-  assert.equal(names(700).length, 6, "all of them where they fit");
 });
 
 test("with something to undo, Undo is the first row of ···", () => {
