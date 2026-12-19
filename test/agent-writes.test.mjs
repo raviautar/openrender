@@ -471,3 +471,16 @@ test("the CLI: one word after doc-write is a tab or a file, never a guess", asyn
   assert.equal((await cli(["doc-write", id, "t1", "notes.md"])).code, 0);
   assert.equal(disk(id, "doc/t1.md"), "Notes.\n");
 });
+
+test("a dashboard's saved row an agent replaces or deletes is kept", async () => {
+  const id = await make("data");
+  const write = (op, data, extra = {}) => api("POST", `/api/artifacts/${id}/dash/write`, { writes: [{ op, path: "data/notes/a", ...(data ? { data } : {}) }], ...extra });
+  const agent = { as: "agent", name: "Tester" };
+  await write("set", { text: "By hand" });
+  assert.equal((await write("set", { text: "Agent" }, agent)).status, 200);
+  assert.equal((await write("delete", null, agent)).status, 200);
+  const kept = (await api("GET", `/api/artifacts/${id}/files?kept=1`)).body;
+  assert.deepEqual(kept.map((k) => k.why).sort(), ["deleted", "replaced"]);
+  await api("POST", `/api/artifacts/${id}/files?restore=${kept.find((k) => k.why === "replaced").key}`);
+  assert.match(disk(id, kept[0].path), /By hand/);
+});
