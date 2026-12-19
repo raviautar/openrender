@@ -1,7 +1,7 @@
 // OpenRender sheets: functions for finance and databases. See sheet-values.js for what a function gets.
 
 import { toSerial, fromSerial, roundTo } from "./sheet-format.js";
-import { def, E, isErr, isRef, toArr, scalar, toNum, toStr, nums, lift, spread, finite, criterion, wildRe, day, addMonths } from "./sheet-values.js";
+import { def, E, isErr, isRef, toArr, scalar, toNum, toStr, nums, lift, spread, finite, criterion, wild, day, addMonths } from "./sheet-values.js";
 
 // ---------- arguments
 
@@ -454,7 +454,7 @@ bond("ODDLYIELD", `settlement, maturity, last_interest, rate, pr, redemption, ${
 const low = (v) => toStr(v).toString().trim().toLowerCase();
 // Plain text asks for cells that begin with it; what reads as a number, a date or a condition is as in COUNTIF.
 function dbTest(c, locale) {
-  if (typeof c === "string" && !/^[<>=]/.test(c) && !/^(true|false|#.*)$/i.test(c) && isErr(toNum(c, locale))) { const re = wildRe(c + "*"); return (v) => typeof v === "string" && re.test(v); }
+  if (typeof c === "string" && !/^[<>=]/.test(c) && !/^(true|false|#.*)$/i.test(c) && isErr(toNum(c, locale))) { const re = wild(c + "*"); return (v) => typeof v === "string" && re.test(v); }
   return criterion(c, locale);
 }
 // The field's cells in the records that meet the criteria, or an error. No field: a 1 for each record.

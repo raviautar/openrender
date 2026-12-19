@@ -174,15 +174,36 @@ export function compareValues(a, b) {
 
 // ---------- criteria (SUMIF, COUNTIF): 5, ">=10", "<>done", "a*", "=x"
 
-export function wildRe(s) {
-  let out = "";
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (ch === "~" && /[*?~]/.test(s[i + 1] || "")) { i++; out += s[i] === "~" ? "~" : "\\" + s[i]; continue; }
-    out += ch === "*" ? ".*" : ch === "?" ? "." : ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+// A pattern with * (any text), ? (one character) and ~ (the next one as it is) -> {test(text): all of it fits,
+// find(text): where a part that fits starts, or -1}. Any case. It never tries a place twice: no pattern takes long.
+export function wild(pattern) {
+  const parts = [[]];
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "~" && /[*?~]/.test(pattern[i + 1] || "")) parts.at(-1).push(small(pattern[++i]));
+    else if (ch === "*") parts.push([]);
+    else parts.at(-1).push(ch === "?" ? null : small(ch));
   }
-  return new RegExp(`^${out}$`, "is");
+  const at = (s, part, i) => i + part.length <= s.length && part.every((ch, k) => ch === null || ch === s[i + k]);
+  const next = (s, part, i) => { for (; i + part.length <= s.length; i++) if (at(s, part, i)) return i; return -1; };
+  // the parts from k on, each at its first place after the one before -> where the last one ends
+  const rest = (s, k, i, end) => { for (; k < end; k++) { const j = next(s, parts[k], i); if (j < 0) return -1; i = j + parts[k].length; } return i; };
+  return {
+    test(text) {
+      const s = small(text), last = parts.length - 1;
+      if (!at(s, parts[0], 0)) return false;
+      if (!last) return s.length === parts[0].length;
+      const i = rest(s, 1, parts[0].length, last), j = s.length - parts[last].length;
+      return i >= 0 && j >= i && at(s, parts[last], j);
+    },
+    find(text) {
+      const s = small(text), i = next(s, parts[0], 0);
+      return i >= 0 && rest(s, 1, i + parts[0].length, parts.length) >= 0 ? i : -1;
+    },
+  };
 }
+// In small letters, as long as it was ("İ" has two).
+function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }
 // A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
 // whether the cell is empty, "" also takes empty text; an empty criterion cell is 0.
 export function criterion(c, locale) {
@@ -199,7 +220,7 @@ export function criterion(c, locale) {
 }
 export const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);
 export function sameText(s) {
-  const re = /[*?~]/.test(s) ? wildRe(s) : null, low = s.toLowerCase();
+  const re = /[*?~]/.test(s) ? wild(s) : null, low = s.toLowerCase();
   return (v) => typeof v === "string" && (re ? re.test(v) : v.toLowerCase() === low);
 }
 export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op === "<=" ? k <= 0 : op === ">=" ? k >= 0 : op === "=" ? k === 0 : k !== 0);
@@ -238,7 +259,7 @@ export function lookupIn(list, value, mode) {
   value ??= 0;
   const same = (v) => v != null && typeof v === typeof value;
   if (mode === 0) {
-    const re = typeof value === "string" && /[*?~]/.test(value) ? wildRe(value) : null;
+    const re = typeof value === "string" && /[*?~]/.test(value) ? wild(value) : null;
     return list.findIndex((v) => same(v) && (re ? re.test(v) : compareValues(v, value) === 0));
   }
   const at = [];

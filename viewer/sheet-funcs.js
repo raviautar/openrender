@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, roundTo } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wildRe, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
+import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
 import "./sheet-fn-math.js";
@@ -163,7 +163,7 @@ def("XLOOKUP", "search_key, lookup_range, result_range, [if_not_found], [match_m
   const mm = a[4] == null ? 0 : toNum(scalar(a[4], X)), sm = a[5] == null ? 1 : toNum(scalar(a[5], X));
   let i = -1;
   const order = sm < 0 ? [...list.keys()].reverse() : [...list.keys()];
-  if (mm === 2 && typeof key === "string") { const re = wildRe(key); i = order.find((k) => typeof list[k] === "string" && re.test(list[k])) ?? -1; }
+  if (mm === 2 && typeof key === "string") { const re = wild(key); i = order.find((k) => typeof list[k] === "string" && re.test(list[k])) ?? -1; }
   else {
     i = order.find((k) => list[k] != null && compareValues(list[k], key) === 0 && typeof list[k] === typeof key) ?? -1;
     if (i < 0 && (mm === -1 || mm === 1)) {
@@ -241,9 +241,8 @@ def("SEARCH", "search_for, text, [start]", "Where text starts (any case, * and ?
   const a0 = toStr(f, X.locale), s = toStr(t, X.locale), k = st == null ? 1 : Math.trunc(toNum(st)) || 0;
   if (firstErr(a0, s)) return firstErr(a0, s);
   if (k < 1 || k > s.length + 1) return E.VALUE;
-  const re = new RegExp(wildRe(a0).source.slice(1, -1), "is");
-  const m = re.exec(s.slice(k - 1));
-  return m ? m.index + k : E.VALUE;
+  const i = wild(a0).find(s.slice(k - 1));
+  return i < 0 ? E.VALUE : i + k;
 }, 3));
 def("TEXT", "value, format", "A number as text in a format.", lift(([v, f], X) => { const fs = toStr(f, X.locale); if (firstErr(v, fs)) return firstErr(v, fs); const n = typeof v === "string" ? toNum(v, X.locale) : v ?? 0; const out = formatValue(isErr(n) ? v : n, fs, X.locale); return out.error ? E.VALUE : out.text; }, 2));
 def("VALUE", "text", "Text that reads as a number, as that number.", lift(([v], X) => (typeof v === "boolean" ? E.VALUE : toNum(v, X.locale))));
@@ -297,15 +296,6 @@ def("DATEDIF", "start_date, end_date, unit", "The time between two dates: \"Y\",
   if (unit === "YD") { let start = toSerial(y.y, x.m, x.d); if (start > b) start = toSerial(y.y - 1, x.m, x.d); return b - start; }
   return E.NUM;
 }, 3));
-def("NETWORKDAYS", "start_date, end_date, [holidays]", "Working days (Monday to Friday) between two dates, both counted.", (a, X) => {
-  const s = toNum(scalar(a[0], X), X.locale), e = toNum(scalar(a[1], X), X.locale); if (firstErr(s, e, day(s), day(e))) return firstErr(s, e, day(s), day(e));
-  const hol = new Set();
-  if (a[2] != null) for (const row of toArr(a[2], X)) for (const v of row) if (typeof v === "number") hol.add(Math.floor(v));
-  const lo = Math.floor(Math.min(s, e)), hi = Math.floor(Math.max(s, e));
-  let k = 0;
-  for (let d = lo; d <= hi; d++) { const wd = fromSerial(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) k++; }
-  return s <= e ? k : -k;
-});
 
 // Arrays that spill
 def("SEQUENCE", "rows, [columns], [start], [step]", "A grid of numbers in order.", (a, X) => {
