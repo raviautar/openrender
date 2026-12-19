@@ -262,6 +262,32 @@ test("what an agent changed is listed, seen at work and taken back on another in
   assert.doesNotMatch(now.markdown, /Agent's|pending/);
 });
 
+// ---------- a render from before there were versions
+
+test("a render with no version yet keeps itself before its first change, and a history is never begun anew", async (t) => {
+  const w = hosted(t), a = w.person("ann"), id = await a.doc("Old", "Blue teapot\n"), at = `/api/artifacts/${id}`;
+  const write = async (markdown, h) => {
+    const tab = good(await a.call("GET", `${at}/doc/tabs/t1`, null, h));
+    return good(await a.call("PUT", `${at}/doc/tabs/t1`, { markdown, base: tab.hash }, h));
+  };
+  const list = async () => good(await a.call("GET", `${at}/versions`, null, w.newHost()));
+  // As a row from back then: its files, and no history.
+  const c = w.row(id).content;
+  for (const k of ["files", "blobs"]) for (const rel of Object.keys(c[k] || {})) if (/\.history\//.test(rel)) delete c[k][rel];
+  assert.equal((await list()).length, 0);
+  await write("Red\n", w.newHost());
+  let l = await list();
+  assert.deepEqual(l.map((v) => v.author.name), ["ann", "Earlier edits"]);
+  const first = l[1].id;
+  // Servers that each begin with nothing loaded: the history they didn't fetch is there all the same.
+  await write("Green\n", w.newHost());
+  l = await list();
+  assert.deepEqual(l.filter((v) => v.author.name === "Earlier edits").map((v) => v.id), [first]);
+  assert.equal(l.length, 2);
+  good(await a.call("POST", `${at}/versions/${first}/restore`, {}, w.newHost()));
+  assert.match(good(await a.call("GET", `${at}/doc/tabs/t1`, null, w.newHost())).markdown, /Blue teapot/);
+});
+
 // ---------- a page's title
 
 test("a render's page is sent with its title and its kind's icon to its owner, and nothing of it to anybody else", async (t) => {
