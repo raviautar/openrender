@@ -1,0 +1,66 @@
+// OpenRender: an Excel, CSV or TSV file on this computer brought into a sheet, by the MCP tool import_sheet and by
+// `openrender import`. The server reads it (POST /api/artifacts/<id>/sheet/import); it only ever adds.
+
+import path from "node:path";
+import { localFile } from "./local-file.mjs";
+
+const enc = encodeURIComponent;
+const str = (description) => ({ type: "string", description });
+
+export const IMPORT_SHEET = {
+  name: "import_sheet",
+  description: "Bring an Excel, CSV or TSV file on this computer into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
+  inputSchema: { type: "object", properties: {
+    path: { type: "string" }, id: { type: "string" }, sheet: str("CSV: the empty tab to fill."), title: { type: "string" },
+    text: { type: "boolean", description: "CSV: keep 007 and =1+2 as text." },
+  }, required: ["path"], additionalProperties: false },
+};
+
+export const isSheetFile = (p) => /\.(xlsx|csv|tsv|txt)$/i.test(String(p || ""));
+// What to do with a file that another import tool takes, or that has to be saved as something else first; null when it's
+// one for `tool`.
+export function otherTool(file, tool) {
+  const ext = path.extname(String(file || "").trim()).toLowerCase(), name = path.basename(String(file || ""));
+  const right = /^\.(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : /^\.(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : ext === ".zip" ? "import_design" : /^\.(md|markdown)$/.test(ext) ? "import_doc" : null;
+  if (right && right !== tool) return `${name} is ${{ import_sheet: "a spreadsheet", import_deck: "a PowerPoint file", import_design: "a .zip", import_doc: "a Markdown file" }[right]}: use ${right}`;
+  if (/^\.(xls|xlsm|xlsb|xltx|xltm|ods|numbers)$/.test(ext)) return `${name} can't be read as it is: save it as an Excel workbook (.xlsx) and give that to import_sheet`;
+  return null;
+}
+
+// call(method, path, body, type) -> the answer. name: the agent's. -> {id, title, made, url, ...the route's answer}
+export async function importSheet({ call, name, path: from, id = null, sheet = null, title = null, text = false, Err = Error }) {
+  const no = otherTool(from, "import_sheet");
+  if (no) throw new Err(no);
+  const buf = localFile(from, { kind: "sheet", arg: "path", ToolError: Err });
+  const file = path.basename(String(from).trim()), ext = path.extname(file).slice(1).toLowerCase(), format = ext === "txt" ? "csv" : ext;
+  if (!buf.length) throw new Err(`${file} is empty`);
+  if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
+  if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
+  if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and rename_artifact renames it");
+  let a;
+  if (id) {
+    a = await call("GET", `/api/artifacts/${enc(id)}`);
+    if (a.type !== "sheet") throw new Err(`${id} is a ${a.type}; import_sheet adds to a sheet`);
+  } else a = await call("POST", "/api/artifacts", { type: "sheet", title: title || file.replace(/\.[^.]+$/, "") });
+  const q = new URLSearchParams({ format, file, as: "agent", name, ...(sheet ? { sheet } : {}), ...(text ? { text: "1" } : {}) });
+  try { return { ...(await call("POST", `/api/artifacts/${enc(a.id)}/sheet/import?${q}`, buf, "application/octet-stream")), id: a.id, title: a.title, url: a.url, made: !id, file }; } catch (e) {
+    if (!id) await call("DELETE", `/api/artifacts/${enc(a.id)}`).catch(() => {});      // all of it or nothing
+    throw e;
+  }
+}
+
+const MOST = 40;
+const listed = (lines) => [...lines.slice(0, MOST).map((l) => `- ${l}`), ...(lines.length > MOST ? [`- and ${lines.length - MOST} more`] : [])];
+// What it did, in lines for an agent or a terminal.
+export function sheetImported(r, link, { undo = "To take it back: undo_change with writes: 1" } = {}) {
+  const tabs = r.sheets.map((s) => `${s.id} “${s.name}” ${s.used || "(empty)"}${s.hidden ? " (hidden)" : ""}`), left = (r.left || []).map((l) => `${l.what}: ${l.why}.`);
+  return [
+    `${r.made ? `Made the sheet "${r.title}" (${r.id}) from` : `Added to "${r.title}" (${r.id}):`} ${r.file}${r.rows ? `, ${r.rows.toLocaleString("en-US")} row${r.rows === 1 ? "" : "s"}` : ""}`,
+    link,
+    ...(tabs.length === 1 ? [`Tab: ${tabs[0]}`] : ["Tabs:", ...tabs.map((t) => `- ${t}`)]),
+    ...(r.notEmpty ? [`“${r.notEmpty}” holds something, so the file has a tab of its own.`] : []),
+    ...(r.renamed?.length ? [`Taken already, so named differently here: ${r.renamed.map((x) => `${x.tab ? "tab" : "name"} “${x.tab || x.name}” is now “${x.now}”`).join(", ")}.`] : []),
+    ...(left.length ? ["What didn't come in as it is in the file. Tell the user:", ...listed(left)] : []),
+    ...(r.made ? [] : [`${undo[0].toUpperCase()}${undo.slice(1)}.`]),
+  ].join("\n");
+}

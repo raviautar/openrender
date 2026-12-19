@@ -29,11 +29,16 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 
 6. Asked to undo what you did for one comment: `undo_change {id, only: ["<the board, item or slide>"]}` takes back just that place.
 
+## Your own comments
+
+- `add_comment {id, text, on}` starts one, for a question or something to check: `on: {board: "Home", x: 40, y: 60}`, `{slide: 2, x, y}`, `{quote: "words as they read"}`, `{cell: "B4", sheet: "Costs"}`, `{item: "<id>"}`, `{line: 12}`, `{element: "<id>"}`, `{section: "colors", name: "accent"}`. With `w` and `h` beside `x` and `y` it is an area. Without `on` it is a message in the chat.
+- `edit_comment {id, thread, text}` changes what you wrote last in a thread, `deleted: true` takes it away and `deleted: false` brings it back. Once the user answered under your comment it stays: resolve it.
+
 ## Rules
 
 - A comment whose premise is wrong (the number is right, the button is already there) gets what you found, with where to see it, and stays open. Don't change the work to fit it.
 - `note` in the answer of `list_comments` says when another agent is at work on the same artifact: take the threads it hasn't answered, and read the thread again before you reply.
-- Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question.
+- Resolve a thread once its change is made, with `resolve: true` or `resolve_comment {id, thread}`. Leave it open when you asked a question; `resolved: false` opens one again.
 - One reply per thread per round. Don't reply only to say you read it.
 - Chat messages are answered with `reply_to_comment` too; there is nothing to resolve.
 - `list_comments {id?, status}`: `open` (default: comments not resolved, and chat messages you haven't answered), `resolved` or `all`.

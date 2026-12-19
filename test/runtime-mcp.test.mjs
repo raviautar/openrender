@@ -32,7 +32,15 @@ test("an agent reads, loads and clears a render's saved data", async (t) => {
   assert.deepEqual(JSON.parse(await tools.call("get_render_storage", { id, scope: "personal" })).personal.map((e) => e.key), ["todos"]);
   await assert.rejects(tools.call("set_render_storage", { id, entries: { a: { b: 1 } } }), /isn't text/);
   await assert.rejects(tools.call("get_render_storage", { id, key: "nope" }), /Nothing is saved/);
-  assert.match(await tools.call("clear_render_storage", { id, scope: "all" }), /Cleared 2/);
+  assert.match(await tools.call("clear_render_storage", { id, scope: "all" }), /Cleared 2 .*undo: true\} brings them back/);
+  // cleared by mistake: it comes back, but not over what was saved since
+  assert.match(await tools.call("clear_render_storage", { id, scope: "all" }), /Cleared 0/);
+  await tools.call("set_render_storage", { id, entries: { todos: "[9]" } });
+  assert.match(await tools.call("clear_render_storage", { id, undo: true }), /Brought back 1 saved entry\. 1 had been saved again/);
+  assert.equal(await tools.call("get_render_storage", { id, key: "votes", scope: "shared" }), "{}");
+  assert.equal(await tools.call("get_render_storage", { id, key: "todos" }), "[9]");
+  await assert.rejects(tools.call("clear_render_storage", { id, undo: true }), /Nothing that was cleared/);
+  await assert.rejects(tools.call("clear_render_storage", { id }), /scope is personal, shared or all/);
 });
 
 test("no tool allows a render anything, and the route refuses an agent", async (t) => {

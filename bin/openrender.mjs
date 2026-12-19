@@ -11,6 +11,7 @@ import { asMeant } from "../viewer/deck-ops.js";
 import { basedWrites } from "../mcp/dash-tools.mjs";
 import { syncFolder, syncLines } from "../mcp/ds-sync.mjs";
 import { exportUrl, downloaded, saveAs, leftLines, importUrl, imported } from "../mcp/file-tools.mjs";
+import { isSheetFile, importSheet, sheetImported } from "../mcp/sheet-file.mjs";
 
 // The API is reached at OPENRENDER_URL. Links handed out use OPENRENDER_PUBLIC_URL when set (a proxy, say), else the same
 // server written as localhost.
@@ -35,7 +36,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            a Mermaid diagram or a code file (--language python, say)
   openrender show <id>                     its details and files
   openrender url <id>                      its page URL
-  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]
+  openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]
                                            a picture of it as the user sees it, to check your work: prints the picture's path,
                                            and on an artboard or a slide which words are cut off or on top of each other
   openrender edit <id> <path> [file|-]     change part of a file (an artboard, a slide, theme.css), from JSON: [{"find": "old",
@@ -47,7 +48,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender storage-set <id> <key> [file|-] [--shared] [--base b]   save text under a key, as the render's own code would.
                                            Over a key that holds something, give the base storage printed (stderr): saved
                                            data has no versions. --force writes over it, --empty saves an empty text
-  openrender storage-clear <id> personal|shared|all   delete what it saved (only when the user asks)
+  openrender storage-clear <id> personal|shared|all | --undo   delete what it saved (only when the user asks), or bring it back
   openrender folders                       the folders on the home page: id, how many are in it, name
   openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
                                            never deletes what is in it
@@ -55,12 +56,17 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender archive <id> | openrender unarchive <id>   off the home page, kept and still found by search; or back
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
-  openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]
+  openrender trash [id]                    what is in the trash; with an id, bring that one back
+  openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d] [--fonts basic|pictures] [--to path]
                                            save it as a file (in Downloads): a design as html (one file that works with no
                                            network), source (.zip), pptx, pdf or png; slides as pdf, pptx, png or zip; a
                                            whiteboard as png; a doc as docx, pdf, html or md; a sheet as xlsx, csv or tsv
+                                           (those two one tab: --sheet, its id or name; else the first)
   openrender import <file> [title]         a deck from a PowerPoint file (.pptx), a doc from a Markdown file (.md), or a
                                            design from a .zip that export source made; prints its id, its URL and what didn't come along
+  openrender import <file> [title] [--into id] [--sheet s] [--text]   a sheet from an Excel (.xlsx), .csv or .tsv file, or
+                                           new tabs in the sheet --into names (--sheet: a CSV into that tab, when it's
+                                           empty; --text: its fields stay text, like 007)
   openrender files <id>                    its files
   openrender get <id> <path>               print a file, e.g. project/canvas.json
   openrender put <id> <path> [file|-] [--base b]   write a file from a file or stdin (- or nothing). Over a file that is
@@ -103,7 +109,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
   openrender sheet-ops <id> [file|-]       apply edits to a sheet, from JSON: [{"op": "cells.set", "at": "A1", "values": [[1]]}]
-                                           (openrender sheet-ops --help lists them)
+                                           (openrender sheet-ops --help lists them); --over changes protected cells too,
+                                           only when the user asked
   openrender dash <id>                     a dashboard: its meta, filters, look, datasets, files and the last report
                                            (--json for every document; --report waits up to 20 s for a fresh report)
   openrender dash-write <id> [file|-]      write a dashboard's documents in one batch, all or none, from JSON:
@@ -118,7 +125,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
                                            JSON, fonts, components), and again when the code changed. Edits made here stay;
                                            where both changed the same thing it writes nothing and says what, unless --mine
                                            keeps yours or --code takes the code's
-  openrender ds-use <id> <system|none>     the design system a design, a deck or a dashboard uses
+  openrender ds-use <id> <system|none>     the design system a design or a deck uses
   openrender ds-default [id|none]          the design system new designs and decks use; prints it, or sets it
   openrender ds-write <id> [file|-]        write a design system's files in one call, all or none, from JSON:
                                            {"README.md": "...", "tokens.json": "{...}", "old.md": null}, or {"files": {...},
@@ -140,7 +147,10 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
 
   openrender comments [id] [--status open|resolved|all]   comment threads and chat, on one artifact or all
   openrender reply <id> <thread> <text> [--resolve]       answer a thread (and resolve it)
-  openrender resolve <id> <thread>         resolve a thread
+  openrender resolve <id> <thread> [--open]   resolve a thread, or open it again
+  openrender comment <id> <text> [--on json]   put a comment on a thing, e.g. --on '{"board": "Home", "x": 40, "y": 60}', '{"cell": "B4"}',
+                                           '{"quote": "words in the doc"}'; without --on a message in its chat
+  openrender comment-edit <id> <thread> [text] [--message m] [--delete | --undelete]   change, delete or bring back your own words
                                            Replies are signed OPENRENDER_AGENT, or "Agent".
 
 Add --json to any command for machine output. An open page updates live after every change.
@@ -377,13 +387,13 @@ async function main(argv) {
     }
 
     case "look": {
-      const o = Object.fromEntries(["board", "slide", "page", "sheet", "part", "width"].map((k) => [k, option(args, `--${k}`)]).filter(([, v]) => v != null));
+      const o = Object.fromEntries(["board", "slide", "page", "sheet", "part", "width", "draft"].map((k) => [k, option(args, `--${k}`)]).filter(([, v]) => v != null));
       if (option(args, "--dark", { flag: true })) o.dark = true;
       const tweaks = option(args, "--tweaks");
       if (tweaks != null) { try { o.tweaks = JSON.parse(tweaks); } catch { throw new CliError(`--tweaks is JSON, e.g. '{"theme": "dark"}'`); } }
       const params = option(args, "--params");
       if (params != null) { try { o.params = JSON.parse(params); } catch { throw new CliError(`--params is a dashboard's filters as JSON, e.g. '{"region": "EMEA"}'`); } }
-      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json]");
+      need(args, 1, "openrender look <id> [--board f | --slide n | --page p | --sheet s] [--part n] [--width px] [--dark] [--tweaks json] [--params json] [--draft d]");
       return out(await runTool("look_at", { id: args[0], ...o }));
     }
 
@@ -559,8 +569,13 @@ async function main(argv) {
         });
         return show(r, `${r.key}\tsaved`);
       }
+      if (option(a, "--undo", { flag: true })) {
+        need(a, 1, "openrender storage-clear <id> --undo");
+        const r = await call("PUT", base, { restore: true });
+        return show(r, `brought back ${r.back}${r.kept ? `; ${r.kept} saved again since stay as they are` : ""}`);
+      }
       need(a, 2, "openrender storage-clear <id> personal|shared|all");
-      const r = await call("DELETE", `${base}?scope=${enc(a[1])}`);
+      const r = await call("DELETE", `${base}?scope=${enc(a[1])}&keep=1`);
       return show(r, `cleared ${r.cleared}`);
     }
 
@@ -579,16 +594,22 @@ async function main(argv) {
     }
 
     case "export": {
-      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "to"].map((k) => [k, option(args, `--${k}`)]));
-      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s] [--fonts basic|pictures] [--to path]");
+      const opt = Object.fromEntries(["board", "page", "slide", "fonts", "sheet", "tab", "source", "to"].map((k) => [k, option(args, `--${k}`)]));
+      need(args, 1, "openrender export <id> [format] [--board f | --page p | --slide s | --tab t | --sheet s | --source d] [--fonts basic|pictures] [--to path]");
       const a = await call("GET", `/api/artifacts/${enc(args[0])}`);
       let at, r, x;
       try { x = exportUrl(a, { ...opt, format: args[1] }); r = await call("GET", x.url, null, { file: true }); at = saveAs(r.body, r.name, opt.to); } catch (e) { throw e instanceof CliError ? e : new CliError(e.message); }
-      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["only the first slide; --slide n takes another, zip takes them all"] : []), ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
+      return show({ id: a.id, path: at, size: r.body.length, left: r.left }, [at, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["only the first slide; --slide n takes another, zip takes them all"] : []), ...x.aside, ...leftLines(r.left).map((l) => `left out: ${l}`)].join("\n"));
     }
 
     case "import": {
-      need(args, 1, "openrender import <file> [title]");
+      const id = option(args, "--into"), sheet = option(args, "--sheet"), text = option(args, "--text", { flag: true });
+      need(args, 1, "openrender import <file> [title] [--into id] [--sheet s] [--text]");
+      if (isSheetFile(args[0])) {
+        const r = await importSheet({ call: (method, p, body, type) => call(method, p, body, type ? { type } : undefined), name: AGENT, path: args[0], title: args.slice(1).join(" ") || null, id, sheet, text, Err: CliError });
+        return show(r, sheetImported(r, LINK + r.url, { undo: `openrender undo ${r.id} --last 1 takes it back` }));
+      }
+      if (id || sheet || text) throw new CliError("--into, --sheet and --text are for an Excel, CSV or TSV file");
       let body;
       try { body = fs.readFileSync(args[0]); } catch (e) { throw new CliError(`cannot read ${args[0]}: ${e.code || e.message}`); }
       const r = await call("POST", importUrl(args.slice(1).join(" "), args[0], AGENT), body, { type: "application/zip" });
@@ -756,19 +777,21 @@ async function main(argv) {
       const v = await call("GET", `/api/artifacts/${enc(id)}/sheet/values?${q}`);
       if (asJson) return out(JSON.stringify(v, null, 2));
       const { sheetTable } = await import("../mcp/sheet-tools.mjs");
-      const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}`, sheetTable(v)];
+      const p = v.protection, locked = p?.sheet ? " · protected, the whole tab" : p?.ranges.length ? ` · protected: ${p.ranges.join(", ")}` : "";
+      const lines = [`${v.sheet.name} (${v.sheet.id})${v.sheets.length > 1 ? ` of ${v.sheets.map((x) => x.name).join(", ")}` : ""} · ${v.used ? `used ${v.used}` : "empty"}${locked}`, sheetTable(v)];
       if (formulas && Object.keys(v.formulas || {}).length) lines.push("", ...Object.entries(v.formulas).map(([k, f]) => `${k}\t${f}`));
       return out(lines.join("\n"));
     }
 
     case "sheet-ops": {
-      need(args, 1, "openrender sheet-ops <id> [file|-]");
+      const over = option(args, "--over", { flag: true });
+      need(args, 1, "openrender sheet-ops <id> [file|-] [--over]");
       const [id, from = "-"] = args;
       const text = (await input(from)).toString("utf8");
       let list;
       try { list = JSON.parse(text); } catch { throw new CliError("the ops must be JSON: a list of ops, or {\"ops\": [...]}"); }
       if (!Array.isArray(list)) list = list?.ops;
-      const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/ops`, { ops: list, client: "cli", as: "agent", name: AGENT });
+      const r = await call("POST", `/api/artifacts/${enc(id)}/sheet/ops`, { ops: list, client: "cli", ...(over ? { over: true } : {}), as: "agent", name: AGENT });
       return show(r, `${id}\t${list.length} op${list.length === 1 ? "" : "s"} applied\t${JSON.stringify(r.results)}`);
     }
 
@@ -1074,10 +1097,29 @@ async function main(argv) {
     }
 
     case "resolve": {
-      need(args, 2, "openrender resolve <id> <thread>");
-      const t = await call("PATCH", `/api/artifacts/${enc(args[0])}/comments/${enc(args[1])}`, { resolved: true, as: "agent", name: AGENT });
-      return show(t, `${t.id}\tresolved`);
+      const open = option(args, "--open", { flag: true });
+      need(args, 2, "openrender resolve <id> <thread> [--open]");
+      const t = await call("PATCH", `/api/artifacts/${enc(args[0])}/comments/${enc(args[1])}`, { resolved: !open, as: "agent", name: AGENT });
+      return show(t, `${t.id}\t${open ? "open again" : "resolved"}`);
     }
+
+    case "comment": {
+      const on = option(args, "--on");
+      let place;
+      if (on != null) { try { place = JSON.parse(on); } catch { throw new CliError(`--on is JSON, e.g. '{"cell": "B4"}'`); } }
+      need(args, 2, "openrender comment <id> <text> [--on json]");
+      return out(await runTool("add_comment", { id: args[0], text: args.slice(1).join(" "), ...(place ? { on: place } : {}) }));
+    }
+
+    case "comment-edit": {
+      const message = option(args, "--message"), gone = option(args, "--delete", { flag: true }), back = option(args, "--undelete", { flag: true });
+      need(args, 2, "openrender comment-edit <id> <thread> [text] [--message m] [--delete | --undelete]");
+      const text = args.slice(2).join(" ");
+      return out(await runTool("edit_comment", { id: args[0], thread: args[1], ...(message ? { message } : {}), ...(text ? { text } : {}), ...(gone || back ? { deleted: !!gone } : {}) }));
+    }
+
+    case "trash":
+      return out(await runTool("restore_artifact", args[0] ? { id: args[0] } : {}));
 
     default:
       throw new CliError(`unknown command ${JSON.stringify(cmd)}; see: openrender help`);

@@ -18,7 +18,7 @@
 //              an end is {item, side?} (side: top, right, bottom, left; the nearest when left out) or {x, y}
 //   stroke     {x, y, w, h, d, tool?: pen | marker | highlighter, color?, width?}    d is relative to (x, y)
 //   sticker    {x, y, size?, name, initial?}
-//   image      {x, y, w, h, src}       src: an asset path in the artifact (assets/<name>) or an http(s) URL
+//   image      {x, y, w, h, src, alt?}       src: an asset path in the artifact (assets/<name>) or an http(s) URL
 //   video      {x, y, w, h, src, poster?}   src and poster as an image's src; it plays in place
 //   table      {x, y, w, h, rows, cols?, size?, fills?, heat?, header?}   rows: [[cell, ...], ...] short words; the
 //              first row is bold unless header is false; fills {"r,c": fill}; heat: the columns that show a heat map;
@@ -35,13 +35,20 @@
 //                                       the bottom and everything else to the top when left out)
 //   item.update  {id, set}              shallow merge; a null value removes the key; the kind can't change. set.page
 //                                       takes an item to another page, a section with what it holds
+//   item.copy    {ids, page?, dx?, dy?}  copies of items, a section with what it holds, with the connectors between them;
+//                                       clear of what the page holds when dx and dy are left out. Gives {ids: {old: new}}
 //   table.cells  {id, cells}            the words of some cells, {"row,column": text}, from 0; the others stay
+//   row.add      {id, at?, cells?}      an empty row, or one with these words, before row `at` (from 0; last when left
+//                                       out); fills and the heat map move along, the other cells stay as they are
+//   row.remove   {id, at}               and so col.add {id, at?, cells?} and col.remove {id, at}
 //   item.remove  {id}                   also removes the connectors attached to it, and frees its children
 //   page.add     {page, at?}            page = {id?, name, parent?}; a subpage goes after its parent's last one
 //   page.update  {id, set}              set.parent moves it under another page (null: to the top); a loop is refused
 //   page.remove  {id, force?}           refused while the page holds items or subpages, unless force (then they go too)
+//   page.copy    {id, name?}            a copy right after it, with its items but not its subpages. Gives {id, name, ids}
 //   page.move    {id, at}               moves a page, with its subpages, to place `at` among its siblings (from 0)
 //   order.set    {order}                bottom to top; ids not there are skipped, the rest keep their place after
+//                {ids, to}              to: front | back; these over, or under, everything else
 //   group        {ids, group?}          gives the items one group id (made when none is given)
 //   ungroup      {ids?, group?}         takes the group off these items, or off every item in the group
 //   undo.board   takes back what a batch changed where it is still so (board-undo.js makes and applies it); never
@@ -59,6 +66,7 @@ import { renameRefs, mapItemWords, REF } from "./page-refs.js";
 import { webHref, runsScript } from "./links.js";
 import { dict, own, badKey } from "./own.js";
 import { undoOf, undoBoard } from "./board-undo.js";
+import { boxOf, ends, union, freeSpot, sectionAt, titleRoom } from "./board-geom.js";      // (it reads this file too, also only when called)
 
 export { OpError, randomId, pageTree, subtreeIds };
 
@@ -72,7 +80,7 @@ export const ROUTES = ["elbow", "straight"];
 export const HEADS = ["end", "both", "none"];
 export const PEN_TOOLS = ["pen", "marker", "highlighter"];
 export const ALIGNS = ["left", "center", "right"];
-export const OP_NAMES = ["item.add", "item.update", "table.cells", "item.remove", "page.add", "page.update", "page.remove", "page.move", "order.set", "group", "ungroup"];
+export const OP_NAMES = ["item.add", "item.update", "item.copy", "table.cells", "row.add", "row.remove", "col.add", "col.remove", "item.remove", "page.add", "page.update", "page.copy", "page.remove", "page.move", "order.set", "group", "ungroup"];
 
 // Block colours (stickies, shapes, sections) and line colours (drawing, connectors, text).
 export const FILLS = dict({
@@ -187,6 +195,27 @@ export function fitCols(it, w = null) {
     for (const c of open) cols[c] = least[c] + ((rest - need(open)) * (most[c] - least[c])) / more;
   }
   return { cols: whole(cols), w };
+}
+// What to set on a table for a row or a column (axis "r" or "c") put in at `at` (d 1, with these cells' words) or taken
+// out there (d -1): it grows or shrinks by that one, and the fills, the heat map and the widths move along.
+export function tableWith(it, axis, at, d, cells = []) {
+  const n = Math.max(1, ...tableRows(it).map((r) => r.length)), grid = tableGrid(it);
+  const rows = tableRows(it).map((r) => [...r, ...Array(n - r.length).fill("")]), room = (it.h || grid.h) / rows.length;
+  const moved = (k) => (k >= at + (d < 0 ? 1 : 0) ? k + d : k);
+  let fills = null;
+  for (const [k, v] of Object.entries(it.fills || {})) {
+    const [r, c] = k.split(",").map(Number);
+    if (d < 0 && (axis === "r" ? r : c) === at) continue;
+    (fills ||= {})[axis === "r" ? `${moved(r)},${c}` : `${r},${moved(c)}`] = v;
+  }
+  if (axis === "r") {
+    if (d > 0) rows.splice(at, 0, Array.from({ length: n }, (_, c) => cells[c] ?? "")); else rows.splice(at, 1);
+    return { rows, h: Math.round((it.h || grid.h) + (d > 0 ? (grid.wraps ? (TABLE_ROW * grid.size) / 14 : room) : -grid.rows[at])), fills };
+  }
+  const cw = d > 0 ? it.w / n : grid.cols[at], cols = grid.cols.map((w) => Math.max(1, Math.round(w)));
+  if (d > 0) cols.splice(at, 0, Math.max(1, Math.round(cw))); else cols.splice(at, 1);
+  const heat = (it.heat || []).filter((c) => d > 0 || c !== at).map(moved);
+  return { rows: rows.map((r, y) => (d > 0 ? [...r.slice(0, at), cells[y] ?? "", ...r.slice(at)] : r.filter((_, c) => c !== at))), w: Math.round(it.w + d * cw), ...(grid.wraps ? { cols } : {}), fills, heat: heat.length ? heat : null };
 }
 // A table whose cells wrap is never lower than its words.
 function fitTable(it) {
@@ -493,6 +522,47 @@ function applyOne(b, op, i, ctx) {
       b.items[op.id] = next;
       return { id: op.id };
     }
+    case "row.add": case "row.remove": case "col.add": case "col.remove": {
+      const it = b.items[op.id], axis = op.op[0], d = op.op.endsWith("add") ? 1 : -1, one = axis === "r" ? "row" : "column";
+      if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
+      if (it.kind !== "table") fail(i, op, `item ${op.id} is not a table`);
+      if (it.locked) fail(i, op, `item ${op.id} is locked`);
+      const n = axis === "r" ? it.rows.length : Math.max(...it.rows.map((r) => r.length)), at = op.at ?? (d > 0 ? n : undefined);
+      if (!Number.isInteger(at) || at < 0 || at > n - (d > 0 ? 0 : 1)) fail(i, op, `at is a ${one}, from 0 to ${n - (d > 0 ? 0 : 1)}`);
+      if (d < 0 && n < 2) fail(i, op, `a table keeps at least one ${one}`);
+      if (op.cells !== undefined && (d < 0 || !Array.isArray(op.cells) || op.cells.length > Math.max(1, axis === "r" ? Math.max(...it.rows.map((r) => r.length)) : it.rows.length))) fail(i, op, `cells is the words of the new ${one}, a text for each cell`);
+      applyOne(b, { op: "item.update", id: op.id, set: tableWith(it, axis, at, d, (op.cells || []).map((c) => (typeof c === "number" ? String(c) : c))) }, i, ctx);
+      return { id: op.id };
+    }
+    case "item.copy": {
+      if (!Array.isArray(op.ids) || !op.ids.length) fail(i, op, "ids lists the items to copy");
+      for (const k of op.ids) if (!b.items[k]) fail(i, op, `no item ${JSON.stringify(k)}`);
+      for (const k of ["dx", "dy"]) if (op[k] != null && !isNum(op[k])) fail(i, op, `${k} is a number`);
+      const page = op.page ?? pageOfItem(b, b.items[op.ids[0]]);
+      if (!b.pages.some((p) => p.id === page)) fail(i, op, `no page ${JSON.stringify(page)}`);
+      const { list, at } = takeCopy(b, op.ids);
+      let { dx, dy } = op;
+      if (dx == null && dy == null) {
+        const head = Math.max(0, ...list.map((c) => titleRoom(c.item))), spot = at && freeSpot(b, page, at.w, at.h + head);
+        [dx, dy] = at ? [spot.x - at.x, spot.y + head - at.y] : [24, 24];
+      }
+      const { ops, map, left } = pasteOps(b, list, { page, dx: dx ?? 0, dy: dy ?? 0 });
+      if (!ops.length) fail(i, op, "nothing to copy: a card to a page that isn't there, or a connector to one");
+      for (const o of ops) applyOne(b, o, i, ctx);
+      // A copy put down on a section is in it, as one moved there.
+      for (const k of Object.values(map)) {
+        const it = b.items[k], sec = it.kind !== "connector" && !it.parent && sectionAt(b, page, boxOf(it, k), new Set([k, ...heldBy(b, k)]));
+        if (sec) b.items[k] = { ...it, parent: sec };
+      }
+      return { ids: map, ...(left ? { note: `${left} left out: a card to a page that isn't there, or a connector to one` } : {}) };
+    }
+    case "page.copy": {
+      if (!b.pages.some((p) => p.id === op.id)) fail(i, op, `no page ${JSON.stringify(op.id)}`);
+      const { ops, page, map } = duplicatePageOps(b, op.id);
+      if (op.name !== undefined) ops[0].page.name = op.name;
+      for (const o of ops) applyOne(b, o, i, ctx);
+      return { id: page, name: b.pages.find((p) => p.id === page).name, ids: map };
+    }
     case "item.remove": {
       const it = b.items[op.id];
       if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
@@ -578,6 +648,13 @@ function applyOne(b, op, i, ctx) {
       return { id: op.id };
     }
     case "order.set": {
+      if (op.ids !== undefined || op.to !== undefined) {
+        if (!Array.isArray(op.ids) || !op.ids.length || op.order !== undefined || !["front", "back"].includes(op.to)) fail(i, op, "give order alone, or ids with to: front or back");
+        for (const k of op.ids) if (!b.items[k]) fail(i, op, `no item ${JSON.stringify(k)}`);
+        const all = ordered(b), picked = all.filter((k) => op.ids.includes(k)), rest = all.filter((k) => !op.ids.includes(k));
+        b.order = op.to === "front" ? [...rest, ...picked] : [...picked, ...rest];
+        return {};
+      }
       const given = op.order;
       if (!Array.isArray(given) || given.some((v) => typeof v !== "string")) fail(i, op, "order is a list of item ids");
       if (new Set(given).size !== given.length) fail(i, op, "order names an item twice");
@@ -696,9 +773,26 @@ function known(it) {
   return it;
 }
 
+// What copying these items takes along: {list: [{id, item}] bottom to top, at: the box around them or null}. A section
+// brings what it holds, and connectors between copied things come too. An end on something that isn't copied is a spot.
+function takeCopy(b, ids) {
+  const all = new Set(ids.flatMap((k) => [k, ...heldBy(b, k)]));
+  for (const [k, c] of Object.entries(b.items)) {
+    const on = c.kind === "connector" ? [c.from?.item, c.to?.item].filter((x) => x != null) : [];
+    if (on.length && on.every((x) => all.has(x))) all.add(k);
+  }
+  const boxFor = (k) => (b.items[k] ? boxOf(b.items[k], k) : null);
+  const list = ordered(b).filter((k) => all.has(k)).map((id) => {
+    const item = clone(b.items[id]);
+    if (item.kind === "connector") for (const end of ["from", "to"]) if (item[end]?.item != null && !all.has(item[end].item)) { const p = ends(b.items[id], boxFor)[end]; item[end] = { x: Math.round(p.x), y: Math.round(p.y) }; }
+    return { id, item };
+  });
+  return { list, at: union(list.filter((c) => c.item.kind !== "connector").map((c) => boxOf(c.item, c.id))) };
+}
+
 // The ops that put copied items on a page, dx and dy from where they were: list [{id, item}], bottom to top. They get
 // new ids, and what they hang on (sections, connectors, groups) is each other. Sections go under what is on the board
-// and the rest on top, stacked as they were. Returns {ops, ids: the new ids, left: how many couldn't come}.
+// and the rest on top, stacked as they were. Returns {ops, ids: the new ids, map: {old: new}, left: how many couldn't come}.
 export function pasteOps(board, list, { page, dx = 0, dy = 0, itemIdOf = () => "i" + randomId(10) }) {
   const b = normalize(clone(board));
   const items = copyable(b, list), map = new Map(), groups = new Map();
@@ -729,12 +823,12 @@ export function pasteOps(board, list, { page, dx = 0, dy = 0, itemIdOf = () => "
     const inOrder = [...by.values()].map((c) => ({ id: map.get(c.id), top: rank(c) > 0 }));
     ops.push({ op: "order.set", order: [...inOrder.filter((c) => !c.top).map((c) => c.id), ...ordered(b), ...inOrder.filter((c) => c.top).map((c) => c.id)] });
   }
-  return { ops, ids: items.map((c) => map.get(c.id)), left: list.length - items.length };
+  return { ops, ids: items.map((c) => map.get(c.id)), map: Object.fromEntries(map), left: list.length - items.length };
 }
 
 // The ops that copy a page right after it, among its siblings: "<name> copy", with its items under new ids. What
 // the copies hang on (connectors, sections, groups) is the copies, and a mention, link or card inside it that
-// pointed at the page itself points at the copy. Returns {ops, page: the new page's id}.
+// pointed at the page itself points at the copy. Returns {ops, page: the new page's id, map: {old item: new}}.
 export function duplicatePageOps(board, pageId, { pageIdOf = () => "pg" + randomId(6), itemIdOf = () => "i" + randomId(10) } = {}) {
   const b = normalize(clone(board));
   const src = b.pages.find((p) => p.id === pageId);
@@ -769,5 +863,5 @@ export function duplicatePageOps(board, pageId, { pageIdOf = () => "pg" + random
   const adds = [...ids].sort((x, y) => rank(x) - rank(y) || depth(x) - depth(y));
   for (const k of adds) ops.push({ op: "item.add", id: map.get(k), item: copy(k) });
   if (ids.length > 1) ops.push({ op: "order.set", order: ids.map((k) => map.get(k)) });
-  return { ops, page: pid };
+  return { ops, page: pid, map: Object.fromEntries(map) };
 }

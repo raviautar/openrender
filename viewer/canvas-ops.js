@@ -200,6 +200,14 @@ function checkBoard(i, op, c, b) {
   checkPage(i, op, c, b.page);
 }
 
+// Why a board or a note can't stand in canvas.json as it is, or null: for a canvas written whole (lib/owned.mjs).
+export function whyNotItem(c, what, key, item) {
+  try {
+    if (what === "board") { checkFile(0, {}, key); checkBoard(0, {}, c, item); } else checkNote(0, {}, c, item);
+    return null;
+  } catch (e) { return e.message.replace(/^op 1 \(\?\): /, ""); }
+}
+
 function checkFile(i, op, file) {
   if (typeof file !== "string" || !BOARD_FILE.test(file)) fail(i, op, `bad board file ${JSON.stringify(file)}: letters, digits, dot, dash, underscore, ending in .dc.html`);
 }
@@ -505,26 +513,29 @@ export function prevValues(item, set) {
 // The ops that copy a page right after it: "<name> copy", with its boards (their files copied under new names, and
 // links between them pointing at the copies) and its notes, under new ids. htmls: {file: html} of the page's
 // boards (a board left out gets a blank file). Returns {ops, page: the new page's id}.
-export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => "pg" + randomId(6), noteIdOf = () => "n" + randomId() } = {}) {
-  const c = normalize(clone(canvas));
+// into: the canvas of another design it goes to: there it comes after the pages, and boards keep the names that are free.
+// taken: more board files that are there already.
+export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => "pg" + randomId(6), noteIdOf = () => "n" + randomId(), into = null, taken: there = [] } = {}) {
+  const c = normalize(clone(canvas)), to = into ? normalize(clone(into)) : c;
   const idx = c.pages.findIndex((p) => p.id === pageId);
   if (idx < 0) throw new OpError(`no page ${JSON.stringify(pageId)}`);
   const src = c.pages[idx];
   let pid;
-  do pid = pageIdOf(); while (c.pages.some((p) => p.id === pid));
-  const names = new Set(c.pages.map((p) => p.name));
+  do pid = pageIdOf(); while (to.pages.some((p) => p.id === pid));
+  const names = new Set(to.pages.map((p) => p.name));
   let name = `${src.name} copy`;
   for (let n = 2; names.has(name); n++) name = `${src.name} copy ${n}`;
-  const ops = [{ op: "page.add", page: { id: pid, name }, at: idx + 1 }];
+  const ops = [{ op: "page.add", page: { id: pid, name }, at: into ? to.pages.length : idx + 1 }];
   const files = c.order.filter((f) => c.boards[f] && pageOfItem(c, c.boards[f]) === pageId)
     .concat(Object.keys(c.boards).filter((f) => !c.order.includes(f) && pageOfItem(c, c.boards[f]) === pageId));
-  const taken = new Set(Object.keys(c.boards));
+  // (Home and home are one file on a Mac's disk.)
+  const taken = new Set([...Object.keys(to.boards), ...there].map((f) => f.toLowerCase()));
   const renamed = new Map();
   for (const f of files) {
     const base = f.replace(/\.dc\.html$/, "").replace(/-copy(-\d+)?$/, "").slice(0, 60);
-    let nf = `${base}-copy.dc.html`;
-    for (let n = 2; taken.has(nf); n++) nf = `${base}-copy-${n}.dc.html`;
-    taken.add(nf);
+    let nf = into && !taken.has(f.toLowerCase()) ? f : `${base}-copy.dc.html`;
+    for (let n = 2; taken.has(nf.toLowerCase()); n++) nf = `${base}-copy-${n}.dc.html`;
+    taken.add(nf.toLowerCase());
     renamed.set(f, nf);
   }
   const relink = (html) => relinkNames(html, renamed);
@@ -542,7 +553,7 @@ export function duplicatePageOps(canvas, pageId, htmls = {}, { pageIdOf = () => 
   const nids = new Map();
   for (const k of notes) {
     let nid;
-    do nid = noteIdOf(); while (c.notes[nid]);
+    do nid = noteIdOf(); while (c.notes[nid] || to.notes[nid]);
     c.notes[nid] = true;
     nids.set(k, nid);
     keyMap.set("n:" + k, "n:" + nid);

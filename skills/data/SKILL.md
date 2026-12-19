@@ -29,7 +29,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 | --- | --- |
 | `dash/meta` | `{title, lang?}`. The title is the artifact's title. |
 | `dash/params` | `{filter: default}`, each a plain value or a list. |
-| `dash/look` | `{system: {name}}` (Harbor, Iris or Sky; none is the default), or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners, and the person's `tweaks`. Change it only when asked. |
+| `dash/look` | `{system: {name}}`: Harbor, Iris, Sky or Default look; or `{system: {name, designSystem: "<id>"}}` to follow a design system's colours, fonts and corners. And the person's `tweaks`: `chartColors` (Default, Ocean, Violet, Bright, Muted), `pageColor` (Default, White, Mist, Frost, Lilac, Paper or a #hex), `font` (Public Sans, Source Serif 4, System, Mono), `corners` (0 to 32), `textSize` (12 to 16, 18). Change it only when asked, with `update`, so their other tweaks stay. |
 | `dash/settings` | `{refresh: {minutes}}`: the open page loads its sources again after that many whole minutes (1 to 1440; 0: only when it opens). The person picks it beside "Updated"; set it, with `update`, only when they ask. The page waits while it is hidden or something on it is being edited. |
 | `datasets/<id>` | `{title, description?, link?, source, fixed?}`. id: up to 64 letters, digits, `_` and `-`. |
 | `files/index.html` | `{text}`: the page. Other `.js` and `.css` files load when the page names them (`<script src="chart.js">`). |
@@ -109,10 +109,12 @@ A failed check names what threw and where: the nearest `data-draw` or `id`; for 
 
 When the person picks a format in Properties, or remixes an earlier version, the app makes a draft (a copy of that version) and leaves you a chat message like "Remix this dashboard as a Visual short (request: remix, format: visual-short, draft: drafts/dX1y2Z3)". They see the draft in place of the page, with Save and Discard.
 
+To propose another form or a big change yourself: `edit_dashboard {id, new_draft: {kind: "visual-short"}, writes: [{op: "set", path: "files/index.html", data: {text}}]}`. `from: "<version>"` in `new_draft` starts from an earlier one.
+
 - `get_dashboard {id}` lists the drafts; `get_dashboard {id, draft}` shows one with its files.
 - Write under its paths with `edit_dashboard`: `drafts/<draft>/files/index.html` (and other files), `drafts/<draft>/datasets/<id>` only for a new or changed source, and `drafts/<draft>/dash/params`. These writes make no version, and nobody else sees them.
 - Write the draft's page whole, from the published page and its datasets, marks kept. Save brings in what the draft changed; what changed on the dashboard meanwhile stays, and what changed in both is asked about. `get_dashboard {id, draft}` says when that is so: put those changes into the draft and write it with `merged`, the hash it gives.
-- `get_dashboard_report` says `showing: drafts/<draft>` while they look at the draft; read it after each write.
+- After each write: `get_dashboard_report {id, draft}` runs the draft and says how it went, `look_at {id, draft}` shows it, also when nobody has it open.
 - Save and Discard are theirs. A write to a draft that was saved, discarded or replaced is refused; say so in chat.
 
 | Format | What it is |

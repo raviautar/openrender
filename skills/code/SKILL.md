@@ -74,6 +74,10 @@ In browsers other than Chrome and Edge a render can still let a few words slip o
 - Put labels with brackets, quotes or colons in double quotes: `A["Pay (card)"]`.
 - A mistake shows in `check_code`, not in `write_code`.
 
+## Saving it
+
+`export_artifact {id}` saves a render as its own file; a diagram also with `format: "svg"` or `"png"`, an SVG as `"png"`.
+
 ## A code file
 
 Name its language: `create_code {kind: "code", language: "python", code}`. A name or an extension works. It sets the colours and the name of the downloaded file.

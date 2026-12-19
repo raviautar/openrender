@@ -32,7 +32,7 @@ export const CHANGE_TOOLS = [
   },
 ];
 
-const DAY = 24 * 3600 * 1000, MOST = 30;
+const DAY = 24 * 3600 * 1000, MOST = 30, PARTS = 30;
 const clip = (s, n = 200) => { s = String(s ?? "").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 
 // The overlaps as an agent reads them, and tells the user.
@@ -66,7 +66,7 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
         if (!change) return pretty(newest((await client.call("GET", base(aid))).changes).map(brief));
         const c = await client.call("GET", `${base(aid)}/changes/${enc(change)}`);
         const words = (p) => (p.before != null && p.before === p.after ? { same: "the words; its look, size, place or a link changed" } : { ...(p.before != null ? { before: clip(p.before, 1000) } : {}), ...(p.after != null ? { after: clip(p.after, 1000) } : {}) });
-        return pretty({ ...brief(c), ...(c.lastWrites?.length > 1 ? { lastWrites: c.lastWrites } : {}), parts: c.parts.map((p) => ({ what: `${p.noun} ${p.what}`, where: p.label, ...((p.board || p.note || p.item || p.slide) ? { place: p.board || p.note || p.item || p.slide } : {}), ...words(p) })), ...(c.overlaps.length ? { editedSince: c.overlaps.map((o) => o.label) } : {}) });
+        return pretty({ ...brief(c), ...(c.lastWrites?.length > 1 ? { lastWrites: c.lastWrites } : {}), parts: c.parts.slice(0, PARTS).map((p) => ({ what: `${p.noun} ${p.what}`, where: p.label, ...((p.board || p.note || p.item || p.slide) ? { place: p.board || p.note || p.item || p.slide } : {}), ...words(p) })), ...(c.parts.length > PARTS ? { more: `${c.parts.length - PARTS} more parts, ${c.parts.length} in all` } : {}), ...(c.overlaps.length ? { editedSince: c.overlaps.map((o) => o.label) } : {}) });
       },
       async undo_change({ id: aid, change, writes, only, overlaps }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;

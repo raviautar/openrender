@@ -1364,6 +1364,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (p.startsWith("/api/") && !m[2] && method === "GET" && r.status === 200) return await withOriginal(supabase, r);
         return r;
       }
+      // The trash for an agent, as on one's own computer: what is in it, and back out. For good is only the page's.
+      if (p === "/api/trash" && method === "GET") return jsonOut(200, (await trashed(supabase, user)).map((x) => ({ trashId: x.id, ...x })));
+      const back = method === "POST" && /^\/api\/trash\/([A-Za-z0-9_-]{1,64})\/restore$/.exec(p);
+      if (back) {
+        const x = (await trashed(supabase, user)).find((r) => r.id === back[1]);
+        if (!x) throw new HostError(404, `no artifact ${back[1]} in the trash`);
+        await restore(supabase, user, back[1]);
+        return jsonOut(200, { id: x.id, type: x.type, title: x.title, url: `/a/${encodeURIComponent(x.id)}` });
+      }
       if (p === "/api/comments") {
         const person = await personOf(user);
         await loadForComments(supabase, user, person, u.searchParams.get("id"));

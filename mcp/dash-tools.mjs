@@ -41,16 +41,19 @@ export async function basedWrites(writes, { known = () => null, read }) {
   return { writes: out, unread };
 }
 
+const LONG = 400;
+
 export const DASH_TOOLS = [
   {
     name: "get_dashboard",
     description: "A dashboard as it stands: its documents (dash/meta, dash/params, dash/look), datasets, the page's files, how it last ran, and each document's base. Read it before you change one: the person edits its words and look, and saves rows.",
-    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only, so none counts as read." }, draft: str("A draft the person started (the Drafts line): that one's page, sources and defaults.") }, ["id"]),
+    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only, so none counts as read." }, draft: str("A draft's id (the Drafts line): its page, sources and defaults too."), version: str("An earlier version's documents instead, from list_versions.") }, ["id"]),
   },
   {
     name: "edit_dashboard",
-    description: "Write a dashboard's documents, all or none. Paths and their data:\nfiles/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one: project/files/index.html)\ndatasets/<id> {title, description?, link?, source}: source is {kind: \"file\", url, name, format: csv|tsv|json|text} (upload_dashboard_file gives the url), {kind: \"sheet\", artifact, sheet?, range?}, {kind: \"url\", url, format?, headers?}, {kind: \"sqlite\", file, query} or {kind: \"store\", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}\ndash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name}, light, dark, tweaks?}\ndata/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...\ndrafts/<draft>/files|datasets|dash/params: the same under a draft the person started, seen by nobody until they press Save\nset replaces a document, update merges at every depth ({\"__delete__\": true} takes a key off). The person edits too: read with get_dashboard what you replace; when it changed since, nothing is written. Then get_dashboard_report says how the page ran.",
-    inputSchema: obj({ id, writes: { type: "array", items: obj({ op: { type: "string", enum: ["set", "update", "delete"] }, path: { type: "string" }, data: { type: "object" }, base: str("The document's base from get_dashboard, when another connection read it."), merged: str("In a draft: the base of the dashboard's own document whose changes this one now holds.") }, ["op", "path"]) } }, ["id", "writes"]),
+    description: "Write a dashboard's documents, all or none. Paths and their data:\nfiles/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one: project/files/index.html)\ndatasets/<id> {title, description?, link?, source}: source is {kind: \"file\", url, name, format: csv|tsv|json|text} (upload_dashboard_file gives the url), {kind: \"sheet\", artifact, sheet?, range?}, {kind: \"url\", url, format?, headers?}, {kind: \"sqlite\", file, query} or {kind: \"store\", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}\ndash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}\ndata/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...\ndrafts/<draft>/files|datasets|dash/params: the same in a draft, which the person sees in the page's place and saves or discards; new_draft starts one, and paths without drafts/ then go into it\nset replaces a document, update merges at every depth ({\"__delete__\": true} takes a key off). The person edits too: read with get_dashboard what you replace; when it changed since, nothing is written. Then get_dashboard_report says how the page ran.",
+    inputSchema: obj({ id, writes: { type: "array", items: obj({ op: { type: "string", enum: ["set", "update", "delete"] }, path: { type: "string" }, data: { type: "object" }, base: str("The document's base from get_dashboard, when another connection read it."), merged: str("In a draft: the base of the dashboard's own document whose changes this one now holds.") }, ["op", "path"]) },
+      new_draft: { type: "object", description: "{kind: dashboard, scrollyteller, visual-short or visual-analysis, from?: a version to remix}. To propose another form, or a big change, and leave the page as it is." } }, ["id"]),
   },
   {
     name: "upload_dashboard_file",
@@ -60,12 +63,12 @@ export const DASH_TOOLS = [
   {
     name: "query_source",
     description: "The rows a dataset gives the page, with its columns, to look at the data before you draw it.",
-    inputSchema: obj({ id, dataset: { type: "string" }, params: { type: "object", description: "Filters, e.g. {\"region\": \"EMEA\"}; their defaults when left out." }, limit: { type: "number", description: "Rows to show (20, at most 500)." } }, ["id", "dataset"]),
+    inputSchema: obj({ id, dataset: { type: "string" }, source: { type: "object", description: "Try this source instead of the saved one, before you write it." }, params: { type: "object", description: "Filters, e.g. {\"region\": \"EMEA\"}; their defaults when left out." }, limit: { type: "number", description: "Rows to show (20, at most 500)." }, offset: { type: "number", description: "Rows to skip." } }, ["id", "dataset"]),
   },
   {
     name: "get_dashboard_report",
     description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where (the nearest data-draw or id), sources that failed, marks that disagree with their data. With nobody's page open, OpenRender's own browser runs it. Use it before you hand one over; look_at shows it.",
-    inputSchema: obj({ id, params: { type: "object", description: "Run it with these filters, e.g. {\"region\": \"EMEA\"}." }, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "The page's markup as it shows too (long)." } }, ["id"]),
+    inputSchema: obj({ id, params: { type: "object", description: "Run it with these filters, e.g. {\"region\": \"EMEA\"}." }, draft: { type: "string", description: "Run this draft instead." }, wait_s: { type: "number", description: "Seconds to wait for a fresh report (20, at most 120)." }, page: { type: "boolean", description: "The page's markup as it shows too (long)." } }, ["id"]),
   },
 ];
 
@@ -92,7 +95,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
       out.push(`showing: ${c.showing && c.showing !== "published" ? c.showing : "the dashboard itself"}`);
-      out.push(`check: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
+      out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
     }
@@ -118,8 +121,16 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
   const behind = (k, changed) => Object.entries(changed || {}).map(([p, h]) => `  ${p} changed on the dashboard after this draft began: put those changes into drafts/${k}/${p} and write it with merged: "${h}", or Save asks the person which one to keep`);
 
   const handlers = {
-    async get_dashboard({ id: aid, files = true, draft = null }) {
+    async get_dashboard({ id: aid, files = true, draft = null, version = null }) {
       const a = await dashOf(aid);
+      if (version) {
+        const v = await client.call("GET", `${base(aid)}/versions/${enc(version)}`), { files: f = {}, ...docs } = v.docs;
+        const out = [`Dashboard “${a.title}” (${aid}) as it was in version ${version}${v.current ? ", which is how it is now" : ""}. To bring something of it back, write it with edit_dashboard; restore_version brings back all of it.`, ""];
+        for (const k of ["meta", "params", "look"]) if (docs[k]) out.push(`dash/${k}: ${JSON.stringify(docs[k])}`);
+        for (const [k, x] of Object.entries(docs.datasets || {})) out.push(`- datasets/${k}: ${JSON.stringify(x)}`);
+        for (const [k, t] of Object.entries(f)) out.push("", `--- files/${k} ---`, files ? t : `(${t.length} chars)`);
+        return out.join("\n");
+      }
       const d = await client.call("GET", base(aid));
       // what is shown in full is read: its base is remembered, and listed at the end
       const bases = [];
@@ -161,8 +172,24 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       return out.join("\n");
     },
 
-    async edit_dashboard({ id: aid, writes }) {
+    async edit_dashboard({ id: aid, writes, new_draft: fresh }) {
       await dashOf(aid);
+      let draft = null;
+      if (fresh) {
+        for (const w of writes || []) if (!/^(files|datasets)\/|^dash\/params$/.test(w?.path || "")) throw new ToolError(`Nothing was written: with new_draft a path is files/..., datasets/... or dash/params, which go into the new draft, not ${JSON.stringify(w?.path)}`);
+        const { kind = "dashboard", from, replace } = typeof fresh === "object" ? fresh : { kind: String(fresh) };
+        try { draft = (await client.call("POST", `${base(aid)}/drafts`, { kind, ...(from ? { from } : {}), ...(replace ? { replace } : {}), ...as() })).id; } catch (e) {
+          if (e?.data?.drafts) throw new ToolError(`${e.message}${e.message.includes("replace:") ? " (inside new_draft)" : ""}`);
+          throw e;
+        }
+        writes = (writes || []).map((w) => ({ ...w, path: `drafts/${draft}/${w.path}` }));
+        const about = { draft: `drafts/${draft}`, url: artifactLink(aid), next: "The person sees it in the page's place and saves or discards it; tell them. Write into it with edit_dashboard paths under it" };
+        if (!writes.length) return pretty(about);
+        try { await client.call("POST", `${base(aid)}/write`, { writes, client: "mcp", ...as() }).then((r) => { for (const [p, h] of Object.entries(r.bases || {})) seen.wrote(aid, p, h); }); } catch (e) {
+          throw new ToolError(`The draft drafts/${draft} was started, but nothing was written into it: ${e.message}. Write into it with edit_dashboard`);
+        }
+        return pretty({ ...about, written: writes.map((w) => w.path) });
+      }
       if (!Array.isArray(writes) || !writes.length) throw new ToolError("writes is a list with at least one write, e.g. [{\"op\": \"set\", \"path\": \"dash/meta\", \"data\": {\"title\": \"Sales\"}}]");
       const r = await client.call("POST", `${base(aid)}/write`, { writes: await based(aid, writes), client: "mcp", ...as() });
       // a whole write is what this agent knows now; an update only when it was made on what it had read
@@ -171,7 +198,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
         else seen.advance(aid, p, r.before?.[p], h);
       }
       const page = writes.some((w) => /^(drafts\/[^/]+\/)?(files|datasets)\//.test(w?.path || ""));
-      return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), url: artifactLink(aid), next: page ? "get_dashboard_report {wait_s: 20} says how the page ran" : "get_dashboard shows the result" });
+      return pretty({ written: r.paths, version: r.version, ...(Object.keys(r.bases || {}).length ? { bases: r.bases } : {}), ...(r.over?.length ? { replaced: `${r.over.join(", ")} held a saved row already, maybe the person's; undo_change brings it back` } : {}), url: artifactLink(aid), next: page ? "get_dashboard_report {wait_s: 20} says how the page ran" : "get_dashboard shows the result" });
     },
 
     async upload_dashboard_file({ id: aid, name, text, base64, from }) {
@@ -187,24 +214,31 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       return pretty({ ...r, use: `{"kind": "file", "url": "${r.url}", "name": "${r.name}", "format": "${r.format}"} as a dataset's source` });
     },
 
-    async query_source({ id: aid, dataset, params, limit = 20 }) {
+    async query_source({ id: aid, dataset, params, source, limit = 20, offset = 0 }) {
       await dashOf(aid);
       if (typeof dataset !== "string" || !dataset) throw new ToolError("dataset is a dataset's id");
-      const r = await client.call("POST", `${base(aid)}/source/${enc(dataset)}`, { params: params || {}, ...as() });
-      const n = Math.max(1, Math.min(500, Number(limit) || 20));
+      const r = await client.call("POST", `${base(aid)}/source/${enc(dataset)}`, { params: params || {}, ...(source ? { source } : {}), ...as() });
+      if (r.status === "missing") {
+        const there = Object.keys((await client.call("GET", base(aid))).datasets || {});
+        throw new ToolError(`no dataset ${dataset}; ${there.length ? `the datasets are ${there.join(", ")}` : "there is none yet: edit_dashboard writes one"}`);
+      }
+      const n = Math.max(1, Math.min(500, Number(limit) || 20)), skip = Math.max(0, Math.floor(Number(offset) || 0));
+      // Long cells are cut so that many rows fit; asked for one by one they come whole.
+      const cut = (v) => (n > 1 && typeof v === "string" && v.length > LONG ? `${v.slice(0, LONG)}… (${v.length} characters; limit 1 shows it whole)` : v);
       const out = { status: r.status, ...(r.message ? { message: r.message } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
       if (r.status === "ok") {
-        out.first = r.rows.slice(0, n);
+        out[skip ? `from_row_${skip + 1}` : "first"] = r.rows.slice(skip, skip + n).map((x) => (Array.isArray(x) ? x.map(cut) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cut(v)])) : cut(x)));
+        if (Number(limit) > 500) out.note = "at most 500 rows at a time: offset shows the next, export_artifact with format csv saves them all";
         if (r.value !== undefined) out.value = typeof r.value === "string" ? r.value.slice(0, 4000) : r.value;
         if (r.value !== undefined && !r.rows.length) out.note = "The answer isn't rows: add dash.loader(id, {fn}) in the page to make rows of it.";
       }
       return pretty(out);
     },
 
-    async get_dashboard_report({ id: aid, wait_s = 20, page = false, params }) {
+    async get_dashboard_report({ id: aid, wait_s = 20, page = false, params, draft }) {
       await dashOf(aid);
       const s = Math.max(0, Math.min(120, Number(wait_s) || 0));
-      const r = await client.call("GET", `${base(aid)}/report?wait=${s}${params && Object.keys(params).length ? `&params=${enc(JSON.stringify(params))}` : ""}`, null, { ms: (s + 60) * 1000 });
+      const r = await client.call("GET", `${base(aid)}/report?wait=${s}${params && Object.keys(params).length ? `&params=${enc(JSON.stringify(params))}` : ""}${draft ? `&draft=${enc(draft)}` : ""}`, null, { ms: (s + 60) * 1000 });
       return reportText(r, { page });
     },
   };

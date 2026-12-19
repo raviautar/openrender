@@ -7,6 +7,7 @@ import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
 import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
+import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES } from "./sheet-ops.js";
 import { draftStore } from "./comment-drafts.js";
@@ -537,7 +538,9 @@ export function createSide(X) {
         await X.refetch();
         const target = r.sheet || r.sheets?.[0]?.id;
         if (target && G.model.sheets[target]) X.switchSheet(target);
-        toast(fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`);
+        const said = fmt === "xlsx" ? `Imported ${r.sheets.length} sheet${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`;
+        if (!r.left?.length) toast(said);
+        else toast(`${said}, but not all of it`, { ms: 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
       } catch (e) { busy.remove(); toast(`Not imported: ${e.message}`, { error: true }); }
     });
     input.click();

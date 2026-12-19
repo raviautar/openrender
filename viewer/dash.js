@@ -177,9 +177,10 @@ export async function startDash(A, ctx = {}) {
   // ?run=1: the server's browser opens the page when nobody else has, so it can say how it ran (lib/look.mjs).
   const running = bare && H.has("run");
   // With &params=<filters as JSON> it opens with those filters, and what it reports is put on this page: it is no report
-  // on the dashboard as it opens.
-  const asked = running && H.has("params");
-  if (asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
+  // on the dashboard as it opens. &draft=<id>: that draft in the page's place, the same way.
+  const drafted = running ? H.get("draft") : null;
+  const asked = running && (H.has("params") || !!drafted);
+  if (H.has("params") && asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
     formats += "\n" + await fetch("/viewer/dash-take.js").then((r) => (r.ok ? r.text() : ""));
@@ -345,7 +346,7 @@ export async function startDash(A, ctx = {}) {
     if (!cardWords()) closeCard();
     S.undo = [];
     showUndo();
-    const f = makeFrame(S.docs);
+    const f = makeFrame(drafted ? draftDocs(S.docs.drafts?.[drafted] || {}) : S.docs);
     if (!bare && !S.embed) checking(f.seq);
     return f;
   }
@@ -380,8 +381,9 @@ export async function startDash(A, ctx = {}) {
   const keyFor = (f, id) => { const ds = f.docs.datasets?.[id]; return `${f.version || ""}|${id}|${JSON.stringify(ds?.source)}|${JSON.stringify(valsFor(f, ds?.source))}`; };
   async function fetchSource(f, id) {
     const ds = f.docs.datasets?.[id];
+    const from = f.version || (drafted ? `draft:${drafted}` : null);
     try {
-      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(f.version && ds ? { from: f.version } : {}) });
+      return await req("POST", `${base}/source/${enc(id)}`, { params: f.vals, ...(from && ds ? { from } : {}) });
     } catch (e) { return { status: "error", columns: [], rows: [], message: e.message }; }
   }
   // S.cache: key -> {id, p, r: the answer once it is in, old: to be asked again}. A file's rows never change: another
@@ -1616,6 +1618,7 @@ export async function startDash(A, ctx = {}) {
   function doPrint(f, height) {
     if (!S.printing || f !== S.frame) return;
     f.el.style.height = `${Math.max(200, height)}px`;
+    if (bare) { S.laidOut?.(); return; }      // the server's own browser prints it (lib/page-file.mjs)
     setTimeout(() => { try { window.print(); } catch {} if (!("onafterprint" in window)) afterPrint(); }, 80);
   }
   function afterPrint() {
@@ -1626,18 +1629,22 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("afterprint", afterPrint);
 
+  // The page in one file that works without this server, with each source's rows in it.
+  async function pageHtml(f) {
+    const results = {};
+    await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
+      const e = S.cache.get(keyFor(f, id));
+      results[id] = e ? await e.p : await fetchSource(f, id);
+    }));
+    const look = await withFonts(sysLook(S.docs.look), readFont);
+    return buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look }).html;
+  }
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
     const busy = toast("Making the page…", { ms: 30000 });
     try {
-      const results = {};
-      await Promise.all(Object.keys(S.docs.datasets || {}).map(async (id) => {
-        const e = S.cache.get(keyFor(f, id));
-        results[id] = e ? await e.p : await fetchSource(f, id);
-      }));
-      const look = await withFonts(sysLook(S.docs.look), readFont);
-      const { html } = buildSrcdoc(S.docs, { d3, runtime, formats, theme: frameTheme(), params: S.setVals, results, look });
+      const html = await pageHtml(f);
       const blob = new Blob([html], { type: "text/html" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -1648,6 +1655,15 @@ export async function startDash(A, ctx = {}) {
     } catch (e) { busy.remove(); toast(e.message, { error: true }); }
   }
 
+  // For an agent's export the server opens the bare page and asks it for the file a person would get (lib/page-file.mjs).
+  if (bare) window.openRenderFile = async (as) => {
+    for (const end = Date.now() + 25000; !(S.frame?.ready && ["passed", "failed"].includes(S.report?.check?.state)) && Date.now() < end;) await new Promise((r) => setTimeout(r, 80));
+    if (!S.frame?.ready) return { error: "the page didn't load in 25 seconds" };
+    if (as === "html") return { text: await pageHtml(S.frame) };
+    const laid = new Promise((r) => { S.laidOut = () => r(true); setTimeout(() => r(false), 8000); });
+    print();
+    return (await laid) ? { print: true } : { error: "the page didn't lay itself out for print" };
+  };
   function exportItems() {
     const ids = Object.keys(S.docs.datasets || {});
     return [
