@@ -47,3 +47,27 @@ test("hosted: look_at gives a picture, and a dashboard nobody has open is run", 
   await call("edit_dashboard", { id: dash.id, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>x</h1><script>boom()</script>" } }] });
   assert.match(await call("get_dashboard_report", { id: dash.id, wait_s: 5 }), /failed[\s\S]*boom is not defined/);
 });
+
+test("hosted: comments of its own, the trash, a dashboard's draft and an older version", async (t) => {
+  const { raw, call } = agent(t);
+  const { id } = await call("create_artifact", { type: "doc", title: "T" });
+  await call("write_doc", { id, markdown: "Some words here.\n" });
+  const c = await call("add_comment", { id, text: "Which?", on: { quote: "Some words" } });
+  await call("edit_comment", { id, thread: c.thread, text: "Which ones?" });
+  await call("edit_comment", { id, thread: c.thread, deleted: true });
+  await call("edit_comment", { id, thread: c.thread, deleted: false });
+  assert.equal((await call("list_comments", { id, status: "all" }))[0].messages[0].text, "Which ones?");
+  await call("delete_artifact", { id });
+  assert.ok((await call("restore_artifact", {})).some((x) => x.id === id));
+  assert.equal((await call("restore_artifact", { id })).id, id);
+  assert.match(await call("get_doc", { id }), /Some words/);
+  const d = await call("create_artifact", { type: "dashboard", title: "N" });
+  await call("edit_dashboard", { id: d.id, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>x</h1>" } }] });
+  const n = await call("edit_dashboard", { id: d.id, new_draft: { kind: "visual-short" }, writes: [{ op: "set", path: "files/index.html", data: { text: "<h1>y</h1>" } }] });
+  assert.match(await call("get_dashboard", { id: d.id, draft: n.draft.split("/")[1] }), /<h1>y/);
+  const r = await raw("undo_change", { id: d.id });
+  assert.match(r.content[0].text, /your last write was in the draft/);
+  const [v] = await call("list_versions", { id: d.id });
+  assert.match(await call("get_dashboard", { id: d.id, version: v.version }), /as it was in version/);
+  assert.match(await call("export_artifact", { id: d.id, format: "html" }), /https:\/\/site\.example\/api\/artifacts\/.*export\?format=html/);
+});
