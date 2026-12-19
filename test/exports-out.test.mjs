@@ -84,6 +84,18 @@ test("Word: two tables that follow each other stay two, and a list starts again 
   assert.notEqual(ids[1], ids[2]);
 });
 
+test("Word: a picture in a line of words and an SVG are in the file", chrome, async () => {
+  const a = await api("POST", "/api/artifacts", { type: "doc", title: "Pictures" });
+  const put = (n, b) => fetch(`${S.url}/api/artifacts/${a.id}/files/assets/${n}`, { method: "PUT", body: b }).then((r) => assert.ok(r.ok));
+  await put("i.png", png(40, 20)); await put("l.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100"><rect width="300" height="100" fill="red"/></svg>');
+  await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "A ![small](assets/i.png =20x) in a line.\n\n![Logo](assets/l.svg)\n" });
+  const z = await bytes(`/api/artifacts/${a.id}/doc/export?format=docx`), w = part(z, "word/document.xml");
+  assert.equal(parts(z).filter((n) => n.startsWith("word/media/")).length, 2);
+  assert.doesNotMatch(w, /\[Image/);
+  assert.match(w, /A <\/w:t><\/w:r><w:r><w:drawing>.*?<wp:extent cx="190500" cy="95250"\/><wp:docPr[^>]*descr="small"/);
+  assert.match(w, /<wp:extent cx="2857500" cy="952500"\/><wp:docPr[^>]*descr="Logo"/);
+});
+
 test("PDF: a long word doesn't make the whole doc smaller, or go past the paper", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "doc", title: "Long" }), pdf = `/api/artifacts/${a.id}/doc/export?format=pdf`;
   const scaleOf = (b) => { for (const m of b.toString("latin1").matchAll(/stream\r?\n/g)) { try { const s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"), k = /^\s*([\d.]+) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm/.exec(s); if (k) return Number(k[1]); } catch {} } return null; };
