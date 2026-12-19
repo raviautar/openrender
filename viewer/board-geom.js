@@ -556,3 +556,70 @@ export function flow(nodes, edges, { gapX = 96, gapY = 56 } = {}) {
   });
   return result;
 }
+
+// ---------- how far a drawing reaches
+
+const ARGS = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+// An SVG path as [[letter, ...numbers]], or null when it can't be read.
+function readPath(d) {
+  const out = [], s = String(d), skip = /[\s,]*/y, num = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/iy, flag = /[01]/y;
+  let i = 0, cmd = null;
+  const eat = (re) => { skip.lastIndex = i; skip.exec(s); re.lastIndex = skip.lastIndex; const m = re.exec(s); if (m) i = re.lastIndex; return m?.[0]; };
+  for (;;) {
+    const c = eat(/[a-z]/iy);
+    if (c) cmd = c; else { skip.lastIndex = i; skip.exec(s); if (skip.lastIndex >= s.length) return out.length ? out : null; if (cmd == null || /z/i.test(cmd)) return null; if (/m/i.test(cmd)) cmd = cmd === "M" ? "L" : "l"; }
+    const n = ARGS[cmd.toUpperCase()];
+    if (n === undefined || (!out.length && !/m/i.test(cmd))) return null;
+    const seg = [cmd];
+    for (let k = 0; k < n; k++) { const v = eat(n === 7 && (k === 3 || k === 4) ? flag : num); if (v == null) return null; seg.push(Number(v)); }
+    out.push(seg);
+  }
+}
+
+// The box of a stroke's line, and the path from that box's top left corner, the way the page keeps one: {x, y, w, h, d}.
+// Null when the path can't be read.
+export function strokeBox(d) {
+  const segs = readPath(d);
+  if (!segs) return null;
+  const pts = [];
+  let x = 0, y = 0, sx = 0, sy = 0, last = null;      // last: the control point a smooth curve goes on from
+  const bend = (...c) => { for (let k = 0; k <= 16; k++) { const t = k / 16, u = 1 - t; let list = [[x, y], ...c]; while (list.length > 1) list = list.slice(1).map((q, j) => [u * list[j][0] + t * q[0], u * list[j][1] + t * q[1]]); pts.push(list[0]); } };
+  for (const [c, ...n] of segs) {
+    const C = c.toUpperCase(), o = c === C ? [0, 0] : [x, y], at = (k) => [n[k] + o[0], n[k + 1] + o[1]];
+    let to = [x, y], next = null;
+    if (C === "Z") to = [sx, sy];
+    else if (C === "H") to = [n[0] + o[0], y];
+    else if (C === "V") to = [x, n[0] + o[1]];
+    else if (C === "C") { to = at(4); next = ["C", at(2)]; bend(at(0), at(2), to); }
+    else if (C === "S") { to = at(2); next = ["C", at(0)]; bend(last?.[0] === "C" ? [2 * x - last[1][0], 2 * y - last[1][1]] : [x, y], at(0), to); }
+    else if (C === "Q") { to = at(2); next = ["Q", at(0)]; bend(at(0), to); }
+    else if (C === "T") { to = at(0); next = ["Q", last?.[0] === "Q" ? [2 * x - last[1][0], 2 * y - last[1][1]] : [x, y]]; bend(next[1], to); }
+    else if (C === "A") { to = at(5); arc(pts, [x, y], to, n); }
+    else to = at(0);
+    if (C === "M") [sx, sy] = to;
+    [x, y] = to; last = next;
+    pts.push(to);
+  }
+  const r = (v) => Math.round(v * 100) / 100, all = boundsOfPoints(pts.map((p) => ({ x: r(p[0]), y: r(p[1]) }))), ox = Math.floor(all.x), oy = Math.floor(all.y);
+  const w = Math.max(1, Math.ceil(r(all.x + all.w - ox))), h = Math.max(1, Math.ceil(r(all.y + all.h - oy)));
+  if (![w, h].every(isNum)) return null;
+  const moved = (c, n, first) => {
+    const C = c.toUpperCase();
+    if (c !== C && !first) return n;
+    return C === "H" ? [n[0] - ox] : C === "V" ? [n[0] - oy] : C === "A" ? [...n.slice(0, 5), n[5] - ox, n[6] - oy] : n.map((v, k) => v - (k % 2 ? oy : ox));
+  };
+  return { x: ox, y: oy, w, h, d: ox || oy ? segs.map(([c, ...n], k) => c + moved(c, n, !k).map(r).join(" ")).join(" ") : String(d) };
+}
+// Points along an arc, for how far it reaches (its ends to its centre, as the SVG standard has it).
+function arc(pts, p, q, [rx, ry, deg, large, sweep]) {
+  rx = Math.abs(rx); ry = Math.abs(ry);
+  if (!rx || !ry || (p[0] === q[0] && p[1] === q[1])) return;
+  const f = (deg * Math.PI) / 180, cos = Math.cos(f), sin = Math.sin(f), mx = (p[0] - q[0]) / 2, my = (p[1] - q[1]) / 2;
+  const a = cos * mx + sin * my, b = cos * my - sin * mx, big = (a / rx) ** 2 + (b / ry) ** 2;
+  if (big > 1) { rx *= Math.sqrt(big); ry *= Math.sqrt(big); }
+  const k = (large === sweep ? -1 : 1) * Math.sqrt(Math.max(0, (rx * ry) ** 2 / ((rx * b) ** 2 + (ry * a) ** 2) - 1)), cx = (k * rx * b) / ry, cy = (-k * ry * a) / rx;
+  const from = Math.atan2((b - cy) / ry, (a - cx) / rx);
+  let turn = Math.atan2((-b - cy) / ry, (-a - cx) / rx) - from;
+  if (sweep && turn < 0) turn += 2 * Math.PI; else if (!sweep && turn > 0) turn -= 2 * Math.PI;
+  for (let i = 0; i <= 24; i++) { const t = from + (turn * i) / 24, u = rx * Math.cos(t) + cx, v = ry * Math.sin(t) + cy; pts.push([cos * u - sin * v + (p[0] + q[0]) / 2, sin * u + cos * v + (p[1] + q[1]) / 2]); }
+}

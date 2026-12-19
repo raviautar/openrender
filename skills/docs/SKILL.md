@@ -32,7 +32,8 @@ The forms are in `edit_doc`'s schema. What to know besides:
 - Moving a part is `{move_section: "Calendar", before: "Tools"}` (or `after`), never a cut and paste from an older read: it takes the words as they are now, the user's newest included. A suggestion can't be a move; ask, then move it.
 - `{replace_section}` replaces whatever is there now. For a few words in a section, `{find, replace}` is safer.
 - A failed edit says why and changes nothing. Read again and retry.
-- Delete a tab only when the user asks.
+- Tabs: `write_doc {tab: "new", title}` adds one, `rename_page {id, page: "t2", name}` renames it, `remove_page {id, page: "t2"}` deletes it: only when the user asks, and refused when it changed since you read it. `undo_change` brings it back, with the suggestions in it.
+- `get_doc {id, version}` (from `list_versions`) reads an earlier version and what it changed. To bring one lost paragraph back, take it from there and put it in with `edit_doc`; `restore_version` would lose what came after.
 
 ## The format
 
@@ -107,11 +108,11 @@ graph LR
 
 Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindmap, pie. A timeline in a doc is Mermaid's `timeline`, or `gantt` when things have a length. `%% id:`, `%% caption:`, `%% alt:` and `%% width:` on top are the doc's. Keep it to what fits a page: about 12 boxes, no more than 5 or 6 in a row across (`graph LR`) and about 8 one under another (`graph TD`). On paper a diagram is at most 60% of the page high; with `%% width: 80` it is that share of the biggest that fits. `problems` says when its words come out under 7 pt there. No links or clicks: a diagram is a picture.
 
-`problems` in an answer names charts with nothing to draw, diagrams Mermaid can't read (with the line) and links to a heading or tab that isn't there. Fix those before you say it's done. For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy.
+`problems` in an answer names charts with nothing to draw, diagrams Mermaid can't read (with the line), pictures that aren't there and links to a heading or tab that isn't there. Fix those before you say it's done. For numbers the user will keep working on, make a sheet and link it; a chart in a doc has its own copy.
 
 ## Page and files
 
-- `set_doc_page {id, wide: true}` when wide tables, charts or diagrams need the room; print and PDF follow.
+- `set_doc_page {id, wide: true}` when wide tables, charts or diagrams need the room; print and PDF follow. `fonts: {headings, body}` too. `get_doc` says both at its top.
 - Word, PDF, HTML and Markdown files: `export_artifact {id, format: "docx"}` (`pdf`, `html`, `md`); in a terminal `openrender doc-export <id> --format pdf -o <file>`. In Word and PDF charts and diagrams are pictures with their alt text; in Markdown they are the blocks above and come back as the same ones. `export_doc` is the plain words.
 - In print a heading keeps with what follows, a table says its header row again on every page, and rows, pictures, charts and callouts stay whole. Put a page break only where a part must start on its own page (something to pin up).
 - A picture or a chart that doesn't fit what is left of a page moves to the next one whole and leaves that space white. Make it smaller (a picture's `width="60%"`, a chart's `width: 60`) or put it after the paragraph that follows.
@@ -120,6 +121,8 @@ Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindm
 ## Suggestions
 
 `get_doc {id, suggestions: true}` lists the open ones, the user's and yours, with the section each is in. They are kept in `doc/suggestions.json`, never in the Markdown, so the text `get_doc` shows is without them.
+
+`answer_suggestion {id, suggestion, reply: "..."}` answers on its card; read the `replies` there before you go on. To take up what the user says about one of yours, put another edit in its place: `{suggestion, edit: {find, replace}}`, made on the tab as it is now, like the first. `{suggestion, withdrawn: true}` takes yours back (`false` brings it back); `undo_change` doesn't. Only the user accepts or rejects one, with a click on its card, also when they ask you to: tell them so.
 
 ## Comments on words
 

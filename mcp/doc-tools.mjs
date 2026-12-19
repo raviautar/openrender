@@ -6,7 +6,7 @@ import { contentHash } from "../lib/base.mjs";
 import { parseDoc, wordCount } from "../viewer/doc-md.js";
 import { pendingIn } from "../viewer/doc-pending.js";
 import { applyEdits, changesSaid } from "../viewer/doc-edits.js";
-import { deadLinks, roughPages } from "../viewer/doc-text.js";
+import { deadLinks, lostPictures, roughPages } from "../viewer/doc-text.js";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { say } from "./say.mjs";
 
@@ -38,7 +38,7 @@ export const DOC_TOOLS = [
   {
     name: "get_doc",
     description: "A doc's tab as Markdown, with the list of tabs and the base write_doc takes. Read it before you change it: the user writes in it too. The format is GitHub's Markdown plus callouts (> [!note] text), toggles (<details>), [[toc]], <!-- pagebreak -->, dates (@2026-12-10), dropdowns ([[select: A | *B]]), pictures (assets/x.png), ```chart and ```mermaid blocks (keep their id line: comments find them by it) and {align=center} at a block's end; the docs skill has it all.",
-    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." } }, ["id"]),
+    inputSchema: obj({ id, tab, suggestions: { type: "boolean", description: "Also list the suggestions waiting for the user." }, version: str("An earlier one, from list_versions.") }, ["id"]),
   },
   {
     name: "write_doc",
@@ -56,9 +56,14 @@ export const DOC_TOOLS = [
     inputSchema: obj({ id, tab, edits: bare }, ["id", "edits"]),
   },
   {
+    name: "answer_suggestion",
+    description: "Reply to a suggestion in a doc, or change or take back your own. Only the user accepts or rejects one, on its card.",
+    inputSchema: obj({ id, suggestion: str("Its id, from get_doc."), reply: { type: "string" }, edit: { type: "object", description: "One edit as in edit_doc, in place of yours." }, withdrawn: { type: "boolean", description: "true takes yours back; false brings it back." } }, ["id", "suggestion"]),
+  },
+  {
     name: "set_doc_page",
     description: "A doc's page, for the whole doc: wide (room for wide tables, charts and diagrams; print and PDF follow) and fonts. Leave out what stays.",
-    inputSchema: obj({ id, wide: { type: "boolean", description: "false: the usual column." }, fonts: { type: "object", description: "serif, sans, mono or a font's name.", properties: { headings: { type: "string" }, body: { type: "string" } }, additionalProperties: false } }, ["id"]),
+    inputSchema: obj({ id, wide: { type: "boolean", description: "false: the usual column." }, fonts: { type: "object", description: "serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana.", properties: { headings: { type: "string" }, body: { type: "string" } }, additionalProperties: false } }, ["id"]),
   },
   {
     name: "export_doc",
@@ -97,9 +102,9 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     return a;
   }
 
-  async function tabId(aid, t) {
+  async function tabId(aid, t, info = null) {
     if (t == null || t === "") return null;
-    const info = await client.call("GET", base(aid));
+    info ||= await client.call("GET", base(aid));
     const hit = info.tabs.find((x) => x.id === t) || info.tabs.find((x) => x.title.toLowerCase() === String(t).toLowerCase());
     if (!hit) throw new ToolError(`no tab ${JSON.stringify(t)}; the tabs are ${info.tabs.map((x) => `${x.id} (${x.title})`).join(", ")}`);
     return hit.id;
@@ -113,7 +118,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
   // right.
   async function problemsIn(aid, tid, { markdown, tabs }) {
     const drawn = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}/check`).then((r) => r.problems || [], () => []);
-    const problems = [...drawn, ...deadLinks(parseDoc(markdown), tabs)];
+    const blocks = parseDoc(markdown), problems = [...drawn, ...deadLinks(blocks, tabs)];
+    if (markdown.includes("assets/")) problems.push(...lostPictures(blocks, (await client.call("GET", `/api/artifacts/${enc(aid)}/files`)).map((f) => f.path)));
     return problems.length ? { problems } : {};
   }
 
@@ -152,12 +158,51 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
   // What is left to write in a tab, for the result of a write; nothing when no placeholder is left.
   const toCome = (md) => { const left = pendingIn(parseDoc(md)).map((p) => p.intent); return left.length ? { stillToCome: left } : {}; };
 
+  // The fonts the page offers (viewer/doc-bars.js), under the names it keeps them by.
+  const FONTS = ["serif", "sans", "mono", "Arial", "Courier New", "Georgia", "Helvetica", "Times New Roman", "Verdana"];
+  const fontOf = (v) => FONTS.find((f) => f.toLowerCase() === String(v).trim().toLowerCase()) || v;
+  const pageSaid = ({ wide, fonts }) => `Page: ${wide ? "wide" : "the usual width"}, headings ${fonts?.headings || "serif"}, body ${fonts?.body || "sans"}`;
+
+  // A tab as it was in an earlier version, and what that version changed in it. It is no base to write on.
+  async function older(a, version, t, suggestions) {
+    if (suggestions) throw new ToolError("suggestions aren't kept in versions; leave version out to see the ones that are open");
+    const v = await client.call("GET", `${base(a.id)}/versions/${enc(version)}`), tid = (await tabId(a.id, t, v)) || v.tabs[0].id;
+    const md = v.md[tid] ?? "", was = v.previous?.md?.[tid], { said, more } = was == null || was === md ? { said: [], more: 0 } : changesSaid(was, md);
+    return [
+      `Doc “${a.title}” (${a.id}) as it was in version ${v.id}, ${v.at}, by ${(v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", ")}${v.current ? "; that is how it is now" : ""}`,
+      `Tab ${tid} “${v.tabs.find((x) => x.id === tid).title}”; tabs then: ${v.tabs.map((x) => `${x.id} “${x.title}”`).join(", ")}`,
+      ...(said.length ? [`What it changed in this tab:\n${said.map((l) => `- ${l}`).join("\n")}${more ? `\n- and ${more} more place${more === 1 ? "" : "s"}` : ""}`] : []),
+      ...(v.current ? [] : ["Only to read: to put a part of it back, edit_doc on the doc as it is now."]),
+      "---",
+    ].join("\n") + `\n${md || "(this tab was empty)\n"}`;
+  }
+
   const handlers = {
-    async set_doc_page({ id: aid, wide, fonts }) {
+    async set_doc_page({ id: aid, wide, fonts: given }) {
       await docOf(aid);
-      if (wide === undefined && !fonts) throw new ToolError("say what to set: wide, fonts or both");
+      const fonts = given && Object.fromEntries(Object.entries(given).filter(([, v]) => v != null).map(([k, v]) => [k, fontOf(v)]));
+      const other = Object.keys(fonts || {}).filter((k) => !["headings", "body"].includes(k));
+      if (other.length) throw new ToolError(`Nothing was set: fonts has headings and body, not ${other.join(", ")}`);
+      if (wide === undefined && !Object.keys(fonts || {}).length) throw new ToolError("say what to set: wide, fonts or both");
       const r = await client.call("PATCH", base(aid), { ...(wide !== undefined ? { wide } : {}), ...(fonts ? { fonts } : {}), ...as() });
-      return pretty({ ...r, url: artifactLink(aid) });
+      const own = [...new Set(Object.values(fonts || {}).filter((f) => !FONTS.includes(f)))];
+      return pretty({ ...r, ...(own.length ? { note: `${own.join(" and ")} ${own.length === 1 ? "isn't a font" : "aren't fonts"} the page has: only a computer with ${own.length === 1 ? "it" : "them"} installed shows ${own.length === 1 ? "it" : "them"}, the others show Sans. The ones it has: ${FONTS.join(", ")}` } : {}), url: artifactLink(aid) });
+    },
+
+    async answer_suggestion({ id: aid, suggestion, reply, edit: one, withdrawn }) {
+      await docOf(aid);
+      if (reply == null && one == null && withdrawn == null) throw new ToolError("say what to do: reply, edit or withdrawn");
+      if (withdrawn != null && (reply != null || one != null)) throw new ToolError("withdrawn goes alone: the card is gone with it, or comes back as it was");
+      if (reply != null && !reply.trim()) throw new ToolError("reply is the words of your reply");
+      const at = `${base(aid)}/suggestions/${enc(suggestion)}`, out = { suggestion };
+      if (withdrawn != null) Object.assign(out, await client.call("POST", `${at}/${withdrawn ? "reject" : "restore"}`, as()).then(() => ({ withdrawn, ...(withdrawn ? { tell: "withdrawn: false brings it back" } : {}) })));
+      if (one != null) {
+        const was = (await client.call("GET", `${base(aid)}/suggestions?describe=1`)).find((s) => s.id === suggestion)?.what;
+        const { id: _same, ...now } = await client.call("PATCH", at, { edit: one, ...as() });
+        Object.assign(out, { now, ...(was ? { was } : {}) });
+      }
+      if (reply != null) { await client.call("POST", `${at}/replies`, { text: reply, ...as() }); out.replied = true; }
+      return pretty({ ...out, url: artifactLink(aid) });
     },
 
     async export_doc({ id: aid, tab: t }) {
@@ -166,9 +211,11 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       return client.call("GET", `${base(aid)}/export?format=txt${tid ? `&tab=${enc(tid)}` : ""}`, undefined, { raw: true }).then(String);
     },
 
-    async get_doc({ id: aid, tab: t, suggestions }) {
+    async get_doc({ id: aid, tab: t, suggestions, version }) {
       const a = await docOf(aid);
-      const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
+      if (version) return older(a, version, t, suggestions);
+      const info = await client.call("GET", base(aid));
+      const tid = (await tabId(aid, t, info)) || info.tabs[0].id;
       const r = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
       const hash = seen.note(aid, `doc/${r.tab}.md`, contentHash(r.markdown));
       const { changedSinceYouRead: ch } = await news(aid, r.tab, r.markdown);
@@ -178,6 +225,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const head = [
         `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Tab ${r.tab} “${r.title}”; tabs: ${tabs}`,
+        pageSaid(info),
         `base: ${hash}`,
         sg.length ? `${sg.length} suggestion${sg.length === 1 ? "" : "s"} waiting for the user${suggestions ? " (listed after the text)" : " (get_doc with suggestions: true lists them)"}` : null,
         ch ? `Changed${ch.by ? ` by ${ch.by}` : ""} since you last read it:\n${ch.where.map((l) => `- ${l}`).join("\n")}` : null,
@@ -266,5 +314,29 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     },
   };
 
-  return { handlers };
+  // A doc's tabs, for the page tools shared with designs and whiteboards.
+  const tabs = {
+    async rename(aid, t, title) {
+      const r = await client.call("PATCH", `${base(aid)}/tabs/${enc(await tabId(aid, t))}`, { title, ...as() });
+      return pretty({ tab: r.tab, title: r.title, url: artifactLink(aid, `#tab=${enc(r.tab)}`) });
+    },
+    async remove(aid, t, given) {
+      const info = await client.call("GET", base(aid)), tid = await tabId(aid, t, info), how = `Read it with get_doc (tab: "${tid}")`, what = `tab ${tid}`;
+      if (info.tabs.length < 2) throw new ToolError("Nothing was deleted: a doc keeps at least one tab. delete_artifact moves the whole doc to the trash");
+      let from = given ?? seen.get(aid, `doc/${tid}.md`);
+      if (from == null) {
+        if ((await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`)).markdown.trim()) throw new ToolError(`Nothing was deleted: there is text in ${what}, and it isn't clear that you read it as it is now. If you just did, call remove_page again with the base that read printed. Else: ${how} first.`);
+        from = contentHash("");
+      }
+      try {
+        const q = new URLSearchParams({ base: from, ...as() }), r = await client.call("DELETE", `${base(aid)}/tabs/${enc(tid)}?${q}`);
+        return `Deleted tab ${tid} “${r.title}”${r.suggestions ? ` with the ${r.suggestions === 1 ? "suggestion" : `${r.suggestions} suggestions`} in it` : ""}. undo_change brings it back as it was.`;
+      } catch (e) {
+        if (isStale(e)) throw new ToolError(`Nothing was deleted: ${what} changed since you read it. ${how} and see what is new, then ask the user, or call remove_page again with the new base.`);
+        throw e;
+      }
+    },
+  };
+
+  return { handlers, tabs };
 }
