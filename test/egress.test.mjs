@@ -63,8 +63,9 @@ test("the proxy: our app with the secret, the public web without it, everything 
 
 test("a browser's flags: several --disable-features become one, since Chrome takes only the last", () => {
   const env = { OPENRENDER_BROWSER_ARGS: "--no-sandbox --disable-features=A,B" };
-  assert.deepEqual(launchArgs(["--x", "--disable-features=B,C", "http://u"], ["--p"], env), ["--disable-features=A,B,C", "--no-sandbox", "--p", "--x", "http://u"]);
-  assert.deepEqual(launchArgs(["--x"], [], {}), ["--x"]);
+  const LIGHT = "--blink-settings=preferredColorScheme=1";       // whatever the computer is set to
+  assert.deepEqual(launchArgs(["--x", "--disable-features=B,C", "http://u"], ["--p"], env), ["--disable-features=A,B,C", LIGHT, "--no-sandbox", "--p", "--x", "http://u"]);
+  assert.deepEqual(launchArgs(["--x"], [], {}), [LIGHT, "--x"]);
 });
 
 // A stand-in for Chrome: loads what its page "names" through the proxy on its command line, notes the answers, and

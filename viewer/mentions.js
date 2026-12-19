@@ -5,7 +5,7 @@
 //   Its keys (arrows, Enter, Tab, Escape) come before the box's own while the list is open.
 // mentionHtml(escapedText, people): the escaped words with each "@Name" of a known person in a span.
 
-import { esc, shownBottom } from "./ui.js";
+import { esc, shownBottom, shownTop } from "./ui.js";
 import { avatarColor, face } from "./threads.js";
 
 // Where the list goes for a box at r: under it, above it when there's no room, and never out of what shows (a phone's
@@ -79,7 +79,7 @@ export function mentionBox(ta, people) {
     list.style.width = w + "px";
     list.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
     // Above the box when there's no room under it (a phone's keyboard, the bottom of a card).
-    list.style.top = listTop(r, h, { top: vv?.offsetTop || 0, bottom: shownBottom() }) + "px";
+    list.style.top = listTop(r, h, { top: shownTop(), bottom: shownBottom() }) + "px";
   }
   const update = () => {
     if (!ta.isConnected || document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) { close(); return; }

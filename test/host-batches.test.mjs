@@ -102,11 +102,15 @@ test("an edit the files can't be written for is not noted as made, whichever ins
 });
 
 test("a save that fails because of the site is never the edit's fault: the page waits, and it is saved when the site is back", async (t) => {
-  // Edits in a whiteboard past 1 MB need the bucket, what check() writes doesn't.
-  for (const [what, broken] of [["the bucket takes nothing", (i) => i.op === "upload"], ["the row can't be written", (i) => i.op === "update"], ["nothing answers", () => true]]) {
+  // Edits in a whiteboard past 1 MB need the bucket, and room on the instance's disk; what check() writes doesn't.
+  const rename = fs.renameSync;
+  t.after(() => { fs.renameSync = rename; });
+  for (const [what, broken, code] of [["the bucket takes nothing", (i) => i.op === "upload"], ["the row can't be written", (i) => i.op === "update"], ["nothing answers", () => true], ["the bucket isn't there", (i) => i.op === "upload" && { message: "Bucket not found", status: 400, statusCode: "404" }],
+    ["the disk is full", null, "ENOSPC"], ["the disk is busy", null, "EMFILE"]].map(([a, b, c]) => [a, b || (() => false), c])) {
     const w = hosted(t), a = w.person("ann"), id = await a.make("whiteboard");
     good(await a.call("POST", `/api/artifacts/${id}/board/ops`, { ops: Array.from({ length: 60 }, () => stroke) }), "drawn");
-    w.db.H.before = (i) => (broken(i) ? "fetch failed" : null);
+    w.db.H.before = (i) => { const no = broken(i); return no ? (no.message ? no : "fetch failed") : null; };
+    if (code) fs.renameSync = (from, to) => { if (String(to).startsWith(w.tmpRoot) && String(to).endsWith("whiteboard.json")) throw Object.assign(new Error(code), { code }); return rename(from, to); };
     let asked = 0;
     const q = queueOf(a, id, "whiteboard", () => (asked++, undefined));
     q.add([sticky("kept")]);
@@ -114,6 +118,7 @@ test("a save that fails because of the site is never the edit's fault: the page 
     assert.deepEqual(q.refusals, [], what);
     assert.equal(q.size, 1, what);
     w.db.H.before = null;
+    fs.renameSync = rename;
     await until(() => !q.size, `${what}: saved`);
     q.stop();
     assert.equal(times(w, id, "whiteboard.json", "kept"), 1, what);
@@ -144,7 +149,7 @@ test("an edit the site always fails on is given up, and those after it are saved
 });
 
 test("an edit the database or the storage says no to is given up, and those after it are saved", async (t) => {
-  for (const [op, no] of [["update", { message: "unsupported Unicode escape sequence", code: "22P05" }], ["upload", { message: "The object exceeded the maximum allowed size", status: 400, statusCode: "413" }]]) {
+  for (const [op, no] of [["update", { message: "unsupported Unicode escape sequence", code: "22P05" }], ["upload", { message: "The object exceeded the maximum allowed size", status: 400, statusCode: "413" }], ["upload", { message: "Invalid key", status: 400, statusCode: "InvalidKey" }]]) {
     const w = hosted(t), a = w.person("ann"), id = await a.make("whiteboard");
     good(await a.call("POST", `/api/artifacts/${id}/board/ops`, { ops: Array.from({ length: 60 }, () => stroke) }), "drawn");
     const q = queueOf(a, id, "whiteboard", () => undefined);

@@ -207,7 +207,7 @@
     scheduled = true;
     setTimeout(flush, 0);
   }
-  let scheduled = false, again = false;
+  let scheduled = false, again = false, paged = false;
 
   function depsHit(deps, ids) {
     for (const d of deps) {
@@ -258,7 +258,7 @@
 
   function flush() {
     scheduled = false;
-    if (!started) return;
+    if (!started || paged) return;
     flushing = true;
     again = false;
     try {
@@ -1210,6 +1210,7 @@
 
   const IC = {
     comment: '<path d="M12 4.5a7.5 7.5 0 1 1-3.6 14.1L4.5 19.5l1-3.7A7.5 7.5 0 0 1 12 4.5z"/>',
+    source: '<path d="M12 4 4 8l8 4 8-4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/>',
     ask: '<path d="M12 4.5c.6 3.6 1.9 5.9 6.5 7.5-4.6 1.6-5.9 3.9-6.5 7.5-.6-3.6-1.9-5.9-6.5-7.5 4.6-1.6 5.9-3.9 6.5-7.5z"/>',
     bold: '<path d="M7.5 5h5.25a3.25 3.25 0 0 1 0 6.5H7.5zM7.5 11.5h6a3.5 3.5 0 0 1 0 7h-6z"/>',
     italic: '<path d="M10 5h8M6 19h8M14.5 5l-5 14"/>',
@@ -1280,7 +1281,8 @@
     Object.assign(selBox.style, { left: `${r.left + sx - 2}px`, top: `${r.top + sy - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
     bar.innerHTML = mode === "pencil"
       ? `<button type="button" data-a="bold" aria-label="Bold" title="Bold">${svgI("bold")}</button><button type="button" data-a="italic" aria-label="Italic" title="Italic">${svgI("italic")}</button><button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button>`
-      : `<button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button><button type="button" data-a="ask" class="wide">${svgI("ask")}<span>Ask agent</span></button>`;
+      : `<button type="button" data-a="comment" aria-label="Comment" title="Comment">${svgI("comment")}</button><button type="button" data-a="ask" class="wide">${svgI("ask")}<span>Ask agent</span></button>`
+        + (window.innerWidth <= 640 && sel.info.source ? `<button type="button" data-a="source" class="wide">${svgI("source")}<span>Source</span></button>` : "");   // a phone: its source covers the page, so it waits to be asked for
     bar.hidden = false;
     const bw = bar.offsetWidth || 160, bh = bar.offsetHeight || 34;
     let top = r.bottom + sy + 8;
@@ -1419,9 +1421,99 @@
 
   // ---------------------------------------------------------------- print, embed, look
 
-  const unhidden = [];
+  // Paper, laid out here: the page prints as one tall frame, which a browser cuts wherever a sheet of paper ends, through a
+  // line of words or a row. So what would be cut moves to the next page, with the heading over it.
+  //   tall: how high a page is, in the frame's pixels. undo: what to put back afterwards.
+  //   paged: laid out, and nothing is drawn again until it is printed: a frame made as tall as its pages is a resize, and the
+  //   redraw that brings took the page breaks out of every table a script draws.
+  const undo = [], unhidden = [];
   let printFoot = null;
-  function printOn() {
+  function styled(el, prop, value) {
+    const was = el.style.getPropertyValue(prop), how = el.style.getPropertyPriority(prop);
+    el.style.setProperty(prop, value, "important");
+    undo.push(() => { if (was) el.style.setProperty(prop, was, how); else el.style.removeProperty(prop); });
+  }
+  // A blurred shadow and a see-through gradient go into a PDF as a mask that Preview, Mail and every iPhone draw as a grey
+  // block (as viewer/print-soft.js says of slides): a line instead of the shadow, and the gradient as a picture.
+  const FADES = /rgba\([^)]*, *0?(?:\.\d+)?\)|\/ *0?(?:\.\d+)? *\)|transparent/;
+  const blurred = (v) => v && v !== "none" && v.split(/,(?![^(]*\))/).some((s) => parseFloat((s.replace(/[a-z-]+\([^)]*\)/gi, "").match(/-?[\d.]+px/g) || [])[2]) > 0);
+  function flatten() {
+    for (const el of rootEl().querySelectorAll("*")) {
+      if (el.ownerSVGElement) continue;
+      if (el.localName === "svg") {
+        if ([...el.querySelectorAll("stop")].some((s) => { const c = getComputedStyle(s); return +c.stopOpacity < 1 || FADES.test(c.stopColor); })) styled(el, "filter", "opacity(0.999)");
+        continue;
+      }
+      const c = getComputedStyle(el);
+      if (blurred(c.boxShadow)) styled(el, "box-shadow", parseFloat(c.borderTopWidth) > 0 ? "none" : "0 0 0 1px rgba(0,0,0,.13)");
+      if (blurred(c.textShadow)) styled(el, "text-shadow", "none");
+      if (/gradient\(/.test(c.backgroundImage) && FADES.test(c.backgroundImage)) styled(el, "filter", "opacity(0.999)");
+    }
+  }
+  const ONE_PIECE = "tr,li,p,h1,h2,h3,h4,h5,h6,img,svg,canvas,video,figure,pre,blockquote,button,input,select,label,dt,dd", HEADING = /^h[1-6]$/;
+  function toPages(tall) {
+    const root = rootEl(), stuck = new Set(), box = (el) => el.getBoundingClientRect(), y0 = scrollY;
+    const top = (el) => box(el).top + y0;
+    // Wider than the paper (a fixed chart, a broad table): smaller, so nothing is cut off at the side.
+    const room = document.documentElement.clientWidth, wide = () => document.documentElement.scrollWidth;
+    let zoom = 1;
+    for (let i = 0; i < 4 && wide() > room && zoom > 0.4; i++) styled(root, "zoom", String(zoom = Math.max(0.4, (zoom * (room - 4)) / wide())));
+    function crossing(el, y) {
+      for (const c of el.children) {
+        if (/^(script|style|template|link|meta)$/.test(c.localName)) continue;
+        const r = box(c), t = r.top + y0, b = t + r.height;
+        if (!r.height || t >= y - 0.6 || b <= y + 0.6) continue;
+        const d = getComputedStyle(c).display, small = c.localName !== "tbody" && c.localName !== "thead" && !d.startsWith("inline") && r.height <= tall * 0.45;
+        if (!stuck.has(c) && r.height <= tall && (small || c.matches(ONE_PIECE) || (!c.children.length && !d.startsWith("inline")))) return c;
+        if (c.localName === "svg") continue;
+        const deeper = crossing(c, y);
+        if (deeper) return deeper;
+      }
+      return null;
+    }
+    // What goes along: the heading just over it, and the box or the table it stands at the very top of.
+    function withHead(el, y) {
+      for (let on = true; on;) {
+        on = false;
+        const t = top(el), p = el.previousElementSibling, up = el.parentElement;
+        if (p && HEADING.test(p.localName) && box(p).bottom + y0 <= t + 1 && top(p) > y - tall + 1) { el = p; on = true; }
+        else if (up && up !== root && root.contains(up) && !stuck.has(up) && t - top(up) < 90 && top(up) > y - tall + 1) { el = up; on = true; }
+      }
+      return el;
+    }
+    function down(el, y) {
+      const by = () => y - top(el);
+      if (el.localName === "tr") {
+        const gap = document.createElement("tr"), cell = gap.insertCell(), head = el.closest("table")?.tHead;
+        cell.colSpan = 99;
+        cell.style.cssText = `padding:0!important;border:0!important;height:${by() / zoom}px`;
+        const more = [gap, ...(head && !head.contains(el) && box(head).height < tall / 6 ? [...head.rows].map((r) => r.cloneNode(true)) : [])];
+        el.before(...more);
+        undo.push(() => more.forEach((x) => x.remove()));
+        return;
+      }
+      const was = el.style.getPropertyValue("margin-top"), how = el.style.getPropertyPriority("margin-top");
+      undo.push(() => el.style.setProperty("margin-top", was, how));
+      for (let i = 0; i < 3 && Math.abs(by()) > 0.6; i++) el.style.setProperty("margin-top", `${(parseFloat(getComputedStyle(el).marginTop) || 0) + by() / zoom}px`, "important");
+      if (by() > 0.6) stuck.add(el);
+    }
+    const end = () => Math.max(top(root) + box(root).height, document.body.getBoundingClientRect().bottom + y0);
+    let n = 1;
+    for (; n < 500 && n * tall < end(); n++) for (let i = 0, el; i < 60 && (el = crossing(root, n * tall)); i++) {
+      const all = withHead(el, n * tall);
+      down(all, n * tall);
+      if (top(el) < n * tall - 0.6) stuck.add(el);
+    }
+    // Nothing but the room under the last words on the last page: no page for that.
+    const height = end();
+    let last = 0;
+    for (const el of root.querySelectorAll("*")) {
+      const r = box(el);
+      if (r.height && (/^(svg|img|canvas|video)$/.test(el.localName) || (!el.firstElementChild && el.textContent.trim()))) last = Math.max(last, r.bottom + y0);
+    }
+    return last && n > 1 && last <= (n - 1) * tall + 1 ? (n - 1) * tall : height;
+  }
+  function printOn(tall) {
     document.documentElement.classList.add("oa-print");
     select(null, { quiet: true });
     for (const s of document.querySelectorAll("#dash-root section[hidden], #dash-root [role='tabpanel'][hidden]")) { s.removeAttribute("hidden"); unhidden.push(s); }
@@ -1433,14 +1525,22 @@
     rootEl()?.append(printFoot);
     rerunAll();
     const t0 = Date.now();
-    const wait = () => { if (busy() && Date.now() - t0 < 20000) { setTimeout(wait, 120); return; } setTimeout(() => post({ t: "printready", height: Math.ceil(document.documentElement.scrollHeight) }), 150); };
+    const wait = () => { if (busy() && Date.now() - t0 < 20000) { setTimeout(wait, 120); return; } setTimeout(() => {
+      let height = 0;
+      paged = true;
+      try { flatten(); if (tall > 0) height = toPages(tall); } catch (e) { console.warn("The pages couldn't be laid out:", e); }
+      post({ t: "printready", height: Math.floor(height || document.documentElement.scrollHeight) });
+    }, 150); };
     setTimeout(wait, 100);
   }
   function printOff() {
     document.documentElement.classList.remove("oa-print");
+    for (const back of undo.splice(0).reverse()) back();
     for (const s of unhidden.splice(0)) s.setAttribute("hidden", "");
     printFoot?.remove(); printFoot = null;
     try { window.dispatchEvent(new Event("afterprint")); } catch {}
+    paged = false;
+    rerunAll();
   }
   function embed(part) {
     const el = part ? document.getElementById(part) : null;
@@ -1526,7 +1626,7 @@
       case "agent": agentMarks(m); break;
       case "show-off": { const el = document.querySelector(`[data-oa-wrong="${Number(m.k)}"]`); if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "threads": pins = m.list || []; threadMarks(pins); break;
-      case "print": printOn(); break;
+      case "print": printOn(Number(m.tall) || 0); break;
       // what the page shows, for Turn into (viewer/dash-take.js, put in only then)
       case "take": window.__oaTake?.(busy).then((page) => post({ t: "taken", page }), (e) => post({ t: "taken", error: String(e && e.message || e) })); break;
       case "afterprint": printOff(); break;

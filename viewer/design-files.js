@@ -22,14 +22,19 @@ export function listDialog(title, lead, lines) {
   d.showModal();
 }
 
+// Says what there is to know about a file that was just saved; false when there is nothing.
+export function tellLeft(res, title, lead, which = () => true) {
+  const left = leftOut(res).filter(which);
+  if (left.length) toast("Exported, with something to know", { ms: 8000, action: { label: "See what", onClick: () => listDialog(title, lead, left.map(sentence)) } });
+  return left.length > 0;
+}
+
 // The Export items for a design's files. ctx: share.js exportItems'; i: /api/info; get(query, fallback, done): share.js download.
 export function designFileItems(ctx, i, get) {
   const board = ctx.board?.(), page = ctx.page?.();
   const pick = "Select an artboard first";
   const run = (query, fallback) => get(ctx.id, query, fallback, (res) => {
-    const left = leftOut(res);
-    if (!left.length) return toast(query.format === "html" ? "Exported. It opens with no network" : "Exported");
-    toast("Exported, with something to know", { ms: 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the file", "The rest came along. These didn't come along as they are:", left.map(sentence)) } });
+    if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:")) toast(query.format === "html" ? "Exported. It opens with no network" : "Exported");
   });
   const items = [
     { label: "One HTML file", icon: "download", items: [

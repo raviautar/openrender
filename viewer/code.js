@@ -451,7 +451,7 @@ export async function startCode(A, ctx = {}) {
     const h = px(a.h), view = Math.min(innerHeight, px(a.view));
     if (view < 200 || h <= view + 60) return { part: 1, parts: 1, h: innerHeight };
     const step = Math.floor(view * 0.9), parts = 1 + Math.ceil((h - view) / step), part = Math.min(parts, Math.max(1, n));
-    if (part > 1) await ask("part", { y: (part - 1) * step });
+    if (part > 1 && !(await ask("part", { y: (part - 1) * step }, 15000))) return null;       // it may still show the first part: not called another
     return { part, parts, h: innerHeight + h - view };
   };
   function report() {

@@ -54,7 +54,7 @@ test("a dashboard's source as CSV, and a code file as itself", async () => {
 
 test("a source of more rows than a dashboard takes says so with the file too", async () => {
   const { id } = await ok("create_artifact", { type: "dashboard", title: "Long" }), up = await ok("upload_dashboard_file", { id, name: "long.csv", text: `n\n${"1\n".repeat(60000)}` });
-  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "datasets/long", data: { source: { kind: "file", url: up.url, name: "long.csv", format: "csv" } } }, { op: "set", path: "files/index.html", data: { text: "<h1>Long</h1>" } }] });
+  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "datasets/long", data: { source: { kind: "file", url: up.url, name: "long.csv", format: "csv" } } }, { op: "set", path: "files/index.html", data: { text: "<h1 id=\"n\">Long</h1><script>openrender.data('long').then((r) => { document.getElementById('n').textContent = r.rows.length; })</script>" } }] });
   const cut = /The rows of long after the first 50,000: there are more than came in, so a total of these isn't the whole\./;
   assert.match((await saved({ id, format: "csv" })).said, cut);
   if (browser) assert.match((await saved({ id, format: "html" })).said, cut);

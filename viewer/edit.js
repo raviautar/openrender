@@ -9,7 +9,7 @@
 // click on anything in a group then selects the whole group (⌘-click picks one thing in it). ⌥A ⌥H ⌥D, ⌥W ⌥V ⌥S
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
-import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels } from "./ui.js";
+import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom } from "./ui.js";
 import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
 import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
@@ -299,6 +299,8 @@ export function initEdit(D) {
     // A press beside the words being typed ends the typing and is a click like any other. A making tool in the hand makes
     // nothing with it, and a finger only lets go: its swipe would start while the keyboard goes down.
     if (E.editing) {
+      // A double-tap on a note: its first tap opened it, the second lands on it too, and typing goes on.
+      if (e.pointerType === "touch" && E.editing.id && hitTest(D.toWorld(e.clientX, e.clientY))?.key === "n:" + E.editing.id) { e.preventDefault(); keepTouchFocus(E.editing.ta, undefined, 2000); return; }
       finishEdit();
       if (e.button === 0 && !right && !E.space && E.tool !== "hand" && (E.tool !== "select" || e.pointerType === "touch")) {
         if (!hitTest(D.toWorld(e.clientX, e.clientY))) setSel([]);
@@ -891,6 +893,7 @@ export function initEdit(D) {
     if (hit?.key && keyType(hit.key) === "note") {
       const id = keyName(hit.key), n = S.data.notes[id];
       const kind = kindOf(n);
+      if (E.editing?.id === id) return;      // a double-tap's first tap opened it already
       if ((kind === "sticky" || kind === "title1" || isBox(n)) && !D.readOnly) startEdit({ id, note: n });
       return;
     }
@@ -904,18 +907,25 @@ export function initEdit(D) {
   function keepNoteInSight(ta, note) {
     const vv = window.visualViewport;
     if (!vv) return;
+    const here = () => JSON.stringify([S.z, S.tx, S.ty, S.pageId]);
+    let moved = 0, left = null;
     const check = () => {
-      if (E.editing?.ta !== ta) { vv.removeEventListener("resize", check); return; }
-      if (vv.height >= innerHeight - 120) return;
-      vv.removeEventListener("resize", check);
+      if (E.editing?.ta !== ta) {
+        vv.removeEventListener("resize", check);
+        // The keyboard goes: the design goes back to where it was, unless the person moved it since.
+        if (moved && here() === left) D.setView(S.z, S.tx, S.ty + moved, true);
+        return;
+      }
+      if (moved || !keyboardUp()) return;
       const top = stage.getBoundingClientRect().top;
-      // iPhone Safari counts its keyboard's ^ v Done bar as visible.
-      const shown = vv.offsetTop + vv.height - top - (/iPhone|iPad/.test(navigator.userAgent) ? 46 : 0);
+      const shown = shownBottom() - top;
       const r = ta.getBoundingClientRect();
       if (r.top - top >= 8 && r.bottom - top <= shown - 8) return;
       // Moved up by what puts the note's top a third down the part above the keyboard.
       const want = Math.max(16, Math.min(shown / 3, shown - r.height - 16));
-      D.setView(S.z, S.tx, S.ty - (r.top - top - want), true);
+      moved = r.top - top - want;
+      D.setView(S.z, S.tx, S.ty - moved, true);
+      left = here();
     };
     vv.addEventListener("resize", check);
     setTimeout(check, 600);

@@ -206,6 +206,20 @@ test("an open @ list goes over to the box that takes its box's place, and goes w
   assert.equal(lists().length, 0);
 });
 
+test("on a phone, writing in commented words puts their card away", () => {
+  const md = "One two three\n";
+  const d = openDoc(md, { comments: [on(md, 0, 0, 0, 3)] }), wide = innerWidth;
+  const card = () => d.margin.querySelector(".mcard.on");
+  d.side.activate("thread", "c1");
+  fire(d.E.root, "beforeinput", { inputType: "insertText", data: "a" });
+  assert.ok(card(), "beside the words on a wide window it stays");
+  try {
+    globalThis.innerWidth = 402;
+    fire(d.E.root, "beforeinput", { inputType: "insertText", data: "b" });
+    assert.ok(!card());
+  } finally { globalThis.innerWidth = wide; }
+});
+
 test("a press on Comment that is dragged off leaves no words behind", () => {
   const btn = document.createElement("button"), other = document.createElement("div");
   document.body.append(btn); document.body.append(other);

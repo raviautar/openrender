@@ -295,6 +295,6 @@ test("in the dashboard's own page the changed figure is outlined, and the outlin
   try { w.load(new URL("../viewer/dash-runtime.js", import.meta.url).pathname); } catch (e) { assert.fail(e); }
   w.win.send({ t: "agent", sources: ["rev"], ms: 60 });
   assert.equal(w.document.querySelector("[data-source]").classList.contains("oa-agent"), true);
-  await tick(120);
+  for (let i = 0; i < 100 && w.document.querySelector("[data-source]").classList.contains("oa-agent"); i++) await tick(30);
   assert.equal(w.document.querySelector("[data-source]").classList.contains("oa-agent"), false);
 });

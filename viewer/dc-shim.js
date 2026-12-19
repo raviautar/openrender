@@ -870,6 +870,17 @@
     document.head.appendChild(s);
   }
 
+  // A slide printed into a PDF (viewer/deck-print.html): what a Mac's PDF readers draw wrong goes in as a picture
+  // (viewer/print-soft.js). ?print=words: the words of those pictures, for a frame over this one.
+  function print() {
+    var s = document.createElement("script"), words = /[?&]print=words\b/.test(QUERY);
+    var send = function (n) { if (!words) post({ type: "print", soft: n }); };
+    s.src = "/viewer/print-soft.js";
+    s.onload = function () { var n = 0; try { n = window.__OPENRENDER_PRINT(words); } catch (e) {} send(n); };
+    s.onerror = function () { send(0); };
+    document.head.appendChild(s);
+  }
+
   function start() {
     liftHelmet();
     runScripts();
@@ -878,6 +889,7 @@
       var scripts = 0, ss = document.querySelectorAll("script");
       for (var i = 0; i < ss.length; i++) if (!/(^|\/)support\.js$/.test(ss[i].getAttribute("src") || "")) scripts++;
       post({ type: "ready", run: RUN, width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight, bg: background(), scripts: scripts });
+      if (/[?&]print\b/.test(QUERY)) { if (document.readyState === "complete") print(); else addEventListener("load", print); }
       if (/[?&]measure\b/.test(QUERY)) { if (document.readyState === "complete") setTimeout(measure, 300); else addEventListener("load", function () { setTimeout(measure, 300); }); }
     };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(done, done); else done();

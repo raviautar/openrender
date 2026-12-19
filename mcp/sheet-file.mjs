@@ -12,7 +12,7 @@ export const IMPORT_SHEET = {
   description: "Bring an Excel, CSV or TSV file on this computer into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
   inputSchema: { type: "object", properties: {
     path: { type: "string" }, id: { type: "string" }, sheet: str("CSV: the empty tab to fill."), title: { type: "string" },
-    text: { type: "boolean", description: "CSV: keep 007 and =1+2 as text." },
+    text: { type: "boolean", description: "CSV: keep 3/4 and =1+2 as text." },
   }, required: ["path"], additionalProperties: false },
 };
 

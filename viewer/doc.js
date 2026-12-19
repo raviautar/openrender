@@ -7,8 +7,8 @@
 // same way, without moving the caret. doc-sync.js has the saves and the tabs, doc-merge.js the merge, doc-history.js
 // Undo.
 
-import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen } from "./ui.js";
-import { parseDoc, headings, readText, plainOf, plainRuns, slug } from "./doc-md.js";
+import { api, icon, esc, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
+import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
@@ -19,7 +19,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
-import { leftOut, sentence } from "./design-files.js";
+import { tellLeft } from "./design-files.js";
 import { detailsItems } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 import { saveName, withName } from "./names.js";
@@ -385,6 +385,7 @@ export async function startDoc(A, ctx) {
   let savedTimer = null;
   function setSaved(t) {
     saved.textContent = t;
+    saved.classList.toggle("waiting", !!t && !/^Sav/.test(t));      // the words that matter on a phone's one bar
     clearTimeout(savedTimer);
     if (t === "Saved") savedTimer = setTimeout(() => { saved.textContent = ""; }, 1500);
   }
@@ -714,16 +715,24 @@ export async function startDoc(A, ctx) {
   cBtn.addEventListener("click", () => {
     const at = pressed(), sel = E.getSel() || at;
     if (sel && !sel.collapsed) { if (!E.getSel()) { E.root.focus({ preventScroll: true }); E.setSel(sel.a, sel.f); } comment(); return; }
+    // A phone, the caret in a paragraph: the whole of it is what the comment is on (all comments are under ···).
+    const here = touchOnly() && side.panelKind !== "comments" && sel && sel.a.cell == null ? E.byId(sel.a.bid) : null;
+    if (here && TEXT_TYPES.includes(here.type) && plainOf(here).trim() && !A.readOnly) {
+      E.selectText(E.indexOf(here.id), 0, plainOf(here).length);
+      side.startComment();
+      return;
+    }
+    if (touchOnly()) document.activeElement?.blur?.();      // a phone's keyboard would cover half the list
     if (side.panelKind === "comments") side.closePanel(); else side.openPanel();
     syncCommentsBtn();
   });
   let hideMargin = false;
   try { hideMargin = localStorage.getItem("oa-doc-hide-margin") === "1"; } catch {}
   side.setHideMargin(hideMargin);
-  cMore.addEventListener("click", () => openMenu(cMore, [
+  menuButton(cMore, () => [
     { label: "Show all comments", icon: "comment", onSelect: () => { side.openPanel("all"); syncCommentsBtn(); } },
-    { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; try { localStorage.setItem("oa-doc-hide-margin", hideMargin ? "1" : ""); } catch {} side.setHideMargin(hideMargin); } },
-  ], { align: "right" }));
+    !touchOnly() && { label: "Hide comments in margin", checked: hideMargin, onSelect: () => { hideMargin = !hideMargin; try { localStorage.setItem("oa-doc-hide-margin", hideMargin ? "1" : ""); } catch {} side.setHideMargin(hideMargin); } },
+  ].filter(Boolean), { align: "right" });
 
   // ---------- New ▾
 
@@ -947,8 +956,7 @@ export async function startDoc(A, ctx) {
       a.href = url; a.download = m ? decodeURIComponent(m[1]) : `document.${f}`; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       busy.remove();
-      const left = leftOut(res);
-      if (left.length) toast(`Not in the file: ${left.map(sentence).join(" ")}`, { ms: 9000 });
+      tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:");
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
 

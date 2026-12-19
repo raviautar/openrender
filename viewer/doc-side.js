@@ -4,14 +4,14 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
 //       onPanel(which), showVersion}
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, glide } from "./ui.js";
-import { avatarColor, initial, face, shown, shortTime, statusOf, sameName } from "./threads.js";
+import { icon, esc, toast, openMenu, relTime, confirmDialog, glide, touchOnly } from "./ui.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
-import { leftOut, sentence } from "./design-files.js";
+import { tellLeft } from "./design-files.js";
 import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
@@ -107,6 +107,7 @@ export function initDocSide(ctx) {
   // ---------- loading suggestions
 
   async function loadSuggestions() {
+    if (PLAIN) return;
     takeKept();
     try {
       const r = await req("GET", `${base}/suggestions`);
@@ -513,6 +514,8 @@ export function initDocSide(ctx) {
   function backToDoc(tid) {
     const t = tid && threads.thread(tid);
     const at = t && t.anchor?.tab === ctx.tab() && places.some((p) => p.id === tid && p.bid) ? locateSpan(E.blocks, t.anchor) : null;
+    // A phone: the keyboard goes too, so the comment and its words show. The next tap in the doc brings it back.
+    if (touchOnly()) { document.activeElement?.blur?.(); return; }
     E.root.focus({ preventScroll: true });
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }
@@ -651,7 +654,7 @@ export function initDocSide(ctx) {
     if (!(d.text || "").trim()) { S.draft = null; refresh(); return; }
     d.kept = true;
     refresh();
-    toast("Comment kept as a draft. Click it to finish it.", {
+    toast(`Comment kept as a draft. ${touchOnly() ? "Tap" : "Click"} it to finish it.`, {
       ms: 6000, action: { label: "Discard", onClick: () => { if (S.draft === d) { S.draft = null; refresh(); } } },
     });
   }
@@ -814,6 +817,12 @@ export function initDocSide(ctx) {
       setTimeout(placeCards, 350);
     }
   }
+
+  // A phone: the tap that puts the caret in commented words opens their card too, over half of what the keyboard leaves.
+  // Once the person writes, it was the words they wanted, so the card goes. A reply begun is kept.
+  E.root.addEventListener("keydown", () => cardAside());
+  E.root.addEventListener("beforeinput", () => cardAside());
+  function cardAside() { if (S.active && !S.draft && innerWidth <= 640) { S.active = null; refresh(); } }
 
   // Clicking highlighted words opens their card.
   E.root.addEventListener("click", (e) => {
@@ -1138,6 +1147,8 @@ export function initDocSide(ctx) {
     ctx.onPanelClosed?.();
     renderMargin();
   }
+  // A phone's list covers the doc, so it steps aside for what is picked in it.
+  const aside = () => { if (innerWidth <= 640) closePanel(); };
   function renderPanel() {
     if (!S.panel || S.panel.kind !== "comments") return;
     const p = S.panel.el;
@@ -1153,7 +1164,7 @@ export function initDocSide(ctx) {
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
         <button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${S.panel.filter === f}">${f[0].toUpperCase() + f.slice(1)}${counts[f] ? ` <span class="dp-count">${counts[f]}</span>` : ""}</button>`).join("")}</div>
-      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
+      <div class="dp-list">${list.length || sgs.length ? "" : `<p class="dp-empty">${S.panel.filter === "resolved" ? "No resolved comments." : counts.resolved ? "No open comments. Resolved ones are under Resolved." : touchOnly() ? "No comments yet. Tap in a paragraph, then the comment button." : "No comments yet. Select words and press the comment button to start one."}</p>`}</div>`;
     const box = p.querySelector(".dp-list");
     // Two or more suggestions on this tab: accept or reject them all from here.
     const here = sgs.filter((x) => x.tab === ctx.tab() && !x.refused);
@@ -1192,10 +1203,12 @@ export function initDocSide(ctx) {
         if (t.resolved) {
           // A resolved comment's words, if they are still there, are selected so they can be seen.
           const at = locateSpan(E.blocks, t.anchor);
+          if (at) aside();
           if (at) E.selectText(at.bi, at.start, at.end, at.bi2);
           else toast("Its words are no longer in the doc");
           return;
         }
+        aside();
         activate("thread", t.id, true);
       };
       it.addEventListener("click", open);
@@ -1209,7 +1222,7 @@ export function initDocSide(ctx) {
       const sgGone = s.tab === ctx.tab() && !places.some((x) => x.kind === "sg" && x.id === s.id && (x.bid || x.ghost));
       it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
         <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
-      it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); activate("sg", s.id, true); });
+      it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); aside(); activate("sg", s.id, true); });
       box.append(it);
     }
     p.querySelector(".dp-close").addEventListener("click", closePanel);
@@ -1351,8 +1364,7 @@ export function initDocSide(ctx) {
           a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           busy.remove();
-          const left = leftOut(res);
-          toast(`Downloaded ${name}${left.length ? `. Not in it: ${left.map(sentence).join(" ")}` : ""}`, left.length ? { ms: 9000 } : undefined);
+          if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:")) toast(`Downloaded ${name}`);
           d.close();
         } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
       });

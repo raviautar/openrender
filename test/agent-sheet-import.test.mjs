@@ -74,7 +74,7 @@ test("a CSV becomes a new sheet named after the file, typed as a person would ty
   assert.match(said, /Tab: s1 “Sheet1” A1:C3/);
   assert.doesNotMatch(said, /Tell the user|undo_change/);
   const v = await values(id);
-  assert.deepEqual(v.rows.slice(1), [["2026-07-01", "7.5", "12%"], ["7", "3", "a, b"]]);
+  assert.deepEqual(v.rows.slice(1), [["2026-07-01", "7.5", "12%"], ["007", "3", "a, b"]]);
   assert.deepEqual(v.formulas, { B3: "=1+2" });
   assert.equal((await client.call("GET", `/api/artifacts/${id}/sheet/versions`))[0].author.name, "Importer");
 });

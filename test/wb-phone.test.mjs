@@ -56,6 +56,24 @@ test("the keyboard coming up over a sticky pans the board once; a person's own p
   assert.equal(view().ty, done, "nothing moves once the typing is over");
 });
 
+test("the keyboard gone, the board is back where it was, unless the person moved it meanwhile", () => {
+  for (const own of [0, 40]) {
+    const from = view().ty;
+    fire(stage, "dblclick", at(310, 610));
+    const t = open(), item = t.closest(".wb-item");
+    item.getBoundingClientRect = () => rect(600 + view().ty - from, 700 + view().ty - from);
+    net.caret = rect(620, 640);
+    viewport.height = 440; tell("vv:resize");
+    const up = view().ty;
+    assert.ok(up < from);
+    if (own) globalThis.openRender.setView(view().z, view().tx, up + own);
+    key("Escape", {}, t);
+    viewport.height = 800; tell("vv:resize");
+    assert.equal(view().ty, own ? up + own : from);
+    net.caret = null;
+  }
+});
+
 test("with a mouse and no keyboard the board doesn't move", () => {
   const from = view().ty;
   fire(stage, "dblclick", at(310, 610));
@@ -112,6 +130,21 @@ test("the sticker picker doesn't raise the keyboard on a phone, and its words ar
     key("Escape");
   }
   net.touch = true;
+});
+
+test("a double-tap on a sticky opens it once: the second tap, on the sticky, goes on typing", () => {
+  key("Escape");
+  globalThis.openRender.setView(1, 0, 0);
+  const tap = (x, y) => { for (const t of ["pointerdown", "pointerup"]) fire(stage, t, { ...at(x, y), pointerType: "touch" }); };
+  tap(20, 20);
+  assert.equal(open(), undefined, "the first tap selects");
+  tap(20, 20);
+  const t = open();
+  assert.ok(t, "a tap on the selected one opens it");
+  tap(20, 20); fire(stage, "dblclick", at(20, 20));
+  assert.equal(open(), t);
+  tap(500, 20);
+  assert.equal(open(), undefined, "a tap elsewhere ends it");
 });
 
 test("two fingers zoom the board also when the first one lands on the words being typed, which stay open", () => {
