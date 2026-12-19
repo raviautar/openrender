@@ -21,6 +21,9 @@ let S, stream, page = null, pageId = null;
 let net = null, deaf = false;
 globalThis.fetch = async (url, o = {}) => {
   if (!String(url).startsWith("/")) return send(url, o);
+  // A page that was left for another doc is gone, and so are its retries: in a browser they would go with its window.
+  const of = /^\/api\/artifacts\/([^/?]+)/.exec(url)?.[1];
+  if (pageId && of && decodeURIComponent(of) !== pageId) return new Promise(() => {});
   const call = { method: o.method || "GET", url };
   net?.(call);
   if (call.stuck) return new Promise(() => {});
