@@ -207,9 +207,21 @@
     }
     return el === document.body ? out : null;
   }
+  // An element's words, n letters at most. Parts that aren't letters in a line (cells, paragraphs) have a space between.
+  var INLINE = /^(a|abbr|b|bdi|bdo|cite|code|em|font|i|kbd|mark|q|s|samp|small|span|strike|strong|sub|sup|time|u|var)$/;
   function words(el, n) {
-    var t = (el.textContent || "").replace(/\s+/g, " ").trim();
-    return t.length > n ? t.slice(0, n) : t;
+    var t = "";
+    var add = function (s) { s = s.replace(/\s+/g, " "); t += !t || t.charAt(t.length - 1) === " " ? s.replace(/^ /, "") : s; };
+    var walk = function (p) {
+      for (var c = p.firstChild; c && t.length <= n; c = c.nextSibling) {
+        if (c.nodeType === 3) add(c.nodeValue);
+        if (c.nodeType !== 1 || /^(script|style)$/.test(tagOf(c))) continue;
+        var gap = INLINE.test(tagOf(c)) ? "" : " ";
+        add(gap); walk(c); add(gap);
+      }
+    };
+    walk(el);
+    return t.slice(0, n).trim();
   }
   function ownText(el) {
     for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && /\S/.test(c.nodeValue)) return true;
@@ -703,6 +715,7 @@
         case "tree": out = tree(); break;
         case "info": out = info(m.path); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
+        case "words": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? words(el, 48) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
         case "edit": softKeys = !!m.keepFocus; out = edit(m.path, m.initial, m.at, m.since, m.end); break;
         case "type": {
