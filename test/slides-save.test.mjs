@@ -232,6 +232,14 @@ test("speaker notes typed just before the page closes are saved, under the slide
   await until(async () => (await p.server()).slides[1].notes === "In the grid", "the grid's notes on the server");
 });
 
+test("what Turn into reads has the speaker notes just typed", async () => {
+  const p = await deck();
+  p.write(p.$("#slide-notes textarea"), "Say that");
+  assert.equal(await p.in(() => p.deck.settled()), true);
+  assert.equal((await p.server()).slides[0].notes, "Say that");
+  done(p);
+});
+
 test("a section's name typed in the grid when the page closes is saved", async () => {
   const p = await deck();
   p.in(() => p.deck.viewItems().find((x) => x.label === "Grid").onSelect());

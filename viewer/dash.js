@@ -628,6 +628,11 @@ export async function startDash(A, ctx = {}) {
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
   }
+  // Are the words written with the pencil saved? Waits for them, 5 s at most.
+  async function pencilSaved() {
+    await Promise.race([pencilQ, new Promise((r) => setTimeout(r, 5000))]);
+    return !pencilBusy && !S.unsaved;
+  }
   async function putWords(f, edits) {
     // with the ones that couldn't be saved before
     if (S.unsaved?.f === f) edits = [...S.unsaved.edits.filter((x) => !edits.some((e) => e.n === x.n)), ...edits];
@@ -1544,7 +1549,7 @@ export async function startDash(A, ctx = {}) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
-      ...(Hh.turnItems?.({ info: Hh.info, params: () => S.setVals }) || []),
+      ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },
       { label: "Reload", icon: "refresh", onSelect: () => refresh().then(() => toast("Reloaded")) },
       { label: "Details", icon: "layers", items: detailsItems(A, { pins: { hidden: () => !!S.pinsHidden, set: (on) => { S.pinsHidden = on; sendPins(); } }, toolbar: true, extra: [

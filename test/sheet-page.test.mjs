@@ -116,3 +116,20 @@ test("an edit too big for the server to take in: it is said, and what was typed 
   await shows(() => [shown("A2"), shown("B2")], ["b", "for b"]);
   await done();
 });
+
+test("Turn into, with a cell still open: what is typed in it is saved first", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["a"]] }]);
+  type("B1", "x");
+  await until(async () => (await p.cells()).B1 === "x");
+  $(".sx-name").value = "B2";
+  const key = (el, k) => el._listeners.get("keydown").forEach((fn) => fn({ key: k, target: el, currentTarget: el, preventDefault() {}, stopPropagation() {} }));
+  key($(".sx-name"), "Enter");
+  key($(".sx-sink"), "o");
+  $(".sx-editor textarea").value = "open";
+  let before = null;
+  p.page.moreMenu(document.body, { turnItems: (o) => { before = o.before; return []; } });
+  assert.equal(await before(), true);
+  assert.equal((await p.cells()).B2, "open");
+  net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
+  await done();
+});

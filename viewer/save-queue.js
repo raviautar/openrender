@@ -193,6 +193,12 @@ export function createSaveQueue({
     typing = draft?.length ? { id: newId(), ops: draft, ...(made ? { on: made } : {}) } : null;
     write();
   }
+  // Waits until all of it is saved, ms at most -> is it?
+  async function settled(ms = 5000) {
+    let t;
+    if (queue.length) { kick(); await Promise.race([Promise.all(queue.map((b) => b.done)), new Promise((r) => { t = setTimeout(r, ms); })]); clearTimeout(t); }
+    return !queue.length;
+  }
   const keepSoon = () => { if (slot && !keepTimer) keepTimer = setTimeout(write, 300); };
   function write() {
     clearTimeout(keepTimer);
@@ -272,7 +278,7 @@ export function createSaveQueue({
   }
 
   return {
-    slot, add, kick, leave, keep, recover, atRisk, flush,
+    slot, add, kick, settled, leave, keep, recover, atRisk, flush,
     get size() { return queue.length; }, get state() { return state; },
     get pending() { return queue; },
     stop() { stopped = true; clearTimeout(timer); clearTimeout(keepTimer); },

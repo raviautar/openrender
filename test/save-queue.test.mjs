@@ -160,6 +160,17 @@ test("an edit made while a refused one is put right does not send the refused on
   assert.deepEqual([sent.slice(1).flat(), lost], [["a", "b", "c"], []]);
 });
 
+test("waiting until all is saved says whether it is", async () => {
+  let up = false;
+  const q = createSaveQueue({ url: "/ops", client: "me", storage: null, ...FAST, fetch: async () => { if (!up) throw new TypeError("fetch failed"); return new Response("{}"); } });
+  assert.equal(await q.settled(), true);
+  q.add(["a"]);
+  assert.equal(await q.settled(60), false);
+  up = true;
+  assert.equal(await q.settled(), true);
+  assert.equal(q.size, 0);
+});
+
 test("a page that closes sends what it has left and keeps a copy; the next visit sends what never arrived, once", async () => {
   const s = await startServer({ watch: false });
   const p = await proxyTo(s.url);

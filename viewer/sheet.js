@@ -1684,7 +1684,7 @@ export async function startSheet(A, ctx) {
   SY.ready = true;
   if (SY.stale && !Q.size) refetch();
   // Waits until what was typed is saved, 5 s at most.
-  X.settled = async () => { if (Q.size) { Q.kick(); await Promise.race([Promise.all(Q.pending.map((b) => b.done)), new Promise((r) => setTimeout(r, 5000))]); } return !Q.size; };
+  X.settled = () => Q.settled();
 
   return {
     onChange,

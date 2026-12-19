@@ -951,7 +951,7 @@ export async function startDoc(A, ctx) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       { label: "Rename", icon: "edit", onSelect: () => { document.body.classList.remove("doc-title-dup"); titleEl.focus(); const r = document.createRange(); r.selectNodeContents(titleEl); getSelection().removeAllRanges(); getSelection().addRange(r); } },
       { label: "Duplicate", icon: "copy", onSelect: async () => { await flush(); H.duplicate(); } },
-      ...(H.turnItems?.({ before: flush }) || []),
+      ...(H.turnItems?.({ before: async () => { await flush(); return !sync.dirty; } }) || []),
       // A phone reloads its own way (pull down), as on the other kinds.
       ...(touchScreen() ? [] : [{ label: "Refresh", icon: "refresh", onSelect: () => H.refresh() }]),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
