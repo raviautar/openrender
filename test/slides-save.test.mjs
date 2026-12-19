@@ -393,6 +393,62 @@ for (const net of ["down", "broken", "hang"]) {
   });
 }
 
+test("slides added, deleted and moved while the server is away show at once, and are there once when it is back", async () => {
+  const p = await deck();
+  await p.frame();
+  await sleep(200);          // the slides beside it are read too
+  p.net = "down";
+  await slideMenu(p, 0, "Delete slide");
+  await until(() => p.order === "b c", "the deleted slide goes");
+  p.key("m", { ctrlKey: true, code: "KeyM" });
+  await until(() => p.slides.length === 3, "the added slide is there");
+  const added = p.slides.find((s) => !["b", "c"].includes(s.id));
+  assert.equal(p.$(".slide-box").classList.contains("unsent"), true, "its file isn't there yet, and the slide says so");
+  const at = p.slides.findIndex((s) => s.id === "c");
+  await slideMenu(p, at, "Move");
+  await menuItem(p, "Move up");
+  await until(() => p.slides[at - 1]?.id === "c", "the moved slide is one up");
+  const order = p.order;
+  assert.equal((await p.server()).slides.map((s) => s.id).join(" "), "a b c", "nothing is there yet");
+  p.net = "up";
+  p.fire("online");
+  await until(async () => (await p.server()).slides.map((s) => s.id).join(" ") === order, "all three are saved");
+  await until(() => !p.$(".slide-box").classList.contains("unsent"));
+  assert.equal(p.order, order);
+  assert.ok(await p.file(added.file));
+  done(p);
+});
+
+test("a slide deleted while the server is away comes back with its words on Undo, and nothing is lost there", async () => {
+  const p = await deck([{ op: "slide.add", id: "a", html: "<p>Real words</p>" }, { op: "slide.add", id: "b", layout: "title" }]);
+  await p.frame();
+  await sleep(100);
+  p.net = "down";
+  await slideMenu(p, 0, "Delete slide");
+  await until(() => p.order === "b");
+  p.undo();
+  await until(() => p.order === "a b", "it is back before the server is");
+  p.net = "up";
+  p.fire("online");
+  await onServer(p, "slide-a.html", /Real words/);
+  await until(async () => (await p.server()).slides.map((s) => s.id).join(" ") === "a b");
+  done(p);
+});
+
+test("a change made while the server is away that it then refuses: the page says so and shows the deck as it is", async () => {
+  const p = await deck();
+  p.in(() => p.deck.editorApi && p.key("End"));
+  await sleep(300);
+  p.net = "down";
+  await slideMenu(p, 2, "Delete slide");
+  await until(() => p.order === "a b");
+  await fetch(`${S.url}/api/artifacts/${p.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ ops: [{ op: "slide.remove", slide: "c" }, { op: "slide.add", id: "d", layout: "title" }] }) });
+  p.net = "up";
+  p.fire("online");
+  await until(() => p.order === "a b d");
+  done(p);
+});
+
 test("typed, then the page closed while the server is away: the next visit saves it", async () => {
   const p = await deck();
   const f = await p.type([0], "First words");
@@ -447,7 +503,7 @@ test("a delete whose answer is lost is done once, and can be undone with its wor
   await until(() => p.order === "b");
   p.undo();
   await until(() => p.order === "a b");
-  assert.match(await p.file("slide-a.html"), /Real words/);
+  await onServer(p, "slide-a.html", /Real words/);
   done(p);
 });
 

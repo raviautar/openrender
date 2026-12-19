@@ -36,6 +36,9 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 .slide-box iframe { position: absolute; left: 0; top: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: transparent; }
 .slide-box iframe.on { visibility: visible; }
 .slide-box.inspect-editing iframe.on { pointer-events: auto; }
+/* Added while the server can't be reached: its file isn't there to show yet. */
+.slide-box.unsent iframe { visibility: hidden; }
+.slide-box.unsent::after { content: "This slide shows here once OpenRender is back."; position: absolute; inset: 0; display: grid; place-items: center; padding: 8%; text-align: center; font-size: 28px; color: #5b6475; background: #fff; }
 /* ⌘A: every element of the slide outlined, and how many. */
 .slide-all-marks > * { position: absolute; left: 0; top: 0; pointer-events: none; }
 .slide-all-marks .all-box { box-sizing: border-box; }
