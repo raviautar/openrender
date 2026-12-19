@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap">
 <link rel="stylesheet" href="/viewer/theme.css">
+<link rel="stylesheet" href="/viewer/palette.css">
 <link rel="stylesheet" href="/viewer/home.css">
 </head>
 <body>
@@ -19,9 +20,15 @@
     <nav class="side-nav">
       <button type="button" class="side-item" id="side-new" aria-haspopup="menu" aria-expanded="false"><span class="ic" data-icon="plus"></span>New</button>
       <button type="button" class="side-item" id="side-search"><span class="ic" data-icon="search"></span>Search</button>
-      <a class="side-item" id="side-home" href="/"><span class="ic" data-icon="layers"></span>Renders</a>
+      <a class="side-item" id="side-home" href="/" data-place><span class="ic" data-icon="layers"></span>Renders</a>
+      <a class="side-item" id="side-archive" href="/?archive" data-place><span class="ic" data-icon="archive"></span>Archive</a>
       <a class="side-item" id="side-trash" href="/trash"><span class="ic" data-icon="trash"></span>Trash</a>
     </nav>
+    <section class="side-group" id="folder-group">
+      <div class="side-headrow"><button type="button" class="side-head" aria-expanded="true" aria-controls="folder-list">Folders <span class="ic chev" data-icon="down"></span></button>
+        <button type="button" class="icon-btn side-add" id="new-folder" aria-label="New folder" data-tip="New folder" data-tip-pos="left"><span class="ic" data-icon="plus"></span></button></div>
+      <ul class="side-list" id="folder-list"></ul>
+    </section>
     <section class="side-group" id="pinned-group" hidden>
       <button type="button" class="side-head" aria-expanded="true" aria-controls="pinned-list">Pinned <span class="ic chev" data-icon="down"></span></button>
       <ul class="side-list" id="pinned-list"></ul>
@@ -41,23 +48,19 @@
       <div class="head-row">
         <button type="button" class="icon-btn nav-open" id="nav-open" aria-label="Open the sidebar" aria-controls="sidebar" aria-expanded="false"><span class="ic" data-icon="menu"></span></button>
         <h1 class="heading" id="heading">Renders</h1>
+        <button type="button" class="icon-btn" id="folder-more" aria-label="More for this folder" aria-haspopup="menu" aria-expanded="false" hidden><span class="ic" data-icon="more"></span></button>
         <div class="tools">
           <label class="search-box" id="search-box" hidden>
             <span class="ic" data-icon="search"></span>
-            <input type="search" id="search" placeholder="Search" aria-label="Search renders" autocomplete="off" spellcheck="false">
+            <input type="search" id="search" placeholder="Search every render" aria-label="Search every render, names and what's inside" enterkeyhint="search" autocapitalize="off" autocomplete="off" spellcheck="false">
           </label>
           <button type="button" class="icon-btn" id="btn-search" aria-label="Search" data-tip="Search  /"><span class="ic" data-icon="search"></span></button>
-          <button type="button" class="icon-btn" id="btn-filter" aria-label="Filter by type" aria-haspopup="menu" aria-expanded="false" data-tip="Filter"><span class="ic" data-icon="filter"></span><span class="dot" hidden></span></button>
+          <button type="button" class="icon-btn" id="btn-filter" aria-label="Filter and sort" aria-haspopup="dialog" aria-expanded="false" data-tip="Filter and sort"><span class="ic" data-icon="filter"></span><span class="dot" hidden></span></button>
           <button type="button" class="icon-btn" id="btn-view" aria-label="Show as list" data-tip="List view"><span class="ic" data-icon="list"></span></button>
           <button type="button" class="icon-btn" id="btn-new" aria-label="New render" aria-haspopup="menu" aria-expanded="false" data-tip="New" data-tip-pos="left"><span class="ic" data-icon="plus"></span></button>
         </div>
       </div>
-      <div class="bar-row" id="bar-row">
-        <div class="tabs" role="tablist" aria-label="Whose renders">
-          <button type="button" role="tab" class="tab" data-tab="all" aria-selected="true">All</button>
-          <button type="button" role="tab" class="tab" data-tab="yours" aria-selected="false">Yours</button>
-        </div>
-      </div>
+      <nav class="folder-row" id="folder-row" aria-label="Folders" hidden></nav>
 
       <section class="make" aria-labelledby="make-head">
         <h2 class="make-head" id="make-head">Make something new</h2>

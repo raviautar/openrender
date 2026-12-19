@@ -1,0 +1,105 @@
+// Your renders: what the list shows and in which order. Plain JavaScript, so the tests run it in Node.
+
+export const KIND_LABEL = {
+  design: "Design", doc: "Doc", whiteboard: "Whiteboard", slides: "Slides", sheet: "Sheet", data: "Dashboard", "design-system": "Design system",
+};
+const KIND_MANY = {
+  design: "designs", doc: "docs", whiteboard: "whiteboards", slides: "slides", sheet: "sheets", data: "dashboards", "design-system": "design systems",
+};
+// The kinds in one order everywhere (the laptop's home uses it too), whatever order the renders came in.
+const KIND_ORDER = ["doc", "slides", "sheet", "design", "data", "whiteboard", "design-system"];
+
+// A kind this page doesn't know yet goes by its own name: "code" is Code.
+const own = (o, k) => (Object.hasOwn(o, k) ? o[k] : undefined);
+export const kindLabel = (type) => own(KIND_LABEL, type) || (type ? type[0].toUpperCase() + type.slice(1).replaceAll("-", " ") : "Render");
+export const kindsOf = (items) => [...new Set(items.map((r) => r.type))].sort((a, b) => (KIND_ORDER.indexOf(a) + 1 || 99) - (KIND_ORDER.indexOf(b) + 1 || 99));
+
+export const SORTS = { recent: "Last changed", opened: "Last opened", name: "Name", oldest: "Oldest first" };
+export const CHANGED = { any: "Any time", today: "Today", week: "Last 7 days", month: "Last 30 days" };
+export const VIEWS = { grid: "Grid", list: "List" };
+const DAY = 86400000;
+
+// What's picked: types ([]: all), only pinned ones, changed within, the order, and grid or list (null: whichever suits
+// the screen).
+export const FRESH = { types: [], pinned: false, changed: "any", sort: "recent", view: null };
+
+// What this browser kept last time, as JSON; anything unreadable falls back to the default.
+export function readChoice(text, oldSort = null) {
+  let c = null;
+  try { c = JSON.parse(text || "null"); } catch {}
+  if (!c || typeof c !== "object") c = { sort: oldSort };
+  const one = (map, v, or) => (typeof v === "string" && Object.hasOwn(map, v) ? v : or);
+  return {
+    types: Array.isArray(c.types) ? [...new Set(c.types.filter((t) => typeof t === "string"))] : [],
+    pinned: c.pinned === true,
+    changed: one(CHANGED, c.changed, "any"),
+    sort: one(SORTS, c.sort, "recent"),
+    view: one(VIEWS, c.view, null),
+  };
+}
+
+export const toggleType = (types, t) => (types.includes(t) ? types.filter((x) => x !== t) : [...types, t]);
+// The picked types that are still among the renders: one whose last render went hides nothing.
+export const typesOn = (choice, kinds) => choice.types.filter((t) => kinds.includes(t));
+// How many filters narrow the list (order and view don't).
+export const filtersOn = (choice, kinds) => typesOn(choice, kinds).length + Number(choice.pinned) + Number(choice.changed !== "any");
+
+// The filters in words: "docs and sheets, pinned, changed in the last 7 days".
+export function inWords(choice, kinds) {
+  const names = kinds.filter((k) => choice.types.includes(k)).map((k) => own(KIND_MANY, k) || kindLabel(k).toLowerCase());
+  const types = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+  const changed = { today: "changed today", week: "changed in the last 7 days", month: "changed in the last 30 days" }[choice.changed];
+  return [types, choice.pinned && "pinned", changed].filter(Boolean).join(", ");
+}
+
+// Case and accents aside, as the search inside renders does.
+const fold = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const time = (iso) => new Date(iso || 0).getTime() || 0;
+
+function changedSince(changed, now) {
+  if (changed === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  return changed === "week" ? now - 7 * DAY : changed === "month" ? now - 30 * DAY : -Infinity;
+}
+
+// The renders to show. inside: the ids the server found the words in, or null while it hasn't said; a name that holds
+// them counts at once.
+export function filterRenders(items, { choice, q = "", inside = null, now = Date.now() }) {
+  const types = typesOn(choice, kindsOf(items)), since = changedSince(choice.changed, now);
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  return items.filter((r) => (!types.length || types.includes(r.type)) && (!choice.pinned || r.pinned) && time(r.updatedAt) >= since
+    && (words.every((w) => fold(`${r.title} ${r.summary || ""} ${kindLabel(r.type)}`).includes(w)) || !!inside?.has(r.id)));
+}
+
+// A render made without a name ("Untitled", "Untitled doc").
+export const titled = (r) => !!r.title?.trim() && !/^Untitled( \w+)?$/.test(r.title.trim());
+
+// Pinned ones first, then the order picked. By name: titled ones A to Z, then the untitled ones ("Doc, 17 Dec 17:34")
+// oldest first, as their names read. Last opened: ones never opened come last.
+export function sortRenders(items, sort) {
+  const made = (r) => time(r.createdAt || r.updatedAt), changed = (a, b) => time(b.updatedAt) - time(a.updatedAt);
+  const by = {
+    name: (a, b) => Number(!titled(a)) - Number(!titled(b)) || (titled(a) ? a.title.localeCompare(b.title, "en", { sensitivity: "base", numeric: true }) : made(a) - made(b)),
+    oldest: (a, b) => made(a) - made(b),
+    opened: (a, b) => time(b.openedAt) - time(a.openedAt) || changed(a, b),
+    recent: changed,
+  };
+  return [...items].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || by[sort](a, b));
+}
+
+// A found text as pieces, matched or not, to show without any markup in it: [{text, match}].
+export function segments(text, marks) {
+  const out = [];
+  let at = 0;
+  for (const [from, to] of marks || []) {
+    const s = Math.max(at, from), e = Math.min(text.length, to);
+    if (!(e > s)) continue;
+    if (s > at) out.push({ text: text.slice(at, s), match: false });
+    out.push({ text: text.slice(s, e), match: true });
+    at = e;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), match: false });
+  return out;
+}
+
+// What a found piece is, before its words: a comment says it's one, and whose.
+export const hitLabel = (hit) => [{ comment: "Comment", chat: "Chat" }[hit.kind], hit.where].filter(Boolean).join(" · ");

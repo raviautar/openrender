@@ -22,11 +22,18 @@ export type HostResponse = { status: number; headers: Record<string, string | nu
 export type HostCard = { v?: number; preview: Record<string, unknown> | null; thumbnail: { board?: string; w: number; h: number; src: string } | null };
 export type HostArtifact = { id: string; type: string; title: string; summary: string; pinned: boolean; createdAt: string; updatedAt: string; openedAt: string | null; url: string; card: HostCard | null };
 
+// marks: [start, end] of each match in text (titleMarks: in the title). unread: how many more renders may hold the words
+// but weren't read, when very many do.
+export type HostHit = { kind: "text" | "comment" | "chat"; where: string; text: string; marks: [number, number][]; url: string };
+export type HostFound = { id: string; type: string; title: string; updatedAt: string; openedAt: string | null; pinned: boolean; url: string; titleMarks: [number, number][]; hits: HostHit[]; more: number };
+export type HostSearch = { q: string; total: number; unread?: number; results: HostFound[] };
+
 export type HostBrowser = { path: string; ready(): Promise<unknown> };
 export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?: HostBrowser | null; offersExport?: boolean; hashedFiles?: boolean }): {
   handle(req: HostRequest, ctx: { supabase: SupabaseClient | null; user: HostUser | null }): Promise<HostResponse>;
   list(supabase: SupabaseClient, user?: HostUser): Promise<HostArtifact[]>;
-  search(supabase: SupabaseClient, q: string): Promise<string[]>;   // ids of your renders whose text holds every word
+  // Your renders that hold every word typed, best first, with the words around each match (GET /api/search).
+  search(supabase: SupabaseClient, q: string, opts?: { types?: string[] | null; limit?: number; user?: HostUser | null }): Promise<HostSearch>;
   trashed(supabase: SupabaseClient, user?: HostUser): Promise<{ id: string; type: string; title: string; deletedAt: string; goesAt: string }[]>;
   create(supabase: SupabaseClient, user: HostUser, opts: { kind?: string; title?: string }): Promise<{ id: string; type: string; title: string; url: string }>;
   remove(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;   // to the trash

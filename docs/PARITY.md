@@ -10,13 +10,28 @@ Status: ✅ done · 🟡 partly · ⬜ not yet
 
 | Feature | Status |
 | --- | --- |
-| Gallery with All, Yours and Shared with you | ✅ |
-| Search by title, filter by type, grid or list view | ✅ |
+| Gallery with your renders and, once there are pulled canvases, the ones you can only look at (a filter). Shared with you | 🟡 nothing is shared on the hosted site yet |
+| Search by title | ✅ |
+| Pinned as a filter | ✅ |
+| Folders for renders, inside another folder or in none | 🟡 on your own machine. Shared folders that give access, and folders on the hosted site, aren't there yet |
+| Search from anywhere with ⌘K (Ctrl+K) | ✅ ours finds renders, folders and what to make, from home and from inside a render on your own machine; in a doc ⌘K stays Link and ⇧⌘K opens it |
+| "Based on" with a link on a copy, while the original is there | ✅ on a duplicate. Copying someone else's needs sharing first |
 | "Make something new" tiles: Docs, Slides, Sheets, Design, Data, Whiteboard, Code | ✅ Code opens a menu of its kinds |
 | The + menu (new artifact of a type) | ✅ |
 | Cards with a preview, title, type and time; a row per artifact in list view | ✅ |
-| A menu per artifact: open, rename, duplicate, pin, delete | ✅ |
+| A menu per artifact: open, rename, duplicate, pin, copy link, delete | ✅ on the hosted site too |
 | Pinned and recent artifacts in the sidebar | ✅ |
+
+Ours, not a match for anything Claude documents (no public page says whether Claude has it):
+
+| Feature | Status |
+| --- | --- |
+| Search finds the words inside every type of render, and in comments and chat, with a snippet, the match marked, opening at the match | ✅ a sheet whose formulas take over 0.2 s to work out is searched by what is typed in it; on the hosted site it reads the 100 newest renders that can hold the words, and needs the accents as written |
+| Filters: several types at once, changed today, in 7 or in 30 days. Sort by last used, last opened, last edited or name. The choice is kept | ✅ |
+| Grid or list, kept | ✅ on the hosted site too |
+| Archive: off the home page, kept, still found by search | 🟡 on your own machine; the hosted site needs a column first |
+| Deleting a folder never deletes the renders in it | ✅ |
+| Agents search, file, archive and pin: `search_artifacts`, `list_folders`, `edit_folder`, `organize_artifact`, and the same in the CLI | ✅ search on the hosted site too; folders and archive are refused there in words |
 
 ## An artifact's page
 
@@ -81,7 +96,7 @@ browser yet.
 
 | Feature | Status |
 | --- | --- |
-| Web pages: one HTML file, up to 23 MB, run in a sandbox with no access to OpenRender, storage or other servers | ✅ scripts and styles from the hosts Claude's docs list (cdnjs, jsdelivr, unpkg, code.jquery.com, cdn.tailwindcss.com, cdn.plot.ly), fonts from Google Fonts |
+| Web pages: one HTML file, up to 23 MB, run in a sandbox that can't reach OpenRender, its storage or the page around it, and can't ask other servers for anything | ✅ scripts and styles from the hosts Claude's docs list (cdnjs, jsdelivr, unpkg, code.jquery.com, cdn.tailwindcss.com, cdn.plot.ly), fonts from Google Fonts |
 | React components: one default export, JSX or TypeScript, Tailwind v3 classes | ✅ the libraries are kept here, so they work offline: lucide-react, recharts, d3, chart.js, plotly, three, lodash, mathjs, papaparse, xlsx, mammoth, tone, tensorflow and shadcn/ui |
 | SVGs and Mermaid diagrams, with pan, zoom and fit | ✅ download as SVG or PNG |
 | Code files in any language, with colours | ✅ over 60 languages; any other is kept as plain text |

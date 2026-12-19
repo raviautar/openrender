@@ -51,7 +51,7 @@ export const DOC_TOOLS = [
   {
     name: "restore_version",
     description: "Bring an artifact of any type back to a version from list_versions. It becomes a new version, so nothing is lost. Only when the user asks for it.",
-    inputSchema: obj({ id, version: str("The version id from list_versions.") }, ["id", "version"]),
+    inputSchema: obj({ id, version: str("The version id from list_versions."), base: str("Code renders only, and needed there: the hash get_code gave you, so a newer edit isn't replaced unseen.") }, ["id", "version"]),
   },
 ];
 
@@ -141,10 +141,10 @@ export function makeDocTools({ client, artifactLink, agent, ToolError }) {
       return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}) })));
     },
 
-    async restore_version({ id: aid, version }) {
+    async restore_version({ id: aid, version, base: hash }) {
       const { base: b, type } = await versionsBase(aid);
       if (!version) throw new ToolError("version is needed: an id from list_versions");
-      const r = await client.call("POST", `${b}/versions/${enc(version)}/restore`, as());
+      const r = await client.call("POST", `${b}/versions/${enc(version)}/restore`, { ...as(), ...(hash ? { base: hash } : {}) });
       if (type === "doc") return pretty({ restored: r.restored, newVersion: r.version, tabs: r.tabs.map((x) => x.id), url: artifactLink(aid) });
       return pretty({ restored: r.restored ?? version, newVersion: r.version, ...(r.unchanged ? { note: "that is the current version already" } : {}), url: artifactLink(aid) });
     },

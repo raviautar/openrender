@@ -1,11 +1,14 @@
 // Dashboard sources (lib/dash-sources.mjs): CSV splitting, JSON rows, rules and filter values, url refusals, sqlite
 // refusals and bound values, and a sheet's rows through the server.
+import zlib from "node:zlib";
+import { lookupOf } from "../lib/net-guard.mjs";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import net from "node:net";
 import {
   sniffDelimiter, parseCsv, rowsOfJson, checkRule, valuesFor, blanksOf, fetchText, isPrivateAddress, bindQuery, sqlitePath,
   runSource, loadSqlite, toCsv, parseAs,
@@ -142,4 +145,134 @@ test("a sheet's rows: the header row names the columns, numbers stay numbers, em
     assert.deepEqual(r.columns, ["sport", "km", "note"]);
     assert.deepEqual(r.rows, [{ sport: "Run", km: 120, note: null }, { sport: "Ride", km: 200, note: "hilly" }]);
   } finally { await S.stop(); }
+});
+
+// ---------- as an attacker would write a source
+
+test("addresses: every way of writing a private one is refused, public ones pass", () => {
+  const bad = ["127.0.0.1", "127.255.255.254", "0.0.0.0", "10.1.2.3", "100.64.0.1", "100.100.100.200", "169.254.169.254", "172.31.255.255", "192.168.0.1", "192.0.0.1", "198.18.0.1", "224.0.0.1", "255.255.255.255",
+    "::", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:a9fe:a9fe", "0:0:0:0:0:ffff:7f00:1", "::127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::169.254.169.254", "64:ff9b:1::a00:1", "2002:7f00:1::", "2002:a9fe:a9fe::1", "2002:c0a8:101::1",
+    "2001::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "fc00::1", "fd00:ec2::254", "fe80::1", "fe80::1%en0", "fec0::1", "ff02::1", "2001:db8::1", "100::1", "not an address", ""];
+  for (const ip of bad) assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ["1.1.1.1", "93.184.216.34", "172.32.0.1", "100.128.0.1", "2606:4700:4700::1111", "2a00:1450:4009:81f::200e", "::ffff:8.8.8.8", "64:ff9b::808:808", "2002:808:808::1"]) assert.equal(isPrivateAddress(ip), false, ip);
+});
+
+const listenHere = async (handler) => {
+  const s = http.createServer(handler);
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  return { port: s.address().port, close: () => new Promise((r) => { s.closeAllConnections(); s.close(r); }) };
+};
+
+test("a url written as IPv6 can't reach this computer, its network or cloud metadata", async () => {
+  let hits = 0;
+  const T = await listenHere((q, r) => { hits++; r.end("[]"); });
+  try {
+    for (const h of ["[::ffff:127.0.0.1]", "[::ffff:7f00:1]", "[64:ff9b::7f00:1]", "[2002:7f00:1::]", "[::1]", "[::]", "0x7f.1", "2130706433", "127.1", "0", "localhost.", "a.localhost"]) {
+      const r = await runSource({ kind: "url", url: `http://${h}:${T.port}/` }, { env: {} });
+      assert.equal(r.status, "error", h);
+      assert.equal(r.refused, true, `${h}: ${r.message}`);
+    }
+    assert.equal(hits, 0);
+  } finally { await T.close(); }
+});
+
+test("DNS rebinding: the connection goes to the address that was checked; the name is not asked again", async () => {
+  let hits = 0, asked = 0;
+  const T = await listenHere((q, r) => { hits++; r.end("[]"); });
+  try {
+    // First answer public, every later one this computer, as a rebinding name server does.
+    const lookup = async () => [{ address: ++asked === 1 ? "192.0.2.1" : "127.0.0.1", family: 4 }];
+    await assert.rejects(fetchText(`http://rebind.example:${T.port}/`, { env: {}, lookup }), /private or local/, "a documentation address counts as private too");
+    asked = 0;
+    const seen = [];
+    const flip = async () => [{ address: ++asked === 1 ? "93.184.216.34" : "127.0.0.1", family: 4 }];
+    const fetchImpl = async (url, o) => { seen.push(o.addresses); return new Response("[]"); };
+    await fetchText(`http://rebind.example:${T.port}/`, { env: {}, lookup: flip, fetchImpl });
+    assert.equal(asked, 1);
+    assert.deepEqual(seen, [[{ address: "93.184.216.34", family: 4 }]], "the checked address goes with the request");
+    // And the real connection uses what it is given, never the name.
+    await new Promise((resolve, reject) => http.get({ host: "does-not-exist.invalid", port: T.port, lookup: lookupOf([{ address: "127.0.0.1", family: 4 }]), agent: false }, (r) => { r.resume(); r.on("end", resolve); }).on("error", reject));
+    assert.equal(hits, 1);
+    await assert.rejects(fetchText("http://mixed.example/", { env: {}, lookup: async () => [{ address: "93.184.216.34", family: 4 }, { address: "10.0.0.1", family: 4 }] }), /private or local/, "one private address among public ones is enough");
+  } finally { await T.close(); }
+});
+
+test("a source's headers stay with the host they were written for; a redirect to metadata is refused", async () => {
+  const got = [];
+  const other = await listenHere((q, r) => { got.push(["other", q.headers]); r.end('[{"a":1}]'); });
+  const first = await listenHere((q, r) => {
+    got.push(["first", q.headers]);
+    if (q.url === "/away") { r.writeHead(302, { location: `http://127.0.0.1:${other.port}/` }); return r.end(); }
+    if (q.url === "/near") { r.writeHead(302, { location: "/here" }); return r.end(); }
+    if (q.url === "/meta") { r.writeHead(302, { location: "http://169.254.169.254/latest/meta-data/" }); return r.end(); }
+    r.end('[{"a":1}]');
+  });
+  const env = { OPENRENDER_DATA_HOSTS: `127.0.0.1:${first.port}, 127.0.0.1:${other.port}` };
+  const headers = { Authorization: "Bearer sesame", "X-Api-Key": "k", Host: "internal.example", Connection: "x-api-key" };
+  const run = (p) => runSource({ kind: "url", url: `http://127.0.0.1:${first.port}${p}`, headers }, { env });
+  try {
+    assert.equal((await run("/near")).status, "ok");
+    assert.deepEqual(got.map(([w, h]) => [w, h.authorization, h["x-api-key"], h.host]), [["first", "Bearer sesame", "k", `127.0.0.1:${first.port}`], ["first", "Bearer sesame", "k", `127.0.0.1:${first.port}`]], "the same host gets them again; Host is the url's own");
+    got.length = 0;
+    assert.equal((await run("/away")).status, "ok");
+    assert.deepEqual(got.map(([w, h]) => [w, h.authorization, h["x-api-key"]]), [["first", "Bearer sesame", "k"], ["other", undefined, undefined]]);
+    const meta = await run("/meta");
+    assert.equal(meta.refused, true);
+    assert.match(meta.message, /169\.254\.169\.254/);
+  } finally { await first.close(); await other.close(); }
+});
+
+test("a compressed answer is read, and held to the size limit once unpacked", async () => {
+  const T = await listenHere((q, r) => {
+    const big = q.url === "/bomb", type = q.url === "/br" ? "br" : "gzip";
+    const body = Buffer.from(big ? "0".repeat(30 << 20) : "a,b\n1,2\n");
+    r.writeHead(200, { "content-type": "text/csv", "content-encoding": type });
+    r.end(type === "br" ? zlib.brotliCompressSync(body) : zlib.gzipSync(body));
+  });
+  const env = { OPENRENDER_DATA_HOSTS: "127.0.0.1" };
+  try {
+    for (const p of ["/gz", "/br"]) assert.deepEqual((await runSource({ kind: "url", url: `http://127.0.0.1:${T.port}${p}` }, { env })).rows, [{ a: "1", b: "2" }]);
+    assert.match((await runSource({ kind: "url", url: `http://127.0.0.1:${T.port}/bomb` }, { env })).message, /larger than 5 MB/);
+  } finally { await T.close(); }
+});
+
+test("the source route runs what the dashboard holds, not a source made up in the request", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  const hdr = { "content-type": "application/json" };
+  const call = async (m, p, b) => { const r = await fetch(S.url + p, { method: m, headers: hdr, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, v: await r.json() }; };
+  try {
+    const dash = (await call("POST", "/api/artifacts", { type: "data", title: "D" })).v.id;
+    const sheet = (await call("POST", "/api/artifacts", { type: "sheet", title: "Salaries" })).v.id;
+    await call("POST", `/api/artifacts/${sheet}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["who", "pay"], ["Ann", 1]] }] });
+    const base = `/api/artifacts/${dash}/dash`;
+    for (const source of [{ kind: "sheet", artifact: sheet }, { kind: "url", url: "https://example.com/x" }, { kind: "sqlite", file: "x.db", query: "SELECT 1" }, { kind: "url", url: "\nhttps://example.com" }]) {
+      const r = await call("POST", `${base}/source/made-up`, { source });
+      assert.equal(r.status, 403, JSON.stringify(source));
+      assert.ok(!JSON.stringify(r.v).includes("Ann"));
+    }
+    const w = await call("POST", `${base}/write`, { writes: [{ op: "set", path: "datasets/pay", data: { title: "Pay", source: { kind: "sheet", artifact: sheet } } }, { op: "set", path: "datasets/web", data: { title: "Web", source: { kind: "url", url: "http://127.0.0.1:9/a" } } }] });
+    assert.equal(w.status, 200);
+    assert.equal((await call("POST", `${base}/source/pay`, {})).v.rows.length, 1);
+    // Test in the page: the same sheet another way, the same site another path; not another site or sheet.
+    assert.equal((await call("POST", `${base}/source/pay`, { source: { kind: "sheet", artifact: sheet, range: "A1:A2" } })).v.columns.length, 1);
+    assert.equal((await call("POST", `${base}/source/web`, { source: { kind: "url", url: "http://127.0.0.1:9/b" } })).status, 200);
+    assert.equal((await call("POST", `${base}/source/web`, { source: { kind: "url", url: "http://127.0.0.1:9@evil.example/b" } })).status, 403);
+    assert.match((await call("POST", `${base}/source/web`, { source: { kind: "url", url: "http://127.0.0.1:10/b" } })).v.error, /Save it first/);
+    for (const url of ["http://127.0.0.1:9\t.evil.example/b", "http://127.0.0.1:9\n@evil.example/", "ht\ttp://evil.example/", "http:\\\\evil.example/", "http:/evil.example/", "http://{{h}}.example/"]) assert.equal((await call("POST", `${base}/source/web`, { params: { h: "evil" }, source: { kind: "url", url } })).status, 403, JSON.stringify(url));
+    assert.equal((await call("POST", `${base}/source/pay`, { source: { kind: "file", name: "a.csv", format: "csv" }, text: "x\n1\n" })).v.rows.length, 1, "Edit file's Test");
+    // A version and a draft run their own saved source, by name.
+    const v1 = (await call("GET", `${base}/versions`)).v[0].id;
+    const d = (await call("POST", `${base}/drafts`, { kind: "dashboard" })).v.id;
+    await call("POST", `${base}/write`, { writes: [{ op: "set", path: `drafts/${d}/datasets/pay`, data: { title: "Pay", source: { kind: "store", path: "nothing" } } }] });
+    assert.equal((await call("POST", `${base}/source/pay`, { from: `draft:${d}` })).v.rows.length, 0);
+    assert.equal((await call("POST", `${base}/source/web`, { from: `draft:${d}` })).v.status, "error", "what the draft doesn't have of its own is the page's");
+    assert.equal((await call("POST", `${base}/source/pay`, { from: v1 })).v.rows.length, 1);
+    assert.equal((await call("POST", `${base}/source/__proto__`, { from: `draft:${d}` })).v.status, "missing");
+  } finally { await S.stop(); }
+});
+
+test("a source that answers with a switch of protocols fails at once instead of hanging", async () => {
+  const s = net.createServer((c) => { c.on("error", () => {}); c.once("data", () => c.write("HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: x\r\n\r\n")); });
+  await new Promise((r) => s.listen(0, "127.0.0.1", r));
+  try { assert.equal((await runSource({ kind: "url", url: `http://127.0.0.1:${s.address().port}/` }, { env: { OPENRENDER_DATA_HOSTS: "127.0.0.1" }, timeout: 3000 })).status, "error"); } finally { s.close(); }
 });

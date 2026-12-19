@@ -55,7 +55,7 @@ export async function startCode(A, ctx = {}) {
   const S = {
     c: await req("GET", version ? `${base}?version=${enc(version)}` : base),
     view: "preview", frame: null, next: null, rt: null, errors: [], ed: null, edReady: null, dirty: false, saving: null, timer: null, conflict: null,
-    scroll: { x: 0, y: 0, z: 1 }, full: false, comment: false, asks: new Map(), refused: 0, asking: false, ran: null, stopped: false, hidden: new Set(),
+    scroll: { x: 0, y: 0, z: 1 }, full: false, comment: false, asks: new Map(), refused: 0, asking: false, ran: null, stopped: false, reloads: [], hidden: new Set(),
   };
   const kind = () => S.c.kind, K1 = () => KINDS[S.c.kind];
   const ro = () => !!(A.readOnly || version || S.c.readOnly);
@@ -283,7 +283,6 @@ export async function startCode(A, ctx = {}) {
     if (S.c.problem) { if (again || !S.frame) { drop(S.frame); S.frame = null; } report(); showProblem(); return; }
     const el = document.createElement("iframe");
     el.setAttribute("sandbox", "allow-scripts allow-forms");
-    el.setAttribute("allow", "clipboard-write");
     el.setAttribute("referrerpolicy", "no-referrer");
     el.title = A.title;
     el.className = "cv-frame next";
@@ -318,7 +317,7 @@ export async function startCode(A, ctx = {}) {
     if (window.top !== window) return;
     try {
       const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
-      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title });
+      if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true });
     } catch {}
   }
   function show(f) {
@@ -336,7 +335,17 @@ export async function startCode(A, ctx = {}) {
     const m = e.data;
     if (!f || !e.source || !m || typeof m !== "object" || m.or !== 1 || m.ch !== "frame") return;
     switch (m.type) {
-      case "hello": f.hello++; return;
+      case "hello":
+        // Its own code loaded it again: a fresh frame, so nothing of the old one carries over. One that keeps at it stops.
+        if (++f.hello > 1) {
+          const now = Date.now();
+          S.reloads = [...S.reloads.filter((t) => now - t < 10000), now];
+          if (S.reloads.length <= 5) return run({ again: true });
+          drop(f); if (S.frame === f) S.frame = null; if (S.next === f) S.next = null;
+          mem.set(null);
+          addError({ kind: "left", message: "The render keeps loading itself again, so it stopped." });
+        }
+        return;
       case "ready":
         if (f.ready) return;
         f.ready = true;
@@ -366,6 +375,7 @@ export async function startCode(A, ctx = {}) {
       }
       case "link": return openLink(m.url);
       case "download": return saveFile(m);
+      case "copy": return copyFor(f, m);
     }
   });
   function ask(type, more, ms = 4000) {
@@ -393,10 +403,23 @@ export async function startCode(A, ctx = {}) {
     S.asking = true;
     try { const yes = await confirmDialog({ ...q, careful: true }); if (!yes) S.refused++; return yes; } finally { S.asking = false; }
   }
+  // Text the render wants on the clipboard: only right after a click or a key in it, and the person sees what it was.
+  async function copyFor(f, m) {
+    const id = typeof m.id === "string" ? m.id.slice(0, 64) : "", text = typeof m.text === "string" ? m.text : "";
+    let ok = false;
+    if (text && text.length <= 1e6 && !bare && S.view === "preview" && S.frame === f && navigator.userActivation?.isActive !== false) {
+      try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+      if (ok) toast(`The render copied “${words(text, 60).replace(/\s+/g, " ").trim()}${text.length > 60 ? "…" : ""}”`);
+    }
+    f.el.contentWindow?.postMessage({ or: 1, ch: "frame", type: "copied", id, ok }, "*");
+  }
+  // This server under any name this computer has for itself.
+  const ourOwn = (u) => u.host === location.host || (u.port === location.port && /^(localhost|.*\.localhost|127(\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:[0-9a-f:.]+\])$/i.test(u.hostname));
   async function openLink(v) {
     let u;
     try { u = new URL(words(v, 2000)); } catch { return; }
     if (!["http:", "https:", "mailto:"].includes(u.protocol) || u.username || u.password) return;
+    if (ourOwn(u)) return addError({ kind: "blocked", message: "The render tried to open an address of OpenRender itself. That's blocked." });
     if (await permit({ title: "Open this link?", body: u.href.length > 300 ? `${u.href.slice(0, 300)}…` : u.href, confirm: "Open" })) window.open(u.href, "_blank", "noopener,noreferrer");
   }
   async function saveFile(m) {
@@ -449,8 +472,9 @@ export async function startCode(A, ctx = {}) {
       if (p === "code") { await setView("code"); if (e.line) S.ed.goTo(e.line, e.col || 1); }
       // Into the chat's box, not sent: the words came from the render, so the person reads them first.
       if (p === "fix") {
-        const list = all.filter((x) => (x.kind !== "blocked") === !!hard).slice(0, 5).map((x) => `- ${[whereText(x), x.message.slice(0, 500)].filter(Boolean).join(": ")}`);
-        ctx.chat?.()?.open(`Fix this ${K1().one === "SVG" ? "SVG" : K1().one.toLowerCase()}. ${all.length > 1 ? "It says" : "The error is"}:\n${list.join("\n")}\n`);
+        // On one line and in quotes: a message made to read like the person's own words stays a quote.
+        const list = all.filter((x) => (x.kind !== "blocked") === !!hard).slice(0, 5).map((x) => `- ${[whereText(x), JSON.stringify(x.message.replace(/\s+/g, " ").slice(0, 500))].filter(Boolean).join(": ")}`);
+        ctx.chat?.()?.open(`Fix this ${K1().one === "SVG" ? "SVG" : K1().one.toLowerCase()}. This is what it reported when it ran:\n${list.join("\n")}\n`);
       }
     };
   }
@@ -614,7 +638,22 @@ export async function startCode(A, ctx = {}) {
     openMenu(anchor, items.filter(Boolean));
   }
 
-  async function find() { await setView("code"); S.ed.openSearch(); }
+  // The editor's find bar. With words (opened from a search): on the match whose line holds the words around it there.
+  async function find(q = "", near = "") {
+    await setView("code");
+    if (q && S.ed) {
+      const doc = S.ed.view.state.doc, text = doc.toString(), low = text.toLowerCase(), want = q.toLowerCase();
+      const flat = (t) => t.replace(/<[^<>]*>/g, " ").replace(/[\s·￼]+/g, " ").trim().toLowerCase(), by = flat(String(near || ""));
+      let at = -1;
+      if (low.length === text.length) for (let i = low.indexOf(want), n = 0; i >= 0 && n < 500; i = low.indexOf(want, i + want.length), n++) {
+        if (at < 0) at = i;
+        const line = flat(doc.lineAt(i).text.slice(0, 5000));
+        if (by && line && (line.includes(by) || by.includes(line))) { at = i; break; }
+      }
+      if (at >= 0) S.ed.view.dispatch({ selection: { anchor: at, head: at + want.length }, scrollIntoView: true });
+    }
+    S.ed?.openSearch();
+  }
 
   // ---------- live
 

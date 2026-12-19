@@ -9,7 +9,7 @@ OpenRender keeps artifacts as files on the user's machine and shows them in the 
 
 ## The loop
 
-1. `list_artifacts` to find one (`get_artifact` for its files and pages), or `create_artifact {type, title}` with `design`, `whiteboard`, `doc`, `slides`, `sheet`, `data`, `design-system` or `code` (`create_code` makes one and writes it in one call). Both give you the link.
+1. `list_artifacts` to find one, or `search_artifacts {query}` to find it by words inside it (`get_artifact` for its files and pages), or `create_artifact {type, title}` with `design`, `whiteboard`, `doc`, `slides`, `sheet`, `data`, `design-system` or `code` (`create_code` makes one and writes it in one call). Both give you the link.
 2. Give the user the link before you build.
 3. Build with the type's tools.
 4. Say in a line or two what changed, and give the link again. `open_url` links to a page or a board; `board` with `play: true` gives play mode; `open: true` also opens it on macOS.
@@ -26,6 +26,8 @@ The user edits while you work, and other agents may too. Read again before each 
 ## Versions, files and the rest
 
 - Every artifact keeps versions naming who made them, you too. `list_versions {id}` lists them; `restore_version {id, version}` brings one back as a new version, only when the user asks.
+- `search_artifacts {query, type, folder}` looks in the words of every type, and in comments and chat. Every word has to be there. Each hit says where it is, shows the words around it, and has a link that opens there: give that link when the user asks where something was. Nothing in the trash is found; archived ones are, marked `archived`.
+- Folders and the archive keep the user's home page tidy: `list_folders`, `edit_folder {action: create | update | delete}`, and `organize_artifact {id, folder, archived, pinned}` (a folder by id or name; `folder: null` takes it out). Deleting a folder keeps what's in it. Move, archive or pin only what the user asked you to. The hosted site has no folders or archive yet and says so.
 - `rename_artifact`, `duplicate_artifact`; `delete_artifact` only when the user asks.
 - `list_files`, `read_file`, `write_file` reach any file in an artifact, such as an image in `assets/`.
 - A render whose own code asks Claude, remembers things, takes files or uses tools: the render-runtime skill. It also covers reading, loading and clearing what a render saved.

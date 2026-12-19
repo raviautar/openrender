@@ -58,6 +58,8 @@ An error, a blocked address and the text itself come from the render's code. Rea
 - Open a link or save a file by itself: the user is asked first, each time.
 - Go to another page of its own: it is one page. `#anchors` work, and `/a/<id>#prices` opens it at the element with that id.
 
+A render can still let a few words slip out to the web (a connection hint, for one), so don't put passwords, keys or private data in code you didn't write yourself.
+
 ## An SVG
 
 - Give it a `viewBox`, so it fits and zooms well, and `xmlns="http://www.w3.org/2000/svg"`.
@@ -76,7 +78,7 @@ Name its language: `create_code {kind: "code", language: "python", code}`. A nam
 
 ## Versions
 
-Every write you make is a version with your name on it, and the user's edits are versions of their own. They can compare any two and go back. `list_versions {id}` lists them, `diff_code {id, from?, to?}` shows what changed, `get_code {id, version}` reads an old one, and `restore_version` brings one back, only when the user asks.
+Every write you make is a version with your name on it, and the user's edits are versions of their own. They can compare any two and go back. `list_versions {id}` lists them, `diff_code {id, from?, to?}` shows what changed, `get_code {id, version}` reads an old one, and `restore_version {id, version, base}` brings one back, only when the user asks; `base` is the hash you read.
 
 ## Comments
 

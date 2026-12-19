@@ -65,9 +65,9 @@ test("a render's page opened by its own address doesn't run as this app", async 
     assert.doesNotMatch(r.headers["content-security-policy"], /same-origin|top-navigation/, p);
   }
   assert.doesNotMatch((await raw(`${s.url}/a/${s.id}`)).headers["content-security-policy"] || "", /sandbox/, "our own page runs as ours");
-  // The server's own headless browser lays slides out unsandboxed to print them: it may read them so, and ask nothing.
+  // Nor in the server's own browser, which takes pictures and prints: there a hostile slide would run as this app too.
   const ua = { "user-agent": "Mozilla/5.0 HeadlessChrome/143.0" };
-  assert.equal((await raw(`${s.url}/a/${s.id}/files/project/files/index.html`, { headers: ua })).headers["content-security-policy"], undefined);
+  assert.match((await raw(`${s.url}/a/${s.id}/files/project/files/index.html`, { headers: ua })).headers["content-security-policy"], /^sandbox /);
   assert.equal((await s.req("POST", `${s.base}/runtime/ask`, { what: "claude", hash: await s.hash() }, ua)).status, 403);
 });
 
@@ -252,7 +252,7 @@ test("a slow list of tools stops with the page, and asking has a limit", async (
   await s.allow({ what: "server", server: "h" });
   const hash = await s.hash();
   const c = new AbortController();
-  const gone = fetch(`${s.url}${s.base}/runtime/call`, { method: "POST", signal: c.signal, headers: { origin: s.url }, body: JSON.stringify({ hash, server: "h", tool: "x" }) }).catch(() => "gone");
+  const gone = fetch(`${s.url}${s.base}/runtime/call`, { method: "POST", signal: c.signal, headers: { origin: s.url, "content-type": "application/json" }, body: JSON.stringify({ hash, server: "h", tool: "x" }) }).catch(() => "gone");
   await wait(400);
   c.abort();
   assert.equal(await gone, "gone");

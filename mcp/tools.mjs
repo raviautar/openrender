@@ -19,6 +19,7 @@ import { RUNTIME_TOOLS, makeRuntimeTools } from "./runtime-tools.mjs";
 import { CODE_TOOLS, makeCodeTools, linesIn } from "./code-tools.mjs";
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
+import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
 
 export class ToolError extends Error {}
 
@@ -75,7 +76,7 @@ const noteFields = {
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, and the link to open it.",
+    description: "List every artifact on this OpenRender server: id, type (design, whiteboard, doc, slides, sheet, data (a dashboard), design-system or code (with its kind: html, react, svg, mermaid or code); pulled canvases are read-only designs), title, last change, its folder (list_folders names them), archived when it is, and the link to open it. To find one by what it says, use search_artifacts.",
     inputSchema: obj({}),
   },
   {
@@ -229,6 +230,7 @@ export const TOOLS = [
   ...DS_TOOLS,
   ...RUNTIME_TOOLS,
   ...CODE_TOOLS,
+  ...HOME_TOOLS,
   {
     name: "list_comments",
     description: "Comments the user pinned on artifacts, and chat messages: each thread with its artifact, page, where it sits (the board file and title, the note, in a doc the quoted words, their tab and section, in a code render the line and its text or the part of the preview), the messages, a status (open, answered: your reply was last, or resolved) and a link. Without id, across every artifact. status: open (default: comments not resolved, and chat messages not answered yet), resolved, or all. Read them when the user asks you to; for each, read where it sits, make the change, then reply_to_comment.",
@@ -387,6 +389,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return pretty(list.map((a) => ({
         id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
+        ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
       })));
     },
@@ -644,6 +647,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeSlideTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeSheetTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDashTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeHomeTools({ client, link, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeRuntimeTools({ client, artifactLink, ToolError }).handlers);
   Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);

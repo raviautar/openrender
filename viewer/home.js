@@ -1,10 +1,14 @@
 // OpenRender home: the gallery. Lists renders from /api/artifacts and keeps the list live from /api/events.
-// At /trash it shows the trash instead: what was deleted, to restore or delete for good.
+// At /trash it shows the trash instead: what was deleted, to restore or delete for good. /?folder=<id> is one folder
+// and /?archive the archive. What shows and in what order is in home-view.js.
 
 import {
   api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
-  themeMenuItems, getTheme, store,
+  themeMenuItems, getTheme, store, promptDialog,
 } from "./ui.js";
+import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
+import { markText, hitHtml, createAsker } from "./hits.js";
+import { bindPalette } from "./palette-key.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -16,9 +20,16 @@ window.addEventListener("hashchange", oldLink);
 
 const $ = (s, el = document) => el.querySelector(s);
 const TRASH = location.pathname === "/trash";
+const asker = createAsker(140);
+function placeOf() {
+  const q = new URLSearchParams(location.search);
+  return TRASH ? {} : q.has("archive") ? { archive: true } : q.get("folder") ? { folder: q.get("folder") } : {};
+}
 const S = {
-  items: [], loaded: false, trash: [],
-  tab: "all", query: "", type: null,
+  items: [], loaded: false, trash: [], folders: [],
+  query: "", found: null,   // the server's answer for the words typed, null while it's on its way
+  place: placeOf(),         // {folder: id} | {archive: true} | {}
+  show: readShow(store("oa-home-show")),
   view: store("oa-view") === "list" ? "list" : "grid",
   renaming: null,          // id being renamed
   dirty: false,            // a refresh waited for a rename to end
@@ -54,8 +65,9 @@ function scheduleRefresh() {
 
 async function refresh() {
   try {
-    const [items, trash] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash)]);
+    const [items, trash, folders] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash), req("GET", "/api/folders").catch(() => S.folders)]);
     S.items = items;
+    S.folders = folders;
     S.trash = trash;
     S.loaded = true;
   } catch (e) {
@@ -64,6 +76,14 @@ async function refresh() {
   }
   if (S.renaming) { S.dirty = true; renderSidebar(); return; }
   render();
+  if (S.query.trim()) look();       // what's inside may have changed too
+}
+
+async function req(method, url, body) {
+  const r = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.error || `${r.status} ${r.statusText}`);
+  return j;
 }
 
 // ---------- what shows
@@ -72,31 +92,86 @@ async function refresh() {
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function visible() {
-  let list = TRASH ? S.trash : S.items;
-  if (!TRASH && S.tab === "yours") list = list.filter((a) => !a.readOnly);
-  if (S.type) list = list.filter((a) => a.type === S.type);
+  let list = TRASH ? S.trash : S.items.filter((a) => passes(a, S.show));
   const q = fold(S.query.trim());
+  // A search goes across every folder and the archive, whatever the page shows.
+  if (!TRASH && !q) list = list.filter((a) => inPlace(a, S.place));
+  // The server's answer has the words inside too, best first. Until it's there, the names that match.
+  if (!TRASH && q && S.found && !S.found.failed) {
+    const mine = new Map(list.map((a) => [a.id, a]));
+    return S.found.results.filter((r) => mine.has(r.id)).map((r) => ({ ...mine.get(r.id), titleMarks: r.titleMarks, hits: r.hits, more: r.more }));
+  }
   if (q) list = list.filter((a) => fold(a.title).includes(q) || fold(oneOf(a)).includes(q) || fold(TYPES[a.type]?.label).includes(q));
-  // Pinned renders come first; the rest stay newest first.
-  if (!TRASH) list = [...list.filter((a) => a.pinned), ...list.filter((a) => !a.pinned)];
-  return list;
+  return TRASH ? list : sorted(list, S.show.sort);
+}
+
+// Asks the server for the words typed, in names and inside.
+async function look() {
+  const q = S.query.trim();
+  if (TRASH || !q) { asker.stop(); S.found = null; S.asking = false; return; }
+  S.asking = true;
+  const s = S.show;
+  const r = await asker.ask(q, 100, {
+    ...(s.types.length ? { type: s.types.join(",") } : {}), ...(s.pinned ? { pinned: 1 } : {}), ...(s.mine ? { mine: 1 } : {}), ...(s.within ? { since: since(s.within) } : {}),
+  });
+  if (!r || q !== S.query.trim()) return;
+  S.asking = false;
+  S.found = r;
+  if (S.renaming) { S.dirty = true; return; }
+  renderResults();
 }
 
 function render() {
   renderSidebar();
+  renderPlace();
   renderResults();
+}
+
+const folderOf = (id) => S.folders.find((f) => f.id === id) || null;
+
+// The heading says where you are; a folder has its own menu beside it, and the folders inside it as a row of links.
+function renderPlace() {
+  if (TRASH) return;
+  const f = S.place.folder ? folderOf(S.place.folder) : null;
+  const gone = S.place.folder && !f;
+  const name = f ? f.name : gone ? "No such folder" : S.place.archive ? "Archive" : "Renders";
+  $("#heading").textContent = name;
+  document.title = `${name} · OpenRender`;
+  $("#folder-more").hidden = !f;
+  $(".make").hidden = !!(S.place.folder || S.place.archive);
+  const inside = f ? S.folders.filter((x) => x.parent === f.id) : [];
+  const up = f ? `<a href="${f.parent ? folderUrl(f.parent) : "/"}" data-place>${icon("back", 14)}${esc(f.parent ? folderOf(f.parent)?.name || "Renders" : "Renders")}</a>` : "";
+  $("#folder-row").hidden = !f;
+  $("#folder-row").innerHTML = up + inside.map((x) => `<a href="${folderUrl(x.id)}" data-place data-folder="${esc(x.id)}">${icon("folder", 14)}${esc(x.name)}</a>`).join("");
+  for (const [id, on] of [["#side-home", !S.place.folder && !S.place.archive], ["#side-archive", !!S.place.archive]]) {
+    $(id).classList.toggle("active", on);
+    if (on) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
+  }
+}
+const folderUrl = (id) => `/?folder=${encodeURIComponent(id)}`;
+
+// Moving between home, a folder and the archive keeps the page: only what it lists changes.
+function goPlace(url, push = true) {
+  if (TRASH) { location.href = url; return; }
+  if (push) history.pushState(null, "", url);
+  S.place = placeOf();
+  if (S.query) closeSearch();
+  render();
+  scrollTo(0, 0);
 }
 
 function renderSidebar() {
   // Pins keep their place (by title); Recents leaves out what is pinned, and counts a render made a moment ago
   // (by an agent, say) as recent too.
-  const pinned = S.items.filter((a) => a.pinned).sort((a, b) => a.title.localeCompare(b.title));
+  const live = S.items.filter((a) => !a.archivedAt);
+  const pinned = live.filter((a) => a.pinned).sort((a, b) => a.title.localeCompare(b.title));
   $("#pinned-group").hidden = !pinned.length;
   $("#pinned-list").innerHTML = pinned.map(sideLink).join("");
   const seen = (a) => Math.max(Date.parse(a.openedAt || 0) || 0, Date.parse(a.createdAt || 0) || 0);
-  const recent = S.items.filter((a) => !a.pinned && seen(a)).sort((a, b) => seen(b) - seen(a)).slice(0, 8);
+  const recent = live.filter((a) => !a.pinned && seen(a)).sort((a, b) => seen(b) - seen(a)).slice(0, 8);
   $("#recent-group").hidden = !recent.length;
   $("#recent-list").innerHTML = recent.map(sideLink).join("");
+  $("#folder-list").innerHTML = folderTree(S.folders).map((f) => `<li class="side-folder" style="--depth:${f.depth}"><a href="${folderUrl(f.id)}" data-place data-folder="${esc(f.id)}" title="${esc(f.name)}" draggable="${DRAGS}"${S.place.folder === f.id ? ' class="active" aria-current="page"' : ""}><span class="type-ink">${icon("folder", 16)}</span><span>${esc(f.name)}</span></a><button type="button" class="icon-btn side-more" data-folder-more="${esc(f.id)}" aria-label="More for the folder ${esc(f.name)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 14)}</button></li>`).join("");
 }
 
 function sideLink(a) {
@@ -105,21 +180,27 @@ function sideLink(a) {
 
 function renderResults() {
   const box = $("#results");
-  box.className = TRASH ? "list" : S.view;
+  const asking = !TRASH && !!S.query.trim();
+  box.className = TRASH || asking ? "list" : S.view;
+  box.classList.toggle("asking", asking);
   const list = visible();
-  // The tabs only mean something when some renders aren't yours to edit (pulled canvases).
-  $("#bar-row").hidden = TRASH || !S.items.some((a) => a.readOnly);
-  if ($("#bar-row").hidden && S.tab !== "all") S.tab = "all";
-  box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : S.view === "grid" ? card(a) : row(a))));
+  box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : asking ? foundRow(a) : S.view === "grid" ? card(a) : row(a))));
+  if (asking && !S.asking && S.found?.total > S.found?.results.length) {
+    const rest = document.createElement("p");
+    rest.className = "found-rest";
+    rest.textContent = `The best ${S.found.results.length} of ${S.found.total}. One more word narrows it down.`;
+    box.append(rest);
+  }
   // A filter is easy to forget: say it is on.
   const note = $("#filter-note");
-  note.hidden = !S.type;
-  if (S.type) {
-    note.innerHTML = `Showing ${esc(TYPES[S.type].label)} only <button type="button">Show all types</button>`;
-    note.querySelector("button").onclick = () => { S.type = null; syncFilter(); render(); };
+  note.hidden = TRASH || !isFiltered(S.show);
+  if (!note.hidden) {
+    note.innerHTML = `<span>${esc(describe(S.show, (t) => TYPES[t]?.label || t))}</span> <button type="button">Show all</button>`;
+    note.querySelector("button").onclick = () => setShow({ ...PLAIN, sort: S.show.sort });
   }
   const empty = $("#empty");
-  empty.hidden = !S.loaded || list.length > 0;
+  // Nothing is said to be missing while the words inside are still being looked through.
+  empty.hidden = !S.loaded || list.length > 0 || (asking && (!S.found || S.asking));
   $("#trash-note").hidden = !TRASH || !list.length;
   if (!empty.hidden) empty.innerHTML = emptyText();
   if (S.flash) {
@@ -129,9 +210,16 @@ function renderResults() {
 }
 
 function emptyText() {
-  if (S.query.trim()) return `<h3>Nothing matches “${esc(S.query.trim())}”</h3><p>Try another word, or clear the search.</p>`;
+  if (S.query.trim()) {
+    const q = esc(S.query.trim()), hid = S.found?.all;
+    return S.found?.failed ? `<h3>Couldn't look inside your renders just now</h3><p>No name matches “${q}”. Try again in a moment.</p>`
+      : `<h3>Nothing matches “${q}”</h3><p>${hid ? `${hid} render${hid === 1 ? " does" : "s do"}, but the filter leaves ${hid === 1 ? "it" : "them"} out.` : "Try another word, or clear the search."}</p>`;
+  }
   if (TRASH) return `<span class="big">${icon("trash", 28)}</span><h3>The trash is empty</h3><p>When you delete a render, it waits here until you delete it for good.</p>`;
-  if (S.type) return `<h3>No ${esc(TYPES[S.type].label.toLowerCase())} yet</h3><p>Pick another type in the filter, or make one above.</p>`;
+  if (isFiltered(S.show)) return `<h3>Nothing here matches the filter</h3><p>${esc(describe(S.show, (t) => TYPES[t]?.label || t))}: none${S.place.folder ? " in this folder" : S.place.archive ? " in the archive" : ""}.</p>`;
+  if (S.place.archive) return `<span class="big">${icon("archive", 28)}</span><h3>The archive is empty</h3><p>Archive a render from its menu to take it off the home page and keep it. Search still finds it.</p>`;
+  if (S.place.folder && !folderOf(S.place.folder)) return `<h3>This folder is gone</h3><p>Its renders weren't deleted: they're under <a href="/" data-place>Renders</a>.</p>`;
+  if (S.place.folder) return `<span class="big">${icon("folder", 28)}</span><h3>Nothing in this folder yet</h3><p>${DRAGS ? "Drag a render onto it in the sidebar, or pick Move to folder in a render's menu." : "Pick Move to folder in a render's menu."}</p>`;
   return `<span class="big">${icon("logo", 28)}</span><h3>Nothing here yet</h3>
     <p>Make something new above, or connect an agent: add the OpenRender plugin to Claude Code, or the MCP server to any MCP client.</p>
     <p>From a shell: <code>openrender help</code></p>`;
@@ -148,10 +236,43 @@ function flags(a) {
     + (a.readOnly ? `<span title="Read-only: a pulled canvas. Duplicate it to edit.">${icon("lock", 14)}</span>` : "");
 }
 
+// With a mouse, a card can be dragged into a folder. On a touch screen a long press is the menu's.
+const DRAGS = matchMedia("(hover: hover) and (pointer: fine)").matches;
+const DRAG = "application/x-openrender", DRAG_FOLDER = "application/x-openrender-folder";
+function draggable(el, a) {
+  if (!DRAGS) return;
+  el.draggable = true;
+  el.addEventListener("dragstart", (e) => {
+    e.dataTransfer.setData(DRAG, a.id);
+    e.dataTransfer.effectAllowed = "copyLinkMove";
+    el.classList.add("dragging");
+  });
+  el.addEventListener("dragend", () => el.classList.remove("dragging"));
+}
+
+// A render found by a search: its name, then the words inside that match, each a link to where it is.
+function foundRow(a) {
+  const el = document.createElement("div");
+  el.className = "found";
+  el.dataset.id = a.id;
+  const r = row(a);
+  r.removeAttribute("data-id");
+  r.querySelector(".row-title").innerHTML = markText(a.title, a.titleMarks);
+  el.append(r);
+  if (a.hits?.length) {
+    const ul = document.createElement("ul");
+    ul.className = "hits";
+    ul.innerHTML = a.hits.map((h) => `<li><a href="${esc(h.url)}">${hitHtml(h)}</a></li>`).join("") + (a.more ? `<li class="hits-more">${a.more} more inside</li>` : "");
+    el.append(ul);
+  }
+  return el;
+}
+
 function card(a) {
   const el = document.createElement("div");
   el.className = "card";
   el.dataset.id = a.id;
+  draggable(el, a);
   el.innerHTML = `<a class="card-link" href="${esc(a.url)}">
       <div class="thumb">${thumb(a)}</div>
       <span class="card-title">${esc(a.title)}</span>
@@ -167,7 +288,9 @@ function row(a) {
   const el = document.createElement("div");
   el.className = "row";
   el.dataset.id = a.id;
-  const when = whenOf(a);
+  draggable(el, a);
+  const f = S.place.folder ? null : folderOf(a.folder);
+  const when = [a.archivedAt && !S.place.archive ? "Archived" : "", f?.name, whenOf(a)].filter(Boolean).join(" · ");
   el.innerHTML = `<a class="row-link" href="${esc(a.url)}">${typeMark(a.type, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span class="flags">${flags(a)}</span><span>${esc(when)}</span></span></a>
@@ -365,6 +488,8 @@ async function createAndOpen(type, kind) {
   creating = true;
   try {
     const a = await api.create(type, null, kind);
+    // Made while in a folder, it goes in it.
+    if (S.place.folder && folderOf(S.place.folder)) await api.patch(a.id, { folder: S.place.folder }).catch(() => {});
     location.href = a.url;
   } catch (e) {
     toast(e.message, { error: true });
@@ -380,6 +505,8 @@ function itemMenu(a, anchor, x, y) {
   items.push({ label: a.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: () => duplicate(a) });
   items.push({ label: a.pinned ? "Unpin" : "Pin", icon: a.pinned ? "unpin" : "pin", onSelect: () => setPinned(a, !a.pinned) });
   items.push({ label: "Copy link", icon: "link", onSelect: () => copyLink(a) });
+  items.push("-", { label: "Move to folder", icon: "folder", onSelect: () => moveDialog(a) });
+  items.push({ label: a.archivedAt ? "Take out of the archive" : "Archive", icon: "archive", onSelect: () => setArchived(a, !a.archivedAt) });
   if (!a.readOnly) items.push("-", { label: "Delete", icon: "trash", danger: true, onSelect: () => remove(a) });
   openMenu(anchor, items, { align: "right", x, y });
 }
@@ -399,6 +526,135 @@ async function setPinned(a, pinned) {
     toast(pinned ? `Pinned “${a.title}”: it shows first` : `Unpinned “${a.title}”`);
     await refresh();
   } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function setArchived(a, archived) {
+  try {
+    await api.patch(a.id, { archived });
+    toast(archived ? `Archived “${a.title}”` : `“${a.title}” is back with your renders`, { action: { label: "Undo", onClick: () => setArchived(a, !archived) } });
+    await refresh();
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+// ---------- folders
+
+async function moveTo(a, folder) {
+  const was = folderOf(a.folder)?.id || null;
+  if ((folder || null) === was) return;
+  try {
+    await api.patch(a.id, { folder });
+    toast(folder ? `Moved “${a.title}” to ${folderOf(folder)?.name || "the folder"}` : `Took “${a.title}” out of ${folderOf(was)?.name || "its folder"}`,
+      { action: { label: "Undo", onClick: () => moveTo({ ...a, folder }, was) } });
+    await refresh();
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function newFolder({ parent = null, renders } = {}) {
+  const name = await promptDialog({ title: parent ? `New folder in ${folderOf(parent)?.name || "this folder"}` : "New folder", placeholder: "Name", confirm: "Make folder" });
+  if (!name) return null;
+  try {
+    const f = await req("POST", "/api/folders", { name, ...(parent ? { parent } : {}), ...(renders ? { renders } : {}) });
+    toast(renders?.length ? `Moved to ${f.name}` : `Made the folder ${f.name}`);
+    await refresh();
+    return f;
+  } catch (e) { toast(e.message, { error: true }); return null; }
+}
+
+async function changeFolder(f, patch, said) {
+  try { const r = await req("PATCH", `/api/folders/${encodeURIComponent(f.id)}`, patch); if (said) toast(said(r)); await refresh(); } catch (e) { toast(e.message, { error: true }); }
+}
+
+async function removeFolder(f) {
+  const n = S.items.filter((a) => a.folder === f.id).length, up = folderOf(f.parent);
+  const ok = await confirmDialog({
+    title: `Delete the folder “${f.name}”?`,
+    body: n ? `No render is deleted: the ${n === 1 ? "one" : n} in it ${n === 1 ? "goes" : "go"} ${up ? `to ${up.name}` : "back to Renders"}.` : "It's empty.",
+    confirm: "Delete folder", danger: true,
+  });
+  if (!ok) return;
+  try {
+    const r = await req("DELETE", `/api/folders/${encodeURIComponent(f.id)}`);
+    if (S.place.folder === f.id) goPlace(f.parent ? folderUrl(f.parent) : "/");
+    toast(`Deleted the folder ${f.name}`, { ms: 10000, action: { label: "Undo", onClick: async () => {
+      try {
+        await req("POST", "/api/folders", { id: r.id, name: r.name, parent: r.parent, renders: r.renders });
+        for (const x of r.folders) await req("PATCH", `/api/folders/${encodeURIComponent(x)}`, { parent: r.id, ...(r.names[x] ? { name: r.names[x] } : {}) });
+        await refresh();
+      } catch (e) { toast(e.message, { error: true }); }
+    } } });
+    await refresh();
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+function folderMenu(f, anchor, x, y) {
+  openMenu(anchor, [
+    { label: "Rename", icon: "edit", onSelect: async () => { const name = await promptDialog({ title: "Rename folder", value: f.name, confirm: "Rename" }); if (name && name !== f.name) changeFolder(f, { name }); } },
+    { label: "New folder inside", icon: "folderPlus", onSelect: () => newFolder({ parent: f.id }) },
+    { label: "Move to folder", icon: "folder", onSelect: () => pickFolder({ title: `Move “${f.name}”`, now: f.parent, top: "Renders (no folder)", not: under(S.folders, f.id), onPick: (id) => changeFolder(f, { parent: id }, () => `Moved ${f.name}`) }) },
+    "-",
+    { label: "Delete folder", icon: "trash", danger: true, onSelect: () => removeFolder(f) },
+  ], { x, y });
+}
+
+const moveDialog = (a) => pickFolder({
+  title: `Move “${a.title}”`, now: folderOf(a.folder)?.id || null, top: "No folder",
+  onPick: (id) => moveTo(a, id), onNew: () => newFolder({ renders: [a.id] }),
+});
+
+// Every folder as a list to pick from, the one it's in ticked. not: folders that can't be picked.
+function pickFolder({ title, now = null, top, not = [], onPick, onNew = null }) {
+  const d = document.createElement("dialog");
+  d.className = "oa-dialog pick-folder";
+  d.setAttribute("aria-labelledby", "pick-title");
+  const line = (id, name, depth, ic) => `<button type="button" data-pick="${esc(id || "")}" aria-pressed="${(now || null) === (id || null)}" style="--depth:${depth}"><span class="ic">${icon(ic, 16)}</span><span class="name">${esc(name)}</span>${(now || null) === (id || null) ? icon("check", 16) : ""}</button>`;
+  d.innerHTML = `<h2 id="pick-title">${esc(title)}</h2><div class="pick-list">${line(null, top, 0, "layers")}${folderTree(S.folders).filter((f) => !not.includes(f.id)).map((f) => line(f.id, f.name, f.depth, "folder")).join("")}</div>
+    <div class="actions">${onNew ? `<button type="button" class="btn" data-new>${icon("folderPlus", 16)}New folder</button>` : ""}<button type="button" class="btn" data-close>Cancel</button></div>`;
+  document.body.append(d);
+  d.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b && e.target !== d) return;
+    d.close();
+    if (b?.dataset.new != null) onNew();
+    else if (b?.dataset.pick != null && (b.dataset.pick || null) !== (now || null)) onPick(b.dataset.pick || null);
+  });
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+  (d.querySelector('[aria-pressed="true"]') || d.querySelector("button")).focus();
+}
+
+// Cards and folders dropped on a folder, on Renders (out of its folder) or on the Archive.
+function bindDrops() {
+  const at = (e) => e.target.closest?.("a[data-folder], #side-home, #side-archive");
+  const kind = (e) => (e.dataTransfer?.types.includes(DRAG) ? "render" : e.dataTransfer?.types.includes(DRAG_FOLDER) ? "folder" : null);
+  const clear = () => document.querySelectorAll(".drop-on").forEach((x) => x.classList.remove("drop-on"));
+  document.addEventListener("dragstart", (e) => {
+    const f = e.target.closest?.("#folder-list a[data-folder]");
+    if (f) { e.dataTransfer.setData(DRAG_FOLDER, f.dataset.folder); e.dataTransfer.effectAllowed = "copyLinkMove"; }
+  });
+  document.addEventListener("dragover", (e) => {
+    const k = kind(e), el = k && at(e);
+    clear();
+    if (!el || (k === "folder" && el.id === "side-archive")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    el.classList.add("drop-on");
+  });
+  document.addEventListener("dragend", clear);
+  document.addEventListener("drop", (e) => {
+    const k = kind(e), el = k && at(e);
+    clear();
+    if (!el) return;
+    e.preventDefault();
+    const to = el.dataset.folder || null;
+    if (k === "folder") {
+      const f = folderOf(e.dataTransfer.getData(DRAG_FOLDER));
+      if (f && el.id !== "side-archive" && to !== (f.parent || null) && !(to && under(S.folders, f.id).includes(to))) changeFolder(f, { parent: to }, () => `Moved ${f.name}`);
+      return;
+    }
+    const a = S.items.find((x) => x.id === e.dataTransfer.getData(DRAG));
+    if (!a) return;
+    if (el.id === "side-archive") { if (!a.archivedAt) setArchived(a, true); } else moveTo(a, to);
+  });
 }
 
 async function copyLink(a) {
@@ -471,8 +727,70 @@ function startRename(id) {
 
 // ---------- the controls
 
+function setShow(show) {
+  S.show = show;
+  store("oa-home-show", JSON.stringify(show));
+  syncFilter();
+  if (S.query.trim()) look();
+  renderResults();
+}
+
 function syncFilter() {
-  $("#btn-filter .dot").hidden = !S.type;
+  const on = isFiltered(S.show);
+  $("#btn-filter .dot").hidden = !on;
+  $("#btn-filter").setAttribute("aria-label", on ? `Filter and sort: ${describe(S.show, (t) => TYPES[t]?.label || t)}` : "Filter and sort");
+}
+
+// Everything about what shows, behind one button: the types, what else to keep, the order, and on a phone the view.
+// It stays open while things are picked, and the page follows at once.
+function openShow(anchor) {
+  const d = document.createElement("dialog");
+  d.className = "show-panel";
+  d.setAttribute("aria-label", "Filter and sort");
+  const pick = (name, map, now) => `<div class="seg" role="group" aria-label="${name}">${Object.entries(map).map(([k, l]) => `<button type="button" data-set="${name === "Sort by" ? "sort" : name === "View" ? "view" : "within"}" data-v="${k}" aria-pressed="${String(now) === k}">${l}</button>`).join("")}</div>`;
+  const chip = (attr, on, label, html = "") => `<button type="button" class="chip-btn" ${attr} aria-pressed="${on}">${html}${esc(label)}</button>`;
+  const here = new Set(S.items.map((a) => a.type));
+  const draw = () => {
+    const s = S.show, at = document.activeElement?.dataset, again = d.contains(document.activeElement) && at ? JSON.stringify(at) : null;
+    // The types there are, and any picked that has none left.
+    const types = [...MENU_ORDER, ...[...here].filter((t) => !MENU_ORDER.includes(t))].filter((t) => here.has(t) || s.types.includes(t));
+    d.innerHTML = `<div class="show-head"><h2>Show</h2><button type="button" class="link-btn" data-clear ${isFiltered(s) ? "" : "hidden"}>Show all</button><button type="button" class="icon-btn" data-close aria-label="Done">${icon("x", 16)}</button></div>
+      <div class="chips">${types.map((t) => chip(`data-type-on="${esc(t)}"`, s.types.includes(t), TYPES[t]?.label || t, `<span class="type-ink" data-type="${esc(t)}">${icon(t, 15)}</span>`)).join("")}
+        ${chip("data-flag=\"pinned\"", s.pinned, "Pinned", icon("pin", 15))}${S.items.some((a) => a.readOnly) || s.mine ? chip("data-flag=\"mine\"", s.mine, "Ones I can edit", icon("edit", 15)) : ""}</div>
+      <h3>Changed</h3>${pick("Changed", WITHIN, s.within)}
+      <h3>Sort by</h3>${pick("Sort by", SORTS, s.sort)}
+      <div class="phone-only"><h3>View</h3>${pick("View", { grid: "Grid", list: "List" }, S.view)}</div>`;
+    if (again) [...d.querySelectorAll("button")].find((b) => JSON.stringify(b.dataset) === again)?.focus();
+  };
+  draw();
+  d.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) { if (e.target === d) d.close(); return; }
+    const s = S.show, v = b.dataset;
+    if (v.close != null) { d.close(); return; }
+    if (v.clear != null) setShow({ ...PLAIN, sort: s.sort });
+    else if (v.typeOn) setShow({ ...s, types: s.types.includes(v.typeOn) ? s.types.filter((t) => t !== v.typeOn) : [...s.types, v.typeOn] });
+    else if (v.flag) setShow({ ...s, [v.flag]: !s[v.flag] });
+    else if (v.set === "view") setView(v.v);
+    else if (v.set) setShow({ ...s, [v.set]: v.set === "within" ? Number(v.v) : v.v });
+    draw();
+  });
+  d.addEventListener("close", () => { d.remove(); anchor.setAttribute("aria-expanded", "false"); anchor.focus(); });
+  document.body.append(d);
+  anchor.setAttribute("aria-expanded", "true");
+  d.showModal();
+  // Under its button; on a phone the CSS puts it at the bottom.
+  const r = anchor.getBoundingClientRect();
+  d.style.setProperty("--top", `${Math.round(r.bottom + 6)}px`);
+  d.style.setProperty("--right", `${Math.round(document.documentElement.clientWidth - r.right)}px`);
+  d.querySelector(".chip-btn, button").focus();
+}
+
+function setView(v) {
+  S.view = v;
+  store("oa-view", v);
+  syncView();
+  renderResults();
 }
 
 function syncView() {
@@ -491,6 +809,8 @@ function openSearch() {
 
 function closeSearch() {
   S.query = "";
+  S.found = null;
+  asker.stop();
   $("#search").value = "";
   $("#search-box").hidden = true;
   $("#btn-search").hidden = false;
@@ -499,9 +819,9 @@ function closeSearch() {
 
 // Home or the trash: the heading, the sidebar's current item, and the controls that make sense there.
 function setMode() {
-  $(TRASH ? "#side-trash" : "#side-home").classList.add("active");
-  $(TRASH ? "#side-trash" : "#side-home").setAttribute("aria-current", "page");
   if (!TRASH) return;
+  $("#side-trash").classList.add("active");
+  $("#side-trash").setAttribute("aria-current", "page");
   document.title = "Trash · OpenRender";
   $("#heading").textContent = "Trash";
   $(".make").hidden = true;
@@ -531,55 +851,38 @@ function swapDarkPictures() {
 }
 
 function bind() {
-  for (const t of document.querySelectorAll(".tab")) {
-    t.addEventListener("click", () => {
-      S.tab = t.dataset.tab;
-      for (const x of document.querySelectorAll(".tab")) x.setAttribute("aria-selected", String(x === t));
-      render();
-    });
-  }
-  $(".tabs").addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const tabs = [...document.querySelectorAll(".tab")];
-    const i = tabs.indexOf(document.activeElement);
-    const n = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
-    n.focus(); n.click();
-  });
-
   $("#btn-search").addEventListener("click", openSearch);
   $("#side-search").addEventListener("click", openSearch);
-  $("#search").addEventListener("input", (e) => { S.query = e.target.value; renderResults(); });
+  $("#search").addEventListener("input", (e) => { S.query = e.target.value; S.found = null; renderResults(); look(); });
   $("#search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeSearch(); $("#btn-search").focus(); } });
   $("#search").addEventListener("blur", () => { if (!S.query) closeSearch(); });
 
-  $("#btn-filter").addEventListener("click", (e) => {
-    const b = e.currentTarget;
-    openMenu(b, [
-      { head: "Type" },
-      { label: "All types", checked: !S.type, onSelect: () => { S.type = null; syncFilter(); render(); } },
-      "-",
-      ...MENU_ORDER.map((t) => ({
-        label: TYPES[t].label, checked: S.type === t,
-        iconHtml: `<span class="type-ink" data-type="${t}">${icon(t, 16)}</span>`,
-        onSelect: () => { S.type = t; syncFilter(); render(); },
-      })),
-    ], { align: "right" });
-  });
-
+  $("#btn-filter").addEventListener("click", (e) => openShow(e.currentTarget));
+  syncFilter();
   syncView();
-  $("#btn-view").addEventListener("click", () => {
-    S.view = S.view === "grid" ? "list" : "grid";
-    store("oa-view", S.view);
-    syncView();
-    renderResults();
+  $("#btn-view").addEventListener("click", () => setView(S.view === "grid" ? "list" : "grid"));
+
+  // Folders: links, their menus, and what's dropped on them.
+  $("#new-folder").addEventListener("click", () => newFolder());
+  $("#folder-more").addEventListener("click", (e) => { const f = folderOf(S.place.folder); if (f) folderMenu(f, e.currentTarget); });
+  $("#folder-list").addEventListener("click", (e) => { const b = e.target.closest("[data-folder-more]"), f = b && folderOf(b.dataset.folderMore); if (f) folderMenu(f, b); });
+  $("#folder-list").addEventListener("contextmenu", (e) => { const l = e.target.closest("a[data-folder]"), f = l && folderOf(l.dataset.folder); if (f) { e.preventDefault(); folderMenu(f, null, e.clientX, e.clientY); } });
+  document.addEventListener("click", (e) => {
+    const l = e.target.closest("a[data-place]");
+    if (!l || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button || TRASH) return;
+    e.preventDefault();
+    goPlace(l.getAttribute("href"));
   });
+  addEventListener("popstate", () => goPlace(location.href, false));
+  bindDrops();
+  bindPalette(() => ({}));
 
   $("#btn-new").addEventListener("click", (e) => newMenu(e.currentTarget, "right"));
   $("#side-new").addEventListener("click", (e) => newMenu(e.currentTarget));
   $("#theme-btn").addEventListener("click", (e) => openMenu(e.currentTarget, themeMenuItems(syncThemeButton)));
 
   for (const h of document.querySelectorAll(".side-head")) {
-    const key = "oa-side-" + h.parentElement.id;
+    const key = "oa-side-" + h.closest("section").id;
     const list = document.getElementById(h.getAttribute("aria-controls"));
     const set = (open) => { h.setAttribute("aria-expanded", String(open)); list.hidden = !open; };
     set(store(key) !== "closed");
@@ -599,7 +902,7 @@ function bind() {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && document.body.classList.contains("nav-open")) { setDrawer(false); $("#nav-open").focus(); return; }
     const typing = e.target.closest("input, textarea, [contenteditable]");
-    if ((e.key === "/" && !typing) || (e.key === "k" && (e.metaKey || e.ctrlKey))) { e.preventDefault(); openSearch(); }
+    if (e.key === "/" && !typing && !document.querySelector("dialog[open]")) { e.preventDefault(); openSearch(); }
   });
   window.addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
   window.addEventListener("blur", closeMenu);

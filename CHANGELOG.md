@@ -6,10 +6,21 @@
 - React components run offline with the libraries people use in Claude's (Tailwind classes, shadcn/ui, lucide-react, recharts, d3, three, mathjs and more), compiled on your computer.
 - An error in a render shows in a panel with its line, and "Ask the agent to fix it" puts it in the chat for you to send.
 - Every change to a code render is a version. An older one has a Changes view: what it changed, or how it differs from now.
-- The code in a render can't reach OpenRender, your other renders or the web. Opening a link or saving a file for it asks you first.
+- The code in a render can't reach OpenRender, your other renders or the page around it, and can't ask other servers for anything. Opening a link or saving a file for it asks you first.
 - For agents: `create_code`, `get_code`, `write_code`, `edit_code`, `check_code` and `diff_code`, the same from the command line, and a code skill. A write made from an old copy is refused, so it can't replace your edit.
 - Renders can do more from their own code, under the names Claude Artifacts uses: ask Claude (`window.claude.complete`, with streaming, answers in a schema, pictures and PDFs), keep data between visits (`window.storage`, personal and shared), take files you pick, and use MCP tools on your computer. You're asked the first time, per render, and asked again if somebody else changes its code. Details has What this render may do, and Storage shows and clears what it saved. Claude runs through Claude Code on your computer, with no tools and no files, on your own usage.
 - Dashboards can ask Claude too. For agents: `get_render_storage`, `set_render_storage`, `clear_render_storage`, the same in the CLI (`openrender storage`), and the render-runtime skill.
+- Safer on your machine: other websites open in your browser can no longer read, change or delete your renders through the local server, and a name pointed at your computer gets no answer. If you reach OpenRender under a name of your own, set `OPENRENDER_PUBLIC_URL` or list it in `OPENRENDER_ALLOWED_HOSTS`.
+- `OPENRENDER_ACCESS_TOKEN` (off by default) asks everyone for a token, for a server a proxy puts within others' reach.
+- A render's HTML or SVG opened on its own runs in a sandbox, apart from the app. Links that lead out of a render's folder are not followed.
+- Dashboard sources refuse private addresses however they are written, and a source's headers don't follow a redirect to another site. Testing a changed source that reads from somewhere new asks you to save it first.
+- Search on the home page looks inside your renders: the words in docs, sheets, slides, boards, stickies, dashboards, design systems, comments and chat. Each find shows the words around it with the match marked, and opens the render at that spot.
+- One filter and sort panel on the home page: several types at once, pinned, changed today, in 7 or in 30 days, sorted by last used, last opened, last edited or name. It remembers your choice. On a phone it's one button beside the search.
+- Folders and an archive for your renders, on your own machine. Drag a card onto a folder, or use its menu. Deleting a folder never deletes the renders in it.
+- ⌘K (Ctrl+K) opens a palette from home and from inside a render: jump to a render, search, or make a new one. In a doc ⌘K is still Link, so there it's ⇧⌘K.
+- A duplicate says what it's based on, with a link while the original is still there.
+- For agents: `search_artifacts`, `list_folders`, `edit_folder`, `organize_artifact`, and `openrender search`, `folders`, `folder`, `move`, `archive` and `unarchive`.
+- The hosted site's renders page: search shows the words it found, several types at once, pinned, changed within, last opened, grid or list at any width, and a full menu on each card.
 - Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
 - Designs, smaller things: toasts sit above the bottom tool bar instead of over its tools; the zoom menu's names and keys match the shortcuts (⌘+, ⌘−, Fit artboards ⇧1) and it has Zoom to selection; Move to page has New page; deleting the page you're on opens the one that took its place, not the first; Play on canvas shows only for boards that do something when clicked; Resolve all asks first when there's more than one comment.
 - Version history on a design says what changed in each version, under who made it: "2 boards moved · 1 note added, on Home", "page \"Power test\" added", "1 board edited".

@@ -123,7 +123,7 @@ test("Claude: a timeout, and a page that goes away, stop the process", async (t)
   assert.equal((await s.ask(id, "HANG")).code, "timeout");
   await until(() => !alive(s.log()[0].pid));
   const c = new AbortController();
-  const p = fetch(`${s.url}/api/artifacts/${id}/runtime/claude`, { method: "POST", signal: c.signal, headers: { origin: s.url }, body: JSON.stringify({ hash: "h1", prompt: "HANG 2" }) }).then((r) => r.text()).catch(() => "gone");
+  const p = fetch(`${s.url}/api/artifacts/${id}/runtime/claude`, { method: "POST", signal: c.signal, headers: { origin: s.url, "content-type": "application/json" }, body: JSON.stringify({ hash: "h1", prompt: "HANG 2" }) }).then((r) => r.text()).catch(() => "gone");
   await until(() => s.log().length === 2);
   c.abort();
   assert.equal(await p, "gone");
@@ -357,7 +357,7 @@ test("MCP: a tool that describes itself otherwise, or another command under the 
 test("a dashboard's own code: its hash and who wrote it", async (t) => {
   const s = await startServer({ runtimeOptions: { env: { ...process.env, OPENRENDER_CLAUDE: path.join(FIX, "nothing") } } });
   t.after(() => s.stop());
-  const req = async (m, p, b) => answer(await fetch(s.url + p, { method: m, headers: { origin: s.url }, ...(b ? { body: JSON.stringify(b) } : {}) }));
+  const req = async (m, p, b) => answer(await fetch(s.url + p, { method: m, headers: { origin: s.url, "content-type": "application/json" }, ...(b ? { body: JSON.stringify(b) } : {}) }));
   const { id } = await req("POST", "/api/artifacts", { type: "data", title: "D" });
   const write = (text, as, name) => req("POST", `/api/artifacts/${id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text } }], as, name });
   const allow = async () => { const { code } = await req("GET", `/api/artifacts/${id}/dash`); const a = await req("POST", `/api/artifacts/${id}/runtime/ask`, { what: "claude", hash: code }); return req("POST", `/api/artifacts/${id}/runtime/allow`, { ask: a.ask }); };

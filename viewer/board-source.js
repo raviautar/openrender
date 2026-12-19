@@ -626,3 +626,30 @@ export function textHash(text) {
   }
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
+
+// Whether a board's message really comes from that board's frame: another board, or a window that opened this page,
+// can write any name in it, and what it says is saved. A frame taken away as its last words arrive has no window any
+// more: those are kept only for the board being typed in.
+export function saidByBoard(ev, board, frame, typingIn = null) {
+  if (typeof board !== "string" || !board) return false;
+  return ev.source ? ev.source === frame : board === typingIn;
+}
+
+// The words of a board file, element by element: [{src: path, words}] for each element with words of its own.
+export function boardWords(text) {
+  const root = parse(text);
+  const out = [];
+  const walk = (n, path) => {
+    kids(n).forEach((k, i) => {
+      const p = path.concat(i);
+      if (k.tag === "svg") return;
+      let own = "";
+      for (const c of k.children) if (c.text && !c.raw) own += decode(text.slice(c.start, c.end));
+      own = own.replace(/\s+/g, " ").trim();
+      if (own) out.push({ src: p, words: isLeaf(k) ? textOf(k, text) : own, tag: k.tag });
+      walk(k, p);
+    });
+  };
+  walk(bodyOf(root), []);
+  return out;
+}

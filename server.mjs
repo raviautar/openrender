@@ -9,6 +9,11 @@
 //                            (default ./data in a clone, ~/.openrender/data in an installed plugin)
 //   OPENRENDER_CANVASES      the pulled canvases (default ./canvases), shown read-only
 //   OPENRENDER_PUBLIC_URL    the address people open, when it is not http://localhost:<port> (a proxy, say)
+//   OPENRENDER_ALLOWED_HOSTS more names to answer to, split by commas ("box.local, box.local:8080"). Otherwise only
+//                            localhost, 127.0.0.1 and OPENRENDER_PUBLIC_URL's host are answered (lib/gate.mjs)
+//   OPENRENDER_ACCESS_TOKEN  a token everyone has to show, for a server a proxy puts within others' reach (16
+//                            characters or more; off by default). Browsers are asked for it once; the MCP server and
+//                            the CLI send it when they have the same variable
 //   OPENRENDER_USER          your name on comments, chat and versions (default You); its first letter is your avatar
 //   OPENRENDER_USER_AVATAR   an https address of your photo, shown instead of the letter
 //
@@ -178,6 +183,7 @@ if (self) {
     process.once("SIGINT", stop);
   }).catch((e) => {
     console.error(e.code === "EADDRINUSE" ? `OpenRender: port ${port} is in use; pass another one: node server.mjs 5000`
+      : /^OPENRENDER_ACCESS_TOKEN/.test(e.message) ? `OpenRender: ${e.message}`
       : e.code === "EOWNED" ? `${e.message}. Open that one, or stop it first.` : e);
     process.exit(1);
   });

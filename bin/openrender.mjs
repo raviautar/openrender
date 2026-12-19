@@ -8,7 +8,8 @@ import fs from "node:fs";
 const BASE = (process.env.OPENRENDER_URL || "http://127.0.0.1:4321").replace(/\/+$/, "");
 // OPENRENDER_TOKEN: an agent key from the hosted site's Connect page (ort_...), sent as a Bearer token, so the same
 // commands work on a hosted account (OPENRENDER_URL=https://openrender-site.vercel.app).
-const TOKEN = (process.env.OPENRENDER_TOKEN || "").trim();
+// OPENRENDER_ACCESS_TOKEN: the token of a server of your own that asks for one (lib/gate.mjs).
+const TOKEN = (process.env.OPENRENDER_TOKEN || process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
 const LINK = ((process.env.OPENRENDER_PUBLIC_URL || "").trim() || BASE.replace("//127.0.0.1", "//localhost")).replace(/\/+$/, "");
 
 const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, set OPENRENDER_URL to change; links use OPENRENDER_PUBLIC_URL when set;
@@ -16,6 +17,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
 
   openrender help                          this text
   openrender list [--json]                 every artifact: id, type, title, last change
+  openrender search <words> [--type doc,slides] [--folder <f>]   find renders by the words inside them, with where each is
   openrender new <design|whiteboard|doc|slides|sheet|dashboard> [title]   make one; prints its id and URL
                                            (openrender new design-system [title] makes a design system)
   openrender new <html|react|svg|mermaid|code> [title] [--language l]   make a web page, a React component, an SVG,
@@ -27,6 +29,11 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender storage <id> [key] [--shared]     what a render saved between visits: its keys, or one value
   openrender storage-set <id> <key> [file|-] [--shared]   save text under a key, as the render's own code would
   openrender storage-clear <id> personal|shared|all   delete what it saved (only when the user asks)
+  openrender folders                       the folders on the home page: id, how many are in it, name
+  openrender folder new <name> [--in <f>] | folder rename <f> <name> | folder rm <f>   a folder (by id or name); deleting one
+                                           never deletes what is in it
+  openrender move <id> <folder|->          put a render in a folder (- takes it out)
+  openrender archive <id> | openrender unarchive <id>   off the home page, kept and still found by search; or back
   openrender dup <id>                      a copy (a pulled canvas becomes editable); prints the new id and URL
   openrender rm <id>                       move it to the trash
   openrender files <id>                    its files
@@ -47,7 +54,7 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
                                            (the ops are listed at the top of viewer/deck-ops.js)
   openrender versions <id>                 an artifact's versions, newest first: id, when, who (any type)
-  openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks)
+  openrender restore <id> <version>        bring a version back; it becomes a new version (only when the user asks; a code render needs --base <hash>)
   openrender turn-into <id> doc|design     a new doc or design made from a deck (the deck stays); prints its id and URL
   openrender sheet <id> [sheet] [--range A1:F20] [--formulas]   a sheet as it shows: values worked out, column letters
                                            and row numbers (--json for the values, formulas and formats)
@@ -154,7 +161,7 @@ function threadLines(list) {
   if (!list.length) return "no comments";
   return list.map((t) => {
     const where = t.kind === "chat" ? "chat"
-      : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element].filter(Boolean).join(" · "))
+      : t.artifact.type === "code" ? (t.anchor?.line ? `line ${t.anchor.line}${t.anchor.gone ? " (gone)" : ""} · “${(t.anchor.text || "").slice(0, 60)}”` : ["Preview", t.anchor?.element && JSON.stringify(t.anchor.element)].filter(Boolean).join(" · "))
       : t.anchor?.quote != null ? [t.anchor.tabTitle || t.anchor.tab, t.anchor.section, `“${t.anchor.quote.slice(0, 60)}”`].filter(Boolean).join(" · ")
       : [t.page?.name, t.anchor?.title || t.anchor?.board || (t.anchor?.note ? `${t.anchor.kind || "note"} ${t.anchor.note}`
         : t.anchor?.item ? `${t.anchor.kind || "item"} ${t.anchor.item}${t.anchor.text ? ` “${t.anchor.text.split("\n")[0].slice(0, 40)}”` : ""}` : "canvas")].filter(Boolean).join(" · ");
@@ -264,6 +271,50 @@ async function main(argv) {
       need(args, 1, `openrender ${cmd} <id>`);
       const a = await call("PATCH", `/api/artifacts/${enc(args[0])}`, { pinned: cmd === "pin" });
       return show(a, `${a.id}\t${a.pinned ? "pinned" : "unpinned"}`);
+    }
+
+    case "search": {
+      const type = option(args, "--type"), folder = option(args, "--folder"), limit = option(args, "--limit");
+      need(args, 1, "openrender search <words> [--type doc,slides] [--folder <folder>] [--limit n]");
+      const r = await call("GET", `/api/search?${new URLSearchParams({ q: args.join(" "), limit: limit || "20", ...(type ? { type } : {}), ...(folder ? { folder } : {}) })}`);
+      const { boldHit } = await import("../mcp/home-tools.mjs");
+      const bold = process.stdout.isTTY ? ["\x1b[1m", "\x1b[22m"] : ["**", "**"];
+      return show(r, (r.total ? r.results.map((a) => [
+        `${a.id}\t${a.type}\t${a.title}${a.archivedAt ? " (archived)" : ""}`,
+        ...a.hits.map((h) => `    ${[h.kind === "text" ? "" : h.kind, h.where].filter(Boolean).join(" · ")}${h.kind !== "text" || h.where ? ": " : ""}${boldHit(h, ...bold)}\n      ${LINK}${h.url}`),
+        ...(a.more ? [`    ${a.more} more`] : []),
+      ].join("\n")).join("\n") + (r.total > r.results.length ? `\n${r.total - r.results.length} more renders (--limit)` : "") : "nothing found") + (r.unread ? `\n${r.unread} older ones weren't looked into; one more word narrows it down` : ""));
+    }
+
+    case "folders": {
+      const list = await call("GET", "/api/folders");
+      const at = (f) => { const p = list.find((x) => x.id === f.parent); return p ? `${at(p)} / ${f.name}` : f.name; };
+      return show(list, list.length ? list.map((f) => `${f.id}\t${f.renders}\t${at(f)}`).sort((a, b) => a.split("\t")[2].localeCompare(b.split("\t")[2])).join("\n") : "no folders yet; make one with: openrender folder new <name>");
+    }
+
+    case "folder": {
+      const parent = option(args, "--in");
+      const usage = "openrender folder new <name> [--in <folder>] | folder rename <folder> <name> | folder rm <folder>";
+      need(args, 2, usage);
+      const [what, ref, ...rest] = args;
+      if (what === "new") { const f = await call("POST", "/api/folders", { name: [ref, ...rest].join(" "), ...(parent ? { parent } : {}) }); return show(f, `${f.id}\t${f.name}`); }
+      if (what === "rename") { need(args, 3, usage); const f = await call("PATCH", `/api/folders/${enc(ref)}`, { name: rest.join(" ") }); return show(f, `${f.id}\t${f.name}`); }
+      if (what !== "rm") throw new CliError(`usage: ${usage}`);
+      const f = await call("DELETE", `/api/folders/${enc([ref, ...rest].join(" "))}`);
+      return show(f, `${f.id}\tdeleted; what was in it is kept (${f.renders.length} render${f.renders.length === 1 ? "" : "s"})`);
+    }
+
+    case "move": {
+      need(args, 2, "openrender move <id> <folder|->");
+      const [id, ...to] = args, folder = to.join(" ");
+      const a = await call("PATCH", `/api/artifacts/${enc(id)}`, { folder: folder === "-" ? null : folder });
+      return show(a, `${a.id}\t${a.folder ? `in ${folder}` : "in no folder"}`);
+    }
+
+    case "archive": case "unarchive": {
+      need(args, 1, `openrender ${cmd} <id>`);
+      const a = await call("PATCH", `/api/artifacts/${enc(args[0])}`, { archived: cmd === "archive" });
+      return show(a, `${a.id}\t${a.archivedAt ? "archived" : "back on the home page"}`);
     }
 
     case "dup": case "duplicate": {
@@ -414,9 +465,10 @@ async function main(argv) {
     }
 
     case "restore": {
-      need(args, 2, "openrender restore <id> <version>");
+      const base = option(args, "--base");
+      need(args, 2, "openrender restore <id> <version> [--base hash]");
       const [id, v] = args;
-      const r = await call("POST", `/api/artifacts/${enc(id)}/versions/${enc(v)}/restore`, { as: "agent", name: AGENT });
+      const r = await call("POST", `/api/artifacts/${enc(id)}/versions/${enc(v)}/restore`, { as: "agent", name: AGENT, ...(base ? { base } : {}) });
       return show(r, r.unchanged ? `${v} is the current version already` : `restored ${v}: a new version ${r.version}`);
     }
 

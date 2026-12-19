@@ -3,16 +3,39 @@
 // page; the count says which page a match is on.
 //
 // source: {search(q) -> Promise<[{label, pageName?, go()}]>}
+// open(q, {score?, tries?}): opened for words already known (a search that led here): they're typed in, and the match
+// shown is the one score(hit) rates highest. tries: look again this often, for a page still drawing its words.
 
 import { icon } from "./ui.js";
 import { K } from "./keys.js";
-import * as B from "./board-source.js";
 
 export function initFind(source) {
   const F = { el: null, hits: [], i: -1, q: "", seq: 0 };
 
-  function open() {
-    if (F.el) { F.el.querySelector("input").select(); F.el.querySelector("input").focus(); return; }
+  // A phone's keyboard stays down until the box is tapped, when the words came with the link.
+  const quiet = () => F.led && matchMedia("(hover: none) and (pointer: coarse)").matches;
+
+  async function open(q = null, { score = null, tries = 1 } = {}) {
+    F.led = q != null;
+    if (!F.el) build();
+    else if (q == null) { F.el.querySelector("input").select(); F.el.querySelector("input").focus(); }
+    if (q == null) return;
+    F.el.querySelector("input").value = q;
+    for (let i = 0; i < tries; i++) {
+      await run(q, false, 0, true);
+      if (F.hits.length || !F.el || F.q !== q) break;
+      if (i + 1 < tries) await new Promise((r) => setTimeout(r, 400));
+    }
+    if (!F.el || F.q !== q) return;
+    // Words this page has but can't show (a file behind a dashboard): no bar that says there are none.
+    if (!F.hits.length) { close(); return; }
+    let best = 0;
+    if (score) F.hits.forEach((h, i) => { if (score(h) > score(F.hits[best])) best = i; });
+    F.i = best - 1;
+    step(1);
+  }
+
+  function build() {
     const el = document.createElement("div");
     el.id = "find-bar";
     el.setAttribute("role", "search");
@@ -42,7 +65,8 @@ export function initFind(source) {
       if (f === "one") replace(false);
       if (f === "all") replace(true);
     });
-    input.focus();
+    input.addEventListener("pointerdown", () => { F.led = false; });
+    if (!quiet()) input.focus();
   }
 
   // Replace (a doc's words): a second row under the find box. Replace changes the match shown and goes to the next;
@@ -132,7 +156,7 @@ export function initFind(source) {
     F.i = (F.i + d + F.hits.length) % F.hits.length;
     count();
     try { F.hits[F.i].go(); } catch (e) { console.error(e); }
-    F.el?.querySelector("input")?.focus({ preventScroll: true });
+    if (!quiet()) F.el?.querySelector("input")?.focus({ preventScroll: true });
   }
 
   function count(text) {
@@ -146,22 +170,4 @@ export function initFind(source) {
   return { open, close, get isOpen() { return !!F.el; } };
 }
 
-// The words of a board file, element by element: [{src: path, words}] for each element with words of its own.
-export function boardWords(text) {
-  const root = B.parse(text);
-  const out = [];
-  const walk = (n, path) => {
-    B.kids(n).forEach((k, i) => {
-      const p = path.concat(i);
-      if (k.tag === "svg") return;
-      let own = "";
-      for (const c of k.children) if (c.text && !c.raw) own += B.decode(text.slice(c.start, c.end));
-      own = own.replace(/\s+/g, " ").trim();
-      if (own) out.push({ src: p, words: B.isLeaf(k) ? B.textOf(k, text) : own, tag: k.tag });
-      walk(k, p);
-    });
-  };
-  walk(B.bodyOf(root), []);
-  return out;
-}
-
+export { boardWords } from "./board-source.js";

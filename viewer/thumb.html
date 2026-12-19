@@ -7,7 +7,7 @@
   var q = new URLSearchParams(location.search);
   var src = q.get("src") || "", w = Number(q.get("w")) || 390, h = Number(q.get("h")) || 844, s = Number(q.get("s")) || 1;
   var x = Number(q.get("x")) || 0, y = Number(q.get("y")) || 0;   // a part of the board: moved so it is in the corner
-  if (src.charAt(0) !== "/" || src.charAt(1) === "/") return;
+  if (!/^\/[^\/\\\s]/.test(src)) return;
   var f = document.createElement("iframe");
   // A dashboard (/a/<id>?embed=1) is an app page of ours: it reads its data from the server.
   f.setAttribute("sandbox", /^\/a\/[^/?#]+\?embed=1(&theme=dark)?$/.test(src) ? "allow-scripts allow-same-origin" : "allow-scripts");

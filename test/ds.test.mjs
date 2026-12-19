@@ -463,7 +463,7 @@ test("the frame a preview runs in, the cover on the gallery card", async () => {
   } });
   const r = await call("GET", `/a/${id}/files/project/components/Button/preview.html?frame=dark`, null, { raw: true });
   const html = r.buf.toString();
-  assert.match(r.headers.get("content-security-policy"), /^script-src 'unsafe-inline' 'unsafe-eval' http:\/\/127\.0\.0\.1:\d+; sandbox allow-scripts /);
+  assert.match(r.headers.get("content-security-policy"), /^sandbox allow-scripts [a-z -]*; script-src 'unsafe-inline' 'unsafe-eval' http:\/\/127\.0\.0\.1:\d+$/);
   assert.match(html, /<html lang="en" data-theme="dark" class="oa-dark"/);
   assert.match(html, /<style id="oa-ds-tokens">[\s\S]*\[data-theme="dark"\][\s\S]*<\/style>/);
   // the ground under a preview is the system's own, so a frame taller than its preview shows no band
@@ -478,7 +478,7 @@ test("the frame a preview runs in, the cover on the gallery card", async () => {
   const card = (await call("GET", "/api/artifacts")).list.find((x) => x.id === id);
   assert.deepEqual({ ...card.thumbnail, src: card.thumbnail.src.replace(id, "ID") }, { board: "Cover", w: 960, h: 300, src: "/a/ID/files/project/components/Cover/preview.html?frame=light&cover=1" });
   const tc = (await call("GET", `/api/artifacts/${id}/ds/tokens.css`, null, { raw: true }));
-  assert.equal(tc.headers.get("access-control-allow-origin"), "*");
+  assert.equal(tc.headers.get("access-control-allow-origin"), "null");
 });
 
 test("versions: one a minute, authors named, restore brings the files back", async () => {

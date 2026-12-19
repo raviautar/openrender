@@ -10,6 +10,7 @@ import { initPanel } from "./panel.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, downloadBoardHtml, serverInfo } from "./share.js";
 import { openShortcuts, guidesOn, setGuides, K } from "./keys.js";
+import { bindPalette, openPalette } from "./palette-key.js";
 import { initTimer } from "./timer.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
@@ -20,6 +21,18 @@ const id = decodeURIComponent(location.pathname.split("/")[2] || "");
 const EXPORTING = new URLSearchParams(location.search).has("export");
 // ?embed=1: a dashboard's page alone, for its gallery picture (lib/thumbs.mjs).
 const BARE = new URLSearchParams(location.search).get("embed") === "1";
+// ?find=<words>&cell=<B4>&near=<words around them>: opened from a search (lib/search.mjs), at the match.
+const FOUND = (() => {
+  const u = new URL(location.href), q = u.searchParams.get("find");
+  if (!q) return null;
+  const out = { q, cell: u.searchParams.get("cell"), near: u.searchParams.get("near") };
+  const m = /^#(artboard|slide)-(.+)$/.exec(decodeURIComponent(u.hash));
+  if (m) out[m[1]] = m[2];
+  // The link is for opening it once: a reload, or the address copied on, is the render itself.
+  for (const k of ["find", "cell", "near"]) u.searchParams.delete(k);
+  history.replaceState(null, "", u.pathname + u.search + u.hash);
+  return out;
+})();
 let A = null;            // the artifact
 // Where Home goes: "/" here, Your renders on the hosted site (its /api/info says so with home).
 let HOME = "/", HOSTED = false;
@@ -167,7 +180,7 @@ async function start() {
     const mod = await import("./code.js");
     design = await mod.startCode(A, { threads, chat: () => chat, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
-    find = { open: () => design.find() };
+    find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else {
     showStageMessage(`${TYPES[A.type]?.label || A.type} arrive in a later cycle`, "This kind of artifact cannot be shown yet.");
   }
@@ -177,6 +190,18 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+  if (FOUND && find) showFound();
+}
+
+// Opened from a search: the find bar holds its words, and the page is at the match it was opened for. A dashboard's
+// words are drawn a moment later, from its data.
+function showFound() {
+  const flat = (s) => String(s || "").replace(/[\s·￼]+/g, " ").trim().toLowerCase();   // a table's cells are joined one way there, another here
+  const near = flat(FOUND.near);
+  const score = (h) => (near && flat(h.label).includes(near) ? 4 : 0)
+    + (FOUND.cell && String(h.label).startsWith(`${FOUND.cell}: `) ? 2 : 0)
+    + ((FOUND.artboard && h.file === FOUND.artboard) || (FOUND.slide && h.slide === FOUND.slide) ? 2 : 0);
+  find.open(FOUND.q, { score, tries: A.type === "data" ? 8 : 1 });
 }
 
 // ?version=<v>: this page in versions.js's frame, showing that version read-only.
@@ -251,7 +276,7 @@ async function findInDesign(q, D) {
     // The board's own name: found, it is selected and shown.
     const name = b.title || file.replace(/\.dc\.html$/, "");
     if (name.toLowerCase().includes(needle)) {
-      perPage.get(page)?.push({ label: name, y: b.y, x: b.x, page, go: () => {
+      perPage.get(page)?.push({ label: name, file, y: b.y, x: b.x, page, go: () => {
         onPage(page);
         D.inside?.exit();
         D.showBoard(file);
@@ -261,7 +286,7 @@ async function findInDesign(q, D) {
     if (!texts[i]) return;
     for (const w of boardWords(texts[i])) {
       if (!w.words.toLowerCase().includes(needle)) continue;
-      perPage.get(page)?.push({ label: `${b.title || file}: ${w.words}`, y: b.y, x: b.x, page, go: async () => {
+      perPage.get(page)?.push({ label: `${b.title || file}: ${w.words}`, file, y: b.y, x: b.x, page, go: async () => {
         onPage(page);
         D.E.select([]);
         D.showBoard(file);
@@ -370,9 +395,24 @@ function renderBar() {
   }
   $("#more-btn").hidden = false;
   if (A.type === "doc") design?.renamed?.(A.title);
+  renderBase();
+}
+
+// What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
+// A phone's bar has no room: there it's under Details in the ··· menu (details.js).
+function renderBase() {
+  let el = $("#based-on");
+  const b = A.basedOn;
+  if (!b) { el?.remove(); return; }
+  if (!el) { el = document.createElement("span"); el.id = "based-on"; el.className = "based-on"; $(".title-wrap").after(el); }
+  el.innerHTML = `Based on ${b.url ? `<a href="${esc(b.url)}">${esc(b.title)}</a>` : `<span>${esc(b.title)}</span>`}`;
+  el.title = b.url ? "" : "The original was deleted";
 }
 
 function bindBar() {
+  bindPalette(() => ({ here: A.id }));
+  $("[data-home]").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="jump-btn" aria-label="Search every render" aria-haspopup="dialog" data-tip="Search every render  ${K("⌘K")}">${icon("search", 16)}</button>`);
+  $("#jump-btn").addEventListener("click", () => openPalette({ here: A.id }));
   $("#title-btn").addEventListener("click", startRename);
   $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
@@ -591,6 +631,8 @@ async function pushSystem() {
 
 function onEvent(evt) {
   if (evt.id !== id) {
+    // The one this is based on was renamed, deleted or brought back.
+    if (A.basedOn && evt.id === A.basedOn.id && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();
     if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/)/.test(x)))) systemSoon();
     design?.onOther?.(evt);
     return;

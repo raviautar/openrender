@@ -239,5 +239,6 @@ export function detailsItems(A, opts = {}) {
   if (opts.pins) items.push({ label: opts.pins.hidden() ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => opts.pins.set(!opts.pins.hidden()) });
   if (opts.toolbar) items.push({ label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "toolbarIcon", hint: K("⌥⌘."), onSelect: () => hideToolbar(!toolbarHidden()) });
   if (opts.extra?.length) items.push("-", ...opts.extra);
+  if (A.basedOn) items.push("-", { label: `Based on ${A.basedOn.title}`, icon: "copy", disabled: !A.basedOn.url, onSelect: () => { location.href = A.basedOn.url; } });
   return items;
 }
