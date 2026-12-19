@@ -179,3 +179,19 @@ test("the People list of a cell has each person once, by their name", async () =
   assert.equal((await p.cells()).A1, "jane");
   await done();
 });
+
+// The cell's own menu, on the cell the selection is on.
+function cellMenu(a) {
+  shown(a);
+  const b = p.page.agentView.box(p.page.agentView.range(a));
+  click(".sg-scroll", "contextmenu", { clientX: b.x + 3, clientY: b.y + 3 });
+}
+
+test("the values to filter a column by are the ones in its rows, not in its total", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["West", 1], ["East", 2], ["West", 3], ["Total", "=SUM(B2:B4)"]] }, { op: "table.add", id: "t1", range: "A1:B5" }]);
+  cellMenu("A2");
+  click(button("Filter"));
+  click(button("Filter by this column"));
+  assert.deepEqual([...document.querySelectorAll(".sx-vals label")].map((l) => l.textContent.trim()), ["East1", "West2"]);
+  await done();
+});

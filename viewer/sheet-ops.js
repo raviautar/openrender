@@ -1732,7 +1732,8 @@ export function filterTest(f) {
   return (v, text) => tests.every((t) => t(v, text));
 }
 
-// show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide.
+// show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide: rows at the bottom of a table
+// that add up the ones above stay.
 export function filteredRows(sheet, sid, show) {
   const hidden = new Set();
   for (const t of sheet.tables || []) {
@@ -1742,7 +1743,8 @@ export function filteredRows(sheet, sid, show) {
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const tests = Object.entries(t.filters || {}).map(([k, f]) => [g.c1 + Number(k), filterTest(f)]);
     const q = t.query ? String(t.query).toLowerCase() : null;
-    for (let r = r0; r <= g.r2; r++) {
+    const last = lastDataRow(sheet, g, r0);
+    for (let r = r0; r <= last; r++) {
       let ok = true;
       for (const [c, test] of tests) { const s = show(sid, r, c); if (!test(s.value, s.text)) { ok = false; break; } }
       if (ok && q) { ok = false; for (let c = g.c1; c <= g.c2; c++) if (String(show(sid, r, c).text || "").toLowerCase().includes(q)) { ok = true; break; } }

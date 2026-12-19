@@ -8,7 +8,7 @@ import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
-import { tableAt, mergeAt, regionAround } from "./sheet-ops.js";
+import { tableAt, mergeAt, regionAround, lastDataRow } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -812,7 +812,7 @@ export function createMenus(X) {
     const c = g.c1 + k;
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const counts = new Map();
-    for (let r = r0; r <= g.r2; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
+    for (let r = r0, last = lastDataRow(G.sheet(), g, r0); r <= last; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
     const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const f = t.filters?.[k] || {};
     const shown = new Set(f.values || values);
