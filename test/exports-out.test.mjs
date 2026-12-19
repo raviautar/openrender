@@ -97,7 +97,8 @@ test("Word: a picture in a line of words and an SVG are in the file", chrome, as
 
 test("PDF: a long word doesn't make the whole doc smaller, or go past the paper", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "doc", title: "Long" }), pdf = `/api/artifacts/${a.id}/doc/export?format=pdf`;
-  const scaleOf = (b) => { for (const m of b.toString("latin1").matchAll(/stream\r?\n/g)) { try { const s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"), k = /^\s*([\d.]+) 0 0 -[\d.]+ [\d.]+ [\d.]+ cm/.exec(s); if (k) return Number(k[1]); } catch {} } return null; };
+  // (The page's own scale, then how big the doc is drawn on it.)
+  const scaleOf = (b) => { for (const m of b.toString("latin1").matchAll(/stream\r?\n/g)) { try { const s = zlib.inflateSync(b.subarray(m.index + m[0].length), { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("latin1"), k = /^\s*[\d.]+ 0 0 -[\d.]+ [\d.]+ [\d.]+ cm\s+q\s+([\d.]+) 0 0 /.exec(s); if (k) return Number(k[1]); } catch {} } return null; };
   await api("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "Short.\n" });
   const was = scaleOf(await bytes(pdf));
   assert.ok(was > 0);
