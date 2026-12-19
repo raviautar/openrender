@@ -7,8 +7,10 @@ const SECURE = [
   { key: "referrer-policy", value: "strict-origin-when-cross-origin" },
   { key: "permissions-policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
-// On every page and API answer: only this site's own pages may frame it. A render's own files (/a/<id>/files/ and the
-// like) are left out: a board's sandboxed frame has no origin, and a board may frame another file of its render.
+// On every page: only this site's own pages may frame it. A render's own files (/a/<id>/files/ and the
+// like) are left out: a board's sandboxed frame has no origin, and a board may frame another file of its render. So are
+// the API and /_blob/, which send files too: a header set here wins over the route's own, and would take away the
+// sandbox a render's HTML or SVG is sent with (lib/http.mjs).
 // No script-src: Next's inline scripts would need a nonce, which a static page can't have.
 const FRAMES = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
 const framed = (csp: string) => [{ key: "x-frame-options", value: "SAMEORIGIN" }, { key: "content-security-policy", value: csp }];
@@ -43,7 +45,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURE },
-      { source: "/:path((?!a/).*)", headers: framed(`${FRAMES}; form-action 'self'`) },
+      { source: "/:path((?!a/|api/|_blob/).*)", headers: framed(`${FRAMES}; form-action 'self'`) },
       // A render's page: its frames inherit its policy, and a form in a dashboard may post elsewhere.
       { source: "/a/:id", headers: framed(FRAMES) },
       { source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] },

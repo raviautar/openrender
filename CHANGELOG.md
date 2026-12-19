@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Safer on your machine: other websites open in your browser can no longer read, change or delete your renders through the local server, and a name pointed at your computer gets no answer. If you reach OpenRender under a name of your own, set `OPENRENDER_PUBLIC_URL` or list it in `OPENRENDER_ALLOWED_HOSTS`.
+- `OPENRENDER_ACCESS_TOKEN` (off by default) asks everyone for a token, for a server a proxy puts within others' reach.
+- A render's HTML or SVG opened on its own runs in a sandbox, apart from the app. Links that lead out of a render's folder are not followed.
+- Dashboard sources refuse private addresses however they are written, and a source's headers don't follow a redirect to another site. Testing a changed source that reads from somewhere new asks you to save it first.
 - Designs export more: the whole design as one PDF (a page of the PDF per page of the design), and several selected boards at once as a .zip of PNGs. PNGs stay at 2x when they fit.
 - Designs, smaller things: toasts sit above the bottom tool bar instead of over its tools; the zoom menu's names and keys match the shortcuts (⌘+, ⌘−, Fit artboards ⇧1) and it has Zoom to selection; Move to page has New page; deleting the page you're on opens the one that took its place, not the first; Play on canvas shows only for boards that do something when clicked; Resolve all asks first when there's more than one comment.
 - Version history on a design says what changed in each version, under who made it: "2 boards moved · 1 note added, on Home", "page \"Power test\" added", "1 board edited".

@@ -38,6 +38,9 @@ const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheet
 
 const wanted = new URL(process.env.OPENRENDER_URL || `http://127.0.0.1:${DEFAULT_PORT}`);
 const local = ["127.0.0.1", "localhost", "[::1]"].includes(wanted.hostname);
+// A server that asks for an access token (OPENRENDER_ACCESS_TOKEN, lib/gate.mjs) gets it with every request.
+const TOKEN = (process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
+const AUTH = TOKEN ? { authorization: `Bearer ${TOKEN}` } : {};
 let base = wanted.origin;
 let linkBase = null;
 let own = null;           // the server started in this process, if any
@@ -50,7 +53,7 @@ const PROBE_MS = (process.env.OPENRENDER_PROBE_MS || "2000,3000,5000").split(","
 async function answers(url, tries = PROBE_MS) {
   for (const ms of tries) {
     try {
-      const res = await fetch(url + "/api/artifacts", { signal: AbortSignal.timeout(ms) });
+      const res = await fetch(url + "/api/artifacts", { signal: AbortSignal.timeout(ms), headers: AUTH });
       if (!res.ok) return false;
       return Array.isArray(await res.json());
     } catch (e) {
@@ -130,7 +133,7 @@ const client = {
     let res;
     const send = () => fetch(base + p, {
       method,
-      headers: body == null ? {} : { "content-type": type || "application/json" },
+      headers: { ...AUTH, ...(body == null ? {} : { "content-type": type || "application/json" }) },
       body: body == null ? undefined : (type ? body : JSON.stringify(body)),
     });
     try {
