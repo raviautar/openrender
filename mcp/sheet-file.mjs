@@ -63,6 +63,7 @@ export function sheetImported(r, link, { undo = "To take it back: undo_change" }
     ...(r.notEmpty ? [`“${r.notEmpty}” holds something, so the file has a tab of its own.`] : []),
     ...(r.renamed?.length ? [`Taken already, so named differently here: ${r.renamed.map((x) => `${x.tab ? "tab" : "name"} “${x.tab || x.name}” is now “${x.now}”`).join(", ")}.`] : []),
     ...(r.odd ? [`Stayed text in a column of numbers or dates, so a sum leaves ${r.odd.length + (r.oddMore || 0) === 1 ? "it" : "them"} out: ${r.odd.map((x) => `${x.at} “${x.says}”`).join(", ")}${r.oddMore ? ` and ${r.oddMore} more` : ""}.`] : []),
+    ...(r.note ? [r.note] : []),
     ...(r.abroad ? [`Many cells stayed text that read as another country's way of writing numbers or dates (${r.abroad.slice(0, 3).map((x) => `“${x}”`).join(", ")}), and a date that did come in may have its day and month the wrong way round. Say the file's country first (edit_sheet ${JSON.stringify({ id: r.id, ops: [{ op: "book.update", locale: "nl-NL" }] })}, for a Dutch one), then bring the file in again with this id and delete the tab “${r.sheets[0].name}”.`] : []),
     ...(left.length ? ["What didn't come in as it is in the file. Tell the user:", ...listed(left)] : []),
     ...(r.made ? [] : [`${undo[0].toUpperCase()}${undo.slice(1)}.`]),
