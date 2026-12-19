@@ -52,7 +52,8 @@ const HELP = `openrender: drive OpenRender from the shell (server at ${BASE}, se
   openrender doc-edit <id> [--tab t] [--suggest] [file|-]
                                            targeted edits from JSON: [{"find": "old", "replace": "new"},
                                            {"after_heading": "Risks", "insert": "- more"}, {"replace_section": "Goals",
-                                           "markdown": "..."}, {"append": "..."}]; --suggest makes them suggestions
+                                           "markdown": "..."}, {"fill": "Goals", "markdown": "..."} (a placeholder,
+                                           [[pending: Goals: ...]]), {"append": "..."}]; --suggest makes them suggestions
   openrender deck <id>                     a deck's slides, one per line: number, id, layout, words (--json for deck.json)
   openrender deck-ops <id> [file|-]        apply edits to a deck, from JSON: [{"op": "slide.add", "layout": "title", ...}]
                                            (the ops are listed at the top of viewer/deck-ops.js; slide.html takes the base

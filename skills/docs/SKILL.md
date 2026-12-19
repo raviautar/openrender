@@ -13,6 +13,16 @@ A doc is text in tabs, written in Markdown. The user types in it while you work.
 - `suggest_doc` when the user wrote the words, or asked for suggestions. It takes the same edits and lands each as a suggestion they accept or reject, made on the tab as it is now.
 - `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in. It takes the `base` that `get_doc` printed, and is refused when the tab changed since: read it again and redo your change on that.
 
+## Lay out first
+
+For a doc with more than a couple of parts, put the outline up before you write, so the user sees where it's going and can steer:
+
+1. `write_doc` with the headings and, under each, one placeholder on a line of its own: `[[pending: Goals: what we want this quarter]]`. The intent says what comes there, in a few plain words (one line, 200 characters at most). Give each its own.
+2. Fill them one by one: `edit_doc {id, edits: [{fill: "Goals", markdown: "..."}]}`. `fill` is the intent or the start of it. The rest of the doc stays as it is, also while the user types in it or another agent fills another part. The heading above is kept, so `markdown` can start with it or not.
+3. The result lists what is left in `stillToCome`. Never leave one behind at the end: fill it, or take it out with `markdown: ""`.
+
+The user sees a dashed "Still to come" box and can remove it. If your fill is refused because the placeholder isn't there, they didn't want that part: leave it out. Placeholders show in the doc and its version history, never in an export or a copy.
+
 ## Edits
 
 `edit_doc {id, tab?, edits}` applies a list in order, all or none:
@@ -20,6 +30,7 @@ A doc is text in tabs, written in Markdown. The user types in it while you work.
 - `{find, replace}`: exact text from the Markdown `get_doc` gave you. It must be there once, unless `all: true`. `replace: ""` removes it.
 - `{after_heading, insert}`: Markdown put right under that heading.
 - `{replace_section, markdown}`: everything under that heading, up to the next heading of its level or above. Start `markdown` with the heading to change the heading too.
+- `{fill, markdown}`: the placeholder with that intent, replaced by the Markdown.
 - `{append}`: Markdown at the end of the tab.
 
 A failed edit says why and changes nothing. Read again and retry.
@@ -36,6 +47,7 @@ CommonMark with GitHub task lists and tables, plus:
 | Toggle | `<details><summary>Title</summary>` then the inside, then `</details>`; `<details open>` starts it open |
 | Footnote | `words[^1]` and, at the end, `[^1]: the note` |
 | Table of contents | `[[toc]]` on its own line |
+| Placeholder | `[[pending: Goals: what we want]]` on its own line; a `]` or `\` in it gets a `\` before it |
 | Date | `@2026-12-10` |
 | Dropdown | `[[select: Draft \| *Review \| Done]]`; the `*` marks the chosen one |
 | Picture, video | `![alt](assets/x.png)`, `![video](assets/clip.mp4)`; put the file there with `write_file` |

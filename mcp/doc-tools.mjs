@@ -3,6 +3,8 @@
 // so the person's open page shows each change at once and keeps their own words.
 
 import { contentHash } from "../lib/base.mjs";
+import { parseDoc } from "../viewer/doc-md.js";
+import { pendingIn } from "../viewer/doc-pending.js";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 
 const enc = encodeURIComponent;
@@ -13,12 +15,13 @@ const tab = str("The tab: its id (t1) or its title. Leave it out for the first t
 
 const edit = {
   type: "object",
-  description: "One edit. {find, replace}: exact text of the Markdown (copy it from get_doc), replaced; it must be there once unless all is true. {after_heading, insert}: Markdown put right under that heading. {replace_section, markdown}: the section under that heading (up to the next heading of its level or above) replaced; start markdown with the same heading to replace the heading too. {append}: Markdown added at the end.",
+  description: "One edit. {find, replace}: exact text of the Markdown (copy it from get_doc), replaced; it must be there once unless all is true. {after_heading, insert}: Markdown put right under that heading. {replace_section, markdown}: the section under that heading (up to the next heading of its level or above) replaced; start markdown with the same heading to replace the heading too. {fill, markdown}: the placeholder with that intent (or the only one starting with it) replaced by markdown; refused when it isn't there any more. {append}: Markdown added at the end.",
   properties: {
     find: str("Exact text to find in the tab's Markdown."), replace: str("What it becomes (\"\" removes it)."),
     all: { type: "boolean", description: "With find: replace every place it is." },
     after_heading: str("A heading's words, e.g. Risks."), insert: str("Markdown to put under that heading."),
-    replace_section: str("A heading's words: the section to replace."), markdown: str("The section's new Markdown."),
+    replace_section: str("A heading's words: the section to replace."), markdown: str("With replace_section: the section's new Markdown. With fill: what goes where the placeholder is (its heading isn't repeated; \"\" takes the placeholder away)."),
+    fill: str("A placeholder's intent, or the start of it, e.g. Goals: the part to write now."),
     append: str("Markdown to add at the end of the tab."),
   },
   additionalProperties: false,
@@ -33,12 +36,12 @@ export const DOC_TOOLS = [
   },
   {
     name: "write_doc",
-    description: "Replace a whole tab with your Markdown. Read the tab first (get_doc): your write is refused when the user changed it since you read it, so their words are never lost; read it again and redo your change. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab.",
+    description: "Replace a whole tab with your Markdown. Read the tab first (get_doc): your write is refused when the user changed it since you read it, so their words are never lost; read it again and redo your change. The user's open page takes it in without losing what they are typing. For a change to part of a tab, edit_doc is safer. tab: \"new\" with title adds a tab. For a longer doc, write the headings first with a line [[pending: Goals: what we want this quarter]] where each part goes (a short intent, on a line of its own): the user sees what is still to come, can remove one, and no export has them. Then fill them one by one with edit_doc. The result lists the ones left in stillToCome.",
     inputSchema: obj({ id, tab: str("The tab (id or title), or \"new\" to add one. Leave it out for the first tab."), title: str("With tab: \"new\": the new tab's title."), markdown: str("The tab's whole Markdown."), base: baseArg("the tab", "get_doc") }, ["id", "markdown"]),
   },
   {
     name: "edit_doc",
-    description: "Change part of a tab: find and replace exact text, insert under a heading, replace a section, or append. Applied to the latest text on the server, so the user's edits elsewhere stay.",
+    description: "Change part of a tab: find and replace exact text, insert under a heading, replace a section, fill a [[pending: …]] placeholder, or append. Applied to the latest text on the server, so the user's edits elsewhere stay. The result lists the placeholders left in stillToCome: fill them all, or take out the ones that won't be written, before you say the doc is done.",
     inputSchema: obj({ id, tab, edits }, ["id", "edits"]),
   },
   {
@@ -90,6 +93,9 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     if (!Array.isArray(list) || !list.length) throw new ToolError("edits is a list with at least one edit, e.g. [{\"find\": \"old words\", \"replace\": \"new words\"}]");
   }
 
+  // What is left to write in a tab, for the result of a write; nothing when no placeholder is left.
+  const toCome = (md) => { const left = pendingIn(parseDoc(md)).map((p) => p.intent); return left.length ? { stillToCome: left } : {}; };
+
   const handlers = {
     async get_doc({ id: aid, tab: t, suggestions }) {
       const a = await docOf(aid);
@@ -136,7 +142,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
         throw e;
       }
       const hash = seen.wrote(aid, `doc/${tid}.md`, contentHash(markdown));
-      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, url: artifactLink(aid) });
+      return pretty({ tab: tid, written: !r.unchanged, version: r.version, base: hash, ...toCome(markdown), url: artifactLink(aid) });
     },
 
     async edit_doc({ id: aid, tab: t, edits: list }) {
@@ -145,7 +151,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, client: "mcp", ...as() });
       seen.advance(aid, `doc/${tid}.md`, r.before, r.base);
-      return pretty({ tab: tid, changed: r.changed, version: r.version, url: artifactLink(aid) });
+      const { markdown: now } = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
+      return pretty({ tab: tid, changed: r.changed, version: r.version, ...toCome(now), url: artifactLink(aid) });
     },
 
     async suggest_doc({ id: aid, tab: t, edits: list }) {
