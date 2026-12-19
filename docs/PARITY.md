@@ -87,7 +87,7 @@ browser yet.
 | Code files in any language, with colours | ✅ over 60 languages; any other is kept as plain text |
 | A switch between Preview and Code, copy the code, download the file | ✅ the code can be edited there and saves as you type (ours: Claude's docs show no editor for its pages) |
 | Errors shown on the page with their line, and a button that puts them in the chat | ✅ "Ask the agent to fix it" fills the message in; the person sends it |
-| The agent learns how its code ran | ✅ ours: `check_code` reads what the open page reported; nothing runs while no page is open |
+| The agent learns how its code ran | ✅ ours: `check_code` reads what the open page, or the run that takes the card's picture, reported |
 | Links and files a render wants to open or save ask the person first | ✅ |
 | Comments on a spot in the preview or on a line of the code | ✅ |
 | Versions, read-only view, restore | ✅ every agent write is a version of its own |
@@ -97,6 +97,8 @@ browser yet.
 | Create, read, edit, check and compare by an agent | ✅ MCP tools, CLI and the code skill |
 | Claude, storage, files and connectors inside a page | ⬜ |
 | Point at a part of the page and ask for a change there | 🟡 a comment on that spot, which the agent reads when asked |
+| A link to one spot of a page, `#name` | ✅ |
+| Code renders on the hosted site | ⬜ it says so when you try to make one |
 | Install as an app | ⬜ |
 | Embed code and a public link | ⬜ a local app |
 
