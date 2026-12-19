@@ -3,7 +3,7 @@
 // through the server's HTTP API as the agent, so the person's open page redraws at once.
 
 import { makeSeen } from "./seen.mjs";
-import { isStarterPage } from "../lib/dash-files.mjs";
+import { isStarterPage, replaces } from "../lib/dash-files.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -75,7 +75,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
   const pathOf = (w) => String(w?.path || "").replace(/^\/+|\/+$/g, "");
   const readCall = (aid, p) => { const m = /^drafts\/([^/]+)\//.exec(p); return `get_dashboard ${JSON.stringify({ id: aid, ...(m ? { draft: m[1] } : {}) })}`; };
 
-  // Each set and delete with the base it stands on: the one given, else what this agent last read. With neither, a
+  // Each write that replaces something, with the base it stands on: the one given, else what this agent last read. With neither, a
   // document that is there already is refused, and one that isn't must still not be there when the write lands.
   async function based(aid, writes) {
     let d = null;
@@ -83,7 +83,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
     const out = [], unread = [];
     for (const w of writes) {
       const p = pathOf(w);
-      if (!w || typeof w !== "object" || w.op === "update" || made.has(p)) { out.push(w); continue; }
+      if (!w || typeof w !== "object" || !replaces(w) || made.has(p)) { out.push(w); continue; }
       made.add(p);
       if (w.base != null) { out.push(w); continue; }
       const known = seen.get(aid, p);
@@ -152,7 +152,7 @@ export function makeDashTools({ client, artifactLink, agent, ToolError, seen = m
       const r = await client.call("POST", `${base(aid)}/write`, { writes: await based(aid, writes), client: "mcp", ...as() });
       // a whole write is what this agent knows now; an update only when it was made on what it had read
       for (const [p, h] of Object.entries(r.bases || {})) {
-        if (writes.filter((w) => pathOf(w) === p).some((w) => w.op !== "update")) seen.wrote(aid, p, h);
+        if (writes.filter((w) => pathOf(w) === p).some(replaces)) seen.wrote(aid, p, h);
         else seen.advance(aid, p, r.before?.[p], h);
       }
       const page = writes.some((w) => /^(drafts\/[^/]+\/)?(files|datasets)\//.test(w?.path || ""));

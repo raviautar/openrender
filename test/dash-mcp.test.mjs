@@ -166,3 +166,18 @@ test("a document whose file can't be read: get_dashboard shows its text, and onl
   await C.ok("edit_dashboard", set);
   assert.deepEqual(JSON.parse(fs.readFileSync(f, "utf8")), { sport: "Run", month: "2026-01" });
 });
+
+test("a page file written with update is a whole page too: refused over a change the agent hasn't read, its version kept apart", async () => {
+  const page = (text) => ({ op: "update", path: "files/index.html", data: { text } });
+  await C.ok("get_dashboard", { id });
+  const hand = (await api("GET", `/api/artifacts/${id}/dash`)).files["index.html"].replace("Club rides", "My own title");
+  await api("POST", `/api/artifacts/${id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: hand } }] });
+  const r = await C.tool("edit_dashboard", { id, writes: [page("<h1>Club rides</h1>")] });
+  assert.ok(r.isError);
+  assert.match(r.text, /files\/index\.html changed since it was read/);
+  assert.equal((await api("GET", `/api/artifacts/${id}/dash`)).files["index.html"], hand);
+  // and over HTTP with no base, what the person wrote a moment ago stays a version of its own
+  await api("POST", `/api/artifacts/${id}/dash/write`, { as: "agent", name: "Other", writes: [page("<h1>Other</h1>")] });
+  const vs = await api("GET", `/api/artifacts/${id}/dash/versions`);
+  assert.equal((await api("GET", `/api/artifacts/${id}/dash/versions/${vs[1].version || vs[1].id}`)).docs.files["index.html"], hand);
+});
