@@ -206,8 +206,8 @@ test("an Excel file here is held to less than on a laptop, and says so", async (
   const send = (cells) => ann.ask(h, "POST", `/api/artifacts/${s.id}/sheet/import?format=xlsx`, book(cells));
   const many = await send(Array.from({ length: UPLOADS.xlsx.cells + 1 }, (_, i) => `<c r="B${i + 1}"><v>${(i * 7919) % 99991}</v></c>`).join(""));
   assert.equal(many.status, 400);
-  assert.match(many.json.error, /Can't open this workbook: .*500,000 cells/);
+  assert.match(many.json.error, /Can't open this Excel file: .*500,000 cells/);
   const big = await send(" ".repeat(70 << 20));
-  assert.match(big.json.error, /Can't open this workbook: .*71 MB unpacked/);
+  assert.match(big.json.error, /Can't open this Excel file: .*71 MB unpacked/);
   assert.equal((await send('<c r="A1"><v>5</v></c>')).status, 200);
 });

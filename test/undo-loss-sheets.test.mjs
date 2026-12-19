@@ -78,7 +78,7 @@ test("a formula or a chart that reads an added row keeps it, unless the person s
 test("a name on a sheet the agent added is asked about before the sheet goes", () => {
   const s = story(GRID, ["agent", { op: "sheet.add", id: "ag", name: "Sum" }, set("A1", 5, "ag")], ["me", { op: "name.set", name: "Tot", ref: "Sum!A1" }]);
   const r = takeBack(s);
-  assert.deepEqual(r.asked, ["the sheet “Sum”"]);
+  assert.deepEqual(r.asked, ["the tab “Sum”"]);
   assert.equal(r.m.book.names.Tot, "Sum!$A$1");
 });
 
@@ -140,7 +140,7 @@ test("a column the agent made wider and the person hid: no question, the width g
 test("a table that can't come back, for the person made one there, is said", () => {
   const r = takeBack(story([...GRID, { op: "table.add", sheet: "s1", id: "t", range: "A1:B4" }], ["agent", { op: "table.remove", sheet: "s1", table: "t" }], ["me", { op: "table.add", sheet: "s1", id: "u", range: "A1:B3" }]));
   assert.deepEqual(r.S.tables.map((t) => t.id), ["u"]);
-  assert.match(r.notes[0], /does not come back/);
+  assert.match(r.notes[0], /doesn't come back/);
 });
 
 test("an agent's restore taken back: the order of the sheets, a name on a sheet it brought back, and a sheet's own name", () => {

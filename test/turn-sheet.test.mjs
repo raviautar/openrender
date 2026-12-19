@@ -106,7 +106,7 @@ test("what can't come along is named: a hidden sheet, colour rules, a chart that
     { op: "sheet.add", name: "Secret" }, { op: "cells.set", sheet: "Secret", at: "A1", values: [["x"]] }, { op: "sheet.hide", sheet: "Secret", hidden: true },
   ]);
   const r = T.turnInto(id, "data");
-  assert.match(r.left.join("\n"), /the hidden sheet “Secret”[\s\S]*the colour rules on “Sheet1”[\s\S]*in the chart “By quarter”/);
+  assert.match(r.left.join("\n"), /the hidden tab “Secret”[\s\S]*the colour rules on “Sheet1”[\s\S]*in the chart “By quarter”/);
   const p = await open(r.id);
   assert.match(p.text("#left"), /Not on this dashboard/);
   assert.equal(p.report().check.state, "passed", JSON.stringify(p.report().check.page));
