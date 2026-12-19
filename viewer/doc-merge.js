@@ -326,6 +326,11 @@ export function mergeText(base, mine, theirs) {
 // What I added goes, word by word, unless someone changed that word; what I took out comes back; what is theirs stays.
 function revertTokens(a, c, p) {
   const ac = kept(a, c), ap = new Map(shared(a, p));
+  // A space I typed before a word stays with that word, when they put words with a space of their own in front.
+  for (let i = a.length - 2; i >= 0; i--) {
+    const to = ac.get(i + 1);
+    if (isGap(a[i]) && ac.has(i) && !ap.has(i) && !ap.has(i + 1) && to - 1 > ac.get(i) && c[to - 1].t === a[i].t) ac.set(i, to - 1);
+  }
   const own = new Set(ac.values());
   // A break (the start of a block) I made goes, unless the block holds nothing of mine any more but words of theirs.
   const gone = new Set();
