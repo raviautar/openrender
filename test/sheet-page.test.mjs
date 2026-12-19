@@ -1,0 +1,83 @@
+// The sheet page keeping up with its server: what is on the screen is what is saved, whatever others do and however late
+// an answer comes.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { openSheet, $, net, type, shown, sleep, until, fire } from "./sheet-page.mjs";
+
+const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
+const isPost = (o) => o.method === "POST";
+let p = null;
+async function open(ops, x) { net.gate = null; p = await openSheet(ops, x); return p; }
+const done = async () => { net.gate = null; fire("online"); await sleep(100); await p.stop(); };
+after(() => setTimeout(() => process.exit(), 50));       // the page's own clocks
+
+// The page shows this, at the latest after some seconds (on a busy machine), and still a moment later.
+async function shows(now, want) {
+  await until(() => JSON.stringify(now()) === JSON.stringify(want), 20000).catch(() => {});
+  await sleep(100);
+  assert.deepEqual(now(), want);
+}
+
+test("a page opens with edits an earlier visit left, also when the server still can't take them", async () => {
+  const before = (a) => {
+    localStorage.setItem(`oa-unsaved:${a.id}:old`, JSON.stringify({ at: 1, batches: [{ id: "left-0001", ops: [{ op: "cells.set", at: "B1", values: [["left"]] }] }] }));
+    net.gate = (url, o, go) => (isPost(o) ? refusing() : go());
+  };
+  net.gate = null;
+  p = await openSheet([{ op: "cells.set", at: "A1", values: [["x"]] }], { before });
+  assert.equal(shown("B1"), "left");
+  net.gate = null;
+  fire("online");
+  await until(async () => (await p.cells()).B1 === "left");
+  await done();
+});
+
+test("an edit saved while the sheet is being read stays on the screen", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  let release, held = 0;
+  net.gate = async (url, o, go) => { const r = await go(); if (!isPost(o) && !held++) await new Promise((f) => { release = f; }); return r; };
+  p.page.refresh();
+  await until(() => release);
+  type("B1", "mine");
+  await until(async () => (await p.cells()).B1 === "mine");
+  await sleep(50);
+  release();
+  await sleep(150);
+  assert.equal(shown("B1"), "mine");
+  await done();
+});
+
+test("undo finds its cell after rows an agent put in while the page heard no events", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["a"], ["b"], ["c"]] }]);
+  type("A2", "mine");
+  await until(async () => (await p.cells()).A2 === "mine");
+  await p.agent([{ op: "rows.insert", at: 1, count: 2 }]);
+  await p.page.refresh();
+  p.page.history.undo();
+  await until(async () => (await p.cells()).A4 === "b");
+  assert.deepEqual(await p.cells(), { A3: "a", A4: "b", A5: "c" });
+  await done();
+});
+
+test("a change to a second tab shows, also when the first one's read was late enough to say so already", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["a"]] }, { op: "sheet.add", id: "s2", name: "Two" }]);
+  const one = await p.agent([{ op: "cells.set", sheet: "s1", at: "B1", values: [["one"]] }]), two = await p.agent([{ op: "cells.set", sheet: "s2", at: "B1", values: [["two"]] }]);
+  one.hear();
+  await sleep(100);
+  two.hear();
+  await shows(() => [shown("Sheet1!B1"), shown("Two!B1")], ["one", "two"]);
+  await done();
+});
+
+test("a copy of a tab that an agent changed just before shows what was saved", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["a"]] }]);
+  let release = null;
+  net.gate = async (url, o, go) => { if (isPost(o)) await new Promise((f) => { release = f; }); return go(); };
+  $(".sx-tab .caret").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+  [...document.querySelectorAll("button, [role=menuitem]")].find((b) => b.textContent.trim().startsWith("Duplicate")).dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+  await until(() => release);
+  (await p.agent([{ op: "cells.set", sheet: "s1", at: "B1", values: [["agent"]] }])).hear();
+  release();
+  await shows(() => [shown("'Sheet1 copy'!B1"), shown("Sheet1!B1")], ["agent", "agent"]);
+  await done();
+});

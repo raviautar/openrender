@@ -70,7 +70,7 @@ export function createPivotPanel(X) {
       el.className = "sx-pivot";
       el.setAttribute("aria-label", "Pivot table");
       document.body.append(el);
-      el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") e.target.blur(); });
+      el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Escape") close(); if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") e.target.blur(); });
       el.addEventListener("pointerdown", (e) => e.stopPropagation());
       el.addEventListener("change", (e) => onChange?.(e));
     }

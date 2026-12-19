@@ -407,7 +407,7 @@ export function createMenus(X) {
       });
     }
     input.addEventListener("input", render);
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") list.querySelector("button")?.click(); if (e.key === "Escape") { closePop(); X.focusSink(); } });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") list.querySelector("button")?.click(); if (e.key === "Escape") { closePop(); X.focusSink(); } });
     render();
     P.place();
     input.focus();
@@ -798,7 +798,7 @@ export function createMenus(X) {
     add(row({ label: "Remove table", icon: "trash", danger: true }), () => { closePop(); apply([{ op: "table.remove", table: t.id }]); });
     let qt = null;
     input.addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(() => apply([{ op: "filter.set", table: t.id, query: input.value.trim() || null }]), 250); });
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") { closePop(); X.focusSink(); } });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" || e.key === "Escape") { closePop(); X.focusSink(); } });
     P.place();
     input.focus();
   }
@@ -911,7 +911,7 @@ export function createMenus(X) {
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Add rule</button></div>`;
     document.body.append(d);
-    d.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") d.querySelector('[value="yes"]').click(); });
+    d.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter") d.querySelector('[value="yes"]').click(); });
     d.addEventListener("click", (e) => {
       const c = e.target.closest("[data-c]"); if (c) { fill = c.dataset.c; d.querySelectorAll("[data-c]").forEach((x) => x.classList.toggle("on", x === c)); return; }
       const b = e.target.closest(".actions button"); if (!b) return;
@@ -973,7 +973,7 @@ export function createMenus(X) {
     more.addEventListener("click", () => subBeside(more, moreItems));
     add(row({ label: "Quick chart", icon: "sparkle" }), () => { closePop(); addChart(null); });
     const input = P.el.querySelector("input");
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter" && input.value.trim()) { const v = input.value.trim(); closePop(); askAgent(`: make a chart. ${v}`); } if (e.key === "Escape") { closePop(); X.focusSink(); } });
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && input.value.trim()) { const v = input.value.trim(); closePop(); askAgent(`: make a chart. ${v}`); } if (e.key === "Escape") { closePop(); X.focusSink(); } });
     P.place();
   }
   function addChart(type) {

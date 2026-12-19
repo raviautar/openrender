@@ -70,7 +70,7 @@ A table: `{"type": "table", "rows": [["Option", "Cost", "Votes"], ["A", "12", "4
 - `update_items {id, items: [{id, ...fields}]}`. `null` removes a field. Moving a section (`x`, `y`) moves what is in it. `section: null` takes an item out of its section.
 - `connect {id, from, to, label?}` joins two items that are already there. Connectors leave and enter at the sides that face each other unless you name a side, and follow the items when the user moves them.
 - `remove_items {id, ids}`. A removed item's connectors go with it; what was in a removed section stays.
-- `whiteboard_ops {id, ops}` for anything else: `item.add`, `item.update`, `item.remove`, `page.add`, `page.update`, `page.remove`, `page.move`, `order.set`, `group`, `ungroup`. The list with each op's fields is at the top of `viewer/board-ops.js`.
+- `whiteboard_ops {id, ops}` for anything else: `item.add`, `item.update`, `table.cells`, `item.remove`, `page.add`, `page.update`, `page.remove`, `page.move`, `order.set`, `group`, `ungroup`. The list with each op's fields is at the top of `viewer/board-ops.js`.
 
 Every call is one batch: it lands whole or not at all, and an error says which item and why. Changes to `locked` items are refused.
 

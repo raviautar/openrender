@@ -104,7 +104,7 @@ export const BOARD_TOOLS = [
   },
   {
     name: "whiteboard_ops",
-    description: "Low-level: apply board ops to a whiteboard in one atomic batch, for what the other tools don't cover. Ops: item.add {id?, item, at?}, item.update {id, set} (null removes a field), item.remove {id}, page.add {page: {name, parent?}}, page.update {id, set} (set.parent nests it), page.remove {id, force?} (force also removes its items and subpages), page.move {id, at} (at: its place among its siblings), order.set {order}, group {ids, group?}, ungroup {ids | group}. If one op fails, none land.",
+    description: "Low-level: apply board ops to a whiteboard in one atomic batch, for what the other tools don't cover. Ops: item.add {id?, item, at?}, item.update {id, set} (null removes a field), table.cells {id, cells: {\"row,column\": text}} (from 0; the other cells stay), item.remove {id}, page.add {page: {name, parent?}}, page.update {id, set} (set.parent nests it), page.remove {id, force?} (force also removes its items and subpages), page.move {id, at} (at: its place among its siblings), order.set {order}, group {ids, group?}, ungroup {ids | group}. If one op fails, none land.",
     inputSchema: obj({ id, ops: { type: "array", items: { type: "object" }, description: "The ops." } }, ["id", "ops"]),
   },
 ];

@@ -1,0 +1,169 @@
+// OpenRender sheets: undo takes back what a batch of ops changed, and only that. Whatever an agent or another person
+// did meanwhile stays, also in the same cell (their value under your bold), table or chart.
+//
+// applySheetOps (sheet-ops.js) makes the undo list from these ops; the page sends them like any other:
+//   undo.sheet {sheet, was, now, at?}   was and now hold just the parts the batch changed: {cells: {A1: cell | null},
+//                                       cols: {B: {w} | null}, rows, frozen, tables: {<id>: table | null}, charts, cf,
+//                                       merges: {"A1:B2": true | null}, protectedRanges}. A part goes back to what it was
+//                                       where the sheet still has what the batch left there; at says where in its list a
+//                                       part that is put back goes
+//   undo.book {was, now}                the same for the workbook: {sheets: {<id>: {name, hidden, protected}}, names,
+//                                       locale, timeZone}
+//   undo.shift {sheet, axis, at, count} inserted rows or columns go (count < 0; refused when they hold something now),
+//                                       deleted ones come back
+//   undo.added {sheet, sum}             an added sheet goes; refused when it was worked in since (sum: sheetSum)
+//   undo.deleted {sheet, entry, after, data}   a deleted sheet comes back
+// Undoing one gives the ops that do it again, so redo is as careful.
+
+const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+export function same(a, b) {
+  if (a === b) return true;
+  if (a == null || b == null) return a == null && b == null;
+  if (typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => same(x, b[i]));
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[k], b[k])) return false;
+  return true;
+}
+
+// cur with what changed from was to now taken back, field by field; a field someone changed since stays.
+export function revert(cur, was, now) {
+  if (same(was, now)) return cur;
+  if (same(cur, now)) return clone(was);
+  if (!isObj(cur) || !isObj(was) || !isObj(now)) return cur;
+  const out = { ...cur };
+  for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    const v = revert(cur[k], was[k], now[k]);
+    if (v == null) delete out[k]; else out[k] = v;
+  }
+  return out;
+}
+// A cell: what it holds (a value or a formula) is one thing, its format and style are others.
+function revertCell(cur, was, now) {
+  if (same(cur, now)) return clone(was);
+  const part = (c) => { const { v, f, ...rest } = c || {}; return { holds: v == null && f == null ? null : { v, f }, ...rest }; };
+  const a = part(cur), b = part(was), c = part(now);
+  for (const x of [a, b, c]) if (!x.s) x.s = {};
+  const { holds, s, ...rest } = revert(a, b, c);
+  const out = { ...(holds?.f != null ? { f: holds.f } : holds?.v != null ? { v: holds.v } : {}), ...rest, ...(s && Object.keys(s).length ? { s } : {}) };
+  return Object.keys(out).length ? out : null;
+}
+
+// ---------- what changed, as the two sides of an undo.sheet or undo.book
+
+const LISTS = ["tables", "charts", "cf", "merges", "protectedRanges"];
+const keyOf = (x) => (typeof x === "string" ? x : String(x?.id ?? JSON.stringify(x)));
+function listMap(list) {
+  const m = new Map();
+  (list || []).forEach((x, i) => { let k = keyOf(x); while (m.has(k)) k += "#"; m.set(k, { x: typeof x === "string" ? true : x, i }); });
+  return m;
+}
+const filled = (o) => Object.keys(o).length > 0;
+
+// cells: the addresses to compare; meta: the rest too.
+export function diffSheet(was, now, { cells = [], meta = true } = {}) {
+  const w = {}, n = {}, at = {};
+  const put = (kind, k, a, b) => { (w[kind] ||= {})[k] = clone(a) ?? null; (n[kind] ||= {})[k] = clone(b) ?? null; };
+  for (const a of cells) if (!same(was.cells[a], now.cells[a])) put("cells", a, was.cells[a], now.cells[a]);
+  if (meta) {
+    for (const kind of ["cols", "rows", "frozen"]) {
+      const a = was[kind] || {}, b = now[kind] || {};
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!same(a[k], b[k])) put(kind, k, a[k], b[k]);
+    }
+    for (const kind of LISTS) {
+      const a = listMap(was[kind]), b = listMap(now[kind]);
+      for (const k of new Set([...a.keys(), ...b.keys()])) {
+        const x = a.get(k), y = b.get(k);
+        if (same(x?.x, y?.x)) continue;
+        put(kind, k, x?.x, y?.x);
+        if (x && !y) (at[kind] ||= {})[k] = x.i;
+      }
+    }
+  }
+  return filled(w) ? { was: w, now: n, ...(filled(at) ? { at } : {}) } : null;
+}
+const bookParts = (b) => ({
+  sheets: Object.fromEntries(b.sheets.map(({ id, ...s }) => [id, s])), names: b.names || {}, locale: b.locale ?? null, timeZone: b.timeZone ?? null,
+});
+export function diffBook(was, now) {
+  const a = bookParts(was), b = bookParts(now), w = {}, n = {};
+  for (const kind of ["sheets", "names"]) for (const k of new Set([...Object.keys(a[kind]), ...Object.keys(b[kind])])) {
+    if (same(a[kind][k], b[kind][k]) || (kind === "sheets" && (!a.sheets[k] || !b.sheets[k]))) continue;
+    (w[kind] ||= {})[k] = a[kind][k] ?? null; (n[kind] ||= {})[k] = b[kind][k] ?? null;
+  }
+  for (const k of ["locale", "timeZone"]) if (a[k] !== b[k]) { w[k] = a[k]; n[k] = b[k]; }
+  return filled(w) ? { was: w, now: n } : null;
+}
+
+// ---------- taking it back
+
+// S gets the parts of op back. setCell(a, cell) and meta() are told before a change; fits(kind, value) says whether a
+// part that was gone may come back (a merge over one made since may not). Returns whether anything changed.
+export function undoSheet(S, op, { setCell, meta, fits = () => true }) {
+  const was = op.was || {}, now = op.now || {};
+  let any = false;
+  const each = (kind, fn) => { for (const k of new Set([...Object.keys(was[kind] || {}), ...Object.keys(now[kind] || {})])) fn(k, was[kind]?.[k] ?? null, now[kind]?.[k] ?? null); };
+  each("cells", (a, w, n) => {
+    const cur = S.cells[a] ?? null, next = revertCell(cur, w, n);
+    if (!same(cur, next)) { any = true; setCell(a, next); }
+  });
+  let told = false;
+  const tell = () => { any = true; if (!told) { told = true; meta(); } };
+  for (const kind of ["cols", "rows", "frozen"]) each(kind, (k, w, n) => {
+    const cur = S[kind]?.[k] ?? null, next = kind === "frozen" ? revert(cur ?? 0, w ?? 0, n ?? 0) : revert(cur ?? {}, w ?? {}, n ?? {});
+    if (same(cur ?? (kind === "frozen" ? 0 : {}), next)) return;
+    tell();
+    S[kind] = { ...S[kind] };
+    if (isObj(next) && !filled(next)) delete S[kind][k]; else S[kind][k] = next;
+  });
+  // What goes, goes first, then what only changes: a part that comes back may take the place either leaves.
+  for (const kind of LISTS) for (const turn of ["goes", "changes", "comes"]) each(kind, (k, w, n) => {
+    if (turn !== (w == null ? "goes" : n == null ? "comes" : "changes")) return;
+    const map = listMap(S[kind]), cur = map.get(k);
+    const next = revert(cur?.x ?? null, w, n);
+    if (same(cur?.x ?? null, next)) return;
+    if (next != null && !cur && !fits(kind, next === true ? k : next)) return;
+    tell();
+    const list = (S[kind] || []).slice();
+    if (next == null) list.splice(cur.i, 1);
+    else if (cur) list[cur.i] = next === true ? k : next;
+    else list.splice(Math.min(op.at?.[kind]?.[k] ?? list.length, list.length), 0, next === true ? k : next);
+    S[kind] = list;
+  });
+  return any;
+}
+export function undoBook(book, op, nameFree) {
+  const was = op.was || {}, now = op.now || {};
+  let any = false;
+  const each = (kind, fn) => { for (const k of new Set([...Object.keys(was[kind] || {}), ...Object.keys(now[kind] || {})])) fn(k, was[kind]?.[k] ?? null, now[kind]?.[k] ?? null); };
+  each("sheets", (id, w, n) => {
+    const i = book.sheets.findIndex((s) => s.id === id);
+    if (i < 0) return;
+    const { id: _, ...cur } = book.sheets[i];
+    const next = revert(cur, w, n);
+    if (!next || same(cur, next) || (next.name !== cur.name && !nameFree(next.name, id))) return;
+    any = true;
+    book.sheets[i] = { id, ...next };
+  });
+  each("names", (k, w, n) => {
+    const cur = book.names[k] ?? null, next = revert(cur, w, n);
+    if (same(cur, next)) return;
+    any = true;
+    if (next == null) delete book.names[k]; else book.names[k] = next;
+  });
+  for (const k of ["locale", "timeZone"]) if (k in was || k in now) {
+    const next = revert(book[k] ?? null, was[k] ?? null, now[k] ?? null);
+    if (next !== (book[k] ?? null)) { any = true; book[k] = next; }
+  }
+  return any;
+}
+
+// What a sheet holds, as a short text: two that differ give different ones.
+export function sheetSum(S) {
+  const bag = (o) => Object.keys(o || {}).sort().map((k) => [k, sorted(o[k])]).filter(([, v]) => v != null && !(isObj(v) && !filled(v)));
+  const text = JSON.stringify([bag(S.cells), bag(S.cols), bag(S.rows), S.frozen?.rows || 0, S.frozen?.cols || 0, ...LISTS.map((k) => (S[k] || []).map(sorted))]);
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36) + text.length.toString(36);
+}
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);

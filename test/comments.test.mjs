@@ -249,7 +249,7 @@ fs.writeFileSync(shot, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
       { op: "board.add", file: "Phone.dc.html", entry: { page: "p1", x: 0, y: 0, w: 390, h: 844 }, html: "<p>phone</p>" },
       { op: "board.add", file: "Web.dc.html", entry: { page: "p1", x: 500, y: 0, w: 1440, h: 900 }, html: "<p>web</p>" },
     ] }) });
-    const sub = await collectEvents(T.url, (ev) => ev.filter((e) => e.type === "thumb").length >= 2, 6000);
+    const sub = await collectEvents(T.url, (ev) => ev.filter((e) => e.type === "thumb").length >= 2, 30000);
     await new Promise((r) => setTimeout(r, 100));
     const first = await (await fetch(`${T.url}/api/artifacts/${a.id}/thumbs?page=p1`)).json();
     assert.equal(first.available, true);

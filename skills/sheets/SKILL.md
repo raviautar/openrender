@@ -69,7 +69,7 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 
 The full list with every field is at the top of `viewer/sheet-ops.js`.
 
-A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data.
+A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`).
 
 ## Pivot tables
 
