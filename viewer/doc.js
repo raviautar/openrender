@@ -737,7 +737,7 @@ export async function startDoc(A, ctx) {
   return {
     E, side, bars,
     onChange,
-    flush, unsaved: () => !!D.unsaved,
+    flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
     refresh: async () => { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); },

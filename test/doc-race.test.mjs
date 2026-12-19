@@ -226,6 +226,7 @@ test("two windows on one tab, neither able to save: each keeps its own words, an
   net = offline;
   a.write(0, " From A.");
   await notSaved();
+  assert.equal(a.page.unsaved(), true);          // (undoing an agent's change waits for it, agent-live.js)
   const b = await open(D, { again: true });
   net = offline;
   b.write(1, " From B.");

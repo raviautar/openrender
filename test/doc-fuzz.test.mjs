@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDoc, serializeDoc, plainOf, blockKey } from "../viewer/doc-md.js";
 import { merge3 } from "../viewer/doc-merge.js";
+import { locateSpan } from "../viewer/doc-edits.js";
 import { run } from "./doc-sim.mjs";
 
 test("500 runs of two people and an agent writing at once over a bad network", async () => {
@@ -65,6 +66,14 @@ test("a space typed at the end of a line is no change: theirs comes in as it is,
 // ---------- Markdown: a text nobody edited is the same text
 
 const same = (md) => assert.equal(serializeDoc(parseDoc(md)), md, JSON.stringify(md));
+test("a comment on words an older version read with other space between them is still on them", () => {
+  const blocks = parseDoc("* **length(string)**<br />\n  Calculates the length of a string.\n\nOther words.\n");
+  const at = locateSpan(blocks, { quote: "length(string) Calculates the length of a string.", before: "", after: "", hint: 0, blockText: "length(string) Calculates the" });
+  assert.equal(at?.bi, 0);
+  assert.match(plainOf(blocks[0]).slice(at.start, at.end), /^length.*string\.$/s);
+  assert.equal(locateSpan(blocks, { quote: "length(string) Counts the length", before: "", after: "", hint: 0 }), null);
+});
+
 test("blocks that stand right under each other stay so, also after an edit further down", () => {
   for (const md of ["# Title\nWords right under it.\n- a\n- b\n\nMore.\n", "**Scores:**\n- A\n- B\n", "<!-- note -->\n[![x](https://a.io/b.png)](https://a.io)\n<!-- end -->\n", "- item\n  ```js\n  a = 1\n  ```\n- next\n", "Words\n| a | b |\n| --- | --- |\n| 1 | 2 |\nafter\n"]) {
     same(md);
