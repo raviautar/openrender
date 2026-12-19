@@ -548,7 +548,7 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
   for (const f of model.type.fonts) {
     const ext = (f.file.split(".").pop() || "").toLowerCase();
     const fmt = FONT_FORMAT[ext];
-    const url = `${fontBase}${f.file}`.replace(/"/g, "%22");
+    const url = `${fontBase}${f.file.replace(/["#?%]/g, encodeURIComponent)}`;
     const d = [`font-family: "${f.family}"`, `src: url("${url}")${fmt ? ` format("${fmt}")` : ""}`];
     if (f.weight) d.push(`font-weight: ${f.weight}`);
     if (f.style) d.push(`font-style: ${f.style}`);

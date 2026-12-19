@@ -531,6 +531,22 @@ test("a font's family, weight and style from its file's name", () => {
   ]) assert.deepEqual(fontFromName(name), { family, weight, style }, name);
 });
 
+test("a font whose name holds a # is found; base64 with a data: address in front is the file, and other text is refused", async () => {
+  const id = await newSystem("Names");
+  const r = await call("POST", `/api/artifacts/${id}/ds/files`, { files: {
+    "fonts/No#1 50%.woff2": { base64: `data:font/woff2;base64,${FONT.toString("base64")}` },
+    "tokens.json": JSON.stringify({ type: { fonts: [{ family: "No 1", file: "fonts/No#1 50%.woff2" }] } }),
+  } });
+  assert.equal(r.status, 200, r.error);
+  const css = (await call("GET", `/api/artifacts/${id}/ds/tokens.css`, null, { raw: true })).buf.toString();
+  const got = await call("GET", /url\("([^"]+)"\)/.exec(css)[1], null, { raw: true });
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.buf, FONT);
+  const bad = await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "assets/Logos/a.png": { base64: "https://example.invalid/a.png" } } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.error, /isn't base64/);
+});
+
 test("the frame a preview runs in, the cover on the gallery card", async () => {
   const id = await newSystem("Framed");
   await call("POST", `/api/artifacts/${id}/ds/files`, { files: {
