@@ -65,6 +65,12 @@
 - When a script in an artboard, a slide or a dashboard breaks, a small panel on it shows the message, with Ask the agent to fix it, which puts the details in the chat for you to send.
 - A page saved as a PNG could have empty artboards in it, most often on a big page. It waits for all of them now.
 - For agents: `export_artifact` and `import_design`, pictures as notes on a design, and `openrender export` and `openrender import`.
+- Dashboards keep what you do to them: words typed with the pencil wait while you're offline or signed out, Undo never goes over an agent's change, and on the hosted site an open dashboard no longer redraws under your typing every few seconds.
+- Dashboard numbers: the check reads figures as people write them (€, 1.2M, 12,5, 45%) and says a wrong or empty one; old figures are marked while a filter loads; a top 5 no longer starts with blanks; dividing by a filter in SQLite keeps its decimals; CSV files from Excel on Windows keep their letters, and one cut at 50,000 rows says so.
+- A downloaded dashboard holds its brand font and says which filter values it was saved with.
+- Design systems: edits go on top of what an agent wrote meanwhile and are sent again when a save fails; a slip in tokens.json never empties it; uploaded fonts load at their own weight, and colours and font names come out in a form a browser reads. A dashboard, deck or copy made with one keeps its look.
+- The version history of dashboards, design systems, docs and sheets has one version a minute however steadily you write, so what was written over is still there.
+- The hosted site: a board shows its uploads, its fonts and its design system's look. A render that loads badly, is deleted and brought back, or is saved by two people at once keeps all of it, and one you edit for hours goes on saving. When the site can't reach its storage it says so within seconds and keeps you signed in.
 
 ## 0.16.0, 16 December 2026
 
