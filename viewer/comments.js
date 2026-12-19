@@ -32,8 +32,8 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
   // Y0: the top of what shows (iOS scrolls the page up under a keyboard), so the card's buttons stay in sight.
   const clampY = (y) => Math.max(Y0 + GAP, Math.min(y, H - h - GAP));
   const right = s.x + PIN + 10, left = s.x - w - 10;
-  if (right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
-  if (left >= GAP) return { x: left, y: clampY(s.y - PIN - 6) };
+  if (right >= GAP && right + w <= W - GAP) return { x: right, y: clampY(s.y - PIN - 6) };
+  if (left >= GAP && left + w <= W - GAP) return { x: left, y: clampY(s.y - PIN - 6) };
   const x = Math.max(GAP, Math.min(s.x + PIN / 2 - w / 2, W - w - GAP));
   const below = s.y + GAP, above = s.y - PIN - GAP - h;
   if (below + h <= H - GAP) return { x, y: clampY(below) };
@@ -533,6 +533,9 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     d.told = false;     // folded again, the toast offers Discard again: the box itself has no way to drop it
     d.card.hidden = false;
     d.pin.classList.remove("kept");
+    // Its pin may be off the screen by now (asked about from a new comment somewhere else): the view goes there.
+    const p = draftPoint(), s = p && host.toScreen(p.x, p.y);
+    if (s && host.kind !== "slides" && !(s.x >= 0 && s.y >= PIN && s.x <= stage.clientWidth && s.y <= stage.clientHeight)) host.centerOn(p.x, p.y);
     place();
     d.ta.focus({ preventScroll: true });
   }
