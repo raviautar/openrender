@@ -639,6 +639,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.draft.card.remove();
     C.draft = null;
     store.set("new", null);
+    placeArea();          // its outline goes with it
   }
 
   const hasWords = () => !!(C.draft && C.draft.ta.value.trim());
