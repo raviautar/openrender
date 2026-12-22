@@ -33,7 +33,8 @@ function readSession(): { email: string } | null {
   }
 }
 
-export function Nav() {
+/** `plain`: the landing page's bar, flat on the page with plain links, and Local as a link instead of the switch. */
+export function Nav({ plain = false }: { plain?: boolean } = {}) {
   const path = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [away, setAway] = useState(false);
@@ -123,22 +124,22 @@ export function Nav() {
 
   return (
     <>
-      <div className={`nav-shell${away && !open ? " away" : ""}`}>
+      <div className={`nav-shell${plain ? " nav-plain" : ""}${away && !open ? " away" : ""}`}>
         <nav ref={navRef} className={`nav${scrolled ? " scrolled" : ""}`} aria-label="Main">
           <Link href="/" className="brand" aria-label="OpenRender home">
             <Mark />
             <span>OpenRender</span>
           </Link>
-          <div className={`toggle${activeToggle ? "" : " none"}`} ref={toggleRef}>
+          {!plain && <div className={`toggle${activeToggle ? "" : " none"}`} ref={toggleRef}>
             {pill && <span className="pill" style={{ left: pill.left, width: pill.width }} />}
             {productToggle.map((l) => (
               <Link key={l.href} href={l.href} aria-current={activeToggle === l.href ? "page" : undefined}>
                 {l.label}
               </Link>
             ))}
-          </div>
+          </div>}
           <div className="nav-links">
-            {mainNav.map((l) => (
+            {(plain ? [...mainNav, { label: "Run it locally", href: "/local" }] : mainNav).map((l) => (
               <Link key={l.href} href={l.href} aria-current={path === l.href ? "page" : undefined}>
                 <Wave>{l.label}</Wave>
               </Link>

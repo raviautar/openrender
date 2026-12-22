@@ -1,13 +1,21 @@
 import Link from "next/link";
-import { BigMark } from "./Logo";
+import { BigMark, Mark } from "./Logo";
 import { Icon } from "./Icon";
 import { Swap } from "./Swap";
 import { footer, legal, GITHUB } from "@/lib/site";
 
-export function Footer() {
+/** `plain`: the landing page's footer, the brand and the link columns, without the product tiles or the big wordmark. */
+export function Footer({ plain = false }: { plain?: boolean } = {}) {
   return (
-    <footer className="footer">
+    <footer className={`footer${plain ? " footer-plain" : ""}`}>
       <div className="wrap">
+        {plain && (
+          <Link href="/" className="brand footer-brand" aria-label="OpenRender home">
+            <Mark />
+            <span>OpenRender</span>
+          </Link>
+        )}
+        {!plain && <>
         <div className="footer-cols-head eyebrow">Products</div>
         <div className="products">
           <Swap
@@ -25,6 +33,7 @@ export function Footer() {
             </span>
           </Link>
         </div>
+        </>}
         <div className="footer-cols">
           {footer.map((col) => (
             <div key={col.title}>
@@ -39,10 +48,12 @@ export function Footer() {
             </div>
           ))}
         </div>
-        <div className="wordmark" aria-hidden="true">
-          <BigMark />
-          <span>OpenRender</span>
-        </div>
+        {!plain && (
+          <div className="wordmark" aria-hidden="true">
+            <BigMark />
+            <span>OpenRender</span>
+          </div>
+        )}
         <div className="footer-base">
           <nav aria-label="Legal">
             <span>© 2026 OpenRender · MIT licensed · made by agents, cheered on by humans</span>
