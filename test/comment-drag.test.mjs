@@ -113,11 +113,35 @@ test("a still click opens the comment; a wobble of a finger is still a tap", asy
   document.body.dispatchEvent({ type: "keydown", key: "Escape", bubbles: true, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
 });
 
-test("a finger drags a pin too; Escape in the middle of a drag puts it back", async () => {
-  sent.length = 0;
+test("a finger moves a pin only after holding still on it; one that moves at once pans, a second finger pinches", async () => {
+  // A swipe that starts on a pin: the design pans, the comment stays.
+  toDesign.length = 0; sent.length = 0;
   drag([700, 900], [260, 280], { pointerType: "touch" });
   await settle();
-  assert.equal(T.anchor.board, "Home.dc.html", "a finger moved it onto the board");
+  assert.equal(sent.length, 0, "the comment didn't move");
+  assert.ok(toDesign.includes("pointerdown") && toDesign.includes("pointermove"), "the design got the swipe");
+  // A pinch whose first finger is on a pin: both fingers are the design's.
+  toDesign.length = 0;
+  fire(pin(), "pointerdown", { clientX: 700, clientY: 900, pointerType: "touch", pointerId: 1 });
+  fire(stage, "pointerdown", { clientX: 500, clientY: 600, pointerType: "touch", pointerId: 2 });
+  fire(document.body, "pointermove", { clientX: 760, clientY: 960, pointerType: "touch", pointerId: 1 });
+  fire(document.body, "pointerup", { clientX: 760, clientY: 960, pointerType: "touch", pointerId: 1, buttons: 0 });
+  fire(stage, "pointerup", { clientX: 500, clientY: 600, pointerType: "touch", pointerId: 2, buttons: 0 });
+  await settle();
+  assert.equal(sent.length, 0, "a pinch never moves it");
+  assert.equal(toDesign[0], "pointerdown", "the first finger went to the design before the second");
+  // Held still for a moment, the pin lifts, and then it moves.
+  fire(pin(), "pointerdown", { clientX: 700, clientY: 900, pointerType: "touch" });
+  await new Promise((r) => realTimeout(r, 400));
+  assert.ok(pin().classList.contains("lifted"), "the pin lifts under the finger");
+  for (let i = 1; i <= 4; i++) fire(document.body, "pointermove", { clientX: 700 + (260 - 700) * i / 4, clientY: 900 + (280 - 900) * i / 4, pointerType: "touch" });
+  fire(document.body, "pointerup", { clientX: 260, clientY: 280, pointerType: "touch", buttons: 0 });
+  await settle();
+  assert.equal(T.anchor.board, "Home.dc.html", "a held finger moved it onto the board");
+  assert.ok(!pin().classList.contains("lifted"));
+});
+
+test("Escape in the middle of a drag puts the pin back", async () => {
   sent.length = 0;
   const was = { ...T.anchor };
   fire(pin(), "pointerdown", { clientX: 260, clientY: 280 });
