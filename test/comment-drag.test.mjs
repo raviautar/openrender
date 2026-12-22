@@ -44,12 +44,12 @@ const host = {
   onView() {}, onRender() {}, focusOpen: () => false,
   recordUndo: (step, label) => steps.push({ step, label }),
 };
-const msg = { id: "m1", author: { name: "Ravi", kind: "person" }, text: "Look here", at: new Date().toISOString() };
+const msg = { id: "m1", author: { name: "Sam", kind: "person" }, text: "Look here", at: new Date().toISOString() };
 const T = { id: "t1", kind: "comment", anchor: { board: "Home.dc.html", x: 20, y: 30, cx: 120, cy: 130 }, page: "p1", resolved: false, messages: [msg] };
 const sent = [];
 let refuse = false;
 const threads = {
-  state: { id: "art1", user: { name: "Ravi" } },
+  state: { id: "art1", user: { name: "Sam" } },
   comments: () => [T], thread: (id) => (id === "t1" ? T : null),
   moveAnchor: async (tid, anchor) => { sent.push([tid, anchor]); if (refuse) throw Object.assign(new Error("no"), { status: 500 }); return { ...T, anchor }; },
   create: async () => ({}), reply: async () => ({}), subscribe() {}, load: async () => {},
@@ -158,7 +158,7 @@ test("a right-drag on a pin still pans the design, and on a read-only render a d
 // ---------- the server
 
 let S;
-before(async () => { S = await startServer({ user: "Ravi" }); });
+before(async () => { S = await startServer({ user: "Sam" }); });
 after(async () => { await S?.stop(); });
 
 async function call(method, p, body) {
