@@ -4,6 +4,7 @@
 
 - Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
 - Docs on a phone: a diagram wider than the screen fades out at the side where there is more, so you can tell it scrolls.
+- Sort sorts plain lists again: a one-column list of words, and a task list where some rows have only a name, are sorted instead of "no rows of data here". A row like "Total Wine" with no amount yet is sorted with the others; a total needs a number.
 - A dashboard made from a sheet leads its headline with the number you would lead with: money over a quantity, a total over an average. "Lead with" under it switches the headline to another figure in one click.
 - Make table, the table a sheet makes by itself, sort, the import and Turn into read a sheet's lines the same way: a title line over the names is never taken as the names, and the import names a column by its own name ("Datum", not "Column A") when it asks about its dates.
 - Filling a formula down over a total leaves the total as it is and says so, instead of writing the formula over it; a row dragged right above a total is counted by it, as a row put in there is.
