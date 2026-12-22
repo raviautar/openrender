@@ -89,3 +89,22 @@ test("letters typed right after ⇧⌘K go into the search box, and after Esc ty
     }
   });
 });
+
+test("the / menu stays next to its line while the letters typed after / narrow it, also when it opened above the line", { skip, timeout: 60000 }, async () => {
+  await withDoc(async ({ b, sessionId, run, until, mouse, key, letter, url }) => {
+    await b.load(sessionId, url, { settle: 0 });
+    await until("document.querySelectorAll('.doc-editor .blk').length > 10", "the doc");
+    // The last line near the bottom of the window, so the whole list has no room under it.
+    await run(`(() => { const x = [...document.querySelectorAll('.doc-editor .blk')].at(-1); window.scrollBy(0, x.getBoundingClientRect().bottom - innerHeight + 90); })()`);
+    const at = await run(endOf("The end."));
+    await mouse(at.x, at.y);
+    await key("Enter", { text: "\r" });
+    await letter("/");
+    await until("document.querySelector('.doc-slash')", "the menu");
+    const gap = `(() => { const m = document.querySelector('.doc-slash').getBoundingClientRect(), c = getSelection().getRangeAt(0).getBoundingClientRect(); return m.top > c.top ? m.top - c.bottom : c.top - m.bottom; })()`;
+    assert.ok((await run(gap)) < 20, `opened ${await run(gap)}px from its line`);
+    for (const c of "cha") await letter(c);
+    await until("document.querySelectorAll('.doc-slash button').length && document.querySelectorAll('.doc-slash button').length < 4", "the list narrowed");
+    assert.ok((await run(gap)) < 20, `${await run(gap)}px from its line after "/cha"`);
+  });
+});

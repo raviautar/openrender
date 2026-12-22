@@ -236,7 +236,10 @@ export function initDocBars(ctx) {
     slash.q = q;
     slash.i = 0;
     renderSlash();
-    if (!slash.items.length && q.length > 3) closeSlash();
+    if (!slash.items.length && q.length > 3) return closeSlash();
+    // Placed again as it grows or shrinks: over the line it stays right above it (it kept the top of the whole list and
+    // hung far above the line once a few letters had narrowed it).
+    placeAtCaret(slash.el);
   }
   function slashKey(e) {
     if (!slash || e.isComposing || e.keyCode === 229) return false;      // a word being composed has the keys
