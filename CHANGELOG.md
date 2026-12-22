@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A sheet of thousands of rows with a chart stays smooth while an agent writes in it: a chart with more bars than pixels draws one bar per pixel, from the lowest to the highest value in it, and charts are drawn again just after a change instead of with it. Each change used to stop the page for about 150 ms.
 - Sort sorts plain lists again: a one-column list of words, and a task list where some rows have only a name, are sorted instead of "no rows of data here". A row like "Total Wine" with no amount yet is sorted with the others; a total needs a number.
 - A dashboard made from a sheet leads its headline with the number you would lead with: money over a quantity, a total over an average. "Lead with" under it switches the headline to another figure in one click.
 - Make table, the table a sheet makes by itself, sort, the import and Turn into read a sheet's lines the same way: a title line over the names is never taken as the names, and the import names a column by its own name ("Datum", not "Column A") when it asks about its dates.

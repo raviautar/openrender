@@ -270,9 +270,30 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     const k = stacked ? 1 : Math.max(1, bars.length);
     const inner = band * 0.72, bw = inner / k;
     const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
+    // More bars than pixels (thousands of rows): one bar per pixel, from the lowest to the highest value it stands for,
+    // with the rows it covers in its tip. It looks the same and draws in a moment instead of a sixth of a second.
+    const thin = !stacked && band * 0.72 / k < 1;
     d.series.forEach((s, si) => {
       if (over(s)) return;
       const at = bars.indexOf(s);
+      if (thin) {
+        if (s.hidden) return;
+        const slots = new Map();
+        s.values.forEach((v, i) => {
+          if (v == null) return;
+          const key = Math.floor(catPos(i)), x = slots.get(key);
+          if (!x) slots.set(key, { lo: Math.min(0, v), hi: Math.max(0, v), i1: i, i2: i, min: i, max: i });
+          else { x.lo = Math.min(x.lo, v); x.hi = Math.max(x.hi, v); x.i2 = i; if (v < s.values[x.min]) x.min = i; if (v > s.values[x.max]) x.max = i; }
+        });
+        const size = Math.max(1, Math.min(2, band * slots.size / Math.max(1, n)));
+        for (const [px, x] of slots) {
+          const p1 = valPos(x.lo), p2 = valPos(x.hi), off = px + (stacked ? 0 : at * size / k);
+          const tip = `<title>${esc(s.name)} · ${esc(d.labels[x.i1])}${x.i2 > x.i1 ? ` to ${esc(d.labels[x.i2])}` : ""}: ${x.min === x.max ? esc(said(s, x.min)) : `${esc(said(s, x.min))} to ${esc(said(s, x.max))}`}</title>`;
+          if (horizontal) out.push(`<rect x="${Math.min(p1, p2).toFixed(1)}" y="${off}" width="${Math.abs(p2 - p1).toFixed(1)}" height="${size}" fill="${color(si)}">${tip}</rect>`);
+          else out.push(`<rect x="${off}" y="${Math.min(p1, p2).toFixed(1)}" width="${size}" height="${Math.abs(p2 - p1).toFixed(1)}" fill="${color(si)}">${tip}</rect>`);
+        }
+        return;
+      }
       s.values.forEach((v, i) => {
         if (v == null) return;
         let a, b2;
