@@ -11,8 +11,27 @@ const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator
 export const isPaletteKey = (e, mac = MAC) => !e.defaultPrevented && !e.altKey && !e.isComposing && String(e.key).toLowerCase() === "k"
   && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey);
 
+// The palette's code comes the first time it's opened. Letters typed while it is on its way go into its box when it
+// opens, not lost and not into the page under it; Esc in that time leaves it closed.
 export async function openPalette(ctx = {}) {
-  try { (await import("./palette.js")).open(ctx); } catch (e) { toast("Couldn't open the search. Reload the page and try again.", { error: true }); }
+  let typed = "", gone = false;
+  const hold = (e) => {
+    if (e.isComposing || e.defaultPrevented) return;
+    const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plain && e.key.length === 1) typed += e.key;
+    else if (plain && e.key === "Backspace") typed = typed.slice(0, -1);
+    else if (e.key === "Escape") gone = true;
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  window.addEventListener("keydown", hold, true);
+  try {
+    const palette = await import("./palette.js");
+    window.removeEventListener("keydown", hold, true);
+    if (!gone) palette.open({ ...ctx, typed });
+  } catch (e) { toast("Couldn't open the search. Reload the page and try again.", { error: true }); }
+  finally { window.removeEventListener("keydown", hold, true); }
 }
 
 // context(): what the page knows when it opens: {here: the render's id, create(type), folders}

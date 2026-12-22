@@ -85,7 +85,7 @@ test("an import says what it could not be sure of, and a filled range reads its 
     const r = S.app.sheets.importFile(id, Buffer.from("Shop;Price;Date\nA;12,50;13/02/2026\nB;3,125;01/02/2026\nC;7,00;02/02/2026\n"), { format: "csv", name: "in.csv" });
     assert.equal(r.note, undefined);
     const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;
-    assert.deepEqual(rows.map((x) => [x.Price, x.Date]), [[12.5, "2/13/2026"], [3.125, "2/1/2026"], [7, "2/2/2026"]]);
+    assert.deepEqual(rows.map((x) => [x.Price, x.Date]), [[12.5, "13/02/2026"], [3.125, "01/02/2026"], [7, "02/02/2026"]]);   // the way the file writes them
     assert.match(S.app.sheets.importFile(id, Buffer.from("a,b\n1,1.234\n2,2.500\n"), { format: "csv", name: "b.csv" }).note, /Column B: the point in 1\.234/);
   } finally { await S.stop(); }
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
@@ -117,4 +117,30 @@ test("copied cells carry their values beside what they show", () => {
   }
   assert.equal(copiedCell(null), "");
   for (const bad of [null, "", "{}", "[1]", "x", "1e999"]) assert.equal(pastedCell(bad, "0"), null);
+});
+
+test("dates no cell of their column tells the order of are asked about, and kept the way the file writes them", async () => {
+  const csv = Buffer.from("Day,Shop,Total\n03-04-2026,  Utrecht ,10\n05-06-2026,Utrecht,20\n");
+  // a column read whole: 13-04 proves the day comes first, so 03-04 is 3 April, shown as the file writes it
+  const proven = readColumns([["Day"], ["03-04-2026"], ["13-04-2026"]], "en-US");
+  assert.deepEqual([proven.rows[1][0], proven.unsure], [{ v: toSerial(2026, 4, 3), fmt: "dd-mm-yyyy" }, []]);
+  // nothing proves it: unsure, and read the way it was asked
+  const open = readColumns([["Day"], ["03-04-2026"], ["05-06-2026"]], "en-US");
+  assert.deepEqual(open.unsure, [{ column: "Column A", example: "03-04-2026" }]);
+  assert.deepEqual(readColumns([["Day"], ["03-04-2026"]], "en-US", { order: "dmy" }).rows[1][0], { v: toSerial(2026, 4, 3), fmt: "dd-mm-yyyy" });
+  assert.deepEqual(readColumns([["Day"], ["03-04-2026"]], "en-US", { order: "mdy" }).rows[1][0], { v: toSerial(2026, 3, 4), fmt: "mm-dd-yyyy" });
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "In" }) })).json();
+    // the page asks first: nothing comes in until it knows
+    const asked = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/import?format=csv&name=in.csv&ask=1`, { method: "POST", body: csv })).json();
+    assert.deepEqual(asked, { ask: { dates: [{ column: "Column A", example: "03-04-2026" }] } });
+    assert.equal(S.app.sheets.rows(id).rows.length, 0);
+    const r = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/import?format=csv&name=in.csv&order=dmy`, { method: "POST", body: csv })).json();
+    const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;
+    // stray spaces come off, so it's one shop, and the import says so
+    assert.deepEqual(rows.map((x) => [x.Day, x.Shop]), [["03-04-2026", "Utrecht"], ["05-06-2026", "Utrecht"]]);
+    assert.match(r.note, /Spaces before or after the words in 1 cell were taken off/);
+    assert.doesNotMatch(r.note, /first/);
+  } finally { await S.stop(); }
 });
