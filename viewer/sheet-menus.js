@@ -8,6 +8,7 @@ import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
+import { headedBlock } from "./sheet-lines.js";
 import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, sortPlan } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
@@ -779,7 +780,7 @@ export function createMenus(X) {
   function makeTable() {
     const g = sel();
     const S = G.sheet();
-    let range = g.r1 === g.r2 && g.c1 === g.c2 ? regionAround(S, g.r1, g.c1) : X.clip(g);
+    let range = g.r1 === g.r2 && g.c1 === g.c2 ? headedBlock(S, regionAround(S, g.r1, g.c1), (r, c) => G.engine.value(G.sid, r, c)) : X.clip(g);
     if (range.r1 === range.r2 && range.c1 === range.c2 && !G.engine.value(G.sid, range.r1, range.c1)) range = { r1: g.r1, c1: g.c1, r2: g.r1 + 3, c2: g.c1 + 2 };
     if ((S.tables || []).some((t) => { const x = parseRange(t.range); return x && x.r2 >= range.r1 && x.r1 <= range.r2 && x.c2 >= range.c1 && x.c1 <= range.c2; })) { toast("These cells are in a table already"); return; }
     apply([{ op: "table.add", range: rangeText(range), own: true }]);

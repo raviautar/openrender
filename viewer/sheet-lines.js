@@ -4,6 +4,7 @@
 //
 //   linesOf(sheet, g, value, names) -> {titles, head, ask?, from, kind(r), totals, runs}
 //   fillCrosses(sheet, from, to, value, block) -> the total rows a fill down or up goes over
+//   headedBlock(sheet, block, value) -> the block from its names row down, for a table
 //     g        the block: {r1, c1, r2, c2}, 0-based
 //     value    (r, c) => what a cell gives (a number, words, a date as a number, or nothing)
 //     names    true or false once someone said whether the first row of two or more cells names the columns
@@ -27,7 +28,7 @@ export function linesOf(sheet, g, value, names) {
     const n = filled(r);
     if (!n) continue;
     const w = words(r);
-    if (n < 2) { if (w) continue; break; }          // a title over the table, or a lone number: the data start here
+    if (n < 2 && g.c2 > g.c1) { if (w) continue; break; }      // a title over the table, or a lone number: the data start here (one column wide, a word is its name)
     if (!w) { from = r; break; }
     const h = headed({ ...g, r1: r }, value);
     if (h === "yes" || (h === "maybe" && names === true)) { head = r; from = r + 1; } else if (h === "maybe" && names == null) { ask = r; from = r; } else from = r;
@@ -80,4 +81,11 @@ export function fillCrosses(sheet, from, to, value, b) {
   if (to.c1 !== from.c1 || to.c2 !== from.c2) return [];
   const g = { r1: Math.min(b.r1, to.r1), r2: Math.max(b.r2, to.r2), c1: Math.min(b.c1, to.c1), c2: Math.max(b.c2, to.c2) };
   return linesOf(sheet, g, value).totals.filter((r) => r >= to.r1 && r <= to.r2 && (r < from.r1 || r > from.r2));
+}
+
+// A block from its names row down: the title lines over it are not part of a table made of it.
+export function headedBlock(sheet, b, value) {
+  const lines = linesOf(sheet, b, value, true);
+  const r1 = lines.head ?? lines.from;
+  return r1 > b.r1 && r1 < b.r2 ? { ...b, r1 } : b;
 }
