@@ -657,6 +657,7 @@ function showThumb(it) {
     it.img = img;
   }
   if (it.img.getAttribute("src") !== url) it.img.src = url;
+  if (it.oldPicture !== undefined && it.oldPicture !== url) delete it.oldPicture;
   it.img.hidden = !!(it.frame && !it.loading);
   it.el.classList.add("has-thumb");
 }
@@ -690,7 +691,7 @@ export function onChange(path, evt = {}) {
   if (path === S.index || path === "" || path === S.boardDir.replace(/\/$/, "")) {
     // Our own edits are drawn already; the files they wrote reload when the server answers (a board changed from
     // inside, by inspect.js, is drawn already too).
-    if (evt.client === CLIENT) { if (evt.files?.length) thumbsSoon(); return; }
+    if (evt.client === CLIENT) { if (evt.files?.length) { thumbsSoon(); for (const f of evt.files) pictureOld(f); } return; }
     // A version restored: the steps before it don't apply to what is there now.
     if (evt.restored) { S.undo = []; S.redo = []; fire("undo"); keepHistory(); }
     clearTimeout(dataTimer);
@@ -722,12 +723,19 @@ function boardFileChanged(path) {
   if (!path.startsWith(S.boardDir) || !path.endsWith(".dc.html")) return;
   const file = path.slice(S.boardDir.length);
   thumbsSoon();          // its picture is taken again; the old one shows until the new one is in
+  pictureOld(path);
   fire("boardfile", file);
   const it = S.items.get(file);
   // Words being typed in it would go with a reload: it waits until they are written (on the board as it is now).
   if (it?.frame && api.inside?.state?.editing && api.inside.state.file === file) S.reloadAfterEdit = file;
   else if (it?.frame) reloadFrame(it);
   if (P?.file === file) P.reload();
+}
+// A board's file changed: its picture shows what it was until the new one is in, so a zoom keeps its live frame.
+function pictureOld(path) {
+  if (!path.startsWith(S.boardDir)) return;
+  const it = S.items.get(path.slice(S.boardDir.length));
+  if (it) it.oldPicture = S.thumbs[it.file] ?? null;
 }
 // The typing in an artboard is written: a reload it held back now happens (inspect.js edited).
 function editWritten(file) {
@@ -1129,7 +1137,8 @@ function keepCentre() {
 // While the zoom changes, a board that has a picture shows the picture instead of its live frame: the browser draws
 // every live frame anew at each new scale, which is most of the time a zoom took (5 live boards at 100%: 4 frames in
 // 10 over 17 ms, against 1 in 100 with the pictures). The frames come back once the zoom rests. A board being played
-// or with something selected inside stays live.
+// or with something selected inside stays live, and so does one without a picture or changed since its picture was
+// taken: a zoom never shows an empty board or one as it was before.
 const ZOOM_REST_MS = 200;
 const stillBoards = new Set();
 let stillTimer = null;
@@ -1139,6 +1148,7 @@ function zoomMoving() {
   if (EXPORTING) return;
   for (const it of S.boardsOnPage) {
     if (stillBoards.has(it) || !it.frame || it.loading || it.playing || it.pinned || !it.img?.complete || !it.img.naturalWidth) continue;
+    if (it.oldPicture !== undefined && it.oldPicture === S.thumbs[it.file]) continue;      // changed since its picture
     it.el.classList.add("still");
     stillBoards.add(it);
   }
