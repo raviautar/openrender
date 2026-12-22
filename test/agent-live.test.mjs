@@ -247,6 +247,34 @@ test("See what changed: each part with what was there before and after; a read-o
   await until(() => !document.querySelector("dialog.al-look"));
 });
 
+test("See what changed in a doc shows the words as they read, not their Markdown; a change of look only says so", async () => {
+  const P = await page();
+  await P.agent("Intro.", "Intro with **bold** words.");
+  await P.L.load(); await cardShows(P);
+  P.press("look");
+  let d = await until(() => { const x = document.querySelector("dialog.al-look"); return x?.querySelector(".al-text") && x; }, "the list");
+  assert.doesNotMatch(d.textContent, /\*\*/, d.querySelector(".al-text").textContent);
+  assert.match(d.querySelector(".al-text").textContent, /Intro with bold words\./);
+  fire(d.querySelector('[data-do="close"]'), "click");
+  await until(() => !document.querySelector("dialog.al-look"));
+  // Two writes of one agent are one change: what was there before the first.
+  await P.agent("Intro with **bold** words.", "Intro with **bold** words, two.");
+  await P.L.load(); await cardShows(P);
+  P.press("look");
+  d = await until(() => { const x = document.querySelector("dialog.al-look"); return x?.querySelector(".al-text") && x; }, "the list");
+  assert.equal(d.querySelector(".al-text").textContent, "Intro with bold words, two.");
+  assert.equal(d.querySelector(".al-text ins")?.textContent, " with bold words, two", "against the words before the first write");
+  fire(d.querySelector('[data-do="close"]'), "click");
+  await until(() => !document.querySelector("dialog.al-look"));
+  await P.agent("Intro with **bold** words, two.", "Intro with *bold* words, two.", "Another agent");
+  await P.L.load(); await cardShows(P);
+  P.press("look");
+  d = await until(() => { const x = document.querySelector("dialog.al-look"); return x?.querySelector(".al-text") && x; }, "the list");
+  assert.match(d.textContent, /Only how it looks changed/);
+  fire(d.querySelector('[data-do="close"]'), "click");
+  await until(() => !document.querySelector("dialog.al-look"));
+});
+
 // ---------- the other kinds: where the outlines go
 
 test("a design or a whiteboard: a box over each thing on this page, moved along with the view", () => {

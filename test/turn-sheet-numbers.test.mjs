@@ -56,6 +56,46 @@ test("subtotals and a grand total are no rows: in the middle, at the bottom, wor
   }
 });
 
+test("totals typed over the rows they add up are no rows: a grand total on top, a subtotal heading each region", async () => {
+  const S = "North|Anna|120 / North|Bram|180", T = "South|Cees|150 / South|Dirk|250", E = "East|Eva|100 / East|Femke|200";
+  for (const [shape, data] of [
+    ["grand total on top, subtotals under", `Region|Rep|Sales / Grand total||1000 / ${S} / North subtotal||300 / ${T} / South subtotal||400 / ${E} / East subtotal||300`],
+    ["grand total and subtotals on top", `Region|Rep|Sales / Grand total||1000 / North total||300 / ${S} / South total||400 / ${T} / East total||300 / ${E}`],
+    ["the grand total adds everything under it, halved", `Region|Rep|Sales / Grand total||=SUM(C3:C11)/2 / ${S} / North subtotal||300 / ${T} / South subtotal||400 / ${E} / East subtotal||300`],
+    ["subtotals on top, the grand total under", `Region|Rep|Sales / North total||300 / ${S} / South total||400 / ${T} / East total||300 / ${E} / Grand total||1000`],
+  ]) {
+    const p = await turned(data);
+    assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 400.", shape);
+    assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Sales by Region. South: 400; North: 300; East: 300."], shape);
+    assert.equal(p.rows[0], "North|Anna|120 / North|Bram|180 / South|Cees|150 / South|Dirk|250 / East|Eva|100 / East|Femke|200", shape);
+  }
+  // a name with a total word in it over rows that don't add up to it stays a row
+  assert.equal(await lede("Company|Sales / Total Energies|300 / Shell|100 / BP|250"), "Sales comes to 650 in all. The highest is Total Energies, with 300.");
+});
+
+test("a blank row between regions: every region is counted, its subtotals and the grand total are not", async () => {
+  const p = await turned("Region|Rep|Sales / North|Anna|120 / North|Bram|180 / North subtotal||=SUM(C2:C3) /  / South|Cees|150 / South|Dirk|250 / South subtotal||400 /  / East|Eva|100 / East|Femke|200 / East subtotal||=SUM(C10:C11) /  / Grand total||=C4+C8+C12");
+  assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 400.");
+  assert.equal(p.rows[0], "North|Anna|120 / North|Bram|180 / South|Cees|150 / South|Dirk|250 / East|Eva|100 / East|Femke|200");
+  assert.equal(p.also, undefined);
+  // without subtotals, a last region of one row too
+  assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  / East|Eva|100"), "Sales comes to 800 in all. The highest is South, with 400.");
+  // a row put in a region later, with a note under the sheet: the dashboard reads on past the blank rows
+  assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  /  / Notes", { later: [{ op: "rows.insert", at: 6, count: 1 }, { op: "cells.set", at: "A6", values: [["South", "Joe", 1000]] }] }), "Sales comes to 1,700 in all. The highest is South, with 1,400.");
+});
+
+test("what stands under a table after a blank row and isn't more of its rows stays out", async () => {
+  for (const [what, data, f] of [
+    ["a target under regions", "Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  / Target||5000"],
+    ["a target under subtotalled regions", "Region|Rep|Sales / North|Anna|120 / North|Bram|180 / North subtotal||=SUM(C2:C3) /  / South|Cees|150 / South|Dirk|250 / South subtotal||=SUM(C6:C7) /  / Target||5000"],
+    ["a target under two columns", "Region|Sales / North|300 / South|400 /  / Target|900"],
+    ["percentages under amounts", "Region|Sales / North|300 / South|400 /  / Growth|0.05 / Tax|0.21", { "B5:B6": "0%" }],
+  ]) assert.equal(await lede(data, { f }), "Sales comes to 700 in all. The highest is South, with 400.", what);
+  const p = await turned("Region|Sales / North|300 / South|400 / East|50 /  / Region|Costs / North|10 / South|30");
+  assert.equal(p.rows[0], "North|300 / South|400 / East|50");
+  assert.deepEqual(p.charts.length, 2);
+});
+
 test("a typed total is known by its word and its sum, in English, Dutch and German", async () => {
   for (const word of ["Total 2026", "Total", "Grand total", "Totaal", "Eindtotaal", "Gesamt", "Summe", "Totale"]) {
     assert.equal(await lede(`Region|Sales / North|100 / South|300 / East|200 / ${word}|600`), "Sales comes to 600 in all. The highest is South, with 300.", word);
