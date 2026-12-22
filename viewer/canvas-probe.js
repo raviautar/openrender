@@ -146,7 +146,12 @@ export async function measure(name, { base } = {}) {
   const po = typeof PerformanceObserver !== "undefined" && PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")
     ? new PerformanceObserver((l) => loaf.push(...l.getEntries())) : null;
   po?.observe({ type: "long-animation-frame", buffered: false });
+  // A window hidden or covered on the way stops its frames: such a run says so instead of counting a freeze.
+  let hidden = 0;
+  const vis = () => { if (document.visibilityState === "hidden") hidden++; };
+  document.addEventListener("visibilitychange", vis);
   const times = await MOVES[name]();
+  document.removeEventListener("visibilitychange", vis);
   const end = performance.now();
   const sharp = await settle(end);
   po?.disconnect();
@@ -167,7 +172,7 @@ export async function measure(name, { base } = {}) {
     loafMax: Math.round(loafMax),
     render: Math.round(loaf.reduce((m, e) => Math.max(m, e.duration - (e.renderStart ? e.renderStart - e.startTime : 0)), 0)),
     top: [...scripts].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${Math.round(v)}ms ${k}`),
-    sharp,
+    sharp, ...(hidden ? { hidden } : {}),
   };
 }
 

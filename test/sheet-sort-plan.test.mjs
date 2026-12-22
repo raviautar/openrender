@@ -3,7 +3,8 @@
 // totals and charts count the same rows after, and one undo puts it all back. Made-up sheets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet, sortPlan } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, sortPlan, regionAround } from "../viewer/sheet-ops.js";
+import { fillCrosses } from "../viewer/sheet-lines.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { rangeText } from "../viewer/sheet-formula.js";
 
@@ -118,4 +119,43 @@ test("a row put in right above the total, or right under the names, is counted b
   const n = sheet([["Item", "Amount"], ["a", 10], ["b", 20], ["Note", "x"], ["Total", "=SUM(B2:B3)"]]);
   applySheetOps(n.m, [{ op: "rows.insert", at: 5, count: 1, widen: true }]);
   assert.deepEqual(f(n.m), ["=SUM(B2:B3)"]);
+});
+
+// regions with subtotals, a grand total under an empty row, a SUMIF and a count beside them
+const WALK = [["Sales by region, Q1"], ["Region", "Rep", "Units", "Price", "Amount", "", "North by SUMIF"],
+  ["North", "Ada", 10, 12, "=C3*D3", "", '=SUMIF(A3:A9,"North",E3:E9)'], ["North", "Bo", 5, 20, "=C4*D4"], ["North", "Cy", 8, 10, "=C5*D5"],
+  ["North total", "", "=SUM(C3:C5)", "", "=SUM(E3:E5)"], ["South", "Di", 4, 25, "=C7*D7"], ["South", "Ed", 6, 15, "=C8*D8"], ["South", "Flo", 2, 50, "=C9*D9"],
+  ["South total", "", "=SUM(C7:C9)", "", "=SUM(E7:E9)"], [], ["Grand total", "", "=C6+C10", "", "=E6+E10"], ["Reps", "=COUNTA(B3:B9)"]];
+// North, South and grand total, the count and the SUMIF, found by their words wherever they are now
+const totals = ({ engine }) => {
+  const row = (w) => { for (let r = 0; r < 20; r++) if (engine.value("s1", r, 0) === w) return r; return -1; };
+  return ["North total", "South total", "Grand total"].map((w) => engine.value("s1", row(w), 4)).concat([engine.value("s1", row("Reps"), 1), engine.value("s1", 2, 6)]);
+};
+
+test("a formula filled down over a total leaves the total as it is; one undo takes the fill back", () => {
+  const s = sheet(WALK), before = clone(s.m), value = (r, c) => s.engine.value("s1", r, c);
+  const from = { r1: 2, r2: 2, c1: 4, c2: 4 }, to = { r1: 2, r2: 8, c1: 4, c2: 4 };
+  const kept = fillCrosses(s.m.sheets.s1, from, to, value, regionAround(s.m.sheets.s1, 2, 4));
+  assert.deepEqual(kept, [5]);
+  const { undo } = applySheetOps(s.m, [{ op: "cells.fill", from: "E3", to: "E3:E9", skip: kept.map((r) => r + 1) }], { engine: s.engine });
+  s.engine.rebuild();
+  assert.deepEqual([s.m.sheets.s1.cells.E6.f, s.m.sheets.s1.cells.E7.f], ["=SUM(E3:E5)", "=C7*D7"]);
+  assert.deepEqual(totals(s), [300, 290, 590, 6, 300]);
+  applySheetOps(s.m, undo);
+  assert.deepEqual(s.m.sheets.s1, before.sheets.s1);
+  // a fill that stays inside one region crosses no total, and one across columns none either
+  assert.deepEqual(fillCrosses(s.m.sheets.s1, from, { ...to, r2: 4 }, value, regionAround(s.m.sheets.s1, 2, 4)), []);
+  assert.deepEqual(fillCrosses(s.m.sheets.s1, { r1: 5, r2: 5, c1: 2, c2: 2 }, { r1: 5, r2: 5, c1: 2, c2: 4 }, value, regionAround(s.m.sheets.s1, 5, 2)), []);
+});
+
+test("a row dragged from one region into another is counted by the total it lands right above; nothing is lost or counted twice", () => {
+  for (const [to, want] of [[10, [200, 390, 590, 6, 300]], [8, [200, 390, 590, 6, 300]], [12, [200, 290, 490, 5, 200]]]) {      // under the empty row: out of every region, as in any sheet program
+    const s = sheet(WALK), before = clone(s.m);
+    // Bo's row, 4, goes in front of row `to`: right above the South total, in the middle of South, or under the empty row
+    const { undo } = applySheetOps(s.m, [{ op: "rows.move", at: 4, count: 1, to, widen: true }], { engine: s.engine });
+    s.engine.rebuild();
+    assert.deepEqual(totals(s), want, `in front of row ${to}`);
+    applySheetOps(s.m, undo);
+    assert.deepEqual(s.m.sheets.s1, before.sheets.s1);
+  }
 });
