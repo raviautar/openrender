@@ -106,7 +106,7 @@ async function open(D, { tab = "t1", suggest = false, again = false, comments = 
     undo: () => fire(root, "keydown", { key: "z", code: "", metaKey: true }),
     redo: () => fire(root, "keydown", { key: "z", code: "", metaKey: true, shiftKey: true }),
     go: async (tab) => { fire(document.querySelector(`.doc-outline-pinned [data-tab="${tab}"] .ol-name`), "click"); await until(() => page.currentTab() === tab); },
-    saved: () => until(() => document.querySelector(".doc-saved").textContent !== "Saving…" && document.querySelector(".doc-saved").textContent !== "Not saved"),
+    saved: () => until(() => !page.unsaved() && document.querySelector(".doc-saved").textContent !== "Saving…" && document.querySelector(".doc-saved").textContent !== "Not saved"),
   };
   return d;
 }
