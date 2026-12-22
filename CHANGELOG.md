@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Your renders are kept in one folder, `~/.openrender/data`, however you installed OpenRender: the plugin, a clone or `npm link`. A clone that already kept renders in its own `data/` keeps using that, and nothing is moved. When renders are kept in another folder too, the server's first lines and the home page say which folder is in use and where the others are.
+- The MCP server no longer writes to another OpenRender that happens to answer on port 4321. Without `OPENRENDER_URL` it uses one there only when it keeps the same data folder; otherwise it uses or starts its own and tells the agent which folder is which. It also takes `PORT`, as the server does.
+- From a clone, Claude Code gets the plugin, its MCP server and skills, from the clone itself: `claude plugin marketplace add "$PWD"` and `claude plugin install openrender@openrender`. The README says so, and what `claude mcp list` shows when it worked.
+- An agent answers a comment in its thread and leaves it open, so you read the answer where you left the comment and resolve it yourself. It resolves only when you ask.
+- A doc, or any render, an agent made and filled no longer opens with a "Claude changed this" card whose Undo would empty it. The agent's later changes get their card as before.
 - A dashboard made from a sheet leads its headline with the number you would lead with: money over a quantity, a total over an average. "Lead with" under it switches the headline to another figure in one click.
 - Make table, the table a sheet makes by itself, sort, the import and Turn into read a sheet's lines the same way: a title line over the names is never taken as the names, and the import names a column by its own name ("Datum", not "Column A") when it asks about its dates.
 - Filling a formula down over a total leaves the total as it is and says so, instead of writing the formula over it; a row dragged right above a total is counted by it, as a row put in there is.
