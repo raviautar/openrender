@@ -115,15 +115,18 @@ function mcp(env) {
 }
 const text = (r) => r.content.map((c) => c.text).join("\n");
 
-test("the MCP server doesn't write to another OpenRender on the usual port: it uses its own folder and says which is which", async () => {
+test("the MCP server doesn't write to another OpenRender on the usual port while its own folder has renders: it uses its own and says which is which", async () => {
   const home = tmp(), theirs = path.join(home, "theirs"), mine = path.join(home, "mine");
+  const old = await start({ port: 0, dataDir: mine, canvasesDir: path.join(home, "c2"), watch: false, log: () => {} });
+  await fetch(old.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "doc", title: "Kept from before" }) });
+  await old.close();
   const s = await start({ port: 0, dataDir: theirs, canvasesDir: path.join(home, "c1"), watch: false, log: () => {} });
   const m = mcp({ HOME: home, PORT: String(s.port), OPENRENDER_DATA: mine, OPENRENDER_CANVASES: path.join(home, "c2") });
   try {
     const r = await m.call("create_artifact", { type: "doc", title: "Made by the agent" });
     assert.equal(r.isError, false, text(r));
     assert.equal(s.store.list().length, 0, "nothing in the other server's folder");
-    assert.equal(fs.readdirSync(path.join(mine, "artifacts")).length, 1, "made in the agent's own folder");
+    assert.equal(fs.readdirSync(path.join(mine, "artifacts")).length, 2, "made in the agent's own folder");
     assert.match(text(r), new RegExp(`For the user: The OpenRender at http://localhost:${s.port} keeps its renders in another data folder, not in ~/mine where this agent's are, so this agent uses the OpenRender at http://localhost:\\d+ instead; its links go there\\. To have one place, give this MCP server OPENRENDER_URL=http://localhost:${s.port}\\.`));
     assert.doesNotMatch(text(r), new RegExp(`localhost:${s.port}/a/`), "its link is to the agent's own server");
     const again = await m.call("list_artifacts", {});
@@ -141,5 +144,19 @@ test("the MCP server uses the OpenRender on the usual port when it keeps the sam
     assert.equal(s.store.list().length, 1);
     assert.doesNotMatch(text(r), /For the user/);
     assert.match(text(r), new RegExp(`localhost:${s.port}/a/`));
+  } finally { await m.stop(); await s.close(); fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test("the MCP server whose own folder holds nothing uses the OpenRender that runs, and says so: an agent never finds it empty", async () => {
+  const home = tmp(), theirs = path.join(home, "theirs"), mine = path.join(home, "mine");
+  const s = await start({ port: 0, dataDir: theirs, canvasesDir: path.join(home, "c1"), watch: false, log: () => {} });
+  await fetch(s.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "doc", title: "The person's own" }) });
+  const m = mcp({ HOME: home, PORT: String(s.port), OPENRENDER_DATA: mine, OPENRENDER_CANVASES: path.join(home, "c2") });
+  try {
+    const r = await m.call("list_artifacts", {});
+    assert.equal(r.isError, false, text(r));
+    assert.match(text(r), /The person's own/);
+    assert.match(text(r), new RegExp(`For the user: This agent uses the OpenRender at http://localhost:${s.port}, which keeps its renders in another data folder; this MCP server's own folder, ~/mine, holds none\\.`));
+    assert.equal(fs.existsSync(path.join(mine, "artifacts")), false, "nothing started over its own empty folder");
   } finally { await m.stop(); await s.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });

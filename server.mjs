@@ -43,7 +43,7 @@ const isPlugin = (root) => root.split(path.sep).join("/").includes("/.claude/plu
 const entries = (dir) => { try { return fs.readdirSync(dir).filter((n) => !n.startsWith(".")).length; } catch { return 0; } };
 // How many renders a data folder holds (its artifacts/ folders).
 export const rendersIn = (dir) => entries(path.join(dir, "artifacts"));
-const holdsRenders = (dir) => rendersIn(dir) > 0 || entries(path.join(dir, "trash")) > 0;
+export const holdsRenders = (dir) => rendersIn(dir) > 0 || entries(path.join(dir, "trash")) > 0;
 
 // {dir: the folder used, why: "env" | "clone" | "home", others: [{dir, renders}]: the other places renders are kept on
 // this machine, to say so (none when OPENRENDER_DATA chose: whoever set it knows)}.

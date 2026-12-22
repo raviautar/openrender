@@ -5,8 +5,9 @@
 // On start it makes sure OpenRender is served on this machine: when something already answers
 // GET /api/artifacts at OPENRENDER_URL it uses that server (asking patiently: a busy server can answer late). Without
 // OPENRENDER_URL it looks at http://127.0.0.1:4321, and uses what answers there only when it keeps this agent's data
-// folder (server.mjs defaultDataDir: its lock file, <data>/.server.json, names that server); another OpenRender there is
-// never written to, and the agent is told which folder is which. Otherwise, when the data folder's lock file names a
+// folder (server.mjs defaultDataDir: its lock file, <data>/.server.json, names that server), or when that folder holds
+// no renders at all; another OpenRender there is never written to while the agent's own folder has renders, and the agent
+// is told which folder is which either way. Otherwise, when the data folder's lock file names a
 // live server, it uses that one; else it starts one in this process on 4321 (on a free port when another OpenRender
 // has 4321). One data folder never gets two servers. Every tool goes through the server's HTTP API, so the browser
 // shows each change at once.
@@ -18,7 +19,7 @@
 import http from "node:http";
 import readline from "node:readline";
 import crypto from "node:crypto";
-import { start, publicBase, DEFAULT_PORT, defaultDataDir, dataFolders, othersLine, shortPath, liveOwner } from "../server.mjs";
+import { start, publicBase, DEFAULT_PORT, defaultDataDir, dataFolders, othersLine, shortPath, holdsRenders, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
 import { downloaded } from "./file-tools.mjs";
 
@@ -120,6 +121,14 @@ async function ensureServer() {
     }
     other = { at: `http://localhost:${portOf(base)}`, dir: await folderOf(base) };
     if (owner) { useRunning(owner.url, owner.port); sayOther(other, dataDir); return; }
+    // This agent's own folder holds no renders (a server started with OPENRENDER_DATA that this MCP server wasn't given,
+    // say): the OpenRender that runs is the one the person uses, so the agent works there too, and is told so. Only a
+    // folder of its own with renders in it is worth a server apart.
+    if (!holdsRenders(dataDir)) {
+      linkBase = (process.env.OPENRENDER_PUBLIC_URL || "").trim().replace(/\/+$/, "") || other.at;
+      tell(`This agent uses the OpenRender at ${other.at}, which keeps its renders in ${other.dir || "another data folder"}; this MCP server's own folder, ${shortPath(dataDir)}, holds none. To make that for good, give this MCP server ${other.dir ? `OPENRENDER_DATA=${other.dir} or ` : ""}OPENRENDER_URL=${other.at}.`);
+      return;
+    }
   }
   if (!local) throw new ToolError(`OpenRender does not answer at ${wanted.origin}; check OPENRENDER_URL`);
   if (!named && !other) tell(othersLine(dataFolders().others));
