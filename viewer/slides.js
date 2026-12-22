@@ -1186,7 +1186,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   function replayHeldKeys() {
     const keys = S.heldKeys || [];
     S.heldKeys = [];
-    for (const m of keys) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code, shiftKey: m.shift, bubbles: true, cancelable: true }));
+    for (const m of keys) {
+      // Up and down are the caret's in the words, which can't be given them now: never the next slide instead.
+      if (inside.state.editing && /^(ArrowUp|ArrowDown|PageUp|PageDown)$/.test(m.key)) continue;
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code, shiftKey: m.shift, bubbles: true, cancelable: true }));
+    }
   }
   // Double-click: the words of the text (or the table cell) there, typed in with the caret where it was clicked.
   // The first click's selection may still be on its way: it is waited for.
@@ -1194,9 +1198,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const w = D.toWorld(e.clientX, e.clientY);
     if (!current() || S.tool || S.presenting || w.x < 0 || w.y < 0 || w.x > S.w || w.y > S.h) return;
     if (e.target.closest("#el-bar, .pop, #layout-bar")) return;
-    await S.entering;
-    if (inside.state.editing) return;
-    const typing = await inside.editAt(curFile(), w);
+    // Keys pressed from here until the words have the caret are held (End is the caret's, not the last slide's;
+    // Return and a letter go into these words, not into whatever the deck's own keys would open), then typed in.
+    const file = curFile(), first = S.entering;
+    const going = (async () => {
+      await first?.catch(() => {});
+      if (inside.state.editing || curFile() !== file) return false;
+      return inside.editAt(file, w);
+    })();
+    holdKeysFor(going);
+    const typing = await going.catch(() => false);
     // A layout's empty picture: pick one from the computer to fill it.
     const st = inside.state;
     if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-image"] != null) pickFile("image");
@@ -1436,6 +1447,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   on("area", (d) => KB.nextArea(d));
 
   const mods = (e) => e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
+  // Keys held while a click's selection (or a double-click's typing) is on its way. The moving ones too: they are
+  // for what was clicked, never a move to another slide.
+  const HELD = /^(Backspace|Delete|Enter|Home|End|Arrow(Left|Right|Up|Down)|Page(Up|Down))$/;
   function menuOpen() { return !!document.querySelector(".menu, .layout-pop"); }
   function onFrameKey(m) {
     // A key pressed with the slide's frame focused (it has the keyboard after typing).
@@ -1450,7 +1464,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // Typing in a text that is not ready yet (or has not got the keyboard yet): the key is kept for it.
     if (inside.takeKey(e)) return;
     // A click's selection still on its way: the key waits for it.
-    if (S.entering && !mod && !e.altKey && (k.length === 1 || k === "Backspace" || k === "Delete" || k === "Enter") && !readOnly) {
+    if (S.entering && !mod && !e.altKey && (k.length === 1 || HELD.test(k)) && !readOnly) {
       return take(() => (S.heldKeys ||= []).push({ key: k, code: e.code, shift: e.shiftKey }));
     }
     // ⌘A: every element of the slide, never the page's own words.
