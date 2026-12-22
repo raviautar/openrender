@@ -268,9 +268,23 @@ test("a column is averaged only when its name says it can't be added up, and a t
   assert.equal(await lede("Shop|Margin / A|0.1 / B|0.3 / C|0.26", { f: { "B2:B4": "0%" } }), "Margin is 22% on average. The highest is B, with 30%.");
 });
 
+test("the headline leads with the money, not the first number column; one click leads with another", async () => {
+  const p = await turned("Day|Shop|Qty|Price|Amount / 2026-03-01|Utrecht|2|12.5|25 / 2026-03-02|Leiden|1|40|40 / 2026-03-03|Utrecht|3|10|30", { f: { "D2:E4": "€#,##0.00" } });
+  assert.match(p.lede, /^Amount comes to €95 in all\./);
+  const picks = () => p.all(".lead-pick button").map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+  assert.deepEqual(picks(), ["Qty", "Price", "Amount*"]);
+  p.all(".lead-pick button").find((b) => b.textContent === "Qty").onclick();
+  for (let i = 0; i < 50 && !/^Qty/.test(p.all("#lede")[0].textContent); i++) await tick();
+  assert.match(p.all("#lede")[0].textContent, /^Qty comes to 6 in all\. The highest is/);
+  assert.deepEqual(picks(), ["Qty*", "Price", "Amount"]);
+  // a count beside an amount: the amount; one figure alone: no buttons
+  assert.match(await lede("Shop|Orders|Revenue / A|3|300 / B|5|200"), /^Revenue comes to 500 in all/);
+  assert.equal((await turned("Shop|Revenue / A|300 / B|200", { quick: true })).all(".lead-pick button").length, 0);
+});
+
 test("stock, headcount and what is counted so far: the last one over time, the sum over a list", async () => {
   const p = await turned("Month|Stock|Cumulative sales|Headcount / Jan|100|10|5 / Feb|90|30|5 / Mar|95|60|6");
-  assert.equal(p.lede, "The latest Stock is 95. The highest is Jan, with 100.");
+  assert.equal(p.lede, "The latest Cumulative sales is 60. The highest is Mar, with 60.");      // money over a quantity
   assert.deepEqual(p.tiles, ["Stock, latest 95 Mar: 95, 6% up on Feb", "Cumulative sales, latest 60 Mar: 60, 100% up on Feb", "Headcount, latest 6 Mar: 6, 20% up on Feb"]);
   // the last month's stock over two shops is both of theirs
   assert.equal((await turned("Month|Shop|Stock / Jan|A|10 / Jan|B|20 / Feb|A|5 / Feb|B|7")).tiles[0], "Stock, latest 12 Feb: 12, 60% down on Jan");
