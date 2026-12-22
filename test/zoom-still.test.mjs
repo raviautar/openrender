@@ -1,0 +1,64 @@
+// Zooming a design (viewer/design.js): while the zoom changes, a board that has a picture shows the picture and its live
+// frame is hidden, because the browser draws every live frame anew at each new scale and that was most of the time a
+// zoom took. The frames come back once the zoom rests. Panning keeps them; a board being played or with something
+// selected inside stays live; a board without a picture stays live.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { until, realFetch as real, net } from "./sheet-page.mjs";
+import { startServer } from "./helpers.mjs";
+
+const BODY = '<header class="subbar"><div class="left"></div><div class="right"></div></header><button id="more-btn"></button><main id="stage"><div id="world"></div><div id="labels"></div><div id="overlay"><div class="marks"></div></div></main><div id="toolbar"></div>'
+  + '<div id="zoom"></div><div id="pages"></div><div id="empty"></div><button id="page-button"><span id="page-name"></span><span id="page-count"></span></button><button id="play-btn"></button>'
+  + '<ul id="page-list" hidden></ul><div id="zoom-menu" hidden></div><button id="zoom-button"></button><span id="zoom-value"></span><button id="undo"></button><button id="redo"></button>';
+const doc = globalThis.document;
+after(() => setTimeout(() => process.exit(), 50));
+const El = doc.createElement("div").constructor;
+globalThis.CSS ||= { escape: (t) => t };
+globalThis.SVGElement ||= class {};
+const box = { getBoundingClientRect: () => ({ width: 10, height: 10 }), childElementCount: 0 };
+for (const [k, get] of Object.entries({ firstElementChild() { return this.children[0] ?? null; }, lastElementChild() { return this.children.at(-1) ?? null; }, lastChild() { return this.childNodes.at(-1) ?? box; }, childElementCount() { return this.children.length; } })) if (!(k in El.prototype)) Object.defineProperty(El.prototype, k, { get });
+doc.fonts ||= { ready: Promise.resolve(), addEventListener() {} };
+doc.body.innerHTML = BODY;
+const s = await startServer({ watch: false });
+after(() => s.stop());
+net.gate = (url, o) => real(url.startsWith("/") ? s.url + url : url, { ...o, signal: undefined });
+const call = async (p, body) => { const r = await real(s.url + p, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}); return r.json(); };
+const page = await import("../viewer/design.js");
+const a = await call("/api/artifacts", { type: "design", title: "Zoom" });
+const board = (n) => ({ op: "board.add", file: `b${n}.dc.html`, entry: { x: n * 500, y: 0, w: 390, h: 844, title: `Screen ${n}` }, html: `<!doctype html><p>Screen ${n}</p>` });
+await call(`/api/artifacts/${a.id}/canvas/ops`, { ops: [board(1), board(2), board(3), board(4)] });
+await page.startDesign({ ...a });
+const D = page.editorApi;
+await until(() => D.item("b4.dc.html"));
+
+// Each board as it is with a live frame loaded; 1 to 3 have a picture, 4 has none.
+for (const n of [1, 2, 3, 4]) {
+  const it = D.item(`b${n}.dc.html`);
+  it.frame = doc.createElement("iframe");
+  it.el.append(it.frame);
+  it.loading = false;
+  if (n < 4) it.img = Object.assign(doc.createElement("img"), { complete: true, naturalWidth: 390 });
+}
+const still = () => [1, 2, 3, 4].filter((n) => D.item(`b${n}.dc.html`).el.classList.contains("still"));
+const view = () => window.openRender.view;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("while the zoom changes, the boards with a picture show it; their live frames come back once it rests", async () => {
+  D.item("b3.dc.html").pinned = true;           // something selected inside it
+  const v = view();
+  window.openRender.setView(v.z * 1.1, v.tx, v.ty);
+  assert.deepEqual(still(), [1, 2], "pictures in place of the frames; not the one with a selection inside, not one without a picture");
+  await wait(120);
+  window.openRender.setView(view().z * 1.1, v.tx, v.ty);
+  await wait(120);
+  assert.deepEqual(still(), [1, 2], "still zooming: still the pictures");
+  await until(() => still().length === 0, 2000);
+  D.item("b3.dc.html").pinned = false;
+});
+
+test("a pan keeps the live frames", async () => {
+  const v = view();
+  window.openRender.setView(v.z, v.tx + 200, v.ty - 50);
+  window.openRender.setView(v.z, v.tx + 400, v.ty - 100);
+  assert.deepEqual(still(), []);
+});

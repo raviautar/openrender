@@ -179,6 +179,9 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 .board iframe { display: block; border: 0; pointer-events: none; background: transparent; }
 .board img.thumb { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
+/* Zooming: the picture stands in for the live frame (design.js zoomMoving). */
+.board.still iframe { visibility: hidden; }
+.board.still img.thumb[hidden] { display: block; }
 .board.loading.has-thumb::after { display: none; }
 .board.loading::after {
   content: ""; position: absolute; inset: 0;
