@@ -1849,7 +1849,9 @@ export function createEditor(root, opts = {}) {
     // Over a picked chart or diagram: below it, so a paste doesn't take it away.
     const onArt = isArt(byId(sel.a.bid)) && (sel.a.bid === sel.f.bid || (sel.f.off === 0 && !sel.f.cell && indexOf(sel.f.bid) === indexOf(sel.a.bid) + 1));
     if (!sel.collapsed && !onArt) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
-    const list = freshArt(parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true })), E.blocks);
+    // Each block keeps its Markdown as it was written unless the paste changes it, so a README pasted in comes out
+    // of the doc line for line as it went in (bullets, emphasis, a table's rule row), not rewritten in our style.
+    const list = freshArt(parseDoc(md), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
@@ -1868,7 +1870,7 @@ export function createEditor(root, opts = {}) {
       const caretAt = isText(lastB) ? textOf(lastB).length : 0;
       let after = null;          // where typing goes on after a paste that ends in a code block, a table, a picture
       if (tail.length) {
-        if (isText(lastB)) lastB.inl = concatRuns(lastB.inl, tail);
+        if (isText(lastB)) { lastB.inl = concatRuns(lastB.inl, tail); dirty(lastB); }
         else rest.push(after = { type: "p", inl: tail, indent: 0, attrs: {} });
       }
       const empty = !textOf(b).length && b.type === "p";
