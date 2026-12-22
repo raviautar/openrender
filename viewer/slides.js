@@ -365,7 +365,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (f.frame.contentWindow !== ev.source) continue;
       // The words being typed, until they come back whole: the layouts go at once, and the frame stays.
       if (m.type === "typing") { typing.add(f.file); if (f.file === curFile()) layoutBar.hidden = true; }
-      if (m.type === "edited") { typing.delete(f.file); inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
+      if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
       if (m.type === "ready") { f.ready = true; typing.delete(f.file); f.frame.classList.add("ready"); fire("frame", f.file); if (f.file === curFile()) { fire("render"); } }
       if (m.type === "key" && !inside.state.editing) onFrameKey(m);
     }
@@ -434,9 +434,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   function fit() {
     const W = stage.clientWidth, H = stage.clientHeight;
-    const z = Math.max(0.05, Math.min((W - 2 * PAD) / S.w, (H - 2 * PAD - (S.toolbarPad || 56)) / S.h));
+    // Little height (a phone held sideways): the slide takes nearly all of it, with the toolbar just under it.
+    const pad = H < 320 ? 8 : PAD, bar = S.toolbarPad || 56;
+    const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar) / S.h));
     S.fit = true;
-    setView(z, (W - S.w * z) / 2, Math.max(PAD, (H - (S.toolbarPad || 56) - S.h * z) / 2));
+    setView(z, (W - S.w * z) / 2, Math.max(pad, (H - bar - S.h * z) / 2));
   }
   function zoomTo(z) {
     z = Math.max(0.05, Math.min(4, z));
@@ -452,6 +454,26 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     S.fit = false;
     setView(z, W / 2 - (r.x + r.w / 2) * z, H / 2 - (r.y + r.h / 2) * z);
   }
+  // A phone: a slide's words are a few pixels high when the whole slide shows. Typing in them, the box comes up close,
+  // its words at about 16 px and near the top (the keyboard covers the rest); the whole slide again once it is done.
+  const fingers = typeof matchMedia === "function" ? matchMedia("(hover: none) and (pointer: coarse)") : null;
+  function zoomForTyping() {
+    const info = inside.state.info, r = info?.rect;
+    if (!fingers?.matches || !r || !S.fit) return;
+    const font = parseFloat(info.cs?.["font-size"]) || 32;
+    if (font * S.z >= 14) return;
+    const W = stage.clientWidth, z = Math.min(4, 16 / font);
+    const tx = r.w * z <= W - 32 ? W / 2 - (r.x + r.w / 2) * z : 16 - r.x * z;
+    S.typingZoom = true;
+    S.fit = false;
+    setView(z, tx, 40 - r.y * z);
+  }
+  let wasEditing = false;
+  inside.onChange(() => {
+    const now = !!inside.state.editing && inside.state.file === curFile();
+    if (now && !wasEditing) zoomForTyping();
+    wasEditing = now;
+  });
   function setView(z, tx, ty) {
     S.z = z; S.tx = tx; S.ty = ty;
     world.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;

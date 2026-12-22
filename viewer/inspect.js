@@ -913,6 +913,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     const touch = touchKeyboard.holding();
     if (!touch) try { it.frame.focus(); } catch {}
     draw();
+    emit();      // (the page can make room for it: a phone's deck brings the words up close)
     const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
     // since false: the page opened it itself (a new bullet, a new row); the board types in what was pressed while it
     // was being made.
