@@ -58,7 +58,7 @@
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
-//   table.add {sheet, range, name?, id?}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
+//   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
 //                                                  (a total) stay at the bottom. opts.headed: without header, a range
 //                                                  whose first row names numbers under it keeps that row on top
@@ -1513,7 +1513,9 @@ const OPS = {
     const id = idOr(op.id, "t");
     if (S.tables.some((x) => x.id === id)) fail(`there is a table ${id} already`);
     R.meta(s.id);
-    const t = { id, range: rangeText(g), header: op.header !== false, ...(op.name ? { name: String(op.name).slice(0, 80) } : {}) };
+    // auto: the sheet made it by itself from what was typed or pasted; own: a person asked for it (Make table). A table
+    // with neither was made before 23 Dec, either way.
+    const t = { id, range: rangeText(g), header: op.header !== false, ...(op.name ? { name: String(op.name).slice(0, 80) } : {}), ...(op.auto ? { auto: true } : op.own ? { own: true } : {}) };
     S.tables.push(t);
     return { id };
   },
@@ -1525,6 +1527,7 @@ const OPS = {
       t.range = rangeText(was ? { r1: Math.min(g.r1, was.r1), c1: Math.min(g.c1, was.c1), r2: Math.max(g.r2, was.r2), c2: Math.max(g.c2, was.c2) } : g);
     }
     if (op.name !== undefined) { if (op.name) t.name = String(op.name).slice(0, 80); else delete t.name; }
+    if (op.name || op.header !== undefined) { if (t.auto) { delete t.auto; t.own = true; } }
     if (op.header !== undefined) t.header = !!op.header;
     return { id: t.id };
   },

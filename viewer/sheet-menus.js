@@ -782,7 +782,7 @@ export function createMenus(X) {
     let range = g.r1 === g.r2 && g.c1 === g.c2 ? regionAround(S, g.r1, g.c1) : X.clip(g);
     if (range.r1 === range.r2 && range.c1 === range.c2 && !G.engine.value(G.sid, range.r1, range.c1)) range = { r1: g.r1, c1: g.c1, r2: g.r1 + 3, c2: g.c1 + 2 };
     if ((S.tables || []).some((t) => { const x = parseRange(t.range); return x && x.r2 >= range.r1 && x.r1 <= range.r2 && x.c2 >= range.c1 && x.c1 <= range.c2; })) { toast("These cells are in a table already"); return; }
-    apply([{ op: "table.add", range: rangeText(range) }]);
+    apply([{ op: "table.add", range: rangeText(range), own: true }]);
   }
   X.makeTable = makeTable;
   function tableButton(anchor) {
