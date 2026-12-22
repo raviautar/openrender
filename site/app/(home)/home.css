@@ -1,7 +1,9 @@
 /* The landing page. Warm paper, one ink, one column of words, and colour only where something is shown.
    Every rule sits under .home: this file stays loaded after a visit, and no other page may change because of it. */
 
-body:has(.home) { background: #faf8f2; }
+/* Paper behind the page too (overscroll), only while the home page shows: after a move to another page, Next keeps
+   it in the DOM, hidden with an inline display: none. */
+body:has(> .home:not([style*="display: none"])) { background: #faf8f2; }
 
 .home {
   --paper: #faf8f2;
