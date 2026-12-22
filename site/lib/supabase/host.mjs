@@ -386,7 +386,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set() };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map() };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -441,6 +441,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = people.get(user?.id);
     if (!p || !browser) return;
     const until = Date.now() + waitMs;
+    // A page's missing pictures, answered as missing already: the pictures its boards show come here and the browser
+    // starts, then they're queued (the first answer doesn't wait for either).
+    for (const [k, d] of [...p.picturesDue]) {
+      p.picturesDue.delete(k);
+      try {
+        await loadCopied(supabase, user, d.id, d.path, "/thumbs");
+        await browser.ready();
+        await forRender(supabase, user, d.id, "GET", d.url, d.headers, null);
+      } catch (e) { console.error("renders: pictures", e.message); }
+    }
     // Each picture goes up as soon as it's taken: its address is already out.
     const send = async () => {
       let names = [];
@@ -1497,6 +1507,19 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           if (no) return jsonOut(501, { error: no });
           // a doc's diagrams are drawn where this function has a browser (the MCP's)
           if (browser && head?.kind === "doc") await browser.ready().catch((e) => console.error("renders: browser", e.message));
+        }
+        // A page's pictures: answered at once with the ones there are. Copying the pictures its boards show and starting
+        // the browser to take the missing ones wait until after the answer (settle): a first open never waits on them.
+        if (browser && p.startsWith("/api/") && m[2] === "/thumbs" && method === "GET" && !u.searchParams.has("peek")) {
+          const person = await personOf(user);
+          await seedThumbs(supabase, user, person);
+          const q = new URLSearchParams(u.search);
+          q.set("peek", "1");
+          const r = await forRender(supabase, user, id, method, `${p}?${q}`, h, body);
+          let due = 0;
+          try { due = r.status === 200 ? JSON.parse(r.body.toString()).pending : 0; } catch {}
+          if (due > 0) person.picturesDue.set(`${id}${u.search}`, { id, path: p, url: pathAndQuery, headers: h });
+          return r;
         }
         await loadCopied(supabase, user, id, p, m[2]);
         if (browser && NEEDS_BROWSER.test(p)) {
