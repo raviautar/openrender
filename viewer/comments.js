@@ -52,27 +52,48 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const pins = new Map();        // thread id -> pin element
   // A pin sits on top of what it's on. A still click opens its thread; a drag moves the comment, and only the comment:
   // where it is let go it sits on the board, note or item there, or on the canvas (a slide's stays on the slide).
+  // A finger moves it only after holding still on it for a moment (the pin lifts): one that moves at once pans, and a
+  // second finger makes it a pinch, so a pan or a pinch that happens to start on a pin never moves it.
   // Where pins can't move (code, an animation, a render that is read only) a drag goes to what is under the pin, as
   // a right press and the wheel always do.
-  let pinPress = null, handed = null;
+  const HOLD_MS = 350;
+  let pinPress = null;
+  const handed = new Set();      // presses given to the design: their end goes there too
   const movable = () => !host.readOnly && ["design", "whiteboard", "slides"].includes(host.kind);
+  // A press on a pin becomes the design's: a pan, a pinch with another finger, a right-drag.
+  function handOver(p, move = null) {
+    if (pinPress === p) pinPress = null;
+    clearTimeout(p.hold);
+    p.pin.classList.remove("lifted");
+    p.pin.dataset.dragged = "1";
+    handed.add(p.e.pointerId);
+    stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
+    if (move) stage.dispatchEvent(new PointerEvent("pointermove", move));
+  }
+  // A second finger anywhere while the first is on a pin: both are the design's (a pinch).
+  document.addEventListener("pointerdown", (e) => {
+    if (pinPress && e.pointerId !== pinPress.e.pointerId && e.pointerType === "touch") handOver(pinPress);
+  }, true);
   layer.addEventListener("pointerdown", (e) => {
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
     // A right press (or Ctrl+press on a Mac) on a pin is the design's at once: a right-drag pans, a still one opens
-    // the design's menu, as anywhere else on it.
-    if (pin && (e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey))) {
+    // the design's menu, as anywhere else on it. So is a finger that joins one already given to it.
+    if (pin && (e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey) || (e.pointerType === "touch" && handed.size))) {
       pinPress = null;
-      handed = e.pointerId;
+      handed.add(e.pointerId);
       stage.dispatchEvent(new PointerEvent("pointerdown", e));
       return;
     }
     if (C.moving) return;      // a second finger while one moves a pin
     pinPress = pin && e.button === 0 && (movable() || !C.on) ? { e, pin } : null;
+    const p = pinPress;
+    if (p && e.pointerType === "touch" && movable()) p.hold = setTimeout(() => { if (pinPress === p) { p.held = true; pin.classList.add("lifted"); } }, HOLD_MS);
   });
   layer.addEventListener("contextmenu", (e) => {
     if (!e.target.closest?.(".pin[data-thread]")) return;
     e.preventDefault();
+    if (pinPress?.held) return;      // a held finger: the pin is lifted, no menu
     stage.dispatchEvent(new MouseEvent("contextmenu", e));
   });
   document.addEventListener("pointermove", (e) => {
@@ -89,33 +110,30 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!p) return;
     const slop = p.e.pointerType === "touch" ? 10 : 4;
     if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
-    pinPress = null;
-    p.pin.dataset.dragged = "1";
     const t = movable() && threads.thread(p.pin.dataset.thread), at = t && pointOf(t);
-    if (at) {
-      // Where on the pin it was taken stays under the pointer.
-      const w0 = host.toWorld(p.e.clientX, p.e.clientY);
-      C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below") };
-      p.pin.classList.add("moving");
-      document.body.classList.add("pin-moving");
-      const w = host.toWorld(e.clientX, e.clientY);
-      C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
-      place();
-      return;
-    }
-    handed = e.pointerId;
-    stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
-    stage.dispatchEvent(new PointerEvent("pointermove", e));
+    // A finger that didn't hold first pans; so does any drag where pins can't move.
+    if (!at || (p.e.pointerType === "touch" && !p.held)) { handOver(p, e); return; }
+    pinPress = null;
+    clearTimeout(p.hold);
+    p.pin.dataset.dragged = "1";
+    // Where on the pin it was taken stays under the pointer.
+    const w0 = host.toWorld(p.e.clientX, p.e.clientY);
+    C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below") };
+    p.pin.classList.add("moving");
+    document.body.classList.add("pin-moving");
+    const w = host.toWorld(e.clientX, e.clientY);
+    C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
+    place();
   });
   // A press handed to the design ends there too: a finger's lift still lands on the pin (a touch keeps its first
   // target), and the design would wait for it for ever.
   const endPress = (e) => {
     if (C.moving && e.pointerId === C.moving.pointer) endMove(e.type === "pointerup");
-    if (handed != null && e.pointerId === handed) {
-      handed = null;
+    if (handed.has(e.pointerId)) {
+      handed.delete(e.pointerId);
       if (!stage.contains(e.target)) stage.dispatchEvent(new PointerEvent(e.type, e));
     }
-    pinPress = null;
+    if (pinPress && e.pointerId === pinPress.e.pointerId) { clearTimeout(pinPress.hold); pinPress.pin.classList.remove("lifted"); pinPress = null; }
     setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; });
   };
   document.addEventListener("pointerup", endPress, true);
@@ -368,7 +386,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const m = C.moving;
     if (!m) return;
     C.moving = null;
-    m.pin.classList.remove("moving");
+    m.pin.classList.remove("moving", "lifted");
     document.body.classList.remove("pin-moving");
     setHover(null);
     const t = threads.thread(m.tid);
