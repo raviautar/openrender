@@ -9,7 +9,9 @@ import fs from "node:fs";
 const VOID = new Set(["br", "hr", "img", "input", "meta", "link"]);
 
 class Node0 {
-  constructor(doc) { this.ownerDocument = doc; this.parentNode = null; this.childNodes = []; }
+  // The links up are not enumerable: a failed assert prints a node with every link followed (customInspect off, depth
+  // 1000), and from every node the whole document again; it took over 100 GB on 22 Dec. Down the tree only, it's short.
+  constructor(doc) { Object.defineProperties(this, { ownerDocument: { value: doc, writable: true }, parentNode: { value: null, writable: true } }); this.childNodes = []; }
   get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
   get nextSibling() { const p = this.parentNode; if (!p) return null; const i = p.childNodes.indexOf(this); return p.childNodes[i + 1] || null; }
