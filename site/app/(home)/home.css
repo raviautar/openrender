@@ -333,7 +333,7 @@ body:has(> .home:not([style*="display: none"])) { background: #faf8f2; }
   overflow-x: auto;
 }
 .home .hm-home:hover .hm-code { rotate: 0deg; }
-.home .hm-code span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.home .hm-code span { display: block; white-space: normal; overflow-wrap: anywhere; }
 .home .hm-cmd::before { content: "$ "; opacity: 0.55; -webkit-user-select: none; user-select: none; }
 .home .hm-code-out { color: #9fdcb5; }
 

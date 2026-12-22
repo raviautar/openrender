@@ -144,7 +144,9 @@ export default function Home() {
             </div>
             <pre className="hm-code" aria-label="Three commands to run OpenRender locally">
               <code>
-                <span className="hm-cmd">git clone https://github.com/raviautar/openrender</span>
+                <span className="hm-cmd">
+                  git clone https://github.com/<wbr />raviautar/openrender
+                </span>
                 <span className="hm-cmd">cd openrender</span>
                 <span className="hm-cmd">node server.mjs</span>
                 <span className="hm-code-out">→ http://localhost:4321</span>
