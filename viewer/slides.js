@@ -499,6 +499,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     layoutChanged();
     document.body.classList.toggle("strip-off", !S.strip || S.view === "grid");
     document.body.classList.toggle("notes-off", !S.notes || S.view === "grid" || !slides().length);
+    // (no slide has notes: on a phone the notes take one line; once one has, every slide keeps the same room, so the slide doesn't jump)
+    document.body.classList.toggle("no-notes", !slides().some((s) => String(s.notes || "").trim()));
     document.body.classList.toggle("slides-grid", S.view === "grid");
     grid.hidden = S.view !== "grid";
     renderStrip();
