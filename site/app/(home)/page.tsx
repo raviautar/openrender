@@ -10,7 +10,7 @@ import { GITHUB } from "@/lib/site";
 const agents = ["Claude Code", "Claude Desktop", "Cursor", "Codex", "Windsurf", "Zed", "Any MCP client", "A shell script", "Plain HTTP"];
 
 const perks = [
-  { icon: "lock", title: "Only you can see it", body: "Hosted renders are locked to your account right down in the database. Even someone holding the link sees nothing." },
+  { icon: "lock", title: "Only you can see it", body: "Hosted renders are locked to your account. Anyone else who opens the link is told it isn't theirs. To show someone, send an export." },
   { icon: "users", title: "Edit at the same time", body: "You and your agent work on the same page at once, and neither one overwrites the other." },
   { icon: "export", title: "Take it with you", body: "Every kind exports to the usual formats. Underneath it's plain JSON, HTML and Markdown." },
   { icon: "heart", title: "Free and open", body: "MIT licensed. Local is free forever, hosted is free while it's in beta. No card, ever." },
@@ -144,9 +144,9 @@ export default function Home() {
             </div>
             <pre className="hm-code" aria-label="Three commands to run OpenRender locally">
               <code>
-                <span>$ git clone github.com/raviautar/openrender</span>
-                <span>$ cd openrender</span>
-                <span>$ node server.mjs</span>
+                <span className="hm-cmd">git clone https://github.com/raviautar/openrender</span>
+                <span className="hm-cmd">cd openrender</span>
+                <span className="hm-cmd">node server.mjs</span>
                 <span className="hm-code-out">→ http://localhost:4321</span>
               </code>
             </pre>
@@ -183,9 +183,9 @@ export default function Home() {
         <div className="hm-col hm-try-in">
           <div>
             <h2 className="hm-try-h">
-              Try it <span className="hm-scribble hm-scribble-light">for free.</span>
+              Go on, ask for <span className="hm-scribble hm-scribble-light">something.</span>
             </h2>
-            <p>Sign in with a click and ask for something fun. Your agent does the pixel pushing, you bring snacks.</p>
+            <p>Sign in with a click. Your agent does the pixel pushing, you bring the snacks. It's free.</p>
             <div className="hm-ctas">
               <CtaLink className="hm-btn hm-btn-cream" href="/signup">
                 Start free

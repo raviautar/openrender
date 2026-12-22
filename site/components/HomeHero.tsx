@@ -88,6 +88,24 @@ export function HomeHero() {
     return () => window.removeEventListener("resize", pan);
   }, [i, calm]);
 
+  // On a phone the row is a swipe row: it scrolls the named card in, until the person swipes it themselves.
+  const swiped = useRef(false);
+  useEffect(() => {
+    const f = fan.current;
+    if (!f) return;
+    const mine = () => { swiped.current = true; };
+    const opts = { passive: true } as const;
+    f.addEventListener("touchstart", mine, opts);
+    f.addEventListener("pointerdown", mine, opts);
+    f.addEventListener("wheel", mine, opts);
+    return () => { f.removeEventListener("touchstart", mine); f.removeEventListener("pointerdown", mine); f.removeEventListener("wheel", mine); };
+  }, []);
+  useEffect(() => {
+    const f = fan.current, card = f?.children[i] as HTMLElement | undefined, first = f?.children[0] as HTMLElement | undefined;
+    if (!f || !card || !first || calm || swiped.current || !window.matchMedia("(max-width: 760px)").matches) return;
+    f.scrollTo({ left: card.offsetLeft - first.offsetLeft, behavior: "smooth" });
+  }, [i, calm]);
+
   const hold = (n: number | null) => () => setHeld(n);
 
   return (
