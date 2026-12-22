@@ -1406,7 +1406,11 @@ export function initDocSide(ctx) {
       const added = ops.filter((o) => o.op === "add").length, removed = ops.filter((o) => o.op === "del").length;
       // A picture that was replaced or deleted since shows as it was then.
       let html = E.renderStatic(blocks, (b) => cls.get(b) || "");
-      for (const rel of Object.keys(data.pictures || {})) html = html.replaceAll(`"/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}"`, `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
+      // (A picture written over since the page opened has ?v= on its address: doc.js.)
+      for (const rel of Object.keys(data.pictures || {})) {
+        const at = `/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        html = html.replace(new RegExp(`"${at}(?:\\?v=\\d+)?"`, "g"), `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
+      }
       ctx.openVersion({
         v, tab, html,
         summary: data.previous ? `${added} part${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",

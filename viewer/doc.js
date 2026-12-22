@@ -89,9 +89,13 @@ export async function startDoc(A, ctx) {
   let sync = null;
   D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
 
+  // A picture written over since the page opened (an agent, a restored version) gets a new address, else the browser
+  // goes on showing its own copy of the old one.
+  const assetV = new Map();
+  const fileUrl = (src) => `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}`;
   const E = createEditor(stage.querySelector(".doc-editor"), {
     readOnly: !!A.readOnly, art: true, onDrawn: () => art.drawn(),
-    assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
+    assetUrl: (src) => (/^assets\//.test(src) ? fileUrl(src) + (assetV.has(src) ? `?v=${assetV.get(src)}` : "") : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); },
@@ -409,6 +413,7 @@ export async function startDoc(A, ctx) {
 
   // A change made elsewhere: the agent, the CLI, a file written on disk, another window.
   async function onChange(path, evt = {}) {
+    freshPictures([path, ...(Array.isArray(evt.files) ? evt.files : [])].filter((f) => /^assets\//.test(f || "")));
     if (path === "doc.json") { await reloadInfo(); if (evt.version && side.panelKind === "history") side.loadHistory(); return; }
     if (path === "doc/suggestions.json") { side.loadSuggestions(); return; }
     if (/^assets\//.test(path)) { if (side.panelKind === "history") side.loadHistory(); return; }
@@ -426,6 +431,15 @@ export async function startDoc(A, ctx) {
   }
 
   // ---------- pictures and videos
+
+  // Pictures and videos written over elsewhere load again where they show (the doc, a comment, a suggestion).
+  function freshPictures(paths) {
+    for (const p of new Set(paths)) {
+      const v = Date.now(), url = fileUrl(p);
+      assetV.set(p, v);
+      for (const el of document.querySelectorAll("img[src], video[src], source[src]")) if (el.getAttribute("src").split("?")[0] === url) el.setAttribute("src", `${url}?v=${v}`);
+    }
+  }
 
   function pickFile(kind) {
     const input = document.createElement("input");
