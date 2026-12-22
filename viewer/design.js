@@ -1104,7 +1104,9 @@ function preview(ops) {
 // per frame.
 let idleTimer = null;
 function setView(z, tx, ty, now = false) {
-  S.z = Math.min(MAX_Z, Math.max(MIN_Z, z));
+  z = Math.min(MAX_Z, Math.max(MIN_Z, z));
+  if (z !== S.z) zoomMoving();
+  S.z = z;
   S.tx = tx;
   S.ty = ty;
   S.idle = false;
@@ -1124,6 +1126,29 @@ function keepCentre() {
   const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now);
   setView(v.z, v.tx, v.ty, true);
 }
+// While the zoom changes, a board that has a picture shows the picture instead of its live frame: the browser draws
+// every live frame anew at each new scale, which is most of the time a zoom took (5 live boards at 100%: 4 frames in
+// 10 over 17 ms, against 1 in 100 with the pictures). The frames come back once the zoom rests. A board being played
+// or with something selected inside stays live.
+const ZOOM_REST_MS = 200;
+const stillBoards = new Set();
+let stillTimer = null;
+function zoomMoving() {
+  clearTimeout(stillTimer);
+  stillTimer = setTimeout(zoomRested, ZOOM_REST_MS);
+  if (EXPORTING) return;
+  for (const it of S.boardsOnPage) {
+    if (stillBoards.has(it) || !it.frame || it.loading || it.playing || it.pinned || !it.img?.complete || !it.img.naturalWidth) continue;
+    it.el.classList.add("still");
+    stillBoards.add(it);
+  }
+}
+function zoomRested() {
+  stillTimer = null;
+  for (const it of stillBoards) it.el.classList.remove("still");
+  stillBoards.clear();
+}
+
 let frameReq = 0;
 function frame(now = false) {
   if (now) { cancelAnimationFrame(frameReq); frameReq = 0; onFrame(); return; }
