@@ -102,12 +102,14 @@ function slideFrame(page, frame) {
     else if (m.type === "apply") { if (m.change.text != null) win.words.set(String(m.path), m.change.text); out = info(m.path); }
     else if (m.type === "edit") { stop(); win.editing = { path: m.path, before: wordsAt(m.path) || "" }; if (m.initial) win.type(m.initial); out = true; }
     else if (m.type === "stop-edit") { stop(m.keep !== false); out = true; }
+    else if (m.type === "type") win.keys.push(...m.keys);      // keys the page passed on to the words being typed
     if (m.req != null) post({ type: "reply", req: m.req, data: out });
   });
   // The person types: the element's words are these now.
   win.type = (text) => { win.words.set(String(win.editing.path), text); post({ type: "typing", path: win.editing.path, text }); };
   win.blur = () => stop();
   win.words = new Map();
+  win.keys = [];
   win.shown = (path) => wordsAt(path);
   Object.defineProperty(win, "loads", { get: () => loads });
   frame.contentWindow = win;
@@ -203,7 +205,7 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   }
   Object.defineProperty(document, "activeElement", { get: () => (document.active?.isConnected ? document.active : document.body) });
   document.visibilityState = "visible";
-  document.dispatchEvent = (e) => { for (const fn of [...(document._listeners.get(e.type) || [])]) fn(e); return true; };
+  document.dispatchEvent = (e) => { e.target ||= document; for (const fn of [...(document._listeners.get(e.type) || [])]) fn(e); return true; };
   const create = document.createElement.bind(document);
   document.createElement = (t) => {
     const e = create(t);
