@@ -269,17 +269,17 @@ export const TOOLS = [
   ...COMMENT_TOOLS,
   {
     name: "list_comments",
-    description: "Comments on artifacts, and chat messages: where each sits, its messages, its status (open; answered: your reply was last; resolved) and a link. When the user asks: for each, read where it sits, make the change, then reply_to_comment.",
+    description: "Comments on artifacts, and chat messages: where each sits, its messages, its status (open; answered: your reply was last; resolved) and a link. When the user asks: for each, read where it sits, make the change, then reply_to_comment and leave the thread for the user to resolve.",
     inputSchema: obj({ id: str("Only this artifact."), status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default): not resolved, and chat not answered yet." } }),
   },
   {
     name: "reply_to_comment",
     description: "Answer a comment or a chat message: one or two plain lines on what you changed.",
-    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Resolve it, once its change is made; without text only that. false opens it again." } }, ["id", "thread"]),
+    inputSchema: obj({ id, thread: { type: "string" }, text: { type: "string" }, resolve: { type: "boolean", description: "Resolve it too, only when the user asks you to: a resolved thread leaves their page, so they resolve it themselves after reading your answer. Without text only that. false opens it again." } }, ["id", "thread"]),
   },
   {
     name: "resolve_comment", also: "reply_to_comment",
-    description: "Resolve a comment once its change is made, or open it again.",
+    description: "Resolve a comment when the user asks you to (they resolve it themselves after reading your answer), or open it again.",
     inputSchema: obj({ id, thread: { type: "string" }, resolved: { type: "boolean", description: "false opens it again." } }, ["id", "thread"]),
   },
 ];

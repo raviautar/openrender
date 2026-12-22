@@ -24,7 +24,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
    - `kind: "chat"` is a message about the artifact as a whole, with no spot. One that starts "About Home, the sticky “…”:" names what was selected.
    - `messages` is the whole thread. Read all of it: later messages change what the first one asked.
 3. Read the artifact again, then make the change with its type's tools, and `look_at` the spot.
-4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Add `resolve: true` when it's fully handled.
+4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Leave the thread open: the user reads your answer under their comment and resolves it.
 5. When you can't do it, or it needs a decision, reply with the question and leave it open.
 
 6. Asked to undo what you did for one comment: `undo_change {id, only: ["<the board, item or slide>"]}` takes back just that place.
@@ -38,7 +38,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 
 - A comment whose premise is wrong (the number is right, the button is already there) gets what you found, with where to see it, and stays open. Don't change the work to fit it.
 - `note` in the answer of `list_comments` says when another agent is at work on the same artifact: take the threads it hasn't answered, and read the thread again before you reply.
-- Resolve a thread once its change is made, with `resolve: true` on your reply, or alone: `reply_to_comment {id, thread, resolve: true}`. Leave it open when you asked a question; `resolve: false` opens one again. A resolved one leaves the open list and its pin; the user finds it under Resolved.
+- Resolving is the user's: they read your answer in the thread, then tick it. A resolved thread leaves their page (its pin and the open list), so one you resolve hides your answer from them. Resolve only when they ask you to, with `resolve: true` on your reply or alone: `reply_to_comment {id, thread, resolve: true}`. `resolve: false` opens one again.
 - One reply per thread per round. Don't reply only to say you read it.
 - Chat messages are answered with `reply_to_comment` too; there is nothing to resolve.
 - `list_comments {id?, status}`: `open` (default: comments not resolved, and chat messages you haven't answered), `resolved` or `all`.

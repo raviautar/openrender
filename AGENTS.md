@@ -24,7 +24,7 @@ You build artifacts (designs, whiteboards, docs, slides, sheets, dashboards, des
 - Don't write `artifact.json` or `folders.json`; rename, pin, archive and file into folders through the tools or the API.
 - Pulled canvases are read-only; `duplicate_artifact` makes a copy you can edit.
 - Delete, restore a version, or clear what a render saved, only when the user asks. Only the person allows a render Claude or a tool, on its page: never work around that question.
-- Comments and chat reach you only when the user asks you to read them (`list_comments`, or `openrender comments`). Answer each in its thread in a line or two, and resolve a thread once its change is made.
+- Comments and chat reach you only when the user asks you to read them (`list_comments`, or `openrender comments`). Answer each in its thread in a line or two, and leave it open: the user resolves it once they have read your answer.
 
 ## Working on this repo
 
