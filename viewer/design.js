@@ -49,9 +49,10 @@ const LIVE_PX = 20;             // a board narrower than this on screen gets no 
 const DROP_PX = 12;             // ...and one narrower than this loses it
 const THUMB_LIVE_PX = 160;      // the same for a board with a thumbnail: the picture is enough below this
 const THUMB_DROP_PX = 120;
-const IDLE_PX = 3;              // no thumbnails at all: boards in view this wide get a frame once the canvas rests
+const IDLE_PX = 3;              // a board in view without a picture, this wide, gets a frame once the canvas rests
 const IDLE_MAX = 60;            // ...up to this many live frames
 const IDLE_MS = 600;
+const THUMBS_SLOW_MS = 1500;    // the pictures not answered by then (a hosted site's first open): fill without them
 const NEAR = 0.5, FAR = 1.5;    // load within half a view of the edges, unload beyond one and a half
 const CLIENT = "tab-" + randomId(8);
 // ?export: the page as a picture for lib/export.mjs: every board live, no bars, fitted to the window.
@@ -83,6 +84,8 @@ const S = {
   thumbs: {},                   // board file -> thumbnail url
   thumbsAvailable: null,        // whether the server takes thumbnails (null: not asked yet)
   idle: false,                  // the view has rested for IDLE_MS
+  thumbsFor: null,              // the page whose pictures the server last answered
+  thumbsSlow: false,            // this page's pictures were asked for THUMBS_SLOW_MS ago and haven't come
   scripted: {},                 // board file -> true: it runs code of its own (its name strip gets ↻)
 };
 
@@ -533,12 +536,17 @@ function within(b, margin) {
   return r.r > -vw * margin && r.l < vw * (1 + margin) && r.btm > -vh * margin && r.t < vh * (1 + margin);
 }
 
-// Without thumbnails, once the view rests, the boards in it get frames however small they are (up to IDLE_MAX).
-const idleFill = () => S.thumbsAvailable === false && S.idle;
+// A board without a picture (none taken yet, or no browser to take them), once the view rests, gets a frame however
+// small it is (up to IDLE_MAX, the middle of the view first), so a page whose pictures are still being taken shows its
+// boards instead of empty boxes. Not before the pictures were answered or are slow to come: then most have one.
+// The frame goes again once its picture is in and drawn.
+const noPicture = (it) => !S.thumbs[it.file] && (S.thumbsAvailable === false || S.thumbsFor === S.pageId || S.thumbsSlow);
+const idleFill = (it) => S.idle && noPicture(it);
+const pictureIn = (it) => !!S.thumbs[it.file] && !!it.img?.complete && it.img.naturalWidth > 0;
 const liveAt = (it) => (S.thumbs[it.file] ? THUMB_LIVE_PX : LIVE_PX);
-const dropAt = (it) => (it.idleFrame ? IDLE_PX - 1 : S.thumbs[it.file] ? THUMB_DROP_PX : DROP_PX);
+const dropAt = (it) => (it.idleFrame && !pictureIn(it) ? IDLE_PX - 1 : S.thumbs[it.file] ? THUMB_DROP_PX : DROP_PX);
 const wantsFrame = (it) => EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
-  || (idleFill() && it.b.w * S.z >= IDLE_PX && within(it.b, 0));
+  || (idleFill(it) && it.b.w * S.z >= IDLE_PX && within(it.b, 0));
 
 function updateLive() {
   if (!S.pageId) return;
@@ -623,21 +631,27 @@ function unload(it) {
 
 // ---------- thumbnails: a picture of the board, shown while it has no live frame
 
-let thumbTimer = null;
+let thumbTimer = null, thumbsAsk = 0, thumbsFailed = 0;
 async function loadThumbs(pageId = S.pageId) {
   if (!pageId || S.thumbsAvailable === false) return;
+  const ask = ++thumbsAsk;
+  if (S.thumbsFor !== pageId) S.thumbsSlow = false;
+  const slow = setTimeout(() => { if (ask === thumbsAsk && pageId === S.pageId && !S.thumbsSlow) { S.thumbsSlow = true; scheduleLive(0); } }, THUMBS_SLOW_MS);
   try {
     const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs?page=${encodeURIComponent(pageId)}`);
-    if (!res.ok) return;
+    // The site couldn't answer just now (a 502 or 503 says so): ask again, a few times, a little later each time.
+    if (!res.ok) { if (res.status >= 500 && thumbsFailed < 4 && pageId === S.pageId) thumbsSoon(2000 * 2 ** thumbsFailed++); return; }
+    thumbsFailed = 0;
     const j = await res.json();
     const was = S.thumbsAvailable;
     S.thumbsAvailable = j.available;
     Object.assign(S.thumbs, j.thumbs);
     for (const it of S.items.values()) showThumb(it);
+    if (pageId === S.pageId) S.thumbsFor = pageId;
     if (was !== j.available || Object.keys(j.thumbs).length) scheduleLive();
     // Pictures still being taken: ask again in a while (the hosted site has no live events to say they're done).
     if (j.pending > 0 && pageId === S.pageId) thumbsSoon(4000);
-  } catch {}
+  } catch {} finally { clearTimeout(slow); }
 }
 function thumbsSoon(ms = 1200) {
   clearTimeout(thumbTimer);
@@ -653,6 +667,7 @@ function showThumb(it) {
     img.alt = "";
     img.decoding = "async";
     img.draggable = false;
+    img.addEventListener("load", () => { if (it.idleFrame) scheduleLive(); });   // its idle frame can go now
     it.el.prepend(img);
     it.img = img;
   }
@@ -815,6 +830,7 @@ export async function refreshIfChanged() {
 export async function refresh() {
   S.ackSeq = 0;
   S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
+  S.thumbsFor = null;
   await loadData();
   const view = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   const id = S.pageId;
@@ -1119,7 +1135,7 @@ function setView(z, tx, ty, now = false) {
   S.ty = ty;
   S.idle = false;
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { S.idle = true; if (S.thumbsAvailable === false) updateLive(); }, IDLE_MS);
+  idleTimer = setTimeout(() => { S.idle = true; if (S.boardsOnPage.some(noPicture)) updateLive(); }, IDLE_MS);
   world.style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.z})`;
   labelsEl.style.transform = `translate(${S.tx}px, ${S.ty}px)`;
   frame(now);

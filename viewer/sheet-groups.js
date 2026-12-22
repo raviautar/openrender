@@ -95,7 +95,7 @@ export function createGroups(X) {
     if (to >= at && to <= at + count) return;
     if (rows && G.order.on) { toast("You sorted these rows just for you. Go back to what everyone sees to move rows.", { error: true }); return; }
     if (!(await X.guard([rows ? { r1: at, r2: at + count - 1, c1: 0, c2: FULL_C } : { r1: 0, r2: FULL_R, c1: at, c2: at + count - 1 }]))) return;
-    const name = (i) => (rows ? i + 1 : colName(i)), out = X.apply([{ op: `${axis}.move`, at: name(at), count, to: name(to) }]);
+    const name = (i) => (rows ? i + 1 : colName(i)), out = X.apply([{ op: `${axis}.move`, at: name(at), count, to: name(to), ...(rows ? { widen: true } : {}) }]);
     if (!out) return;
     const now = to <= at ? to : to - count;
     X.setSel(rows ? now : 0, rows ? 0 : now, { range: rows ? { r1: now, r2: now + count - 1, c1: 0, c2: FULL_C } : { r1: 0, r2: FULL_R, c1: now, c2: now + count - 1 } });

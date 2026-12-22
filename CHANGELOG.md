@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A dashboard made from a sheet leads its headline with the number you would lead with: money over a quantity, a total over an average. "Lead with" under it switches the headline to another figure in one click.
+- Make table, the table a sheet makes by itself, sort, the import and Turn into read a sheet's lines the same way: a title line over the names is never taken as the names, and the import names a column by its own name ("Datum", not "Column A") when it asks about its dates.
+- Filling a formula down over a total leaves the total as it is and says so, instead of writing the formula over it; a row dragged right above a total is counted by it, as a row put in there is.
+- A dashboard made from a sheet typed by hand counts the rows past an empty row again: the table the sheet makes by itself while you type its first rows no longer decides what the dashboard counts when the same rows go on under it. A table you made yourself is still what it counts, and the dashboard says which rows that is and what is under it.
 - Slides to PowerPoint: a list stays one text box with real bullets, levels and numbering, so Tab and Shift-Tab work there. Charts go as PowerPoint charts with their numbers, which Edit Data opens; bars with a line over them, and charts with dates along the bottom, still go as pictures, and the export says which. Capitals that come from the style go as a style, so the words underneath stay as you wrote them.
 - Importing a CSV takes the spaces off before and after the words in a cell, so " Utrecht" and "Utrecht" are one shop, and says how many. Dates like 03-04-2026 are read by their whole column: when one date proves the day comes first, they all do, and they show the way the file writes them. When none does, it asks whether 03-04-2026 is 3 April or 4 March before anything comes in.
 - A dashboard made from a sheet before 22 December whose totals are off (a total typed above its rows counted as a row, or the regions after an empty row left out) says so in one line, and Count again fixes how it counts while the page, with your changes to it, stays as it is. Nothing changes by itself, and Undo takes it back.

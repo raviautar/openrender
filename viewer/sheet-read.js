@@ -17,6 +17,7 @@
 
 import { LOCALES, loc, parseInput, parseDate, isDateFormat } from "./sheet-format.js";
 import { colName } from "./sheet-formula.js";
+import { linesOf } from "./sheet-lines.js";
 
 // The figures of a cell without what stands around them: $, %, brackets and a sign.
 const bare = (t) => t.replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
@@ -45,24 +46,35 @@ function ownFormat(t, dmy) {
 export function readColumns(rows, locale = "en-US", { order: asked = null } = {}) {
   const L = loc(locale), said = [], unsure = [], out = rows.map((r) => r.slice());
   const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
+  // the title lines and the row of names over the data, read as sort and Make table read them: a cell that reads as a
+  // number or a date counts as one
+  const lines = linesOf({ cells: {} }, { r1: 0, c1: 0, r2: Math.max(0, rows.length - 1), c2: Math.max(0, width - 1) }, (r, c) => {
+    const v = rows[r]?.[c];
+    if (typeof v !== "string") return v;
+    const t = v.trim();
+    return !t ? null : DAY.test(t) || NUMBER.test(bare(t)) ? 0 : t;
+  }, true);
+  const head = lines.head, top = head != null ? head + 1 : Math.min(lines.from, 1);      // no names: the first row may still be them
   for (let c = 0; c < width; c++) {
-    const name = `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
+    const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
+    const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
     let texts = 0, figures = 0, dates = 0, plain = 0, minus = null;
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
       if (typeof v === "number") { plain++; continue; }
       if (typeof v !== "string" || !v.trim()) continue;
       const t = v.trim(), m = DAY.exec(t);
-      if (r) texts++;                                  // the first row may be the names
+      if (r < top) continue;                           // a title over the table, the names
+      texts++;
       if (m) {
         const a = +m[1], b = +m[3];
         if (a > 12 && b >= 1 && b <= 12 && a <= 31) day.dmy++; else if (b > 12 && a >= 1 && a <= 12 && b <= 31) day.mdy++; else if (a !== b && a && b && a <= 12 && b <= 12) day[""] ??= t;
-        if (r) dates++;
+        dates++;
         continue;
       }
       const b = bare(t);
       if (!NUMBER.test(b)) { if (/^\d[\d.,]*-$/.test(t)) minus ??= t; continue; }
-      if (r) figures++;
+      figures++;
       if (!/^\(/.test(t)) plain++;
       const p = proof(b);
       if (p === "") dec[""] ??= b; else if (p) dec[p]++;
@@ -87,7 +99,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
     const dated = order === true || order === false ? order : day[""] ? L.dmy : null;
 
     if (!other && mark !== "both" && dated == null && !plain) continue;
-    for (let r = 0; r < rows.length; r++) {
+    for (let r = top; r < rows.length; r++) {
       const v = rows[r][c];
       if (typeof v !== "string" || !v.trim()) continue;
       const t = v.trim();
@@ -96,7 +108,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
         else if (dated != null) { const p = parseDate(t, locale, dated); if (p) out[r][c] = { v: p.v, fmt: ownFormat(t, dated) || p.fmt }; else if (dated !== L.dmy) out[r][c] = { v }; }
         continue;
       }
-      if (SMALL.test(t)) { if (r && plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
+      if (SMALL.test(t)) { if (plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
       const b = bare(t);
       if (!NUMBER.test(b)) continue;
       const p = proof(b), by = mark === "both" ? (p === "" ? "text" : p && p !== L.dec ? Object.keys(LOCALES).find((l) => loc(l).dec === p) : null) : other;

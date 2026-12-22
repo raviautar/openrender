@@ -6,6 +6,7 @@ import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
 import { loadFrame, hear } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 let srv, T, app;
@@ -82,6 +83,28 @@ test("a blank row between regions: every region is counted, its subtotals and th
   assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  / East|Eva|100"), "Sales comes to 800 in all. The highest is South, with 400.");
   // a row put in a region later, with a note under the sheet: the dashboard reads on past the blank rows
   assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  /  / Notes", { later: [{ op: "rows.insert", at: 6, count: 1 }, { op: "cells.set", at: "A6", values: [["South", "Joe", 1000]] }] }), "Sales comes to 1,700 in all. The highest is South, with 1,400.");
+});
+
+test("a table the sheet made by itself while someone typed doesn't stop the dashboard at a blank row; one made on purpose says what it counts", async () => {
+  const typed = "Region|Rep|Amount / North|Ada|100 / South|Bo|200 /  / East|Cy|150 / West|Di|250";
+  // made by the sheet as the first rows were typed, or before 23 Dec without a mark: every region
+  for (const mark of [{ auto: true }, {}]) {
+    const p = await turned(typed, { ops: [{ op: "table.add", range: "A1:C3", ...mark }] });
+    assert.match(p.lede, /Amount comes to 700 in all/, JSON.stringify(mark));
+    assert.ok(!p.all(".note").some((e) => /Counts the table/.test(e.textContent)), JSON.stringify(mark));
+  }
+  // made on purpose: that table, and a line that says which rows it covers and what is under it
+  const own = await turned(typed, { ops: [{ op: "table.add", range: "A1:C3", own: true }] });
+  assert.match(own.lede, /Amount comes to 300 in all/);
+  assert.match(own.all(".note").map((e) => e.textContent).join(" "), /Counts the table A1:C3 on “Sheet1”; rows 5 to 6 under it, past an empty row, are not in it\./);
+  // named or filtered before 23 Dec: somebody's own too
+  assert.match((await turned(typed, { quick: true, ops: [{ op: "table.add", range: "A1:C3", name: "First two" }] })).lede, /300 in all/);
+  // naming a table the sheet made makes it the person's own
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: rowsOf(typed) }, { op: "table.add", range: "A1:C3", auto: true, id: "t1" }]);
+  assert.equal(m.sheets.s1.tables[0].auto, true);
+  applySheetOps(m, [{ op: "table.update", table: "t1", name: "Regions" }]);
+  assert.deepEqual([m.sheets.s1.tables[0].auto, m.sheets.s1.tables[0].own], [undefined, true]);
 });
 
 test("what stands under a table after a blank row and isn't more of its rows stays out", async () => {
@@ -245,9 +268,23 @@ test("a column is averaged only when its name says it can't be added up, and a t
   assert.equal(await lede("Shop|Margin / A|0.1 / B|0.3 / C|0.26", { f: { "B2:B4": "0%" } }), "Margin is 22% on average. The highest is B, with 30%.");
 });
 
+test("the headline leads with the money, not the first number column; one click leads with another", async () => {
+  const p = await turned("Day|Shop|Qty|Price|Amount / 2026-03-01|Utrecht|2|12.5|25 / 2026-03-02|Leiden|1|40|40 / 2026-03-03|Utrecht|3|10|30", { f: { "D2:E4": "€#,##0.00" } });
+  assert.match(p.lede, /^Amount comes to €95 in all\./);
+  const picks = () => p.all(".lead-pick button").map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+  assert.deepEqual(picks(), ["Qty", "Price", "Amount*"]);
+  p.all(".lead-pick button").find((b) => b.textContent === "Qty").onclick();
+  for (let i = 0; i < 50 && !/^Qty/.test(p.all("#lede")[0].textContent); i++) await tick();
+  assert.match(p.all("#lede")[0].textContent, /^Qty comes to 6 in all\. The highest is/);
+  assert.deepEqual(picks(), ["Qty*", "Price", "Amount"]);
+  // a count beside an amount: the amount; one figure alone: no buttons
+  assert.match(await lede("Shop|Orders|Revenue / A|3|300 / B|5|200"), /^Revenue comes to 500 in all/);
+  assert.equal((await turned("Shop|Revenue / A|300 / B|200", { quick: true })).all(".lead-pick button").length, 0);
+});
+
 test("stock, headcount and what is counted so far: the last one over time, the sum over a list", async () => {
   const p = await turned("Month|Stock|Cumulative sales|Headcount / Jan|100|10|5 / Feb|90|30|5 / Mar|95|60|6");
-  assert.equal(p.lede, "The latest Stock is 95. The highest is Jan, with 100.");
+  assert.equal(p.lede, "The latest Cumulative sales is 60. The highest is Mar, with 60.");      // money over a quantity
   assert.deepEqual(p.tiles, ["Stock, latest 95 Mar: 95, 6% up on Feb", "Cumulative sales, latest 60 Mar: 60, 100% up on Feb", "Headcount, latest 6 Mar: 6, 20% up on Feb"]);
   // the last month's stock over two shops is both of theirs
   assert.equal((await turned("Month|Shop|Stock / Jan|A|10 / Jan|B|20 / Feb|A|5 / Feb|B|7")).tiles[0], "Stock, latest 12 Feb: 12, 60% down on Jan");
