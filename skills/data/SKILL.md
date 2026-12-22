@@ -40,7 +40,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 | kind | Fields | Notes |
 | --- | --- | --- |
 | `file` | `url, name, format` (csv, tsv, json, text) | `upload_dashboard_file` gives the url (`/_blob/<hash>`). CSV splits on whichever of comma, semicolon or tab the header has most; cells are text, an empty cell null (see Numbers and dates). |
-| `sheet` | `artifact, sheet?, range?` | Live rows from an OpenRender sheet, values worked out: the first row names the columns, numbers stay numbers, a date comes as the sheet shows it: give its column the format `yyyy-mm-dd`. |
+| `sheet` | `artifact, sheet?, range?` | Live rows from an OpenRender sheet, values worked out: the first row names the columns, numbers stay numbers, a date comes as the sheet shows it: give its column the format `yyyy-mm-dd`. `range` is best a table (its name or id) or a named range: those follow when rows or columns come and go. An address like A1:C10 doesn't, unless `columns` lists the names it starts with: then it is found by them; `labels` does that for loose cells, `[{"text": "Target", "at": [0, 0], "value": [0, 1]}]` counted from the range's first cell. |
 | `url` | `url, format?` (json, csv), `headers?` | Fetched on the server: http and https only, 15 s, 5 MB, no redirect to another scheme, and `headers` stay with the host they were written for. Private and local addresses are refused unless the host is in `OPENRENDER_DATA_HOSTS`. JSON rows are a list of flat objects, bare or under `rows`, `data` or `results`; anything else loads as a value for a loader. |
 | `sqlite` | `file, query` | Read-only, on a file under `OPENRENDER_DATA_SQL_DIR`: one `SELECT` or `WITH` statement. Needs Node 22.13 or newer. |
 | `store` | `path` | Saved rows: `notes` for everyone's, `users/me/notes` for each reader's own. |
@@ -67,6 +67,7 @@ Scripts get `d3` and `dash`:
 - `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing, and name every source it reads in `inputs`.
 - `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
+- `dash.describe(el, {type, title}, {labels, series: [{name, values, unit}], over})`: call it in every drawing, with the rows as drawn, so a person who can't see the chart gets its numbers. `type` is `bar`, `column`, `stacked`, `line`, `area`, `pie` or `scatter`; `over` is what the labels are ("Month"); a gap is `null`.
 - `dash.onData(fn)` runs before the drawings on every load. `dash.colors` is the look's eight chart colours as `var(--dash-chart-N)`.
 - `dash.params()`, `dash.setParams({region: "APAC"})`, `dash.resetParams()` read and set filters; the sources that use them run again. `null` takes a filter back to its default, so give "All" a value of its own, like `""`. `dash.refresh(id)` loads a source again. `dash.setLink(name)` sets the part a link points at.
 - `claude.use("db")` saves rows: `db.collection("notes").add(row)`, `db.doc("notes/x").set(row)`, `.update(row)`, `.delete()`. `claude.use("user")` gives `user.id()`.
@@ -104,6 +105,16 @@ The check compares each marked figure with its data and reports one that disagre
 - A percentage is a share of 1 (0.34 shows as 34%). A column in percents needs a value past 1 or a name that says so (`growth_pct`). A name that ends in its unit (`revenue_k`, `sales_mln`) is held to it: 1200 in `revenue_k` is $1.2M.
 - In `1.234` the page's `lang` says whether that is a thousand, so set it in `dash/meta` when the page isn't in English.
 - A figure left blank or at "—" while its data has a value is reported.
+
+### For everyone
+
+Some people read the page by ear, by keyboard or without its colours. The report lists what is missing as hints.
+
+- One heading in each card, over its figure or chart. It is the name a screen reader says.
+- A `<label>` or `aria-label` on every field. Use a `<select>`, or buttons with `aria-pressed` in a `role="group"` with a name.
+- Never colour alone: a sign or a word for good and bad ("▲ 4%", "late"), and a name beside each line or slice.
+- No `role="status"` or `role="alert"` of your own: the app says what a filter or a refresh changed.
+- Moves of your own stop under `@media (prefers-reduced-motion: reduce)`.
 
 ## The shape of a dashboard
 
@@ -157,7 +168,7 @@ To propose another form or a big change yourself: `edit_dashboard {id, new_draft
 
 ### Read aloud
 
-Put `data-read` on one element (an `<article>` around the text, say) and give the page its `lang`; a Listen button shows when the browser has a voice for it. Tables, buttons and hidden parts are skipped, and a chart is read by its `aria-label`, so give every `<svg>` or `role="img"` a label that says what it shows. `data-read-step` on a block reads it as one part.
+Put `data-read` on one element (an `<article>` around the text, say) and give the page its `lang`; a Listen button shows when the browser has a voice for it. Tables, buttons and hidden parts are skipped, and a chart is read by what `dash.describe` made of it, so call that, or give the `<svg>` or `role="img"` an `aria-label`. `data-read-step` on a block reads it as one part.
 
 The check covers the formats' markup too: chapters and captions that don't pair up, a focusable element in a chapter, a hidden caption, a Scrollyteller without steps or a figure, more than one `data-read`.
 

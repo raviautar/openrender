@@ -23,7 +23,7 @@ test("boards moved, edited inside, a note added, all on one page", () => {
   b.boards["b.dc.html"].y = 20;
   b.notes.n2 = { text: "New", x: 0, y: 0, page: "p1" };
   const s = designChanges(base(), b, { "project/a.dc.html": "h1" }, { "project/a.dc.html": "h2" });
-  assert.equal(s, "1 board edited · 2 boards moved · 1 note added, on Home");
+  assert.equal(s, "1 artboard edited · 2 artboards moved · 1 note added, on Home");
 });
 
 test("pages added, renamed, a board moved to another page; long lists say how many more", () => {
@@ -34,7 +34,7 @@ test("pages added, renamed, a board moved to another page; long lists say how ma
   b.boards["c.dc.html"] = { x: 0, y: 0, w: 10, h: 10, page: "p3" };
   delete b.notes.n1;
   const s = designChanges(base(), b);
-  assert.match(s, /^page "Power test" added · page "Gallery" renamed "Shots" · 1 board added and 2 more$/);
+  assert.match(s, /^page “Power test” added · page “Gallery” renamed “Shots” · 1 artboard added and 2 more$/);
 });
 
 test("a doc's version: lines changed, added and removed, tabs, and which tab", () => {

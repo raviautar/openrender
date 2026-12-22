@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { DEFAULT_LOOK, LOOKS, CHART_PALETTES, PAGE_COLORS, resolveLook } from "../viewer/dash-looks.js";
 
 const read = (f) => fs.readFileSync(new URL(`../viewer/${f}`, import.meta.url), "utf8");
 const css = read("theme.css");
@@ -51,4 +52,17 @@ test("less motion: one rule for every page, and it keeps what tells you somethin
   assert.ok(at > 0);
   for (const p of ["animation-duration", "transition-duration", "scroll-behavior: auto"]) assert.ok(rule.includes(p), p);
   for (const f of fs.readdirSync(new URL("../viewer/", import.meta.url)).filter((x) => x.endsWith(".js"))) assert.ok(!/behavior: "smooth" \}/.test(read(f)), `${f} scrolls smoothly whatever was asked`);
+});
+
+test("a dashboard's chart colours stand out 3 to 1 on its card, in every look and palette, light and dark", () => {
+  const colours = Object.keys(CHART_PALETTES);
+  for (const look of [DEFAULT_LOOK, ...LOOKS]) for (const chartColors of colours) {
+    const r = resolveLook({ ...look, tweaks: { chartColors } });
+    for (const theme of ["light", "dark"]) r[theme].charts.forEach((c, i) => assert.ok(ratio(c, r[theme].card) >= 3, `${look.system.name}, ${chartColors}, ${theme}, colour ${i + 1} ${c}: ${ratio(c, r[theme].card).toFixed(2)}`));
+  }
+});
+
+test("the ring in a dashboard's frame stands out on every look's page and cards", () => {
+  const [, dark, light] = /"--oa-accent": dark \? "(#\w+)" : "(#\w+)"/.exec(read("dash-looks.js")), ring = { light, dark };
+  for (const look of [DEFAULT_LOOK, ...LOOKS]) for (const theme of ["light", "dark"]) for (const on of [look[theme].ground, look[theme].card, ...Object.values(PAGE_COLORS).filter(Boolean).map((c) => c[theme])]) assert.ok(ratio(ring[theme], on) >= 3, `${look.system.name}, ${theme}, on ${on}`);
 });

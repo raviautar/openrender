@@ -2,7 +2,7 @@
 // part is done here by hand: an agent's batches make one undo list, and what a person puts in or takes out moves it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { applySheetOps, followAnchor, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { parseAddr, addr } from "../viewer/sheet-formula.js";
 import { startServer } from "./helpers.mjs";
 import { planUndo, movedBy, undoBetween } from "../lib/undo-sheet.mjs";
@@ -16,9 +16,11 @@ function story(first, ...batches) {
   applySheetOps(m, clone(first));
   return { m, undo: go(m, [], batches) };
 }
-function go(m, undo, batches) {
+// coms: comments on cells, {word: what its cell says, anchor}, which go along.
+function go(m, undo, batches, coms = []) {
   for (const [who, ...ops] of batches) {
     const out = applySheetOps(m, clone(ops));
+    for (const c of coms) c.anchor = followAnchor(c.anchor, out.changed.moves);
     if (who === "agent") undo = [...clone(out.undo), ...undo];
     else for (const s of out.changed.shifts) undo = movedBy(m, undo, s);
   }
@@ -34,7 +36,7 @@ function takeBack({ m, undo }, answer = "keep") {
   const steps = clone(m);
   for (const op of ops) applySheetOps(steps, [clone(op)]);
   assert.deepEqual(sorted(after), sorted(steps));
-  return { m: after, S: after.sheets.s1, asked: asked.map((o) => o.label), notes, back: out.undo };
+  return { m: after, S: after.sheets.s1, asked: asked.map((o) => o.label), notes, back: out.undo, trail: out.changed.moves };
 }
 const set = (at, v, sheet = "s1") => ({ op: "cells.set", sheet, at, values: Array.isArray(v) ? v : [[v]] });
 const GRID = [set("A1", [["h", "n"], ["a", 1], ["b", 2], ["c", 3]])];
@@ -78,7 +80,7 @@ test("a formula or a chart that reads an added row keeps it, unless the person s
 test("a name on a sheet the agent added is asked about before the sheet goes", () => {
   const s = story(GRID, ["agent", { op: "sheet.add", id: "ag", name: "Sum" }, set("A1", 5, "ag")], ["me", { op: "name.set", name: "Tot", ref: "Sum!A1" }]);
   const r = takeBack(s);
-  assert.deepEqual(r.asked, ["the sheet “Sum”"]);
+  assert.deepEqual(r.asked, ["the tab “Sum”"]);
   assert.equal(r.m.book.names.Tot, "Sum!$A$1");
 });
 
@@ -140,7 +142,7 @@ test("a column the agent made wider and the person hid: no question, the width g
 test("a table that can't come back, for the person made one there, is said", () => {
   const r = takeBack(story([...GRID, { op: "table.add", sheet: "s1", id: "t", range: "A1:B4" }], ["agent", { op: "table.remove", sheet: "s1", table: "t" }], ["me", { op: "table.add", sheet: "s1", id: "u", range: "A1:B3" }]));
   assert.deepEqual(r.S.tables.map((t) => t.id), ["u"]);
-  assert.match(r.notes[0], /does not come back/);
+  assert.match(r.notes[0], /doesn't come back/);
 });
 
 test("an agent's restore taken back: the order of the sheets, a name on a sheet it brought back, and a sheet's own name", () => {
@@ -153,7 +155,9 @@ test("an agent's restore taken back: the order of the sheets, a name on a sheet 
   }
 });
 
-// ---------- thousands of made-up stories, the same ones every time
+// ---------- thousands of made-up stories, the same ones every time (SEED and STORIES: others, and more)
+
+const SEED = Number(process.env.SEED) || 1, STORIES = Number(process.env.STORIES) || 0;
 
 function dice(seed) {
   const next = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -164,6 +168,7 @@ const ROWS = 6, COLS = 4;
 // Every cell says something of its own, so one that lands elsewhere shows.
 const BASE = ["s1", "s2"].flatMap((id) => [...(id === "s2" ? [{ op: "sheet.add", id, name: "Plan" }] : []), set("A1", Array.from({ length: ROWS }, (_, r) => Array.from({ length: COLS }, (_, c) => `${id} ${r} ${c}`)), id)])
   .concat(set("F1", [["=SUM(A2:B5)"], ["=Plan!B3"]]), set("F1", "=Sheet1!B3", "s2"), { op: "merge", sheet: "s1", range: "C5:D6" }, { op: "name.set", name: "Base", ref: "Sheet1!B2:B4" }, { op: "chart.add", sheet: "s2", id: "c0", type: "bar", range: "Sheet1!A1:B4", at: "H2" });
+const T0 = "2026-01-01T00:00:00.000Z";
 let n = 0;
 function makeUp({ int, pick, maybe }, who, kinds, m) {
   const sheet = pick(m.book.sheets).id, r = int(0, ROWS), c = int(0, COLS), at = addr(r, c), range = `${at}:${addr(r + int(0, 2), c + 1)}`, axis = pick(["rows", "cols"]);
@@ -176,11 +181,19 @@ function makeUp({ int, pick, maybe }, who, kinds, m) {
     clear: () => ({ op: "cells.clear", sheet, range, what: "all" }),
     insert: () => ({ op: `${axis}.insert`, sheet, at: int(1, 6), count: int(1, 3) }),
     delete: () => ({ op: `${axis}.delete`, sheet, at: int(1, 5), count: int(1, 2) }),
+    moveRows: () => ({ op: `${axis}.move`, sheet, at: int(1, 5), count: int(1, 2), to: int(1, 8) }),
+    group: () => ({ op: `${axis}.group`, sheet, at: int(2, 5), count: int(1, 3), id: `g${who}${n++}` }),
+    fold: () => ({ op: `${axis}.fold`, sheet, closed: maybe(0.6) }),
+    ungroup: () => ({ op: `${axis}.ungroup`, sheet, at: int(2, 5), count: int(1, 2) }),
+    view: () => ({ op: "view.add", sheet, id: `v${n++}`, name: word(), tables: { t0: { filters: { [pick(["A", "B", "C"])]: { values: ["x"] } }, sort: [{ col: pick(["A", "D"]) }] } } }),
     size: () => ({ op: `${axis}.resize`, sheet, at: int(1, 6), size: int(20, 300) }),
     merge: () => ({ op: "merge", sheet, range }),
     table: () => ({ op: "table.add", sheet, id: `t${n++}`, range: `${at}:${addr(r + 2, c + 1)}` }),
     chart: () => ({ op: "chart.add", sheet, id: `c${n++}`, type: "bar", range, at: "H4", title: word() }),
     name: () => ({ op: "name.set", name: pick(["Base", "Two"]), ref: `'${other}'!${range}` }),
+    source: () => ({ op: "source.add", sheet, at, id: `i${n++}`, kind: "url", url: `https://x.com/${n}`, time: T0, values: Array.from({ length: int(1, 4) }, () => [word(), maybe(0.2) ? null : word()]), over: maybe(0.7) }),
+    fill: () => { const [on, x] = pick(m.book.sheets.flatMap((s) => m.sheets[s.id].sources.map((y) => [s.id, y]))) || []; return { op: "source.fill", sheet: on, source: x?.id, time: T0, values: Array.from({ length: int(1, 5) }, () => Array.from({ length: int(1, 3) }, word)), over: maybe(0.7) }; },
+    unsource: () => { const [on, x] = pick(m.book.sheets.flatMap((s) => m.sheets[s.id].sources.map((y) => [s.id, y]))) || []; return maybe(0.5) ? { op: "source.remove", sheet: on, source: x?.id } : { op: "source.update", sheet: on, source: x?.id, url: `https://y.com/${word().replace(" ", "/")}` }; },
     sort: () => ({ op: "sort", sheet, range: "A1:D6", by: [{ col: int(1, 4), desc: maybe(0.5) }] }),
     cut: () => ({ op: "cells.copy", sheet, from: range, to: addr(int(0, ROWS), int(0, COLS)), cut: true }),
     addSheet: () => ({ op: "sheet.add", id: `n${n++}`, name: pick(["Plan", "Sheet1", "More"]) }),
@@ -195,12 +208,12 @@ function batch(d, who, kinds, m) {
   for (let i = d.int(1, 3); i--;) { const op = makeUp(d, who, kinds, trial); try { applySheetOps(trial, [clone(op)]); ops.push(op); } catch {} }
   return [who, ...ops];
 }
-const EDITS = ["set", "set", "formula", "format", "clear", "size", "merge", "table", "chart", "name"], MOVES = ["insert", "insert", "delete"], SHEETS = ["addSheet", "deleteSheet", "move"];
+const EDITS = ["set", "set", "formula", "format", "clear", "size", "merge", "table", "chart", "name", "group", "ungroup", "fold", "view", "source", "fill", "fill", "unsource"], MOVES = ["insert", "insert", "delete"], SHEETS = ["addSheet", "deleteSheet", "move"];
 
 test("nobody else wrote: the book is exactly as before, and the undo taken back gives the change again", () => {
-  for (let seed = 1; seed <= 120; seed++) {
-    const d = dice(seed), s = story(BASE), before = clone(s.m);
-    for (let i = d.int(1, 4); i--;) s.undo = go(s.m, s.undo, [batch(d, "agent", [...EDITS, ...MOVES, ...SHEETS, "rename", "sort", "cut"], s.m)]);
+  for (let i = 0; i < (STORIES || 120); i++) {
+    const seed = SEED * 1e6 + i, d = dice(seed), s = story(BASE), before = clone(s.m);
+    for (let i = d.int(1, 4); i--;) s.undo = go(s.m, s.undo, [batch(d, "agent", [...EDITS, ...MOVES, "moveRows", "moveRows", ...SHEETS, "rename", "sort", "cut"], s.m)]);
     const r = takeBack(s);
     assert.deepEqual([r.asked, sorted(r.m)], [[], sorted(before)], `story ${seed}`);
     assert.deepEqual(sorted(takeBack({ m: r.m, undo: r.back }).m), sorted(s.m), `story ${seed}, back`);
@@ -224,33 +237,42 @@ function reads(m) {
 }
 
 test("whatever a person did before, between and after stays, beside the same cells, and their formulas read what they read", () => {
-  let asked = 0, followed = 0;
-  for (let seed = 1; seed <= 250; seed++) {
-    const d = dice(seed * 7919), s = story(BASE), say = `story ${seed}`;
-    const agent = [...EDITS, ...MOVES, ...MOVES, ...(seed % 3 ? [] : [...SHEETS, "rename"])], me = ["set", "set", "formula", "format", "size", "merge", "table", "chart", ...MOVES];
-    for (let i = d.int(2, 5); i--;) s.undo = go(s.m, s.undo, [d.maybe(0.5) ? batch(d, "agent", agent, s.m) : batch(d, "me", me, s.m)]);
+  let asked = 0, followed = 0, noted = 0;
+  for (let k = 0; k < (STORIES || 250); k++) {
+    const seed = SEED * 1e6 + k, d = dice(seed * 7919), s = story(BASE), coms = [], say = `story ${seed}`;
+    const turns = seed % 2 === 0;         // the agent moves rows too: taken back, they are beside others again
+    const agent = [...EDITS, ...MOVES, ...MOVES, ...(turns ? ["moveRows", "moveRows"] : []), ...(seed % 3 ? [] : [...SHEETS, "rename"])], me = ["set", "set", "formula", "format", "size", "merge", "table", "chart", "view", "source", "fill", ...MOVES, "moveRows"];
+    for (let i = d.int(2, 5); i--;) {
+      s.undo = go(s.m, s.undo, [d.maybe(0.5) ? batch(d, "agent", agent, s.m) : batch(d, "me", me, s.m)], coms);
+      const all = [...words(s.m)].filter(([, a]) => a), [word, a] = all.length ? d.pick(all) : [];
+      if (word) coms.push({ word, anchor: { sheet: a.sheet, cell: addr(a.r, a.c) } });
+    }
     const r = takeBack(s), was = words(s.m), now = words(r.m);
     asked += r.asked.length ? 1 : 0;
     for (const [word, a] of was) {
       if (!word.startsWith("me") || !a) continue;
       const b = now.get(word);
       assert.ok(b, `${say}: ${word} is gone`);
-      for (const [beside, x] of was) {
+      if (!turns) for (const [beside, x] of was) {
         const y = now.get(beside);
         if (!x || !y || x.sheet !== a.sheet) continue;
         assert.deepEqual([y.sheet === b.sheet, Math.sign(y.r - b.r), Math.sign(y.c - b.c)], [true, Math.sign(x.r - a.r), Math.sign(x.c - a.c)], `${say}: ${word} and ${beside}`);
       }
+    }
+    for (const { word, anchor } of coms) {
+      const a = now.get(word), an = followAnchor(anchor, r.trail);
+      if (a) { noted++; assert.deepEqual([an.sheet, an.cell, !!an.gone], [a.sheet, addr(a.r, a.c), false], `${say}: the comment on ${word}`); }
     }
     for (const [tag, read] of reads(s.m)) {
       assert.ok(reads(r.m).has(tag), `${say}: the formula of ${tag} is gone`);
       if (read && now.get(read)) { followed++; assert.equal(reads(r.m).get(tag), read, `${say}: ${tag}`); }
     }
     // Colours and charts too: each says whose it is.
-    const marks = (m) => new Set(JSON.stringify(m.sheets).match(/"(fill|title)":"me \d+"/g));
+    const marks = (m) => new Set(JSON.stringify(m.sheets).match(/"(?:fill|title|name|url)":"[^"]*\bme[ /]\d+"/g));
     for (const x of marks(s.m)) assert.ok(marks(r.m).has(x), `${say}: ${x}`);
     assert.deepEqual(sorted(takeBack({ m: r.m, undo: r.back }).m), sorted(s.m), `${say}, back`);
   }
-  assert.ok(asked > 10 && followed > 10, `${asked} with a question, ${followed} formulas followed`);
+  assert.ok(asked > 10 && followed > 10 && noted > 10, `${asked} with a question, ${followed} formulas followed, ${noted} comments`);
 });
 
 // ---------- through the server

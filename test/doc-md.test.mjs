@@ -99,7 +99,7 @@ test("lists of different kinds stay apart: bulleted, numbered and checklist", ()
   assert.equal(serializeDoc(parseDoc(md)), md, "the serializer's own output comes back exactly");
   assert.equal(serializeDoc(parseDoc(md).map((b) => ({ ...b, raw: null }))), md);
   const html = docHtml(parseDoc(md));
-  assert.match(html, /<ul>\n<li>Run three times<\/li>\n<li>Swim twice<\/li>\n<\/ul>\n<ul class="checks">\n<li><input type="checkbox" disabled> Book the pool<\/li>\n<\/ul>/);
+  assert.match(html, /<ul>\n<li>Run three times<\/li>\n<li>Swim twice<\/li>\n<\/ul>\n<ul class="checks">\n<li><input type="checkbox" aria-label="To-do" disabled> Book the pool<\/li>\n<\/ul>/);
   // Every pair of kinds, at the top and nested.
   const kinds = [["bullet", "- "], ["number", "1. "], ["check", "- [ ] "]];
   for (const [a] of kinds) for (const [b] of kinds) {

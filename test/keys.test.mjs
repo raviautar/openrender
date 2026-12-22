@@ -45,21 +45,23 @@ test("⌘K is the search's everywhere, and only Link's while writing a doc", () 
 test("the keys round every page ask the list: find, the list itself, the bottom toolbar, comments", () => {
   const artifact = read("artifact.js"), details = read("details.js"), comments = read("comments.js");
   assert.match(artifact, /pressed\(A\.type, e\)\.has\("find"\)/);
-  assert.match(artifact, /pressed\(A\.type, e\)\.has\("help"\)/);
-  assert.match(artifact, /textarea:not\(\.sx-sink\)/, "also with a sheet's grid in focus");
+  assert.match(artifact, /asksShortcuts\(e, A\.type\)/);
+  assert.match(read("keys.js"), /pressed\(kind, e\)\.has\("help"\)/);
+  assert.match(read("keys.js"), /textarea:not\(\.sx-sink\)/, "also with a sheet's grid in focus");
   assert.match(details, /pressed\(type, e\)\.has\("toolbar"\)/);
   assert.match(comments, /pressed\(host\.kind \|\| "design", e\)\.has\("comment"\)/);
   for (const kind of KINDS) for (const id of ["find", "help", "search"]) assert.ok(rowsOf(kind).some((r) => r.id === id), `${kind} lists ${id}`);
   for (const kind of ["design", "whiteboard", "slides", "code"]) assert.ok(rowsOf(kind).some((r) => r.id === "comment"), kind);
   // Every id a page asks for is in its list, and the ones a dashboard, a design system and code list are asked for.
   const asks = (f) => [...read(f).matchAll(/\bis\.has\("(\w+)"\)|, e\)\.has\("(\w+)"\)/g)].map((m) => m[1] || m[2]);
-  const OF = { design: ["design.js", "edit.js"], whiteboard: ["whiteboard.js", "wb-edit.js"], slides: ["slides.js"], data: ["dash.js"] };
+  const OF = { design: ["design.js", "edit.js"], whiteboard: ["whiteboard.js", "wb-edit.js"], slides: ["slides.js"], data: ["dash.js", "dash-keys.js", "dash-read.js", "dash-formats.js"] };
   for (const [kind, files] of Object.entries(OF)) {
     const ids = new Set(rowsOf(kind).map((r) => r.id));
     for (const f of files) for (const id of asks(f)) assert.ok(ids.has(id), `${f} asks for ${id}, which the ${kind} list doesn't have`);
   }
-  const dash = new Set(asks("dash.js"));
-  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar", "full"].includes(id), `dash.js never asks for ${id}`);
+  // (the frame's own keys, pressed one by one in test/keys-dash.test.mjs)
+  const dash = new Set(OF.data.flatMap(asks)), inFrame = ["next", "prev", "in", "cells", "rowEnds", "done", "newline", "bold", "italic", "post", "playShort", "chapter"];
+  for (const { id } of rowsOf("data")) assert.ok(dash.has(id) || ["find", "help", "search", "toolbar", "full", ...inFrame].includes(id), `nothing on a dashboard asks for ${id}`);
 });
 
 test("with single keys turned off no letter, digit or sign by itself does anything; the others still do", () => {

@@ -7,7 +7,7 @@ import { cleanName, parseTokens } from "./ds-compile.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 const gone = (name) => { throw new Error(`${name} isn't there any more`); };
-const odd = (where, as) => { throw new Error(`The page can't change ${where} in tokens.json as it is written. Ask the agent to write it as ${as}`); };
+const odd = (where, as) => { throw new Error(`The page can't change ${where} in tokens.json as it is written. Ask your agent to write it as ${as}.`); };
 
 // ---------- reading
 

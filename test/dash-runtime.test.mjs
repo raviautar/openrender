@@ -3,12 +3,9 @@
 // checked against the data, and the report back (passed, failed with where).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
 import { makeWindow } from "./fake-dom.mjs";
-import { ROOT } from "./helpers.mjs";
+import { loadFrame } from "./dash-ears.mjs";
 
-const RUNTIME = path.join(ROOT, "viewer", "dash-runtime.js");
-const D3 = path.join(ROOT, "viewer", "dash-d3.js");
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const ok = (rows, columns) => ({ status: "ok", rows, columns: columns || Object.keys(rows[0] || {}) });
 
@@ -17,9 +14,7 @@ function page(html, { datasets = { sales: {}, people: {} }, params = {}, default
     html,
     init: { datasets: Object.fromEntries(Object.keys(datasets).map((k) => [k, { title: k }])), defaults, params, user: "you", theme: "light", mode: "select", scripts, ...more },
   });
-  dom.load(D3);
-  dom.load(RUNTIME);
-  return dom;
+  return loadFrame(dom);
 }
 const sent = (dom, t) => dom.posted.filter((m) => m.t === t);
 const lastReport = (dom) => sent(dom, "report").at(-1);

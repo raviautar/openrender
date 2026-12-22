@@ -22,11 +22,12 @@
 // x may be dates (2026-01-31). Tabs or a Markdown table are read as well.
 // A diagram: Mermaid, with our settings as Mermaid comments above it.
 // width is a share of the page in percent. id, when there is one, is how a comment and a merge know the block again;
-// alt is what a screen reader says instead of the words made from the block itself.
+// alt is what a screen reader says: before a chart's own numbers, instead of a diagram's words.
 //
 // In the model a block is {type: "chart" | "diagram", text}: text is everything between the fences.
 
-import { PALETTE, CHART_LABELS, chartSvg, withUnit, dayOf } from "./chart-draw.js";
+import { PALETTE, CHART_LABELS, DASHES, chartSvg, withUnit, dayOf } from "./chart-draw.js";
+import { chartSays, chartRows, sayShown } from "./chart-say.js";
 
 export const ART_LANG = { chart: "chart", diagram: "mermaid" };
 export const artType = (lang) => ({ chart: "chart", mermaid: "diagram" })[String(lang || "").toLowerCase()] || null;
@@ -439,27 +440,31 @@ export function artName(b) {
 const list = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 // (Never half of an emoji at the end.)
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/[\ud800-\udbff]$/, "").trimEnd() + "…" : s);
-// What the picture shows, for someone who can't see it.
-export function artAlt(b) {
+// What the picture shows, for someone who can't see it. A chart with words of its own says those first and then its numbers as
+// they are now, so words from before a change can't mislead. beside: what isn't drawn stands in words next to the picture.
+export function artAlt(b, { beside = false } = {}) {
   const a = readArt(b);
-  if (a.alt) return a.alt;
   if (b.type === "diagram") {
+    if (a.alt) return a.alt;
     const kind = diagramKind(a.code) || "Diagram", words = diagramWords(a.code);
     return cut(words.length ? `${kind}: ${words.join("; ")}` : kind, 600);
   }
-  const d = chartNumbers(a), kind = `${KIND_LABELS[a.type]} chart`, head = a.title ? `${kind}: ${a.title}.` : `${kind}.`;
-  if (!d.ys.length) return head;
-  const at = (s, i) => s.cells[i] || "nothing";
-  const shown = a.type === "pie" ? d.ys.slice(0, 1) : d.ys;
-  if (d.labels.length * shown.length <= 24) {
-    const rows = d.labels.map((l, i) => `${l} ${list(shown.map((s) => at(s, i)))}`);
-    return cut(`${head} ${shown.length > 1 ? `${list(shown.map((s) => s.name))}: ` : shown[0].name && shown[0].name !== a.title ? `${shown[0].name}: ` : ""}${rows.join("; ")}.`, 1000);
-  }
-  return cut(`${head} ${shown.map((s) => {
-    const vs = s.values.map((v, i) => [v, i]).filter(([v]) => v != null), lo = vs.reduce((x, y) => (y[0] < x[0] ? y : x)), hi = vs.reduce((x, y) => (y[0] > x[0] ? y : x));
-    const say = ([, i]) => `${at(s, i)} (${d.labels[i]})`;
-    return `${s.name} starts at ${say(vs[0])}, ends at ${say(vs.at(-1))}, lowest ${say(lo)}, highest ${say(hi)}`;
-  }).join("; ")}.`, 1000);
+  let says = chartSays(a, sayable(a));
+  if (a.problem && !chartNumbers(a).ys.length) says = says.replace("No numbers in it.", a.problem);
+  return cut([a.alt && a.alt.replace(/([^.!?…])$/, "$1."), says, beside ? "" : undrawn(a, says)].filter(Boolean).join(" "), 1200);
+}
+// A chart's numbers as chart-say.js takes them: what the picture is drawn from, what its first column is called, and the cells
+// as they were typed.
+function sayable(a) {
+  const d = chartNumbers(a), first = (a.rows?.[0]?.length || 0) > 1 ? one(a.rows[0][0]) : "";
+  return { ...d, over: first, x: first };
+}
+// {head, rows}: the numbers a chart is drawn from, as a plain table; null when there are none.
+export function artTable(b) {
+  const a = b.type === "chart" ? readArt(b) : null;
+  if (!a || !chartNumbers(a).ys.length) return null;
+  const t = chartRows(a, sayable(a));
+  return { ...t, head: t.head.map((h, k) => h || (k ? `Column ${k + 1}` : "Name")) };
 }
 
 // What is wrong with a block, in words for the person and the agent; null when nothing is. A diagram is only read by
@@ -504,6 +509,7 @@ export function chartMarks(c) {
 }
 
 export const PAPER = { ink: "#1d2433", muted: "#5b6472", line: "#dfe3ea", bg: "#ffffff" };
+const KEY_LINE = 24;                 // how wide a line with dashes is in the key
 // The page's own colours: the picture changes with the theme without being drawn again.
 export const THEMED = { ink: "var(--ink)", muted: "var(--muted)", line: "var(--line)", bg: "var(--surface)" };
 
@@ -539,7 +545,7 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
   }
   // Bars across need room for every label.
   const plot = c.type === "column" ? Math.max(180, Math.min(640, 60 + d.labels.length * Math.max(26, 14 * d.ys.length + 10))) : Math.round(Math.max(190, Math.min(380, w * 0.52)));
-  const svg = chartSvg({ type: c.type, title: "", legend: false, quiet: true }, d, { w, h: plot, font, ...theme });
+  const svg = chartSvg({ type: c.type, title: "", legend: false, quiet: true, dashes: true }, d, { w, h: plot, font, ...theme });
   out.push(svg.replace("<svg ", `<svg x="0" y="${y}" `));
   y += plot;
   // The key: as many rows as it needs, so nothing is cut off on a phone.
@@ -551,8 +557,11 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
     for (const [name, i, line] of names) {
       const t = cut(String(name), Math.max(8, Math.floor((w - 2 * pad - 14) / 7))), n = 14 + wide(t, 12) + 18;
       if (x > pad && x + n - 18 > w - pad) { x = pad; y += 19; }
-      out.push(`<rect x="${x.toFixed(1)}" y="${line ? y - 5.5 : y - 9}" width="10" height="${line ? 3 : 10}" rx="${line ? 1.5 : 2.5}" fill="${PALETTE[i % PALETTE.length]}"/><text x="${(x + 15).toFixed(1)}" y="${y}" font-size="12" fill="${theme.muted}">${esc(t)}</text>`);
-      x += n;
+      const fill = PALETTE[i % PALETTE.length], dash = c.type === "line" && DASHES[i % DASHES.length];
+      // (A line with dashes has them in the key too, so colour isn't all that tells two apart.)
+      out.push(dash ? `<path d="M${x.toFixed(1)},${y - 4} h${KEY_LINE}" stroke="${fill}" stroke-width="2.2" stroke-dasharray="${dash}"/>` : `<rect x="${x.toFixed(1)}" y="${line ? y - 5.5 : y - 9}" width="10" height="${line ? 3 : 10}" rx="${line ? 1.5 : 2.5}" fill="${fill}"/>`);
+      out.push(`<text x="${(x + (dash ? KEY_LINE + 5 : 15)).toFixed(1)}" y="${y}" font-size="12" fill="${theme.muted}">${esc(t)}</text>`);
+      x += n + (dash ? KEY_LINE - 10 : 0);
     }
     y += 10;
   }
@@ -561,13 +570,14 @@ export function chartPicture(text, { w = 640, theme = PAPER, font = "Public Sans
 }
 
 // The cells of a chart that its picture can't show, as words for an export: "Q2, Note: late", and what a pie leaves out because
-// it is below zero. ("n/a" and dashes say nothing.)
-export function undrawn(a) {
+// it is below zero. ("n/a" and dashes say nothing.) said: the chart in words (chartSays), which has some of them already.
+export function undrawn(a, said = "") {
   if (a.big || !a.rows.length) return "";
   const out = [], xy = a.type === "scatter", rows = a.rows.slice(1), cols = a.rows[0].map((_, k) => columnNumbers(rows.map((r) => r[k])));
   const dates = xy && cols[0].filter(Boolean).length * 2 < rows.length && rows.filter((r) => dayOf(r[0]) != null).length * 2 >= rows.length, low = a.type === "pie" ? chartNumbers(a).ys[0] : null;
   rows.forEach((r, i) => r.forEach((v, k) => {
-    if (low?.col === k && low.values[i] < 0) { out.push(`${[one(r[0]), one(a.rows[0][k])].filter(Boolean).join(", ")}: ${one(v)}`); return; }
+    if (said && said.includes(`${sayShown(one(v))}, not drawn`)) return;
+    if (low?.col === k && low.values[i] < 0) { if (!said) out.push(`${[one(r[0]), one(a.rows[0][k])].filter(Boolean).join(", ")}: ${one(v)}`); return; }
     if ((!k && (!xy || (dates && dayOf(v) != null))) || cols[k][i] || !/[\p{L}\p{N}]/u.test(v) || /^(n\/?a|none|null|-)$/i.test(one(v))) return;
     out.push(`${[k ? one(r[0]) : `Row ${i + 1}`, one(a.rows[0][k])].filter(Boolean).join(", ")}: ${one(v)}`);
   }));
@@ -592,21 +602,25 @@ export function smallPrint(p, width, across = true) {
   return `Its words come out at about ${pt.toFixed(1)} pt on paper, too small to read (7 or more is fine). ${width && onPaper(p, 0, { w: across ? 741 : 640 }).k > onPaper(p, width, { w: across ? 741 : 640 }).k ? "Take its width out, or give" : "Give"} it fewer boxes ${tall ? "one under another, or graph LR" : "in a row, or graph TD"}${across ? "" : ", or a wide page (set_doc_page)"}.`;
 }
 
+// A plain table with a name for every column and, where they have one, every row.
+export const tableHtml = ({ head, rows }) => `<table><thead><tr>${head.map((h) => `<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, k) => (k ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`)).join("")}</tr>`).join("")}</tbody></table>`;
 export const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 // pictures: {a diagram's code: {svg, w, h}}, drawn by a browser (lib/doc-art-export.mjs). A diagram nobody has drawn
-// yet shows its code. as: "words" for the clipboard, where other apps take a table or code but no drawing.
-export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture" } = {}) {
-  const a = readArt(b), alt = artAlt(b);
+// yet shows its code, and with said (an export's) a line that says so. as: "words" for the clipboard, where other apps
+// take a table or code but no drawing.
+export const UNDRAWN = "This diagram isn't drawn here: above is its code.";
+export function artHtml(b, { pictures = null, pageWidth = 640, as = "picture", said = false } = {}) {
+  const a = readArt(b), alt = artAlt(b, { beside: true });
   const cap = a.caption ? `<figcaption>${esc(a.caption)}</figcaption>` : "";
   const open = (cls) => `<figure class="art ${cls}"${a.width ? ` style="width:${a.width}%${cls === "diagram" ? `;--w:${a.width / 100}` : ""}"` : ""}>`;
   if (b.type === "chart") {
     const p = as === "words" ? null : chartPicture(a, { w: Math.round((pageWidth * (a.width || 100)) / 100) });
     const rest = p && undrawn(a);
-    if (p) return `${open("chart")}${p.svg.replace("<svg ", `<svg role="img" aria-label="${esc(alt)}" `)}${cap}${rest ? `<figcaption>${esc(rest)}</figcaption>` : ""}</figure>`;
+    if (p) return `${open("chart")}${p.svg.replace("<svg ", `<svg role="img" aria-label="${esc(alt)}" `)}${cap}${rest ? `<figcaption>${esc(rest)}</figcaption>` : ""}</figure>\n<details class="nums"><summary>The numbers${a.title ? ` of “${esc(a.title)}”` : ""}</summary>${tableHtml(artTable(b))}</details>`;
     const rows = a.rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${esc(c)}</td>` : `<th>${esc(c)}</th>`)).join("")}</tr>`).join("");
     return `${a.title ? `<p><strong>${esc(a.title)}</strong></p>` : ""}${rows ? `<table>${rows}</table>` : ""}${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
   }
   const p = as === "words" ? null : pictures?.get(a.code);
   if (p?.svg) return `${open("diagram")}<img src="${svgUrl(p.svg)}" width="${Math.round(p.w)}" height="${Math.round(p.h)}" alt="${esc(alt)}">${cap}</figure>`;
-  return `<pre><code class="language-mermaid">${esc(a.code)}</code></pre>${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
+  return `<pre${as === "words" ? "" : ` role="img" aria-label="${esc(alt)}"`}><code class="language-mermaid">${esc(a.code)}</code></pre>${said && a.code.trim() ? `<p><em>${UNDRAWN}</em></p>` : ""}${a.caption ? `<p>${esc(a.caption)}</p>` : ""}`;
 }

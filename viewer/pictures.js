@@ -81,7 +81,7 @@ export function initPictures(D, { boardAt, select }) {
     const max = (await serverInfo()).hosted ? MAX_HOSTED : MAX;
     let type = pictureType(new Uint8Array(await file.slice(0, 4096).arrayBuffer())), blob = file, img;
     try { img = await sizeOf(type ? new Blob([file], { type: type === "svg" ? "image/svg+xml" : `image/${type === "jpg" ? "jpeg" : type}` }) : file); } catch {
-      throw new Error(type ? `${name} is damaged: it can't be read as a picture` : `${name} isn't a picture OpenRender can show. Use ${KINDS}`);
+      throw new Error(type ? `${name} is damaged: it can't be read as a picture` : `${name} isn't a picture OpenRender can show: use ${KINDS}`);
     }
     try {
       if (!type || file.size > max) {
@@ -94,7 +94,7 @@ export function initPictures(D, { boardAt, select }) {
       const hash = crypto.subtle ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("") : `picture-${randomId(12)}`;
       const src = `assets/${hash}.${type}`;
       const res = await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/files/${src}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `could not save it (${res.status})`);
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "it couldn't be saved, so try again");
       return { src, w: img.w, h: img.h, alt: altFrom(file.name) };
     } finally { img.done(); }
   }
@@ -105,8 +105,8 @@ export function initPictures(D, { boardAt, select }) {
     const out = [], bad = [];
     for (const f of files.slice(0, MAX_AT_ONCE)) { try { out.push(await store(f)); } catch (e) { bad.push(e.message); } }
     busy.remove();
-    if (files.length > MAX_AT_ONCE) bad.push(`At most ${MAX_AT_ONCE} pictures at once`);
-    if (bad.length) toast(`Not added: ${bad[0]}${bad.length > 1 ? ` (and ${bad.length - 1} more)` : ""}`, { error: true, ms: 7000 });
+    if (files.length > MAX_AT_ONCE) bad.push(`at most ${MAX_AT_ONCE} pictures at once`);
+    if (bad.length) toast(`Couldn't add it: ${bad[0]}${bad.length > 1 ? ` (and ${bad.length - 1} more)` : ""}`, { error: true, ms: 7000 });
     return out;
   }
 

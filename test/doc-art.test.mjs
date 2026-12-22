@@ -79,8 +79,8 @@ test("every kind draws, at any width, with words escaped and no number left out 
     assert.ok(!/<b>|<i>a|NaN|undefined/.test(p.svg), k);
   }
   const b = parseDoc(CHART)[0];
-  assert.equal(artAlt(b), "Bar chart: Revenue. 2025 and 2026: Q1 12 and 18; Q2 15 and 21.");
-  assert.equal(artAlt({ ...b, text: setArt(b, { alt: "Up all year" }) }), "Up all year");
+  assert.equal(artAlt(b), "Bar chart: Revenue. 2025 and 2026 by Quarter. Q1: 2025 12 and 2026 18; Q2: 2025 15 and 2026 21.");
+  assert.equal(artAlt({ ...b, text: setArt(b, { alt: "Up all year" }) }), `Up all year. ${artAlt(b)}`, "typed words first, then what the numbers are now");
 });
 
 test("a diagram's kind, its settings and Mermaid's errors in plain words", () => {

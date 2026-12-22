@@ -174,6 +174,12 @@ export function initPlay(D) {
       frame.setAttribute("sandbox", "allow-scripts allow-forms allow-popups");
       frame.title = b.title || file;
       frame.src = D.boardUrl(file);
+      // Once the board is there the keyboard goes into it (its fields and scrolling are its own; Escape, the arrows and N
+      // come back up, dc-shim.js), unless a menu or a field took it meanwhile.
+      frame.addEventListener("load", () => {
+        const at = document.activeElement;
+        if (P.frame === frame && (!at || at === document.body || at === stageEl || at === P.came)) frame.focus?.({ preventScroll: true });
+      });
       holder.replaceChildren(frame);
       P.frame = frame;
     }
@@ -224,7 +230,9 @@ export function initPlay(D) {
     left.hidden = right.hidden = true;
     document.body.classList.remove("play-open", "play-fill", "play-changing");
     if (document.fullscreenElement === stageEl) document.exitFullscreen?.().catch?.(() => {});
-    if (P.came?.isConnected && P.came !== document.body) P.came.focus?.({ preventScroll: true });
+    // Back to what opened it, or the canvas.
+    const came = P.came?.isConnected && P.came !== document.body ? P.came : D.stage;
+    came?.focus?.({ preventScroll: true });
     P.came = null;
   }
 

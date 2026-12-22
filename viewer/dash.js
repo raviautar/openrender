@@ -8,7 +8,7 @@
 // event: the page's files rebuild the frame (the new one is built out of sight and swapped in when ready), a
 // dataset's source loads again, a look restyles at once, saved rows reload every source that reads them.
 
-import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
+import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
 import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
@@ -18,7 +18,8 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
-import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend } from "./dash-page.js";
+import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
+import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
 import { detailsItems, handoffItem, hideToolbar, toolbarHidden } from "./details.js";
@@ -48,7 +49,8 @@ const ask = (method, url, body, type, limit) => jsonFrom(url, {
 
 let LIBS = null;
 function libs() {
-  if (!LIBS) LIBS = Promise.all(["/viewer/dash-d3.js", "/viewer/dash-runtime.js", "/viewer/dash-formats.js", "/viewer/render-bridge.js"].map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })));
+  if (!LIBS) LIBS = Promise.all(["dash-d3", "dash-runtime", "dash-formats", "render-bridge", "chart-say", "dash-read"].map((f) => `/viewer/${f}.js`).map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(`${u} didn't load`); return r.text(); })))
+    .then(([d3, runtime, formats, bridge, say, read]) => [d3, frameScript(say, runtime, read), formats, bridge]);
   return LIBS;
 }
 
@@ -83,14 +85,15 @@ async function dataUrl(blob) {
   return `data:${blob.type || "font/woff2"};base64,${btoa(s)}`;
 }
 
-export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null, look = drawLook(docs.look) }) {
+export function buildSrcdoc(docs, { d3, runtime, formats = "", bridge = "", theme = "light", mode = "select", params = {}, user = "you", userName = "You", embed = null, hash = null, results = null, key = null, readOnly = false, look = drawLook(docs.look) }) {
   const files = docs.files || {};
   const prep = preparePage(files["index.html"] || "", files);
   const init = {
     datasets: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, { title: v.title || k }])),
     defaults: docs.params || {}, params, user, userName, theme, mode, embed, hash, static: !!results, scripts: [], key: key || undefined,
-    // a downloaded copy: each source's rows, and the filters it uses
-    ...(results ? { results, filters: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, blanksOf(v.source)]).filter(([, v]) => v.length)) } : {}),
+    // the filters each source uses, the dashboard's keys, and in a downloaded copy each source's rows
+    filters: Object.fromEntries(Object.entries(docs.datasets || {}).map(([k, v]) => [k, blanksOf(v.source)]).filter(([, v]) => v.length)), keys: frameKeys(readOnly),
+    ...(results ? { results } : {}),
   };
   const lang = String(docs.meta?.lang || "en").replace(/[^A-Za-z0-9-]/g, "") || "en";
   const head = `<!doctype html>\n<html lang="${lang}" data-theme="${theme}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<link rel="stylesheet" href="${FONT_LINK}">\n<style id="dash-base">${BASE_CSS}</style>\n<style id="dash-look">${lookCss(look)}</style>\n<script>window.__DASH=@@INIT@@;</script>\n<script>\n${noClose(d3)}\n</script>\n<script>\n${noClose(runtime)}\n</script>\n${formats ? `<script>\n${noClose(formats)}\n</script>\n` : ""}${bridge ? `<script>\n${noClose(bridge)}\n</script>\n` : ""}</head>\n<body>\n<div id="dash-root">`;
@@ -226,7 +229,7 @@ export async function startDash(A, ctx = {}) {
     $(".dx-updated").addEventListener("click", () => reloadData());
     $("#dx-refresh-more").addEventListener("click", (e) => openMenu(e.currentTarget, refreshItems()));
     $("#dx-props").addEventListener("click", () => (S.panel?.kind === "props" ? closePanel() : openProps()));
-    $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources()));
+    $("#dx-sources").addEventListener("click", () => (S.panel?.kind === "sources" ? closePanel() : openSources({ into: true })));
     $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
     menuButton($("#dx-comments-more"), () => [
       { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
@@ -255,6 +258,10 @@ export async function startDash(A, ctx = {}) {
   const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
   const live = () => S.frame;
   let onReport = () => {};
+  // The frame on show, and the focus into it: where it was in there, or at a place another frame told (at, y).
+  const onShow = () => S.versionFrame || (S.draftFrame && !S.draftFrame.el.hidden ? S.draftFrame : null) || S.frame;
+  function intoFrame(where = {}, f = onShow()) { if (!f) return; f.el.focus(); post(f, { t: "focus", ...where }); }
+  initAreas({ frame: onShow, into: intoFrame });
   const frameMode = () => (S.tool === "pencil" ? "pencil" : S.panel?.kind === "sources" ? "sources" : "select");
 
   // What a frame was drawn from: the page's files (their hashes), the filters' defaults, the language and which sources
@@ -270,13 +277,15 @@ export async function startDash(A, ctx = {}) {
     // Known to this document alone: another page the frame goes to can't speak as this one.
     const key = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
     const { html, prep } = buildSrcdoc(docs, {
-      key,
+      key, readOnly: !!A.readOnly,
       d3, runtime, formats, bridge, theme, mode: version ? "select" : frameMode(), params: vals, user: S.docs.user || "you", userName: threads?.state.user?.name || "You",
       embed: version ? null : S.embed, hash: null,
     });
     const el = document.createElement("iframe");
     el.className = "dx-frame";
     el.title = docs.meta?.title || A.title;
+    // (which keys work may have changed outside it: single ones can be turned off)
+    el.addEventListener("focus", () => post(f, { t: "keys", ...frameKeys(!!A.readOnly) }));
     el.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox");
     const text = (docs.files || {})["index.html"] || "";
     const f = { el, docs, text, view: pageView(text, prep.nodes), drawn: version ? null : drawnOf(docs), vals: { ...vals }, born: { ...vals }, seq: S.docs.seq || 0, wanted: new Set(), asked: new Map(), got: new Map(), ready: false, version, draft, embeddable: [] };
@@ -371,7 +380,10 @@ export async function startDash(A, ctx = {}) {
     S.setVals = f.vals;
     for (const [id, x] of f.got) S.results.set(id, x);
     f.el.classList.remove("next");
+    // somebody in the old page is at the same place in the new one
+    const inIt = !!old && document.activeElement === old.el;
     dropFrame(old);
+    if (inIt) intoFrame({ at: old.at, y: old.y, swap: true }, f); else if (old?.y) post(f, { t: "scroll", y: old.y });
     refreshPanel("data");
   }
 
@@ -443,7 +455,16 @@ export async function startDash(A, ctx = {}) {
     for (const e of S.cache.values()) { const ds = S.docs.datasets?.[e.id]; if (ds && pred(ds, e.id) && !S.frame?.wanted.has(e.id)) e.old = true; }
     refreshPanel("data");
   }
-  function reloadData() { S.cache.clear(); redeliver(() => true); S.refreshedAt = Date.now(); renderSub(); toast("Loading every source again"); }
+  // Sources loaded again, and once the answers are in the frame says what came of it. why: asked | timer | other.
+  async function again(pred, why) {
+    const f = S.frame;
+    post(f, { t: "again" });
+    redeliver(pred);
+    if (!f) return;
+    await Promise.all([...f.asked.values()].map((e) => e.p));
+    post(f, { t: "again", why });
+  }
+  function reloadData() { S.cache.clear(); again(() => true, "asked"); S.refreshedAt = Date.now(); renderSub(); toast("Loading every source again"); }
 
   // ---------- loaded again by itself, on the interval picked (dash-refresh.js): dash/settings {refresh: {minutes}}
 
@@ -460,9 +481,7 @@ export async function startDash(A, ctx = {}) {
     return said || f !== S.frame;
   }
   async function loadAgain() {
-    const f = S.frame;
-    redeliver((ds) => ds.source?.kind !== "file");       // a file's rows are in the file: they can't have changed
-    await Promise.all([...f.asked.values()].map((e) => e.p));
+    await again((ds) => ds.source?.kind !== "file", "timer");       // a file's rows are in the file: they can't have changed
     S.refreshedAt = Date.now();
     renderSub();
   }
@@ -502,12 +521,14 @@ export async function startDash(A, ctx = {}) {
         if (taking) post(f, { t: "take" });
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
-      case "pick": if (!f.version) onPick(m.info); break;
+      case "pick": if (!f.version) onPick(m.info, !!m.key); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
+      case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
+      case "settled": if (f === onShow() && !bare) say(m.text); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
-      case "pencil": f.typing = false; if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []); break;
+      case "pencil": f.typing = false; if (f === live() && (S.tool === "pencil" || Date.now() - (S.pencilDown || 0) < 2000)) savePencil(f, m.edits || []).then(() => { if (m.done && !S.unsaved) say("Saved"); }); break;
       case "busy": f.busy?.(!!m.on); break;
       case "saved": f.typing = false; f.saved?.(); break;
       case "report":
@@ -542,7 +563,7 @@ export async function startDash(A, ctx = {}) {
       case "taken": if (taking && !document.getElementById("oa-taken")) document.body.append(Object.assign(document.createElement("script"), { type: "application/json", id: "oa-taken", textContent: safeJson({ page: m.page || null, error: m.error || null }) })); break;
       case "rpc": if (taking || running) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
       case "key": onFrameKey(m); break;
-      case "openthread": openThread(m.id); break;
+      case "openthread": openThread(m.id, !!m.key); break;
       case "printready": doPrint(f, m.height); break;
       case "embedded": if (!m.ok) { document.body.classList.remove("dx-embed"); S.embed = null; post(f, { t: "goto", id: hash }); } break;
       case "found": { const r = S.finds.get(m.req); if (r) { S.finds.delete(m.req); r(m.list || []); } break; }
@@ -583,14 +604,16 @@ export async function startDash(A, ctx = {}) {
       noteSeq(r.seq, r.prev);
       post(f, { t: "rpc", id: m.id, ok: true, result: { id: r.id, path: r.path } });
       // where no word of it comes back, the page still shows the row
-      setTimeout(() => { if (rowsSeen < r.seq) { rowsSeen = r.seq; redeliver(isStore); } }, 500);
+      setTimeout(() => { if (rowsSeen < r.seq) { rowsSeen = r.seq; again(isStore, "other"); } }, 500);
     } catch (e) { post(f, { t: "rpc", id: m.id, ok: false, error: e.message }); }
   }
 
+  // A key of the list pressed in the frame is pressed here.
   function onFrameKey(m) {
-    if (m.key === "Escape") { if (!card.hidden) closeCard(); else window.dispatchEvent(new Event("oa-escape")); return; }
-    if (m.meta && m.key.toLowerCase() === "z" && !m.shift && S.tool === "pencil") { undoPencil(); return; }
-    if (m.meta) document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), shiftKey: !!m.shift, bubbles: true }));
+    if (m.key !== "Escape") document.dispatchEvent(new KeyboardEvent("keydown", { key: m.key, code: m.code || "", metaKey: !!m.meta, ctrlKey: !!m.ctrl, altKey: !!m.alt, shiftKey: !!m.shift, bubbles: true, cancelable: true }));
+    else if (!card.hidden) closeCard();
+    else if (S.tool === "pencil") setTool("select");
+    else window.dispatchEvent(new Event("oa-escape"));
   }
 
   // ---------- what the open page reports, and that it is open
@@ -619,7 +642,7 @@ export async function startDash(A, ctx = {}) {
     const rows = paths.some((p) => p.startsWith("data/"));
     if (rows) rowsHeard(evt);
     const content = paths.some((p) => !p.startsWith("data/"));
-    if (rows) { rowsSeen = Math.max(rowsSeen, evt.seq || 0); redeliver(isStore); }
+    if (rows) { rowsSeen = Math.max(rowsSeen, evt.seq || 0); again(isStore, "other"); }
     if (!content) { noteSeq(evt.seq, evt.prev); return; }
     const now = await req("GET", base);
     // the page shows its own changes already
@@ -671,7 +694,7 @@ export async function startDash(A, ctx = {}) {
       take(now);
       if (S.draft && !same(drafts?.[S.draft.id], now.drafts?.[S.draft.id])) showDraft();
     }
-    if (moved) redeliver(isStore);   // saved rows aren't in what was read
+    if (moved) again(isStore, "other");   // saved rows aren't in what was read
   }
   // a sheet a dataset reads changed
   let otherTimer = null;
@@ -682,7 +705,7 @@ export async function startDash(A, ctx = {}) {
     const hit = Object.values(S.docs.datasets || {}).some((ds) => ds.source?.kind === "sheet" && ds.source.artifact === evt.id);
     if (!hit) return;
     clearTimeout(otherTimer);
-    otherTimer = setTimeout(() => redeliver((ds) => ds.source?.kind === "sheet" && ds.source.artifact === evt.id), 250);
+    otherTimer = setTimeout(() => again((ds) => ds.source?.kind === "sheet" && ds.source.artifact === evt.id, "other"), 250);
   }
 
   // ---------- the second bar
@@ -700,13 +723,19 @@ export async function startDash(A, ctx = {}) {
       const n = every();
       u.textContent = n ? `Refreshed ${new Date(S.refreshedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : `Updated ${last ? ago(last) === "now" ? "now" : ago(last) : "now"}`;
       u.dataset.tip = n ? `${everyText(n)}. Load every source again` : "Load every source again";
+      u.setAttribute("aria-label", `${u.textContent}. ${u.dataset.tip}`);
     }
     const n = Object.keys(S.docs.datasets || {}).length + S.calcs.length;
     const c = $(".dx-count");
     if (c) c.textContent = n ? String(n) : "";
     const off = (S.report?.runs?.marks || []).length, threw = pageErrors(S.report, S.docs.broken).length;
     const sb = $("#dx-sources");
-    if (sb) { sb.classList.toggle("dx-has-off", !!(off || threw)); sb.setAttribute("data-tip", threw ? "Sources: something on the page didn't work" : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources"); }
+    const failed = Object.keys(S.docs.datasets || {}).filter((id) => { const s = S.results.get(id)?.status; return s && s !== "ok" && s !== "loading"; });
+    if (sb) {
+      const tip = threw ? "Sources: something on the page didn't work" : failed.length ? `Sources: ${failed.length === 1 ? `${titleOf(failed[0])} didn't load` : `${failed.length} didn't load`}` : off ? `Sources: ${off === 1 ? "1 number doesn't" : `${off} numbers don't`} match the data` : "Sources";
+      sb.classList.toggle("dx-has-off", !!(off || threw || failed.length));
+      sb.setAttribute("data-tip", tip); sb.setAttribute("aria-label", tip);
+    }
   }
   setInterval(renderSub, 30000);
 
@@ -715,19 +744,23 @@ export async function startDash(A, ctx = {}) {
   function setTool(t) {
     if (A.readOnly && t === "pencil") return;
     if (S.versionFrame) return;
-    if (S.tool === "pencil" && t !== "pencil") S.pencilDown = Date.now();
+    const was = S.tool;
+    if (was === "pencil" && t !== "pencil") S.pencilDown = Date.now();
     S.tool = t;
     for (const b of document.querySelectorAll(".dx-toolbar [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
     document.body.classList.toggle("dx-pencil", t === "pencil");
     post(S.frame, { t: "mode", mode: frameMode() });
     closeCard();
+    if (t === "pencil" && was !== t) say("Editing words. Tab goes from text to text, Return saves, Escape stops.");
   }
   addEventListener("keydown", (e) => {
-    if (e.target.closest?.("input, textarea, [contenteditable], select") || bare) return;
+    if (e.target.closest?.("input, textarea, [contenteditable], select") || bare || openDialogOrMenu()) return;
     const is = pressed("data", e);
     if (is.has("select")) setTool("select");
     else if (is.has("pencil")) setTool("pencil");
     else if (is.has("undo") && S.undo.length) { e.preventDefault(); undoPencil(); }
+    else if (is.has("sources")) { if (S.panel?.kind === "sources") closePanel(); else openSources({ into: true }); }
+    else if (is.has("comment")) { e.preventDefault(); newComment(S.pick); }
     else if (is.has("cancel")) { if (!card.hidden) closeCard(); else if (S.tool === "pencil") setTool("select"); }
   });
   const showUndo = () => { const u = $(".dx-undo"); if (u) u.hidden = !S.undo.length; };
@@ -773,7 +806,7 @@ export async function startDash(A, ctx = {}) {
       }
       // not saved: they stay on the page as typed, and go along with the next save
       S.unsaved = { f, edits };
-      toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, not saved yet`, { error: true, ms: 15000, action: { label: "Try again", onClick: () => savePencil(f, []) } });
+      toast(`${e.message.replace(/\.$/, "")}. Your words are still on the page, but not saved yet.`, { error: true, ms: 15000, action: { label: "Try again", onClick: () => savePencil(f, []) } });
       return;
     }
     S.unsaved = null;
@@ -793,7 +826,7 @@ export async function startDash(A, ctx = {}) {
       }
       showUndo();
     }
-    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy yours", onClick: () => copyWords(kept.join("\n")) } });
+    if (kept.length) toast("Your words weren't put on the page", { ms: 15000, action: { label: "Copy your words", onClick: () => copyWords(kept.join("\n")) } });
     // the page moved on under these words: show it as it is now, with them in it
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
@@ -811,7 +844,7 @@ export async function startDash(A, ctx = {}) {
       if (e.status !== 409 || !e.data?.changed) { toast(e.message, { error: true }); return; }
       S.undo = [];
       showUndo();
-      toast("The page changed since that edit. Version history has the earlier page.");
+      toast("Couldn't undo it: the page changed since. Version history has the earlier page.");
       catchUp();
       return;
     }
@@ -827,14 +860,14 @@ export async function startDash(A, ctx = {}) {
   addEventListener("beforeunload", (e) => { if (S.unsaved || pencilBusy || S.frame?.typing || boxWords()) e.preventDefault(); });
   // ---------- picking a figure, a cell, a chart
 
-  function onPick(info) {
+  function onPick(info, byKey = false) {
     S.pick = info;
     if (!info) { if (cardFor?.new) closeCard(); return; }
     if (S.tool === "pencil") return;
     if (S.panel?.editing && boxWords()) { toast("Save or cancel your change to the source first"); return; }
-    if (innerWidth > 640) showSource(info);       // on a phone it would cover the page: the small bar has Source
+    if (innerWidth > 640) showSource(info, byKey);       // on a phone it would cover the page: the small bar has Source
   }
-  function showSource(info) { if (info.source && !bare) openSources({ view: info.source, pick: info }); }
+  function showSource(info, into = false) { if (info.source && !bare) openSources({ view: info.source, pick: info, into }); }
   // The page was drawn again and what is picked says something else now, or is gone: the open panel follows, a closed
   // one stays closed.
   function onRepick(info) {
@@ -879,17 +912,25 @@ export async function startDash(A, ctx = {}) {
     x = Math.max(8, Math.min(x, innerWidth - w - 8 - (document.body.classList.contains("chat-open") || S.panel ? 360 : 0)));
     card.style.left = x + "px"; card.style.top = y + "px"; card.style.visibility = "";
   }
+  // Where the focus goes back to when a panel or the card closes: what had it (the frame's own place, in the frame).
+  const opener = () => (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
+  const backTo = (el) => { if (!el || !el.isConnected || el.localName === "iframe") intoFrame(); else el.focus(); };
+  let cardFrom = null;
   function newComment(info) {
     if (!threads) return;
+    if (card.hidden) cardFrom = opener();
     const anchor = { el: info?.elId || "page", ...(info?.source ? { source: info.source } : {}), ...(info?.field ? { field: info.field } : {}), ...(info?.value != null && info.value !== "" ? { value: String(info.value) } : info?.shown ? { value: info.shown } : {}), ...(info?.key?.length ? { row: info.key.join(", ") } : {}), what: info?.kind || "element" };
     cardFor = { new: anchor, rect: info?.rect };
     renderCard();
   }
-  function renderCard() {
-    if (!cardFor) return;
+  card.setAttribute("role", "dialog");
+  card.setAttribute("tabindex", "-1");
+  const renderCard = () => { if (cardFor) keepFocus(card, drawCard); };
+  function drawCard() {
+    card.setAttribute("aria-label", `Comment on ${quoteOf(cardFor.new || threads.thread(cardFor.thread)?.anchor || {}).replace(/^The page$/, "the page")}`);
     if (cardFor.new) {
       card.innerHTML = `<div class="mc-quote">${esc(quoteOf(cardFor.new))}</div>
-        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask the agent" aria-label="Comment"></textarea></div>
+        <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask your agent" aria-label="Comment"></textarea></div>
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       keepCard();
       placeCard(cardFor.rect);
@@ -902,7 +943,7 @@ export async function startDash(A, ctx = {}) {
       <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
       ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
-      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete thread" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
+      <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete comment" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
     keepCard();
     placeCard(cardFor.rect);
   }
@@ -934,45 +975,59 @@ export async function startDash(A, ctx = {}) {
       if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); drafts.delete(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
   });
-  function closeCard() { card.hidden = true; cardFor = null; }
+  function closeCard() { const inIt = card.contains(document.activeElement); card.hidden = true; cardFor = null; if (inIt) backTo(cardFrom); }
   // a comment or a reply being written stays when the page or the thread changes
   const cardWords = () => !card.hidden && !!card.querySelector("textarea")?.value.trim();
-  function openThread(tid) {
+  function openThread(tid, into = true) {
     const t = threads?.thread(tid);
     if (!t) return;
+    if (card.hidden) cardFrom = opener();
     if (t.anchor?.el && t.anchor.el !== "page") post(S.frame, { t: "select", el: t.anchor.el });
     cardFor = { thread: tid, rect: null };
     renderCard();
+    if (into) card.focus();
   }
   function sendPins() {
-    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && t.anchor.el !== "page").map((t) => ({ id: t.id, el: t.anchor.el, agent: t.messages.at(-1)?.author?.kind === "agent" }));
+    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && t.anchor.el !== "page").map((t) => ({ id: t.id, el: t.anchor.el, agent: t.messages.at(-1)?.author?.kind === "agent", label: `Comment by ${shown(t.messages[0]?.author)?.name || "someone"} on ${quoteOf(t.anchor)}: ${(t.messages[0]?.text || "").replace(/\s+/g, " ").slice(0, 80)}` }));
     post(S.frame, { t: "threads", list });
   }
   threads?.subscribe(() => { sendPins(); if (cardFor?.thread && !card.contains(document.activeElement) && !cardWords()) renderCard(); refreshPanel("comments"); });
 
   // ---------- panels on the right: Sources, Properties, comments, history
 
-  function closePanel() {
+  // On a phone a panel covers the dashboard: nobody goes there by key then.
+  const covered = () => { stage.inert = !!S.panel && matchMedia("(max-width: 640px)").matches; };
+  matchMedia("(max-width: 640px)").addEventListener?.("change", covered);
+  function closePanel({ back = true } = {}) {
     if (!S.panel) return;
+    const { kind, from } = S.panel, inIt = back && S.panel.el.contains(document.activeElement);
     S.panel.el.remove();
-    const kind = S.panel.kind;
     S.panel = null;
+    covered();
+    if (inIt) backTo(from);
     document.body.classList.remove("dx-panel-open");
     for (const id of ["#dx-props", "#dx-sources", "#dx-comments"]) $(id)?.setAttribute("aria-pressed", "false");
     if (kind === "history" && S.versionFrame) closeVersion();
     if (kind === "sources") post(S.frame, { t: "hl", source: null });
     post(S.frame, { t: "mode", mode: frameMode() });
   }
-  function newPanel(kind, label) {
-    if (S.panel?.kind === kind) return S.panel;
+  // into: the focus goes into the panel, and back to what opened it when that closes.
+  function newPanel(kind, label, into = true) {
+    if (S.panel?.kind === kind) { if (into && !S.panel.el.contains(document.activeElement)) { S.panel.from = opener(); S.panel.el.focus(); } return S.panel; }
+    const from = S.panel?.el.contains(document.activeElement) ? S.panel.from : opener();
     ctx.onPanel?.(kind === "comments" ? "comments" : "history");
-    closePanel();
+    closePanel({ back: false });
     const el = document.createElement("aside");
     el.className = "doc-panel dx-panel";
     el.setAttribute("aria-label", label);
+    el.setAttribute("tabindex", "-1");
+    el.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && !openDialogOrMenu()) { e.preventDefault(); e.stopPropagation(); closePanel(); } });
+    alongChoices(el);
     document.body.append(el);
     document.body.classList.add("dx-panel-open");
-    S.panel = { el, kind };
+    S.panel = { el, kind, from };
+    covered();
+    if (into) el.focus();
     $({ props: "#dx-props", sources: "#dx-sources", comments: "#dx-comments" }[kind] || "#none")?.setAttribute("aria-pressed", "true");
     post(S.frame, { t: "mode", mode: frameMode() });
     return S.panel;
@@ -983,17 +1038,18 @@ export async function startDash(A, ctx = {}) {
     clearTimeout(panelTimer);
     panelTimer = setTimeout(() => {
       if (!S.panel) return;
-      if (S.panel.kind === "sources" && !S.panel.editing && !S.panel.el.contains(document.activeElement)) renderSources();
+      const on = document.activeElement, busy = S.panel.el.contains(on) && !!on.closest(TYPING);      // (a list that is open, words half typed)
+      if (S.panel.kind === "sources" && !S.panel.editing && !busy) renderSources();
       else if (S.panel.kind === "comments" && why === "comments") renderComments();
-      else if (S.panel.kind === "props" && why === "docs" && !S.panel.el.contains(document.activeElement)) renderProps();
+      else if (S.panel.kind === "props" && why === "docs" && !busy) renderProps();
       else if (S.panel.kind === "history" && why === "docs") loadHistory();
     }, 60);
   }
 
   // ---------- Sources
 
-  function openSources({ view = null, pick = null } = {}) {
-    const p = newPanel("sources", "Sources");
+  function openSources({ view = null, pick = null, into = false } = {}) {
+    const p = newPanel("sources", "Sources", into);
     p.view = view; p.pick = pick; p.expanded = false; p.editing = false;
     renderSources();
     post(S.frame, { t: "hl", source: view && !pick ? view : null });
@@ -1006,10 +1062,10 @@ export async function startDash(A, ctx = {}) {
     if (r?.at) bits.push(`${r.status && r.status !== "ok" && r.status !== "loading" ? "failed" : "loaded"} ${ago(r.at)}`);
     return bits.join(", ").replace(/^l/, "L");
   }
-  function table(columns, rows, { max = 8, hlRow = -1, hlField = null, outline = false } = {}) {
+  function table(columns, rows, { name = "", max = 8, hlRow = -1, hlField = null, outline = false } = {}) {
     const cols = columns?.length ? columns : rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : [];
     const list = rows.slice(0, max);
-    return `<div class="dx-table-wrap${outline ? " on" : ""}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th class="${c === hlField ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td class="${i === hlRow && c === hlField ? "hl" : ""}">${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="dx-table-wrap${outline ? " on" : ""}" role="region" tabindex="0" aria-label="${esc(`Rows${name ? ` of ${name}` : ""}`)}"><table class="dx-table"><thead><tr>${cols.map((c) => `<th scope="col" class="${c === hlField ? "hl" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>${list.map((r, i) => `<tr class="${i === hlRow ? "hl" : ""}">${cols.map((c) => `<td ${i === hlRow && c === hlField ? 'class="hl" aria-current="true"' : 'class=""'}>${esc(cellText(r?.[c]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   // a person adds a data file themselves: it becomes a dataset the page (or the agent) can draw
   // one input for the page, outside the Sources panel, which redraws while the picker is open
@@ -1028,7 +1084,7 @@ export async function startDash(A, ctx = {}) {
   async function addFiles(files) {
     const added = [];
     for (const f of files) {
-      if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`${f.name}: only CSV, TSV and JSON files`, { ms: 4000 }); continue; }
+      if (!/\.(csv|tsv|json|txt)$/i.test(f.name)) { toast(`Couldn't add “${f.name}”. Pick a CSV, TSV or JSON file.`, { ms: 4000 }); continue; }
       try {
         const up = await req("POST", `${base}/upload?name=${enc(f.name)}`, f, "application/octet-stream");
         let id = null;
@@ -1042,7 +1098,7 @@ export async function startDash(A, ctx = {}) {
         });
         S.docs = await req("GET", base).catch(() => S.docs);
         added.push(id);
-      } catch (e) { toast(`${f.name} wasn't added: ${e.message}`, { ms: 5000 }); }
+      } catch (e) { toast(`Couldn't add “${f.name}”: ${e.message}`, { ms: 5000 }); }
     }
     if (!added.length) return;
     toast(added.length > 1 ? "Files added. Ask your agent to draw them on the page." : "File added. Ask your agent to draw it on the page.", { ms: 5000 });
@@ -1055,26 +1111,35 @@ export async function startDash(A, ctx = {}) {
     const v = m.value == null || m.value === "" ? "empty" : cellText(m.value);
     return `The page shows ${m.shown || "nothing"}, but ${titleOf(m.source)}${m.field ? ` (${m.field})` : ""} is ${v}`;
   }
+  // The panel's markup; false when it says the same already, so what somebody reads there isn't put there again.
+  const fillPanel = (p, html) => p.html !== html && ((p.el.innerHTML = p.html = html), true);
+  // (Back in the list, the focus is on the source it came from; in a source, on the way back.)
   function renderSources() {
     const p = S.panel;
     if (!p || p.kind !== "sources") return;
-    if (p.view) return renderSourceView();
+    const was = p.was, now = p.view;
+    p.was = now;
+    keepFocus(p.el, drawSources, () => (was === now ? null : now ? p.el.querySelector(".dx-back") : [...p.el.querySelectorAll(".dx-src")].find((b) => b.dataset.id === was)));
+  }
+  function drawSources() {
+    const p = S.panel;
+    if (p.view) return drawSourceView();
     const groups = { Live: [], Files: [], "Saved rows": [], Calculations: [], Other: [] };
     loadForPanel(Object.keys(S.docs.datasets || {}));
     for (const [id, ds] of Object.entries(S.docs.datasets || {})) {
       const st = sourceRight(ds, S.results.get(id), ago);
       const right = st.failed ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : esc(st.text);
-      groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span><span class="dx-r">${right}</span></button>`);
+      groups[groupOf(ds)].push(`<button type="button" class="dp-item dx-src" data-id="${esc(id)}"><span class="dx-ic">${ds.source?.kind === "file" ? DI.file : ds.source?.kind === "store" ? DI.rows : DI.live}</span><span class="dx-t">${esc(ds.title || id)}</span> <span class="dx-r">${right}</span></button>`);
     }
-    for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span><span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
+    for (const c of S.calcs) groups.Calculations.push(`<button type="button" class="dp-item dx-src" data-id="${esc(c.id)}" data-calc="1"><span class="dx-ic">${DI.fx}</span><span class="dx-t">${esc(c.title || c.id)}</span> <span class="dx-r">${c.status === "ok" ? esc(c.shown || fmtShort(c.value)) : c.status === "error" ? `<span class="dx-bad dx-failed">${DI.warn}Failed</span>` : "…"}</span></button>`);
     const marks = [...(S.report?.runs?.marks || [])], threw = pageErrors(S.report, S.docs.broken);
     const any = Object.values(groups).some((g) => g.length);
-    p.el.innerHTML = `<div class="dp-head"><span class="title">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-list">${threw.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${threw.length === 1 ? "Something on the page didn't work" : `${threw.length} things on the page didn't work`}</div>${threw.slice(0, 12).map((e) => `<div class="dx-warn-i">${esc(e.what)}<span>${esc(e.where)}</span></div>`).join("")}</div>` : ""}${marks.length ? `<div class="dx-warn" role="alert"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
+    if (!fillPanel(p, `<div class="dp-head"><span class="title" role="heading" aria-level="2">Sources</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add a file" data-tip="Add a file: CSV, TSV or JSON">${icon("plus", 16)}</button>`}<button type="button" class="icon-btn dx-info" aria-label="About sources" data-tip="Where every number comes from" data-tip-pos="left">${DI.info}</button><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-list">${threw.length ? `<div class="dx-warn"><div class="dx-warn-h">${DI.warn}${threw.length === 1 ? "Something on the page didn't work" : `${threw.length} things on the page didn't work`}</div>${threw.slice(0, 12).map((e) => `<div class="dx-warn-i">${esc(e.what)}<span>${esc(e.where)}</span></div>`).join("")}</div>` : ""}${marks.length ? `<div class="dx-warn"><div class="dx-warn-h">${DI.warn}${marks.length === 1 ? "1 number on the page doesn't match its data" : `${marks.length} numbers on the page don't match their data`}</div>${marks.slice(0, 12).map((m) => m.k != null
         ? `<button type="button" class="dx-warn-i dx-warn-go" data-k="${esc(m.k)}">${esc(offText(m))}<span>Show it on the page</span></button>`
         : `<div class="dx-warn-i">${esc(m.problem)}<span>${esc(m.where || "")}</span></div>`).join("")}</div>` : ""}
-      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">A CSV, TSV or JSON file. Or ask your agent to add data: a file, a sheet, a URL or a SQLite query.</p>`}</div>`}</div>`;
-    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+      ${any ? Object.entries(groups).filter(([, g]) => g.length).map(([k, g]) => `<div class="dx-group"><div class="dx-gh" role="heading" aria-level="3">${esc(k)}</div>${g.join("")}</div>`).join("") : `<div class="dp-empty"><p>No sources yet.</p>${A.readOnly ? "" : `<button type="button" class="btn dx-add-big">${icon("plus", 14)}Add a file</button><p class="dx-muted">Add a CSV, TSV or JSON file. Or ask your agent to bring in data from a sheet, a link or a database.</p>`}</div>`}</div>`)) return;
+    p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
     if (!A.readOnly) fileInput();
     for (const b of p.el.querySelectorAll(".dx-add, .dx-add-big")) b.addEventListener("click", pickFiles);
     for (const b of p.el.querySelectorAll(".dx-warn-go")) b.addEventListener("click", () => post(S.frame, { t: "show-off", k: Number(b.dataset.k) }));
@@ -1086,17 +1151,18 @@ export async function startDash(A, ctx = {}) {
     }
   }
 
-  function renderSourceView() {
+  const renderSourceView = renderSources;
+  function drawSourceView() {
     const p = S.panel, id = p.view;
     const ds = S.docs.datasets?.[id];
     const calc = S.calcs.find((c) => c.id === id);
-    if (!ds && !calc) { p.view = null; renderSources(); return; }
+    if (!ds && !calc) { p.view = null; drawSources(); return; }
     const pick = p.pick && p.pick.source === id ? p.pick : null;
     if (ds) loadForPanel([id]);
     const r = S.results.get(id);
     const failed = r && r.status && r.status !== "ok" && r.status !== "loading";
     let body = "";
-    const head = `<div class="dp-head"><button type="button" class="icon-btn dx-back" aria-label="All sources">${icon("back", 16)}</button><span class="title dx-title">${esc(ds?.title || calc?.title || id)}</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    const head = `<div class="dp-head"><button type="button" class="icon-btn dx-back" aria-label="All sources">${icon("back", 16)}</button><span class="title dx-title" role="heading" aria-level="2">${esc(ds?.title || calc?.title || id)}</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
     const desc = ds?.description || calc?.description || "";
     body += desc ? `<p class="dx-desc">${esc(desc)}</p>` : "";
     body += `<p class="dx-fresh">${esc(ds ? freshness(ds, r) : "Worked out on the page")}${webHref(ds?.link) ? ` · <a href="${esc(webHref(ds.link))}" target="_blank" rel="noopener">Open link</a>` : ""}</p>`;
@@ -1111,7 +1177,7 @@ export async function startDash(A, ctx = {}) {
       body += `<details class="dx-sec" open><summary>Formula</summary>
         <div class="dx-inputs">${calc.inputs.map((i) => `<button type="button" class="dx-chip" data-go="${esc(i)}">${S.docs.datasets?.[i]?.source?.kind === "file" ? DI.file : S.calcs.some((c) => c.id === i) ? DI.fx : DI.live}${esc(titleOf(i))}</button>`).join("") || `<span class="dx-muted">No inputs</span>`}</div>
         <div class="dx-code"><button type="button" class="icon-btn dx-copy" aria-label="Copy code" data-tip="Copy">${icon("copy", 14)}</button><pre><code>${esc(calc.code)}</code></pre></div></details>
-        <details class="dx-sec" open><summary>Result</summary>${calc.status === "ok" ? resultHtml(calc.value, hlRow, hlField) : `<p class="dx-bad">${esc(calc.message || "Still working it out")}</p>`}</details>`;
+        <details class="dx-sec" open><summary>Result</summary>${calc.status === "ok" ? resultHtml(calc.value, hlRow, hlField, calc.title) : `<p class="dx-bad">${esc(calc.message || "Still working it out")}</p>`}</details>`;
     } else {
       const src = ds.source || {};
       const kind = src.kind;
@@ -1123,7 +1189,7 @@ export async function startDash(A, ctx = {}) {
             <button type="button" class="icon-btn" data-a="copy" aria-label="Copy rows" data-tip="Copy rows">${icon("copy", 14)}</button>
             <button type="button" class="icon-btn" data-a="csv" aria-label="Download CSV" data-tip="Download CSV">${icon("download", 14)}</button>
             ${A.readOnly ? "" : `<button type="button" class="icon-btn" data-a="edit" aria-label="Edit file" data-tip="Edit file">${icon("edit", 14)}</button>`}</div>
-          ${r ? (r.status === "ok" ? table(r.columns, rows, { max: p.expanded ? 500 : 8, hlRow, hlField, outline: pick && pick.kind !== "figure" && pick.kind !== "cell" }) : `<p class="dx-bad dx-failed">${DI.warn}${esc(plainError(r.message))}</p>`) : `<p class="dx-muted">Loading…</p>`}
+          ${r ? (r.status === "ok" ? table(r.columns, rows, { name: ds.title || id, max: p.expanded ? 500 : 8, hlRow, hlField, outline: pick && pick.kind !== "figure" && pick.kind !== "cell" }) : `<p class="dx-bad dx-failed">${DI.warn}${esc(plainError(r.message))}</p>`) : `<p class="dx-muted">Loading…</p>`}
           <p class="dx-muted dx-size">${r?.status === "ok" ? `${rows.length} row${rows.length === 1 ? "" : "s"}${r.truncated ? " (more not shown)" : ""}` : ""}<span class="dx-bytes"></span> · ${esc((src.format || "").toUpperCase())}</p></details>`;
       } else {
         body += `<details class="dx-sec" open><summary>${kind === "store" ? "Saved rows" : "Request"}</summary>${requestHtml(id, ds, p)}</details>`;
@@ -1132,11 +1198,11 @@ export async function startDash(A, ctx = {}) {
             <button type="button" class="icon-btn" data-a="expand" aria-label="${p.expanded ? "Fewer rows" : "All rows"}" data-tip="${p.expanded ? "Fewer rows" : "All rows"}">${DI.expand}</button>
             <button type="button" class="icon-btn" data-a="copy" aria-label="Copy rows" data-tip="Copy rows">${icon("copy", 14)}</button>
             <button type="button" class="icon-btn" data-a="csv" aria-label="Download CSV" data-tip="Download CSV">${icon("download", 14)}</button></div>
-          ${r ? (r.status === "ok" ? (r.rows?.length ? table(r.columns, r.rows, { max: p.expanded ? 500 : 8, hlRow, hlField, outline: pick && pick.kind !== "figure" && pick.kind !== "cell" }) : r.value !== undefined ? `<pre class="dx-raw">${esc(String(typeof r.value === "string" ? r.value : JSON.stringify(r.value, null, 2)).slice(0, 4000))}</pre>` : `<p class="dx-muted">No rows</p>`) : r.status === "loading" ? "" : `<p class="dx-bad dx-failed">${DI.warn}${esc(plainError(r.message))}</p>`) : ""}</details>`;
+          ${r ? (r.status === "ok" ? (r.rows?.length ? table(r.columns, r.rows, { name: ds.title || id, max: p.expanded ? 500 : 8, hlRow, hlField, outline: pick && pick.kind !== "figure" && pick.kind !== "cell" }) : r.value !== undefined ? `<pre class="dx-raw">${esc(String(typeof r.value === "string" ? r.value : JSON.stringify(r.value, null, 2)).slice(0, 4000))}</pre>` : `<p class="dx-muted">No rows</p>`) : r.status === "loading" ? "" : `<p class="dx-bad dx-failed">${DI.warn}${esc(plainError(r.message))}</p>`) : ""}</details>`;
       }
     }
-    p.el.innerHTML = head + `<div class="dp-list dx-view">${body}</div>`;
-    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    if (!fillPanel(p, head + `<div class="dp-list dx-view">${body}</div>`)) return;
+    p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
     p.el.querySelector(".dx-back").addEventListener("click", () => { p.view = null; p.pick = null; renderSources(); post(S.frame, { t: "hl", source: null }); });
     p.el.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => { p.view = b.dataset.go; p.pick = null; renderSources(); }));
     p.el.querySelector(".dx-copy")?.addEventListener("click", () => navigator.clipboard?.writeText(calc.code).then(() => toast("Code copied")));
@@ -1144,9 +1210,9 @@ export async function startDash(A, ctx = {}) {
     p.el.querySelector(".dx-req-text")?.addEventListener("keydown", (e) => e.stopPropagation());
     if (ds?.source?.kind === "file" && ds.source.url) blobBytes(ds.source.url).then((b) => { const el = p.el.querySelector(".dx-bytes"); if (el && b) el.textContent = ` · ${bytes(b.length)}`; });
   }
-  function resultHtml(v, hlRow, hlField) {
-    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { max: 50, hlRow, hlField }) + (v.length > 50 ? `<p class="dx-muted dx-size">The first 50 of ${v.length.toLocaleString("en-US")} rows</p>` : "") : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
-    if (v && typeof v === "object") return table(Object.keys(v), [v], { max: 1, hlRow: hlRow === -1 ? -1 : 0, hlField });
+  function resultHtml(v, hlRow, hlField, name) {
+    if (Array.isArray(v)) return v.length && typeof v[0] === "object" ? table(null, v, { name, max: 50, hlRow, hlField }) + (v.length > 50 ? `<p class="dx-muted dx-size">The first 50 of ${v.length.toLocaleString("en-US")} rows</p>` : "") : `<pre class="dx-raw">${esc(JSON.stringify(v, null, 2).slice(0, 4000))}</pre>`;
+    if (v && typeof v === "object") return table(Object.keys(v), [v], { name, max: 1, hlRow: hlRow === -1 ? -1 : 0, hlField });
     return `<div class="dx-value big">${esc(cellText(v))}</div>`;
   }
   function requestHtml(id, ds, p) {
@@ -1154,7 +1220,7 @@ export async function startDash(A, ctx = {}) {
     if (p.editing) {
       return `<div class="dx-req"><textarea class="dx-req-text" spellcheck="false" aria-label="Source">${esc(JSON.stringify(src, null, 2))}</textarea>
         <div class="dx-req-out" aria-live="polite"></div>
-        <div class="dx-req-acts">${ds.earlier?.length ? `<button type="button" class="text-btn" data-a="earlier">${icon("undo", 14)}Restore earlier</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save">Save</button></div></div>`;
+        <div class="dx-req-acts">${ds.earlier?.length ? `<button type="button" class="text-btn" data-a="earlier">${icon("undo", 14)}Earlier requests</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-a="cancel">Cancel</button><button type="button" class="btn" data-a="test">Test</button><button type="button" class="btn primary" data-a="save">Save</button></div></div>`;
     }
     const lines = [];
     if (src.kind === "url") lines.push(`<div class="dx-kv"><span>URL</span><code>${esc(src.url)}</code></div>`, src.format ? `<div class="dx-kv"><span>Format</span><code>${esc(src.format)}</code></div>` : "");
@@ -1205,13 +1271,13 @@ export async function startDash(A, ctx = {}) {
     const ta = p.el.querySelector(".dx-req-text"), out = p.el.querySelector(".dx-req-out");
     let draft;
     if (a === "test" || a === "save") {
-      try { draft = JSON.parse(ta.value); } catch (e) { out.innerHTML = `<span class="dx-bad">That isn't JSON: ${esc(e.message)}</span>`; return; }
+      try { draft = JSON.parse(ta.value); } catch (e) { out.innerHTML = `<span class="dx-bad">This can't be read: ${esc(e.message)}. Check the brackets, commas and quotes.</span>`; return; }
     }
     if (a === "test") {
       out.textContent = "Testing…";
       try {
         const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: draft });
-        out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}</span>` : `<span class="dx-bad">${esc(t.message || "didn't load")}</span>`;
+        out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}</span>` : `<span class="dx-bad">${esc(t.message || "It didn't load. Try again.")}</span>`;
       } catch (e) { out.innerHTML = `<span class="dx-bad">${esc(e.message)}</span>`; }
       return;
     }
@@ -1290,7 +1356,7 @@ export async function startDash(A, ctx = {}) {
         out.textContent = "Testing…";
         try {
           const t = await req("POST", `${base}/source/${enc(id)}`, { params: S.setVals, source: { ...src, name, format }, text: ta.value });
-          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "didn't load")}</span>`;
+          out.innerHTML = t.status === "ok" ? `<span class="dx-ok">Works: ${(t.rows || []).length} row${(t.rows || []).length === 1 ? "" : "s"}, ${(t.columns || []).length} column${(t.columns || []).length === 1 ? "" : "s"}${t.columns?.length ? ` (${esc(t.columns.slice(0, 6).join(", "))}${t.columns.length > 6 ? ", …" : ""})` : ""}</span>` : `<span class="dx-bad">${esc(t.message || "It didn't load. Try again.")}</span>`;
         } catch (er) { out.innerHTML = `<span class="dx-bad">${esc(er.message)}</span>`; }
       }
       if (b.dataset.a === "save") {
@@ -1310,7 +1376,7 @@ export async function startDash(A, ctx = {}) {
     d.addEventListener("close", () => { d.remove(); if (openFile === words) openFile = null; });
     const words = () => ta.value !== original;
     // a click beside the box or Escape: what was typed or uploaded isn't dropped without asking
-    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file are not saved.", confirm: "Close", danger: true })) d.close(); };
+    const leave = async () => { if (!words() || await confirmDialog({ title: "Close without saving?", body: "Your changes to the file will be lost.", confirm: "Close", danger: true })) d.close(); };
     d.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } }, true);
     d.addEventListener("cancel", (e) => { if (e.target === d && words()) { e.preventDefault(); leave(); } });
     openFile = words;
@@ -1336,37 +1402,37 @@ export async function startDash(A, ctx = {}) {
     const out = [{ ...DEFAULT_LOOK, note: "Blue, orange and teal on a soft grey" }, ...(systems || []), ...LOOKS];
     const cur = curLook();
     const custom = cur?.light && !cur.system?.designSystem && !out.some((l) => l.system.name === cur.system?.name) ? cur : S.docs.settings?.customLook;
-    if (custom?.light && !out.some((l) => l.system.name === custom.system?.name)) out.splice(1, 0, { ...custom, note: "The agent's look for this dashboard" });
+    if (custom?.light && !out.some((l) => l.system.name === custom.system?.name)) out.splice(1, 0, { ...custom, note: "Your agent's look for this dashboard" });
     return out;
   };
   const swatches = (l, n = 4) => { const r = resolveLook({ ...l, tweaks: curLook()?.tweaks }); const pal = frameTheme() === "dark" ? r.dark : r.light; return `<span class="dx-sw" style="background:${esc(pal.ground)}">${pal.charts.slice(0, n).map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span>`; };
-  function renderProps() {
+  const renderProps = () => { if (S.panel?.kind === "props") keepFocus(S.panel.el, drawProps); };
+  function drawProps() {
     const p = S.panel;
-    if (!p || p.kind !== "props") return;
     const cur = curLook(), t = cur?.tweaks || {};
     const name = cur?.light ? lookName(cur) : "Default look";
     const curKey = cur?.light ? lkey(cur) : DEFAULT_LOOK.system.name;
     const sel = (k, opts, val) => `<select class="dx-select" data-tw="${k}" ${A.readOnly ? "disabled" : ""}>${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(val ?? "") === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     const ap = appearance();
-    p.el.innerHTML = `<div class="dp-head"><span class="title">Properties</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">Properties</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-list dx-props">
-        <div class="dx-gh">Design system</div>
+        <div class="dx-gh" role="heading" aria-level="3">Design system</div>
         <button type="button" class="dx-lookrow cur" data-a="looks" aria-expanded="${p.looks}"><span class="dx-ln">${esc(name)}</span>${swatches(cur?.light ? cur : DEFAULT_LOOK)}${icon(p.looks ? "down" : "right", 14)}</button>
-        ${p.looks ? `<div class="dx-looks">${lookList().map((l) => `<button type="button" class="dx-lookrow${lkey(l) === curKey ? " on" : ""}" data-look="${esc(lkey(l))}" ${A.readOnly ? "disabled" : ""}><span class="dx-ln">${esc(l.system.name)}<small>${esc(l.note || "")}</small></span>${swatches(l, 5)}${lkey(l) === curKey ? icon("check", 14) : ""}</button>`).join("")}</div>` : ""}
-        <div class="dx-gh">Appearance</div>
-        <div class="dx-seg" role="radiogroup" aria-label="Appearance">${[["app", "Match app"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" role="radio" aria-checked="${ap === v}" data-ap="${v}">${l}</button>`).join("")}</div>
-        <div class="dx-gh">Style</div>
-        <label class="dx-row"><span>Chart colors</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
-        <label class="dx-row"><span>Page color</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
+        ${p.looks ? `<div class="dx-looks">${lookList().map((l) => `<button type="button" class="dx-lookrow${lkey(l) === curKey ? " on" : ""}" aria-pressed="${lkey(l) === curKey}" data-look="${esc(lkey(l))}" ${A.readOnly ? "disabled" : ""}><span class="dx-ln">${esc(l.system.name)}<small>${esc(l.note || "")}</small></span>${swatches(l, 5)}${lkey(l) === curKey ? icon("check", 14) : ""}</button>`).join("")}</div>` : ""}
+        <div class="dx-gh" role="heading" aria-level="3">Appearance</div>
+        <div class="dx-seg" role="radiogroup" aria-label="Appearance">${[["app", "Match app"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" role="radio" tabindex="${ap === v ? 0 : -1}" aria-checked="${ap === v}" data-ap="${v}">${l}</button>`).join("")}</div>
+        <div class="dx-gh" role="heading" aria-level="3">Style</div>
+        <label class="dx-row"><span>Chart colours</span>${sel("chartColors", Object.keys(CHART_PALETTES).map((k) => [k === "Default" ? "" : k, k]), typeof t.chartColors === "string" ? t.chartColors : "")}</label>
+        <label class="dx-row"><span>Page colour</span>${sel("pageColor", Object.keys(PAGE_COLORS).map((k) => [k === "Default" ? "" : k, k]), t.pageColor || "")}</label>
         <label class="dx-row"><span>Font</span>${sel("font", [["", "Default"], ...Object.keys(FONTS).filter((f) => f !== "Public Sans").map((k) => [k, k])], t.font || "")}</label>
         <label class="dx-row"><span>Corners</span><input class="dx-num" type="number" min="0" max="32" step="1" data-tw="corners" value="${esc(t.corners ?? ownCorners(cur))}" ${A.readOnly ? "disabled" : ""}></label>
         <label class="dx-row"><span>Text size</span>${sel("textSize", [["", "Default 14"], ...TEXT_SIZES.filter((s) => s !== 14).map((s) => [String(s), String(s)])], t.textSize ?? "")}</label>
         ${Object.keys(t).length && !A.readOnly ? `<button type="button" class="text-btn dx-reset" data-a="reset">${icon("undo", 14)}Reset style</button>` : ""}
-        <div class="dx-gh">Format</div>
+        <div class="dx-gh" role="heading" aria-level="3">Format</div>
         <p class="dx-note">Pick a format for a new draft. Nothing changes until you save.</p>
-        <div class="dx-formats">${Object.entries(FORMATS).map(([k, l]) => `<button type="button" class="dx-format${S.draft?.kind === k ? " on" : ""}" data-format="${k}" ${A.readOnly ? "disabled" : ""}>${FI[k]}<span>${esc(l)}</span></button>`).join("")}</div>
+        <div class="dx-formats">${Object.entries(FORMATS).map(([k, l]) => `<button type="button" class="dx-format${S.draft?.kind === k ? " on" : ""}" aria-pressed="${S.draft?.kind === k}" data-format="${k}" ${A.readOnly ? "disabled" : ""}>${FI[k]}<span>${esc(l)}</span></button>`).join("")}</div>
       </div>`;
-    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
     p.el.querySelector('[data-a="looks"]').addEventListener("click", () => { p.looks = !p.looks; if (p.looks && !systems) loadSystems(); renderProps(); });
     p.el.querySelectorAll("[data-look]").forEach((b) => b.addEventListener("click", () => pickLook(b.dataset.look)));
     p.el.querySelectorAll("[data-ap]").forEach((b) => b.addEventListener("click", () => { try { if (b.dataset.ap === "app") localStorage.removeItem(APPEAR_KEY); else localStorage.setItem(APPEAR_KEY, b.dataset.ap); } catch {} sendLook(); renderProps(); }));
@@ -1407,7 +1473,7 @@ export async function startDash(A, ctx = {}) {
       + `Write the page to drafts/${r.id}/files/index.html with edit_dashboard, and drafts/${r.id}/datasets/<id> only for a source that is new or changes. `
       + `The data skill describes the ${name} format. Nothing changes for anyone until I press Save.`;
     try { await threads?.create({ kind: "chat", text }); ctx.chat?.()?.open(""); } catch (e) { toast(e.message, { error: true }); }
-    toast(`Draft started: the agent is writing the ${name}`);
+    toast(`Draft started: your agent is writing the ${name}`);
   }
   async function openDraft({ id, kind }) {
     S.draft = { id, kind };
@@ -1442,7 +1508,7 @@ export async function startDash(A, ctx = {}) {
     const name = FORMATS[d.head?.kind] || "Dashboard";
     draftBar.hidden = false;
     showOld();
-    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · the agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
+    draftBar.innerHTML = `<span><b>Draft: ${esc(name)}</b>${page ? "" : " · your agent is writing it"}</span><span class="grow"></span>${A.readOnly ? "" : `<button type="button" class="btn dx-discard">Discard</button><button type="button" class="btn primary dx-save" ${page ? "" : "disabled"}>Save</button>`}`;
     draftBar.querySelector(".dx-save")?.addEventListener("click", saveDraft);
     draftBar.querySelector(".dx-discard")?.addEventListener("click", discardDraft);
   }
@@ -1463,7 +1529,7 @@ export async function startDash(A, ctx = {}) {
       if (r.cancelled) return;
     } catch (e) { toast(e.message, { error: true }); return; }
     closeDraft();
-    toast("Saved: the draft is the page now. History keeps the page before.");
+    toast("Saved. The draft is the page now, and Version history keeps the page before.");
     catchUp();
   }
   async function discardDraft() {
@@ -1576,36 +1642,40 @@ export async function startDash(A, ctx = {}) {
   // ---------- the comments panel
 
   function openComments() { const p = newPanel("comments", "Comments"); p.filter = "open"; renderComments(); }
-  function renderComments() {
+  const renderComments = () => { if (S.panel?.kind === "comments") keepFocus(S.panel.el, drawComments); };
+  function drawComments() {
     const p = S.panel;
-    if (!p || p.kind !== "comments") return;
     const list = dashThreads().filter((t) => (p.filter === "resolved" ? t.resolved : p.filter === "all" ? true : !t.resolved));
-    p.el.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dp-tabs" role="tablist">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
-      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : `No comments yet. ${touchOnly() ? "Tap" : "Click"} a figure, a chart or any part of the page, then the comment button in the small bar.`}</p>`}</div>`;
+    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">${icon("comment", 16)}Comments</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+      <div class="dp-tabs" role="tablist" aria-label="Which comments">${["open", "resolved", "all"].map((f) => `<button type="button" role="tab" tabindex="${p.filter === f ? 0 : -1}" data-f="${f}" aria-selected="${p.filter === f}">${f[0].toUpperCase() + f.slice(1)}</button>`).join("")}</div>
+      <div class="dp-list">${list.length ? "" : `<p class="dp-empty">${p.filter === "resolved" ? "No resolved comments." : touchOnly() ? "No comments yet. Tap a figure, a chart or any part of the page, then the comment button in the small bar." : "No comments yet. Click a figure, a chart or any part of the page, or go there with Tab and press Return, then the comment button in the small bar."}</p>`}</div>`;
     const box = p.el.querySelector(".dp-list");
     for (const t of list) {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
+      it.dataset.id = t.id;
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }
-    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
     p.el.querySelectorAll("[data-f]").forEach((b) => b.addEventListener("click", () => { p.filter = b.dataset.f; renderComments(); }));
   }
 
   // ---------- version history: an older page, read-only, on today's data
 
-  async function openHistory() { const p = newPanel("history", "History"); p.versions = []; p.open = null; await loadHistory(); }
+  async function openHistory() { const p = newPanel("history", "Version history"); p.versions = []; p.open = null; await loadHistory(); }
   async function loadHistory() {
     const p = S.panel;
     if (!p || p.kind !== "history") return;
     try { p.versions = await req("GET", `${base}/versions`); } catch (e) { toast(e.message, { error: true }); }
-    const box = document.createElement("div");
-    p.el.innerHTML = `<div class="dp-head"><span class="title">History</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
+    if (S.panel === p) keepFocus(p.el, drawHistory);
+  }
+  function drawHistory() {
+    const p = S.panel, box = document.createElement("div");
+    p.el.innerHTML = `<div class="dp-head"><span class="title" role="heading" aria-level="2">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>`;
     box.className = "dp-list";
     p.el.append(box);
     if (!p.versions.length) box.innerHTML = `<p class="dp-empty"><strong>No versions yet</strong><br>Versions are saved automatically as the dashboard is edited.</p>`;
@@ -1613,16 +1683,18 @@ export async function startDash(A, ctx = {}) {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item ver" + (p.open === v.id || (!p.open && v.current) ? " on" : "");
+      it.dataset.ver = v.id;
+      if (it.classList.contains("on")) it.setAttribute("aria-current", "true");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.remade ? `<div class="dp-n">Made the numbers again from the sheet</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.remade ? `<div class="dp-n">Made the numbers again from the sheet</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { p.open = null; closeVersion(); loadHistory(); return; }
         try { const data = await req("GET", `${base}/versions/${enc(v.id)}`); p.open = v.id; showVersion(v, data); loadHistory(); } catch (e) { toast(e.message, { error: true }); }
       });
       box.append(it);
     }
-    p.el.querySelector(".dp-close").addEventListener("click", closePanel);
+    p.el.querySelector(".dp-close").addEventListener("click", () => closePanel());
   }
   function showVersion(v, data) {
     if (S.versionFrame) dropFrame(S.versionFrame);
@@ -1643,7 +1715,7 @@ export async function startDash(A, ctx = {}) {
     bar.querySelector(".dx-restore")?.addEventListener("click", async () => {
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); closeVersion(); catchUp(); toast("Restored. The page before is kept as a version too."); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); } } catch (e) {
         if (e.status) { toast(e.message, { error: true }); return; }
-        toast("OpenRender didn't answer, so this may have been restored or not. The history says which.", { error: true, ms: 8000 });
+        toast("OpenRender didn't answer, so this may or may not be restored. Version history says which.", { error: true, ms: 8000 });
         closeVersion(); catchUp(); if (S.panel?.kind === "history") { S.panel.open = null; loadHistory(); }
       }
     });
@@ -1665,7 +1737,7 @@ export async function startDash(A, ctx = {}) {
   const PAPER = { letter: { w: 740, h: 982 }, a4: { w: 718, h: 1049 } };
 
   function print() {
-    if (!S.frame?.ready) { toast("The page is still loading"); return; }
+    if (!S.frame?.ready) { toast("The page is still loading. Try again in a moment."); return; }
     S.printing = true;
     document.body.classList.add("dx-printing");
     closeCard();
@@ -1707,7 +1779,7 @@ export async function startDash(A, ctx = {}) {
   async function downloadHtml() {
     const f = S.frame;
     if (!f) return;
-    const busy = toast("Making the page…", { ms: 30000 });
+    const busy = toast("Exporting…", { ms: 30000 });
     try {
       const html = await pageHtml(f);
       const blob = new Blob([html], { type: "text/html" });
@@ -1764,7 +1836,7 @@ export async function startDash(A, ctx = {}) {
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => ctx.chat?.()?.open("") },
         { label: "Find", icon: "search", hint: K("⌘F"), onSelect: () => Hh.find?.() },
-        { label: "Sources", iconHtml: DI.db, onSelect: () => openSources() },
+        { label: "Sources", iconHtml: DI.db, onSelect: () => openSources({ into: true }) },
       ] }) },
       ...(A.readOnly ? [] : ["-", { label: "Delete", icon: "trash", danger: true, onSelect: () => Hh.remove() }]),
     ]);

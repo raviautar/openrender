@@ -3,63 +3,95 @@
 // merges, freezing, named ranges, conditional formats). Every call goes through the server's HTTP API as the agent,
 // so the person's open page shows each change at once and keeps what they are typing.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { parseAddr, parseRange, rangeText, blocksOf } from "../viewer/sheet-formula.js";
 import { say } from "./say.mjs";
+import { FUNCS } from "../viewer/sheet-funcs.js";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
-const sheet = str("Its id (s1) or name; else the first.");
-const base = str("From your last read or write; refused if rows moved.");
-const over = { type: "boolean", description: "Protected cells too, if the user asked." };
+const sheet = str("Id or name; default the first.");
+const base = str("From your last read; refused if rows moved.");
+const over = { type: "boolean", description: "Protected cells too, if asked." };
+
+// Functions by a word, or by their names with commas between: [{name, args, about}].
+export function functionHelp(search = "") {
+  const q = String(search || "").trim(), names = q.split(/[\s,]+/).map((x) => x.replace(/\(.*$/, "").toUpperCase()).filter((x) => FUNCS[x]);
+  const word = q.toLowerCase(), all = Object.keys(FUNCS).sort();
+  const hit = !q ? all : names.length && (names.length > 1 || names[0] === q.toUpperCase()) ? names : all.filter((n) => n.toLowerCase().includes(word) || FUNCS[n].desc.toLowerCase().includes(word));
+  return hit.map((n) => ({ name: n, args: FUNCS[n].args, about: FUNCS[n].desc }));
+}
 
 export const SHEET_TOOLS = [
   {
     name: "get_sheet",
-    description: "A sheet as the user sees it: a table of shown values, plus the workbook's sheets, tables, what each chart plots, merges and frozen panes.",
-    inputSchema: obj({ id, sheet, range: str("E.g. A1:F40; else the used range, up to 4000 cells."), formulas: { type: "boolean", description: "Also list the formulas." }, formats: { type: "boolean", description: "Also number formats, styles and cell types." }, full: { type: "boolean", description: "Whole texts, not cut at 40 characters." } }, ["id"]),
+    description: "The sheet as the user sees it: shown values, the workbook's sheets, tables, views, sources, groups, what charts plot, merges.",
+    inputSchema: obj({ id, sheet, range: str("A1:F40; default all, up to 4000 cells."), formulas: { type: "boolean" }, formats: { type: "boolean", description: "Styles and cell types too." }, view: str("Only a saved view's rows, or \"shared\"."), full: { type: "boolean", description: "Texts uncut." } }, ["id"]),
+  },
+  {
+    name: "sheet_functions",
+    description: "The 508 formula functions and what each takes.",
+    inputSchema: obj({ search: str("XLOOKUP, or a word.") }),
   },
   {
     name: "set_cells",
-    description: "Write a block of cells from the cell at. A string starting with = is a formula (=VLOOKUP(A2,Prices!A:B,2,FALSE)); other text is read as if typed (\"12%\", \"$1,200\", \"2026-12-10\") unless raw; null clears. Returns the block as it now shows, and errors it caused elsewhere.",
+    description: "Write a block of cells from at. Text starting with = is a formula (=SUM(B2:B9)); other text reads as if typed (\"12%\", \"2026-12-10\") unless raw; null clears. Answers with the block as shown, and errors it caused.",
     inputSchema: obj({
-      id, sheet, at: str("The top left cell, e.g. A1."),
-      values: { type: "array", description: "Rows, e.g. [[\"Tea\", 3.5], [\"Total\", \"=SUM(B2:B2)\"]].", items: { type: "array", items: {} } },
-      raw: { type: "boolean", description: "Keep text as text." }, base, over,
+      id, sheet, at: str("Top left, e.g. A1."),
+      values: { type: "array", description: "Rows: [[\"Tea\", 3.5]]", items: { type: "array", items: {} } },
+      raw: { type: "boolean" }, base, over,
     }, ["id", "at", "values"]),
   },
   {
     name: "format_cells",
-    description: "Format a range. Give only what changes; false or null takes a style off.",
+    description: "Format a range; false or null takes a style off.",
     inputSchema: obj({
-      id, sheet, range: str("E.g. A1:D1, B:B or 2:2."),
-      fmt: str("Number format: 0.00, #,##0, 0%, yyyy-mm-dd, mmm d, yyyy, h:mm AM/PM, €#,##0, @ for plain text, or General."),
+      id, sheet, range: str("A1:D1, B:B or 2:2."),
+      fmt: str("0.00, #,##0, 0%, yyyy-mm-dd, h:mm AM/PM, €#,##0, @ (text), General."),
       bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" }, strike: { type: "boolean" },
-      color: str("The words'."), fill: { type: "string" },
-      align: { type: "string", enum: ["left", "center", "right"] }, valign: { type: "string", enum: ["top", "middle", "bottom"] },
-      wrap: { type: "string", enum: ["wrap", "overflow", "clip"] }, size: { type: "number", description: "Points (10)." },
-      borders: { type: "string", enum: ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] },
-      borderColor: { type: "string" }, borderStyle: { type: "string", enum: ["thin", "medium", "thick", "dashed", "dotted"] }, base,
-      type: { type: ["string", "null"], enum: ["checkbox", "dropdown", "date", "person", null], description: "null: plain." },
-      options: { type: "array", description: "A dropdown's: text or {label, color}.", items: {} }, over,
+      color: str("The text's."), fill: { type: "string" },
+      align: { enum: ["left", "center", "right"] }, valign: { enum: ["top", "middle", "bottom"] },
+      wrap: { enum: ["wrap", "overflow", "clip"] }, size: { type: "number" },
+      borders: { enum: ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] },
+      borderColor: { type: "string" }, borderStyle: { enum: ["thin", "medium", "thick", "dashed", "dotted"] }, base,
+      type: { enum: ["checkbox", "dropdown", "date", "person", null] },
+      options: { type: "array", description: "Text or {label, color}.", items: {} }, over,
     }, ["id", "range"]),
+  },
+  {
+    name: "fill_from_source",
+    description: "Fill a range from a web address or a file here (CSV, TSV, JSON), or refresh a source (a file: path too). Cells it would write over come back: ask the user, then over: true. Everyone sees the address: no password in it.",
+    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Default A1."), source: str("Its id or range."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
     name: "edit_sheet",
     description: [
-      "Sheet ops, in order, all or none. Every op takes sheet (id or name; default the first). | means or: rows.insert|delete is rows.insert or rows.delete.",
-      "cells.set {at, values, raw?}, cells.clear {range, what?: all|contents|formats}, cells.format {range, fmt?, style?: {b, i, u, st, al, va, color, fill, size, wrap}, type?, options?}, cells.borders {range, kind, color?}, cells.fill {from, to}, cells.copy {from, to, fromSheet?, cut?, values?}",
-      "rows.insert|delete {at: 5, count?}, cols.insert|delete {at: \"C\", count?}, rows|cols.resize {at, count?, size}, rows|cols.hide {at, count?, hidden}, freeze {rows?, cols?}, merge|unmerge {range}",
-      "sheet.add {name?}, sheet.rename {name}, sheet.move {to}, sheet.duplicate|delete, sheet.hide {hidden}, sheet.protect {on}, protect.range {range, on}",
-      "table.add {range, name?}, table.update {table, range?, name?, header?}, table.remove {table}, sort {range|table, by: [{col: \"B\", desc?}], header?}, filter.set {table, col, values? (to show) | test: gt|lt|gte|lte|eq|ne|between|contains|empty|notEmpty, value?, value2? | query? (rows with this text)}, filter.clear {table, col?}",
-      "chart.add {type: bar|column (bars across)|stacked|line|area|pie|scatter, range (names and labels in it; series in columns \"A1:C9\", \"Data!A1:A9,Data!C1:C9\" or in rows \"A3:M3,A7:M7\"), byRows? (one block, series in rows), title?, at?, w?, h?, legend?}, chart.update {chart, ...}, chart.remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, value2?, fill?, color?}}, cf.remove {id}, name.set {name, ref: \"Sheet1!A1:B9\"}, name.remove {name}, book.update {locale?, timeZone?}",
-      "pivot.add {from: \"Sheet1!A1:C9\" (header in, Total row out), rows: [field | {field, order?: asc|desc, heading?}], cols?: [field] (one, with one value), values: [{field, by: sum|count|counta|countunique|average|min|max|percent, sort?: asc|desc, heading?}], filters?: [{field, keep: [values]} | {field, match: \">=10\"}], at? (default a new sheet)}, pivot.update {at?, ...}. A field is its header or column letter.",
+      "Sheet ops, in order, all or none. Each takes sheet (default the first). | means or.",
+      "cells.set {at, values}, cells.clear {range, what?: all|contents|formats}, cells.format {range, fmt?, style?: {b, i, color, fill, ...}, type?, options?}, cells.borders {range, kind}, cells.fill {from, to}, cells.copy {from, to, fromSheet?, cut?, values?}, cells.replace {find, replace, range? | all?, in?: values|formulas|both}",
+      "rows|cols.insert|delete|group|ungroup {at: 5 or \"C\", count?}, rows|cols.move {at, count?, to}, rows|cols.fold {at, closed}, rows|cols.resize|hide {at, size | hidden}, freeze {rows?, cols?}, merge|unmerge {range}",
+      "sheet.add|rename {name}, sheet.move {to}, sheet.duplicate|delete, sheet.hide|protect {hidden | on}, protect.range {range, on}",
+      "table.add {range, name?}, table.update|remove {table}, sort {range|table, by: [{col: \"B\", desc?}], header?}, filter.set {table, col, values? | test: gt|lt|eq|between|contains|..., value?}, filter.clear {table, col?}: for everyone",
+      "view.add {name, table, filters?: [{col, values}], sort?}: for who opens it, view.update|remove|apply {view}, source.update|remove {source, url?}",
+      "chart.add {type: bar|column|stacked|line|area|pie|scatter, range (names and labels in; series in columns \"Data!A1:A9,Data!C1:C9\" or in rows \"A3:M3,A7:M7\"), title?, at?}, chart.update|remove {chart}",
+      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?, color?}}, cf.remove {id}, name.set|remove {name, ref: \"Sheet1!A1:B9\" or a formula}, book.update {locale?, timeZone?}",
+      "pivot.add {from: \"Sheet1!A1:C9\" (header in, no Total row), rows: [field], cols?: [field], values: [{field, by: sum|count|average|percent|..., sort?}], filters?, at?}, pivot.update {at, ...}. A field: its header or column letter.",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{\"op\": \"rows.insert\", \"at\": 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
   },
 ];
+
+// A file on this computer as what the server takes: {text, file}.
+export function readSource(file, Err = Error) {
+  const p = path.resolve(String(file).replace(/^~(?=$|\/)/, os.homedir()));
+  if (!/\.(csv|tsv|txt|json)$/i.test(p)) throw new Err(`${path.basename(p)} is not a .csv, .tsv or .json file${/\.xlsx?$/i.test(p) ? "; an Excel file is imported whole instead" : ""}`);
+  let text;
+  try { if (fs.statSync(p).size > 10 << 20) throw new Err(`${path.basename(p)} is over 10 MB`); text = fs.readFileSync(p, "utf8"); } catch (e) { throw e instanceof Err && !e.code ? e : new Err(`cannot read ${file}: ${e.code || e.message}`); }
+  return { text, file: path.basename(p) };
+}
 
 const CUT = 40;
 const oneLine = (s) => String(s ?? "").replace(/\s*\n\s*/g, " ⏎ ");
@@ -86,7 +118,7 @@ function formatLines(formats) {
 
 // The batch with its columns made wide enough for what it writes: cols.fit (viewer/sheet-ops.js) goes in before anything
 // that moves cells or sheets, and at the end. -> {ops, at: where each op of list is in it}
-const MOVES = /^((rows|cols)\.(insert|delete)|sort|sheet\.|cells\.copy)/;
+const MOVES = /^((rows|cols)\.(insert|delete|move)|sort|sheet\.|cells\.copy)/;
 function fitted(list) {
   const out = [], at = [], wait = new Map();
   const flush = () => { for (const [s, ranges] of wait) out.push({ op: "cols.fit", ...(s ? { sheet: s } : {}), ranges }); wait.clear(); };
@@ -107,7 +139,7 @@ const TOP = 5, END = 2;  // the rows a bigger one shows, at its start and its en
 function colIdx(s) { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
 function colName(c) { let s = ""; c += 1; while (c > 0) { const k = (c - 1) % 26; s = String.fromCharCode(65 + k) + s; c = Math.floor((c - 1) / 26); } return s; }
 
-export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
+export function makeSheetTools({ client, artifactLink, agent, platform, ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const url = (aid) => `/api/artifacts/${enc(aid)}/sheet`;
   const pretty = say;
@@ -171,7 +203,7 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
   // What a small write shows: {"“Budget” A1:E5": [the table's lines]}, or null when it is big or its cells moved after.
   async function smallWrite(aid, r, list) {
     const wrote = r.results.map((x, i) => (["cells.set", "cells.fill", "cells.copy"].includes(list[i].op) ? { i, sheet: x?.sheet, g: parseRange(x?.range) } : null)).filter(Boolean);
-    const moved = list.findLastIndex((o) => /^((rows|cols)\.(insert|delete)|sort|sheet\.(delete|add|move|duplicate))/.test(o.op));
+    const moved = list.findLastIndex((o) => /^((rows|cols)\.(insert|delete|move)|sort|sheet\.(delete|add|move|duplicate))/.test(o.op));
     const size = (g) => (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1);
     if (!wrote.length || wrote.some((w) => !w.sheet || !w.g || w.i < moved) || wrote.reduce((n, w) => n + size(w.g), 0) > SMALL) return null;
     const blocks = [];
@@ -198,16 +230,22 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
   }
 
   const handlers = {
-    async get_sheet({ id: aid, sheet: s, range, formulas, formats, full }) {
+    async sheet_functions({ search } = {}) {
+      const list = functionHelp(search);
+      if (!list.length) throw new ToolError(`no function has "${search}" in its name or its line of help`);
+      return search ? list.slice(0, 80).map((f) => `${f.name}(${f.args}): ${f.about}`).join("\n") + (list.length > 80 ? `\nand ${list.length - 80} more: ask for something narrower` : "") : `${list.length} functions: ${list.map((f) => f.name).join(", ")}`;
+    },
+
+    async get_sheet({ id: aid, sheet: s, range, formulas, formats, full, view }) {
       const a = await sheetOf(aid);
-      const v = await values(aid, { sheet: s, range, formulas, formats, read: 1, cut: full ? null : CUT });
+      const v = await values(aid, { sheet: s, range, formulas, formats, view, read: 1, cut: full ? null : CUT });
       if (v.run) read.set(aid, { seq: v.seq, run: v.run });
       const sheets = v.sheets.map((x) => `${x.id} “${x.name}”${x.id === v.sheet.id ? " (this one)" : ""}${x.hidden ? " (hidden)" : ""}`).join(", ");
       const out = [
         `Sheet “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Sheets: ${sheets}`,
         ...(v.run ? [`base: ${baseText(v)}`] : []),
-        `${v.used ? `Used ${v.used}` : "Empty"} · showing ${v.range}${v.truncated ? " (cut short: ask for a range)" : ""}`,
+        `${v.used ? `Used ${v.used}` : "Empty"} · showing ${v.range}${v.truncated ? " (cut short: ask for a range)" : ""}${v.view ? ` · ${v.view.id === "shared" ? "only the rows everyone's filters show" : `as the view “${v.view.name}” shows it`}` : ""}`,
         "",
         sheetTable(v, { full }),
       ];
@@ -215,7 +253,11 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       if (v.formulas && Object.keys(v.formulas).length) out.push("", "Formulas:", ...Object.entries(v.formulas).map(([k, f]) => `${k} ${f}`));
       if (v.formats && Object.keys(v.formats).length) out.push("", "Formats:", ...formatLines(v.formats));
       if (v.tables?.length) out.push("", "Tables: " + v.tables.map((t) => `${t.id}${t.name ? ` “${t.name}”` : ""} ${t.range}${t.filters ? ` filters ${JSON.stringify(t.filters)}` : ""}${t.query ? ` showing rows with “${t.query}”` : ""}`).join("; "));
+      if (v.everyone?.length) out.push(`The totals count this view's rows. In the sheet they count everyone's: ${v.everyone.map((x) => `${x.cell} ${x.text}`).join(", ")}`);
       if (v.filteredRows?.length) out.push(`Rows hidden by filters: ${v.filteredRows.join(", ")}`);
+      if (v.views?.length) out.push("Views (a saved filter and order, for who opens it): " + v.views.map((x) => `${x.id} “${x.name}” ${JSON.stringify(x.tables)}`).join("; "));
+      if (v.sources?.length) out.push("Filled from elsewhere (fill_from_source with source refreshes one): " + v.sources.map((x) => `${x.id} ${x.range} from ${x.url || `the file ${x.name}`}, last read ${x.at}`).join("; "));
+      if (v.groups?.length) out.push("Groups: " + v.groups.map((g) => `${g.range}${g.closed ? " (closed)" : ""}`).join(", "));
       if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${c.type} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}${c.plots ? `: ${c.plots}` : ""}`).join("; "));
       if (v.merges?.length) out.push("Merged: " + v.merges.join(", "));
       if (v.frozen?.rows || v.frozen?.cols) out.push(`Frozen: ${v.frozen.rows} row(s), ${v.frozen.cols} column(s)`);
@@ -269,6 +311,21 @@ export function makeSheetTools({ client, artifactLink, agent, ToolError }) {
       if (!list.length) throw new ToolError("nothing to change: give fmt, a style, borders or a type");
       const r = await ops(aid, list, args);
       return `Formatted ${range}. ${artifactLink(aid)}\nbase: ${r.base}`;
+    },
+
+    async fill_from_source({ id: aid, sheet: s, url: address, path: file, at, source, format, over, base: given }) {
+      await sheetOf(aid);
+      if (address && file) throw new ToolError("give url or path, not both");
+      if (!address && !file && !source) throw new ToolError("give url or path, or source to refresh one the sheet has");
+      let from = address ? { url: address } : {};
+      if (file) {
+        if (platform === "hosted") throw new ToolError("a file can't be read from here; give its rows to set_cells, or a web address");
+        from = readSource(file, ToolError);
+      }
+      const since = sinceOf(aid, given), r = await client.call("POST", `${url(aid)}/sources${source ? `/${enc(source)}/refresh` : ""}`, { ...(s ? { sheet: s } : {}), ...(at ? { at } : {}), ...from, ...(format ? { format } : {}), ...(over ? { over: true } : {}), client: me, ...(since ? { since } : {}), ...as() });
+      const sheetId = r.results[0].sheet, g = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(r.range), last = Math.min(Number(g[4] || g[2]), Number(g[2]) + 10);
+      const v = await values(aid, { sheet: sheetId, range: `${g[1]}${g[2]}:${g[3] || g[1]}${last}` });
+      return `${source ? "Refreshed" : "Filled"} ${r.range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""} with ${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more; it stops at 50,000)" : ""}; its source id is ${r.source}.${r.message ? ` Not all of it is in: ${r.message}.` : ""}${r.note ? ` ${r.note}` : ""} It starts:\n${sheetTable(v)}\nbase: ${baseText(r)}\n${artifactLink(aid)}`;
     },
 
     async edit_sheet({ id: aid, ops: list, base: given, over }) {

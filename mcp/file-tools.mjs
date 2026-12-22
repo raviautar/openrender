@@ -26,9 +26,9 @@ const FORMATS = {
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
 const OPTIONS = {
   design: { board: ["html", "pptx", "png"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
-  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv"] }, motion: { time: ["png"] },
+  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv"], view: ["csv", "tsv"] }, motion: { time: ["png"] },
 };
-const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "time"];
+const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "view", "time"];
 // These were always taken, and left aside where they do nothing: that is said with the file, not refused.
 const LENIENT = new Set(["board", "page", "slide", "fonts"]);
 
@@ -55,7 +55,7 @@ export const FILE_TOOLS = [
       format: str("Else the first for its type."),
       board: str("Only this one."), boards: { type: "array", items: { type: "string" }, description: "These as PNGs in one .zip." }, tab: str("Only this one of a doc."), page: str("Only this one."), slide: str("png: its number or id."), time: str("An animation's png: seconds."),
       fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: its own fonts, ones every computer has, or a picture of each slide." },
-      source: str("csv: the dataset."), sheet: str("csv, tsv: the tab; else the first."),
+      source: str("csv: the dataset."), sheet: str("csv, tsv: the tab; else the first."), view: str("csv, tsv: a saved view's rows in its order, or \"shared\": what everyone's filters show."),
       path: str("A folder or a file; else the Downloads folder. A file there is never written over."),
     }, ["id"]),
     reads: { format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())] } },
@@ -87,7 +87,7 @@ export const FILE_TOOLS = [
 // still: it comes as a look at one frame, not as a file (getExport has both).
 export function exportUrl(a, opt = {}) {
   const has = FORMATS[a.type], { board, boards, page } = opt, aside = [];
-  if (!has) throw new Error(`a ${a.type} can't be exported to a file`);
+  if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
   const format = String(opt.format || (boards ? "png" : has[0])).toLowerCase();
   if (a.type === "motion" && /^(mp4|gif|webm|mov|video)$/.test(format)) throw new Error(`an animation's ${format === "video" ? "video" : format === "gif" ? "GIF" : "MP4"} is made in the user's own browser: they open its page and choose it under Export. From here it goes out as html (plays by itself), json, srt, vtt or png (one frame)`);
   if (!has.includes(format)) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} exports as ${has.join(", ")}, not ${format}`);

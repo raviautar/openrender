@@ -127,18 +127,18 @@ test("the message you were editing is deleted elsewhere: the box goes and says s
   assert.ok($(".c-thread") === null, "Escape closes the thread");
 });
 
-test("Delete thread asks first, and Cancel keeps it", async () => {
+test("Delete comment asks first, and Cancel keeps it", async () => {
   reset();
   calls.length = 0;
   open();
-  choose("m1", /Delete thread/);
+  choose("m1", /Delete comment/);
   assert.equal(dialogs.length, 1, "it asks");
   assert.match(dialogs.at(-1).textContent, /1 reply go for good|1 reply/);
   answer("no");
   await tick();
   assert.deepEqual(calls, [], "nothing was deleted");
   assert.ok($(".c-thread"));
-  choose("m1", /Delete thread/);
+  choose("m1", /Delete comment/);
   answer("yes");
   await tick();
   assert.deepEqual(calls, ["t1"]);
@@ -179,11 +179,11 @@ test("the reply you are editing can't be deleted just now: your words are still 
   away();
 });
 
-test("Delete thread: a reply that comes in while it asks is asked about; gone elsewhere meanwhile, nothing is sent", async () => {
+test("Delete comment: a reply that comes in while it asks is asked about; gone elsewhere meanwhile, nothing is sent", async () => {
   reset();
   calls.length = 0;
   open();
-  choose("m1", /Delete thread/);
+  choose("m1", /Delete comment/);
   const asked = dialogs.length;
   list[0].messages.push(msg("m3", "Done", "agent"));
   notify();

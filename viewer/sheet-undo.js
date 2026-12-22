@@ -4,14 +4,16 @@
 // applySheetOps (sheet-ops.js) makes the undo list from these ops; the page sends them like any other:
 //   undo.sheet {sheet, was, now, at?}   was and now hold just the parts the batch changed: {cells: {A1: cell | null},
 //                                       cols: {B: {w} | null}, rows, frozen, tables: {<id>: table | null}, charts, cf,
-//                                       merges: {"A1:B2": true | null}, protectedRanges}. A part goes back to what it was
+//                                       merges: {"A1:B2": true | null}, protectedRanges, groups, views, sources}. A part goes back to what it was
 //                                       where the sheet still has what the batch left there; at says where in its list a
 //                                       part that is put back goes
 //   undo.book {was, now}                the same for the workbook: {sheets: {<id>: {name, hidden, protected}}, names,
 //                                       locale, timeZone}
 //   undo.shift {sheet, axis, at, count} inserted rows or columns go (count < 0; refused when they hold something now),
 //                                       deleted ones come back
-//   undo.sort {sheet, at, c1, c2, order}  the sorted rows go back, with what is in them now: the one at at + i to at + order[i]
+//   undo.move {sheet, axis, at, count, to}   moved rows or columns go back: the count ones at at, in front of the one at to
+//   undo.sort {sheet, at | rows, c1, c2 | cols, order}  the sorted rows go back, with what is in them now: the one at at + i to at + order[i]; rows
+//                                       and cols name them one by one where they no longer lie together
 //   undo.added {sheet, sum, entry}      an added sheet goes; refused when it was worked in since (sum: sheetSum) or
 //                                       renamed, hidden or protected (entry: how it was in the book). data: what it
 //                                       holds, when it has formulas or charts; sum follows it
@@ -56,7 +58,7 @@ function revertCell(cur, was, now) {
 
 // ---------- what changed, as the two sides of an undo.sheet or undo.book
 
-const LISTS = ["tables", "charts", "cf", "merges", "protectedRanges"];
+const LISTS = ["tables", "charts", "cf", "merges", "protectedRanges", "groups", "views", "sources"];
 const keyOf = (x) => (typeof x === "string" ? x : String(x?.id ?? JSON.stringify(x)));
 function listMap(list) {
   const m = new Map();

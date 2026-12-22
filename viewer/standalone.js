@@ -50,7 +50,7 @@ about.addEventListener("click", () => {
   const d = el("dialog", "about-box");
   d.append(el("h2", null, DATA.title));
   const n = files.length;
-  d.append(el("p", null, `${n} artboard${n === 1 ? "" : "s"}, exported from OpenRender as one file. It works on its own, with no network.`));
+  d.append(el("p", null, `${n} artboard${n === 1 ? "" : "s"}, exported from OpenRender as one file. It works on its own, offline too.`));
   if (DATA.left.length) {
     d.append(el("h3", null, "Not inside this file"));
     const ul = el("ul");

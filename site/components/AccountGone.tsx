@@ -13,7 +13,7 @@ export function AccountGone() {
   if (!on) return null;
   return (
     <div role="status" className="notice ok" style={{ maxWidth: 520, margin: "20px auto 0", textAlign: "center" }}>
-      Your account and all its renders are gone. Come back any time.
+      Your account and all its renders are deleted. You can make a new one any time.
     </div>
   );
 }

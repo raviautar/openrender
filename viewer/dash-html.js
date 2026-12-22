@@ -184,7 +184,7 @@ export function expandInner(inner, old, n, nums = null) {
   const o = String(old);
   const list = numbered(parse(o));
   const self = list[0];
-  if (!self) throw new PencilError("the element isn't in the page any more");
+  if (!self) throw new PencilError("Those words aren't on the page any more");
   const of = Array.isArray(nums) && nums.length === list.length ? nums : list.map((_, i) => n + i);
   const byN = (k) => list[of.indexOf(k)] || null;
   const numsIn = (node) => { const i = list.indexOf(node); return of.slice(i, i + 1 + numbered(node).length); };
@@ -331,7 +331,7 @@ export function pencilEdits(text, edits, page = null) {
       if (!node) { lost.push({ n: e.n, mine: plain(inner), now: null }); continue; }
     }
     // never inside a drawing: the stored page holds a drawing's placeholder, not what its script drew
-    for (let p = node; p && p.tag !== "#root"; p = p.parent) if (attr(p, "data-draw")) throw new PencilError("a drawing's words come from its script; ask the agent to change them");
+    for (let p = node; p && p.tag !== "#root"; p = p.parent) if (attr(p, "data-draw")) throw new PencilError("A drawing's words come from its script. Ask your agent to change them.");
     let put = inner;
     const now = t.slice(node.openEnd, node.innerEnd);
     if (moved && e.over !== textHash(now)) {

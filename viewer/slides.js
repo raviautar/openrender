@@ -77,7 +77,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     onState: (st, was) => { notice(st, was); if (st.state === "waiting") { for (const fn of [...away]) fn(); away.clear(); } },
   });
   // Without the op it names ("op 1 (slide.move): ...").
-  const plain = (message) => String(message || "the server said no").replace(/^op \d+ \([^)]*\): /, "");
+  const plain = (message) => String(message || "OpenRender didn't accept it").replace(/^op \d+ \([^)]*\): /, "");
   function send(ops, meta = {}) {
     const b = Q.add(ops, meta);
     if (document.visibilityState === "hidden") Q.keep();   // a page put away may be closed without a word
@@ -137,9 +137,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (f) loadFrame(f);
       const both = from != null && tries < 3 ? B.bothChanges(from, now, html) : null;
       if (both) return [{ op: "slide.html", slide: s.id, html: both, base: B.textHash(now) }];
-      say = "Someone changed this slide while your words were on their way. Yours are on the slide after it.";
+      say = "Someone changed this slide while you wrote. Your words are on the slide after it.";
       return [{ op: "slide.add", html, after: s.id }];
-    }, "Your words", { refused: "Your words are not on the slide yet" });
+    }, "Your words", { refused: "Your words aren't on the slide yet" });
     if (j) { if (say) toast(say, { ms: 12000 }); return; }
     if (!need || lost.has(ref)) return;
     // The slide changed again, or can't be read now: once more in a moment.
@@ -175,7 +175,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     { label: "From the beginning", icon: "reset", hint: K("⇧⌘↵"), onSelect: () => present({ mode: "full", from: 0 }) },
     "-",
     // Notes printed under the slide for the audience too (a rehearsal on one screen).
-    { label: "Show notes to the room", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
+    { label: "Show notes to everyone", icon: "notes", checked: pref("oa-present-notes", "off") === "on", onSelect: () => setPref("oa-present-notes", pref("oa-present-notes", "off") === "on" ? "off" : "on") },
   ], { align: "right" }));
 
   // ---------- the strip, the notes, the grid
@@ -202,7 +202,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   toolbar.hidden = readOnly;
   toolbar.innerHTML = `
     <button type="button" class="icon-btn" data-tool="text" aria-label="Text" data-tip="Text  T">${icon("text", 17)}</button>
-    <span class="shape-group"><button type="button" class="icon-btn" data-act="media" aria-label="Image or video" data-tip="Image, video or a video link">${icon("image", 17)}</button><button type="button" class="icon-btn shape-more" data-act="media" aria-label="Media options" aria-haspopup="menu">${icon("down", 11)}</button></span>
+    <span class="shape-group"><button type="button" class="icon-btn" data-act="media" aria-label="Picture or video" data-tip="Picture, video or a video link">${icon("image", 17)}</button><button type="button" class="icon-btn shape-more" data-act="media" aria-label="Media options" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <button type="button" class="icon-btn" data-tool="table" aria-label="Table" data-tip="Table">${icon("table", 17)}</button>
     <span class="shape-group"><button type="button" class="icon-btn shape-btn" data-tool="rect" aria-label="Rectangle" data-tip="Shapes  R">${icon("rect", 17)}</button><button type="button" class="icon-btn shape-more" data-act="shapes" aria-label="Shapes" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <span class="sep"></span>
@@ -215,7 +215,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const t = e.target.closest("[data-tool]"), a = e.target.closest("[data-act]");
     if (t) setTool(S.tool === t.dataset.tool ? null : t.dataset.tool);
     else if (a?.dataset.act === "media") openMenu(a, [
-      { label: "Image from a file", icon: "image", onSelect: () => pickFile("image") },
+      { label: "Picture from a file", icon: "image", onSelect: () => pickFile("image") },
       { label: "Video from a file", icon: "video", onSelect: () => pickFile("video") },
       { label: "Embed a video link", icon: "link", onSelect: embedLink },
     ]);
@@ -522,7 +522,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     empty.hidden = false;
     empty.dataset.slides = "1";
     empty.classList.add("slides-empty");
-    empty.innerHTML = `<div class="card">${typeMark("slides", 40, 22)}<h2>This presentation is empty</h2><p>${readOnly ? "No slides yet." : "Pick a first slide."}</p><div class="first-layouts">${FIRST_LAYOUTS.map((id) => layoutCard(layoutOf(id))).join("")}</div></div>`;
+    empty.innerHTML = `<div class="card">${typeMark("slides", 40, 22)}<h2>This deck is empty</h2><p>${readOnly ? "No slides yet." : "Pick a first slide."}</p><div class="first-layouts">${FIRST_LAYOUTS.map((id) => layoutCard(layoutOf(id))).join("")}</div></div>`;
     for (const b of empty.querySelectorAll("[data-layout]")) b.addEventListener("click", () => addSlide(b.dataset.layout));
     if (readOnly) for (const b of empty.querySelectorAll("[data-layout]")) b.disabled = true;
   }
@@ -803,7 +803,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!b || !s || b.dataset.layout === s.layout) return;
     // Another layout for a slide nobody has written on. Words just typed are written first, and the server has the say:
     // it looks at the slide as it is then, an agent's words too.
-    run([{ op: "slide.layout", slide: s.id, layout: b.dataset.layout }], "Layout", { refused: "Layout not changed" })
+    run([{ op: "slide.layout", slide: s.id, layout: b.dataset.layout }], "Layout", { refused: "Couldn't change the layout" })
       .then((j) => { if (j) selectFirstText(s.file); else { forget(s.file); renderLayoutBar(); } });
   });
   layoutBar.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -815,7 +815,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
 
   // ---------- the grid: the slides in rows that fill the width, each with its number above it and its notes under
-  // it, every run of slides under its section's line ("Describe this section" until it is named)
+  // it, every run of slides under its section's line ("Name this section" until it is named)
 
   function renderGrid() {
     // Typing in a note or a section's name: the grid stays as it is (it is drawn again when that is left).
@@ -829,7 +829,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     for (const r of sectionRuns(S.deck)) {
       const sec = r.section;
       parts.push(`<section class="grid-run"${sec ? ` data-sec="${esc(sec.id)}"` : ""} data-slides="${esc(r.slides.map((s) => s.id).join(" "))}">
-        <div class="grid-sec"><input class="sec-name" value="${esc(sec?.name || "")}" placeholder="Describe this section" aria-label="Section name" spellcheck="false"${ro}><span class="sec-line"></span>${sec && !readOnly ? `<button type="button" class="icon-btn sec-x" aria-label="Remove section" data-tip="Remove section">${icon("x", 14)}</button>` : ""}</div>
+        <div class="grid-sec"><input class="sec-name" value="${esc(sec?.name || "")}" placeholder="Name this section" aria-label="Section name" spellcheck="false"${ro}><span class="sec-line"></span>${sec && !readOnly ? `<button type="button" class="icon-btn sec-x" aria-label="Remove section" data-tip="Remove section">${icon("x", 14)}</button>` : ""}</div>
         <div class="grid-rows">`);
       r.slides.forEach((s, k) => {
         const i = slides().indexOf(s);
@@ -1021,6 +1021,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       for (const s of slides()) markDirty(s.file);
     }
     if (j.hashes) S.hashes = j.hashes;
+    if (j.theme !== undefined) S.theme = j.theme;
+    if (j.rev) S.deckRev = j.rev;
     const i = id ? indexOf(id) : -1;
     if (i >= 0) S.cur = i;
   }
@@ -1065,7 +1067,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const op = { op: "slide.add", ...(html ? { html, ...(layout ? { layout } : {}) } : { layout }), ...at };
     if (notes) op.notes = notes;
     op.id = randomId(8);
-    const j = await run([op], "Add slide", { refused: "Slide not added" });
+    const j = await run([op], "Add slide", { refused: "Couldn't add the slide" });
     const i = j ? indexOf(op.id) : -1;
     if (i < 0) return;
     go(i);
@@ -1091,7 +1093,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (!s) return null;
       const html = await textNow(s.file);
       return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
-    }, "Duplicate slide", { refused: "Slide not duplicated" });
+    }, "Duplicate slide", { refused: "Couldn't duplicate the slide" });
     if (j) go(indexOf(id));
   }
   async function deleteSlide(i) {
@@ -1105,7 +1107,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       // Deleted only when its words are known, for Undo. A slide whose file is gone has none.
       try { await textNow(s.file); } catch (e) { if (e.status !== 404) throw e; }
       return [{ op: "slide.remove", slide: id }];
-    }, "Delete slide", { refused: "Slide not deleted" });
+    }, "Delete slide", { refused: "Couldn't delete the slide" });
     if (!j) return;
     // The toast's Undo undoes this delete only, and goes once it is undone (⌘Z); the slide back is the one shown.
     const entry = j.entry;
@@ -1117,7 +1119,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const s = slides()[i];
     let html;
     await finishTyping();
-    try { html = await textNow(s.file); } catch (e) { toast(`Slide not copied: ${e.message}`, { error: true }); return; }
+    try { html = await textNow(s.file); } catch (e) { toast(`Couldn't copy the slide: ${e.message}`, { error: true }); return; }
     try { localStorage.setItem(CLIP, JSON.stringify({ html, notes: s.notes, layout: s.layout || null })); } catch {}
     try { await navigator.clipboard.writeText(html); } catch {}
     toast(`Slide ${i + 1} copied`);
@@ -1126,7 +1128,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const c = readClip();
     if (!c?.html) { toast("Copy a slide first"); return; }
     const after = slides()[i]?.id, id = randomId(8);
-    run([{ op: "slide.add", id, html: c.html, ...(c.layout ? { layout: c.layout } : {}), notes: c.notes || "", ...(after ? { after } : {}) }], "Paste slide", { refused: "Slide not pasted" }).then((j) => { if (j) go(indexOf(id)); });
+    run([{ op: "slide.add", id, html: c.html, ...(c.layout ? { layout: c.layout } : {}), notes: c.notes || "", ...(after ? { after } : {}) }], "Paste slide", { refused: "Couldn't paste the slide" }).then((j) => { if (j) go(indexOf(id)); });
   }
   function copyLink(i) {
     const s = slides()[i];
@@ -1313,7 +1315,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     try {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/files/assets/${enc(name)}`, { method: "PUT", body: f, headers: { "content-type": f.type || "application/octet-stream" } });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
-    } catch (e) { busy.remove(); toast(`Not added: ${e.message}`, { error: true }); return; }
+    } catch (e) { busy.remove(); toast(`Couldn't add it: ${e.message}`, { error: true }); return; }
     busy.remove();
     const src = `../assets/${name}`;
     if (kind === "image") {
@@ -1323,10 +1325,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         return;
       }
       const dims = await new Promise((resolve) => { const im = new Image(); im.onload = () => resolve({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => resolve({ w: 800, h: 600 }); im.src = URL.createObjectURL(f); });
-      if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add image", { replace: empty }); return; }
+      if (ph) { addToSlide(file, `<img class="oa-image" src="${esc(src)}" alt="">`, "Add picture", { replace: empty }); return; }
       const sc = Math.min(1, (S.w * 0.5) / dims.w, (S.h * 0.6) / dims.h);
       const w = Math.round(dims.w * sc), h = Math.round(dims.h * sc);
-      addToSlide(file, `<img src="${esc(src)}" alt="" style="position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; object-fit: cover">`, "Add image");
+      addToSlide(file, `<img src="${esc(src)}" alt="" style="position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; object-fit: cover">`, "Add picture");
     } else {
       const w = Math.round(S.w * 0.5), h = Math.round(w * 9 / 16);
       if (ph) { addToSlide(file, `<video class="oa-image" src="${esc(src)}" controls playsinline></video>`, "Add video", { replace: empty }); return; }
@@ -1343,7 +1345,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const vm = /vimeo\.com\/(?:video\/)?(\d+)/.exec(src);
     if (yt) src = `https://www.youtube.com/embed/${yt[1]}`;
     else if (vm) src = `https://player.vimeo.com/video/${vm[1]}`;
-    if (!/^https?:\/\//i.test(src)) { toast("That is not a web link", { error: true }); return; }
+    if (!/^https?:\/\//i.test(src)) { toast("That isn't a web address. Paste the whole link.", { error: true }); return; }
     const w = Math.round(S.w * 0.5), h = Math.round(w * 9 / 16);
     const pos = `position: absolute; left: ${px((S.w - w) / 2)}; top: ${px((S.h - h) / 2)}; width: ${px(w)}; height: ${px(h)}; border: 0`;
     const html = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(src) ? `<video src="${esc(src)}" controls playsinline style="${pos}; background: #000"></video>`
@@ -1613,7 +1615,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A show of slides nobody wrote on yet is blank: said once it is over.
   async function sayBlank() {
     const shown = slides().filter((s) => !s.skip), texts = await Promise.all(shown.map((s) => textOf(s.file).catch(() => null)));
-    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("Nobody has written on these slides yet. Their grey placeholder words don't show while presenting.", { ms: 9000 });
+    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
   }
 
   // ---------- thumbnails from the server
@@ -1668,6 +1670,28 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     return reading;
   }
   let reloadTimer = null;
+  // The hosted site reconnects every few seconds to catch edits made elsewhere: only the slides whose file changed load
+  // again, and nothing while something of ours is on its way. Pictures still being taken are asked for.
+  async function refreshIfChanged() {
+    if (Q.pending.length) return;
+    const n = S.answers;
+    let d;
+    try { d = await readDeck(); } catch { return; }
+    if (n !== S.answers || Q.pending.length) return;       // ours went in meanwhile: the next time
+    const all = S.theme !== undefined && (d.theme ?? null) !== S.theme, was = S.hashes || {}, known = new Set(slides().map((s) => s.file));
+    const files = normalizeDeck(d.deck).slides.map((s) => s.file).filter((f) => known.has(f) && (all || was[f] !== d.hashes?.[f]));
+    if (!files.length && !all && d.rev === S.deckRev) { if (S.dirty.size) loadThumbs(); return; }
+    if (all) forget();
+    for (const file of files) {
+      forget(file);
+      markDirty(file);
+      const f = S.frames.get(file);
+      if (f) loadFrame(f);
+      fire("boardfile", file);
+    }
+    took(d);
+    render();
+  }
   function onChange(p, evt) {
     if (evt?.client === CLIENT) return;
     KB.speaker.because("Changed by someone else");
@@ -1712,7 +1736,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const m = /^#slide-(.+)$/.exec(decoded(location.hash || ""));
     const i = m ? indexOf(m[1]) : -1;
     if (i >= 0) S.cur = i;
-    if (back.saved) toast("Saved what was left from your last visit.");
+    if (back.saved) toast("Saved what was left from your last visit");
     lose(refusedOps);
     const other = back.refused.length - htmlOps(refusedOps).length;
     if (other > 0) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused.at(-1))}`, { error: true, ms: 8000 });
@@ -1721,7 +1745,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     took(await readDeck());
     opened();
   } catch (e) {
-    toast(`Could not read the deck: ${e.message}`, { error: true });
+    toast(`Couldn't open the deck: ${e.message}. Trying again.`, { error: true });
     reloadTimer = setTimeout(reload, 4000);
   }
   render();
@@ -1776,6 +1800,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   return {
     hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
     refresh: async () => { forget(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
+    refreshIfChanged,
     // the design system changed: live slides swap its tokens themselves; pictures of slides are taken again
     systemChanged: () => { S.thumbs = {}; for (const li of stripList.querySelectorAll(".strip-item")) updateStripItem(li); clearTimeout(thumbTimer); thumbTimer = setTimeout(loadThumbs, 800); },
     commentHost: () => host,
@@ -1810,7 +1835,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       },
       nothing(body, ui) {
         const s = current();
-        const p = ui.section("Presentation");
+        const p = ui.section("Deck");
         p.append(ui.field("Size", ui.select([["Widescreen 16:9", "16:9"], ["Standard 4:3", "4:3"], ...(Object.hasOwn(SIZES, S.deck.size) ? [] : [[`Custom ${S.w} × ${S.h}`, S.deck.size]])], S.deck.size, (v) => run([{ op: "deck.update", size: v }], "Slide size"), readOnly)));
         if (s) {
           const t = ui.section("Slide");

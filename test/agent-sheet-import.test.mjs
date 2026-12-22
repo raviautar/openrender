@@ -87,15 +87,16 @@ test("cells that stayed text among numbers are named, and a file from another co
   const plain = await ok("import_sheet", { path: put("plain.csv", "Item,Amount\nRent,1\nTotal,n/a\n") });
   assert.doesNotMatch(plain, /leaves|country/);
 
-  // A Dutch file: with the sheet's own country, 03/01 is the first of March and 1.250,00 a text.
+  // A Dutch file in a sheet of the US: its columns prove the day first (18/01) and the decimal comma (1.875,50), so it
+  // comes in right as it is (viewer/sheet-read.js), and there is nothing to tell.
   const dutch = put("dutch.csv", "Export workshop\nDate;Item;Amount\n03/01/2026;Rent;-1.250,00\n18/01/2026;Bikes;1.875,50\n22/01/2026;Tea;22,10\n30/01/2026;Jam;1.412,75\n");
   const first = await ok("import_sheet", { path: dutch }), id = idIn(first);
-  assert.match(first, /another country's way.*“18\/01\/2026”.*book\.update/s);
+  assert.doesNotMatch(first, /country|leaves/);
   await ok("edit_sheet", { id, ops: [{ op: "book.update", locale: "nl-NL" }] });
   const again = await ok("import_sheet", { path: dutch, id });
   assert.doesNotMatch(again, /country|leaves/);
-  const tabs = Object.values((await client.call("GET", `/api/artifacts/${id}/sheet`)).sheets).map((s) => ["C3", "C4"].map((a) => s.cells[a].v));
-  assert.deepEqual(tabs, [["-1.250,00", "1.875,50"], [-1250, 1875.5]]);
+  const tabs = Object.values((await client.call("GET", `/api/artifacts/${id}/sheet`)).sheets).map((s) => ["A3", "C3", "C4"].map((a) => s.cells[a].v));
+  assert.deepEqual(tabs, [[46025, -1250, 1875.5], [46025, -1250, 1875.5]]);      // the 3rd of January
   // Kept as text because it was asked for: nothing to say.
   assert.doesNotMatch(await ok("import_sheet", { path: dutch, text: true }), /country|leaves/);
 });

@@ -165,7 +165,7 @@ export function elapsedFormat(a, b = a) {
   const parts = [a, b].map((f) => (dateKind(f) ? bare(compile(f).secs[0].raw).replace(/AM\/PM|A\/P/gi, "h") : ""));
   return parts.every((s) => /[hs]/i.test(s)) ? (parts.some((s) => /s/i.test(s)) ? "[h]:mm:ss" : "[h]:mm") : null;
 }
-export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"/g, "")); }
+export function isPercentFormat(fmt) { return !!fmt && /%/.test(String(fmt).replace(/"[^"]*"|\\./g, "")); }
 
 // |n| in a numeric section, as {text, zero}: zero when every digit shown is 0. The section is read into pieces: {lit}
 // text, {d} a digit place (0 # ?), {dot}, {exp} and {general}. Digits go into the places right to left, around any text
@@ -409,16 +409,21 @@ const okDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UT
 
 export function parseNumber(s, locale = "en-US") {
   const L = loc(locale);
-  let t = String(s).trim();
+  let t = String(s).trim().replace(/^\u2212/, "-");              // a minus sign as it is printed
   if (!t) return null;
-  if (L.dec === ",") t = t.replace(new RegExp(`\\${L.group === " " ? "s" : L.group}(?=\\d{3}(\\D|$))`, "g"), "").replace(",", ".");
-  else t = t.replace(/,(?=\d{3}(\D|$))/g, "");
+  // what stands between thousands never comes after the decimals' mark, nor after a 0 in front: 1.234,567 and 0,875 are no numbers in English
+  const g = L.group === " " ? "\\s" : `\\${L.group}`;
+  if (new RegExp(`\\${L.dec}.*${g}|^[+-]?0+${g}\\d`).test(t)) return null;
+  t = t.replace(new RegExp(`${g}(?=\\d{3}(\\D|$))`, "g"), "");
+  if (L.dec === ",") t = t.replace(",", ".");
   if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
 }
 
-export function parseDate(s, locale = "en-US") {
+// dmy: whether the day comes before the month, when something else than the locale says so. With points between them it
+// always does, and the year has four figures: 10.1.12 is a version, except where dates are written so.
+export function parseDate(s, locale = "en-US", dmy = null) {
   const t = String(s).trim();
   const L = loc(locale);
   let m, y, mo, d, H = 0, M = 0, S = 0, hasTime = false, hasDate = false, fmt = null;
@@ -435,9 +440,12 @@ export function parseDate(s, locale = "en-US") {
   }
   if (datePart) {
     if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(datePart))) { y = +m[1]; mo = +m[2]; d = +m[3]; fmt = "yyyy-mm-dd"; }
-    else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(datePart))) {
+    else if ((m = /^(\d{1,2})([/.-])(\d{1,2})[/.-](\d{2,4})$/.exec(datePart))) {
+      const points = datePart.includes(".");
+      if (points && m[4].length < 4 && !L.date.includes(".")) return null;
+      m.splice(2, 1);
       y = +m[3]; if (y < 100) y += y < 50 ? 2000 : 1900;
-      if (L.dmy) { d = +m[1]; mo = +m[2]; } else { mo = +m[1]; d = +m[2]; }
+      if (points || (dmy ?? L.dmy)) { d = +m[1]; mo = +m[2]; } else { mo = +m[1]; d = +m[2]; }
       fmt = L.date;
     } else if ((m = new RegExp(`^${MONTH_RE}\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})$`, "i").exec(datePart))) { mo = mon(m[1]); d = +m[2]; y = +m[3]; fmt = "mmm d, yyyy"; }
     else if ((m = new RegExp(`^(\\d{1,2})\\s+${MONTH_RE}\\.?,?\\s+(\\d{4})$`, "i").exec(datePart))) { d = +m[1]; mo = mon(m[2]); y = +m[3]; fmt = "d mmm yyyy"; }
@@ -461,7 +469,7 @@ export function parseInput(text, locale = reading) {
   if (s === "") return { v: null };
   if (s.startsWith("=") && s.length > 1) return { f: s };
   if (s.startsWith("'")) return { v: s.slice(1), fmt: undefined, text: true };
-  const t = s.trim();
+  let t = s.trim();
   if (/^(true|false)$/i.test(t)) return { v: t.toLowerCase() === "true" };
   const L = loc(locale);
   let n = parseNumber(t, locale);
@@ -475,7 +483,7 @@ export function parseInput(text, locale = reading) {
   let m;
   // an amount of money typed without cents has none
   const cents = (s) => (s.includes(L.dec) || !Number.isInteger(n) ? ".00" : "");
-  if ((m = /^([+-]?)(.*?)\s*%$/.exec(t)) && (n = parseNumber(m[2], locale)) != null) {
+  if ((m = /^([+-]?)(.*?)\s*%$/.exec(t = t.replace(/^\u2212/, "-"))) && (n = parseNumber(m[2], locale)) != null) {
     const decs = (m[2].split(L.dec)[1] || "").length;
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
@@ -486,7 +494,8 @@ export function parseInput(text, locale = reading) {
   if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
   const d = parseDate(t, locale);
   if (d) return d;
-  // an amount in brackets is a negative one, as in bookkeeping: (500), ($1,200.50), $(40)
+  // an amount in brackets is a negative one, as in bookkeeping: (500), ($1,200.50), $(40). (1) is a note and (020) an area code.
+  if (/^\((\d|0\d+)\)$/.test(t) && t !== "(0)") return { v: s };
   if ((m = /^([$€£¥]?)\s*\(([^()+-]*\d[^()+-]*)\)\s*([€£]?)$/.exec(t))) {
     const p = parseInput(`${m[1]}${m[2]}${m[3]}`, locale);
     if (typeof p.v === "number" && !isDateFormat(p.fmt)) return { ...p, v: p.v && -p.v };

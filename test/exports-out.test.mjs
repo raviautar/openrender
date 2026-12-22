@@ -39,7 +39,7 @@ const html = (md) => docHtml(parseDoc(md));
 // ---------- docs
 
 test("a highlight in a file has the highlight's colour, not the colour words take", () => {
-  assert.match(html("[x]{bg=yellow} [y]{color=yellow}\n"), /background:#fff3b0">x<[\s\S]*color:#a17c00">y</);
+  assert.match(html("[x]{bg=yellow} [y]{color=yellow}\n"), /background:#fff3b0">x<[\s\S]*color:#6f5400">y</);
 });
 
 test("words from the right stand from the right, in HTML, PDF and Word", () => {

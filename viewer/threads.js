@@ -18,12 +18,12 @@ async function req(method, url, body) {
       ...(typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(WAIT_MS) } : {}),
     });
   } catch (e) {
-    if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new Error("Couldn't reach OpenRender. Your words are kept, try again.");
-    throw new Error(navigator.onLine === false ? "You're offline. Your words are kept, try again when you're back." : "Couldn't reach OpenRender. Your words are kept, try again.");
+    if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new Error("Couldn't reach OpenRender. Your words are kept. Try again.");
+    throw new Error(navigator.onLine === false ? "You're offline. Your words are kept. Try again when you're back." : "Couldn't reach OpenRender. Your words are kept. Try again.");
   }
   let data = null;
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw Object.assign(new Error(data?.error || `${res.status} ${res.statusText}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data?.error || "OpenRender couldn't do that just now. Try again."), { status: res.status });
   return data;
 }
 

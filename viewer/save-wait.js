@@ -54,7 +54,7 @@ export async function jsonFrom(url, { limit, silent = SILENT, ...o } = {}) {
       }
     } catch { read = false; }
   } finally { clearTimeout(t); }
-  if (!res.ok) { const e = new Error(data?.error || `${res.status} ${res.statusText}`); e.status = res.status; e.data = data; throw e; }
+  if (!res.ok) { const e = new Error(data?.error || "OpenRender couldn't do that just now"); e.status = res.status; e.data = data; throw e; }
   if (!read) throw none();
   return data;
 }
@@ -74,7 +74,7 @@ function bind() {
 
 function say(why) {
   const text = !why ? "OpenRender can't be reached. Your changes are kept here and saved when it's back."
-    : NO_RENDER.test(why) ? "Not saved yet: this render can't be opened right now. Your changes are kept here and tried again."
+    : NO_RENDER.test(why) ? "Not saved yet: this render can't be opened right now (it may be in the Trash). Your changes are kept here and tried again."
       : `Not saved yet: ${String(why).replace(/\.$/, "")}. Your changes are kept here and tried again.`;
   if (notice?.isConnected && said === text) return;
   notice?.remove();

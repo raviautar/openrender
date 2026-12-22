@@ -210,7 +210,7 @@ test("with no browser on the computer it is said plainly", async () => {
   try {
     const t = makeTools({ client: clientOf(s), link: (p) => p, agent: () => "Tester" });
     const { id } = JSON.parse(await t.call("create_artifact", { type: "dashboard" }));
-    await assert.rejects(t.run("look_at", { id }), /needs Google Chrome or Chromium/);
+    await assert.rejects(t.run("look_at", { id }), /needs Chrome or Chromium/);
     assert.match(await t.call("get_dashboard_report", { id, wait_s: 1 }), /No report: nobody has the page open/);
   } finally { await s.stop(); }
 });

@@ -117,6 +117,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       out.push(`check${r.draft ? ` of drafts/${r.draft}` : ""}: ${c.state}${c.at ? ` at ${c.at}` : ""}${r.draft && !r.params ? ", run in OpenRender's own browser" : r.params ? `, with ${JSON.stringify(r.params)}, run in OpenRender's own browser` : c.by === "server" ? ", run in OpenRender's own browser (nobody has the page open)" : ""}`);
       for (const e of c.page || []) out.push(`  - ${e.what}${e.where ? ` (where: ${e.where})` : ""}`);
       if (c.loading?.length) out.push(`  still loading: ${c.loading.join(", ")}`);
+      if (c.hints?.length) out.push("hints (the check doesn't fail on these; they are for whoever can't see the page):", ...c.hints.map((h) => `  - ${h.what}${h.where ? ` (where: ${h.where})` : ""}`));
     }
     if (r.runs) {
       out.push("runs:");

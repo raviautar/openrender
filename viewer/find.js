@@ -2,7 +2,9 @@
 // (their files, read as text) or in a whiteboard's items, steps through what it found and shows each one, on its
 // page; the count says which page a match is on.
 //
-// source: {search(q) -> Promise<[{label, pageName?, go()}]>}
+// source: {search(q, opts) -> Promise<[{label, pageName?, go()}]>, replace?(q, words, all, hit, opts) -> how many,
+// after?(h, hit): whether a match comes after the one just replaced, setup?: {scopes: [[key, label]], toggles: [[key,
+// label]]}: where to look and how, in a row of their own (opts: {scope, <toggle>: true})}
 // open(q, {score?, tries?}): opened for words already known (a search that led here): they're typed in, and the match
 // shown is the one score(hit) rates highest. tries: look again this often, for a page still drawing its words.
 
@@ -10,7 +12,7 @@ import { icon } from "./ui.js";
 import { K } from "./keys.js";
 
 export function initFind(source) {
-  const F = { el: null, hits: [], i: -1, q: "", seq: 0 };
+  const F = { el: null, hits: [], i: -1, q: "", seq: 0, opts: { scope: source.setup?.scopes[0][0] } };
 
   // A phone's keyboard stays down until the box is tapped, when the words came with the link.
   const quiet = () => F.led && matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -65,6 +67,18 @@ export function initFind(source) {
       if (f === "one") replace(false);
       if (f === "all") replace(true);
     });
+    if (source.setup) {
+      const row = document.createElement("div");
+      row.className = "orow";
+      row.innerHTML = `<select aria-label="Where to look">${source.setup.scopes.map(([k, t]) => `<option value="${k}"${k === F.opts.scope ? " selected" : ""}>${t}</option>`).join("")}</select>`
+        + source.setup.toggles.map(([k, t]) => `<button type="button" class="otog" data-o="${k}" aria-pressed="${!!F.opts[k]}">${t}</button>`).join("");
+      el.append(row);
+      const again = () => run(input.value);
+      row.querySelector("select").addEventListener("change", (e) => { F.opts.scope = e.target.value; again(); });
+      row.addEventListener("click", (e) => { const b = e.target.closest("[data-o]"); if (!b) return; F.opts[b.dataset.o] = !F.opts[b.dataset.o]; b.setAttribute("aria-pressed", String(F.opts[b.dataset.o])); again(); });
+      row.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { e.preventDefault(); close(); } });
+      el.classList.add("with-options");
+    }
     input.addEventListener("pointerdown", () => { F.led = false; });
     if (!quiet()) input.focus();
   }
@@ -102,7 +116,7 @@ export function initFind(source) {
     // (After All nothing is shown: Replace first goes to the next match left.)
     if (!all && !hit) { if (F.hits.length) step(1); return; }
     let n = 0;
-    try { n = await source.replace(q, w, all, hit); } catch (e) { console.error(e); }
+    try { n = await source.replace(q, w, all, hit, F.opts); } catch (e) { console.error(e); }
     // Refused (read-only, suggesting): the matches stay as they were.
     if (n == null) return;
     if (all) {
@@ -117,8 +131,8 @@ export function initFind(source) {
       // the new words may match too, and another tab's matches come first once it's open).
       await run(q, false, 0, true);
       const end = hit.at + w.length;
-      let k = F.hits.findIndex((h) => h.tab === hit.tab && (h.bi > hit.bi || (h.bi === hit.bi && h.at >= end)));
-      if (k < 0) k = F.hits.findIndex((h) => h.tab !== hit.tab);
+      let k = source.after ? F.hits.findIndex((h) => source.after(h, hit)) : F.hits.findIndex((h) => h.tab === hit.tab && (h.bi > hit.bi || (h.bi === hit.bi && h.at >= end)));
+      if (k < 0 && !source.after) k = F.hits.findIndex((h) => h.tab !== hit.tab);
       if (k < 0) k = F.hits.length ? 0 : -1;
       if (k >= 0) { F.i = k - 1; step(1); }
     }
@@ -143,7 +157,7 @@ export function initFind(source) {
     if (!q.trim()) { F.hits = []; F.i = -1; count(); return; }
     count("…");
     let hits = [];
-    try { hits = await source.search(q.trim()); } catch {}
+    try { hits = await source.search(source.setup ? q : q.trim(), F.opts); } catch {}
     if (seq !== F.seq || !F.el) return;
     F.hits = hits;
     F.i = -1;

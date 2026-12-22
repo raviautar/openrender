@@ -2,9 +2,9 @@
 // the dashboard runtime on a fake DOM. Cells are parted by | and rows by " / "; in every case the page's own check passes.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { startServer, ROOT } from "./helpers.mjs";
+import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
+import { loadFrame, hear } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
@@ -21,7 +21,7 @@ async function turned(data, { f = {}, ops = [], later = [], params = {}, quick =
   for (const o of later) app.sheets.ops(id, [o]);
   const d = app.dash.read(made.id), html = d.files["index.html"];
   const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params, user: "you", theme: "light", mode: "select", scripts: [] } });
-  for (const s of ["dash-d3.js", "dash-runtime.js"]) dom.load(path.join(ROOT, "viewer", s));
+  loadFrame(dom);
   for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? d.files[src] : text);
   await tick();
   const results = {};
@@ -51,7 +51,7 @@ test("subtotals and a grand total are no rows: in the middle, at the bottom, wor
     const p = await turned(`Region|Product|Sales / North|A|100 / North|B|200 / North total||${a} / South|A|300 / South|B|400 / South total||${b} / Grand total||${c}`);
     assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 700.");
     assert.deepEqual(p.tiles, ["Sales, total 1,000 Highest: South, 70% of it"]);
-    assert.deepEqual(p.charts, ["Sales by Region: South 700; North 300"]);
+    assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Sales by Region. South: 700; North: 300."]);
     assert.equal(p.rows[0], "North|A|100 / North|B|200 / South|A|300 / South|B|400");
   }
 });
@@ -101,6 +101,8 @@ test("the dashboard follows rows put in, taken out and totalled later", async ()
   assert.equal(await lede(T4, { later: [{ op: "rows.delete", at: 3, count: 2 }] }), "Sales comes to 100 in all. The highest is North, with 100.");
   assert.equal(await lede("Region|Sales / North|10 / South|20 / East|30", { later: [{ op: "cells.set", at: "A5", values: [["Total", "=SUM(B2:B4)"]] }] }), "Sales comes to 60 in all. The highest is East, with 30.");
   assert.equal(await lede("Regio|Omzet / Noord|10 / Zuid|20 / Oost|30", { later: [{ op: "cells.set", at: "A5", values: [["Totaal", 60]] }] }), "Omzet comes to 60 in all. The highest is Oost, with 30.");
+  // a title over it and a column beside it, put in later: the same cells
+  assert.equal(await lede(T4, { later: [{ op: "rows.insert", at: 1, count: 1 }, { op: "cells.set", at: "A1", values: [["Sales of 2026"]] }, { op: "cols.insert", at: "A", count: 1 }, { op: "cells.set", at: "B7", values: [["West", 1000]] }] }), "Sales comes to 1,600 in all. The highest is West, with 1,000.");
   // what stands under the table when the dashboard is made stays out of it
   const p = await turned([["Region", "Sales"], ["North", 100], ["South", 300], ["Total", "=SUM(B2:B3)"], [], [], ["Target", 900]]);
   assert.equal(p.lede, "Sales comes to 400 in all. The highest is South, with 300.");
@@ -234,12 +236,12 @@ test("the last one is the latest, however the sheet is sorted", async () => {
   const NEW = "Month|Revenue / Apr 2026|400 / Mar 2026|300 / Feb 2026|200 / Jan 2026|100";
   const p = await turned(NEW);
   assert.equal(p.tiles[0], "Revenue, total 1,000 Apr 2026: 400, 33% up on Mar 2026");
-  assert.equal(p.charts[0], "Revenue by Month: Jan 2026 100; Feb 2026 200; Mar 2026 300; Apr 2026 400");
+  assert.equal(p.charts[0], "Bar chart: Revenue by Month. Jan 2026: 100; Feb 2026: 200; Mar 2026: 300; Apr 2026: 400.");
   assert.equal(p.rows[0].split(" / ")[0], "Apr 2026|400", "the rows stay as the sheet has them");
   // North has no February
   const q = await turned("Month|Region|Sales / Jan|North|100 / Mar|North|300 / Jan|South|100 / Feb|South|200 / Mar|South|300");
   assert.equal(q.tiles[0], "Sales, total 1,000 Mar: 600, 200% up on Feb");
-  assert.match(q.charts[0], /Jan North: 100, South: 100; Feb .*; Mar North: 300, South: 300$/);
+  assert.match(q.charts[0], /Jan: North 100 and South 100; Feb: North empty and South 200; Mar: North 300 and South 300\./);
   const last = async (labels) => (await turned(`When|Sales / ${labels.split(" ").map((l, i) => `${l.replace("_", " ")}|${100 + i}`).join(" / ")}`, { quick: true })).tiles[0].replace(/^Sales, total \S+ /, "").replace(/:.* on /, " on ");
   for (const [labels, want] of [["Apr Mar Feb Jan", "Apr on Mar"], ["Week_4 Week_3 Week_2 Week_1", "Week 4 on Week 3"], ["Feb Jan Dec Nov", "Feb on Jan"], ["Q4 Q3 Q2 Q1", "Q4 on Q3"], ["2026 2025 2024", "2026 on 2025"],
     ["Dec Nov Oct Sep Aug Jul Jun May Apr Mar Feb Jan", "Dec on Nov"], ["2026-03 2026-02 2026-01", "2026-03 on 2026-02"], ["Sprint_3 Sprint_2 Sprint_1", "Sprint 3 on Sprint 2"],
@@ -254,7 +256,7 @@ test("days are put in order by the sheet's own dates, whichever way they are wri
   for (const fmt of ["dd/mm/yyyy", "mm/dd/yyyy", "yyyy-mm-dd", "d mmm yyyy", "mmm yy", "d mmm", "dddd, d mmmm yyyy"]) {
     const p = await turned([["Day", "Sales"], ["2026-06-01", 300], ["2026-05-02", 200], ["2026-04-03", 100]], { f: { "A2:A4": fmt } });
     assert.match(p.tiles[0], /^Sales, total 600 \S.*: 300, 50% up on /, fmt);
-    assert.match(p.charts[0], /100; .*200; .*300$/, fmt);
+    assert.match(p.charts[0], /: 100; .*: 200; .*: 300\.$/, fmt);
   }
   const late = await turned([["Day", "Sales"], ["2026-06-01", 300], ["2026-05-02", 200], ["2026-04-03", 100]], { f: { "A2:A9": "dd/mm/yyyy" }, later: [{ op: "rows.insert", at: 2, count: 1 }, { op: "cells.set", at: "A2", values: [["2026-07-01", 150]] }, { op: "cells.format", range: "A2", fmt: "dd/mm/yyyy" }] });
   assert.equal(late.tiles[0], "Sales, total 750 01/07/2026: 150, 50% down on 01/06/2026");
@@ -263,7 +265,7 @@ test("days are put in order by the sheet's own dates, whichever way they are wri
 test("a month that comes back with another year is another month", async () => {
   const p = await turned("Month|Year|Sales / Nov|2025|100 / Dec|2025|200 / Nov|2026|10 / Dec|2026|50");
   assert.equal(p.tiles[0], "Sales, total 360 Dec 2026: 50, 400% up on Nov 2026");
-  assert.equal(p.charts[0], "Sales by Month and Year: Nov 2025 100; Dec 2025 200; Nov 2026 10; Dec 2026 50");
+  assert.equal(p.charts[0], "Bar chart: Sales by Month and Year. Nov 2025: 100; Dec 2025: 200; Nov 2026: 10; Dec 2026: 50.");
   assert.equal(p.rows[0].split(" / ")[0], "Nov|2025|100");
   assert.equal((await turned("Quarter|Year|Stock / Q1|2025|10 / Q2|2025|20 / Q1|2026|40 / Q2|2026|30")).tiles[0], "Stock, latest 30 Q2 2026: 30, 25% down on Q1 2026");
   const one = await turned("Month|Year|Sales / Nov|2026|100 / Dec|2026|200");
@@ -283,13 +285,13 @@ test("a region that comes later is in the chart, and the bars stay the whole", a
   const D = "Month|Region|Sales / Jan|North|100 / Jan|South|200 / Feb|North|110 / Feb|South|210";
   const p = await turned(D, { later: [{ op: "cells.set", at: "A6", values: [["Mar", "North", 120], ["Mar", "South", 220], ["Mar", "East", 900]] }] });
   assert.equal(p.tiles[0], "Sales, total 1,860 Mar: 1,240, 288% up on Feb");
-  assert.match(p.charts[0], /Mar North: 120, South: 220, East: 900$/);
+  assert.match(p.charts[0], /Mar: North 120, South 220 and East 900\./);
   // many: the five biggest and the rest together. March: 120 + 220 + 1 + 2 + ... + 8 = 376
   const q = await turned(D, { later: [{ op: "cells.set", at: "A6", values: [["Mar", "North", 120], ["Mar", "South", 220], ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ["Mar", `R${n}`, n])] }] });
-  assert.match(q.charts[0], /Mar North: 120, South: 220, R6: 6, R7: 7, R8: 8, Other: 15$/);
+  assert.match(q.charts[0], / North, South, R6, R7, R8 and Other by Month.* Together: highest and last 376 \(Mar\)/);
   // a blank after the name, and a row without one
   const r = await turned("Month|Region|Sales / Jan|North|100 / Jan|South|200 / Feb|North |110 / Feb|South|210 / Feb||7 / Mar|North|1 / Mar|South|2");
-  assert.match(r.charts[0], /Feb North: 110, South: 210, No region: 7;/);
+  assert.match(r.charts[0], /Feb: North 110, South 210 and No region 7;/);
   assert.deepEqual([...r.dom.document.querySelectorAll("#filters option")].map((o) => o.textContent), ["All", "North", "South"]);
 });
 
@@ -303,7 +305,7 @@ test("a region named once for the rows under it", async () => {
   // one gap in a list is an unknown, not the one above
   const u = await turned("Name|City|Sales / Ann|Rome|100 / Bo|Oslo|200 / |Paris|900 / Cy|Bonn|300");
   assert.equal(u.lede, "Sales comes to 1,500 in all. The highest is No name, with 900.");
-  assert.match(u.charts[0], /No name 900/);
+  assert.match(u.charts[0], /No name: 900;/);
 });
 
 // ---------- how numbers are written
@@ -348,17 +350,17 @@ test("a stacked chart with negatives: what is under nought stands under nought",
 
 test("a chart that is no table's keeps its numbers", async () => {
   const p = await turned("Month|Sales / Sep|90 / Oct|100 / Nov|110 / Dec|5", { ops: [{ op: "chart.add", type: "line", range: "A1:B3", title: "Two months", at: "H2" }] });
-  assert.ok(p.charts.includes("Two months: Sep 90; Oct 100"), p.charts.join("\n"));
+  assert.ok(p.charts.includes("Line chart: Two months. Sales by Month. Sep: 90; Oct: 100."), p.charts.join("\n"));
   const q = await turned([["Region", "2026-01-01", "2026-02-01", "2026-03-01"], ["N", 10, 20, 30], ["S", 5, null, 7]], { f: { "B1:D1": "mmm yyyy" }, ops: [{ op: "chart.add", type: "line", range: "A1:D3", title: "Regions", at: "H2" }] });
-  assert.ok(q.charts.some((c) => /^Regions: Jan 2026 N: 10, S: 5; Feb 2026 N: 20, S: ; Mar 2026 N: 30, S: 7$/.test(c)), q.charts.join("\n"));
+  assert.ok(q.charts.some((c) => /^Line chart: Regions\..* Jan 2026: N 10 and S 5; Feb 2026: N 20 and S empty; Mar 2026: N 30 and S 7\.$/.test(c)), q.charts.join("\n"));
 });
 
 test("a chart that stops before the last month still does", async () => {
   const D = "Month|Sales / Oct|100 / Nov|110 / Dec|5";
   const p = await turned(D, { ops: [{ op: "chart.add", type: "line", range: "A1:B3", title: "Full months", at: "H2" }] });
-  assert.equal(p.charts[0], "Full months: Oct 100; Nov 110");
+  assert.equal(p.charts[0], "Line chart: Full months. Sales by Month. Oct: 100; Nov: 110.");
   const q = await turned(D, { ops: [{ op: "chart.add", type: "line", range: "A1:B4", title: "All months", at: "H2" }], later: [{ op: "cells.set", at: "A5", values: [["Jan", 50]] }] });
-  assert.equal(q.charts[0], "All months: Oct 100; Nov 110; Dec 5; Jan 50");
+  assert.equal(q.charts[0], "Line chart: All months. Sales by Month. Oct: 100; Nov: 110; Dec: 5; Jan: 50.");
 });
 
 // ---------- the rest
@@ -368,7 +370,7 @@ test("loose figures at the top of a sheet read as they do there", async () => {
   assert.equal(p.also.replace(/ /g, ""), "AlsointhesheetRevenue€12,000€12,000Margin25%30%Cost€9,000€8,400");
   // 2000 with a money sign is no year, so it names no column
   const q = await turned("Budget|2000 / Spent|1500 / Left|500", { f: { "B1:B3": "€0" } });
-  assert.match(q.also, /Budget ?€2,000 ?Spent ?€1,500 ?Left ?€500/);
+  assert.match(q.also, /Budget ?€2000 ?Spent ?€1500 ?Left ?€500/);
   assert.equal(q.lede, undefined);
 });
 
@@ -386,4 +388,44 @@ test("what the sheet hides stays off the page, and hidden rows are counted and n
 test("a filter counts what it lets through, totals and lent names worked out first", async () => {
   const p = await turned("Month|Region|Sales / Jan|North|100 / |South|300 / Jan total||400 / Feb|North|150 / |South|350 / Feb total||500", { params: { pick1: "South" } });
   assert.equal(p.tiles[0], "Sales, total 650 Feb: 350, 17% up on Jan");
+});
+
+// ---------- by ear and by key
+
+const stopsOf = (p) => p.all('#dash-root [tabindex="0"]').map(hear);
+test("the page's stops are its figures, charts and table, each with its own name; headings without a jump; rows with heads", async () => {
+  const p = await turned("Month|Region|Sales / Jan|North|100 / Jan|South|200 / Feb|North|110 / Feb|South|210");
+  const s = stopsOf(p);
+  assert.ok(s.some((t) => /^Sales, total, 620\. Feb: 320, 7% up on Jan/.test(t)), s.join("\n"));
+  assert.ok(s.some((t) => /^Stacked bar chart: .*Feb: North 110 and South 210/.test(t)), s.join("\n"));
+  assert.ok(s.some((t) => /^Every row/.test(t)), s.join("\n"));
+  const levels = p.all("h1, h2, h3, h4").map((h) => Number(h.getAttribute("aria-level") || h.tagName[1]));
+  levels.forEach((l, i) => assert.ok(l <= (levels[i - 1] || 0) + 1, levels.join()));
+  assert.deepEqual(p.all('[role="rowheader"]').map((c) => c.textContent), ["Jan", "Jan", "Feb", "Feb"]);
+  assert.equal(p.all("#filters")[0].getAttribute("aria-label"), "Filters");
+});
+
+test("a chart of many months with a hole says highest, lowest, last and the hole; its table has every month", async () => {
+  const rows = Array.from({ length: 24 }, (_, i) => `${2025 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}|${i === 5 ? "" : 100 + i * 10}`);
+  const p = await turned(`Month|Sales / ${rows.join(" / ")}`), [c] = p.charts;
+  assert.equal(p.rows[0].split(" / ").length, 24);
+  assert.match(c, /January 2025 to December 2026, 24 points/);
+  assert.match(c, /Highest and last 330 \(December 2026\), lowest 100 \(January 2025\); empty at June 2025\./);
+});
+
+test("a pie leaves out what is not above nought, and says so", async () => {
+  const p = await turned("Kind|Cost / Rent|600 / Food|300 / Fun|100 / Refund|-50", { ops: [{ op: "chart.add", type: "pie", range: "A1:B5", title: "Costs", at: "D2" }] });
+  const c = p.charts.find((x) => /^Pie/.test(x));
+  assert.match(c, /^Pie chart: Costs\..*Rent.*60%.*Food.*30%.*Fun.*10%/);
+  assert.match(c, /Refund/, c);
+  assert.deepEqual(p.all(".keys span").map((s) => s.textContent).slice(0, 3), ["Rent, 600, 60%", "Food, 300, 30%", "Fun, 100, 10%"]);
+});
+
+test("a filter to one region: its chart has one line of numbers, in the colour it had, and no names of the others", async () => {
+  const D = "Month|Region|Sales / Jan|North|100 / Jan|South|200 / Feb|North|110 / Feb|South|210";
+  const fill = (p) => p.all("#chart1 rect").at(-1).getAttribute("fill");
+  const all = await turned(D), one = await turned(D, { params: { [all.d.params && Object.keys(all.d.params)[0]]: "South" } });
+  assert.match(one.charts[0], /Jan: 200; Feb: 210\./);
+  assert.doesNotMatch(one.charts[0], /North|empty/);
+  assert.equal(fill(one), fill(all));
 });

@@ -36,6 +36,11 @@ export function freeId(name, datasets = {}) {
   return id;
 }
 
+// ---------- the scripts in the page's frame that are the dashboard's own
+
+// chart-say.js is a module here and for docs; the frame runs plain scripts, so there its exports are one object.
+export const frameScript = (say, runtime, read) => `window.__oaSay = (() => {\n${say.replace(/^export /gm, "")}\nreturn { chartSays, chartRows, sayNumber, sayShown };\n})();\n${runtime}\n${read}`;
+
 // ---------- a look with its fonts in it, for a page that is opened away from this server
 
 // read(address) -> a data: address, or null when the font can't be read (its rule goes then, and the next font of the
@@ -60,7 +65,7 @@ export async function withFonts(look, read) {
 // What is wrong with the dashboard itself: documents of it that can't be read (broken), then what threw in its scripts, as the page reported it, each once: [{what, where}]. A source that didn't load and a
 // figure that is off have their own places in Sources.
 export function pageErrors(report, broken = {}) {
-  const bad = Object.entries(broken || {}).map(([p, b]) => ({ what: `${p} can't be read: ${b.why}. Ask the agent to mend it, or restore an earlier version`, where: "" }));
+  const bad = Object.entries(broken || {}).map(([p, b]) => ({ what: `${p} can't be read: ${b.why}. Ask your agent to fix it, or restore an earlier version.`, where: "" }));
   const list = Array.isArray(report?.runs?.errors) ? report.runs.errors : [];
   return [...bad, ...list.filter((e) => e && typeof e.what === "string" && e.what).map((e) => ({ what: e.what, where: typeof e.where === "string" ? e.where : "" }))];
 }

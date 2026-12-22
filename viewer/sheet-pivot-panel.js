@@ -4,12 +4,12 @@
 // every change, as one pivot.update op, so the person, the agent and the undo stack all see one edit.
 
 import { icon, esc, toast } from "./ui.js";
-import { parseAddr, addr, rangeText, sheetRef } from "./sheet-formula.js";
+import { parseAddr, addr, parseRange, rangeText, sheetRef } from "./sheet-formula.js";
 import { regionAround, lastDataRow, pivotsOn } from "./sheet-ops.js";
 import { isPivotFormula, PIVOT_BY } from "./sheet-pivot.js";
 
 const ORDER = [["asc", "Ascending"], ["desc", "Descending"]];
-const SORT = [["", "Don’t sort"], ["asc", "Ascending"], ["desc", "Descending"]];
+const SORT = [["", "Don't sort"], ["asc", "Ascending"], ["desc", "Descending"]];
 const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(cur ?? "") === v ? "selected" : ""}>${esc(l)}</option>`).join("");
 
 export function createPivotPanel(X) {
@@ -17,6 +17,12 @@ export function createPivotPanel(X) {
   let el = null;          // the panel
   let at = null;          // {sid, a}: the pivot it edits
   let onChange = null;    // the panel as last drawn handles its changes
+
+  // whether a table in its data is filtered, for everyone or for who looks
+  function filtersOver({ s, g }) {
+    const S = G.model.sheets[s.id], on = (x) => !!x && (!!x.query || Object.keys(x.filters || {}).length > 0);
+    return (S?.tables || []).some((t) => { const b = parseRange(t.range); return b && b.r1 <= g.r2 && b.r2 >= g.r1 && b.c1 <= g.c2 && b.c2 >= g.c1 && (on(t) || on(S.mine?.tables?.[t.id])); });
+  }
 
   // ---------- making one
 
@@ -120,7 +126,7 @@ export function createPivotPanel(X) {
     const colsHtml = S.cols.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`cols.${i}.field`, f.field)}${minus(`cols.${i}`)}</div>
       <label>Order<select data-k="cols.${i}.order">${opt(ORDER, f.order || "asc")}</select></label></div>`).join("");
     const valsHtml = S.values.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`values.${i}.field`, f.field)}${minus(`values.${i}`)}</div>
-      <label>Summarize by<select data-k="values.${i}.by">${opt(PIVOT_BY, f.by === "count" ? "counta" : f.by)}</select></label>
+      <label>Summarise by<select data-k="values.${i}.by">${opt(PIVOT_BY, f.by === "count" ? "counta" : f.by)}</select></label>
       <label>Sort rows by this<select data-k="values.${i}.sort">${opt(SORT, f.sort || "")}</select></label>
       <label>Heading<input type="text" data-k="values.${i}.heading" value="${esc(f.heading || "")}" spellcheck="false"></label></div>`).join("")
       + (S.cols.length ? `<p class="pv-note">With a field in Columns, a pivot table shows only one value.</p>` : "");
@@ -140,6 +146,7 @@ export function createPivotPanel(X) {
     el.innerHTML = `<div class="dp-head"><span class="title">Pivot table</span><span class="grow"></span><button type="button" class="icon-btn" data-x aria-label="Close">${icon("x", 16)}</button></div>
       <div class="pv-body">
         <div class="pv-data"><span>Data:</span><input type="text" data-k="from" value="${esc(`${src.s.name}, ${rangeText(src.g)}`)}" spellcheck="false" aria-label="Data range" ${G.readOnly ? "readonly" : ""}></div>
+        ${filtersOver(src) ? `<p class="pv-note">Counts every row, also the ones a filter hides.</p>` : ""}
         <section><div class="pv-sec"><span>Rows</span>${plus("rows")}</div>${rowsHtml}</section>
         <section><div class="pv-sec"><span>Columns</span>${plus("cols", S.cols.length >= 1)}</div>${colsHtml}</section>
         <section><div class="pv-sec"><span>Values</span>${plus("values", S.cols.length && S.values.length >= 1)}</div>${valsHtml}</section>

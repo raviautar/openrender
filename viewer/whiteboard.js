@@ -159,7 +159,7 @@ function keyboard() {
 
 async function fetchBoard() {
   const res = await fetch(artifactReadUrl(S.a.id, "board"));
-  if (!res.ok) throw new Error(`could not read whiteboard.json (${res.status})`);
+  if (!res.ok) throw new Error("OpenRender couldn't read the whiteboard. Reload the page to try again.");
   return res.json();
 }
 
@@ -653,7 +653,7 @@ const api = {
     ext ||= ({ "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov", "video/ogg": "ogv", "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/avif": "avif" })[file.type] || "png";
     const rel = `assets/${hash}.${ext}`;
     const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files/${rel}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
-    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `could not save the file (${res.status})`);
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "Couldn't save the file. Try again.");
     return rel;
   },
 };

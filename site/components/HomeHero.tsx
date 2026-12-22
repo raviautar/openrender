@@ -11,7 +11,7 @@ const kinds: Kind[] = [
   { word: "a whiteboard.", name: "Whiteboard", tag: "Planning", line: "Stickies, shapes and arrows that actually follow along.", img: "/media/whiteboard.webp", alt: "A whiteboard with stickies in Now, Next and Later", bg: "#f5d35b", ink: "#1b1709", hl: "#ffe58c" },
   { word: "a doc.", name: "Doc", tag: "Writing", line: "One doc, two writers. Your agent suggests, you accept.", img: "/media/doc.webp", alt: "A doc with tabs and suggestions", bg: "#1f4a3d", ink: "#f4f1e8", hl: "#c9e2d6" },
   { word: "slides.", name: "Slides", tag: "Pitches", line: "Ten layouts, speaker notes and a presenter view.", img: "/media/deck.webp", alt: "A slide deck with a purple title slide", bg: "#7b61ff", ink: "#fff", hl: "#dcd3ff" },
-  { word: "a sheet.", name: "Sheet", tag: "Numbers", line: "A quick grid with 98 functions, charts and pivots.", img: "/media/sheet.webp", alt: "A sheet of weekly runs with a bar chart", bg: "#bfe0c9", ink: "#12261a", hl: "#cdebd7" },
+  { word: "a sheet.", name: "Sheet", tag: "Numbers", line: "A quick grid with 508 functions, charts and pivots.", img: "/media/sheet.webp", alt: "A sheet of weekly runs with a bar chart", bg: "#bfe0c9", ink: "#12261a", hl: "#cdebd7" },
   { word: "a dashboard.", name: "Dashboard", tag: "Metrics", line: "Every number shows where it came from.", img: "/media/dash.webp", alt: "A dashboard where every number shows its source", bg: "#141a2e", ink: "#e9ecf7", hl: "#cfd6ec" },
   { word: "a design system.", name: "Design system", tag: "Brand", line: "Colours, type and components in one spot.", img: "/media/ds.webp", alt: "A design system with colours, type and components", bg: "#f08462", ink: "#22100a", hl: "#ffd2c2" },
 ];

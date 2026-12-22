@@ -1028,7 +1028,7 @@ export function initEdit(D) {
           else D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
         } else if (text !== now.text) {
           const theirs = (now.text || "") !== was;
-          if (D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" }) && theirs) toast(`It was changed while you typed. Yours shows now; ${K("⌘Z")} brings the other words back`, { ms: 6000 });
+          if (D.commit([{ op: "note.update", id: ed.id, set: { text } }], { label: "Edit text" }) && theirs) toast(`It was changed while you typed. ${K("⌘Z")} brings the other words back.`, { ms: 6000 });
         }
       }
     }
@@ -1339,7 +1339,7 @@ export function initEdit(D) {
     if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
     const files = gone.filter((k) => keyType(k) === "board").map(keyName);
     let html;
-    try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Not deleted: ${e.message}`, { error: true }); return; }
+    try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Couldn't delete it: ${e.message}`, { error: true }); return; }
     // What went meanwhile (an agent deleted it) needs no op.
     const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
     // (The boards' files took a moment: what was selected meanwhile stays.)
@@ -1398,7 +1398,7 @@ export function initEdit(D) {
     }
     if (D.commit(first.concat(ops), { label: "Move to page" })) {
       const name = cur().pages.find((p) => p.id === pageId)?.name || pageId;
-      toast(`Moved to ${name}`);
+      toast(`Moved to “${name}”`);
       setSel(keys.filter(isLocked));
     }
   }
@@ -1435,14 +1435,14 @@ export function initEdit(D) {
     E.copying = p;
     let clip;
     // (Not read: nothing is copied, and a cut deletes nothing.)
-    try { clip = await p; } catch (e) { toast(`Not copied: ${e.message}`, { error: true }); throw e; } finally { if (E.copying === p) E.copying = null; }
+    try { clip = await p; } catch (e) { toast(`Couldn't copy it: ${e.message}`, { error: true }); throw e; } finally { if (E.copying === p) E.copying = null; }
     if (cut) clip.cut = true;
     E.clip = clip;
     let here = "";
     try { localStorage.setItem("oa-clip", JSON.stringify(clip)); }
     catch { try { localStorage.removeItem("oa-clip"); } catch {} here = ", to paste in this tab"; }    // too big to travel: no older copy pastes elsewhere
     const nb = clip.boards.length, nn = clip.notes.length;
-    toast(`${verb} ${[nb ? `${nb} artboard${nb === 1 ? "" : "s"}` : "", nn ? `${nn} note${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
+    toast(`${verb} ${[nb ? `${nb} artboard${nb === 1 ? "" : "s"}` : "", nn ? `${nn} item${nn === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}${here}`);
   }
   // ⌘V: the paste event that follows says whether the clipboard holds a picture (pictures.js takes that one); without one
   // in a moment (a page the browser gives none), our own copy is pasted.
@@ -1588,12 +1588,12 @@ export function initEdit(D) {
   // A board on the clipboard: as a picture the server's Chrome takes, or as its HTML file.
   async function copyBoardPng(file) {
     const info = await (await fetch("/api/info").catch(() => null))?.json().catch(() => null);
-    if (!info?.export) { toast("Copy as PNG needs Google Chrome or Chromium on the computer that runs OpenRender", { error: true, ms: 5000 }); return; }
+    if (!info?.export) { toast("Copy as PNG needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
     const busy = toast("Taking the picture…", { ms: 60000 });
     const png = fetch(`/api/artifacts/${encodeURIComponent(D.id)}/export`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ board: file }) })
-      .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || r.statusText); return r.blob(); });
+      .then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "something went wrong"); return r.blob(); });
     try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); busy.remove(); toast("Copied as PNG"); }
-    catch (e) { busy.remove(); png.then(() => toast("The picture is taken, but this browser did not let it onto the clipboard", { error: true }), (er) => toast(`Not copied: ${er.message}`, { error: true })); }
+    catch (e) { busy.remove(); png.then(() => toast("This browser didn't let the picture onto the clipboard. Use Export instead.", { error: true }), (er) => toast(`Couldn't copy it: ${er.message}`, { error: true })); }
   }
   async function copyBoardHtml(file) {
     try {
@@ -1601,7 +1601,7 @@ export function initEdit(D) {
       const text = await r.text();
       await navigator.clipboard.writeText(text);
       toast("Copied as HTML");
-    } catch (e) { toast(`Not copied: ${e.message}`, { error: true }); }
+    } catch (e) { toast(`Couldn't copy it: ${e.message}`, { error: true }); }
   }
 
   function copyLink(file) {
@@ -1798,7 +1798,7 @@ export function initEdit(D) {
     // Read-only: a key that would change what is selected says why nothing happens (once in a while, not per key).
     if (D.readOnly && E.sel.size && (key === "Delete" || key === "Backspace" || key.startsWith("Arrow")
       || (mod(e) && !e.altKey && (["d", "g", "x"].includes(key.toLowerCase()) || (key.toLowerCase() === "l" && e.shiftKey))))) {
-      if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only: Duplicate to edit in the ⋯ menu makes a copy you can change"); }
+      if (!(E.roToldAt > performance.now() - 4000)) { E.roToldAt = performance.now(); toast("Read-only. Choose “Duplicate to edit” in the ⋯ menu to make your own copy."); }
     }
     const boards = () => [...E.sel].filter((s) => keyType(s) === "board");
     const take = (fn) => { e.preventDefault(); fn?.(); };

@@ -463,7 +463,7 @@ test("a render in the trash keeps its edits waiting; deleted for good, they are 
     const { trashId } = await gone(`/api/artifacts/${id}`, "DELETE");
     q.add([{ op: "cells.set", at: "A1", values: [["one"]] }]);
     await until(() => q.state.state === "waiting");
-    assert.match(q.state.message, /in the trash/);
+    assert.match(q.state.message, /in the Trash/);
     assert.ok(storage.getItem(q.slot));
     await gone(`/api/trash/${trashId}`, "DELETE");
     await until(() => !q.size);

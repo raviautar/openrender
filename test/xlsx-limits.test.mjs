@@ -14,9 +14,9 @@ test("a workbook that unpacks to far more than its size is refused before it is 
   const bomb = book('<row r="1">' + '<c r="A1" s="0"/>'.repeat(3e6) + "</row>");
   assert.ok(bomb.length < 300 << 10);
   const t = Date.now();
-  assert.throws(() => readXlsx(bomb), /Can't open this workbook: it unpacks to .* times its own size/);
+  assert.throws(() => readXlsx(bomb), /Can't open this Excel file: it unpacks to .* times its own size/);
   assert.ok(Date.now() - t < 1000);
-  assert.throws(() => readXlsx(book(cells(10), { more: [x("xl/media/a.bin", Buffer.alloc(3000))] }), { max: 2000 }), /Can't open this workbook: it unpacks to .* at most/);
+  assert.throws(() => readXlsx(book(cells(10), { more: [x("xl/media/a.bin", Buffer.alloc(3000))] }), { max: 2000 }), /Can't open this Excel file: it unpacks to .* at most/);
 });
 
 test("cells, merged cells and tags have an end; below it everything is read", () => {

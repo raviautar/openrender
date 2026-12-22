@@ -13,7 +13,7 @@
 //   shiftChart, renameInChart, dropFromChart, moveInChart -> the chart after rows, columns, sheets or cells moved: the
 //   same object when nothing it plots did
 
-import { parseRange, rangeText, sheetRef } from "./sheet-formula.js";
+import { parseRange, rangeText, sheetRef, shiftIndex } from "./sheet-formula.js";
 
 export const GONE = "#REF!";
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
@@ -68,7 +68,8 @@ function mapParts(ch, fn) {
 
 // Rows or columns inserted (count > 0) or deleted at index at. mine(sheet name | null): the part is on the sheet that
 // changed; shift(range text) -> its new text, or null when all of it is deleted.
-export function shiftChart(ch, mine, axis, at, count, shift) {
+// to: they were moved there (viewer/sheet-formula.js), not put in.
+export function shiftChart(ch, mine, axis, at, count, shift, to = null) {
   const out = mapParts(ch, (p) => {
     if (!mine(p.sheet)) return p;
     const was = rangeText(p.g), now = shift(was);
@@ -79,6 +80,10 @@ export function shiftChart(ch, mine, axis, at, count, shift) {
   if (out !== ch && count < 0 && first && mine(first.sheet)) {
     const i = axis === "rows" ? first.g.r1 : first.g.c1;
     if (i >= at && i < at - count) delete out[(axis === "rows") !== (ch.byRows ?? rowSeries(chartParts(ch.range))) ? "head" : "labels"];
+  }
+  if (out !== ch && to != null && first && mine(first.sheet)) {
+    const i = axis === "rows" ? first.g.r1 : first.g.c1, now = chartParts(out.range)?.[0]?.g;
+    if (now && i >= at && i < at + count && now[axis === "rows" ? "r1" : "c1"] !== shiftIndex(i, at, count, to)) delete out[(axis === "rows") !== !!ch.byRows ? "head" : "labels"];
   }
   return out;
 }

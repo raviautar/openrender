@@ -13,7 +13,7 @@ const sent = [];
 globalThis.fetch = async (u, o) => { sent.push([String(u), o?.method, o?.body]); return { ok: true, status: 201, headers: new Map(), json: async () => ({ id: "n", url: "/a/n" }), text: async () => JSON.stringify({ id: "n", url: "/a/n" }) }; };
 const { turnItems } = await import("../viewer/turn-menu.js");
 const names = (type, o) => { const [m] = turnItems({ id: "x", type }, o); return m ? m.items.map((i) => (i === "-" ? "-" : i.items ? [i.label, ...i.items.map((x) => x.label)] : i.label)) : null; };
-const ASK = "Ask the agent to do it";
+const ASK = "Ask your agent to do it";
 
 test("each kind offers what it can be made into, and a kind with nothing has no item", () => {
   assert.deepEqual(names("slides"), ["Doc", "Design", "-", [ASK, "Doc", "Design"]]);
@@ -22,6 +22,8 @@ test("each kind offers what it can be made into, and a kind with nothing has no 
   assert.deepEqual(names("sheet"), ["Dashboard", "-", ASK]);
   assert.deepEqual(names("data"), ["Doc", "Slides", "-", [ASK, "Doc", "Slides"]]);
   assert.deepEqual(names("data", { info: { browser: false } }), [[ASK, "Doc", "Slides"]], "with no browser to read its page, only the agent can");
+  assert.deepEqual(names("data", { info: { browser: true, hosted: true } }), [[ASK, "Doc", "Slides"]], "the hosted site's has none where this is answered");
+  assert.deepEqual(names("doc", { info: { browser: true, hosted: true } }), ["Slides", "-", ASK]);
   for (const type of ["design", "design-system", "code"]) assert.equal(names(type), null, type);
 });
 
@@ -61,11 +63,23 @@ test("nothing is made while edits can't be saved, nor twice when it is chosen ag
   globalThis.fetch = async (...a) => { await answer(...a); throw new TypeError("Failed to fetch"); };
   go();
   await slow;
-  assert.ok(said().some((t) => /isn't made twice/.test(t)));
+  assert.ok(said().some((t) => /if it was made after all, that one opens/.test(t)));
   globalThis.fetch = answer;
   await item().onSelect();
   await item().onSelect();
   const mids = sent.map((x) => JSON.parse(x[2]).mid);
   assert.equal(mids[0], mids[1], "asked again: the same request");
   assert.notEqual(mids[1], mids[2], "answered: the next one is new");
+});
+
+test("a doc's diagrams are drawn here and sent along only where the server has no browser, and one that fails holds nothing up", async () => {
+  const doc = { id: "x", type: "doc" }, pictures = [{ code: "flowchart LR", svg: "<svg/>", w: 1, h: 1 }];
+  let asked = 0;
+  const go = async (info, sends = async () => { asked++; return { pictures }; }) => { const [m] = turnItems(doc, { info, sends }); await m.items[0].onSelect(); const { mid, ...asked } = JSON.parse(sent.at(-1)[2]); return asked; };
+  assert.deepEqual(await go({ browser: true }), { to: "slides" });
+  assert.equal(asked, 0);
+  assert.deepEqual(await go({ browser: true, hosted: true }), { to: "slides", pictures });
+  assert.deepEqual(await go({ browser: false }), { to: "slides", pictures });
+  const log = console.error; console.error = () => {};
+  try { assert.deepEqual(await go({ hosted: true }, async () => { throw new Error("no"); }), { to: "slides" }); } finally { console.error = log; }
 });

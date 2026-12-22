@@ -10,7 +10,7 @@ export async function GET() {
   const { supabase, user } = await personAndClient();
   if (!user || !supabase) return json(401, { error: "Sign in again to see your tokens." });
   const { data, error } = await supabase.from("agent_tokens").select("id, name, prefix, created_at, last_used_at").order("created_at", { ascending: false });
-  if (error) return json(500, { error: "Couldn't load your tokens just now." });
+  if (error) return json(500, { error: "Couldn't load your tokens just now. Try again." });
   return json(200, { tokens: data });
 }
 

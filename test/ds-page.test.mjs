@@ -254,7 +254,7 @@ test("an edit to a token the agent deleted is said, and the others are saved", a
   p.enter(p.hex("sea"), "#0000DD");
   p.enter(p.hex("ink"), "#333333");
   await p.saved("ink #333333");
-  assert.deepEqual(p.toasts(), ["sea isn't there any more, so your change to it wasn't saved"]);
+  assert.deepEqual(p.toasts(), ["Sea isn't there any more, so your change to it wasn't saved"]);
 });
 
 // ---------- what the page can't read
@@ -265,7 +265,7 @@ test("a family written as a plain list is edited as it is; one written as a map 
   await p.saved("ink #333333, sea #222222");
   p.act("add-len", '[data-fam="spacing"]');
   p.act("add-style");
-  assert.match(p.toasts()[0], /^The page can't change spacing in tokens\.json as it is written\. Ask the agent/);
+  assert.match(p.toasts()[0], /^The page can't change spacing in tokens\.json as it is written\. Ask your agent/);
   assert.match(p.toasts()[1], /can't change type\.groups/);
   p.act("add-color");
   await p.saved("ink #333333, sea #222222, color-1 #7f8a99");
@@ -299,7 +299,7 @@ test("renaming a colour takes every way of naming it along, and of two with one 
   const name = p.$('.ds-pop input[data-k="name"]');
   name.value = "body";
   p.fire(name, "change");
-  assert.match(p.toasts().at(-1), /^body is used already/);
+  assert.match(p.toasts().at(-1), /^Body is used already/);
 });
 
 // ---------- words
@@ -453,7 +453,7 @@ test("an asset whose file can't be read keeps its name and its file", async () =
   p.net.fault = (m, u) => (/mark\.svg/.test(u) ? { status: 500, body: "<h1>Something broke</h1>" } : null);
   await rename();
   await until(() => p.toasts().length, "word that it couldn't be read");
-  assert.match(p.toasts()[0], /Couldn't read mark\.svg/);
+  assert.match(p.toasts()[0], /Couldn't read “mark\.svg”/);
   // the wrong page with a good status: a sign-in page, say
   p.net.fault = (m, u) => (/mark\.svg/.test(u) ? { status: 200, body: "<h1>Sign in</h1>" } : null);
   p.$("dialog[open]")?.remove();
@@ -472,7 +472,7 @@ test("a dropped file takes the place of one that is there only when the person s
   const entry = (name, kids, text) => (kids ? { name, isDirectory: true, createReader: () => { let left = kids; return { readEntries: (ok) => { const now = left; left = []; ok(now); } }; } } : { name, file: (ok) => ok(file(name, text)) });
   const drop = (en) => p.fire(p.$("#ds-stage"), "drop", { dataTransfer: { types: ["Files"], items: [{ webkitGetAsEntry: () => en }], files: [] } });
   drop(entry("Logos", [entry("Mark.svg", null, "<svg>new</svg>"), entry("light", [entry("logo.svg", null, "<svg>light</svg>")]), entry("dark", [entry("logo.svg", null, "<svg>dark</svg>")])]));
-  assert.match(await p.dialog("no"), /Replace mark\.svg\?/);
+  assert.match(await p.dialog("no"), /Replace “mark\.svg”\?/);
   await until(() => p.toasts().includes("Added 2 files"), "the others to be added");
   assert.deepEqual(fs.readdirSync(path.join(p.dir, "assets/Logos")).sort(), ["dark-logo.svg", "light-logo.svg", "mark.svg"]);
   assert.equal(p.read("assets/Logos/dark-logo.svg"), "<svg>dark</svg>");

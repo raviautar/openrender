@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
 //       onPanel(which), showVersion}
 
-import { icon, esc, toast, openMenu, relTime, confirmDialog, glide, touchOnly } from "./ui.js";
+import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, glide, touchOnly } from "./ui.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
@@ -12,6 +12,7 @@ import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
+import { fetchExport } from "./doc-send.js";
 import { acceptSwap } from "./doc-art-edits.js";
 import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
@@ -198,6 +199,7 @@ export function initDocSide(ctx) {
     // A comment's words, in one block or over several: a mark in each block with words.
     const markSpan = (at, cls, thread) => {
       // (On a chart or a diagram the comment is on the whole block.)
+      if (S.hideMargin && !/ on\b/.test(cls)) return;          // comments are hidden: their marks too, except of the one that is open
       if (at.bi === at.bi2 && isArt(blocks[at.bi])) { deco(blocks[at.bi].id).marks.push({ start: 0, end: 0, cls, data: { thread } }); return; }
       for (let k = at.bi; k <= at.bi2; k++) {
         const b = blocks[k];
@@ -254,7 +256,7 @@ export function initDocSide(ctx) {
       }
       if (p.kind === "add") {
         const afterId = at.afterBi >= 0 ? blocks[at.afterBi].id : null;
-        ghosts.push({ afterId, html: E.renderStatic(parseDoc(p.markdown || "")), cls: "sg-add" + on + who, data: { sg: s.id }, end: !!p.end });
+        ghosts.push({ afterId, html: E.renderStatic(parseDoc(p.markdown || "")), cls: "sg-add" + on + who, label: suggestedBy(s), data: { sg: s.id }, end: !!p.end });
         return { bid: afterId, ghost: true };
       }
       return null;
@@ -268,7 +270,7 @@ export function initDocSide(ctx) {
         if (p.swapped && first) continue;          // shown with the block it changes
         const at = placeOf(blocks, p);
         const w = at && draw(s, p, at, on, who);
-        if (at?.swap) ghosts.push({ afterId: blocks[at.bi].id, html: E.renderStatic([{ ...(acceptSwap(blocks[at.bi], p.swap) || { ...blocks[at.bi], text: p.swap.now }), id: undefined }]), cls: "sg-add" + on + who, data: { sg: s.id } });
+        if (at?.swap) ghosts.push({ afterId: blocks[at.bi].id, html: E.renderStatic([{ ...(acceptSwap(blocks[at.bi], p.swap) || { ...blocks[at.bi], text: p.swap.now }), id: undefined }]), cls: "sg-add" + on + who, label: suggestedBy(s), data: { sg: s.id } });
         if (w && !first) first = w;
       }
       places.push({ kind: "sg", id: s.id, bid: first ? first.bid : null, ...(first?.ghost ? { ghost: true } : {}) });
@@ -278,6 +280,49 @@ export function initDocSide(ctx) {
     E.setDecorations(decos);
     E.setGhosts([...ghosts.filter((g) => !g.end), ...ghosts.filter((g) => g.end)]);      // appended blocks last
   }
+
+  // ---------- heard: comments and suggestions for someone who can't see the marks and the cards
+
+  const cut = (v, n) => (v.length > n ? v.slice(0, n) + "…" : v);
+  const nameOf = (a) => shown(a)?.name || "Someone";
+  const suggestedBy = (s) => `Suggested by ${nameOf(s.author)}`;
+  const replies = (n) => (n ? `, ${n} repl${n === 1 ? "y" : "ies"}` : "");
+  const parts = (s) => sgParts(s).map(([k, v]) => `${k.toLowerCase()} ${v.trim() ? `“${cut(v.trim().replace(/\s*\n\s*/g, " "), 140)}”` : blank(v)}`).join(", ");
+  // What a comment or a suggestion is called: on its card, and (whole) when the caret comes into its words.
+  function called(kind, cid, whole = false) {
+    const t = kind === "thread" ? threads.thread(cid) : S.items.find((s) => s.id === cid), m = t?.messages?.[0], name = nameOf(m?.author || t?.author);
+    if (kind === "thread") return m ? `${name === "You" ? "Your comment" : `Comment by ${name}`}${whole ? `: ${cut(m.text, 200)}` : ` on “${cut(t.anchor?.quote || "", 60)}”`}${replies(t.messages.length - 1)}` : "";
+    return t ? `${name === "You" ? "You suggest" : `${name} suggests`}: ${parts(t)}${replies((t.replies || []).length)}` : "";
+  }
+  // The comment or the suggestion the caret is in.
+  function markHere() {
+    const n = getSelection().anchorNode, m = (n?.nodeType === 1 ? n : n?.parentNode)?.closest?.("[data-sg], .dm.cm[data-thread]");
+    return !m || !E.root.contains(m) || m.dataset.thread === "draft" ? null : m.dataset.sg ? { kind: "sg", id: m.dataset.sg } : { kind: "thread", id: m.dataset.thread };
+  }
+  // The caret moved: one line about the comment or suggestion it rests in, once for each time it comes in. Not about one
+  // whose card is open, nor about words being suggested right now.
+  let heard = null, restTimer = null;
+  function caretMoved() {
+    clearTimeout(restTimer);
+    if ((markHere()?.id || null) !== heard) restTimer = setTimeout(() => {
+      const m = markHere();
+      if ((m?.id || null) === heard) return;
+      heard = m?.id || null;
+      if (m && S.active?.id !== m.id && !S.sync.has(m.id)) say(called(m.kind, m.id, true));
+    }, 200);
+  }
+  // Its card open with the typing in it: a comment's reply box, a suggestion's card (Accept and Reject come next).
+  function openCard(kind, cid, scroll = false) {
+    activate(kind, cid, scroll);
+    const el = margin.querySelector(`[data-key="${CSS.escape(`${kind}:${cid}`)}"]`);
+    ((kind === "thread" && el?.querySelector(".mc-reply textarea")) || el)?.focus({ preventScroll: true });
+  }
+  margin.addEventListener("keydown", (e) => {
+    const card = e.target.closest(".mcard"), [kind, cid] = card?.dataset.key.split(/:(.*)/s) || [];
+    if (!card || menuOpen()) return;
+    if (e.key === "Escape") { e.preventDefault(); closeCard(cid); }
+    else if (e.target === card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (kind === "draft") reopenDraft(); else openCard(kind, cid); }
+  });
 
   // ---------- the margin
 
@@ -326,6 +371,8 @@ export function initDocSide(ctx) {
       const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
       fresh.dataset.key = key;
       fresh.dataset.sig = sig;
+      if (w.kind !== "draft") { fresh.setAttribute("role", "group"); fresh.setAttribute("aria-label", called(w.kind, w.id)); }
+      if (w.kind !== "draft" || S.draft.kept) fresh.setAttribute("tabindex", "0");
       if (el) {
         // A card being typed in keeps its field.
         const ta = document.activeElement?.tagName === "TEXTAREA" && el.contains(document.activeElement) ? document.activeElement : null;
@@ -333,7 +380,11 @@ export function initDocSide(ctx) {
           // An open list of people (mentions.js) belongs to its box: the old one's goes, the new one opens its own.
           ta.dispatchEvent(new Event("blur"));
           nt?.dispatchEvent(new Event("click"));
-        } else el.replaceWith(fresh);
+        } else {
+          const on = el.contains(document.activeElement) ? document.activeElement : null;
+          el.replaceWith(fresh);
+          if (on) ((on !== el && fresh.querySelector(`.${on.className.split(" ").pop()}`)) || fresh).focus({ preventScroll: true });
+        }
       } else margin.append(fresh);
     }
     for (const el of [...margin.children]) if (!keep.has(el.dataset.key)) { el.remove(); for (const ta of el.querySelectorAll("textarea")) ta.dispatchEvent(new Event("blur")); }
@@ -385,7 +436,7 @@ export function initDocSide(ctx) {
   // Words in curly quotes, left bare when they already start or end with a quote mark of their own.
   const quoted = (v) => (/^["“‘'«]|["”’»]$/.test(v) ? v : `“${v}”`);
   const fullTime = (at) => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}</span><span class="when" data-at="${esc(at || "")}" title="${esc(fullTime(at))}">${esc(shortTime(at))}</span>`;
+  const who = (a, at) => `<span class="avatar" aria-hidden="true" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(nameOf(a))}</span><span class="when" data-at="${esc(at || "")}" title="${esc(fullTime(at))}">${esc(shortTime(at))}</span>`;
   // "now" becomes "2m" while the page stays open.
   setInterval(() => { for (const el of document.querySelectorAll(".mcard .when[data-at], .dp-item .when[data-at]")) { const t = shortTime(el.dataset.at); if (el.textContent !== t) el.textContent = t; } }, 30000);
   const grow = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
@@ -414,7 +465,7 @@ export function initDocSide(ctx) {
         openMenu(e.target.closest(".mc-more"), [
           ...(t.messages[0] && myMessage(t.messages[0]) ? [{ label: "Edit", icon: "edit", onSelect: () => startEdit(t, t.messages[0]) }] : []),
           { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${ctx.origin?.() || location.origin}${location.pathname}#comment-${t.id}`).then(() => toast("Link copied")) },
-          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete thread", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
+          ...(t.messages[0]?.author?.kind === "person" ? ["-", { label: "Delete comment", icon: "trash", danger: true, onSelect: () => deleteThread(t) }] : []),
         ], { align: "right" });
         return;
       }
@@ -517,6 +568,7 @@ export function initDocSide(ctx) {
     // A phone: the keyboard goes too, so the comment and its words show. The next tap in the doc brings it back.
     if (touchOnly()) { document.activeElement?.blur?.(); return; }
     E.root.focus({ preventScroll: true });
+    heard = tid || null;
     if (at) E.caret(E.blocks[at.bi2].id, at.end); else E.restoreSel();
   }
   // The spaces around suggested words don't show inside the quote marks; a suggestion of only a space or a line says so.
@@ -724,7 +776,7 @@ export function initDocSide(ctx) {
       try { const r = await replying(s.id, v, () => req("POST", `${base}/suggestions/${enc(s.id)}/replies`, { text: v })); Object.assign(s, r); refresh(); } catch (er) { giveBack(ta, s.id, v); toast(er.message, { error: true }); }
     };
     mentionBox(ta, people);
-    ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (sendsOnEnter(e)) { e.preventDefault(); post(); } });
+    ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (sendsOnEnter(e)) { e.preventDefault(); post(); } if (e.key === "Escape") { e.preventDefault(); closeCard(s.id); } });
     sendBox(ta, send, post);
     return el;
   }
@@ -733,17 +785,21 @@ export function initDocSide(ctx) {
   const own = ctx.own || ((fn) => fn(() => {}));
 
   async function decide(s, what) {
+    // Its card goes with the focus in it: on to the next suggestion, else back to the text.
+    const cards = () => [...margin.querySelectorAll(".mcard.sg")], at = cards().findIndex((x) => x.contains(document.activeElement));
+    const onward = () => { if (at >= 0) { const left = cards(), to = left[at] || left.at(-1); if (to) to.focus(); else backToDoc(); } };
     await flushSuggestions();
     const real = S.items.find((x) => x === s || x.id === s.id);
     if (!real) return;
-    if (real.id.startsWith("tmp-") && what === "reject" && mine(real)) { removeLocal(real); refresh(); toast("Rejected"); return; }
-    if (real.id.startsWith("tmp-") || S.sync.has(real.id) || real.refused) { toast("Not yet: this suggestion hasn't reached OpenRender", { error: true }); return; }
+    if (real.id.startsWith("tmp-") && what === "reject" && mine(real)) { removeLocal(real); refresh(); onward(); toast("Rejected"); return; }
+    if (real.id.startsWith("tmp-") || S.sync.has(real.id) || real.refused) { toast("This suggestion isn't saved yet. Try again in a moment", { error: true }); return; }
     await ctx.flush?.();
     try {
       await own(async (made) => made((await req("POST", `${base}/suggestions/${enc(real.id)}/${what}`, {}))?.hash));
       S.items = S.items.filter((x) => x.id !== real.id);
       if (S.active?.id === real.id) S.active = null;
       refresh();
+      onward();
       toast(what === "accept" ? "Accepted" : "Rejected");
     } catch (er) { toast(er.message, { error: true }); }
   }
@@ -776,7 +832,7 @@ export function initDocSide(ctx) {
     if (S.active?.kind === "sg" && !S.items.some((y) => y.id === S.active.id)) S.active = null;
     refresh(); renderPanel();
     const verb = what === "accept" ? "Accepted" : "Rejected";
-    toast(left ? `${verb} ${done}. ${left} couldn't be (their words changed): open them to look` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
+    toast(left ? `${verb} ${done}. ${left} couldn't be: their words changed. Open them to look.` : `${verb} ${done} suggestion${done === 1 ? "" : "s"}`, left ? { error: true } : {});
   }
 
   // On a phone the open comment is a sheet over the bottom of the screen: its words move up above it, not under it.
@@ -836,8 +892,10 @@ export function initDocSide(ctx) {
 
   // ---------- a new comment on the selected words
 
-  // bid: the chart or diagram it is about, when one is picked.
+  // bid: the chart or diagram it is about, when one is picked. With only a caret in a comment's or a suggestion's words: that one.
   function startComment(bid = null) {
+    const caret = bid ? null : E.getSel() || E.restoreSel(), here = caret?.collapsed ? markHere() : null;
+    if (here) { openCard(here.kind, here.id); return; }
     const art = bid ? E.indexOf(bid) : -1;
     // A draft whose words are gone (on this tab) moves to the words selected now, with what was typed in it.
     let carry = "";
@@ -872,7 +930,7 @@ export function initDocSide(ctx) {
     while (ib > ia && (!txt(ib) || e <= 0)) { ib--; e = txt(ib) ? len(ib) : -1; }
     if (!txt(ia) || !txt(ib) || s < 0 || e < 0) { toast("Comments go on words in paragraphs, headings and lists"); return; }
     const an = anchorSpan(B, ia, s, ib, e);
-    if (!an.quote.trim()) { toast("Select some words"); return; }
+    if (!an.quote.trim()) { toast("Select some words first"); return; }
     begin(an, { bi: ia, start: s, bi2: ib, end: e }, carry);
   }
   function begin(an, at, carry) {
@@ -1037,7 +1095,7 @@ export function initDocSide(ctx) {
       return;
     }
     e.preventDefault();
-    if (t === "insertParagraph" || t === "insertLineBreak") toast("In Suggesting mode, new lines are for Editing; switch with Editing ▾");
+    if (t === "insertParagraph" || t === "insertLineBreak") toast("Switch to Editing to start a new line");
   }
 
   function removeLocal(s) {
@@ -1133,15 +1191,26 @@ export function initDocSide(ctx) {
     const p = document.createElement("aside");
     p.className = "doc-panel";
     p.setAttribute("aria-label", "Comments");
-    S.panel = { el: p, kind: "comments", filter };
-    document.body.append(p);
+    S.panel = { el: p, kind: "comments", filter, from: document.activeElement };
+    show(p);
     document.body.classList.add("doc-panel-open");
     renderPanel();
     renderMargin();
   }
+  function show(p) {
+    p.addEventListener("keydown", (e) => { if (e.key === "Escape" && !menuOpen()) { e.preventDefault(); p.querySelector(".dp-close").click(); } });
+    document.body.append(p);
+  }
+  // Drawn again whole: the focus goes back to the button or the row at the same place.
+  function keepFocus(p) {
+    const all = () => [...p.querySelectorAll("button, a, .dp-item")], k = p.contains(document.activeElement) ? all().indexOf(document.activeElement) : -1;
+    return () => { if (k >= 0) (all()[k] || all()[0])?.focus({ preventScroll: true }); };
+  }
   function closePanel() {
     if (!S.panel) return;
-    S.panel.el.remove();
+    const { el, from } = S.panel, inIt = el.contains(document.activeElement);
+    el.remove();
+    if (inIt) (from?.isConnected && from !== document.body ? from : document.querySelector("#comments-btn"))?.focus();
     S.panel = null;
     document.body.classList.remove("doc-panel-open");
     ctx.onPanelClosed?.();
@@ -1154,7 +1223,7 @@ export function initDocSide(ctx) {
     const p = S.panel.el;
     // Drawn again on every change (a reply, a moved comment): the list keeps its scroll and the item in focus.
     const keepTop = p.querySelector(".dp-list")?.scrollTop || 0;
-    const focusId = p.contains(document.activeElement) ? document.activeElement.closest?.(".dp-item")?.dataset.tid : null;
+    const refocus = keepFocus(p), focusId = p.contains(document.activeElement) ? document.activeElement.closest?.(".dp-item")?.dataset.tid : null;
     const all = threads.comments().filter((t) => typeof t.anchor?.quote === "string");
     const counts = { open: all.filter((t) => !t.resolved).length, resolved: all.filter((t) => t.resolved).length, all: all.length };
     const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
@@ -1209,7 +1278,7 @@ export function initDocSide(ctx) {
           return;
         }
         aside();
-        activate("thread", t.id, true);
+        if (e.type === "keydown") openCard("thread", t.id, true); else activate("thread", t.id, true);
       };
       it.addEventListener("click", open);
       it.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === it) { e.preventDefault(); open(e); } });
@@ -1222,11 +1291,12 @@ export function initDocSide(ctx) {
       const sgGone = s.tab === ctx.tab() && !places.some((x) => x.kind === "sg" && x.id === s.id && (x.bid || x.ghost));
       it.innerHTML = `<div class="dp-where">${esc(tabName(s.tab))} · suggestion</div><div class="mc-head">${who(s.author, s.at)}</div>
         <div class="mc-text">${esc(sgParts(s).map(([k, v]) => (v.trim() ? `${k} “${v.trim().replace(/\s*\n\s*/g, " ")}”` : `${k} ${blank(v)}`)).join(" · "))}</div>${sgGone ? `<div class="dp-gone">Its words are no longer in the doc</div>` : ""}`;
-      it.addEventListener("click", async () => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); aside(); activate("sg", s.id, true); });
+      it.addEventListener("click", async (e) => { if (s.tab !== ctx.tab()) await ctx.goTab(s.tab); aside(); (e.detail ? activate : openCard)("sg", s.id, true); });      // (detail 0: pressed with a key)
       box.append(it);
     }
     p.querySelector(".dp-close").addEventListener("click", closePanel);
     for (const b of p.querySelectorAll("[data-f]")) b.addEventListener("click", () => { S.panel.filter = b.dataset.f; renderPanel(); });
+    refocus();
     if (S.panel.shown === S.panel.filter) {
       box.scrollTop = keepTop;
       if (focusId) box.querySelector(`.dp-item[data-tid="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
@@ -1242,8 +1312,8 @@ export function initDocSide(ctx) {
     const p = document.createElement("aside");
     p.className = "doc-panel history";
     p.setAttribute("aria-label", "Version history");
-    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null };
-    document.body.append(p);
+    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null, from: document.activeElement };
+    show(p);
     document.body.classList.add("doc-panel-open");
     await loadHistory();
   }
@@ -1259,7 +1329,7 @@ export function initDocSide(ctx) {
   function renderHistory() {
     const P = S.panel;
     if (!P || P.kind !== "history") return;
-    const p = P.el;
+    const p = P.el, refocus = keepFocus(p);
     const day = (iso) => {
       const d = new Date(iso), n = new Date();
       const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
@@ -1279,13 +1349,13 @@ export function initDocSide(ctx) {
         it.type = "button";
         it.className = "dp-item ver" + (P.open === v.id ? " on" : "");
         it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
-          <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}’s change` : `Put back ${esc(v.putBack)}’s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
+          <div class="mc-head"><span class="avatar" aria-hidden="true" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
+          ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
         it.addEventListener("click", () => showVersion(v));
         box.append(it);
       }
     } else {
-      if (!P.files.length) box.innerHTML = `<p class="dp-empty">Images, videos, and other files added to this document will appear here.</p>`;
+      if (!P.files.length) box.innerHTML = `<p class="dp-empty">Pictures, videos and other files in this doc show up here.</p>`;
       for (const f of P.files) {
         const it = document.createElement("a");
         it.className = "dp-item file";
@@ -1297,6 +1367,7 @@ export function initDocSide(ctx) {
     }
     p.querySelector(".dp-close").addEventListener("click", () => { ctx.closeVersion(); closePanel(); });
     for (const b of p.querySelectorAll("[data-h]")) b.addEventListener("click", () => { P.tab = b.dataset.h; renderHistory(); });
+    refocus();
   }
 
   async function showVersion(v) {
@@ -1318,7 +1389,7 @@ export function initDocSide(ctx) {
       for (const rel of Object.keys(data.pictures || {})) html = html.replaceAll(`"/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}"`, `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
       ctx.openVersion({
         v, tab, html,
-        summary: data.previous ? `${added} block${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
+        summary: data.previous ? `${added} part${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
         restore: async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
           catch (er) { toast(er.message, { error: true }); }
@@ -1335,9 +1406,9 @@ export function initDocSide(ctx) {
     d.setAttribute("aria-labelledby", "dx-title");
     const row = (f, label, badge, ok = true, note = "") => `<button type="button" class="dx-row" data-f="${f}" ${ok ? "" : "disabled"}><span class="dx-ic dx-${f}">${badge}</span><span class="dx-label">${label}${note ? `<span class="dx-note">${esc(note)}</span>` : ""}</span>${icon("download", 16)}</button>`;
     d.innerHTML = `<div class="dx-head"><h2 id="dx-title">Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="dx-sec">Download as</div>
+      <div class="dx-sec">Export as</div>
       ${row("docx", "Word", "W")}
-      ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Google Chrome or Chromium on this computer")}
+      ${row("pdf", "PDF", "PDF", !!info.export, info.export ? "" : "PDF needs Chrome or Chromium where OpenRender runs")}
       ${row("md", "Markdown", "M↓")}
       ${row("html", "HTML", "&lt;/&gt;")}
       ${row("txt", "Plain text", "Aa")}
@@ -1352,9 +1423,9 @@ export function initDocSide(ctx) {
       b.addEventListener("click", async () => {
         const f = b.dataset.f;
         await ctx.flush?.();
-        const busy = toast(f === "pdf" ? "Printing the PDF…" : "Exporting…", { ms: 60000 });
+        const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
         try {
-          const res = await fetch(`${base}/export?format=${f}${all ? "" : `&tab=${enc(ctx.tab())}`}`);
+          const res = await fetchExport(base, f, all ? null : ctx.tab());
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
           const cd = res.headers.get("content-disposition") || "";
           const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
@@ -1364,9 +1435,9 @@ export function initDocSide(ctx) {
           a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 4000);
           busy.remove();
-          if (!tellLeft(res, "What isn't in the file", "The rest came along. These didn't come along as they are:")) toast(`Downloaded ${name}`);
+          if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}`);
           d.close();
-        } catch (er) { busy.remove(); toast(`Not exported: ${er.message}`, { error: true }); }
+        } catch (er) { busy.remove(); toast(`Couldn't export it: ${er.message}`, { error: true }); }
       });
     }
     d.showModal();
@@ -1381,7 +1452,7 @@ export function initDocSide(ctx) {
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
     flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
     retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
-    setHideMargin(v) { S.hideMargin = v; renderMargin(); },
+    caretMoved, setHideMargin(v) { S.hideMargin = v; refresh(); },
     get panelKind() { return S.panel?.kind || null; },
   };
 }

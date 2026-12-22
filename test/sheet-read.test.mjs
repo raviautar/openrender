@@ -1,0 +1,120 @@
+// A CSV file's columns: which mark stands before the decimals, which part of a date is the day, what is a negative number.
+// Decided for a column, by a cell that proves it; what nothing proves is said, and what can't be told stays text.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readColumns, saidOf } from "../viewer/sheet-read.js";
+import { parseInput, toSerial, formatValue } from "../viewer/sheet-format.js";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { parseDelimited, toDelimited, copiedCell, pastedCell } from "../viewer/sheet-io.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { startServer } from "./helpers.mjs";
+
+// the values a column ends with in a sheet, as the import puts them there
+const column = (cells, locale = "en-US") => {
+  const read = readColumns([["Name"], ...cells.map((v) => [v])], locale);
+  return { v: read.rows.slice(1).map(([x]) => (x && typeof x === "object" ? x.v : parseInput(x, locale).v)), said: read.said };
+};
+
+test("a decimal comma is read when a cell of the column proves it, in any sheet", () => {
+  assert.deepEqual(column(["12,50", "3,125", "7,00", "980"]), { v: [12.5, 3.125, 7, 980], said: [] });
+  assert.deepEqual(column(["1.234,50", "2.500", "€ 980"]).v, [1234.5, 2500, 980]);
+  assert.deepEqual(column(["0,875", "1,250"]).v, [0.875, 1.25]);
+  assert.deepEqual(column(["1 234,50", "12 500"]).v, [1234.5, 12500]);
+  assert.deepEqual(column(["12,5 %", "-3,25 %"]).v, [0.125, -0.0325]);
+  // and a decimal point in a Dutch one
+  assert.deepEqual(column(["21.375", "21.5", "20"], "nl-NL"), { v: [21.375, 21.5, 20], said: [] });
+  assert.deepEqual(column(["1,234.50", "2,500"], "de-DE").v, [1234.5, 2500]);
+});
+
+test("a semicolon proves nothing, and what nothing proves is read as the sheet's language does, and said", () => {
+  const rows = parseDelimited("t;temp\n1;21.375\n2;21.5\n3;20");
+  assert.deepEqual(readColumns(rows).rows.map((r) => r[1]), ["temp", "21.375", "21.5", "20"]);
+  const a = column(["1.234", "2.500", "980"]);
+  assert.deepEqual(a.v, [1.234, 2.5, 980]);
+  assert.match(a.said[0], /Column A: the point in 1\.234 was read as the decimal mark/);
+  assert.deepEqual(column(["1.234", "2.500", "980"], "nl-NL").v, [1234, 2500, 980]);
+  assert.match(column(["1.234"], "nl-NL").said[0], /as the thousands mark/);
+});
+
+test("both marks in one column: what can be read two ways stays text", () => {
+  const a = column(["1,5", "2.5", "1.234", "40"]);
+  assert.deepEqual(a.v, [1.5, 2.5, "1.234", 40]);
+  assert.match(a.said[0], /both 1,5 and 1\.5, so 1\.234/);
+  // words with a figure between them prove nothing
+  assert.deepEqual(column(["2,5", "see page 4", "none", "n/a"]).v, ["2,5", "see page 4", "none", "n/a"]);
+  assert.deepEqual(column(["192.168.100.200", "10.0.0.1", "10.0.0.2"]).v, ["192.168.100.200", "10.0.0.1", "10.0.0.2"]);
+});
+
+test("dates: one order for the column, and text when two cells prove the opposite", () => {
+  const d = (y, m, day) => toSerial(y, m, day);
+  assert.deepEqual(column(["01/02/2026", "13/02/2026", "03/05/2026"]).v, [d(2026, 2, 1), d(2026, 2, 13), d(2026, 5, 3)]);
+  assert.deepEqual(column(["01/02/2026", "02/13/2026"], "en-GB").v, [d(2026, 1, 2), d(2026, 2, 13)]);
+  const both = column(["01/02/2026", "13/02/2026", "02/13/2026"]);
+  assert.deepEqual(both.v, ["01/02/2026", "13/02/2026", "02/13/2026"]);
+  assert.match(both.said[0], /stay text/);
+  const none = column(["01/02/2026", "03/04/2026"]);
+  assert.deepEqual(none.v, [d(2026, 1, 2), d(2026, 3, 4)]);
+  assert.match(none.said[0], /01\/02\/2026 was read with the month first/);
+  // with points the day always comes first, and a version is no date
+  assert.deepEqual(column(["01.02.2026", "10.1.12"]).v, [d(2026, 2, 1), "10.1.12"]);
+  assert.equal(parseInput("10.1.12", "de-DE").v, d(2012, 1, 10));
+});
+
+test("negatives: brackets, a printed minus sign; a note and an area code stay text", () => {
+  assert.equal(parseInput("\u2212300").v, -300);
+  assert.equal(parseInput("\u22125%").v, -0.05);
+  for (const t of ["(020)", "(1)", "500-", "1.234,567", "0,875"]) assert.equal(parseInput(t).v, t);
+  assert.deepEqual(column(["700", "(5)", "1,200", "(500)"]).v, [700, -5, 1200, -500]);
+  assert.deepEqual(column(["see (1)", "(1)", "(2)"]).v, ["see (1)", "(1)", "(2)"]);
+  assert.deepEqual(column(["(020)", "(030)"]).v, ["(020)", "(030)"]);
+  const a = column(["500-", "20"]); assert.deepEqual(a.v, ["500-", 20]); assert.match(a.said[0], /500- stays text/);
+});
+
+test("our own formats with brackets come back from our own CSV", () => {
+  const fmts = ["$#,##0.00;($#,##0.00)", "#,##0;(#,##0)"], values = [-1234.57, 20, -5, 900];
+  for (const f of fmts) {
+    const text = toDelimited([["n"], ...values.map((v) => [formatValue(v, f).text])]), got = column(parseDelimited(text).slice(1).map((r) => r[0]));
+    assert.deepEqual(got.v, f.includes("$") ? values : [-1235, 20, -5, 900]);
+  }
+});
+
+test("an import says what it could not be sure of, and a filled range reads its columns the same way", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "In" }) })).json();
+    const r = S.app.sheets.importFile(id, Buffer.from("Shop;Price;Date\nA;12,50;13/02/2026\nB;3,125;01/02/2026\nC;7,00;02/02/2026\n"), { format: "csv", name: "in.csv" });
+    assert.equal(r.note, undefined);
+    const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;
+    assert.deepEqual(rows.map((x) => [x.Price, x.Date]), [[12.5, "2/13/2026"], [3.125, "2/1/2026"], [7, "2/2/2026"]]);
+    assert.match(S.app.sheets.importFile(id, Buffer.from("a,b\n1,1.234\n2,2.500\n"), { format: "csv", name: "b.csv" }).note, /Column B: the point in 1\.234/);
+  } finally { await S.stop(); }
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  const { results } = applySheetOps(m, [{ op: "source.add", at: "B2", kind: "file", name: "p.csv", values: [["Price", "Day"], ["12,50", "01/02/2026"], ["3,125", "03/04/2026"]] }]);
+  const e = createEngine(m);
+  assert.deepEqual([e.value("s1", 2, 1), e.value("s1", 3, 1)], [12.5, 3.125]);
+  assert.match(saidOf(results[0].said), /Column B: 01\/02\/2026 was read with the month first/);
+  // the cell's own look stays when it is filled again
+  applySheetOps(m, [{ op: "cells.format", range: "B3:B4", fmt: "$#,##0.00" }, { op: "source.fill", source: results[0].id, values: [["Price", "Day"], ["1,5", "x"], ["2,5", "y"]] }]);
+  assert.deepEqual([m.sheets.s1.cells.B3.fmt, m.sheets.s1.cells.B3.v], ["$#,##0.00", 1.5]);
+});
+
+test("a number without a format goes out whole: to an agent, in a CSV and from one sheet to another", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "Big" }) })).json();
+    S.app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [[123456789012, 1234567.891234, "=0.1+0.2", { v: 19.6, fmt: "$#,##0" }, "x", true]] }], { author: { name: "t", email: "t@x" } });
+    const want = ["123456789012", "1234567.891234", "0.3", "$20", "x", "TRUE"];
+    assert.deepEqual(S.app.sheets.values(id, {}).rows[0], want);
+    assert.equal(String(S.app.sheets.exportFile(id, "csv").body).trim(), want.join(","));
+  } finally { await S.stop(); }
+});
+
+test("copied cells carry their values beside what they show", () => {
+  const cell = (v, fmt) => copiedCell(v, fmt);
+  for (const [v, fmt] of [[19.6, "$#,##0"], [123456789012, undefined], ["007", undefined], ["=A1", undefined], [true, undefined]]) {
+    const td = cell(v, fmt), a = Object.fromEntries([...td.matchAll(/ data-or-(v|f)="([^"]*)"/g)].map((m) => [m[1], m[2].replace(/&quot;/g, '"').replace(/&amp;/g, "&")]));
+    assert.deepEqual(pastedCell(a.v ?? null, a.f ?? null), fmt ? { v, fmt } : { v });
+  }
+  assert.equal(copiedCell(null), "");
+  for (const bad of [null, "", "{}", "[1]", "x", "1e999"]) assert.equal(pastedCell(bad, "0"), null);
+});

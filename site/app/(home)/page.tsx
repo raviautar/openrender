@@ -121,7 +121,7 @@ export default function Home() {
               </CtaLink>
             </div>
             <div className="hm-signin" aria-hidden="true">
-              <span className="hm-signin-title">Sign in to OpenRender</span>
+              <span className="hm-signin-title">Welcome to OpenRender</span>
               <span className="hm-signin-btn">
                 <b className="hm-g">G</b> Continue with Google
               </span>
