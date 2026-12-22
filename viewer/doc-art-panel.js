@@ -433,8 +433,17 @@ export function initDocArt(ctx) {
     }
     status(); place();
   }
-  // Called after the editor drew a block again.
-  function drawn() { mark(); sync(); if (P) place(); }
+  // Called after the editor drew a block again. The open panel follows at once; which block is picked is looked at once
+  // for a run of draws, when they are all done: reading the selection makes the browser lay the page out, and once per
+  // block that was a layout per block (opening a doc of 1,400 blocks with 200 comments took 2.5 s of it).
+  let soon = false;
+  function drawn() {
+    sync();
+    if (P) place();
+    if (soon) return;
+    soon = true;
+    queueMicrotask(() => { soon = false; mark(); });
+  }
 
   document.addEventListener("pointerdown", (e) => {
     if (!P || P.el.contains(e.target) || e.target.closest?.(".menu, .toast, dialog, .mcard, .doc-dock")) return;

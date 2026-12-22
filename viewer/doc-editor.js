@@ -286,11 +286,12 @@ export function createEditor(root, opts = {}) {
   const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : notesIn(b).map((r) => E.fnNum?.get(r.id)).join(","));
   const sigOf = (b) => `${blockKey(b)}|${isOpen(b) ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
 
-  // Draw a block again; a caret inside it stays at the same offset.
-  function draw(b) {
+  // Draw a block again; a caret inside it stays at the same offset. own: the caller keeps the caret itself (reading the
+  // selection lays the page out, once per block when many are drawn).
+  function draw(b, { own = false } = {}) {
     const old = E.els.get(b.id);
-    const gs = getSelection();
-    const had = old && gs.rangeCount && old.contains(gs.anchorNode) ? getSel() : null;
+    const gs = own ? null : getSelection();
+    const had = !own && old && gs.rangeCount && old.contains(gs.anchorNode) ? getSel() : null;
     const el = renderBlock(b);
     if (old && old.parentNode === root) old.replaceWith(el);
     E.els.set(b.id, el);
@@ -2065,12 +2066,13 @@ export function createEditor(root, opts = {}) {
     E.decos = map;
     const sel = getSel();
     const focused = sel && (root.contains(document.activeElement) || document.activeElement === root);
-    let touched = false;
+    let touched = false, hit = false;
     for (const b of E.blocks) {
       const el = E.els.get(b.id);
-      if (el && b.id !== here && el._sig !== sigOf(b)) { draw(b); touched = true; }
+      if (el && b.id !== here && el._sig !== sigOf(b)) { draw(b, { own: true }); touched = true; hit ||= !!sel && (b.id === sel.a.bid || b.id === sel.f.bid); }
     }
-    if (touched) { numberAll(); applyVisibility(); if (focused && !here) setSel(sel.a, sel.f); }
+    // The caret put back once, after all of them (as each draw did for its own block, and always when the doc has focus).
+    if (touched) { numberAll(); applyVisibility(); if (sel && !here && (focused || hit)) setSel(sel.a, sel.f); }
   }
   // A suggestion has its id from the server: its words on the page go by it at once, so the caret in them is found by it.
   function renameMark(old, id) {
