@@ -1,0 +1,142 @@
+// Sort the rows of a block of a sheet by one column, so that nothing is damaged, whatever the block looks like.
+//
+// What must never happen: a row comes apart, a row is lost or doubled, or any formula anywhere in the book shows another
+// value after the sort (a total, a count, a SUMIF, a cell that points at one row). What may move are only whole rows,
+// and only among rows no formula tells apart:
+//   fixed   an empty row; a row with a formula that reads other rows of the block; a row a formula reads on its own
+//   edges   every range a formula reads is an edge: no row is sorted into it or out of it, so its sum stays
+//   unsure  a guess about what a row is: the names row when it may be data, a total typed as words and a number, a
+//           heading over a group, a sentence on the last row (a note). By default it stays where it is; the person sees which rows stay and
+//           can sort them too with one click (include).
+// The rows between fixed rows, edges and unsure rows are runs, each sorted on its own. Then the sort is made on a copy
+// first and every formula value, and every row, is compared with before: when anything would change, it isn't sorted
+// (danger says what).
+//
+//   planSort(model, sid, g, c, desc, {value, include}) -> {ops, runs, stays: [{r, why}], unsure: bool, danger?: [{at, was, now}]}
+//     g        the block, 0-based {r1, c1, r2, c2}; c the column sorted by (or [{col: "B", desc}, ...]); value(r, c) the engine's value
+//     include  the unsure rows are sorted too
+import { applySheetOps } from "./sheet-ops.js";
+import { createEngine } from "./sheet-engine.js";
+import { addr, parseAddr, refsIn, rangeText, colName } from "./sheet-formula.js";
+import { headed, TOTAL } from "./sheet-op-parts.js";
+
+const empty = (v) => v == null || v === "";
+
+export function planSort(model, sid, g, c, desc, { value, include = false } = {}) {
+  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid)?.name;
+  const filled = (r) => { let n = 0; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(r, k))) n++; return n; };
+  const words = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (empty(v)) continue; if (typeof v !== "string") return null; t.push(v); } return t; };
+  const stays = new Map();       // row -> why: what stays where it is, and the person is told
+  const fixed = new Set(), edges = new Set();
+
+  // ---- what the formulas of the whole book read in this block
+  for (const s of model.book.sheets) {
+    for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
+      if (!cell?.f) continue;
+      let refs; try { refs = refsIn(cell.f); } catch { continue; }
+      const p = parseAddr(a), here = s.id === sid && p.r >= g.r1 && p.r <= g.r2;
+      for (const x of refs) {
+        if ((x.sheet ?? s.name) !== name) continue;
+        const q = x.range;
+        if (q.c2 < g.c1 || q.c1 > g.c2 || q.r2 < g.r1 || q.r1 > g.r2) continue;
+        const others = q.r1 !== p.r || q.r2 !== p.r || s.id !== sid;
+        if (here && others) fixed.add(p.r);                                   // a total, a running balance: it stays
+        if (q.r1 === q.r2 && others) fixed.add(q.r1);                          // a row read on its own stays
+        else { edges.add(Math.max(q.r1, g.r1)); edges.add(Math.min(q.r2, g.r2) + 1); }      // nothing in or out of a range
+      }
+    }
+  }
+
+  // ---- the names and the title lines over them
+  let top = g.r1; while (top <= g.r2 && !filled(top)) top++;
+  let head = null, headSure = true;
+  const titles = [];
+  if (g.c2 > g.c1) while (top <= g.r2 && filled(top) === 1 && words(top)) titles.push(top++);
+  if (top <= g.r2 && words(top) && top < g.r2) {
+    const h = headed({ ...g, r1: top }, value);
+    if (h === "yes") head = top;
+    else if (h === "maybe") {
+      // names set apart in bold are names; otherwise it's a guess, and asked
+      let bold = true; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(top, k)) && !S.cells?.[addr(top, k)]?.s?.b) bold = false;
+      head = top; headSure = bold;
+    }
+  }
+  if (head != null) stays.set(head, headSure ? "names" : "names?");
+  // a line of words over certain names is a title; over anything else it may be a first row of the list ("Order cake")
+  for (const r of titles) stays.set(r, head != null && headSure ? "title" : "title?");
+  const from = head != null ? head + 1 : top;
+
+  // ---- the rows: blank and formula rows are fixed; totals in words and group headings are guesses
+  const rows = []; for (let r = from; r <= g.r2; r++) rows.push(r);
+  const counts = rows.map(filled).filter(Boolean).sort((a, b) => a - b), typical = counts[counts.length >> 1] || 0;
+  const blanks = rows.filter((r) => !filled(r));
+  for (const r of rows) {
+    const n = filled(r);
+    if (!n) { fixed.add(r); continue; }
+    if (fixed.has(r)) { stays.set(r, "formula"); continue; }
+    const said = []; let number = false;
+    for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (typeof v === "string") said.push(v); else if (typeof v === "number") number = true; }
+    if (TOTAL.test(said.join(" ")) && number && n < typical) { stays.set(r, "total?"); continue; }
+    // over a group after an empty row: one cell of words, with rows of more cells under it
+    const w = words(r);
+    // a sentence alone on the last row: a note under the list, or a long entry of it
+    if (w && n === 1 && typical >= 2 && r === g.r2 && r > from && /\S+\s+\S+\s+\S+/.test(w[0]) && w[0].length > 24) { stays.set(r, "note?"); continue; }
+    if (blanks.length && w && n === 1 && typical >= 2 && (r === from || !filled(r - 1)) && r < g.r2 && filled(r + 1) >= 2) stays.set(r, "heading?");
+  }
+  const unsure = [...stays.values()].some((w) => w.endsWith("?"));
+  const still = (r) => fixed.has(r) || (stays.has(r) && !(include && stays.get(r).endsWith("?")));
+  // with include, the unsure rows are sorted with the others; doubtful names and titles on top then sort too
+  let start = from; if (include) while (start - 1 >= g.r1 && stays.get(start - 1)?.endsWith("?")) start--;
+
+  // ---- runs: between what stays and the edges of ranges
+  const runs = [];
+  let run = [];
+  const end = () => { if (run.length > 1) runs.push([run[0], run.at(-1)]); run = []; };
+  for (let r = start; r <= g.r2; r++) {
+    if (edges.has(r)) end();
+    if (still(r)) { end(); continue; }
+    run.push(r);
+  }
+  end();
+  const by = Array.isArray(c) ? c : [{ col: colName(c), desc }];
+  const ops = runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by }));
+  const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?") })), unsure };
+  if (!ops.length) return out;
+  const danger = dryRun(model, sid, g, runs, ops);
+  return danger.length ? { ...out, danger } : out;
+}
+
+// The sort made on a copy of the book: every formula shows what it showed, each row is still whole and there once.
+// What would change, or [].
+export function dryRun(model, sid, g, runs, ops) {
+  const copy = JSON.parse(JSON.stringify({ book: model.book, sheets: model.sheets }));
+  const before = createEngine(copy);
+  const formulas = [];
+  for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) formulas.push([s.id, a]);
+  const val = (e, s, a) => { const p = parseAddr(a), v = e.value(s, p.r, p.c); return v && typeof v === "object" ? JSON.stringify(v) : v ?? null; };
+  const was = new Map(formulas.map(([s, a]) => [`${s}!${a}`, val(before, s, a)]));
+  const moving = (r) => runs.some(([r1, r2]) => r >= r1 && r <= r2);
+  // a row by what is typed in it; its formulas by what they show
+  const print = (e, r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const cell = copy.sheets[sid].cells[addr(r, k)]; t.push(cell?.f ? "=" : JSON.stringify(cell?.v ?? null)); } return t.join("|"); };
+  const shows = (e, r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) if (copy.sheets[sid].cells[addr(r, k)]?.f) t.push(val(e, sid, addr(r, k))); return JSON.stringify(t); };
+  const rowsBefore = new Map();
+  for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) { const k = print(before, r); rowsBefore.set(k, [...(rowsBefore.get(k) || []), shows(before, r)]); }
+  try { applySheetOps(copy, ops, { engine: before }); } catch (e) { return [{ at: "", was: "", now: e.message }]; }
+  const after = createEngine(copy), danger = [];
+  for (const [s, a] of formulas) {
+    if (s === sid && moving(parseAddr(a).r)) continue;
+    const now = copy.sheets[s]?.cells[a]?.f ? val(after, s, a) : undefined;
+    if (now !== was.get(`${s}!${a}`)) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: was.get(`${s}!${a}`), now: now ?? "gone" });
+  }
+  for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) {
+    const k = print(after, r), list = rowsBefore.get(k);
+    if (!list?.length) { danger.push({ at: `row ${r + 1}`, was: "a row of the sheet", now: "a row that wasn't there" }); continue; }
+    const i = list.indexOf(shows(after, r));
+    if (i >= 0) { list.splice(i, 1); continue; }
+    // named by what the row says (“Total”), with the first value that would change
+    const was = JSON.parse(list[0]), now = JSON.parse(shows(after, r)), at = Math.max(0, was.findIndex((v, j) => v !== now[j]));
+    let label = null; for (let cc = g.c1; cc <= g.c2 && label == null; cc++) { const v = copy.sheets[sid].cells[addr(r, cc)]?.v; if (typeof v === "string" && v) label = v; }
+    danger.push({ at: label ? `“${label}”` : `row ${r + 1}`, was: was[at], now: now[at] });
+  }
+  return danger;
+}

@@ -8,8 +8,9 @@ import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
-import { headedBlock, sortOps } from "./sheet-lines.js";
-import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, sortPlan } from "./sheet-ops.js";
+import { headedBlock } from "./sheet-lines.js";
+import { planSort, dryRun } from "./sheet-sort.js";
+import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -625,25 +626,40 @@ export function createMenus(X) {
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
     if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
-    if (b.rows) { sortRows(b.rows, colIndex(col), desc); return; }
-    apply([{ op: "sort", range: b.range, header: b.header, by: [{ col, desc }] }]);
+    if (b.rows) { sortRows(b.rows, [{ col, desc }]); return; }
+    sortRange(b.range, b.header, [{ col, desc }]);
   }
-  // The rows of g sorted by column c, leaving titles, the names row, empty rows, notes and totals where they are
-  // (sortPlan): each run of data rows between them on its own, in one step that one undo takes back. Asks when the first
-  // row may be names or data.
-  async function sortRows(g, c, desc) {
+  // The rows of g sorted by `by`, so that nothing is damaged (viewer/sheet-sort.js): rows that formulas tell apart stay,
+  // no row goes into or out of a range a formula reads, and the sort is tried on a copy first: when a value anywhere
+  // would change, it isn't sorted. Rows that stay on a guess (the names, a total in words, a heading) are named, and one
+  // click sorts them too. One step that one undo takes back.
+  async function sortRows(g, by) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc);
-    let plan = sortOps(G.sheet(), g, value, c, desc);
-    if (plan.ask != null) {
-      const still = X.still(), said = [];
-      for (let cc = g.c1; cc <= g.c2 && said.length < 3; cc++) { const t = G.engine.show(G.sid, plan.ask, cc).text; if (t) said.push(`“${t}”`); }
-      const a = await confirmDialog({ title: `Is row ${plan.ask + 1} the names of the columns?`, body: `It reads ${said.join(", ")}. Names stay on top; a row of data is sorted with the others.`, confirm: "Keep on top", other: "Sort it too" });
+    let plan = planSort(G.model, G.sid, g, by, false, { value });
+    if (plan.unsure && !plan.danger) {
+      const still = X.still(), what = (r) => { const t = []; for (let cc = g.c1; cc <= g.c2 && t.length < 3; cc++) { const x = G.engine.show(G.sid, r, cc).text; if (x) t.push(x); } return `“${t.join(", ")}”`; };
+      const WHY = { names: "stays on top as the names", title: "stays on top as a title", total: "stays where it is as a total", heading: "stays on top of its group", note: "stays under the list as a note", formula: "stays: a formula in it reads other rows" };
+      const unsure = plan.stays.filter((x) => x.unsure), moving = plan.runs.reduce((n, [a, b]) => n + b - a + 1, 0);
+      const a = await confirmDialog({
+        title: moving ? `Sort ${moving} rows by ${by.map((x) => x.col).join(", ")}?` : "Sort these rows?",
+        body: unsure.map((x) => `Row ${x.r + 1}, ${what(x.r)}, ${WHY[x.why]}.`).join(" "),
+        confirm: moving ? "Sort" : "OK", other: unsure.length > 1 ? "Sort those rows too" : "Sort that row too",
+      });
       if (a === false || !still()) return;
-      plan = sortOps(G.sheet(), g, value, c, desc, a === true);
+      if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { value, include: true });
+      else if (!moving) return;
     }
-    if (!plan.ops.length) { toast("There is only one row here: nothing to sort"); return; }
+    if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${plan.danger[0].was != null && plan.danger[0].was !== "" ? ` from ${plan.danger[0].was} to ${plan.danger[0].now}` : ""}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
+    if (!plan.ops.length) { toast("There is only one row here that can move: nothing to sort"); return; }
     if (!apply(plan.ops)) return;
     if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
+  }
+  // A range someone selected, sorted as it is: only when no formula would show another value after.
+  function sortRange(range, header, by) {
+    const g = parseRange(range), r1 = header ? g.r1 + 1 : g.r1, ops = [{ op: "sort", range, header, by }];
+    const danger = g.r2 > r1 ? dryRun(G.model, G.sid, g, [[r1, g.r2]], ops) : [];
+    if (danger.length) { toast(`Not sorted: it would change ${danger[0].at.replace(/^.*!/, "")}${danger[0].was != null && danger[0].was !== "" ? ` from ${danger[0].was} to ${danger[0].now}` : ""}`, { error: true, ms: 12000 }); return; }
+    apply(ops);
   }
   function freezeItems() {
     const S = G.sheet();
@@ -772,7 +788,7 @@ export function createMenus(X) {
     const b = G.engine.bounds(G.sid);
     const fr = S.frozen?.rows || 0;
     if (b.rows <= fr + 1) return;
-    sortRows({ r1: fr, c1: 0, r2: b.rows - 1, c2: Math.max(0, b.cols - 1) }, c, desc);
+    sortRows({ r1: fr, c1: 0, r2: b.rows - 1, c2: Math.max(0, b.cols - 1) }, [{ col: colName(c), desc }]);
   }
 
   // ---------- tables
@@ -891,9 +907,11 @@ export function createMenus(X) {
   // Sort by several columns.
   function customSort(t = tableAt(G.sheet(), G.sel.r, G.sel.c)) {
     const b = t ? { table: t } : sortBlock();
-    const g = parseRange(t ? t.range : b.range);
-    const header = t ? t.header !== false : b.header;
-    const name = (c) => (header ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
+    const g = t ? parseRange(t.range) : b.rows || parseRange(b.range);
+    // the names row: the table's, the one the sort keeps on top (under any title), or the selection's first
+    const top = t ? (t.header !== false ? g.r1 : null) : b.rows ? planSort(G.model, G.sid, g, g.c1, false, { value: (r, c) => G.engine.value(G.sid, r, c) }).stays.find((x) => x.why === "names")?.r ?? null : b.header ? g.r1 : null;
+    const header = top != null;
+    const name = (c) => (header ? G.engine.show(G.sid, top, c).text : "") || `Column ${colName(c)}`;
     const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
     const was = t ? (X.mine.seen(t).sort || []).map((s) => ({ col: colIndex(s.col), desc: !!s.desc })).filter((s) => s.col >= g.c1 && s.col <= g.c2) : [];
     let by = was.length ? was : [{ col: Math.max(g.c1, Math.min(g.c2, G.sel.c)), desc: false }], w = t ? X.mine.who(t) : "all";
@@ -918,7 +936,8 @@ export function createMenus(X) {
       read(); d.close();
       if (bt.value !== "yes" || !still()) return;
       if (t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
-      else apply([{ op: "sort", ...(t ? { table: t.id } : { range: b.range, header }), by: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }]);
+      else if (b.rows) sortRows(b.rows, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
+      else sortRange(b.range, header, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
     d.showModal();
