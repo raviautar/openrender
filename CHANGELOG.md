@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
+- Docs on a phone: a diagram wider than the screen fades out at the side where there is more, so you can tell it scrolls.
 - Slides to PowerPoint: a list stays one text box with real bullets, levels and numbering, so Tab and Shift-Tab work there. Charts go as PowerPoint charts with their numbers, which Edit Data opens, also bars with a line over them (a target) and dates along the bottom; such a PowerPoint chart comes in again the same. Only a line over bars that show shares of a whole still goes as a picture, and the export says which. Capitals that come from the style go as a style, so the words underneath stay as you wrote them.
 - Importing a CSV takes the spaces off before and after the words in a cell, so " Utrecht" and "Utrecht" are one shop, and says how many. Dates like 03-04-2026 are read by their whole column: when one date proves the day comes first, they all do, and they show the way the file writes them. When none does, it asks whether 03-04-2026 is 3 April or 4 March before anything comes in.
 - A dashboard made from a sheet before 22 December whose totals are off (a total typed above its rows counted as a row, or the regions after an empty row left out) says so in one line, and Count again fixes how it counts while the page, with your changes to it, stays as it is. Nothing changes by itself, and Undo takes it back.
