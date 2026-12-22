@@ -558,10 +558,13 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     });
     let parts = [];
     const text = (p) => {
-      if (p.before == null && p.after == null) return "";
-      if (p.before == null) return `<p class="al-text"><ins>${esc(p.after)}</ins></p>`;
-      if (p.after == null) return `<p class="al-text"><del>${esc(p.before)}</del></p>`;
-      const [s, was, now, end] = middle(p.before, p.after);
+      // A doc's words as they read (p.shown), not their Markdown; only their look changed: said so.
+      const before = p.shown ? p.shown.before : p.before, after = p.shown ? p.shown.after : p.after;
+      if (before == null && after == null) return "";
+      if (before == null) return `<p class="al-text"><ins>${esc(after)}</ins></p>`;
+      if (after == null) return `<p class="al-text"><del>${esc(before)}</del></p>`;
+      if (before === after && p.before !== p.after) return `<p class="al-text">${esc(after.length > 320 ? after.slice(0, 300) + "…" : after)}</p><p class="al-sub">Only how it looks changed.</p>`;
+      const [s, was, now, end] = middle(before, after);
       const head = s.length > 160 ? "…" + s.slice(-150) : s, tail = end.length > 160 ? end.slice(0, 150) + "…" : end;
       return `<p class="al-text">${esc(head)}${was ? `<del>${esc(was)}</del>` : ""}${now ? `<ins>${esc(now)}</ins>` : ""}${esc(tail)}</p>`;
     };
