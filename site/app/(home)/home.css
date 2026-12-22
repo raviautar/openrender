@@ -79,7 +79,7 @@ body:has(.home) { background: #faf8f2; }
 .home .hm-h1 {
   font-family: var(--sans);
   font-weight: 600;
-  font-size: clamp(40px, 10.4vw, 132px);
+  font-size: clamp(40px, 10.4vw, 122px);
   line-height: 0.92;
   letter-spacing: -0.058em;
   margin: 0;
@@ -133,7 +133,7 @@ body:has(.home) { background: #faf8f2; }
 }
 @keyframes hm-draw { from { transform: scaleX(0); } to { transform: none; } }
 
-.home .hm-lead { font-size: 16px; line-height: 1.65; max-width: 38em; margin: clamp(28px, 3vw, 40px) 0 0; }
+.home .hm-lead { font-size: 16px; line-height: 1.65; max-width: 52em; margin: clamp(28px, 3vw, 40px) 0 0; }
 .home .hm-pause {
   border: 0;
   background: none;
