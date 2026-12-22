@@ -6,6 +6,7 @@ import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
 import { loadFrame, hear } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 let srv, T, app;
@@ -82,6 +83,28 @@ test("a blank row between regions: every region is counted, its subtotals and th
   assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  / East|Eva|100"), "Sales comes to 800 in all. The highest is South, with 400.");
   // a row put in a region later, with a note under the sheet: the dashboard reads on past the blank rows
   assert.equal(await lede("Region|Rep|Sales / North|Anna|120 / North|Bram|180 /  / South|Cees|150 / South|Dirk|250 /  /  / Notes", { later: [{ op: "rows.insert", at: 6, count: 1 }, { op: "cells.set", at: "A6", values: [["South", "Joe", 1000]] }] }), "Sales comes to 1,700 in all. The highest is South, with 1,400.");
+});
+
+test("a table the sheet made by itself while someone typed doesn't stop the dashboard at a blank row; one made on purpose says what it counts", async () => {
+  const typed = "Region|Rep|Amount / North|Ada|100 / South|Bo|200 /  / East|Cy|150 / West|Di|250";
+  // made by the sheet as the first rows were typed, or before 23 Dec without a mark: every region
+  for (const mark of [{ auto: true }, {}]) {
+    const p = await turned(typed, { ops: [{ op: "table.add", range: "A1:C3", ...mark }] });
+    assert.match(p.lede, /Amount comes to 700 in all/, JSON.stringify(mark));
+    assert.ok(!p.all(".note").some((e) => /Counts the table/.test(e.textContent)), JSON.stringify(mark));
+  }
+  // made on purpose: that table, and a line that says which rows it covers and what is under it
+  const own = await turned(typed, { ops: [{ op: "table.add", range: "A1:C3", own: true }] });
+  assert.match(own.lede, /Amount comes to 300 in all/);
+  assert.match(own.all(".note").map((e) => e.textContent).join(" "), /Counts the table A1:C3 on “Sheet1”; rows 5 to 6 under it, past an empty row, are not in it\./);
+  // named or filtered before 23 Dec: somebody's own too
+  assert.match((await turned(typed, { quick: true, ops: [{ op: "table.add", range: "A1:C3", name: "First two" }] })).lede, /300 in all/);
+  // naming a table the sheet made makes it the person's own
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: rowsOf(typed) }, { op: "table.add", range: "A1:C3", auto: true, id: "t1" }]);
+  assert.equal(m.sheets.s1.tables[0].auto, true);
+  applySheetOps(m, [{ op: "table.update", table: "t1", name: "Regions" }]);
+  assert.deepEqual([m.sheets.s1.tables[0].auto, m.sheets.s1.tables[0].own], [undefined, true]);
 });
 
 test("what stands under a table after a blank row and isn't more of its rows stays out", async () => {

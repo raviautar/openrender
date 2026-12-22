@@ -1136,7 +1136,7 @@ export async function startSheet(A, ctx) {
     if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, grow: true, range: rangeText({ ...tg, c2: c }) }]); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
-    if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
+    if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region), auto: true }]);
   }
   X.afterTyped = afterTyped;
 
