@@ -221,7 +221,10 @@ export function initDocSide(ctx) {
       const at = near || findAgain(was, blocks, want);
       // (Gone: where it was is kept, so Undo brings it back and it doesn't take to the same words elsewhere.)
       if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
-      const quote = (near ? near.moved : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      // Followed here to lines that now stand higher or lower (lines put in or taken out above it): its saved place
+      // goes along too, or a reload takes the same words in the line where it used to be.
+      const shifted = near && (want.hint !== at.bi || (want.to && want.to.hint !== at.bi2));
+      const quote = (near ? near.moved || shifted : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
       const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
       lastAt.set(t.id, { ...spotOf(blocks, at, lines ||= linesOf(blocks)), quote, orig: near ? was.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
