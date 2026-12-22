@@ -104,6 +104,7 @@ import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
+import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
@@ -2361,63 +2362,10 @@ function widenTotals(model, s, at, count, R) {
   }
 }
 
-// How to sort the rows of g (a whole sheet, or a block in it) without moving what isn't data. Rows that stay where they
-// are: a line of words or two over the table (its title), the row that names the columns, empty rows, a line with only
-// words in one cell (a note), and total rows (a formula over two or more rows above it in its own column, or a word for a
-// total on a row with fewer cells filled than the rows it adds up). The rows between those are runs, each sorted on its
-// own, so a SUM over a run, a chart over the table and a subtotal over its group count the same rows after.
+// How to sort the rows of g without moving what isn't data: the runs of data rows that sortLines finds (sheet-lines.js).
 //   -> {head: the names row or null, runs: [[r1, r2], ...], ask?: the row that may or may not name the columns}
-// value(r, c): what a cell gives. names: true or false once someone said whether that row names the columns.
 export function sortPlan(sheet, g, value, names) {
-  const empty = (v) => v == null || v === "";
-  const filled = (r) => { let n = 0; for (let c = g.c1; c <= g.c2; c++) if (!empty(value(r, c))) n++; return n; };
-  const words = (r) => { let n = 0, t = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (empty(v)) continue; if (typeof v !== "string") return null; n++; t.push(v); } return t; };
-  // the names: the first row of two or more cells, all words, over rows that have numbers under them
-  let head = null, ask = null, from = g.r1;
-  for (let r = g.r1; r <= g.r2; r++) {
-    const n = filled(r);
-    if (!n) continue;
-    const w = words(r);
-    if (n < 2) { if (w) continue; break; }          // a title over the table, or a lone number: the data start here
-    if (!w) { from = r; break; }
-    const h = headed({ ...g, r1: r }, value);
-    if (h === "yes" || (h === "maybe" && names === true)) { head = r; from = r + 1; } else if (h === "maybe" && names == null) { ask = r; from = r; } else from = r;
-    break;
-  }
-  if (head == null && ask == null) {
-    // no names: only the title lines over the first row with two cells stay
-    for (from = g.r1; from <= g.r2 && filled(from) < 2 && (words(from) || !filled(from)); from++);
-  }
-  const at = (r, c) => sheet.cells?.[addr(r, c)];
-  // a formula over two or more rows above it in its own column: SUM(F3:F11), =C4+C7+C10
-  const sums = (r) => {
-    for (let c = g.c1; c <= g.c2; c++) {
-      const f = at(r, c)?.f; if (!f) continue;
-      let refs; try { refs = refsIn(f); } catch { continue; }
-      const own = refs.filter((x) => !x.sheet && x.range.c1 <= c && x.range.c2 >= c && x.range.r2 < r);
-      if (own.some((x) => x.range.r2 > x.range.r1) || own.length > 1) return true;
-    }
-    return false;
-  };
-  const rows = [];
-  for (let r = from; r <= g.r2; r++) rows.push(r);
-  const counts = rows.map(filled).filter(Boolean).sort((a, b) => a - b), typical = counts[counts.length >> 1] || 0;
-  const stays = (r) => {
-    const n = filled(r);
-    if (!n) return true;
-    const w = words(r);
-    if (w && n === 1) return true;                                           // a note
-    if (sums(r)) return true;
-    const said = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (typeof v === "string") said.push(v); }
-    return TOTAL.test(said.join(" ")) && n < typical;
-  };
-  const runs = [];
-  let start = null;
-  for (const r of rows) {
-    if (stays(r)) { if (start != null && r - 1 > start) runs.push([start, r - 1]); start = null; }
-    else if (start == null) start = r;
-  }
-  if (start != null && g.r2 > start) runs.push([start, g.r2]);
+  const { head, runs, ask } = linesOf(sheet, g, value, names);
   return { head, runs, ...(ask != null ? { ask } : {}) };
 }
 
