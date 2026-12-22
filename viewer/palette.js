@@ -67,7 +67,8 @@ export function open(ctx = {}) {
   css();
   const S = { q: "", items: [], folders: [], found: null, rows: [], at: 0, places: [], loaded: false };
   const asker = createAsker();
-  const back = document.activeElement;
+  // Where the person was: the focus, and in a doc the caret too, so closing puts them back to go on typing there.
+  const back = document.activeElement, sel = globalThis.getSelection?.(), was = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
   const d = D = document.createElement("dialog");
   d.className = "palette";
   d.setAttribute("aria-label", "Search every render");
@@ -184,11 +185,20 @@ export function open(ctx = {}) {
   });
   d.querySelector(".pal-close").addEventListener("click", () => d.close());
   d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
-  d.addEventListener("close", () => { asker.stop(); d.remove(); D = null; if (document.activeElement === document.body) back?.focus?.({ preventScroll: true }); });
+  d.addEventListener("close", () => {
+    asker.stop(); d.remove(); D = null;
+    const now = document.activeElement;
+    if (now !== document.body && now !== back) return;
+    if (now !== back) back?.focus?.({ preventScroll: true });
+    // The browser gives the focus back but not the caret: without this a doc has the focus and no caret, and what is
+    // typed next goes nowhere.
+    if (was && back?.contains?.(was.startContainer) && back.contains(was.endContainer)) { const s = getSelection(); s.removeAllRanges(); s.addRange(was); }
+  });
 
   d.showModal();
   input.focus();
   draw();
+  if (ctx.typed) { input.value = ctx.typed; typed(); }          // typed while the palette was on its way (palette-key.js)
   api.list().then((items) => { S.items = items; S.loaded = true; if (D === d) draw({ keep: S.moved }); }).catch(() => {});
   fetch("/api/info").then((r) => r.json()).then((i) => {
     if (i.not) { ui.leaveOut?.(i.not); news = newRows(make); }
