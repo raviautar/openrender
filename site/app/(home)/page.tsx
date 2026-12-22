@@ -1,27 +1,16 @@
 import Link from "next/link";
 import { HomeHero } from "@/components/HomeHero";
 import { CtaLink } from "@/components/Swap";
-import { Icon } from "@/components/Icon";
 import { BigMark } from "@/components/Logo";
 import { AccountGone } from "@/components/AccountGone";
 import { posts } from "@/lib/posts";
 import { GITHUB } from "@/lib/site";
 
-const agents = ["Claude Code", "Claude Desktop", "Cursor", "Codex", "Windsurf", "Zed", "Any MCP client", "A shell script", "Plain HTTP"];
+// The ask from the install guide, and the link an agent sent back for it on a fresh clone.
+const ASK = "Make a sign-up flow for a running app in OpenRender.";
+const LINK = "http://localhost:4321/a/KJw3Ah64N1vB";
 
-const perks = [
-  { icon: "lock", title: "Only you can see it", body: "Hosted renders are locked to your account. Anyone else who opens the link is told it isn't theirs. To show someone, send an export." },
-  { icon: "users", title: "Edit at the same time", body: "You and your agent work on the same page at once, and neither one overwrites the other." },
-  { icon: "export", title: "Take it with you", body: "Every kind exports to the usual formats. Underneath it's plain JSON, HTML and Markdown." },
-  { icon: "heart", title: "Free and open", body: "MIT licensed. Local is free forever, hosted is free while it's in beta. No card, ever." },
-];
-
-const steps = [
-  "3 sections: Now, Next, Later",
-  "5 stickies, one per idea",
-  "2 arrows that follow along",
-  "1 comment answered and ticked off",
-];
+const MCP_URL = "https://openrender-site.vercel.app/api/mcp";
 
 export default function Home() {
   return (
@@ -29,119 +18,53 @@ export default function Home() {
       <AccountGone />
       <HomeHero />
 
-      {/* ---------- how it goes ---------- */}
+      {/* ---------- how it works ---------- */}
       <section className="hm-sec hm-col hm-split">
         <div className="hm-text">
-          <h2 className="hm-h2">Ask, watch, point at it.</h2>
+          <h2 className="hm-h2">How it works</h2>
           <p>
-            Say what you want in your own words. Your agent hands you a link before it starts, and the page fills in while you watch. Jump in and edit whenever you like.
+            You ask your agent for something. It makes it in OpenRender and sends you the link. Open it to watch it fill in, edit it yourself, or pin a comment for the agent.
           </p>
-          <p>Something off? Pin a comment right on it. Your agent reads it there, makes the change and ticks it off.</p>
-          <div className="hm-ctas">
-            <Link className="hm-btn hm-btn-line" href="/demo">
-              Watch the demo
-            </Link>
-            <Link className="hm-btn hm-btn-line" href="/install">
-              Install guide
-            </Link>
-          </div>
         </div>
-        <figure className="hm-term" aria-label="An example: asking an agent for a whiteboard">
-          <div className="hm-term-top">
-            <span className="hm-eyebrow">An example ask</span>
-            <span className="hm-live">
-              <i /> live
-            </span>
-          </div>
-          <p className="hm-ask">Make a whiteboard for launch week: Now, Next and Later.</p>
-          <p className="hm-reply">
-            On it. Here&apos;s your link, open it and watch.
-            <span className="hm-link">…/a/5fKq2</span>
-          </p>
-          <ul>
-            {steps.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ul>
+        <figure className="hm-askcard" aria-label="An ask, and the link the agent sends back">
+          <p className="hm-askcard-ask">{ASK}</p>
+          <p className="hm-askcard-link">↳ {LINK}</p>
         </figure>
       </section>
 
-      {/* ---------- agents ---------- */}
-      <section className="hm-sec">
-        <div className="hm-col hm-head-row">
-          <div>
-            <h2 className="hm-h2">Plays nicely with your agent.</h2>
-            <p>Anything that speaks MCP works. Scripts can use the CLI or plain HTTP.</p>
-          </div>
-          <Link className="hm-btn hm-btn-line hm-btn-sm" href="/agent-guide">
-            Agent guide
-          </Link>
-        </div>
-        <div className="hm-marquee" tabIndex={0} aria-label="Agents that work with OpenRender">
-          <ul className="hm-marquee-track">
-            {[...agents, ...agents].map((a, n) => (
-              <li key={n} className="hm-agent" aria-hidden={n >= agents.length}>
-                <Icon name={n % 3 === 0 ? "terminal" : n % 3 === 1 ? "plug" : "code"} />
-                {a}
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      {/* ---------- perks ---------- */}
+      {/* ---------- connect ---------- */}
       <section className="hm-sec hm-col">
-        <h2 className="hm-h2">Free, private and yours.</h2>
-        <div className="hm-perks">
-          {perks.map((p) => (
-            <div key={p.title} className="hm-perk">
-              <span className="hm-perk-icon">
-                <Icon name={p.icon} />
-              </span>
-              <h3>{p.title}</h3>
-              <p>{p.body}</p>
-            </div>
-          ))}
-        </div>
+        <h2 className="hm-h2">Connect your agent</h2>
+        <p>Works with Claude Code and any other agent that speaks MCP. Scripts can use the CLI or plain HTTP.</p>
+        <pre className="hm-code hm-code-light" aria-label="Connect Claude Code to hosted OpenRender">
+          <code>
+            <span className="hm-code-note"># Claude Code, with a token from your Connect page</span>
+            <span className="hm-cmd">claude mcp add --transport http openrender \</span>
+            <span>{"  "}{MCP_URL} \</span>
+            <span>{"  "}--header &quot;Authorization: Bearer ort_your_token&quot;</span>
+          </code>
+        </pre>
+        <Link className="hm-textlink" href="/install">
+          Other clients and the local setup: install guide
+        </Link>
       </section>
 
       {/* ---------- hosted or local ---------- */}
       <section className="hm-sec">
-        <div className="hm-col hm-head-row">
-          <h2 className="hm-h2">Online, or on your own laptop.</h2>
-          <Link className="hm-btn hm-btn-line hm-btn-sm" href="/hosted-vs-local">
-            Hosted vs local
-          </Link>
+        <div className="hm-col">
+          <h2 className="hm-h2 hm-h2-gap">Hosted or local</h2>
         </div>
         <div className="hm-homes">
           <div className="hm-home hm-home-hosted">
-            <div className="hm-home-text">
-              <h3>Hosted</h3>
-              <p>Sign in with Google, GitHub or an emailed link. No password to remember. Your renders live online, just for you, and open from anywhere.</p>
-              <CtaLink className="hm-btn hm-btn-ink" href="/signup">
-                Start free
-              </CtaLink>
-            </div>
-            <div className="hm-signin" aria-hidden="true">
-              <span className="hm-signin-title">Welcome to OpenRender</span>
-              <span className="hm-signin-btn">
-                <b className="hm-g">G</b> Continue with Google
-              </span>
-              <span className="hm-signin-btn">
-                <Icon name="github" /> Continue with GitHub
-              </span>
-              <span className="hm-signin-or">or</span>
-              <span className="hm-signin-btn hm-signin-mail">Email me a sign-in link</span>
-            </div>
+            <h3>Hosted</h3>
+            <p>Sign in with Google, GitHub or an emailed link. Your renders are private to your account. Free while in beta.</p>
+            <CtaLink className="hm-btn hm-btn-ink" href="/signup">
+              Sign up
+            </CtaLink>
           </div>
           <div className="hm-home hm-home-local">
-            <div className="hm-home-text">
-              <h3>Local</h3>
-              <p>One Node process on your own machine. Plain files on your disk, no account, no npm packages.</p>
-              <Link className="hm-btn hm-btn-cream" href="/local">
-                Run it locally
-              </Link>
-            </div>
+            <h3>Local</h3>
+            <p>One Node process on your machine. Your renders are plain files on your disk, and there&apos;s no account.</p>
             <pre className="hm-code" aria-label="Three commands to run OpenRender locally">
               <code>
                 <span className="hm-cmd">
@@ -158,19 +81,13 @@ export default function Home() {
 
       {/* ---------- blog ---------- */}
       <section className="hm-sec hm-col">
-        <div className="hm-head-row">
-          <h2 className="hm-h2">Fresh from the blog.</h2>
-          <Link className="hm-btn hm-btn-line hm-btn-sm" href="/blog">
-            All posts
-          </Link>
-        </div>
+        <h2 className="hm-h2 hm-h2-gap">Blog</h2>
         <div className="hm-posts">
           {posts.slice(0, 3).map((p, n) => (
             <Link key={p.slug} href={`/blog/${p.slug}`} className="hm-post">
               <span className="hm-post-art">
                 <img src={`/art/covers/cover-${n % 4}.svg`} alt="" />
               </span>
-              <span className="hm-chip">{p.tag}</span>
               <h3>{p.title}</h3>
               <span className="hm-post-meta">
                 {p.date} · {p.mins} min
@@ -178,23 +95,21 @@ export default function Home() {
             </Link>
           ))}
         </div>
+        <Link className="hm-textlink" href="/blog">
+          All posts
+        </Link>
       </section>
 
-      {/* ---------- try it ---------- */}
+      {/* ---------- get started ---------- */}
       <section className="hm-try">
         <div className="hm-col hm-try-in">
           <div>
-            <h2 className="hm-try-h">
-              Go on, ask for <span className="hm-scribble hm-scribble-light">something.</span>
-            </h2>
-            <p>Sign in with a click. Your agent does the pixel pushing, you bring the snacks. It's free.</p>
+            <h2 className="hm-try-h">Get started</h2>
+            <p>Sign up for the hosted version, or clone the repo and run it yourself. MIT licence.</p>
             <div className="hm-ctas">
               <CtaLink className="hm-btn hm-btn-cream" href="/signup">
-                Start free
+                Sign up
               </CtaLink>
-              <Link className="hm-btn hm-btn-ghost" href="/local">
-                Run it locally
-              </Link>
               <a className="hm-btn hm-btn-ghost" href={GITHUB}>
                 Code on GitHub
               </a>

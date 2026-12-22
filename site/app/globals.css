@@ -330,12 +330,6 @@ section { position: relative; }
 .window-body { position: relative; }
 .window-body img { width: 100%; height: auto; }
 
-/* marquee */
-.marquee { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
-.marquee-track { display: flex; gap: 56px; width: max-content; animation: slide 36s linear infinite; padding-block: 8px; }
-.marquee:hover .marquee-track { animation-play-state: paused; }
-.marquee-item { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; color: #cfd6f5; display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
-.marquee-item svg { width: 20px; height: 20px; opacity: 0.8; }
 @keyframes slide { to { transform: translateX(-50%); } }
 
 /* type tabs */
@@ -615,9 +609,7 @@ a.card:hover .icon, .card:hover .icon { transform: rotate(-8deg) scale(1.06); }
 .pw-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: #eef2fb; border-radius: 7px; padding: 6px 10px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .pw-toggle:hover { background: var(--baby); }
 .gs-alt { background: none; border: 0; padding: 0; justify-self: start; font-size: 14px; }
-.gs-trust { width: min(720px, 100%); }
-.gs-trust .marquee-item { color: var(--faint); font-size: 17px; }
-.gs-trust .eyebrow { margin-bottom: 14px; }
+.gs-trust { width: min(720px, 100%); margin: 0; text-align: center; color: var(--muted); font-size: 15px; }
 /* iPhone Safari zooms the page into a field under 16 px and leaves it there. */
 @media (pointer: coarse) { input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px !important; } }
 .field { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
@@ -685,7 +677,6 @@ a.card:hover .icon, .card:hover .icon { transform: rotate(-8deg) scale(1.06); }
 .tilt-card > .card { rotate: 1.2deg; transition: rotate 0.5s var(--ease); box-shadow: 0 30px 60px -36px rgba(29, 27, 94, 0.4); }
 .tilt-card:hover > .card { rotate: 0deg; }
 .sticker-note { position: absolute; top: -16px; right: -10px; padding: 7px 13px; border-radius: 999px; font-size: 13px; font-weight: 700; background: var(--lilac); border: 2px solid var(--ink); rotate: 6deg; box-shadow: 2px 2px 0 var(--ink); }
-.marquee-item:hover { color: #fff; }
 .faq-q:hover .plus { transform: rotate(90deg); }
 .post:hover .thumb > * { transform: scale(1.03) rotate(-0.5deg); }
 .final .h2 em { display: inline-block; }

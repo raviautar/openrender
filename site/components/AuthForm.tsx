@@ -24,7 +24,7 @@ const ERRORS: Record<string, string> = {
   google_failed: "Couldn't sign you in with Google. Try again, or use your email.",
   github_soon: "GitHub sign-in isn't ready yet. Use your email for now.",
   github_failed: "Couldn't sign you in with GitHub. Try again, or use your email.",
-  not_configured: "Sign-in isn't open yet. Come back soon.",
+  not_configured: "Sign-in isn't open yet.",
   session_ended: "You were signed out. Sign in to go on where you left off.",
   email_unavailable: "Couldn't send the email. Try again in a minute.",
 };
@@ -160,8 +160,8 @@ export function AuthForm() {
       <h1 className="gs-title">Welcome to OpenRender</h1>
       {/* Here from a render's link: say up front that it opens only for the account that made it. */}
       <p className="gs-sub">{next?.startsWith("/a/")
-        ? "Sign in to open that render. Renders are private, so it opens only for the account that made it."
-        : "Sign in or make a free account, all in one. No password, and only you can see your renders."}</p>
+        ? "Sign in to open that render. A render opens only for the account that made it."
+        : "Sign in, or make an account with the same buttons. There's no password, and your renders are private to your account."}</p>
 
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
@@ -208,10 +208,10 @@ export function AuthForm() {
         </>
       )}
 
-      {none && <div className="notice ok">Sign-in isn't open yet. Come back soon.</div>}
+      {none && <div className="notice ok">Sign-in isn't open yet.</div>}
 
       <p className="gs-fine">
-        Carrying on means you're fine with the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy</Link> notes.
+        By continuing you agree to the <Link href="/terms">terms</Link> and the <Link href="/privacy">privacy</Link> policy.
       </p>
     </div>
   );

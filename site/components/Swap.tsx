@@ -16,7 +16,7 @@ export function Swap({ out, in: inside }: { out: ReactNode; in?: ReactNode }) {
 }
 
 /**
- * A call to action that knows the visitor: "Start free" (to /signup) becomes "Your renders", and a sign-in link
+ * A call to action that knows the visitor: "Sign up" (to /signup) becomes "Your renders", and a sign-in link
  * becomes the `signedIn` fallback or disappears.
  */
 export function CtaLink({

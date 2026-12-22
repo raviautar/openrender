@@ -19,7 +19,7 @@ export function Footer({ plain = false }: { plain?: boolean } = {}) {
         <div className="footer-cols-head eyebrow">Products</div>
         <div className="products">
           <Swap
-            out={<ProductHosted href="/signup" go="Start free ›" />}
+            out={<ProductHosted href="/signup" go="Sign up ›" />}
             in={<ProductHosted href="/renders" go="Open your renders ›" />}
           />
           <Link href="/local" className="product">
@@ -28,7 +28,7 @@ export function Footer({ plain = false }: { plain?: boolean } = {}) {
             </span>
             <span>
               <strong>OpenRender Local</strong>
-              <span className="desc">One Node process on your own laptop. Plain files, no account, no fuss.</span>
+              <span className="desc">One Node process on your machine. Plain files, no account.</span>
               <span className="go">Install it ›</span>
             </span>
           </Link>
@@ -56,7 +56,7 @@ export function Footer({ plain = false }: { plain?: boolean } = {}) {
         )}
         <div className="footer-base">
           <nav aria-label="Legal">
-            <span>© 2026 OpenRender · MIT licensed · made by agents, cheered on by humans</span>
+            <span>© 2026 OpenRender · MIT licence</span>
             {legal.map((l) => (
               <Link key={l.href} href={l.href}>
                 {l.label}
@@ -81,7 +81,7 @@ function ProductHosted({ href, go }: { href: string; go: string }) {
       </span>
       <span>
         <strong>OpenRender Hosted</strong>
-        <span className="desc">Your renders online, wherever you are, for your eyes only.</span>
+        <span className="desc">Your renders online, private to your account.</span>
         <span className="go">{go}</span>
       </span>
       <span className="badge">New</span>

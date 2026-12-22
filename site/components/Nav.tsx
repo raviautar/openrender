@@ -119,7 +119,7 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
   }, [activeToggle]);
 
   const initial = (session?.email || "?").slice(0, 1).toUpperCase();
-  // On the sign-in card the card is the call to action, so the nav offers neither Sign in nor Start free there.
+  // On the sign-in card the card is the call to action, so the nav offers neither Sign in nor Sign up there.
   const onCard = path === "/signin" || path === "/signup";
 
   return (
@@ -151,7 +151,7 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
                   <Wave>Sign in</Wave>
                 </Link>
                 <Link href="/signup" className="btn btn-primary btn-sm">
-                  <Wave>Start free</Wave>
+                  <Wave>Sign up</Wave>
                 </Link>
               </>} in={<>
                 <Link href="/renders" className="btn btn-primary btn-sm">
@@ -190,7 +190,7 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
             out={
               !onCard && (
                 <Link href="/signup" className="btn btn-primary btn-sm nav-mobile-cta">
-                  Start free
+                  Sign up
                 </Link>
               )
             }
@@ -212,7 +212,7 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
       <div className={`sheet-scrim${open ? " open" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
       <div className={`sheet${open ? " open" : ""}`} aria-hidden={!open} style={{ top: sheetTop, maxHeight: `calc(100dvh - ${sheetTop + 12}px)` }}
         onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
-        {[{ label: "Hosted renders", href: "/" }, { label: "Run it locally", href: "/local" }, ...mainNav].map((l) => (
+        {[{ label: "Hosted", href: "/" }, { label: "Run it locally", href: "/local" }, ...mainNav].map((l) => (
           <Link key={l.href} href={l.href} className="big" tabIndex={open ? 0 : -1}>
             {l.label}
           </Link>
@@ -220,7 +220,7 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
         <div className="sheet-cta">
           <Swap out={!onCard && <>
               <Link href="/signup" className="btn btn-primary btn-block" tabIndex={open ? 0 : -1}>
-                Start free
+                Sign up
               </Link>
               <Link href="/signin" className="btn btn-ghost btn-block" tabIndex={open ? 0 : -1}>
                 Sign in

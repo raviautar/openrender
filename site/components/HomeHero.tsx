@@ -7,13 +7,13 @@ type Kind = { word: string; name: string; tag: string; line: string; img: string
 
 /** One card per kind of render, in the order the headline names them. `hl` is the marker behind the word up top. */
 const kinds: Kind[] = [
-  { word: "a design.", name: "Design", tag: "Prototypes", line: "Artboards with real HTML inside. Click through them like the real thing.", img: "/media/design.webp", alt: "A design with four phone screens and a comment thread", bg: "#3d6df2", ink: "#fff", hl: "#cbdaff" },
-  { word: "a whiteboard.", name: "Whiteboard", tag: "Planning", line: "Stickies, shapes and arrows that actually follow along.", img: "/media/whiteboard.webp", alt: "A whiteboard with stickies in Now, Next and Later", bg: "#f5d35b", ink: "#1b1709", hl: "#ffe58c" },
-  { word: "a doc.", name: "Doc", tag: "Writing", line: "One doc, two writers. Your agent suggests, you accept.", img: "/media/doc.webp", alt: "A doc with tabs and suggestions", bg: "#1f4a3d", ink: "#f4f1e8", hl: "#c9e2d6" },
+  { word: "a design.", name: "Design", tag: "Prototypes", line: "Artboards made of HTML. Click through them like a prototype.", img: "/media/design.webp", alt: "A design with four phone screens and a comment thread", bg: "#3d6df2", ink: "#fff", hl: "#cbdaff" },
+  { word: "a whiteboard.", name: "Whiteboard", tag: "Planning", line: "Stickies, shapes, sections and arrows that stay attached.", img: "/media/whiteboard.webp", alt: "A whiteboard with stickies in Now, Next and Later", bg: "#f5d35b", ink: "#1b1709", hl: "#ffe58c" },
+  { word: "a doc.", name: "Doc", tag: "Writing", line: "Your agent suggests edits, and you accept or reject them.", img: "/media/doc.webp", alt: "A doc with tabs and suggestions", bg: "#1f4a3d", ink: "#f4f1e8", hl: "#c9e2d6" },
   { word: "slides.", name: "Slides", tag: "Pitches", line: "Ten layouts, speaker notes and a presenter view.", img: "/media/deck.webp", alt: "A slide deck with a purple title slide", bg: "#7b61ff", ink: "#fff", hl: "#dcd3ff" },
-  { word: "a sheet.", name: "Sheet", tag: "Numbers", line: "A quick grid with 508 functions, charts and pivots.", img: "/media/sheet.webp", alt: "A sheet of weekly runs with a bar chart", bg: "#bfe0c9", ink: "#12261a", hl: "#cdebd7" },
+  { word: "a sheet.", name: "Sheet", tag: "Numbers", line: "508 functions, charts and pivot tables.", img: "/media/sheet.webp", alt: "A sheet of weekly runs with a bar chart", bg: "#bfe0c9", ink: "#12261a", hl: "#cdebd7" },
   { word: "a dashboard.", name: "Dashboard", tag: "Metrics", line: "Every number shows where it came from.", img: "/media/dash.webp", alt: "A dashboard where every number shows its source", bg: "#141a2e", ink: "#e9ecf7", hl: "#cfd6ec" },
-  { word: "a design system.", name: "Design system", tag: "Brand", line: "Colours, type and components in one spot.", img: "/media/ds.webp", alt: "A design system with colours, type and components", bg: "#f08462", ink: "#22100a", hl: "#ffd2c2" },
+  { word: "a design system.", name: "Design system", tag: "Brand", line: "Colours, type and components your designs and slides use.", img: "/media/ds.webp", alt: "A design system with colours, type and components", bg: "#f08462", ink: "#22100a", hl: "#ffd2c2" },
 ];
 
 const said = `Ask for ${kinds.slice(0, -1).map((k) => k.word.replace(".", "")).join(", ")} or ${kinds.at(-1)!.word} Watch it render.`;
@@ -130,7 +130,7 @@ export function HomeHero() {
           </span>
         </h1>
         <p className="hm-lead">
-          Your agent builds it while you watch, and you jump in whenever you like.{" "}
+          Open source (MIT) designs, whiteboards, docs, slides, sheets and dashboards that your coding agent reads and writes over MCP.{" "}
           <button type="button" className="hm-pause" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
             {paused ? "Play the words" : "Pause the words"}
           </button>
