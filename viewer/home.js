@@ -61,6 +61,7 @@ syncThemeButton();
 setMode();
 refresh();
 flashFromArtifact();
+dataNote();
 onEvents(() => scheduleRefresh(), () => refresh());
 setInterval(() => { if (!S.renaming) render(); }, 60000);   // "2m ago" keeps moving
 
@@ -985,4 +986,15 @@ function bind() {
   });
   window.addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
   window.addEventListener("blur", closeMenu);
+}
+
+// Other folders on this machine with renders in them (server.mjs dataFolders): said under the heading, so renders kept
+// elsewhere never seem gone. Nothing is moved; the line says how to open those.
+async function dataNote() {
+  const d = (await fetch("/api/info").then((r) => r.json()).catch(() => null))?.data;
+  const el = $("#data-note");
+  if (!d?.others?.length || !el) return;
+  const each = d.others.map((o) => `<code>${esc(o.dir)}</code> (${o.renders} render${o.renders === 1 ? "" : "s"})`).join(" and ");
+  el.innerHTML = `These are the renders in <code>${esc(d.dir)}</code>. More are kept in ${each}: start OpenRender with <code>OPENRENDER_DATA</code> set to ${d.others.length === 1 ? "that folder" : "one of those"} to open them.`;
+  el.hidden = false;
 }

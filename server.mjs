@@ -6,7 +6,8 @@
 // Environment
 //   PORT                     the port, when none is given
 //   OPENRENDER_DATA          the data folder: artifacts, the trash, pins of pulled canvases
-//                            (default ./data in a clone, ~/.openrender/data in an installed plugin)
+//                            (default ~/.openrender/data, however it was installed; a clone whose ./data holds
+//                            renders from before keeps using that. dataFolders() below)
 //   OPENRENDER_CANVASES      the pulled canvases (default ./canvases), shown read-only
 //   OPENRENDER_PUBLIC_URL    the address people open, when it is not http://localhost:<port> (a proxy, say)
 //   OPENRENDER_ALLOWED_HOSTS more names to answer to, split by commas ("box.local, box.local:8080"). Otherwise only
@@ -32,17 +33,39 @@ export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 export const HOST = "127.0.0.1";
 export const DEFAULT_PORT = 4321;
 
-// Where artifacts live when OPENRENDER_DATA is not set. An installed plugin sits in a cache folder that an update
-// replaces, so its data goes to the home folder instead. A plugin installed while this was Open Artifacts
-// keeps using ~/.open-artifacts/data until ~/.openrender exists.
-export function defaultDataDir(root = ROOT) {
-  if (process.env.OPENRENDER_DATA) return path.resolve(process.env.OPENRENDER_DATA);
-  if (root.split(path.sep).join("/").includes("/.claude/plugins/")) {
-    const old = path.join(os.homedir(), ".open-artifacts", "data");
-    if (!fs.existsSync(path.join(os.homedir(), ".openrender")) && fs.existsSync(old)) return old;
-    return path.join(os.homedir(), ".openrender", "data");
-  }
-  return path.join(root, "data");
+// Where renders live when OPENRENDER_DATA is not set: one folder, ~/.openrender/data, however OpenRender was put on the
+// machine (the plugin, a clone, npm link), so the plugin's agent, a clone's agent and the page all see the same renders.
+// Two kinds of folder from before keep being used, and nothing is ever moved:
+//   - a clone whose own data/ holds renders (or a trash) keeps using it: until 23 Dec 2026 a clone kept them there;
+//   - ~/.open-artifacts/data, while ~/.openrender isn't there: a plugin installed while this was Open Artifacts.
+// An installed plugin sits in a cache folder that an update replaces, so its own data/ is never one of them.
+const isPlugin = (root) => root.split(path.sep).join("/").includes("/.claude/plugins/");
+const entries = (dir) => { try { return fs.readdirSync(dir).filter((n) => !n.startsWith(".")).length; } catch { return 0; } };
+// How many renders a data folder holds (its artifacts/ folders).
+export const rendersIn = (dir) => entries(path.join(dir, "artifacts"));
+const holdsRenders = (dir) => rendersIn(dir) > 0 || entries(path.join(dir, "trash")) > 0;
+
+// {dir: the folder used, why: "env" | "clone" | "home", others: [{dir, renders}]: the other places renders are kept on
+// this machine, to say so (none when OPENRENDER_DATA chose: whoever set it knows)}.
+export function dataFolders(root = ROOT, { env = process.env, home = os.homedir() } = {}) {
+  const clone = isPlugin(root) ? null : path.join(root, "data");
+  const old = path.join(home, ".open-artifacts", "data");
+  const mine = !fs.existsSync(path.join(home, ".openrender")) && fs.existsSync(old) ? old : path.join(home, ".openrender", "data");
+  if (env.OPENRENDER_DATA) return { dir: path.resolve(env.OPENRENDER_DATA), why: "env", others: [] };
+  const dir = clone && holdsRenders(clone) ? clone : mine, why = dir === clone ? "clone" : "home";
+  const others = [...new Set([clone, mine, old].filter((d) => d && path.resolve(d) !== path.resolve(dir)))]
+    .map((d) => ({ dir: d, renders: rendersIn(d) })).filter((o) => o.renders > 0);
+  return { dir, why, others };
+}
+export const defaultDataDir = (root = ROOT, opts) => dataFolders(root, opts).dir;
+
+// ~ for the home folder, in what a person reads.
+export const shortPath = (p, home = os.homedir()) => (home && (p === home || p.startsWith(home + path.sep)) ? "~" + p.slice(home.length) : p);
+// One line on the other folders with renders in them, or "".
+export function othersLine(others, home = os.homedir()) {
+  if (!others?.length) return "";
+  const each = others.map((o) => `${shortPath(o.dir, home)} (${o.renders} render${o.renders === 1 ? "" : "s"})`).join(" and ");
+  return `Renders are also kept in ${each}. To use ${others.length === 1 ? "that folder" : "one of those"}, start OpenRender with OPENRENDER_DATA set to it.`;
 }
 
 export function defaultCanvasesDir(root = ROOT) {
@@ -160,16 +183,19 @@ process.once("exit", () => { for (const f of [...held]) dropLock(f); });
 // port 0 picks a free one. log() gets one line when it is up (the MCP server sends it to stderr).
 // Rejects with code "EOWNED" (and url, pid, port) when another live server holds the data folder.
 export function start({
-  port = DEFAULT_PORT, host = HOST, dataDir = defaultDataDir(), canvasesDir = defaultCanvasesDir(),
+  port = DEFAULT_PORT, host = HOST, dataDir, canvasesDir = defaultCanvasesDir(),
   watch = true, log = (line) => console.log(line),
 } = {}) {
+  // Started on the default folder: the other places with renders are said in the log and on the home page.
+  const folders = dataDir ? null : dataFolders();
+  dataDir ||= folders.dir;
   let lock;
   try { fs.mkdirSync(dataDir, { recursive: true }); } catch (e) {
     return Promise.reject(Object.assign(new Error(`The data folder ${dataDir} isn't there and can't be made (${e.code}). If it is on another disk, attach that first.`), { code: "ENODATA" }));
   }
   try { lock = takeLock(dataDir); } catch (e) { return Promise.reject(e); }
   let app;
-  try { app = createApp({ root: ROOT, dataDir, canvasesDir, watch }); } catch (e) { dropLock(lock); return Promise.reject(e); }
+  try { app = createApp({ root: ROOT, dataDir, canvasesDir, watch, ...(folders ? { data: { dir: shortPath(dataDir), others: folders.others.map((o) => ({ dir: shortPath(o.dir), renders: o.renders })) } } : {}) }); } catch (e) { dropLock(lock); return Promise.reject(e); }
   return new Promise((resolve, reject) => {
     const onError = (e) => { app.close().finally(() => { dropLock(lock); reject(e); }); };
     app.server.once("error", onError);
@@ -185,6 +211,7 @@ export function start({
       try { started = readLock(dataDir)?.started || started; } catch {}
       try { writeLock(lock, { pid: process.pid, port: actual, url, started }); } catch {}
       log(`OpenRender on ${publicUrl}  (${own} artifact${own === 1 ? "" : "s"}, ${pulled} pulled canvas${pulled === 1 ? "" : "es"}; data in ${dataDir})`);
+      if (folders?.others.length) log(othersLine(folders.others));
       const enough = keepTidy({ dataDir });
       const close = () => { enough(); return app.close().finally(() => dropLock(lock)); };
       resolve({ ...app, close, port: actual, url, publicUrl, dataDir, canvasesDir });

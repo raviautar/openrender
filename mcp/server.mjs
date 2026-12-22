@@ -3,19 +3,22 @@
 // stdout carries only protocol messages; everything else goes to stderr.
 //
 // On start it makes sure OpenRender is served on this machine: when something already answers
-// GET /api/artifacts at OPENRENDER_URL (default http://127.0.0.1:4321) it uses that server (asking patiently: a busy
-// server can answer late). Otherwise, when the data folder's lock file (<data>/.server.json) names a live
-// server, it uses that one; else it starts one in this process on that port. One data folder never gets two
-// servers. Every tool goes through the server's HTTP API, so the browser shows each change at once.
+// GET /api/artifacts at OPENRENDER_URL it uses that server (asking patiently: a busy server can answer late). Without
+// OPENRENDER_URL it looks at http://127.0.0.1:4321, and uses what answers there only when it keeps this agent's data
+// folder (server.mjs defaultDataDir: its lock file, <data>/.server.json, names that server); another OpenRender there is
+// never written to, and the agent is told which folder is which. Otherwise, when the data folder's lock file names a
+// live server, it uses that one; else it starts one in this process on 4321 (on a free port when another OpenRender
+// has 4321). One data folder never gets two servers. Every tool goes through the server's HTTP API, so the browser
+// shows each change at once.
 //
-// Environment: OPENRENDER_URL (the server), OPENRENDER_DATA (the data folder, for a server started here),
+// Environment: OPENRENDER_URL (the server), PORT (the port of the usual address, as server.mjs takes it), OPENRENDER_DATA (the data folder, for a server started here),
 // OPENRENDER_PUBLIC_URL (the base of the links handed out, when people open it through a proxy), OPENRENDER_AGENT (the name
 // replies to comments are signed with; else the MCP client's name).
 
 import http from "node:http";
 import readline from "node:readline";
 import crypto from "node:crypto";
-import { start, publicBase, DEFAULT_PORT, defaultDataDir, liveOwner } from "../server.mjs";
+import { start, publicBase, DEFAULT_PORT, defaultDataDir, dataFolders, othersLine, shortPath, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
 import { downloaded } from "./file-tools.mjs";
 
@@ -37,7 +40,12 @@ const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheet
 
 // ---------- the server we talk to
 
-const wanted = new URL(process.env.OPENRENDER_URL || `http://127.0.0.1:${DEFAULT_PORT}`);
+const wanted = new URL(process.env.OPENRENDER_URL || `http://127.0.0.1:${Number(process.env.PORT) > 0 ? Number(process.env.PORT) : DEFAULT_PORT}`);
+// OPENRENDER_URL set: the person named the server, which is used whatever folder it keeps. Not set: the one found on
+// 4321 is used only when it keeps this agent's data folder (it holds the folder's lock); another one is never written to.
+const named = !!(process.env.OPENRENDER_URL || "").trim();
+// What the user should know about where renders are, said once with the next tool answer (and in the log).
+let notice = null;
 const local = ["127.0.0.1", "localhost", "[::1]"].includes(wanted.hostname);
 // A server that asks for an access token (OPENRENDER_ACCESS_TOKEN, lib/gate.mjs) gets it with every request.
 const TOKEN = (process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
@@ -79,31 +87,53 @@ async function lockOwner(dataDir) {
   }
 }
 
+// Said when the OpenRender at the usual address keeps another folder than this agent's: which is which, and how to
+// have one place.
+function sayOther(other, dataDir) {
+  if (!other) return;
+  tell(`The OpenRender at ${other.at} keeps its renders in ${other.dir || "another data folder"}, not in ${shortPath(dataDir)} where this agent's are, so this agent uses the OpenRender at ${linkBase} instead; its links go there. To have one place, give this MCP server ${other.dir ? `OPENRENDER_DATA=${other.dir}, or ` : ""}OPENRENDER_URL=${other.at}.`);
+}
+
 function useRunning(url, port) {
   base = url;
   linkBase = (process.env.OPENRENDER_PUBLIC_URL || "").trim().replace(/\/+$/, "") || `http://localhost:${port}`;
   log(`using the OpenRender server that holds this data folder: ${url}`);
 }
 
+// The data folder an OpenRender at url keeps its renders in, as its /api/info says (since 23 Dec 2026), or null.
+async function folderOf(url) {
+  try { return (await (await fetch(url + "/api/info", { signal: AbortSignal.timeout(2000), headers: AUTH })).json())?.data?.dir || null; } catch { return null; }
+}
+const portOf = (url) => { try { const u = new URL(url); return Number(u.port || (u.protocol === "https:" ? 443 : 80)); } catch { return null; } };
+function tell(line) { if (!line) return; log(line); notice = notice ? `${notice} ${line}` : line; }
+
 async function ensureServer() {
   if (TOKEN && !local && wanted.protocol === "http:") throw new ToolError(`OPENRENDER_ACCESS_TOKEN goes with an https address; set OPENRENDER_URL to that of ${wanted.host}`);
+  const dataDir = defaultDataDir();
+  let other = null;      // an OpenRender found at the usual address that keeps another folder
   if (await answers(base)) {
-    linkBase = (process.env.OPENRENDER_PUBLIC_URL || "").trim().replace(/\/+$/, "")
-      || (local ? `http://localhost:${wanted.port || 80}` : wanted.origin);
-    return;
+    const owner = named || !local ? null : await lockOwner(dataDir);
+    if (named || !local || portOf(owner?.url) === portOf(base)) {
+      linkBase = (process.env.OPENRENDER_PUBLIC_URL || "").trim().replace(/\/+$/, "")
+        || (local ? `http://localhost:${wanted.port || 80}` : wanted.origin);
+      return;
+    }
+    other = { at: `http://localhost:${portOf(base)}`, dir: await folderOf(base) };
+    if (owner) { useRunning(owner.url, owner.port); sayOther(other, dataDir); return; }
   }
   if (!local) throw new ToolError(`OpenRender does not answer at ${wanted.origin}; check OPENRENDER_URL`);
+  if (!named && !other) tell(othersLine(dataFolders().others));
   // A server for our data folder may run elsewhere (another port): use it rather than start a second one.
-  const dataDir = defaultDataDir();
   const owner = await lockOwner(dataDir);
-  if (owner) { useRunning(owner.url, owner.port); return; }
-  const port = Number(wanted.port || DEFAULT_PORT);
+  if (owner) { useRunning(owner.url, owner.port); sayOther(other, dataDir); return; }
+  const port = other ? 0 : Number(wanted.port || DEFAULT_PORT);
   try {
     own = await start({ port, log });
+    if (other) { base = own.url; linkBase = publicBase(own.port); sayOther(other, dataDir); return; }
   } catch (e) {
     if (e.code === "EOWNED") {
       const o = await lockOwner(dataDir);
-      if (o) { useRunning(o.url, o.port); return; }
+      if (o) { useRunning(o.url, o.port); sayOther(other, dataDir); return; }
       throw new ToolError(e.message);
     }
     if (e.code !== "EADDRINUSE") throw e;
@@ -244,6 +274,8 @@ async function handle(msg) {
       if (!tools.has(name)) return error(id, -32602, `unknown tool: ${name}`);
       try {
         const content = await tools.run(name, params.arguments ?? {});
+        // Where renders are, when there's something to know about it: once, for the agent to pass on.
+        if (notice) { content.push({ type: "text", text: `For the user: ${notice}` }); notice = null; }
         return result(id, { content, isError: false });
       } catch (e) {
         if (!(e instanceof ToolError)) log(e.stack || e);
