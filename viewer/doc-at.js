@@ -73,15 +73,20 @@ const found = (name, q) => { const n = name.toLowerCase(), w = q.trim().toLowerC
 const enc = (s) => encodeURIComponent(String(s).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd"));
 // {head} or {icon, label, hint, runs}: what a pick puts in the words. src: {people, tabs, renders, now}.
 export function rowsForAt(q, { people = [], tabs = [], renders = [], now } = {}) {
-  const best = (list, name, n) => list.map((x, i) => [found(name(x), q), i, x]).filter(([s]) => s).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, n).map(([, , x]) => x);
-  const out = [], group = (head, rows) => { if (rows.length) out.push({ head }, ...rows); };
-  group("Dates", daysFor(q, now).slice(0, 4).map((d) => ({ kind: "date", label: d.label, hint: d.label === prettyDate(d.value) ? "" : prettyDate(d.value), runs: [{ atom: "date", value: d.value }] })));
+  const t = String(q || "").trim().toLowerCase();
+  const score = (name) => (name.toLowerCase() === t ? 4 : found(name, q));
+  const best = (list, name, n) => list.map((x, i) => [score(name(x)), i, x]).filter(([s]) => s).sort((a, b) => b[0] - a[0] || a[1] - b[1]).slice(0, n).map(([, , x]) => x);
+  // The groups in the order they match: a name that starts with the words typed comes before a day whose name only starts
+  // with them ("@Sa": Sam, then Saturday), a day written out ("@saturday", "@march 3") before a name that merely has it.
+  const groups = [], group = (head, rows, s) => { if (rows.length) groups.push({ head, rows, s: Math.max(...rows.map(s)) }); };
+  const dayScore = (d) => (!t ? 1 : d.label.toLowerCase() === t ? 4 : d.label.toLowerCase().startsWith(t) ? 2 : 4);
+  group("Dates", daysFor(q, now).slice(0, 4).map((d) => ({ kind: "date", label: d.label, hint: d.label === prettyDate(d.value) ? "" : prettyDate(d.value), runs: [{ atom: "date", value: d.value }], d })), (r) => dayScore(r.d));
   const named = [], seen = new Set();
   for (const p of people) { const k = p.name.toLowerCase(); if (p.name && !seen.has(k)) { seen.add(k); named.push(p); } }
-  group("People", best(named, (p) => p.name, q ? 5 : 3).map((p) => ({ kind: "person", person: p, label: p.name, hint: p.kind === "agent" ? "Agent" : "", runs: [{ text: `@${p.name}`, link: `#person=${enc(p.name)}` }] })));
-  group("Tabs", best(tabs, (t) => t.title, q ? 5 : 3).map((t) => ({ kind: "tab", label: t.title, hint: "", runs: [{ text: t.title, link: `#tab=${encodeURIComponent(t.id)}` }] })));
-  group("Renders", best(renders, (a) => a.title, q ? 6 : 4).map((a) => ({ kind: "render", type: a.type, label: a.title, hint: "", runs: [{ text: a.title, link: `/a/${encodeURIComponent(a.id)}` }] })));
-  return out;
+  group("People", best(named, (p) => p.name, q ? 5 : 3).map((p) => ({ kind: "person", person: p, label: p.name, hint: p.kind === "agent" ? "Agent" : "", runs: [{ text: `@${p.name}`, link: `#person=${enc(p.name)}` }] })), (r) => score(r.label));
+  group("Tabs", best(tabs, (t) => t.title, q ? 5 : 3).map((t) => ({ kind: "tab", label: t.title, hint: "", runs: [{ text: t.title, link: `#tab=${encodeURIComponent(t.id)}` }] })), (r) => score(r.label));
+  group("Renders", best(renders, (a) => a.title, q ? 6 : 4).map((a) => ({ kind: "render", type: a.type, label: a.title, hint: "", runs: [{ text: a.title, link: `/a/${encodeURIComponent(a.id)}` }] })), (r) => score(r.label));
+  return groups.map((g, i) => ({ ...g, i })).sort((a, b) => b.s - a.s || a.i - b.i).flatMap((g) => [{ head: g.head }, ...g.rows.map(({ d, ...r }) => r)]);
 }
 
 // ---------- in the page
