@@ -74,3 +74,45 @@ test("Not now puts it away until the page opens again; a sheet that is gone and 
   assert.equal(p.q(".dx-again"), null);
   p.close();
 });
+
+// ---------- made before 22 Dec 2026: totals typed above their rows counted, and groups after an empty row left out
+
+const KEPT_BEFORE = fs.readFileSync(path.join(ROOT, "test", "fixtures", "kept-before-22-dec.js"), "utf8").replace(/^\/\/.*\n/, "");
+// a dashboard made now from these values, then given the counting it had before 22 Dec, and the until it had then
+// first: the table's first block, when that was all a page made then read
+async function before22(values, { title = "Regions", edit = null, first = null } = {}) {
+  const sh = await api("POST", "/api/artifacts", { type: "sheet", title });
+  await api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values }] });
+  const made = await api("POST", `/api/artifacts/${sh.id}/turn-into`, { to: "data" }), b = `/api/artifacts/${made.id}/dash`, now = await api("GET", b);
+  const parts = now.files["parts.js"], at = parts.indexOf("\nfunction kept(rows, ") + 1, end = parts.indexOf("\n}\n", at) + 2;
+  const writes = [{ op: "set", path: "files/parts.js", data: { text: parts.slice(0, at) + KEPT_BEFORE.trim() + parts.slice(end) } }];
+  for (const [k, x] of Object.entries(now.datasets)) if (x.source?.until === "gaps" || (first && x.source?.kind === "sheet")) writes.push({ op: "set", path: `datasets/${k}`, data: { ...x, source: { ...x.source, ...(first ? { range: first } : {}), until: "gap" } } });
+  if (edit) writes.push({ op: "set", path: "files/index.html", data: { text: edit(now.files["index.html"]) } });
+  await api("POST", `${b}/write`, { writes });
+  return { a: made, b, sheet: sh.id, get: () => api("GET", b) };
+}
+const ON_TOP = [["Region", "Rep", "Sales"], ["Grand total", null, 1000], ["North total", null, 300], ["North", "Anna", 120], ["North", "Bram", 180], ["South total", null, 400], ["South", "Cees", 150], ["South", "Dirk", 250], ["East total", null, 300], ["East", "Eva", 100], ["East", "Femke", 200]];
+const GAPS = [["Region", "Rep", "Sales"], ["North", "Anna", 120], ["North", "Bram", 180], ["North subtotal", null, "=SUM(C2:C3)"], [], ["South", "Cees", 150], ["South", "Dirk", 250], ["South subtotal", null, "=SUM(C6:C7)"], [], ["East", "Eva", 100], ["East", "Femke", 200], ["East subtotal", null, "=SUM(C10:C11)"], [], ["Grand total", null, "=C4+C8+C12"]];
+
+test("a dashboard from before 22 Dec says its totals are off only when they are, and Count again keeps the page's own changes", async () => {
+  // a sheet whose numbers come out the same either way: nothing is said
+  assert.equal((await (await before22([["Region", "Sales"], ["North", 100], ["South", 300], ["Total", "=SUM(B2:B3)"]])).get()).old, undefined);
+  for (const [values, first] of [[ON_TOP], [GAPS, "A1:C4"]]) {
+    const d = await before22(values, { first, edit: (html) => html.replace(/<h1([^>]*)>[^<]*<\/h1>/, "<h1$1>Our regions, checked by Ann</h1>") }), was = await d.get();
+    assert.deepEqual(was.old, { sheet: d.sheet, title: "Regions", recount: true });
+    const p = await openPage(d), bar = () => p.q(".dx-oldbar");
+    assert.equal(bar().hidden, false);
+    assert.match(bar().textContent, /The totals here are off: this page counts “Regions” the way OpenRender did before 22 December\. Counting again keeps the page as it is\./);
+    await until(() => p.text("#lede").includes("in all"), "the page drawn");
+    assert.doesNotMatch(p.text("#lede"), /1,000 in all/, "the old count");
+    assert.deepEqual((await d.get()).files, was.files, "nothing is changed by itself");
+    bar().querySelector(".dx-again").click();
+    await until(() => /Sales comes to 1,000 in all/.test(p.text("#lede")), "the right total");
+    const now = await d.get();
+    assert.equal(now.old, undefined);
+    assert.equal(now.files["index.html"], was.files["index.html"], "the page and its edit stay");
+    assert.match(now.files["index.html"], /Our regions, checked by Ann/);
+    assert.equal(bar().hidden, true);
+    p.close();
+  }
+});
