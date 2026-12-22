@@ -5,6 +5,7 @@
 //   linesOf(sheet, g, value, names) -> {titles, head, ask?, from, kind(r), totals, runs}
 //   fillCrosses(sheet, from, to, value, block) -> the total rows a fill down or up goes over
 //   headedBlock(sheet, block, value) -> the block from its names row down, for a table
+//   sortOps(sheet, g, value, c, desc, names) -> {ask?} or {ops, runs, head}: Sort by column c, as the menu does it
 //     g        the block: {r1, c1, r2, c2}, 0-based
 //     value    (r, c) => what a cell gives (a number, words, a date as a number, or nothing)
 //     names    true or false once someone said whether the first row of two or more cells names the columns
@@ -14,7 +15,7 @@
 //     kind(r)  "title" | "head" | "blank" | "note" | "total" | "data", for a row in g
 //     totals   the total rows, in order
 //     runs     [[r1, r2], ...]: the rows of data between the rest, two or more each, to be sorted each on its own
-import { addr, refsIn } from "./sheet-formula.js";
+import { addr, refsIn, rangeText, colName } from "./sheet-formula.js";
 import { headed, TOTAL } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
@@ -30,13 +31,15 @@ export function linesOf(sheet, g, value, names) {
     const w = words(r);
     if (n < 2 && g.c2 > g.c1) { if (w) continue; break; }      // a title over the table, or a lone number: the data start here (one column wide, a word is its name)
     if (!w) { from = r; break; }
-    const h = headed({ ...g, r1: r }, value);
+    let h = headed({ ...g, r1: r }, value);
+    // one column of words: a list, unless its first word is set apart in bold
+    if (h === "maybe" && g.c1 === g.c2 && names == null) h = sheet.cells?.[addr(r, g.c1)]?.s?.b ? "yes" : "no";
     if (h === "yes" || (h === "maybe" && names === true)) { head = r; from = r + 1; } else if (h === "maybe" && names == null) { ask = r; from = r; } else from = r;
     break;
   }
   if (head == null && ask == null) {
     // no names: only the title lines over the first row with two cells stay
-    for (from = g.r1; from <= g.r2 && filled(from) < 2 && (words(from) || !filled(from)); from++);
+    for (from = g.r1; g.c2 > g.c1 && from <= g.r2 && filled(from) < 2 && (words(from) || !filled(from)); from++);      // one column: no titles
   }
   const titles = [];
   for (let r = g.r1; r < Math.min(from, head ?? ask ?? from); r++) if (filled(r)) titles.push(r);
@@ -54,16 +57,29 @@ export function linesOf(sheet, g, value, names) {
   const rows = [];
   for (let r = from; r <= g.r2; r++) rows.push(r);
   const counts = rows.map(filled).filter(Boolean).sort((a, b) => a - b), typical = counts[counts.length >> 1] || 0;
+  // the first column the rows fill: a row with only that one filled is a row of the list (a task with no owner yet)
+  let first = g.c2; for (const r of rows) for (let c = g.c1; c < first; c++) if (!empty(value(r, c))) { first = c; break; }
+  const number = (r) => { for (let c = g.c1; c <= g.c2; c++) if (typeof value(r, c) === "number") return true; return false; };
   const kinds = new Map();
   for (const r of rows) {
     const n = filled(r);
     if (!n) { kinds.set(r, "blank"); continue; }
     const w = words(r);
-    if (w && n === 1) { kinds.set(r, "note"); continue; }
+    if (w && n === 1 && typical >= 2) {
+      // a note: a line of words on its own, after an empty row or a total, in another column, or a sentence
+      const prev = r > from ? kinds.get(r - 1) : "start", long = w[0].length > 30 && /\s/.test(w[0].trim());
+      let at = g.c1; while (empty(value(r, at))) at++;
+      if (prev === "blank" || prev === "total" || prev === "note" || at !== first || long) { kinds.set(r, "note"); continue; }
+    }
     if (sums(r)) { kinds.set(r, "total"); continue; }
+    // a total in words has a number to it: "Total Wine" with no cost yet is a vendor, not a total
     const said = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (typeof v === "string") said.push(v); }
-    kinds.set(r, TOTAL.test(said.join(" ")) && n < typical ? "total" : "data");
+    kinds.set(r, TOTAL.test(said.join(" ")) && n < typical && number(r) ? "total" : "data");
   }
+  // a lone line in the first column after an empty row, over rows of data, heads a group (Team B); then the one right
+  // under the names does too (Team A). In a list without such groups it is a row like the others (a task with no owner).
+  const heads = rows.filter((r) => kinds.get(r) === "note" && kinds.get(r - 1) === "blank" && kinds.get(r + 1) === "data");
+  if (heads.length && kinds.get(from) === "data" && filled(from) === 1 && words(from) && kinds.get(from + 1) === "data") kinds.set(from, "note");
   const runs = [];
   let start = null;
   for (const r of rows) {
@@ -88,4 +104,14 @@ export function headedBlock(sheet, b, value) {
   const lines = linesOf(sheet, b, value, true);
   const r1 = lines.head ?? lines.from;
   return r1 > b.r1 && r1 < b.r2 ? { ...b, r1 } : b;
+}
+
+// Sort the rows of g by column c: each run of data rows on its own, titles, names, empty rows, notes and totals where they
+// are. {ask: row} when nobody said whether that row names the columns; a list nothing can be told of is sorted whole.
+export function sortOps(sheet, g, value, c, desc, names) {
+  const plan = linesOf(sheet, g, value, names);
+  if (plan.ask != null) return { ask: plan.ask };
+  let runs = plan.runs;
+  if (!runs.length) { const r1 = plan.head != null ? plan.head + 1 : plan.from; runs = g.r2 > r1 ? [[r1, g.r2]] : []; }
+  return { head: plan.head, runs, ops: runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by: [{ col: colName(c), desc }] })) };
 }

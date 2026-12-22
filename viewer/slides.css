@@ -296,13 +296,22 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .pr-notes { flex: none; overflow: visible; }
 }
 
+/* A phone held sideways (wide but short): the strip narrows and the notes take one line, so the slide keeps the height. */
+@media (max-height: 500px) and (min-width: 721px) {
+  body.slides-mode { --strip-w: 112px; --notes-h: 48px; }
+  #slide-notes { padding-top: 8px; }
+  .strip-item .num { display: none; }
+  .strip-list { padding: 6px 6px 16px; gap: 6px; }
+}
+
 /* A phone: the slide thumbnails run in a row under the slide (tap one to go there; the current one shows its
    actions button, since a phone has no hover or right-click), and the speaker notes take less room. */
 @media (max-width: 720px) {
   body.slides-mode { --strip-w: 0px; --strip-h: 72px; --notes-h: 88px; }
   body.slides-mode.strip-off, body.slides-mode.slides-grid { --strip-h: 0px; }
-  body.slides-mode:not(.notes-off):not(.slides-grid):has(#slide-notes textarea:placeholder-shown:not(:focus)) { --notes-h: 44px; }   /* no notes yet: one line to tap into */
-  body.slides-mode:has(#slide-notes textarea:placeholder-shown:not(:focus)) #slide-notes { padding-block: 6px; }
+  /* no notes in the whole deck yet: one line to tap into (a slide without notes in a deck with some keeps the room) */
+  body.slides-mode.no-notes:not(.notes-off):not(.slides-grid):has(#slide-notes textarea:placeholder-shown:not(:focus)) { --notes-h: 44px; }
+  body.slides-mode.no-notes:has(#slide-notes textarea:placeholder-shown:not(:focus)) #slide-notes { padding-block: 6px; }
   body.slides-mode #stage, body.slides-mode #pins { bottom: calc(var(--notes-h) + var(--strip-h)); }
   body.slides-mode .toolbar { bottom: calc(var(--notes-h) + var(--strip-h) + 12px); }
   #slide-strip { top: auto; bottom: var(--notes-h); right: var(--right-w); width: auto; height: var(--strip-h);

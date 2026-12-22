@@ -545,9 +545,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       return head;
     }
     for (let tries = 0; ; tries++) {
+      const t0 = Date.now();
       const row = await fetchRow(supabase, user, id);
       if (!row) { drop(p, id); return null; }
+      const t1 = Date.now();
       const missing = await hydrate(supabase, user, p, row, { full });
+      // Where a render's first load in an instance spends its time (a big design's took 4 s): said in the site's log.
+      const b = Object.entries(row.content?.blobs || {}).filter(([rel]) => full || !ASIDE.test(rel)).map(([, x]) => x);
+      console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : ", versions aside"}`);
       if (!missing) return row;
       // Perhaps a save elsewhere just took it away: its row names the new one.
       if (tries >= 2) { console.error(`renders: ${id} did not load`, missing); throw new HostError(503, "Part of this render didn't load just now. Nothing was changed; try again in a moment."); }
