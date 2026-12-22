@@ -55,6 +55,19 @@ if (typeof document === "object" && typeof MutationObserver === "function") {
   new MutationObserver(again).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 }
 
+// On a phone a wide diagram scrolls sideways (doc-art.css): its box fades out on the side where more of it is, so it
+// reads as cut on purpose, not cut off.
+function edges(box) {
+  const rest = box.scrollWidth - box.clientWidth - box.scrollLeft;
+  box.classList.toggle("more-r", rest > 2);
+  box.classList.toggle("more-l", box.scrollLeft > 2);
+}
+if (typeof document === "object" && typeof addEventListener === "function") {
+  document.addEventListener("scroll", (e) => { if (e.target?.classList?.contains("art-pic")) edges(e.target); }, true);
+  document.addEventListener("load", (e) => { const box = e.target?.closest?.(".art.diagram .art-pic"); if (box) edges(box); }, true);
+  addEventListener("resize", () => { for (const box of document.querySelectorAll(".art.diagram .art-pic")) edges(box); });
+}
+
 // A chart is drawn again when its box gets wider or narrower, so its words stay the size of the page's.
 const FONT = "var(--sans)";
 const chartAt = (c, w) => chartPicture(c, { w, theme: THEMED, font: FONT })?.svg || "";

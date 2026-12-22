@@ -55,6 +55,8 @@ test("every main button of a dashboard does something when clicked, and nothing 
       await run("window.__arm()");
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 }, sessionId);
       for (let i = 0; i < 20 && !(await run("window.__muts")); i++) await new Promise((r) => setTimeout(r, 50));
+      // a busy machine fills the title menu a moment after it opens
+      for (let i = 0; i < 40 && sel === "#more-btn" && (await run("document.querySelectorAll('.menu button, .menu [role=menuitem]').length")) < 5; i++) await new Promise((r) => setTimeout(r, 50));
       const after = await run("({ muts: window.__muts, errs: window.__errs, items: document.querySelectorAll('.menu button, .menu [role=menuitem]').length, url: location.pathname })");
       if (after.errs.length) failed.push(`${name}: ${after.errs.join("; ")}`);
       else if (!after.muts) failed.push(`${name}: nothing happened`);

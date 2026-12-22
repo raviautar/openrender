@@ -31,7 +31,7 @@ test("a semicolon proves nothing, and what nothing proves is read as the sheet's
   assert.deepEqual(readColumns(rows).rows.map((r) => r[1]), ["temp", "21.375", "21.5", "20"]);
   const a = column(["1.234", "2.500", "980"]);
   assert.deepEqual(a.v, [1.234, 2.5, 980]);
-  assert.match(a.said[0], /Column A: the point in 1\.234 was read as the decimal mark/);
+  assert.match(a.said[0], /“Name”: the point in 1\.234 was read as the decimal mark/);
   assert.deepEqual(column(["1.234", "2.500", "980"], "nl-NL").v, [1234, 2500, 980]);
   assert.match(column(["1.234"], "nl-NL").said[0], /as the thousands mark/);
 });
@@ -86,7 +86,7 @@ test("an import says what it could not be sure of, and a filled range reads its 
     assert.equal(r.note, undefined);
     const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;
     assert.deepEqual(rows.map((x) => [x.Price, x.Date]), [[12.5, "13/02/2026"], [3.125, "01/02/2026"], [7, "02/02/2026"]]);   // the way the file writes them
-    assert.match(S.app.sheets.importFile(id, Buffer.from("a,b\n1,1.234\n2,2.500\n"), { format: "csv", name: "b.csv" }).note, /Column B: the point in 1\.234/);
+    assert.match(S.app.sheets.importFile(id, Buffer.from("a,b\n1,1.234\n2,2.500\n"), { format: "csv", name: "b.csv" }).note, /“b”: the point in 1\.234/);
   } finally { await S.stop(); }
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   const { results } = applySheetOps(m, [{ op: "source.add", at: "B2", kind: "file", name: "p.csv", values: [["Price", "Day"], ["12,50", "01/02/2026"], ["3,125", "03/04/2026"]] }]);
@@ -126,7 +126,7 @@ test("dates no cell of their column tells the order of are asked about, and kept
   assert.deepEqual([proven.rows[1][0], proven.unsure], [{ v: toSerial(2026, 4, 3), fmt: "dd-mm-yyyy" }, []]);
   // nothing proves it: unsure, and read the way it was asked
   const open = readColumns([["Day"], ["03-04-2026"], ["05-06-2026"]], "en-US");
-  assert.deepEqual(open.unsure, [{ column: "Column A", example: "03-04-2026" }]);
+  assert.deepEqual(open.unsure, [{ column: "“Day”", example: "03-04-2026" }]);
   assert.deepEqual(readColumns([["Day"], ["03-04-2026"]], "en-US", { order: "dmy" }).rows[1][0], { v: toSerial(2026, 4, 3), fmt: "dd-mm-yyyy" });
   assert.deepEqual(readColumns([["Day"], ["03-04-2026"]], "en-US", { order: "mdy" }).rows[1][0], { v: toSerial(2026, 3, 4), fmt: "mm-dd-yyyy" });
   const S = await startServer({ watch: false, browser: null });
@@ -134,7 +134,7 @@ test("dates no cell of their column tells the order of are asked about, and kept
     const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "In" }) })).json();
     // the page asks first: nothing comes in until it knows
     const asked = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/import?format=csv&name=in.csv&ask=1`, { method: "POST", body: csv })).json();
-    assert.deepEqual(asked, { ask: { dates: [{ column: "Column A", example: "03-04-2026" }] } });
+    assert.deepEqual(asked, { ask: { dates: [{ column: "“Day”", example: "03-04-2026" }] } });
     assert.equal(S.app.sheets.rows(id).rows.length, 0);
     const r = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/import?format=csv&name=in.csv&order=dmy`, { method: "POST", body: csv })).json();
     const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;

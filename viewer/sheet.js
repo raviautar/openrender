@@ -17,6 +17,7 @@ import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
+import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
@@ -1136,7 +1137,8 @@ export async function startSheet(A, ctx) {
     if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, grow: true, range: rangeText({ ...tg, c2: c }) }]); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
-    if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region), auto: true }]);
+    const block = headedBlock(S, region, (rr, cc) => G.engine.value(G.sid, rr, cc));
+    if (looksLikeTable(S, block)) applyMore([{ op: "table.add", range: rangeText(block), auto: true }]);
   }
   X.afterTyped = afterTyped;
 
@@ -1498,8 +1500,13 @@ export async function startSheet(A, ctx) {
     const runs = G.order.rows(to.r1, to.r2).map(([r1, r2]) => ({ ...to, r1, r2 }));
     if (!(await guard(runs))) return;
     const rows = (a, b) => landing(a, b - a + 1, true).filter((r) => !G.hiddenRows.has(r));
-    let ops;
-    if (!G.order.on) ops = [{ op: "cells.fill", from: rangeText(from), to: rangeText(to), ...hiddenIn(to) }];
+    let ops, kept = [];
+    if (!G.order.on) {
+      // a total the fill goes over stays as it is: the formula filled down from an order isn't the total's
+      kept = totalsCrossed(from, to);
+      const skip = [...new Set([...(hiddenIn(to).skip || []), ...kept.map((r) => r + 1)])].sort((a, b) => a - b);
+      ops = [{ op: "cells.fill", from: rangeText(from), to: rangeText(to), ...(skip.length ? { skip } : {}) }];
+    }
     else if (from.r1 === to.r1 && from.r2 === to.r2) ops = runs.map((g) => ({ op: "cells.fill", from: rangeText({ ...from, r1: g.r1, r2: g.r2 }), to: rangeText(g), ...hiddenIn(g) }));
     else {
       const toRows = to.r2 > from.r2 ? rows(from.r2 + 1, to.r2) : rows(to.r1, from.r1 - 1).reverse(), fromRows = from.r1 === from.r2 ? [G.order.row(from.r1)] : rows(from.r1, from.r2);
@@ -1508,8 +1515,10 @@ export async function startSheet(A, ctx) {
     }
     if (!apply(ops)) return false;
     setSel(G.order.row(to.r1), to.c1, { ranges: runs });
+    if (kept.length) toast(`${kept.length > 1 ? "The totals in rows" : "The total in row"} ${kept.map((r) => r + 1).join(", ").replace(/, (\d+)$/, " and $1")} stayed as ${kept.length > 1 ? "they were" : "it was"}`, { ms: 6000 });
     return true;
   }
+  const totalsCrossed = (from, to) => fillCrosses(G.sheet(), from, to, (r, c) => G.engine.value(G.sid, r, c), regionAround(G.sheet(), from.r1, from.c1));
 
   // column and row edges: drag to resize, double-click to fit
   let lastEdge = { t: 0, k: "" };

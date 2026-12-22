@@ -200,8 +200,8 @@
     try { c = JSON.parse(raw); } catch (e) { return null; }
     if (!c || !CHARTS[c.type] || !Array.isArray(c.labels) || !Array.isArray(c.series) || !c.series.length) return null;
     if (!c.series.every(function (s) { return s && Array.isArray(s.values) && s.values.every(function (v) { return v == null || typeof v === "number" && isFinite(v); }); })) return null;
-    // (bars with a series drawn as a line over them, or days along the bottom: not made as PowerPoint charts yet)
-    if (c.xDays || c.type !== "line" && c.series.some(function (s) { return s.line && !s.hidden; })) return null;
+    // (a line over bars that are each other's shares: not made as a PowerPoint chart)
+    if (c.stacked === "percent" && c.series.some(function (s) { return s.line && !s.hidden; })) return null;
     return c;
   }
 

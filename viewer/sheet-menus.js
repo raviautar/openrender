@@ -8,6 +8,7 @@ import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
+import { headedBlock, sortOps } from "./sheet-lines.js";
 import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, sortPlan } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
@@ -632,16 +633,16 @@ export function createMenus(X) {
   // row may be names or data.
   async function sortRows(g, c, desc) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc);
-    let plan = sortPlan(G.sheet(), g, value);
+    let plan = sortOps(G.sheet(), g, value, c, desc);
     if (plan.ask != null) {
       const still = X.still(), said = [];
       for (let cc = g.c1; cc <= g.c2 && said.length < 3; cc++) { const t = G.engine.show(G.sid, plan.ask, cc).text; if (t) said.push(`“${t}”`); }
       const a = await confirmDialog({ title: `Is row ${plan.ask + 1} the names of the columns?`, body: `It reads ${said.join(", ")}. Names stay on top; a row of data is sorted with the others.`, confirm: "Keep on top", other: "Sort it too" });
       if (a === false || !still()) return;
-      plan = sortPlan(G.sheet(), g, value, a === true);
+      plan = sortOps(G.sheet(), g, value, c, desc, a === true);
     }
-    if (!plan.runs.length) { toast("There are no rows of data here to sort"); return; }
-    if (!apply(plan.runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by: [{ col: colName(c), desc }] })))) return;
+    if (!plan.ops.length) { toast("There is only one row here: nothing to sort"); return; }
+    if (!apply(plan.ops)) return;
     if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
   }
   function freezeItems() {
@@ -779,7 +780,7 @@ export function createMenus(X) {
   function makeTable() {
     const g = sel();
     const S = G.sheet();
-    let range = g.r1 === g.r2 && g.c1 === g.c2 ? regionAround(S, g.r1, g.c1) : X.clip(g);
+    let range = g.r1 === g.r2 && g.c1 === g.c2 ? headedBlock(S, regionAround(S, g.r1, g.c1), (r, c) => G.engine.value(G.sid, r, c)) : X.clip(g);
     if (range.r1 === range.r2 && range.c1 === range.c2 && !G.engine.value(G.sid, range.r1, range.c1)) range = { r1: g.r1, c1: g.c1, r2: g.r1 + 3, c2: g.c1 + 2 };
     if ((S.tables || []).some((t) => { const x = parseRange(t.range); return x && x.r2 >= range.r1 && x.r1 <= range.r2 && x.c2 >= range.c1 && x.c1 <= range.c2; })) { toast("These cells are in a table already"); return; }
     apply([{ op: "table.add", range: rangeText(range), own: true }]);
