@@ -609,11 +609,23 @@ export function createSide(X) {
       const f = input.files[0];
       if (!f) return;
       const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
-      const busy = toast("Importing…", { ms: 60000 });
+      let busy = toast("Importing…", { ms: 60000 });
       try {
-        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}`, { method: "POST", body: await f.arrayBuffer() });
-        const r = await res.json();
-        if (!res.ok) throw new Error(r.error || res.statusText);
+        const body = await f.arrayBuffer();
+        const send = async (order) => {
+          const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
+          const r = await res.json();
+          if (!res.ok) throw new Error(r.error || res.statusText);
+          return r;
+        };
+        let r = await send(null);
+        if (r.ask) {       // no date in a column says whether 03-04-2026 is 3 April or 4 March
+          busy.remove();
+          const order = await askOrder(r.ask.dates);
+          if (!order) return;
+          busy = toast("Importing…", { ms: 60000 });
+          r = await send(order);
+        }
         busy.remove();
         await X.settled();      // the sheet is read once our own edits are in
         await X.refetch();
@@ -625,6 +637,15 @@ export function createSide(X) {
       } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
     });
     input.click();
+  }
+  // "dmy", "mdy" or null (Cancel), asked with the first column's own date: 03-04-2026 is 3 April or 4 March.
+  async function askOrder(dates) {
+    const { column, example } = dates[0], [a, b] = example.split(/\D/).map(Number);
+    const month = (m) => new Date(2000, m - 1, 1).toLocaleString("en-GB", { month: "long" });
+    const more = dates.length > 1 ? ` The same goes for ${dates.length - 1} more column${dates.length > 2 ? "s" : ""}.` : "";
+    const a1 = await confirmDialog({ title: `Is ${example} ${a} ${month(b)} or ${b} ${month(a)}?`,
+      body: `No date in ${column} says whether the day or the month comes first.${more}`, confirm: `${a} ${month(b)}`, other: `${b} ${month(a)}` });
+    return a1 === true ? "dmy" : a1 === "other" ? "mdy" : null;
   }
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.
