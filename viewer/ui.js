@@ -659,19 +659,20 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
 
 // careful: the question comes from a render's code, at a moment it chose. Cancel has the focus and yes waits a moment, so a
 // key or a click meant for the render can't answer it.
-export function confirmDialog({ title, body = "", confirm = "OK", danger = false, careful = false }) {
+// other: the words of a third answer, which resolves "other".
+export function confirmDialog({ title, body = "", confirm = "OK", danger = false, careful = false, other = null }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.className = "oa-dialog";
     d.setAttribute("aria-labelledby", "oa-dialog-title");
     d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ""}
-      <div class="actions"><button type="button" class="btn" value="no">Cancel</button>
+      <div class="actions"><button type="button" class="btn" value="no">Cancel</button>${other ? `<button type="button" class="btn" value="other">${esc(other)}</button>` : ""}
       <button type="button" class="btn ${danger ? "danger" : "primary"}" value="yes">${esc(confirm)}</button></div>`;
     document.body.append(d);
     let answer = false;
     d.addEventListener("click", (e) => {
       const b = e.target.closest("button");
-      if (b) { answer = b.value === "yes"; d.close(); }
+      if (b) { answer = b.value === "other" ? "other" : b.value === "yes"; d.close(); }
       else if (e.target === d) d.close();     // a click on the backdrop
     });
     d.addEventListener("close", () => { d.remove(); resolve(answer); });
