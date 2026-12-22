@@ -79,7 +79,7 @@ body:has(.home) { background: #faf8f2; }
 .home .hm-h1 {
   font-family: var(--sans);
   font-weight: 600;
-  font-size: clamp(40px, 10.4vw, 122px);
+  font-size: clamp(36px, 12.4vw, 122px);
   line-height: 0.92;
   letter-spacing: -0.058em;
   margin: 0;
