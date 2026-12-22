@@ -57,13 +57,15 @@ test("a chart goes as a PowerPoint chart with its numbers in a workbook, and com
     spec("column", ["Lock", "Lights", "Tyres"], [{ name: "Repairs", values: [41, 96, 412] }]),
     spec("pie", ["Card", "App", "Cash"], [{ name: "Share", values: [52, 33, 15] }]),
     spec("line", ["Q1", "Q2", "Q3"], [{ name: "Minutes", values: [18.5, 19, 21.25] }]),
+    spec("stacked", ["Jan", "Feb", "Mar"], [{ name: "North", values: [120, 140, 150] }, { name: "South", values: [80, 90, 95] }, { name: "Goal", values: [210, 220, 230], line: true }]),
+    spec("scatter", ["2026-01-05", "2026-02-01", "2026-03-10"], [{ name: "Rides", values: [3, 5, 4] }]),
   ];
   const items = charts.map((c, i) => ({ kind: "chart", chart: c, x: 100 + i * 400, y: 100, w: 380, h: 300, fontPx: 24, alt: `Chart ${i}` }));
   const buf = pptx({ w: 1920, h: 1080, when, slides: [{ items }] });
   const parts = unzip(buf);
   const slide = parts["ppt/slides/slide1.xml"].toString(), rels = parts["ppt/slides/_rels/slide1.xml.rels"].toString(), types = parts["[Content_Types].xml"].toString();
-  assert.equal((slide.match(/<p:graphicFrame>[\s\S]*?drawingml\/2006\/chart/g) || []).length, 4);
-  for (let n = 1; n <= 4; n++) {
+  assert.equal((slide.match(/<p:graphicFrame>/g) || []).length, charts.length);
+  for (let n = 1; n <= charts.length; n++) {
     assert.match(rels, new RegExp(`relationships/chart" Target="../charts/chart${n}.xml"`));
     assert.match(types, new RegExp(`PartName="/ppt/charts/chart${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart\\+xml"`));
     assert.match(parts[`ppt/charts/_rels/chart${n}.xml.rels`].toString(), new RegExp(`relationships/package" Target="../embeddings/Microsoft_Excel_Worksheet${n}.xlsx"`));
@@ -78,28 +80,38 @@ test("a chart goes as a PowerPoint chart with its numbers in a workbook, and com
   assert.match(parts["ppt/charts/chart1.xml"].toString(), /<a:defRPr sz="1200"\/>/, "its words as big as on the slide");
   // bars across read top down, as here
   assert.match(parts["ppt/charts/chart2.xml"].toString(), /<c:barDir val="bar"\/>[\s\S]*<c:catAx>[\s\S]*<c:orientation val="maxMin"\/>/);
-  // and back in: the same kinds, labels, numbers and order
+  // a line over the bars is a line chart on the same axes
+  assert.match(parts["ppt/charts/chart5.xml"].toString(), /<c:barChart>(?:(?!<\/c:barChart>)[\s\S])*<c:v>North<\/c:v>(?:(?!<\/c:barChart>)[\s\S])*<\/c:barChart><c:lineChart>[\s\S]*<c:v>Goal<\/c:v>[\s\S]*<c:axId val="500"\/><c:axId val="501"\/><\/c:lineChart>/);
+  // days along the bottom are dates, in the chart and in its workbook
+  assert.match(parts["ppt/charts/chart6.xml"].toString(), /<c:xVal>[\s\S]*?<c:formatCode>mmm d, yyyy<\/c:formatCode>[\s\S]*?<c:v>46027<\/c:v>/);
+  assert.match(unzip(parts["ppt/embeddings/Microsoft_Excel_Worksheet6.xlsx"])["xl/worksheets/sheet1.xml"].toString(), /<c r="A2" s="1"><v>46027<\/v>/);
+  // and back in: the same kinds, labels, numbers and order, the line still a line, the dates still dates
   const back = chartsOf(readPptx(buf).slides[0].html);
-  assert.equal(back.length, 4);
-  back.forEach((b, i) => {
+  assert.equal(back.length, charts.length);
+  back.slice(0, 5).forEach((b, i) => {
     assert.equal(b.type, charts[i].type, charts[i].type);
     assert.deepEqual(b.labels, charts[i].labels, charts[i].type);
-    assert.deepEqual(b.series.map((s) => [s.name, s.values]), charts[i].series.map((s) => [s.name, s.values]), charts[i].type);
+    assert.deepEqual(b.series.map((s) => [s.name, s.values, !!s.line]), charts[i].series.map((s) => [s.name, s.values, !!s.line]), charts[i].type);
   });
+  const dates = back[5];
+  assert.equal(dates.type, "scatter");
+  assert.ok(dates.xDays, JSON.stringify(dates));
+  assert.deepEqual(dates.series.map((s) => s.values), [[46027, 46054, 46091], [3, 5, 4]]);
 });
 
 const browser = findBrowser();
-test("a slide measured in a browser: its list is one box, its chart a chart, a bars-and-line chart a named picture", { skip: browser ? false : "no Chrome or Chromium here", timeout: 60000 }, async () => {
+test("a slide measured in a browser: its list is one box, its charts charts, a line over share bars a named picture", { skip: browser ? false : "no Chrome or Chromium here", timeout: 60000 }, async () => {
   const B = await startServer({ watch: false, browser });
   try {
     const post = (p, body) => fetch(B.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
     const a = await post("/api/artifacts", { type: "slides", title: "Trip deck" });
     const svg = (c, label) => chartSvg(c, c, { w: 600, h: 360 }).replace("<svg", `<svg aria-label="${label}" data-oa-chart='${JSON.stringify(c).replace(/'/g, "&#39;")}'`);
     const rides = spec("bar", ["Jan", "Feb"], [{ name: "Rides", values: [120, 140] }]);
-    const mixed = spec("bar", ["Jan", "Feb"], [{ name: "Rides", values: [120, 140] }, { name: "Goal", values: [130, 130], line: true }]);
+    const goal = spec("bar", ["Jan", "Feb"], [{ name: "Rides", values: [120, 140] }, { name: "Goal", values: [130, 130], line: true }]);
+    const mixed = spec("stacked", ["Jan", "Feb"], [{ name: "North", values: [120, 140] }, { name: "South", values: [60, 70] }, { name: "Goal", values: [0.6, 0.6], line: true }], { stacked: "percent" });
     await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [
       { op: "slide.add", id: "list", layout: "bullets", text: { title: "Decisions", points: ["Tyres for all bikes", "A yearly pass", "Two more depots"] } },
-      { op: "slide.add", id: "more", html: `<h2 style="text-transform:uppercase">Where we stand</h2>${svg(rides, "Rides")}${svg(mixed, "Rides against goal")}` },
+      { op: "slide.add", id: "more", html: `<h2 style="text-transform:uppercase">Where we stand</h2>${svg(rides, "Rides")}${svg(goal, "Rides and goal")}${svg(mixed, "Share against goal")}` },
     ] });
     const r = await fetch(`${B.url}/api/artifacts/${a.id}/export?format=pptx`);
     assert.equal(r.status, 200);
@@ -110,12 +122,14 @@ test("a slide measured in a browser: its list is one box, its chart a chart, a b
     assert.equal((box.match(/<a:buChar /g) || []).length, 3);
     const more = parts["ppt/slides/slide2.xml"].toString();
     assert.match(more, /cap="all"[^>]*>[\s\S]*?<a:t>Where we stand<\/a:t>/);
-    assert.equal((more.match(/<p:graphicFrame>/g) || []).length, 1, "the plain chart is a chart");
-    assert.ok(parts["ppt/charts/chart1.xml"] && !parts["ppt/charts/chart2.xml"]);
+    assert.equal((more.match(/<p:graphicFrame>/g) || []).length, 2, "the plain chart and the one with a line are charts");
+    assert.match(parts["ppt/charts/chart2.xml"].toString(), /<c:lineChart>[\s\S]*<c:v>Goal<\/c:v>/);
+    assert.ok(!parts["ppt/charts/chart3.xml"]);
     const left = JSON.parse(decodeURIComponent(r.headers.get("x-openrender-left-out") || "[]"));
     const pic = left.find((l) => /Charts you can edit/.test(l.what));
     assert.ok(pic, JSON.stringify(left));
-    assert.match(pic.what, /"Rides against goal"/);
+    assert.match(pic.what, /"Share against goal"/);
+    assert.doesNotMatch(pic.what, /"Rides and goal"/);
     assert.deepEqual(pic.boards, ["slide 2"]);
   } finally { await B.stop(); }
 });
