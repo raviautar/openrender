@@ -839,6 +839,19 @@ export async function startSheet(A, ctx) {
     const b = grid.cellBox(r, c), under = grid.canvas.getBoundingClientRect().top + b.y + b.h - innerHeight * 0.45;
     if (under > 0) { sc.scrollTop += Math.min(under, Math.max(0, b.y - 60)); grid.layout(); }
   }
+  // Once the keyboard is up (held sideways it leaves a strip of the page above it), the cell being typed in is moved
+  // into what still shows, clear of the keyboard and its bar.
+  function inKeyboardView() {
+    const E = G.editing, vv = window.visualViewport;
+    if (!E || E.sid !== G.sid || !vv || !touchOnly() || ed.hidden || vv.height > innerHeight * 0.8) return;
+    const r = ed.getBoundingClientRect(), top = vv.offsetTop + 4, bottom = vv.offsetTop + vv.height - 4;
+    const by = r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - top) : r.top < top ? r.top - top : 0;
+    if (!by) return;
+    const was = sc.scrollTop;
+    sc.scrollTop = Math.max(0, was + by);
+    if (sc.scrollTop !== was) { grid.layout(); placeEditor(); }
+  }
+  for (const t of ["resize", "scroll"]) window.visualViewport?.addEventListener(t, () => requestAnimationFrame(inKeyboardView));
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;

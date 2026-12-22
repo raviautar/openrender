@@ -189,6 +189,25 @@ test("on a phone a cell low on the screen goes up before its keyboard comes", as
   await done();
 });
 
+test("held sideways, the cell typed in moves up clear of the keyboard and its bar once the keyboard is there", async () => {
+  const size = { innerWidth, innerHeight }, mm = globalThis.matchMedia, heard = [];
+  Object.assign(globalThis, { innerWidth: 844, innerHeight: 390, visualViewport: { height: 390, offsetTop: 0, addEventListener: (t, fn) => heard.push(fn) } });
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+    const sc = $(".sg-scroll"), ed = $(".sx-editor");
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    sc.scrollTop = 0;
+    $(".sx-name").value = "A1"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "n");
+    assert.equal(ed.hidden, false);
+    // the cell sits at 250 to 270 on the screen, the keyboard and its bar leave the top 150
+    ed.getBoundingClientRect = () => { const t = 250 - sc.scrollTop; return { top: t, bottom: t + 20, left: 40, right: 140, width: 100, height: 20, x: 40, y: t }; };
+    visualViewport.height = 150;
+    for (const fn of heard) fn();
+    await sleep(20);
+    assert.equal(sc.scrollTop, 270 - 146);
+  } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
+});
+
 test("a finger picks a cell when it lifts, also low on a scrolled sheet; a swipe leaves the selection", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["7"]] }]);
   const sc = $(".sg-scroll"), name = () => $(".sx-name").value;

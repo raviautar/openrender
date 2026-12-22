@@ -1177,6 +1177,25 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     }
     holdKeysFor(inside.enter(file, w));
   });
+  // Typing by a phone's keyboard (the page's, pinch.js): a tap in the words moves the caret there and the typing goes
+  // on. The slide's frame doesn't take that tap (it would take the keyboard and end the typing).
+  let caretTap = null;
+  stage.addEventListener("pointerdown", (e) => {
+    caretTap = null;
+    if (e.pointerType !== "touch" || !inside.state.editing || inside.state.file !== curFile() || !touchKeyboard.holding()) return;
+    const r = inside.screenRect(), b = stage.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    if (!r || x < r.x - 8 || y < r.y - 8 || x > r.x + r.w + 8 || y > r.y + r.h + 8) return;
+    caretTap = { x: e.clientX, y: e.clientY };
+    touchKeyboard.keep();
+    e.stopImmediatePropagation();
+  }, true);
+  stage.addEventListener("pointerup", (e) => {
+    const t = caretTap;
+    caretTap = null;
+    if (!t) return;
+    e.stopImmediatePropagation();
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 10) inside.caretAt(D.toWorld(e.clientX, e.clientY));
+  }, true);
   // A finger's tap on the words already selected types in them: the phone's keyboard is raised in the tap itself
   // (pinch.js), since the slide's frame only starts typing after it. What counts is what was selected when the finger
   // came down (the press itself may select other words by the time it lifts).
