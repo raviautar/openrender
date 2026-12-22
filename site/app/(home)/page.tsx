@@ -95,7 +95,9 @@ export default function Home() {
         <div className="hm-perks">
           {perks.map((p) => (
             <div key={p.title} className="hm-perk">
-              <Icon name={p.icon} />
+              <span className="hm-perk-icon">
+                <Icon name={p.icon} />
+              </span>
               <h3>{p.title}</h3>
               <p>{p.body}</p>
             </div>
@@ -161,8 +163,11 @@ export default function Home() {
           </Link>
         </div>
         <div className="hm-posts">
-          {posts.slice(0, 3).map((p) => (
+          {posts.slice(0, 3).map((p, n) => (
             <Link key={p.slug} href={`/blog/${p.slug}`} className="hm-post">
+              <span className="hm-post-art">
+                <img src={`/art/covers/cover-${n % 4}.svg`} alt="" />
+              </span>
               <span className="hm-chip">{p.tag}</span>
               <h3>{p.title}</h3>
               <span className="hm-post-meta">

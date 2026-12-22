@@ -269,7 +269,12 @@ body:has(.home) { background: #faf8f2; }
 .home .hm-perk { padding: 28px 24px 30px; border-radius: 28px; background: var(--tint); transition: transform 0.45s var(--spring); }
 .home .hm-perk:nth-child(odd):hover { transform: translateY(-3px) rotate(-1deg); }
 .home .hm-perk:nth-child(even):hover { transform: translateY(-3px) rotate(1deg); }
-.home .hm-perk svg { width: 28px; height: 28px; }
+.home .hm-perk-icon { display: inline-grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; color: #fff; background: var(--c, #3d6df2); rotate: -4deg; transition: rotate 0.45s var(--spring); }
+.home .hm-perk:nth-child(2) .hm-perk-icon { --c: #f5d35b; color: #1b1709; rotate: 3deg; }
+.home .hm-perk:nth-child(3) .hm-perk-icon { --c: #1f4a3d; rotate: -2deg; }
+.home .hm-perk:nth-child(4) .hm-perk-icon { --c: #f08462; color: #22100a; rotate: 5deg; }
+.home .hm-perk:hover .hm-perk-icon { rotate: 0deg; }
+.home .hm-perk svg { width: 26px; height: 26px; }
 .home .hm-perk h3 { font-family: var(--sans); font-weight: 600; font-size: 20px; letter-spacing: -0.03em; line-height: 1.15; margin: 26px 0 10px; }
 .home .hm-perk p { font-size: 13.5px; line-height: 1.6; color: var(--mute); }
 
@@ -336,12 +341,16 @@ body:has(.home) { background: #faf8f2; }
   flex-direction: column;
   gap: 18px;
   min-height: 230px;
-  padding: 26px 26px 24px;
+  padding: 10px 10px 24px;
   border-radius: 28px;
   background: var(--tint);
   transition: transform 0.45s var(--spring), background 0.2s;
 }
 .home .hm-post:hover { transform: translateY(-3px); background: #ebe6d9; }
+.home .hm-post-art { display: block; height: 170px; border-radius: 20px; overflow: hidden; }
+.home .hm-post-art img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s var(--spring); }
+.home .hm-post:hover .hm-post-art img { transform: scale(1.04) rotate(-0.6deg); }
+.home .hm-post .hm-chip, .home .hm-post h3, .home .hm-post-meta { margin-inline: 16px; }
 .home .hm-post h3 { font-family: var(--sans); font-weight: 600; font-size: 22px; letter-spacing: -0.035em; line-height: 1.15; margin: 0; }
 .home .hm-post-meta { margin-top: auto; font-family: var(--hmono); font-size: 13px; color: var(--mute); }
 
