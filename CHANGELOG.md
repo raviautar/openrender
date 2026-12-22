@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides to PowerPoint: a list stays one text box with real bullets, levels and numbering, so Tab and Shift-Tab work there. Charts go as PowerPoint charts with their numbers, which Edit Data opens; bars with a line over them, and charts with dates along the bottom, still go as pictures, and the export says which. Capitals that come from the style go as a style, so the words underneath stay as you wrote them.
 - Importing a CSV takes the spaces off before and after the words in a cell, so " Utrecht" and "Utrecht" are one shop, and says how many. Dates like 03-04-2026 are read by their whole column: when one date proves the day comes first, they all do, and they show the way the file writes them. When none does, it asks whether 03-04-2026 is 3 April or 4 March before anything comes in.
 - A dashboard made from a sheet before 22 December whose totals are off (a total typed above its rows counted as a row, or the regions after an empty row left out) says so in one line, and Count again fixes how it counts while the page, with your changes to it, stays as it is. Nothing changes by itself, and Undo takes it back.
 - Sorting a sheet by a column moves only its rows of data: a title over the table, the row of names, empty rows, notes and total rows stay where they are, and regions with subtotals are each sorted on their own, so every total adds up the same rows after. When the first row may be names or data, it asks. A row put in right above a total, or right under the names, is counted by the total.
