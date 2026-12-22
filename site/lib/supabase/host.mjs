@@ -1541,6 +1541,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     } catch (e) {
       const disk = ["ENOSPC", "EDQUOT", "EMFILE", "ENFILE", "EBUSY", "EIO", "EAGAIN"].includes(e.code), status = e instanceof HostError ? e.status : disk ? 503 : 500;
       if (!(e instanceof HostError)) console.error(e);
+      // One the site couldn't answer is said in its log, with why (a 502's cause was otherwise nowhere to read).
+      else if (status >= 500) console.error(`renders: ${method} ${p} answered ${status}: ${e.message}`);
       return jsonOut(status, { error: disk ? "OpenRender has no room to work just now. Nothing was changed; try again in a moment." : e.message, ...(status === 502 || status === 503 ? { again: true } : {}), ...(e.data || {}) });
     }
   }
