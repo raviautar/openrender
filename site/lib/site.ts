@@ -19,7 +19,6 @@ export const footer: { title: string; links: Link[] }[] = [
     title: "Get started",
     links: [
       { label: "Install guide", href: "/install" },
-      { label: "Watch a demo", href: "/demo" },
       { label: "Why OpenRender", href: "/why-openrender" },
       { label: "Run it locally", href: "/local" },
       { label: "Privacy & security", href: "/privacy" },

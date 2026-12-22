@@ -54,10 +54,10 @@ const nextConfig: NextConfig = {
       { source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] },
     ];
   },
-  // Teams, Pricing and Lab are gone for good: their old addresses go home instead of a 404.
+  // Teams, Pricing, Lab and the demo are gone for good: their old addresses go home instead of a 404.
   async redirects() {
     return [
-      ...["teams", "pricing", "lab"].map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
+      ...["teams", "pricing", "lab", "demo"].map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
       { source: "/privacy-policy", destination: "/privacy", permanent: false },
     ];
   },

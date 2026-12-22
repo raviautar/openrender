@@ -245,7 +245,7 @@ export const pages: Record<string, Page> = {
   "vibe-designing": {
     title: "Vibe designing",
     description: "Describe the feel, watch the screens arrive, steer with comments.",
-    hero: { eyebrow: "Vibe designing", title: "Describe the vibe.", italic: "Point at the details.", sub: "No need to draw a single box. Say how it should feel, watch it land, and point at whatever's off.", primary: start, secondary: { label: "See the demo", href: "/demo" }, image: img.design },
+    hero: { eyebrow: "Vibe designing", title: "Describe the vibe.", italic: "Point at the details.", sub: "No need to draw a single box. Say how it should feel, watch it land, and point at whatever's off.", primary: start, secondary: local, image: img.design },
     blocks: [
       { type: "steps", title: "The", italic: "loop", items: [
         { title: "Say the vibe", body: "\"Calm, loads of white space, one loud colour.\"" },
