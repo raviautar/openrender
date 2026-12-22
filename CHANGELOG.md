@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Filling a formula down over a total leaves the total as it is and says so, instead of writing the formula over it; a row dragged right above a total is counted by it, as a row put in there is.
 - A dashboard made from a sheet typed by hand counts the rows past an empty row again: the table the sheet makes by itself while you type its first rows no longer decides what the dashboard counts when the same rows go on under it. A table you made yourself is still what it counts, and the dashboard says which rows that is and what is under it.
 - Slides to PowerPoint: a list stays one text box with real bullets, levels and numbering, so Tab and Shift-Tab work there. Charts go as PowerPoint charts with their numbers, which Edit Data opens; bars with a line over them, and charts with dates along the bottom, still go as pictures, and the export says which. Capitals that come from the style go as a style, so the words underneath stay as you wrote them.
 - Importing a CSV takes the spaces off before and after the words in a cell, so " Utrecht" and "Utrecht" are one shop, and says how many. Dates like 03-04-2026 are read by their whole column: when one date proves the day comes first, they all do, and they show the way the file writes them. When none does, it asks whether 03-04-2026 is 3 April or 4 March before anything comes in.

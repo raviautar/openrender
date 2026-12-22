@@ -3,6 +3,7 @@
 // row names the columns or which rows are totals.
 //
 //   linesOf(sheet, g, value, names) -> {titles, head, ask?, from, kind(r), totals, runs}
+//   fillCrosses(sheet, from, to, value, block) -> the total rows a fill down or up goes over
 //     g        the block: {r1, c1, r2, c2}, 0-based
 //     value    (r, c) => what a cell gives (a number, words, a date as a number, or nothing)
 //     names    true or false once someone said whether the first row of two or more cells names the columns
@@ -71,4 +72,12 @@ export function linesOf(sheet, g, value, names) {
   if (start != null && g.r2 > start) runs.push([start, g.r2]);
   const kind = (r) => (r === head ? "head" : titles.includes(r) ? "title" : kinds.get(r) ?? (r < from ? "blank" : "data"));
   return { titles, head, ...(ask != null ? { ask } : {}), from, kind, totals: rows.filter((r) => kinds.get(r) === "total"), runs };
+}
+
+// The total rows a fill down or up from `from` to `to` goes over, in the block b around where it starts: they stay as
+// they are, as the formula filled down from an order isn't the total's.
+export function fillCrosses(sheet, from, to, value, b) {
+  if (to.c1 !== from.c1 || to.c2 !== from.c2) return [];
+  const g = { r1: Math.min(b.r1, to.r1), r2: Math.max(b.r2, to.r2), c1: Math.min(b.c1, to.c1), c2: Math.max(b.c2, to.c2) };
+  return linesOf(sheet, g, value).totals.filter((r) => r >= to.r1 && r <= to.r2 && (r < from.r1 || r > from.r2));
 }

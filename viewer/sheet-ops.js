@@ -46,7 +46,7 @@
 //                                                  formulas, or both; whole: only cells that are all of find. What comes out
 //                                                  is read as typed. A formula that would not parse stays -> {count, cells, kept}
 //   rows.insert | rows.delete {sheet, at: 1-based row, count?, widen?: a total right under or a names row right over the new rows counts them}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
-//   rows.move {sheet, at, count?, to: the row they go in front of} | cols.move {sheet, at: "C", count?, to: "F"}
+//   rows.move {sheet, at, count?, to: the row they go in front of, widen?: as rows.insert's} | cols.move {sheet, at: "C", count?, to: "F"}
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
 //   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
@@ -2262,6 +2262,7 @@ function moveOp(model, op, R, axis) {
   if (to >= at && to <= at + count) return { sheet: s.id, at: op.at };
   shiftSheet(model, s.id, axis, at, count, R, { to });
   const now = shiftIndex(at, at, count, to);
+  if (op.widen && rows) widenTotals(model, s, now, count, R);      // dragged right above a total: it counts them
   return { sheet: s.id, at: rows ? now + 1 : colName(now) };
 }
 
