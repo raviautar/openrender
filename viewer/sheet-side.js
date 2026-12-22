@@ -768,7 +768,14 @@ export function createSide(X) {
   // ---------- what the page tells us
 
   function place() { placeCharts(); placeTables(); X.sources.place(); X.whose.place(); placeCard(); }
-  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); X.sources.place(); X.whose.place(); }
+  // The charts are drawn again in a task of their own, right after: taking in a change and drawing a chart of thousands
+  // of rows each stay short enough not to stop a scroll, and changes that come together draw once.
+  let chartsSoon = null;
+  function changed(ch) {
+    dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book));
+    if (!chartsSoon) chartsSoon = setTimeout(() => { chartsSoon = null; renderCharts(); }, 0);
+    placeTables(); X.sources.place(); X.whose.place();
+  }
   function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
   function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
   function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }

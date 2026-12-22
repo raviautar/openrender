@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A sheet of thousands of rows with a chart stays smooth while an agent writes in it: a chart with more bars than pixels draws one bar per pixel, from the lowest to the highest value in it, and charts are drawn again just after a change instead of with it. Each change used to stop the page for about 150 ms.
 - Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
 - Docs on a phone: a diagram wider than the screen fades out at the side where there is more, so you can tell it scrolls.
 - Sort sorts plain lists again: a one-column list of words, and a task list where some rows have only a name, are sorted instead of "no rows of data here". A row like "Total Wine" with no amount yet is sorted with the others; a total needs a number.
