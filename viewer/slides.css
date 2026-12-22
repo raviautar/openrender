@@ -296,6 +296,14 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .pr-notes { flex: none; overflow: visible; }
 }
 
+/* A phone held sideways (wide but short): the strip narrows and the notes take one line, so the slide keeps the height. */
+@media (max-height: 500px) and (min-width: 721px) {
+  body.slides-mode { --strip-w: 112px; --notes-h: 48px; }
+  #slide-notes { padding-top: 8px; }
+  .strip-item .num { display: none; }
+  .strip-list { padding: 6px 6px 16px; gap: 6px; }
+}
+
 /* A phone: the slide thumbnails run in a row under the slide (tap one to go there; the current one shows its
    actions button, since a phone has no hover or right-click), and the speaker notes take less room. */
 @media (max-width: 720px) {
