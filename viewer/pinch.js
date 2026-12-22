@@ -93,10 +93,12 @@ export function pinchGesture({ stage, view, setView, min = 0.02, max = 64, start
   }
 
   function down(e) {
-    if (replaying || e.pointerType !== "touch") return;
+    // (A finger already followed here, handed on to the canvas by a comment pin it started on, stays as it is.)
+    if (replaying || e.pointerType !== "touch" || touches.has(e.pointerId)) return;
     const first = touches.size === 0;
-    // A second finger on a bar or a button is that one's; on a comment pin, which sits over the canvas, it pinches.
-    if (!stage.contains(e.target) && (first || !e.target.closest?.(".pin"))) return;
+    // A finger on a bar or a button is that one's; on a comment pin, which sits over the canvas, it pinches like one on
+    // the canvas: a pinch that starts on a pin zooms, and the pin never hears of it.
+    if (!stage.contains(e.target) && !e.target.closest?.(".pin")) return;
     if (first && skip && e.target.closest?.(skip)) return;
     touches.set(e.pointerId, local(e));
     if (first) {

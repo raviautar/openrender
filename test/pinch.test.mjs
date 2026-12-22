@@ -150,6 +150,29 @@ test("a second finger after the hold starts a pinch: the first finger's act gets
   assert.ok(sets.length >= 1);
 });
 
+test("a pinch whose first finger lands on a comment pin (over the canvas, outside it) zooms; the pin never hears of it", async () => {
+  const { ev, page, board, g, view } = setup();
+  const pin = el("pin");
+  ev("pointerdown", 1, 100, 140, pin);
+  ev("pointerdown", 2, 200, 140);
+  assert.equal(g.active, true, "a pinch");
+  ev("pointermove", 2, 300, 140, pin);
+  assert.ok(view.z > 1.5, "it zooms");
+  ev("pointerup", 1, 100, 140, pin); ev("pointerup", 2, 300, 140);
+  assert.deepEqual(page, [], "neither the pin nor the canvas got the press");
+  assert.deepEqual([pin.got, board.got], [[], []]);
+});
+
+test("a finger it already follows, handed on to the canvas by a pin, goes through as it is", async () => {
+  const { ev, page, win } = setup();
+  const pin = el("pin");
+  ev("pointerdown", 1, 100, 140, pin);
+  ev("pointermove", 1, 100 + HOLD_SLOP + 4, 140, pin);         // a swipe: the press goes on to the pin
+  win.fire({ type: "pointerdown", pointerId: 1, pointerType: "touch", clientX: 100, clientY: 140, target: el("stage"), stopImmediatePropagation() { this.stopped = true; } });
+  assert.deepEqual(page.map((p) => p[0]), ["pointerdown", "pointermove", "pointerdown"], "the pin's hand-on reaches the page");
+  ev("pointerup", 1, 120, 140, pin);
+});
+
 test("two fingers moving together pan the view", () => {
   const { ev, view } = setup();
   ev("pointerdown", 1, 100, 140); ev("pointerdown", 2, 200, 140);
