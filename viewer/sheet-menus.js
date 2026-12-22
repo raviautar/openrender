@@ -8,7 +8,7 @@ import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
-import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook } from "./sheet-ops.js";
+import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, sortPlan } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -584,8 +584,8 @@ export function createMenus(X) {
   function insertRowItems() {
     const { at, n } = rowsSel();
     return [
-      { label: `Insert ${plural(n, "row")} above`, onSelect: () => apply([{ op: "rows.insert", at, count: n }]) },
-      { label: `Insert ${plural(n, "row")} below`, onSelect: () => apply([{ op: "rows.insert", at: at + n, count: n }]) },
+      { label: `Insert ${plural(n, "row")} above`, onSelect: () => apply([{ op: "rows.insert", at, count: n, widen: true }]) },
+      { label: `Insert ${plural(n, "row")} below`, onSelect: () => apply([{ op: "rows.insert", at: at + n, count: n, widen: true }]) },
     ];
   }
   function insertColItems() {
@@ -619,15 +619,30 @@ export function createMenus(X) {
       if (whole) { const fr = S.frozen?.rows || 0; return { range: rangeText({ ...x, r1: fr }), header: false }; }
       return { range: rangeText(x), header: false };
     }
-    const region = regionAround(S, G.sel.r, G.sel.c);
-    let header = true;
-    for (let c = region.c1; c <= region.c2; c++) { const v = G.engine.value(G.sid, region.r1, c); if (typeof v !== "string") header = false; }
-    return { range: rangeText(region), header };
+    return { rows: regionAround(S, G.sel.r, G.sel.c) };
   }
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
     if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
-    apply([{ op: "sort", ...(b.table ? { table: b.table.id } : { range: b.range, header: b.header }), by: [{ col, desc }] }]);
+    if (b.rows) { sortRows(b.rows, colIndex(col), desc); return; }
+    apply([{ op: "sort", range: b.range, header: b.header, by: [{ col, desc }] }]);
+  }
+  // The rows of g sorted by column c, leaving titles, the names row, empty rows, notes and totals where they are
+  // (sortPlan): each run of data rows between them on its own, in one step that one undo takes back. Asks when the first
+  // row may be names or data.
+  async function sortRows(g, c, desc) {
+    const value = (r, cc) => G.engine.value(G.sid, r, cc);
+    let plan = sortPlan(G.sheet(), g, value);
+    if (plan.ask != null) {
+      const still = X.still(), said = [];
+      for (let cc = g.c1; cc <= g.c2 && said.length < 3; cc++) { const t = G.engine.show(G.sid, plan.ask, cc).text; if (t) said.push(`“${t}”`); }
+      const a = await confirmDialog({ title: `Is row ${plan.ask + 1} the names of the columns?`, body: `It reads ${said.join(", ")}. Names stay on top; a row of data is sorted with the others.`, confirm: "Keep on top", other: "Sort it too" });
+      if (a === false || !still()) return;
+      plan = sortPlan(G.sheet(), g, value, a === true);
+    }
+    if (!plan.runs.length) { toast("There are no rows of data here to sort"); return; }
+    if (!apply(plan.runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by: [{ col: colName(c), desc }] })))) return;
+    if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
   }
   function freezeItems() {
     const S = G.sheet();
@@ -738,8 +753,8 @@ export function createMenus(X) {
       "-",
       { label: S.frozen?.cols === g.c2 + 1 ? "Unfreeze columns" : `Freeze up to column ${colName(g.c2)}`, iconHtml: si("freeze"), onSelect: () => apply([{ op: "freeze", cols: S.frozen?.cols === g.c2 + 1 ? 0 : g.c2 + 1 }]) },
     ] : [
-      { label: `Insert ${plural(n, "row")} above`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r1 + 1, count: n }]) },
-      { label: `Insert ${plural(n, "row")} below`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r2 + 2, count: n }]) },
+      { label: `Insert ${plural(n, "row")} above`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r1 + 1, count: n, widen: true }]) },
+      { label: `Insert ${plural(n, "row")} below`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r2 + 2, count: n, widen: true }]) },
       { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard(X.blockRuns())) apply(goRows({ op: "rows.delete" })); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply(goRows({ op: "rows.hide", hidden: true })) },
       ...(hiddenNear ? [{ label: "Show hidden rows", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let r = Math.max(0, g.r1 - 1); r <= g.r2 + 1; r++) if (S.rows?.[r + 1]?.hidden) ops.push({ op: "rows.hide", at: r + 1, hidden: false }); apply(ops); } }] : []),
@@ -756,7 +771,7 @@ export function createMenus(X) {
     const b = G.engine.bounds(G.sid);
     const fr = S.frozen?.rows || 0;
     if (b.rows <= fr + 1) return;
-    apply([{ op: "sort", range: rangeText({ r1: fr, c1: 0, r2: b.rows - 1, c2: Math.max(0, b.cols - 1) }), by: [{ col: colName(c), desc }], header: false }]);
+    sortRows({ r1: fr, c1: 0, r2: b.rows - 1, c2: Math.max(0, b.cols - 1) }, c, desc);
   }
 
   // ---------- tables

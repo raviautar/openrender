@@ -1560,9 +1560,13 @@ export async function startDash(A, ctx = {}) {
     oldBar.hidden = !on;
     if (!on) { oldBar.innerHTML = ""; return; }
     const can = !A.readOnly && !old.gone;
-    const more = old.gone ? " The sheet is gone, so they can’t be made again." : can && old.edited ? " Changes made to this page since go too; Version history keeps them." : "";
-    oldBar.innerHTML = `<span role="status"><b>The totals here may be too high.</b> An older OpenRender made this page from ${old.title ? `“${esc(old.title)}”` : "a sheet"} and could count its total rows twice.${more}</span><span class="grow"></span>`
-      + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">Make the numbers again</button>` : ""}`;
+    const more = old.gone ? " The sheet is gone, so they can’t be made again." : can && old.edited && !old.recount ? " Changes made to this page since go too; Version history keeps them." : "";
+    const from = old.title ? `“${esc(old.title)}”` : "a sheet";
+    // made before 22 Dec 2026: only how it counts is made again, the page stays as it is
+    oldBar.innerHTML = (old.recount
+      ? `<span role="status"><b>The totals here are off:</b> this page counts ${from} the way OpenRender did before 22 December. Counting again keeps the page as it is.</span><span class="grow"></span>`
+      : `<span role="status"><b>The totals here may be too high.</b> An older OpenRender made this page from ${from} and could count its total rows twice.${more}</span><span class="grow"></span>`)
+      + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">${old.recount ? "Count again" : "Make the numbers again"}</button>` : ""}`;
     oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
     oldBar.querySelector(".dx-again")?.addEventListener("click", (e) => { e.currentTarget.disabled = true; remake().finally(() => { const b = oldBar.querySelector(".dx-again"); if (b) b.disabled = false; }); });
   }

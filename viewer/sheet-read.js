@@ -1,11 +1,14 @@
 // OpenRender sheets: what the cells of a CSV file, a web address or a filled range stand for. Shared by the page and the
 // server. No server imports.
 //
-//   readColumns(rows, locale) -> {rows, said}
+//   readColumns(rows, locale, {order}) -> {rows, said, unsure}
 //
 // rows     lists of texts in (numbers, TRUE and null go through as they are); each text a cell can be read for comes back
 //          as {v, fmt?}, every other one as it was, for the cell to read by itself.
 // said     what a person should know: ["Column B: 1.234 was read as 1.234, not as 1,234", ...]
+// unsure   [{column: "Column A", example: "03-04-2026"}]: dates no cell of their column says the order of; read as order
+//          says ("dmy" or "mdy") when it is given, else as the sheet's language does
+// A date keeps the file's way of writing it: 03-01-2026 read with the day first shows and goes out as 03-01-2026.
 //
 // A column is read one way. 12,50 proves a decimal comma, 12.50 a decimal point, 1,234,567 and 1.234.567 what stands
 // between thousands, 13/02/2026 that the day comes first and 02/13/2026 the month. What nothing proves is read as the
@@ -31,8 +34,16 @@ const SMALL = /^\(\d{1,2}\)$/;
 // All of it in one text: the first three, and how many more there are.
 export const saidOf = (said) => (said?.length ? `${said.slice(0, 3).join(". ")}.${said.length > 3 ? ` And ${said.length - 3} more columns like that.` : ""}` : "");
 
-export function readColumns(rows, locale = "en-US") {
-  const L = loc(locale), said = [], out = rows.map((r) => r.slice());
+// The format a date is written in in the file: 03-01-2026 with the day first is dd-mm-yyyy. null for one with a time.
+function ownFormat(t, dmy) {
+  const m = /^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/.exec(t);
+  if (!m) return null;
+  const part = (x, k) => (x.length === 2 ? k + k : k), [a, b] = dmy ? ["d", "m"] : ["m", "d"];
+  return `${part(m[1], a)}${m[2]}${part(m[3], b)}${m[2]}${m[4].length === 4 ? "yyyy" : "yy"}`;
+}
+
+export function readColumns(rows, locale = "en-US", { order: asked = null } = {}) {
+  const L = loc(locale), said = [], unsure = [], out = rows.map((r) => r.slice());
   const width = rows.reduce((n, r) => Math.max(n, r.length), 0);
   for (let c = 0; c < width; c++) {
     const name = `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
@@ -66,18 +77,23 @@ export function readColumns(rows, locale = "en-US") {
     if (minus) said.push(`${name}: ${minus} stays text, with its minus sign at the end`);
 
     // the dates
-    const order = day.dmy && day.mdy ? "both" : day.dmy ? true : day.mdy ? false : null;
+    let order = day.dmy && day.mdy ? "both" : day.dmy ? true : day.mdy ? false : null;
     if (order === "both") said.push(`${name} has dates with the day first and with the month first, so they stay text`);
-    else if (order == null && day[""]) said.push(`${name}: ${day[""].split(/[T\s]/)[0]} was read with the ${L.dmy ? "day" : "month"} first. No date in the column says which it is`);
+    else if (order == null && day[""]) {
+      const example = day[""].split(/[T\s]/)[0];
+      if (asked === "dmy" || asked === "mdy") order = asked === "dmy";
+      else { unsure.push({ column: name, example }); said.push(`${name}: ${example} was read with the ${L.dmy ? "day" : "month"} first. No date in the column says which it is`); }
+    }
+    const dated = order === true || order === false ? order : day[""] ? L.dmy : null;
 
-    if (!other && mark !== "both" && order == null && !plain) continue;
+    if (!other && mark !== "both" && dated == null && !plain) continue;
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
       if (typeof v !== "string" || !v.trim()) continue;
       const t = v.trim();
       if (DAY.test(t)) {
         if (order === "both") out[r][c] = { v };
-        else if (order != null && order !== L.dmy) { const p = parseDate(t, locale, order); out[r][c] = p ? { v: p.v, fmt: p.fmt } : { v }; }
+        else if (dated != null) { const p = parseDate(t, locale, dated); if (p) out[r][c] = { v: p.v, fmt: ownFormat(t, dated) || p.fmt }; else if (dated !== L.dmy) out[r][c] = { v }; }
         continue;
       }
       if (SMALL.test(t)) { if (r && plain > 1 && mostly(figures) && !/^\(0\d/.test(t)) out[r][c] = { v: -Number(t.slice(1, -1)) || 0 }; continue; }
@@ -90,5 +106,5 @@ export function readColumns(rows, locale = "en-US") {
       out[r][c] = typeof x.v === "number" && !isDateFormat(x.fmt) ? { v: x.v, ...(x.fmt ? { fmt: x.fmt } : {}) } : { v };
     }
   }
-  return { rows: out, said };
+  return { rows: out, said, unsure };
 }

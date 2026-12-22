@@ -45,7 +45,7 @@
 //                                                  replace in what cells hold: typed values (as their editor shows them),
 //                                                  formulas, or both; whole: only cells that are all of find. What comes out
 //                                                  is read as typed. A formula that would not parse stays -> {count, cells, kept}
-//   rows.insert | rows.delete {sheet, at: 1-based row, count?}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
+//   rows.insert | rows.delete {sheet, at: 1-based row, count?, widen?: a total right under or a names row right over the new rows counts them}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
 //   rows.move {sheet, at, count?, to: the row they go in front of} | cols.move {sheet, at: "C", count?, to: "F"}
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
@@ -103,7 +103,7 @@ import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns } from "./sheet-fit.js";
-import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
+import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
@@ -1346,7 +1346,7 @@ const OPS = {
     return { count, cells: list.length, ...(kept.length ? { kept } : {}) };
   },
 
-  "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), posInt(op.count), R); },
+  "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet), at = rowOf(op.at), count = posInt(op.count); shiftSheet(model, s.id, "rows", at, count, R); if (op.widen) widenTotals(model, s, at, count, R); },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
   "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
   "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R, { id: op.id }); },
@@ -2333,6 +2333,92 @@ export function lastDataRow(sheet, g, r1 = g.r1) {
     r2--;
   }
   return r2;
+}
+
+// Rows put in with widen (a person's Insert row) right above a total, or right under the names over the rows it adds up,
+// are counted by it: a SUM(B2:B4)
+// under them becomes SUM(B2:B5), as someone who adds an order above the Total line means (a sheet program leaves it out
+// without a word). Only a range of two or more rows in the formula's own column that ends right above the new rows, with
+// nothing but empty cells between them and the formula, or that starts right under them below a row without a number.
+function widenTotals(model, s, at, count, R) {
+  const S = model.sheets[s.id];
+  const filled = (r, c) => { const x = S.cells[addr(r, c)]; return !!x && (x.f != null || (x.v != null && x.v !== "")); };
+  for (const [a, cell] of Object.entries(S.cells)) {
+    const p = cell.f && parseAddr(a);
+    if (!p || p.r < at + count) continue;
+    const f = rewriteRefs(cell.f, (t) => {
+      if ((t.sheet != null && t.sheet !== s.name) || t.kind !== "range" || t.parts.length !== 2) return;
+      const [x, y] = t.parts;
+      if (x.c == null || y.c == null || x.r == null || y.r == null || Math.min(x.c, y.c) > p.c || Math.max(x.c, y.c) < p.c) return;
+      const lo = x.r <= y.r ? x : y, hi = lo === x ? y : x;
+      if (hi.r - lo.r < 1) return;
+      const widen = (q, r) => refTokenText({ ...t, parts: t.parts.map((z) => (z === q ? { ...z, r } : z)) });
+      if (hi.r === at - 1) { for (let r = at + count; r < p.r; r++) if (filled(r, p.c)) return; return widen(hi, hi.r + count); }
+      const above = S.cells[addr(at - 1, p.c)];
+      if (lo.r === at + count && at > 0 && typeof above?.v !== "number" && above?.f == null) return widen(lo, at);
+    });
+    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+  }
+}
+
+// How to sort the rows of g (a whole sheet, or a block in it) without moving what isn't data. Rows that stay where they
+// are: a line of words or two over the table (its title), the row that names the columns, empty rows, a line with only
+// words in one cell (a note), and total rows (a formula over two or more rows above it in its own column, or a word for a
+// total on a row with fewer cells filled than the rows it adds up). The rows between those are runs, each sorted on its
+// own, so a SUM over a run, a chart over the table and a subtotal over its group count the same rows after.
+//   -> {head: the names row or null, runs: [[r1, r2], ...], ask?: the row that may or may not name the columns}
+// value(r, c): what a cell gives. names: true or false once someone said whether that row names the columns.
+export function sortPlan(sheet, g, value, names) {
+  const empty = (v) => v == null || v === "";
+  const filled = (r) => { let n = 0; for (let c = g.c1; c <= g.c2; c++) if (!empty(value(r, c))) n++; return n; };
+  const words = (r) => { let n = 0, t = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (empty(v)) continue; if (typeof v !== "string") return null; n++; t.push(v); } return t; };
+  // the names: the first row of two or more cells, all words, over rows that have numbers under them
+  let head = null, ask = null, from = g.r1;
+  for (let r = g.r1; r <= g.r2; r++) {
+    const n = filled(r);
+    if (!n) continue;
+    const w = words(r);
+    if (n < 2) { if (w) continue; break; }          // a title over the table, or a lone number: the data start here
+    if (!w) { from = r; break; }
+    const h = headed({ ...g, r1: r }, value);
+    if (h === "yes" || (h === "maybe" && names === true)) { head = r; from = r + 1; } else if (h === "maybe" && names == null) { ask = r; from = r; } else from = r;
+    break;
+  }
+  if (head == null && ask == null) {
+    // no names: only the title lines over the first row with two cells stay
+    for (from = g.r1; from <= g.r2 && filled(from) < 2 && (words(from) || !filled(from)); from++);
+  }
+  const at = (r, c) => sheet.cells?.[addr(r, c)];
+  // a formula over two or more rows above it in its own column: SUM(F3:F11), =C4+C7+C10
+  const sums = (r) => {
+    for (let c = g.c1; c <= g.c2; c++) {
+      const f = at(r, c)?.f; if (!f) continue;
+      let refs; try { refs = refsIn(f); } catch { continue; }
+      const own = refs.filter((x) => !x.sheet && x.range.c1 <= c && x.range.c2 >= c && x.range.r2 < r);
+      if (own.some((x) => x.range.r2 > x.range.r1) || own.length > 1) return true;
+    }
+    return false;
+  };
+  const rows = [];
+  for (let r = from; r <= g.r2; r++) rows.push(r);
+  const counts = rows.map(filled).filter(Boolean).sort((a, b) => a - b), typical = counts[counts.length >> 1] || 0;
+  const stays = (r) => {
+    const n = filled(r);
+    if (!n) return true;
+    const w = words(r);
+    if (w && n === 1) return true;                                           // a note
+    if (sums(r)) return true;
+    const said = []; for (let c = g.c1; c <= g.c2; c++) { const v = value(r, c); if (typeof v === "string") said.push(v); }
+    return TOTAL.test(said.join(" ")) && n < typical;
+  };
+  const runs = [];
+  let start = null;
+  for (const r of rows) {
+    if (stays(r)) { if (start != null && r - 1 > start) runs.push([start, r - 1]); start = null; }
+    else if (start == null) start = r;
+  }
+  if (start != null && g.r2 > start) runs.push([start, g.r2]);
+  return { head, runs, ...(ask != null ? { ask } : {}) };
 }
 
 // The block of data around a cell: grown while a row or column next to it holds something.
