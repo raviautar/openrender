@@ -50,9 +50,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   layer.id = "pins";
   document.body.append(layer);
   const pins = new Map();        // thread id -> pin element
-  // A pin sits on top of what it's on and, zoomed out, covers most of a board: a still click opens its thread, but a
-  // drag that starts on it goes to the design (pans, or moves the board or note under it), and so does the wheel.
+  // A pin sits on top of what it's on. A still click opens its thread; a drag moves the comment, and only the comment:
+  // where it is let go it sits on the board, note or item there, or on the canvas (a slide's stays on the slide).
+  // Where pins can't move (code, an animation, a render that is read only) a drag goes to what is under the pin, as
+  // a right press and the wheel always do.
   let pinPress = null, handed = null;
+  const movable = () => !host.readOnly && ["design", "whiteboard", "slides"].includes(host.kind);
   layer.addEventListener("pointerdown", (e) => {
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
@@ -64,7 +67,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
       stage.dispatchEvent(new PointerEvent("pointerdown", e));
       return;
     }
-    pinPress = pin && !C.on && e.button === 0 ? { e, pin } : null;
+    if (C.moving) return;      // a second finger while one moves a pin
+    pinPress = pin && e.button === 0 && (movable() || !C.on) ? { e, pin } : null;
   });
   layer.addEventListener("contextmenu", (e) => {
     if (!e.target.closest?.(".pin[data-thread]")) return;
@@ -72,20 +76,41 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     stage.dispatchEvent(new MouseEvent("contextmenu", e));
   });
   document.addEventListener("pointermove", (e) => {
+    if (C.moving) {
+      if (e.pointerId !== C.moving.pointer) return;
+      const w = host.toWorld(e.clientX, e.clientY);
+      C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
+      place();
+      hoverWhileMoving();
+      return;
+    }
     const p = pinPress;
     // A finger wobbles: a tap stays a tap up to 10 px.
     if (!p) return;
     const slop = p.e.pointerType === "touch" ? 10 : 4;
     if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
     pinPress = null;
-    handed = e.pointerId;
     p.pin.dataset.dragged = "1";
+    const t = movable() && threads.thread(p.pin.dataset.thread), at = t && pointOf(t);
+    if (at) {
+      // Where on the pin it was taken stays under the pointer.
+      const w0 = host.toWorld(p.e.clientX, p.e.clientY);
+      C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below") };
+      p.pin.classList.add("moving");
+      document.body.classList.add("pin-moving");
+      const w = host.toWorld(e.clientX, e.clientY);
+      C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
+      place();
+      return;
+    }
+    handed = e.pointerId;
     stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
     stage.dispatchEvent(new PointerEvent("pointermove", e));
   });
   // A press handed to the design ends there too: a finger's lift still lands on the pin (a touch keeps its first
   // target), and the design would wait for it for ever.
   const endPress = (e) => {
+    if (C.moving && e.pointerId === C.moving.pointer) endMove(e.type === "pointerup");
     if (handed != null && e.pointerId === handed) {
       handed = null;
       if (!stage.contains(e.target)) stage.dispatchEvent(new PointerEvent(e.type, e));
@@ -103,7 +128,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", hover: null, forced: null,
     drawn: null, peek: null,       // the area being drawn, and the pin the mouse is on
+    moving: null,                  // a pin being dragged: {tid, pointer, pin, off, w: where its point is now}
   };
+  // Comments moved here whose move the server hasn't answered yet: thread id -> the anchor it moves to. A list read
+  // meanwhile still has the old spot.
+  const moved = new Map(), latest = new Map();      // latest: the last spot each was moved to here
   // Words typed and not posted, kept in this browser across a reload: the new comment's draft ("new": {anchor, page,
   // text}), replies by thread, and an edit to a message by thread ({mid, text}).
   const store = draftStore(threads.state.id);
@@ -121,6 +150,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
 
   function pointOf(t) {
+    if (C.moving && C.moving.tid === t.id) return C.moving.w;
     const a = t.anchor || { x: 0, y: 0 };
     const { kind, it } = anchorTarget(t);
     if (it) return { x: it.x + a.x, y: it.y + a.y };
@@ -223,7 +253,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const origin = names.length ? layer.getBoundingClientRect() : null;
     for (const [el, s] of spots) {
       const x = Math.round(s.x), top = Math.round(s.y - PIN);
-      const below = names.some((r) => x + origin.left < r.right && x + origin.left + PIN > r.left && top + origin.top < r.bottom && top + origin.top + PIN > r.top);
+      // (A pin being dragged keeps the side it started on, so it stays under the pointer.)
+      const below = el === C.moving?.pin ? C.moving.below : names.some((r) => x + origin.left < r.right && x + origin.left + PIN > r.left && top + origin.top < r.bottom && top + origin.top + PIN > r.top);
       el.classList.toggle("below", below);
       el.style.transform = `translate(${x}px, ${below ? Math.round(s.y) : top}px)`;
     }
@@ -305,6 +336,91 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   }
   window.visualViewport?.addEventListener("resize", () => { keepPinInSight(); place(); });
   window.visualViewport?.addEventListener("scroll", () => place());
+
+  // ---------- moving a pin
+
+  // While a pin is dragged, what it would sit on shows.
+  function hoverWhileMoving() {
+    const m = C.moving;
+    if (!m) return;
+    const hit = dropOn(m.w, threads.thread(m.tid)?.anchor).hit;
+    const keyOf = (h) => (h ? (h.board ? "b:" + h.board : h.item ? "i:" + h.item : "n:" + h.note) : null);
+    if (keyOf(hit) !== keyOf(C.hover)) setHover(hit);
+  }
+
+  // What a pin let go at w sits on: the board, note or item there (for an area, what most of it is on), else the
+  // canvas. On a slide it stays on the slide.
+  function dropOn(w, was) {
+    const area = was?.w > 0 && was?.h > 0 ? { x: w.x, y: w.y, w: was.w, h: was.h } : null;
+    let hit = area && host.areas ? areaOn(area, host.areas()) : host.hit(w);
+    if (host.kind === "slides" && !hit?.board) {
+      const a = host.areas?.()[0];
+      if (!a) return { w, hit: null, off: true };
+      const b = a.box;
+      w = { x: Math.max(b.x, Math.min(w.x, b.x + b.w)), y: Math.max(b.y, Math.min(w.y, b.y + b.h)) };
+      hit = { board: a.board };
+    }
+    return { w, hit };
+  }
+
+  // The pin let go (drop) or the drag called off (Escape, a cancelled touch).
+  function endMove(drop) {
+    const m = C.moving;
+    if (!m) return;
+    C.moving = null;
+    m.pin.classList.remove("moving");
+    document.body.classList.remove("pin-moving");
+    setHover(null);
+    const t = threads.thread(m.tid);
+    const was = t?.anchor;
+    const { w, hit, off } = drop && t ? dropOn(m.w, was) : { off: true };
+    if (off) { place(); return; }
+    const { anchor } = anchorFor(w, hit);
+    if (was.w > 0 && was.h > 0) Object.assign(anchor, { w: was.w, h: was.h });
+    const at = pointOf(t);
+    if (at && Math.hypot(at.x - w.x, at.y - w.y) * host.z() < 1) { place(); return; }
+    host.recordUndo?.({ undo: () => moveTo(t.id, was), redo: () => moveTo(t.id, anchor) }, "Move comment");
+    moveTo(t.id, anchor).then((ok) => {
+      if (!ok) return;
+      // What is at its new spot, in words, for the agent (as a new comment has): only the page can see it.
+      describe(anchor).then((more) => { if (more && latest.get(t.id) === anchor) threads.moveAnchor(t.id, anchor).catch(() => {}); });
+    });
+  }
+
+  // On an artboard or a slide: the element at the spot, or what an area holds. True when it found something.
+  async function describe(an) {
+    if (!an.board) return false;
+    try {
+      if (an.w > 0 && host.describeArea) { const list = await host.describeArea(an.board, an); if (list?.length) { an.inside = list; return true; } }
+      else if (!an.element && host.describeAt) { const el = await host.describeAt(an.board, an.x, an.y); if (el) { an.element = el; return true; } }
+    } catch {}
+    return false;
+  }
+
+  // A comment's new spot: shown at once, then written. Resolves true once it is written, false when it couldn't be
+  // (it goes back where it was and says so).
+  function moveTo(tid, anchor) {
+    const t = threads.thread(tid);
+    if (!t || !anchor) return Promise.resolve(false);
+    const before = t.anchor;
+    moved.set(tid, anchor);
+    latest.set(tid, anchor);
+    t.anchor = anchor;
+    renderPins(); renderPop(); renderPanel();
+    return threads.moveAnchor(tid, anchor).then(() => {
+      if (moved.get(tid) === anchor) moved.delete(tid);
+      return true;
+    }, (er) => {
+      if (moved.get(tid) === anchor) {
+        moved.delete(tid);
+        const x = threads.thread(tid);
+        if (x && x.anchor === anchor) x.anchor = before;
+        renderPins(); renderPop(); renderPanel();
+      }
+      toast(er?.status === 404 ? "That comment was deleted" : "Couldn't move the comment. Try again", { error: true });
+      return false;
+    });
+  }
 
   // ---------- the comment tool
 
@@ -944,6 +1060,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
+    if (C.moving) { e.stopImmediatePropagation(); endMove(false); return; }
     if (document.querySelector(".menu")) return;
     // Playing: a thread opened from the list shows over Play and Escape closes it; else Escape is Play's (the
     // comment tool or a draft behind it would take it unseen).
@@ -1001,7 +1118,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     renderPins();
     if (!how?.moving) renderPanel();      // the list doesn't change while something is dragged
   });
-  threads.subscribe(() => { renderPins(); renderPop(); renderPanel(); });
+  threads.subscribe(() => {
+    for (const [tid, an] of moved) { const t = threads.thread(tid); if (t) t.anchor = an; }
+    renderPins(); renderPop(); renderPanel();
+  });
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
 

@@ -1792,6 +1792,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     areas: () => (current() && S.view === "one" ? [{ board: curFile(), box: { x: 0, y: 0, w: S.w, h: S.h } }] : []),
     cutArea: (r) => (current() && S.view === "one" ? cutTo(r, { x: 0, y: 0, w: S.w, h: S.h }) : null),
     describeArea: (file, area) => inside.inArea?.(file, area) ?? Promise.resolve(null),
+    // A comment moved: a step of the deck's undo list.
+    recordUndo: (step, label) => { if (!readOnly) push({ label, undo: step.undo, redo: step.redo }); },
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),
     focusOpen: () => S.presenting,

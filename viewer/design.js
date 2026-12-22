@@ -1682,6 +1682,8 @@ export function commentHost() {
       return out;
     },
     describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),
+    // A comment moved: a step of this page's undo list. step: {undo(), redo()}, each resolving false when it couldn't.
+    recordUndo: (step, label) => record(step, label),
     endPan: () => E?.cancel(),
     onView: (fn) => on("view", fn),
     onRender: (fn) => on("render", fn),

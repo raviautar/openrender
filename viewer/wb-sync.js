@@ -134,10 +134,22 @@ export function createBoardSync({
     }
     return out;
   }
+  // A step that isn't the board's own (a comment moved): it brings its undo() and redo().
+  function record(custom, label) {
+    if (S.readOnly) return;
+    S.undo.push({ custom, label });
+    if (S.undo.length > MAX_UNDO) S.undo.shift();
+    S.redo = [];
+  }
   // A step back or forward: it takes back what the step changed and is still so, and what it took back is the way back.
   function step(from, to, verb) {
     const e = S[from].pop();
     if (!e) return;
+    if (e.custom) {
+      S[to].push(e);
+      Promise.resolve(e.custom[verb]()).then((ok) => { if (ok === false) S[to] = S[to].filter((x) => x !== e); }, () => {});
+      return;
+    }
     let board = null;
     try { board = apply(S.data, [e.undo]); } catch {}
     const back = board && undoOf(S.data, board);
@@ -164,7 +176,7 @@ export function createBoardSync({
   function saveHistory() {
     if (S.readOnly) return;
     clearTimeout(histTimer);
-    const pack = (l) => l.slice(-KEPT_UNDO).map((e) => ({ undo: e.undo, label: e.label }));
+    const pack = (l) => l.filter((e) => !e.custom).slice(-KEPT_UNDO).map((e) => ({ undo: e.undo, label: e.label }));
     try {
       if (!S.undo.length && !S.redo.length) store().removeItem(histKey);
       else store().setItem(histKey, JSON.stringify({ undo: pack(S.undo), redo: pack(S.redo) }));
@@ -180,7 +192,7 @@ export function createBoardSync({
   }
 
   return {
-    Q, start, reread, commit, dropLastUndo, saveHistory,
+    Q, start, reread, commit, record, dropLastUndo, saveHistory,
     undo: () => step("undo", "redo", "undo"), redo: () => step("redo", "undo", "redo"),
     get stale() { return stale || !!reading; },      // the server has, or may have, more than S.server
     stop() { Q.stop(); clearTimeout(again); clearTimeout(histTimer); },
