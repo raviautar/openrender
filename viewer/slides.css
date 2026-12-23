@@ -343,6 +343,10 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .strip-item { flex: none; }
   .strip-item .num { display: none; }
   .strip-item .thumb { flex: none; height: 54px; }
+  /* a section starts where a line stands in the row (its name would push the thumbnails out of the row) */
+  .strip-sec { display: none; }
+  .strip-item.sec-start { margin-left: 6px; }
+  .strip-item.sec-start::before { content: ""; position: absolute; left: -8px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--line-strong, var(--line)); }
   .strip-item.on .strip-more { opacity: 1; }
   .strip-add { padding-left: 0; }
   .strip-add .icon-btn { width: 44px; height: 54px; }
