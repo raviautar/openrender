@@ -1700,8 +1700,13 @@ export const editorApi = api;
 
 export function broken() {
   const area = () => { const r = stage.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  // A panel ends above the bottom tool bar: below its top the bar would hide the panel's buttons.
+  const free = () => {
+    const a = area(), tb = $("#toolbar"), t = tb && !tb.hidden && tb.offsetHeight ? tb.getBoundingClientRect().top - 8 : Infinity;
+    return { ...a, h: Math.max(0, Math.min(a.y + a.h, t) - a.y) };
+  };
   return {
-    area,
+    area: free,
     parts() {
       const r = area();
       return S.boardsOnPage.filter((it) => it.frame && !it.playing).map((it) => ({
