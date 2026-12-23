@@ -383,6 +383,9 @@ export const PIVOT_GROUPS = ["month", "quarter", "year"];
 function grouped(f) {
   const by = f.group;
   f.data = f.data.map((v) => {
+    // what isn't a date says so: no date at all, or a date kept as text
+    if (v == null || v === "") return "(no date)";
+    if (typeof v === "string") return `${v} (text)`;
     if (typeof v !== "number" || !Number.isFinite(v)) return v;
     const t = fromSerial(v);
     return by === "month" ? toSerial(t.y, t.m, 1) : by === "quarter" ? `${t.y} Q${Math.ceil(t.m / 3)}` : t.y;
