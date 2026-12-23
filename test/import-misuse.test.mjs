@@ -71,10 +71,10 @@ test("a file sent in the call is named plainly: an ending is needed, a folder be
 test("the page's import: a name it doesn't bring in is said so, a title with a NUL is made without it, a long one is cut; nothing is left half made", async () => {
   const before = (await P.me.call("GET", "/api/artifacts")).length;
   const send = async (file, body = "a,b\n1,2\n") => { const r = await fetch(`${S.url}/api/artifacts/import?file=${encodeURIComponent(file)}`, { method: "POST", headers: { "content-type": "application/zip" }, body }); return { status: r.status, body: await r.json() }; };
-  for (const f of ["orders", "x.csv.exe", "notes.txt"]) {
+  for (const f of ["orders", "x.csv.exe", "notes.rtf"]) {
     const r = await send(f);
     assert.equal(r.status, 400, f);
-    assert.match(r.body.error, /isn't a kind of file OpenRender brings in: a design's \.zip, a PowerPoint \.pptx, a Markdown \.md, an Excel \.xlsx, or a \.csv or \.tsv/, f);
+    assert.match(r.body.error, /isn't a kind of file OpenRender brings in: a design's \.zip, a PowerPoint \.pptx, a Word \.docx, a Markdown \.md or a \.txt, an Excel \.xlsx, a \.csv or \.tsv, or a picture/, f);
   }
   assert.equal((await P.me.call("GET", "/api/artifacts")).length, before, "nothing made by a refusal");
   const nul = await send("a\u0000b.csv ");

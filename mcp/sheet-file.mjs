@@ -27,8 +27,9 @@ export const isSheetFile = (p) => /\.(xlsx|csv|tsv|txt)$/i.test(String(p || ""))
 // one for `tool`.
 export function otherTool(file, tool) {
   const ext = path.extname(String(file || "").trim()).toLowerCase(), name = path.basename(String(file || ""));
-  const right = /^\.(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : /^\.(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : ext === ".zip" ? "import_design" : /^\.(md|markdown)$/.test(ext) ? "import_doc" : null;
-  if (right && right !== tool) return `${name} is ${{ import_sheet: "a spreadsheet", import_deck: "a PowerPoint file", import_design: "a .zip", import_doc: "a Markdown file" }[right]}: use import_file`;
+  const right = /^\.(xlsx|csv|tsv)$/.test(ext) ? "import_sheet" : /^\.(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : ext === ".zip" ? "import_design" : /^\.(md|markdown|docx)$/.test(ext) ? "import_doc" : null;
+  if (right && right !== tool) return `${name} is ${{ import_sheet: "a spreadsheet", import_deck: "a PowerPoint file", import_design: "a .zip", import_doc: ext === ".docx" ? "a Word file" : "a Markdown file" }[right]}: use import_file`;
+  if (/^\.(doc|odt|rtf|pages)$/.test(ext)) return `${name} can't be read as it is: save it as a Word file (.docx) and give that to import_file`;
   if (/^\.(xls|xlsm|xlsb|xltx|xltm|ods|numbers)$/.test(ext)) return `${name} can't be read as it is: save it as an Excel workbook (.xlsx) and give that to import_file`;
   return null;
 }

@@ -128,3 +128,14 @@ test("a messy export: every month from the one names row, subtotals and the TOTA
   assert.equal(q.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
   assert.equal(q.charts[0], "Line chart: Sales by month. Sales by Calendar month. Highest €182,700 (Feb 2026), lowest €176,860 (May 2026), last €178,000 (Jun 2026). Jan 2026: €179,600; Feb 2026: €182,700; Mar 2026: €177,760; Apr 2026: €177,940; May 2026: €176,860; Jun 2026: €178,000.");
 });
+
+test("the same export once the empty row is gone and the Q1 rows are a table, which stops at “Q1 subtotal”: the half year, or said", async () => {
+  // a table the sheet made by itself (as the walker's): the Q2 rows of the same columns come along, as without it
+  const made = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", auto: true }] });
+  assert.equal(made.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
+  assert.match(made.notes.join(" "), /“Q1 subtotal”, “Q2 subtotal” and “TOTAL” add up the rows above them and are left out/);
+  // one a person made and named counts as it is: the first quarter, and it says the rows under it are not in it
+  const own = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", name: "Q1" }] });
+  assert.equal(own.lede, "Sales comes to €540,060 in all. The highest is Feb 2026, with €182,700.");
+  assert.match(own.notes.join(" "), /Counts the table A4:F16 on “[^”]+”; rows 17 to 31 under it, with the same columns, are not in it\./);
+});

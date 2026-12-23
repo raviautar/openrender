@@ -63,7 +63,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "import_file",
-    description: "Bring a file in as a new artifact: .pptx a deck, .md a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
+    description: "Bring a file in as a new artifact: .pptx a deck, .md or .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
     inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" }, id: str("A sheet's."), sheet: str("CSV: an empty tab."), text: { type: "boolean", description: "CSV: 7.50 and =1+2 as text." } }),
   },
   {
@@ -78,7 +78,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "import_doc", also: "import_file",
-    description: "Make a doc from a Markdown file (.md) on this computer. Its first heading becomes the title. Tell the user which pictures beside the file didn't come along.",
+    description: "Make a doc from a Markdown (.md) or Word (.docx) file on this computer, a Word file's pictures and comments too. Tell the user what didn't come along.",
     inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" } }),
   },
   IMPORT_SHEET,
@@ -158,7 +158,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     if (!sent && !from) throw new ToolError(`path is needed: ${what}`);
     const no = otherTool(sent ? sent.file : from, tool);
     if (no) throw new ToolError(no);
-    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
+    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown|docx)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
     let buf = sent?.buf;
     if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
     const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
@@ -211,8 +211,8 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         const file = { path: from, name, content, base64 };
         sentFile(file, { hosted, ToolError });      // what is missing or can't be, said first
         const of = String((content != null || base64 != null ? name : from) || "").trim();
-        const ext = /\.([a-z0-9]+)$/i.exec(of)?.[1].toLowerCase(), tool = /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown)$/.test(ext) ? "import_doc" : ext === "zip" ? "import_design" : null;
-        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .xlsx, .csv, .tsv and .zip, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
+        const ext = /\.([a-z0-9]+)$/i.exec(of)?.[1].toLowerCase(), tool = /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown|docx)$/.test(ext) ? "import_doc" : ext === "zip" ? "import_design" : null;
+        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .docx, .xlsx, .csv, .tsv and .zip, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
         const odd = tool === "import_sheet" ? null : Object.keys(more).find((k) => more[k] != null);
         if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file`);
         return this[tool]({ ...file, title, ...more });
@@ -225,7 +225,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         sheetMade(r.id, r);
         return sheetImported(r, link(r.url));
       },
-      import_doc: (args) => bring(args, "the Markdown file", "import_doc"),
+      import_doc: (args) => bring(args, "the Markdown or Word file", "import_doc"),
     },
   };
 }
@@ -233,7 +233,7 @@ export const importUrl = (title, from, name) => `/api/artifacts/import?${new URL
 const n = (k, what) => `${k} ${what}${k === 1 ? "" : "s"}`;
 // What an import made, for an agent: a deck says how its slides differ from the file, and where.
 export const imported = (r, url) => (r.type === "doc"
-  ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
+  ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}${r.comments ? `, ${n(r.comments, "comment")} (list_comments shows them)` : ""}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
   : r.type === "slides"
   ? [`Made the deck "${r.title}" (${r.id}): ${n(r.slides, "slide")}`, url, ...(r.skipped.length ? ["What differs from the file (a marked place on the slide where something is missing). Tell the user:", ...r.skipped.map((s) => `- ${s}`)] : ["Everything in the file came in."])]
   : [`Made the design "${r.title}" (${r.id}): ${n(r.boards, "artboard")} on ${n(r.pages, "page")}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])])

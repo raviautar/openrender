@@ -15,6 +15,7 @@
 // seconds), folders and the archive (no columns for them: refused, not dropped), and exports that need a browser.
 
 import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
+import { openZip } from "../../../lib/zip.mjs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -70,6 +71,8 @@ export const UPLOADS = {
   // A PowerPoint file (lib/deck-in.mjs). Its parts aren't stored, only its pictures are, so it may have more of them; its
   // slides are text in the row. 285 slides of 7 MB kept others waiting 1.3 s, three of them at once 3.6 s.
   pptx: { files: 4000, nodes: 5e5, slides: 200, all: 25000, html: 6 << 20, pictures: 500, ms: 6000 },
+  // A Word file (lib/docx-in.mjs): its text goes in the row, each picture is stored by itself.
+  docx: { nodes: 6e5, pictures: 300, comments: 1000, ms: 6000 },
 };
 
 export class HostError extends Error {
@@ -915,6 +918,20 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // What tells Your renders, looking again while it is shown, that its list is another one: how many there are and when
   // the newest changed, without their cards (a list of 200 is some 50 KB; this, well under one).
+  // Whether a design's .zip (openrender.json in it) is called what one of the person's renders is called.
+  async function namedAlready(supabase, user, buf) {
+    let title = null;
+    try {
+      if (buf.readUInt32LE(0) !== 0x04034b50) return false;
+      const f = openZip(buf, UPLOADS.zip).find((x) => x.name === "openrender.json");
+      if (!f || f.size > 64 * 1024) return false;
+      title = JSON.parse(f.read().toString("utf8"))?.title;
+    } catch { return false; }
+    if (typeof title !== "string" || !title.trim()) return false;
+    const { data, error } = await supabase.from("renders").select("id").eq("owner_id", user.id).is("deleted_at", null).eq("title", title.replace(/\s+/g, " ").trim().slice(0, 200)).limit(1);
+    return !error && !!data?.length;
+  }
+
   async function stamp(supabase, user) {
     const live = () => supabase.from("renders").select("id", { count: "exact", head: true }).eq("owner_id", user.id).is("deleted_at", null);
     const [n, last] = await Promise.all([live(), supabase.from("renders").select("updated_at").eq("owner_id", user.id).is("deleted_at", null).order("updated_at", { ascending: false }).limit(1)]);
@@ -1619,7 +1636,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p === "/api/artifacts/import") {
         const person = await personOf(user);
         await loadMade(supabase, user, person, u.searchParams.get("mid"));
-        const r = await runApp(person.app, method, pathAndQuery, h, body);
+        // A design's .zip whose name inside is one the person has already: the app names it "(imported)". (The app
+        // holds only the renders a request needs, so it is told; one small read of an id.)
+        const there = !u.searchParams.get("title") && body?.length ? await namedAlready(supabase, user, body) : false;
+        const r = await runApp(person.app, method, there ? `${pathAndQuery}&there=1` : pathAndQuery, h, body);
         // The design system that came with it first, so the design's row never names one that isn't there.
         const sys = r.status === 201 ? JSON.parse(r.body.toString()).designSystem : null;
         try {
