@@ -160,3 +160,13 @@ test("an order list with Open or Done: how many are open comes first; a list whe
   const q = await read({ title: "Deliveries", rows: [["Delivery", "Supplier", "Boxes", "Arrived"], ["D-1", "Greenbox", 12, "On time"], ["D-2", "Noordveld", 4, "On time"], ["D-3", "Greenbox", 9, "Late"]] });
   assert.equal(q.todo, "1 of 3 say Late: D-3.");
 });
+
+test("an order list within one month: the tiles name the biggest order, never one day's order or two against the day before", async () => {
+  const D = ["2026-03-01", "2026-03-02", "2026-03-02", "2026-03-04", "2026-03-05", "2026-03-07", "2026-03-09", "2026-03-09"];
+  const rows = [["Order", "Date", "Customer", "Product", "Qty", "Price"], ...D.map((d, i) => [`#${1001 + i}`, day(d), ["Bakker", "Visser", "Smit", "Mulder"][i % 4], ["Mug", "Plate", "Bowl"][i % 3], [2, 5, 1, 12, 3, 4, 1, 6][i], [12.5, 8, 22, 3.5, 15, 9.95, 49, 6.25][i]])];
+  const p = await read({ title: "Orders, March", rows, f: { "B2:B9": "d-m-yyyy" } });
+  // by hand: Qty 34, #1004 has 12 of it (35%); Price 126.2 / 8 = 15.78, #1007 the dearest at 49
+  assert.equal(p.lede, "Qty comes to 34 in all. The highest is #1004, with 12.");
+  assert.deepEqual(p.tiles, ["Qty, total 34 Highest: #1004, 35% of it", "Price, average 15.78 Highest: #1007, 49"]);
+  // hours of a team (no order numbers) still go day by day
+});
