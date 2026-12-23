@@ -81,7 +81,8 @@
 //                                                  source.update {sheet, source, url?}, source.remove {sheet, source}: the cells stay
 //   name.set {name, ref} (cells, or a formula: "=LAMBDA(x,x*1.21)" is then =Name(5)), name.remove {name}; cf.add {sheet, range, rule, id?}, cf.remove {sheet, id}
 //   protect.range {sheet, range, on}; book.update {locale?, timeZone?}
-//   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?}], cols?: [field], values: [{field, by,
+//   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?, group?: month | quarter | year}], cols?:
+//                                                  [field | {field, order?, group?}], values: [{field, by,
 //                                                  sort?, heading?}], filters?: [{field, keep? | match?}], at?, after?,
 //                                                  name?, id?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
 //                                                  sheet "Pivot table" after the data's (or at a cell); fields by header
@@ -105,7 +106,7 @@ import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInCh
 import { fitColumns } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
 import { linesOf } from "./sheet-lines.js";
-import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
+import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
 import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
@@ -2082,8 +2083,8 @@ export function pivotFields(spec, names, g) {
   const nm = (c) => names[c - g.c1] ?? colName(c);
   const o = (f, keys) => { const x = { field: nm(f.c) }; for (const k of keys) if (f[k] != null) x[k] = f[k]; return x; };
   return {
-    rows: spec.rows.map((f) => o(f, ["order", "heading"])),
-    cols: spec.col ? [o(spec.col, ["order"])] : [],
+    rows: spec.rows.map((f) => o(f, ["order", "heading", "group"])),
+    cols: spec.col ? [o(spec.col, ["order", "group"])] : [],
     values: spec.values.map((f) => o(f, ["by", "sort", "heading"])),
     filters: spec.filters.map((f) => o(f, ["keep", "match"])),
   };
@@ -2126,10 +2127,11 @@ function pivotSpecFromFields(op, names, src, before) {
   };
   const desc = (v) => { if (v == null || v === "" || v === "asc") return false; if (v === "desc") return true; fail("order is asc or desc"); };
   const pick = (k) => (op[k] !== undefined ? op[k] : before[k]);
-  const rows = list(pick("rows"), "rows").map((x) => ({ c: colFor(x, "each row"), ...(desc(x.order) ? { order: "desc" } : {}), ...(x.heading ? { heading: String(x.heading) } : {}) }));
+  const group = (x) => { if (x.group == null || x.group === "" || x.group === "none") return {}; const v = String(x.group).toLowerCase(); if (!PIVOT_GROUPS.includes(v)) fail(`group is ${PIVOT_GROUPS.join(", ")} or none`); return { group: v }; };
+  const rows = list(pick("rows"), "rows").map((x) => ({ c: colFor(x, "each row"), ...(desc(x.order) ? { order: "desc" } : {}), ...(x.heading ? { heading: String(x.heading) } : {}), ...group(x) }));
   const colsIn = list(op.cols !== undefined ? op.cols : op.columns !== undefined ? op.columns : before.cols, "cols");
   if (colsIn.length > 1) fail("a pivot table has one field in cols");
-  const col = colsIn.length ? { c: colFor(colsIn[0], "cols"), ...(desc(colsIn[0].order) ? { order: "desc" } : {}) } : null;
+  const col = colsIn.length ? { c: colFor(colsIn[0], "cols"), ...(desc(colsIn[0].order) ? { order: "desc" } : {}), ...group(colsIn[0]) } : null;
   const values = list(pick("values"), "values").map((x) => {
     const by = String(x.by || x.summarize || "sum").toLowerCase();
     if (!PIVOT_VALUE_KINDS.includes(by)) fail(`by is one of ${PIVOT_VALUE_KINDS.join(", ")}`);
