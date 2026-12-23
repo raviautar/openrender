@@ -48,7 +48,9 @@
 body.pin-moving, body.pin-moving * { cursor: grabbing !important; }
 /* Hanging below its point (it would stand on an artboard's name): the tip is the top left corner. */
 .pin.below, .pin.below img.av-img { border-radius: 0 50% 50% 50%; }
-.pin:hover, .pin.open { box-shadow: 0 0 0 2px var(--pin), 0 3px 10px rgba(21, 32, 56, 0.3); }
+.pin:hover, .pin.open, .pin.near { box-shadow: 0 0 0 2px var(--pin), 0 3px 10px rgba(21, 32, 56, 0.3); }
+/* The mouse just off a pin: a press there takes the pin (comments.js nearPin), and the cursor says so. */
+body.pin-near #stage, body.pin-near #stage * { cursor: pointer !important; }
 .pin.draft { pointer-events: none; }
 .pin.draft.kept { pointer-events: auto; opacity: 0.8; outline: 2px dashed var(--pin); outline-offset: 2px; }
 .c-card[hidden] { display: none; }
