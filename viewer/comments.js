@@ -1254,6 +1254,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     if (C.moving) { e.stopImmediatePropagation(); endMove(false); return; }
+    // An area being drawn: Escape calls off the drawing only, and Comment stays on (a second Escape ends it).
+    if (C.drawn && endArea) { e.stopImmediatePropagation(); endArea(); return; }
     if (document.querySelector(".menu")) return;
     // Playing: a thread opened from the list shows over Play and Escape closes it; else Escape is Play's (the
     // comment tool or a draft behind it would take it unseen).

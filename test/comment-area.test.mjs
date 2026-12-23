@@ -261,5 +261,17 @@ test("the comment tool: a drag comments on the area with its outline shown, the 
   fire(document.querySelector(".c-card textarea"), "keydown", { key: "Escape" });
   assert.equal(document.querySelector(".c-card textarea"), null, "the empty box is gone");
   assert.equal(at(), null, "and its outline");
-  C.setMode(false);
+  // Escape in the middle of a drag: nothing is made, and Comment stays on, so the next click comments; a second
+  // Escape ends Comment.
+  fire(stage, "pointerdown", { clientX: 300, clientY: 300 });
+  fire(stage, "pointermove", { clientX: 380, clientY: 360 });
+  assert.deepEqual(at(), [300, 300, 80, 60], "being drawn");
+  fire(document.body, "keydown", { key: "Escape" });
+  fire(stage, "pointermove", { clientX: 400, clientY: 380 });
+  fire(stage, "pointerup", { clientX: 400, clientY: 380 });
+  assert.equal(at(), null, "called off");
+  assert.equal(document.querySelector(".c-card textarea"), null, "no box");
+  assert.equal(C.on, true, "Comment stays on");
+  fire(document.body, "keydown", { key: "Escape" });
+  assert.equal(C.on, false, "a second Escape ends it");
 });
