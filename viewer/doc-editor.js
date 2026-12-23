@@ -11,7 +11,7 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName, looksLikeMarkdown, plainBlocks,
+  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName, looksLikeMarkdown, plainBlocks, scriptText,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
@@ -2249,6 +2249,15 @@ export function createEditor(root, opts = {}) {
 export function htmlToMarkdown(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const blocks = [];
+  // Word's list marks (· o 1.) are words in spans it says to ignore: they go, and say what kind of list it is.
+  for (const x of doc.querySelectorAll("[style*='mso-list:Ignore'], [style*='mso-list: Ignore']")) {
+    const p = x.closest("p, li, h1, h2, h3, h4, h5, h6");
+    if (p && p.dataset.mark == null) p.dataset.mark = x.textContent.replace(/\s+/g, "");
+    x.remove();
+  }
+  // Word's footnotes: the mark in the text and the note at the end, as the doc's own.
+  const noteId = (href) => /^#_?ftn(\d+)$/i.exec(href || "")?.[1];
+  const BLOCKY = /^(P|DIV|LI|H[1-6]|BLOCKQUOTE|PRE|UL|OL|TR|DL|DT|DD|SECTION|ARTICLE)$/;
   const inline = (node, m = {}) => {
     const out = [];
     const walk = (n, mk) => {
@@ -2258,6 +2267,13 @@ export function htmlToMarkdown(html) {
         const k = { ...mk };
         const tag = c.nodeName;
         const st = c.getAttribute("style") || "";
+        if (tag === "A" && noteId(c.getAttribute("href")) && /_ftnref/i.test(c.getAttribute("name") || "")) { out.push({ atom: "fn", id: `w${noteId(c.getAttribute("href"))}` }); continue; }
+        if (tag === "A" && /^#_?ftnref\d+$/i.test(c.getAttribute("href") || "")) continue;
+        // Raised or lowered: as the letters for it (mc², H₂O)
+        const script = tag === "SUP" || /vertical-align:\s*super/.test(st) ? "sup" : tag === "SUB" || /vertical-align:\s*sub/.test(st) ? "sub" : null;
+        if (script && !c.querySelector("a, img, br")) { const t = c.textContent.replace(/\s+/g, " "); if (t) out.push({ ...k, text: scriptText(t, script) }); continue; }
+        // A paragraph, a line or an item after words (in a table's cell): a line of its own, not glued on.
+        if (BLOCKY.test(tag) && out.length && !/\n\s*$/.test(out[out.length - 1].text || "")) out.push({ ...mk, text: "\n" });
         // Google Docs wraps what it copies in <b style="font-weight:normal">, and marks plain words weight 400.
         if (/font-weight:\s*(normal|[1-5]00)\b/.test(st)) delete k.b;
         else if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
@@ -2274,6 +2290,7 @@ export function htmlToMarkdown(html) {
       }
     };
     walk(node, m);
+    for (const r of out) if (!r.atom) r.text = r.text.replace(/[ \t]*\n[ \t]*/g, "\n");
     const runs = normRuns(out);
     if (runs[0] && !runs[0].atom) runs[0].text = runs[0].text.replace(/^\s+/, "");
     const l = runs[runs.length - 1];
@@ -2286,7 +2303,17 @@ export function htmlToMarkdown(html) {
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
       if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
-      if (/^H[1-6]$/.test(tag)) blocks.push({ type: tag.toLowerCase(), inl: inline(c), indent: 0, attrs: {} });
+      const word = (c.getAttribute("style") || "").match(/mso-list:\s*l\d+\s+level(\d+)/);
+      const fn = /mso-element:\s*footnote(?!-)/.test(c.getAttribute("style") || "") && /^_?ftn(\d+)$/i.exec(c.id || "")?.[1];
+      if (fn) { const inl = inline(c); if (inl[0] && !inl[0].atom) inl[0].text = inl[0].text.replace(/^\s+/, ""); blocks.push({ type: "footnote", fid: `w${fn}`, inl, indent: 0, attrs: {} }); }
+      else if (/mso-element:\s*footnote-list/.test(c.getAttribute("style") || "")) block(c, indent);
+      else if (tag === "HR" && c.closest("[style*='footnote-list']")) continue;
+      else if (word && (tag === "P" || /^H[1-6]$/.test(tag))) {
+        const mark = c.dataset.mark || "";
+        const type = /^[☐☒✓✔□■]/.test(mark) ? "check" : /^\(?([0-9]+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]/.test(mark) ? "number" : "bullet";
+        blocks.push({ type, ...(type === "check" ? { checked: /^[☒✓✔■]/.test(mark) } : {}), inl: inline(c), indent: indent + Number(word[1]) - 1, attrs: {} });
+      }
+      else if (/^H[1-6]$/.test(tag)) blocks.push({ type: tag.toLowerCase(), inl: inline(c), indent: 0, attrs: {} });
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
       else if (tag === "PRE") blocks.push({ type: "code", text: c.textContent.replace(/\n$/, ""), lang: "", indent });

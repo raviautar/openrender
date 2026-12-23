@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pasting into a doc from Word, a web page or Google Docs: Word's lists come in as lists at their levels (no more paragraphs starting with · or o), Word's footnotes as the doc's own, raised and lowered numbers as the letters for them (mc², H₂O, 10⁻⁶, ™), and the paragraphs, lines and list items in a table's cell as lines of that cell instead of one run of words.
 - Plain text pasted into a doc (from a terminal, a .txt or a plain email) goes in as it is written when it isn't Markdown: 2*3*4 keeps its asterisks, C:\Users its backslash, <https://…> its brackets, and each line stays a line (an address no longer runs into one). Markdown pasted as plain text (a heading, a list, **bold**, a link, a table) is still read as Markdown.
 - Undo in a doc after an agent changed a word you had just typed no longer runs the agent's word into the sentence before it ("Alpha.Delta"): your words go, the agent's stay, with the space between.
 - Equations look as on paper in a browser and the PDF: ℝ, ℕ, bold and script letters as such (not a plain R), brackets their own size next to an integral or a matrix (only \left and \right grow), a thin space in sin x and log₂ n, |x| without a gap, \boxed with its box, \underline under the letters, the spaces of \text{if } kept, λ_{\min} lowered, and no scrollbar next to each equation.
