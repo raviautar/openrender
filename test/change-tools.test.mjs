@@ -261,8 +261,20 @@ test("one board, one sticky or one slide of a change goes back, and the rest of 
 
   const doc = (await http("POST", "/api/artifacts", { type: "doc" })).id;
   clock += 10 * 60000;
-  await T.call("write_doc", { id: doc, markdown: "One.\n\nTwo.\n" });
-  await assert.rejects(T.call("undo_change", { id: doc, only: ["One."] }), /put its words back with edit_doc/);
+  await T.call("write_doc", { id: doc, markdown: "# Plan\n\nOne.\n\nTwo.\n\nThree.\n" });
+  clock += 10 * 60000;
+  // One paragraph of a doc's change (a row of What changed): that one goes back, the rest of the change and what the
+  // person typed since stay.
+  await T.call("edit_doc", { id: doc, edits: [{ find: "One.", replace: "One, shorter." }, { find: "Two.", replace: "Two, longer now." }, { find: "Three.", replace: "Three!" }] });
+  await T.call("edit_doc", { id: doc, edits: [{ append: "Four." }] });
+  const t = await http("GET", `/api/artifacts/${doc}/doc/tabs/t1`);
+  await http("PUT", `/api/artifacts/${doc}/doc/tabs/t1`, { markdown: t.markdown.replace("Three!", "Three! Mine."), base: t.hash });
+  await assert.rejects(T.call("undo_change", { id: doc, only: ["Nope"] }), /"Nope" isn't in that change; its places are .*Two, longer now\./);
+  await tool("undo_change", { id: doc, only: ["Two, longer now."] });
+  assert.equal((await http("GET", `/api/artifacts/${doc}/doc/tabs/t1`)).markdown, "# Plan\n\nOne, shorter.\n\nTwo.\n\nThree! Mine.\n\nFour.\n");
+  // The rest is still one change, undone as one.
+  await tool("undo_change", { id: doc });
+  assert.equal((await http("GET", `/api/artifacts/${doc}/doc/tabs/t1`)).markdown, "# Plan\n\nOne.\n\nTwo.\n\nThree. Mine.\n");
 });
 
 test("everything an agent did today is one call, and comments another agent is busy with are said", async () => {
