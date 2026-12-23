@@ -22,7 +22,7 @@ import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
 import { sendBox, sendsOnEnter, leftOver } from "./send-box.js";
 import { keepTouchFocus } from "./pinch.js";
-import { areaPress, areaOn, areaSpot, tapOnly } from "./comment-area.js";
+import { areaPress, areaOn, areaSpot, tapOnly, overNow } from "./comment-area.js";
 
 const PIN = 28;
 const GAP = 8;
@@ -276,7 +276,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   const goneFrom = (t) => { const f = followed.get(t.id); return !!f?.gone && f.key === keyOf(t.anchor || {}); };
   // On an artboard, a note or an item that isn't there (deleted, or an earlier version restored without it): its pin stays
   // where it was, faded, and its card says so. -> what it was on, or null
-  const lostFrom = (t) => { const { kind, it } = anchorTarget(t); return kind !== "canvas" && !it ? ({ board: host.kind === "slides" ? "slide" : "artboard", note: "note", item: "item" })[kind] : null; };
+  const lostFrom = (t) => { const { kind, it } = anchorTarget(t); return kind !== "canvas" && !it ? ({ board: host.kind === "slides" ? "slide" : "artboard", note: "note", item: "item" })[kind] : kind === "canvas" && overOf(t)?.on === null ? "area" : null; };
 
   function pointOf(t) {
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
@@ -286,8 +286,12 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (f && f.key === keyOf(a)) return { x: it.x + f.x, y: it.y + f.y };
     if (it) return { x: it.x + a.x, y: it.y + a.y };
     if (kind !== "canvas") return a.cx != null ? { x: a.cx, y: a.cy } : null;
-    return { x: a.x, y: a.y };
+    const o = overOf(t);
+    return o ? { x: o.x, y: o.y } : { x: a.x, y: a.y };
   }
+  // An area on the canvas over artboards or notes (lib/comments.mjs keeps which): on the first of them still there.
+  const overOf = (t) => overNow(t.anchor, (o) => (o.board ? host.board?.(o.board) : o.note ? host.note?.(o.note) : null) || null);
+  const names = (list) => list.map((o) => o.title).join(list.length === 2 ? " and " : ", ");
 
   // A page that was deleted: its comments show on the first page, where they can still be read and resolved.
   const pageOfThread = (t) => {
@@ -322,6 +326,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       const kind = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Arrow", stroke: "Drawing", sticker: "Sticker", image: "Picture", line: "Line" }[it.kind] || "Item";
       return it.text ? `${kind} “${it.text.split("\n")[0].slice(0, 24)}”` : kind;
     }
+    const o = overOf(t);
+    if (o) return o.on ? `${names(t.anchor.over.filter((x) => !o.gone.includes(x)).map((x) => ({ title: host.board?.(x.board)?.title || x.title })))}${o.gone.length ? ` (${names(o.gone)} gone)` : ""}` : names(t.anchor.over);
     return host.kind === "whiteboard" ? "Whiteboard" : host.kind === "slides" ? "Slide" : host.kind === "code" ? "Render" : host.kind === "motion" ? "Animation" : "Design";
   }
 
@@ -1004,6 +1010,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const html = waits ? `<span class="c-note c-wait">No connection. ${t.waiting ? "This comment" : "Your reply"} waits here and goes by itself when you're back.</span>`
       : t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
       : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
+      : lostFrom(t) === "area" ? `<span class="c-note c-gone">This comment was on ${esc(names(t.anchor.over))}, no longer there.</span>`
       : lostFrom(t) && host.kind !== "code" ? `<span class="c-note c-gone">The ${lostFrom(t)} this comment was on is no longer there.</span>`
       : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
