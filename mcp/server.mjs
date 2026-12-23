@@ -211,7 +211,7 @@ const client = {
     const send = async () => {
       const res = await (method !== "GET" && base.startsWith("http://") && local ? fresh : fetch)(base + p, {
         method,
-        headers: { ...AUTH, "x-openrender-session": SESSION, ...(body == null ? {} : { "content-type": type || "application/json" }) },
+        headers: { ...AUTH, "x-openrender-session": SESSION, ...(agentName ? { "x-openrender-agent": encodeURIComponent(agentName) } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) },
         body: body == null ? undefined : (type ? body : JSON.stringify(body)),
         signal: AbortSignal.timeout(ms),
       });

@@ -132,8 +132,10 @@ test("the guard leaves the model as it was, also when an op is wrong", () => {
 test("a sort without header keeps a first row that names numbers on top, and says what it did", async () => {
   const id = await sheet(), sort = (range, more = {}) => ok("edit_sheet", { id, ops: [{ op: "sort", range, by: [{ col: range[0] }], ...more }] });
   const column = async (a) => (await client.call("GET", `/api/artifacts/${id}/sheet/values?range=${a}`)).rows.map((r) => r[0]);
-  assert.deepEqual((await sort("D1:D4")).made, ["sort: row 1 stayed on top, as the header (header: false sorts it too)"]);
-  assert.equal((await column("D1:D4"))[0], "Total");
+  // (a column of numbers of its own: Total's formulas, sorted alone, would read other rows and that is refused)
+  await person(id, { op: "cells.set", at: "H1", values: [["Count"], [3], [1], [2]] });
+  assert.deepEqual((await sort("H1:H4")).made, ["sort: row 1 stayed on top, as the header (header: false sorts it too)"]);
+  assert.equal((await column("H1:H4"))[0], "Count");
   await person(id, { op: "cells.set", at: "F1", values: [["Day", "Runner"], ["2026-03-02", "Zoe"], ["2026-01-09", "Abe"]] });
   await sort("F1:G3");
   assert.deepEqual(await column("F1:F3"), ["Day", "2026-01-09", "2026-03-02"]);
@@ -142,7 +144,8 @@ test("a sort without header keeps a first row that names numbers on top, and say
   // as told, when told; and a row of data on top is no header
   assert.equal((await sort("F1:F3", { header: false })).made, undefined);
   assert.deepEqual(await column("F1:F3"), ["2026-01-09", "2026-03-02", "Day"]);
-  assert.equal((await sort("B2:C4")).made, undefined);
+  // Qty and Price on their own: Total, which reads them row by row, would show other numbers, so it is refused, as the page refuses it
+  await assert.rejects(sort("B2:C4"), /Not sorted: it would change/);
   // the page's sorts go as they went
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Qty"], [3], [1]] }, { op: "sort", range: "A1:A3", by: [{ col: "A" }] }]);

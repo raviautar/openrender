@@ -2,6 +2,7 @@
 // what was made from what (a copy, a doc turned into a deck). The home page lists what a session made (?together=).
 
 import { api, icon, openMenu, oneOf, TYPES } from "./ui.js";
+import { openRender } from "./tabs.js";
 
 export const togetherUrl = (session) => `/?together=${encodeURIComponent(session)}`;
 // How many of a list were made in each session, for the ones that have company.
@@ -30,7 +31,7 @@ export const relatedCount = (r) => relatedSections(r).reduce((n, [, list]) => n 
 
 export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
   let rel = null, btn = null, timer = null;
-  const go = (a) => () => { if (a.url) location.href = a.url; };
+  const go = (a) => () => openRender(a);       // Cmd+click: beside, in the row
   const items = () => {
     const out = [];
     for (const [head, list] of relatedSections(rel)) {

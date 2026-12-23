@@ -7,6 +7,8 @@
 //   areaSpot(r, card, area)    where a thread's card goes: beside the rectangle, or else over it by its pin
 //   insideWords(nodes, area)   what is inside an area of an artboard, in words, for the agent
 //   insideBoard(board, page, area), insideCanvas(canvas, page, area)   the items, or the boards and notes, inside it
+//   overOf(canvas, page, area, noteBox)   what an area on a design's canvas lies over, to stay on: [{board | note, title, x, y}]
+//   overNow(anchor, find)      where such an area is now: on the first of them still there; {x, y, on, gone}
 //
 //   cutTo(r, box)              the part of a rectangle that is on a box (a slide), or null where hardly any is
 //   tapOnly(e, onTap)          a finger's tap, on a page whose own panning doesn't tell of one
@@ -150,7 +152,10 @@ export function insideWords(nodes, area, max = 24) {
 
 // What a comment at a point of a board is on, in words (Button "Book for €35"): the smallest element there that
 // says something, a picture or a shape; null on the board's background. nodes as insideWords.
-export function elementAt(nodes, x, y) {
+export const elementAt = (nodes, x, y) => elementBoxAt(nodes, x, y)?.name ?? null;
+
+// The same element with its box on the board ({x, y, w, h}), to outline it: { rect, name }, or null.
+export function elementBoxAt(nodes, x, y) {
   let best = null;
   const here = [];
   for (const n of nodes) {
@@ -160,14 +165,22 @@ export function elementAt(nodes, x, y) {
     if (!words && (n.kids || n.role === "Text" || n.role === "Cell")) continue;
     if (!best || size(r) < size(best.rect)) best = here.at(-1);
   }
-  return best ? said1(best, here) : null;
+  if (!best) return null;
+  const el = outerOf(best, here);
+  return { rect: el.rect, name: said1(el, []) };
 }
 
 // One element in words; the words of a button are in a line inside it: the button, the outermost that says only them.
 function said1(el, nodes) {
-  const clean = (n) => String(n.words || "").replace(/\s+/g, " ").trim(), w = clean(el);
-  for (const n of nodes) if (w && n.path.length < el.path.length && n.path.every((v, i) => v === el.path[i]) && clean(n) === w && !HOLDS.has(n.role)) el = n;
+  el = outerOf(el, nodes);
+  const w = clean(el);
   return w ? `${el.role} "${w.length > 60 ? w.slice(0, 59) + "…" : w}"` : el.role;
+}
+const clean = (n) => String(n.words || "").replace(/\s+/g, " ").trim();
+function outerOf(el, nodes) {
+  const w = clean(el);
+  for (const n of nodes) if (w && n.path.length < el.path.length && n.path.every((v, i) => v === el.path[i]) && clean(n) === w && !HOLDS.has(n.role)) el = n;
+  return el;
 }
 
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
@@ -202,4 +215,27 @@ export function insideCanvas(canvas, page, area, { noteBox, max = 60 }) {
     ...Object.entries(canvas.notes || {}).filter(([, n]) => n && here(n)).map(([id, n]) => ({ box: noteBox(n), as: { note: id, kind: n.kind === "title1" ? "text" : n.kind || "sticky", ...(n.text ? { text: cut(String(n.text).replace(/\s+/g, " ").trim(), 160) } : {}) } })),
   ].filter((x) => most(x.box, area));
   return said(list, (x) => x.as, max);
+}
+
+// ---------- an area on a design's canvas over artboards or notes (two screens, say)
+// It sits on none of them alone, so its anchor is the canvas; what it lay over is kept beside it (lib/comments.mjs), so
+// it stays on what is left of them when they move, merge or go, and can say what it was on when none is left.
+// -> up to four, the most covered first: {board, title, x, y} or {note, title, x, y}, x, y the area's top left from theirs
+export function overOf(canvas, page, area, noteBox) {
+  const first = canvas?.pages?.[0]?.id ?? null, here = (x) => (x.page || first) === (page || first);
+  const part = (box) => { const s = shared(box, area); return s > 0 && s >= Math.min(size(box), size(area)) * 0.25 ? s : 0; };
+  const pick = (list) => list.map((x) => ({ ...x, s: part(x.box) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 4)
+    .map(({ box, as }) => ({ ...as, x: Math.round((area.x - box.x) * 10) / 10, y: Math.round((area.y - box.y) * 10) / 10 }));
+  const boards = pick(Object.entries(canvas?.boards || {}).filter(([, b]) => b && here(b)).map(([file, b]) => ({ box: { x: b.x, y: b.y, w: b.w, h: b.h }, as: { board: file, title: cut(String(b.title || file.replace(/\.dc\.html$/, "")), 60) } })));
+  if (boards.length) return boards;
+  return pick(Object.entries(canvas?.notes || {}).filter(([, n]) => n && here(n) && n.kind !== "arrow" && n.kind !== "line").map(([id, n]) => ({ box: noteBox(n), as: { note: id, title: cut(String(n.text || n.kind || "note").replace(/\s+/g, " ").trim(), 60) } })));
+}
+// find({board} | {note}) -> {x, y} where it is now, or null. -> null when the anchor keeps no such list
+export function overNow(an, find) {
+  if (!Array.isArray(an?.over) || !an.over.length) return null;
+  const at = an.over.find((o) => find(o));
+  const gone = an.over.filter((o) => !find(o));
+  if (!at) return { x: an.x, y: an.y, on: null, gone };
+  const it = find(at);
+  return { x: it.x + at.x, y: it.y + at.y, on: at, gone };
 }

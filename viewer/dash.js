@@ -562,7 +562,14 @@ export async function startDash(A, ctx = {}) {
       case "speak-pause": if (SPEAK?.f === f) { try { speechSynthesis.pause(); } catch {} SPEAK.phase = "paused"; post(f, { t: "spoken", i: SPEAK.i, phase: "paused" }); } break;
       case "speak-resume": if (SPEAK?.f === f) { try { speechSynthesis.resume(); } catch {} SPEAK.phase = "playing"; post(f, { t: "spoken", i: SPEAK.i, phase: "playing" }); } break;
       case "speak-stop": if (SPEAK?.f === f) stopSpeaking(); break;
-      case "params": f.vals = { ...(m.params || {}) }; if (f === S.frame) S.setVals = f.vals; paramsChanged(f, m.names || []); break;
+      case "params": f.vals = { ...(m.params || {}) }; if (f === S.frame) S.setVals = f.vals; paramsChanged(f, m.names || []);
+        // the other reading of a total (count it as a row, leave it out) is kept with the dashboard: for a reload, the
+        // agent and an export, as a default of the page
+        if (f === S.frame && (m.names || []).includes("other") && !A.readOnly && !bare && !taking && !running) {
+          const other = Array.isArray(m.params?.other) ? m.params.other.map(String) : [];
+          postDash("write", { writes: [{ op: "update", path: "dash/params", data: { other } }] }).catch((e) => toast(`The other reading isn't kept: ${e.message}`, { error: true }));
+        }
+        break;
       case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
       case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
       case "taken": if (taking && !document.getElementById("oa-taken")) document.body.append(Object.assign(document.createElement("script"), { type: "application/json", id: "oa-taken", textContent: safeJson({ page: m.page || null, error: m.error || null }) })); break;

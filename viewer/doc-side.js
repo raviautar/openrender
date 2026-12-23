@@ -7,15 +7,15 @@
 import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, promptDialog, glide, touchOnly } from "./ui.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
-import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, plainOf, plainRuns, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
 import { isArt, isWhole } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport } from "./doc-send.js";
-import { acceptSwap } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
+import { acceptSwap, anchorCell, anchorTable } from "./doc-art-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body, { wait = 0 } = {}) {
@@ -88,7 +88,7 @@ export function initDocSide(ctx) {
   }
   // The draft's words as they are now, kept with it: what it is posted on, and what finds it after a reload.
   function followDraft(blocks, at) {
-    const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end), was = lastAt.get("draft");
+    const an = anchorAt(blocks, at), was = lastAt.get("draft");
     lastAt.set("draft", { ...spotOf(blocks, at), orig: was?.orig ?? an.quote.length });
     if (JSON.stringify(an) !== JSON.stringify(S.draft.anchor)) { S.draft.anchor = an; saveDraft(); }
   }
@@ -168,10 +168,12 @@ export function initDocSide(ctx) {
   const lastAt = new Map(), moving = new Map();
   // The comment's anchor as its words are now: used here at once, saved after a pause in the typing.
   function moveAnchor(t, blocks, at) {
-    const an = anchorSpan(blocks, at.bi, at.start, at.bi2, at.end);
+    const an = anchorAt(blocks, at);
     if (!an.quote.trim()) return false;
     const next = { tab: t.anchor.tab, ...an };
     const m = moving.get(t.id) || {};
+    const key = (a) => JSON.stringify(["quote", "before", "after", "hint", "blockText", "head", "to", "art", "under"].map((k) => a?.[k] ?? null));
+    if (key(next) === key(m.anchor || t.anchor)) return !!m.anchor;        // where it is already
     clearTimeout(m.timer);
     m.anchor = next;
     // A save that fails (offline, a slow server) tries again a little later; until it lands the comment keeps its
@@ -202,7 +204,12 @@ export function initDocSide(ctx) {
       // (On a chart or a diagram the comment is on the whole block.)
       if (S.hideMargin && !/ on\b/.test(cls)) return;          // comments are hidden: their marks too, except of the one that is open
       if (at.bi === at.bi2 && isWhole(blocks[at.bi])) { deco(blocks[at.bi].id).marks.push({ start: 0, end: 0, cls, data: { thread } }); return; }
-      if (at.bi === at.bi2 && blocks[at.bi]?.type === "table") { deco(blocks[at.bi].id).marks.push({ start: at.start, end: at.start, cls, data: { thread }, row: at.start }); return; }
+      if (at.bi === at.bi2 && blocks[at.bi]?.type === "table") {
+        // Words in a cell: those words. Else the row.
+        if (at.cell) deco(blocks[at.bi].id).marks.push({ start: at.cs, end: at.ce, cls, data: { thread }, cell: at.cell });
+        else deco(blocks[at.bi].id).marks.push({ start: at.start, end: at.start, cls, data: { thread }, row: at.start });
+        return;
+      }
       for (let k = at.bi; k <= at.bi2; k++) {
         const b = blocks[k];
         if (!TEXT_TYPES.includes(b.type)) continue;
@@ -918,7 +925,8 @@ export function initDocSide(ctx) {
   // ---------- a new comment on the selected words
 
   // bid: the chart or diagram it is about, when one is picked. With only a caret in a comment's or a suggestion's words: that one.
-  function startComment(bid = null) {
+  // row: a table's row, from the table's menu (Comment on this row).
+  function startComment(bid = null, { row = null } = {}) {
     const caret = bid ? null : E.getSel() || E.restoreSel(), here = caret?.collapsed ? markHere() : null;
     if (here) { openCard(here.kind, here.id); return; }
     const art = bid ? E.indexOf(bid) : -1;
@@ -939,17 +947,32 @@ export function initDocSide(ctx) {
         if (!yes) { reopenDraft(); return; }
         S.draft = null;
         refresh();
-        startComment(bid);
+        startComment(bid, { row });
       });
       return;
     }
+    if (art >= 0 && row != null && E.blocks[art]?.type === "table") { begin(anchorTable(E.blocks, art, row), { bi: art, start: row, bi2: art, end: row }, carry); return; }
     if (art >= 0) { begin(anchorSpan(E.blocks, art, 0, art, 0), { bi: art, start: 0, bi2: art, end: 0 }, carry); return; }
     const sel = E.getSel() || E.restoreSel();
     if (!sel || sel.collapsed) { toast("Select the words to comment on"); return; }
     const B = E.blocks, txt = (i) => TEXT_TYPES.includes(B[i]?.type), len = (i) => plainOf(B[i]).length;
     let ia = E.indexOf(sel.a.bid), ib = E.indexOf(sel.f.bid);
-    // Words in a table's cell: the comment is on their row (a row can't be selected across its cells).
-    if (sel.a.cell && ia === ib && B[ia]?.type === "table") { begin(anchorSpan(B, ia, sel.a.cell[0], ia, sel.a.cell[0]), { bi: ia, start: sel.a.cell[0], bi2: ia, end: sel.a.cell[0] }, carry); return; }
+    // Words in a table's cell: the comment is on those words. Over more than one cell: on the first one's row (and the
+    // table's menu has Comment on this row).
+    if (sel.a.cell && ia === ib && B[ia]?.type === "table") {
+      const [r, c] = sel.a.cell;
+      if (sel.f.cell && sel.f.cell[0] === r && sel.f.cell[1] === c) {
+        const t = plainRuns(B[ia].rows?.[r]?.[c] || []);
+        let s = Math.min(sel.a.off, sel.f.off), e = Math.max(sel.a.off, sel.f.off);
+        while (s < e && /\s/.test(t[s])) s++;
+        while (e > s && /\s/.test(t[e - 1])) e--;
+        if (e <= s) { toast("Select some words first"); return; }
+        begin(anchorCell(B, ia, r, c, s, e), { bi: ia, start: r, bi2: ia, end: r, art: true, row: r, cell: [r, c], cs: s, ce: e }, carry);
+        return;
+      }
+      begin(anchorTable(B, ia, r), { bi: ia, start: r, bi2: ia, end: r }, carry);
+      return;
+    }
     let s = sel.a.cell ? -1 : sel.a.off, e = sel.f.cell ? -1 : sel.f.off;
     // A selection that starts at the very end of a block or in one without words starts at the next words; one that
     // ends at the very start of a block (a triple click, a drag past a paragraph's end) ends at the words before.

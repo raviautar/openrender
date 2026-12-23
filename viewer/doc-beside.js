@@ -1,0 +1,213 @@
+// OpenRender docs: this doc beside another one (a shorter version an agent made as a doc of its own, a copy, any doc).
+// The other one sits on the right, read only, marked against this one as Version history marks two versions
+// (doc-compare.js): its paragraphs that aren't in this one, this one's that aren't in it (struck through), and the words
+// that differ in a paragraph both have. The two scroll together, paragraph by paragraph. Take this puts one of its
+// paragraphs into this doc where it stands there (one Undo each); Take out takes one of this doc's out. Switch sides
+// opens the other one with this one beside it, to take the other way. On a phone the two take turns on the screen.
+//
+//   initBeside({A, E, stage, req, toast, say, onClose})  -> {open(otherId), close(), items(), openFromHash()}
+
+import { parseDoc, readText, TEXT_TYPES } from "./doc-md.js";
+import { diffBlocks } from "./doc-edits.js";
+import { pairBlocks, markWords, counted } from "./doc-compare.js";
+import { isArt } from "./doc-art.js";
+import { icon, esc } from "./ui.js";
+
+const enc = encodeURIComponent;
+const textOf = (b) => (Array.isArray(b.inl) && TEXT_TYPES.includes(b.type) && !isArt(b) ? readText(b.inl) : null);
+// A block as it is put into this doc: its own copy, without the other doc's place in it.
+const copyOf = (b) => { const { id, raw, dirty, ...rest } = JSON.parse(JSON.stringify(b)); return rest; };
+
+export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = () => null }) {
+  const S = { other: null, md: "", ops: [], left: [], timer: null, set: { left: null, right: null }, phoneThat: false };
+  const pane = document.createElement("aside");
+  pane.className = "doc-beside";
+  pane.setAttribute("aria-label", "The other doc");
+  pane.hidden = true;
+  document.body.append(pane);
+  // On a phone: a button over this doc that shows the other one.
+  const show = document.createElement("button");
+  show.type = "button";
+  show.className = "db-show";
+  show.hidden = true;
+  show.addEventListener("click", () => showThat());
+  document.body.append(show);
+
+  // The other doc's words: its tab named as this one's, else its first.
+  async function load(otherId) {
+    const info = await req("GET", `/api/artifacts/${enc(otherId)}/doc`);
+    const here = tabOf();
+    const tab = info.tabs.find((t) => here && t.title === here.title) || info.tabs[0];
+    const t = await req("GET", `/api/artifacts/${enc(otherId)}/doc/tabs/${enc(tab.id)}`);
+    return { id: otherId, title: info.title || "Untitled", tab, md: t.markdown || "" };
+  }
+
+  async function open(otherId) {
+    if (otherId === A.id) return;
+    try { S.other = await load(otherId); } catch (e) { toast(`Couldn't open that doc: ${e.message}`, { error: true }); return; }
+    S.phoneThat = false;
+    document.body.classList.add("doc-beside-on");
+    document.body.classList.remove("beside-that");
+    pane.hidden = false;
+    show.hidden = false;
+    show.innerHTML = `${icon("doc", 14)} <span>${esc(S.other.title)}</span>`;
+    draw();
+    history.replaceState(null, "", `${location.pathname}${location.search}#beside=${enc(otherId)}`);
+    say(`${S.other.title} beside this doc. ${summary()}`);
+  }
+  function close() {
+    if (!S.other) return;
+    S.other = null;
+    pane.hidden = true;
+    show.hidden = true;
+    pane.textContent = "";
+    document.body.classList.remove("doc-beside-on", "beside-that");
+    if (/^#beside=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+  }
+  const summary = () => {
+    const n = counted(S.ops);
+    const part = [n.changed && `${n.changed} paragraph${n.changed === 1 ? " differs" : "s differ"}`, n.added && `${n.added} only in that one`, n.removed && `${n.removed} only in this one`].filter(Boolean);
+    return part.length ? part.join(", ") : "The two say the same";
+  };
+
+  // This doc's block for each of the other's places: the same paragraph, the one it differs from, or (only in this one) itself.
+  function compare() {
+    const mine = E.blocks, theirs = parseDoc(S.other.md);
+    const raw = diffBlocks(mine, theirs), sameAs = new Map();
+    let i = 0;
+    for (const o of raw) { if (o.op === "same") sameAs.set(o.block, mine[i++]); else if (o.op === "del") i++; }
+    S.ops = pairBlocks(raw, textOf);
+    S.left = S.ops.map((o) => (o.op === "same" ? sameAs.get(o.block) : o.op === "del" ? o.block : o.op === "chg" ? o.was : null));
+  }
+
+  function draw() {
+    if (!S.other) return;
+    compare();
+    const cls = new Map(S.ops.map((o) => [o.block, o.op === "add" ? "v-add" : o.op === "del" ? "v-del" : o.op === "chg" ? "v-chg" : ""]));
+    let html = E.renderStatic(S.ops.map((o) => o.block), (b) => cls.get(b) || "");
+    // Its pictures are its own.
+    html = html.split(`/a/${enc(A.id)}/files/`).join(`/a/${enc(S.other.id)}/files/`);
+    const keep = pane.querySelector(".db-scroll")?.scrollTop || 0;
+    pane.innerHTML = `<div class="db-bar">
+        <div class="db-name"><span class="db-that">${icon("doc", 14)} ${esc(S.other.title)}</span><span class="db-sum">${esc(summary())}</span></div>
+        <span class="grow"></span>
+        <button type="button" class="btn db-phone">This doc</button>
+        <button type="button" class="btn db-switch" title="Open that doc with this one beside it">Switch sides</button>
+        <button type="button" class="icon-btn db-close" aria-label="Close side by side">${icon("x", 16)}</button>
+      </div>
+      <div class="db-scroll" tabindex="0" aria-label="${esc(S.other.title)}, read only"><div class="doc-page db-page"><div class="doc-version"><div class="doc-blocks db-blocks">${html}</div></div></div></div>`;
+    const box = pane.querySelector(".db-blocks"), els = [...box.children];
+    if (els.length === S.ops.length) {
+      S.ops.forEach((o, k) => {
+        const el = els[k];
+        el.dataset.k = k;
+        if (o.op === "chg" && !markWords(el, o.words)) el.classList.replace("v-chg", "v-add");
+        if (A.readOnly || o.op === "same") return;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "db-take";
+        b.textContent = o.op === "del" ? "Take out" : "Take this";
+        b.title = o.op === "del" ? "Take this paragraph out of this doc" : o.op === "chg" ? "Put this paragraph in place of this doc's" : "Put this paragraph into this doc here";
+        b.addEventListener("click", () => take(k));
+        el.prepend(b);
+      });
+    }
+    for (const [sel, word] of [[".blk.v-add", "Only in that doc: "], [".blk.v-del", "Only in this doc: "], [".blk.v-chg", "Differs: "], ["ins.v-w", "that doc has "], ["del.v-w", "this doc has "]]) for (const el of box.querySelectorAll(sel)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
+    const scroll = pane.querySelector(".db-scroll");
+    scroll.scrollTop = keep;
+    scroll.addEventListener("scroll", () => follow(scroll, "right"), { passive: true });
+    pane.querySelector(".db-close").addEventListener("click", close);
+    pane.querySelector(".db-switch").addEventListener("click", () => { location.href = `/a/${enc(S.other.id)}#beside=${enc(A.id)}`; });
+    pane.querySelector(".db-phone").addEventListener("click", () => { S.phoneThat = false; document.body.classList.remove("beside-that"); });
+  }
+
+  // One paragraph of the other into this doc, where it stands there: in place of the one it differs from, or after this
+  // doc's paragraph that comes before it there. One Undo takes it back.
+  function take(k) {
+    const o = S.ops[k];
+    if (!o || A.readOnly || E.held("take a paragraph from the other doc")) return;
+    const live = (b) => b && E.blocks.includes(b) ? b : null;
+    if (o.op === "chg" && live(o.was)) {
+      const id = o.was.id, b = copyOf(o.block);
+      E.updateBlock(id, (x) => { for (const key of Object.keys(x)) if (key !== "id") delete x[key]; Object.assign(x, b); });
+    } else if (o.op === "del" && live(o.block)) {
+      E.removeBlock(o.block.id);
+    } else if (o.op === "add") {
+      let before = null;
+      for (let j = k - 1; j >= 0 && !before; j--) before = live(S.left[j]);
+      E.root.focus({ preventScroll: true });
+      if (before) E.caret(before.id, before.type === "code" ? (before.text || "").length : textOf(before)?.length ?? 0);
+      else if (E.blocks[0]) E.caret(E.blocks[0].id, 0);
+      E.insertBlocks([copyOf(o.block)]);
+    } else return;
+    // The keys work on this doc again: ⌘Z takes it back, as the toast's Undo does.
+    E.root.focus({ preventScroll: true });
+    toast(o.op === "del" ? "Taken out of this doc" : "Put into this doc", { action: { label: "Undo", onClick: () => E.undo() } });
+    draw();
+  }
+
+  // Scrolling one side brings the other to the same paragraph: the first one at the top of the side scrolled.
+  function follow(from, side) {
+    if (!S.other) return;
+    // A scroll this did itself (to follow the other side) isn't followed back.
+    const was = S.set[side];
+    S.set[side] = null;
+    if (was != null && Math.abs(from.scrollTop - was) < 2) return;
+    const scroll = pane.querySelector(".db-scroll");
+    if (!scroll || window.innerWidth <= 900) return;              // on a phone the two take turns
+    const top = from.getBoundingClientRect().top + 8;
+    const box = pane.querySelector(".db-blocks"), els = [...box.children];
+    let k = -1, gap = 0;
+    if (side === "left") {
+      // this doc's first paragraph showing, and the other's place for it
+      const b = E.blocks.find((x) => { const el = E.els.get(x.id); return el && !el.hidden && el.getBoundingClientRect().bottom > top; });
+      k = S.left.indexOf(b);
+      if (k < 0 || !els[k]) return;
+      gap = E.els.get(b.id).getBoundingClientRect().top - top;
+      const to = Math.round(scroll.scrollTop + els[k].getBoundingClientRect().top - top - gap);
+      if (Math.abs(to - scroll.scrollTop) < 2) return;
+      scroll.scrollTop = to;
+      S.set.right = scroll.scrollTop;
+    } else {
+      const el = els.find((x) => x.getBoundingClientRect().bottom > top);
+      if (!el) return;
+      k = Number(el.dataset.k);
+      let b = null;
+      for (let j = k; j >= 0 && !b; j--) b = S.left[j] && E.els.get(S.left[j].id) ? S.left[j] : null;
+      if (!b) return;
+      gap = el.getBoundingClientRect().top - top;
+      const to = Math.round(stage.scrollTop + E.els.get(b.id).getBoundingClientRect().top - top - gap);
+      if (Math.abs(to - stage.scrollTop) < 2) return;
+      stage.scrollTop = to;
+      S.set.left = stage.scrollTop;
+    }
+  }
+  stage.addEventListener("scroll", () => follow(stage, "left"), { passive: true });
+
+  // This doc changed: the marks again, after a pause in the typing.
+  const changed = () => { if (!S.other) return; clearTimeout(S.timer); S.timer = setTimeout(draw, 400); };
+
+  // The docs to put beside it: the ones it is related to first (made from it, it from them, the same agent session),
+  // then the others, newest first.
+  async function items() {
+    let rel = null, all = [];
+    try { rel = await req("GET", `/api/artifacts/${enc(A.id)}/related`); } catch {}
+    try { const l = await req("GET", "/api/artifacts"); all = Array.isArray(l) ? l : l?.artifacts || l?.items || []; } catch {}
+    const near = [...(rel?.from ? [rel.from] : []), ...(rel?.made || []), ...(rel?.together || [])].filter((a) => a && a.type === "doc" && a.id !== A.id && a.url !== null);
+    const seen = new Set(near.map((a) => a.id));
+    const rest = all.filter((a) => a.type === "doc" && a.id !== A.id && !seen.has(a.id) && !a.archivedAt).sort((x, y) => String(y.updatedAt || "").localeCompare(String(x.updatedAt || ""))).slice(0, 12);
+    const one = (a) => ({ label: a.title || "Untitled", icon: "doc", onSelect: () => open(a.id) });
+    const out = [];
+    if (near.length) out.push({ head: "Related" }, ...near.map(one));
+    if (rest.length) out.push({ head: near.length ? "Other docs" : "Docs" }, ...rest.map(one));
+    return out.length ? out : [{ label: "No other doc yet", disabled: true }];
+  }
+
+  // On a phone: the other one over this one, with This doc to come back; the bar's name brings it again.
+  function showThat() { if (!S.other) return; S.phoneThat = true; document.body.classList.add("beside-that"); }
+
+  // The page's address asks for one (Switch sides, a reload): read now, before the page puts its tab there.
+  const asked = /^#beside=([^&]+)/.exec(location.hash)?.[1];
+  function openFromHash() { if (asked) open(decodeURIComponent(asked)); }
+  return { open, close, items, changed, openFromHash, showThat, get other() { return S.other; } };
+}

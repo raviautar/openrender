@@ -699,8 +699,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         if (cur.includes(0) || !isUtf8(cur)) throw new ToolError(`${path} isn't text; write_file replaces it`);
         const read = seen.get(aid, path), changed = read != null && read !== contentHash(cur);
         const was = cur.toString("utf8"), { text: edited, places } = replaceIn(was, edits, path, changed ? "Somebody changed the file after you read it (list_changes says which agent, if it was one). " : "");
-        // A slide's empty chart tag is drawn (viewer/chart-from.js), as add_slide and write_slide draw one.
-        const now = a.type === "slides" && /\.html$/.test(path) && /data-oa-chart/.test(edited) ? await slides.deck.withCharts(aid, (await slides.deck.deckOf(aid)).d, edited) : edited, body = Buffer.from(now, "utf8");
+        // A slide's empty chart tag is drawn and an empty number from a sheet filled (viewer/chart-from.js, sheet-figures.js), as add_slide and write_slide do.
+        const now = a.type === "slides" && /\.html$/.test(path) && /data-oa-(chart|from)/.test(edited) ? await slides.deck.withCharts(aid, (await slides.deck.deckOf(aid)).d, edited) : edited, body = Buffer.from(now, "utf8");
         if (now === was) return pretty({ path, changed: 0, note: "it says that already" });
         try { await writeBytes(aid, path, body, contentHash(cur)); } catch (e) {
           if (isStale(e) && tries < 4) continue;       // the user wrote in between: the edits go on what it says now

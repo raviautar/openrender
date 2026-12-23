@@ -1,0 +1,73 @@
+// What agents made lately (GET /api/made, lib/made.mjs), for the open pages that say "Claude is making ..." and open it
+// in a tab (viewer/tabs.js): only what an agent session made, with the agent's name, after the time the page gives; on
+// the hosted site from the person's own rows, never anyone else's. The database there is test/fake-supabase.mjs.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import { hosted } from "./fake-supabase.mjs";
+import { agentNameOf } from "../lib/http.mjs";
+
+const tick = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("local: what an agent made since the page asked, with its name; a person's, an older one and the trash never", async (t) => {
+  const s = await startServer({ watch: false });
+  t.after(() => s.stop());
+  const call = async (method, p, body, headers = {}) => {
+    const r = await fetch(s.url + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+    return r.json();
+  };
+  const agent = { "x-openrender-session": "sjob1234", "x-openrender-agent": encodeURIComponent("Claude Code") };
+  const old = await call("POST", "/api/artifacts", { type: "doc", title: "Made before" }, agent);
+  assert.equal(old.agent, "Claude Code");
+  await tick(5100);       // past the few seconds read again
+  const first = await call("GET", "/api/made");
+  assert.deepEqual(first.made, [], "without a time: nothing, only the server's now");
+  const poster = await call("POST", "/api/artifacts", { type: "design", title: "Street party poster" }, agent);
+  await call("POST", "/api/artifacts", { type: "doc", title: "Mine" });
+  const sheet = await call("POST", "/api/artifacts", { type: "sheet", title: "Sign-up" }, { ...agent, "x-openrender-agent": "Codex%20CLI" });
+  const gone = await call("POST", "/api/artifacts", { type: "doc", title: "Gone" }, agent);
+  await call("DELETE", `/api/artifacts/${gone.id}`);
+  const r = await call("GET", `/api/made?since=${encodeURIComponent(first.now)}`);
+  assert.deepEqual(r.made.map((a) => [a.title, a.type, a.agent]), [["Street party poster", "design", "Claude Code"], ["Sign-up", "sheet", "Codex CLI"]]);
+  assert.equal(r.made[0].url, `/a/${poster.id}`);
+  assert.equal(r.made[0].session, r.made[1].session, "one agent session: one job");
+  assert.equal(sheet.agent, "Codex CLI");
+  assert.ok(Date.parse(r.now) >= Date.parse(first.now));
+  assert.equal((await call("GET", `/api/artifacts/${poster.id}`)).agent, "Claude Code", "the page reads who is making it");
+  assert.equal((await call("GET", `/api/artifacts/${old.id}`)).agent, "Claude Code");
+});
+
+test("an agent's name as its requests give it: plain words, none for nothing", () => {
+  assert.equal(agentNameOf("Claude%20Code"), "Claude Code");
+  assert.equal(agentNameOf("  Grok   Build "), "Grok Build");
+  assert.equal(agentNameOf("%E0%A4%A"), "%E0%A4%A", "not decodable: as it came");
+  assert.equal(agentNameOf("<b>x</b>"), "bx/b");
+  assert.equal(agentNameOf(""), null);
+  assert.equal(agentNameOf(undefined), null);
+  assert.equal(agentNameOf("a".repeat(400)), null);
+  assert.equal(agentNameOf("a".repeat(100)).length, 60);
+});
+
+test("hosted: what the person's agents made since then, from their own rows, with the agent's name", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob"), h = w.host();
+  const as = (who, method, url, body, more = {}) => h.handle({ method, url, headers: { ...(body ? { "content-type": "application/json" } : {}), ...more }, body: body ? Buffer.from(JSON.stringify(body)) : null }, who.ctx)
+    .then((r) => ({ status: r.status, body: JSON.parse(r.body.toString() || "null") }));
+  const talk = { "x-openrender-session": "token-ann", "x-openrender-made-in": "mtalk1", "x-openrender-agent": "Claude" };
+  const first = (await as(ann, "GET", "/api/made")).body;
+  assert.deepEqual(first.made, []);
+  const doc = (await as(ann, "POST", "/api/artifacts", { type: "doc", title: "Ride plan" }, talk)).body;
+  const deck = await as(ann, "POST", `/api/artifacts/${doc.id}/duplicate`, {}, talk);
+  assert.equal(deck.status, 201, JSON.stringify(deck.body));
+  await as(ann, "POST", "/api/artifacts", { type: "doc", title: "Typed by Ann" });
+  await as(bob, "POST", "/api/artifacts", { type: "doc", title: "Bob's" }, { ...talk, "x-openrender-session": "token-bob" });
+  const r = (await as(ann, "GET", `/api/made?since=${encodeURIComponent(first.now)}`)).body;
+  assert.deepEqual(r.made.map((a) => [a.title, a.agent]), [["Ride plan", "Claude"], [deck.body.title, "Claude"]]);
+  assert.equal(r.made[0].session, r.made[1].session);
+  assert.equal((await as(ann, "GET", `/api/artifacts/${doc.id}`)).body.agent, "Claude");
+  assert.deepEqual((await as(bob, "GET", `/api/made?since=${encodeURIComponent(first.now)}`)).body.made.map((a) => a.title), ["Bob's"]);
+  // asked again from that answer: nothing said twice; a page opened after them hears nothing of them
+  assert.deepEqual((await as(ann, "GET", `/api/made?since=${encodeURIComponent(r.now)}`)).body.made, []);
+  const later = (await as(ann, "GET", "/api/made")).body;
+  assert.deepEqual((await as(ann, "GET", `/api/made?since=${encodeURIComponent(later.now)}`)).body.made, []);
+  assert.equal((await as(ann, "POST", "/api/made", {})).status, 405);
+});

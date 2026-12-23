@@ -7,9 +7,7 @@ import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads } from "./threads.js";
-import { initComments } from "./comments.js";
 import { initChat } from "./chat.js";
-import { initPanel } from "./panel.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
@@ -21,9 +19,9 @@ import { copiedWords } from "./render-call.js";
 import { initPhoneBar } from "./phone-bar.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
-import { initAgentLive } from "./agent-live.js";
 import { installItems, initApp, serverState } from "./install.js";
 import { initRelated } from "./together.js";
+import { initTabs, initMaking } from "./tabs.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
@@ -62,8 +60,30 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
+let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
+
+// Parts a kind uses but doesn't need before it can be read and typed in: comments with their pins (designs, whiteboards,
+// slides, code and motion; a doc and a sheet have their own), the side panel (designs, whiteboards, slides) and what
+// agents changed (every kind). Not in the page's first script: each is asked for once the kind is known, alongside its
+// own, so it is in a moment later, and a doc or a sheet never loads the two it doesn't use. A press on a part's button
+// or key before it is in is kept and done once it is (held). A tab left open gets them all in its first seconds.
+const PARTS = { comments: () => import("./comments.js"), panel: () => import("./panel.js"), live: () => import("./agent-live.js") };
+const parts = {};
+const part = (name) => (parts[name] ??= PARTS[name]().catch((e) => { delete parts[name]; throw e; }));
+// Until ready resolves, a click on button and a key that does what it does are kept, then done (one each, the last).
+function held(ready, { button = null, key = null } = {}) {
+  let done = false, clicked = false, keyed = null;
+  const onClick = (e) => { if (done) return; e.preventDefault(); e.stopImmediatePropagation(); clicked = true; };
+  const onKey = (e) => {
+    if (done || e.isComposing || !key?.test(e) || e.target.closest?.("input, textarea, select, [contenteditable], dialog")) return;
+    e.preventDefault(); e.stopImmediatePropagation(); keyed = e;
+  };
+  button?.addEventListener("click", onClick, true);
+  if (key) document.addEventListener("keydown", onKey, true);
+  return ready.then((v) => { done = true; button?.removeEventListener("click", onClick, true); document.removeEventListener("keydown", onKey, true); return { v, clicked, keyed }; }, (e) => { done = true; throw e; });
+}
 
 for (const el of document.querySelectorAll("[data-icon]")) el.innerHTML = icon(el.dataset.icon, Number(el.dataset.size) || 16);
 // An export is light, whatever the computer that takes it prefers.
@@ -112,11 +132,14 @@ async function start() {
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
+  if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
     const was = A.updatedAt;
+    tabs?.check();
     reloadMeta().then(() => {
+      making?.check(A);
       // The hosted site comes by here every few seconds: what agents changed is read when something did.
       if (!HOSTED || A.updatedAt !== was) live?.load();
       return reread(A.updatedAt);
@@ -127,23 +150,26 @@ async function start() {
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
+  // The parts this kind uses, asked for now beside its own script (a whiteboard's side panel, with the inspector it
+  // brings, waits until the board is up: on a slow line it would hold the board back).
+  if (["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) part("comments").catch(() => {});
+  if (A.type === "design" || A.type === "slides") part("panel").catch(() => {});
 
   if (A.type === "design") {
     design = await import("./design.js");
     await design.startDesign(A);
     const host = design.commentHost(), D = design.editorApi;
     startTalk(host);
-    design.hooks.comment = (key) => comments.commentOn(key);
-    design.hooks.commentAt = (w) => comments.commentAt(w);
+    design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
+    design.hooks.commentAt = (w) => talk.then((c) => c.commentAt(w));
     design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
-    design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
+    design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
     design.hooks.setThumbnail = (file) => setThumbnail(file);
-    panel = initPanel({ kind: "design", D }, {
+    sidePanel(() => ({ kind: "design", D }), {
       onPanel, duplicate, exportBoard: design.hooks.exportBoard,
       ask: (text) => chat.open(text), systemChanged: () => systemSoon(0),
     });
-    design.hooks.openPanel = (tab) => panel.open(tab);
     find = initFind({ search: (q) => findInDesign(q, D) });
     showBroken(design);
   } else if (A.type === "whiteboard") {
@@ -152,9 +178,9 @@ async function start() {
     await design.startWhiteboard(A, { user: threads.state.user?.name || "You" });
     const host = design.commentHost();
     startTalk(host);
-    design.hooks.comment = (key) => comments.commentOn(key);
+    design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
     design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
-    panel = initPanel(design.panelHost(), { onPanel });
+    sidePanel(() => design.panelHost(), { onPanel });
     timer = initTimer(A, { readOnly: A.readOnly });
     find = initFind({
       search: async (q) => design.findIn(q).map((h) => ({ label: h.words, pageName: h.pageName, go: () => design.showFound(h.id) })),
@@ -164,11 +190,10 @@ async function start() {
     design = await mod.startSlides(A, {});
     const host = design.commentHost();
     startTalk(host);
-    design.hooks.commentElement = (file, x, y, element) => comments.commentOnElement(file, x, y, element);
+    design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.ask = (text) => chat.open(text);
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
-    panel = initPanel(design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
-    design.hooks.openPanel = (tab) => panel.open(tab);
+    sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     find = initFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "doc") {
@@ -239,7 +264,7 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
-  if (design) live = initAgentLive(A, { design, reread: async () => { if (HOSTED) await reread(); } });
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -312,11 +337,29 @@ function onPanel(which) {
   if (which !== "comments" && which !== "history") design?.closePanels?.();
 }
 
+let talk = null;          // comments.js's comments once in (startTalk)
 function startTalk(host) {
   $("#comments-split").hidden = false;
   $("#chat-btn").hidden = false;
-  comments = initComments(host, threads, { onPanel, title: () => A.title });
   chat = initChat(threads, { onPanel });
+  const kind = host.kind || "design";
+  talk = held(part("comments"), { button: $("#comments-btn"), key: { test: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && pressed(kind, e).has("comment") } }).then(({ v, clicked, keyed }) => {
+    comments = v.initComments(host, threads, { onPanel, title: () => A.title });
+    if (clicked || keyed) comments.setMode(true);
+    return comments;
+  });
+  talk.catch((e) => toast(`Comments couldn't load: ${e.message}. Reload the page to see them.`, { error: true, ms: 10000 }));
+}
+
+// The side panel, once panel.js is in; a press on its button before then opens it then.
+function sidePanel(host, opts) {
+  const ready = held(part("panel"), { button: $("#panel-btn") }).then(({ v, clicked }) => {
+    panel = v.initPanel(host(), opts);
+    if (clicked) panel.open();
+    return panel;
+  });
+  if (design?.hooks) design.hooks.openPanel = (tab) => ready.then((p) => p.open(tab));
+  ready.catch((e) => toast(`The side panel couldn't load: ${e.message}. Reload the page to use it.`, { error: true, ms: 10000 }));
 }
 
 // ---------- find: a design's titles, notes and boards' words; a whiteboard's items
@@ -769,6 +812,8 @@ ${colours ? `:root[data-theme="light"] body.is-doc .doc-page { ${colours} }
 
 function onEvent(evt) {
   together?.onEvent(evt);
+  tabs?.onEvent(evt);
+  making?.onEvent(evt);
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();

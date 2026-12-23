@@ -124,7 +124,8 @@ export function createMcp({ host, repoRoot, siteUrl }) {
     const { makeTools, ToolError } = await loadTools();
     const client = {
       async call(method, p, body, { raw = false, type } = {}) {
-        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), "x-openrender-made-in": madeIn(ctx), ...(body == null ? {} : { "content-type": type || "application/json" }) };
+        const name = agentName || ctx.agent?.name;
+        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), "x-openrender-made-in": madeIn(ctx), ...(name ? { "x-openrender-agent": encodeURIComponent(String(name).slice(0, 60)) } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) };
         const payload = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(type ? body : JSON.stringify(body));
         const r = await host.handle({ method, url: `${siteUrl}${p}`, headers, body: payload }, ctx);
         if (r.status >= 400) {

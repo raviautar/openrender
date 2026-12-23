@@ -102,3 +102,28 @@ test("rows sorted in columns that lie apart take along only the comments in thos
   const trail = [[0, 0], [2, 2]].map(([c1, c2]) => ({ sheet: "s1", at: 1, count: 2, c1, c2, order: [1, 0] })), to = (cell) => followAnchor({ sheet: "s1", cell }, trail).cell;
   assert.deepEqual([to("A2"), to("B2"), to("C3")], ["A3", "B2", "C2"]);
 });
+
+test("in a comment box Return posts and Shift+Return is a new line; a draft that comes back is selected, so typing it again doesn't double it", async () => {
+  const list = [], made = [];
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["n", "v"], ["a", 1]] }], { threads: { comments: () => list, thread: (id) => list.find((x) => x.id === id), create: async (b) => { made.push(b.text); const t = { id: "t" + made.length, messages: [{ id: "m", text: b.text, author: { name: "You", kind: "person" }, at: new Date().toISOString() }], ...b }; list.push(t); return t; } } });
+  const X = hooks.X, card = () => $(".sx-card"), box = () => $(".sx-card textarea");
+  const type = (text) => { box().value = text; for (const fn of card()._listeners.get("input") || box()._listeners?.get("input") || []) fn({ target: box(), currentTarget: box() }); };
+  const key = (k, o = {}) => { let stopped = false; const e = { key: k, target: box(), shiftKey: false, metaKey: false, ctrlKey: false, isComposing: false, ...o, preventDefault() { e.prevented = true; }, stopPropagation() { stopped = true; } }; for (const fn of card()._listeners.get("keydown")) fn(e); return e; };
+  X.side.commentOn(1, 1);
+  type("Late again");
+  // Escape: the card closes, the words are kept
+  key("Escape");
+  assert.ok(card().hidden);
+  X.side.commentOn(1, 1);
+  assert.equal(box().value, "Late again");
+  assert.deepEqual([box().selectionStart, box().selectionEnd], [0, 10], "the draft comes back selected");
+  // Shift+Return: a new line, nothing posted
+  assert.ok(!key("Enter", { shiftKey: true }).prevented);
+  await sleep(50);
+  assert.deepEqual(made, []);
+  type("Late again\ntwice");
+  assert.ok(key("Enter").prevented);
+  await until(() => made.length);
+  assert.deepEqual(made, ["Late again\ntwice"]);
+  await p.stop();
+});

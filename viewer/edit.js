@@ -467,18 +467,47 @@ export function initEdit(D) {
       if (!D.readOnly) startMove(e, w, hit.key, was, keys);
       return;
     }
-    // A press on a board's picture selects the board and drags it, like its name does (its name is a dot when
-    // zoomed out); a double-click goes inside it (the dblclick below).
+    // Inside a board: once it is selected a drag anywhere in it moves it; before that a press-drag never does (a board
+    // shouldn't move because somebody missed something else): see boardPress. Its name moves it at once. A double-click
+    // goes inside it (the dblclick below).
     if (hit?.content) {
       const k = "b:" + hit.content, keys = pick(k, e);
       if (e.shiftKey) { if (E.sel.has(k)) for (const x of keys) E.sel.delete(x); else for (const x of keys) E.sel.add(x); renderOverlay(); return; }
       const was = keys.every((x) => E.sel.has(x));
-      if (!was) setSel(keys);
-      if (!D.readOnly) startMove(e, w, k, was, keys);
+      if (was && !D.readOnly) startMove(e, w, k, was, keys);
+      else boardPress(e, w, hit.content, keys);
       drawnTakes(e, w, hit.content);
       return;
     }
     startMarquee(e, w);
+  }
+
+  // A press inside a board that isn't selected: a click selects it; a drag from one of its layers picks that layer (as a
+  // double-click does), and from a blank spot draws a selection box. The board stays where it is either way. What the
+  // frame has at the press is asked at once, so it is usually known by the time the pointer has moved.
+  function boardPress(e, w, file, keys) {
+    const sx = e.clientX, sy = e.clientY, n = pressN;
+    let layer, waiting = null, act;
+    const take = (ev) => {
+      if (E.act !== act) return;
+      if (layer) { E.act = null; try { stage.releasePointerCapture(act.id); } catch {} setSel([]); D.inside.select(file, layer); return; }
+      startMarquee(e, w, { inside: "b:" + file });
+      E.act?.move?.(ev);
+    };
+    (D.inside?.layerAt ? D.inside.layerAt(file, w).catch(() => null) : Promise.resolve(null)).then((r) => {
+      layer = n === pressN ? r : null;
+      if (waiting) take(waiting);
+    });
+    act = {
+      move(ev) {
+        if (!act.moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+        act.moved = true;
+        if (layer === undefined) { waiting = ev; return; }
+        take(ev);
+      },
+      up() { if (!act.moved) setSel(keys); },
+    };
+    begin(e, act);
   }
 
   // A press on something drawn straight on a board (a shape or words placed with the tools) is that thing's: it is
@@ -605,7 +634,8 @@ export function initEdit(D) {
     });
   }
 
-  function startMarquee(e, w) {
+  // inside: the board the box was started in, which it selects only when it covers all of it.
+  function startMarquee(e, w, { inside = null } = {}) {
     const before = new Set(E.sel), base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
@@ -621,7 +651,7 @@ export function initEdit(D) {
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
         E.sel = new Set(base);
         const hits = [];
-        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r)) hits.push(k); }
+        for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
@@ -735,6 +765,20 @@ export function initEdit(D) {
     let n = 0;
     for (const b of Object.values(S.data.boards)) { const m = /^Artboard (\d+)$/.exec(b.title || ""); if (m) n = Math.max(n, Number(m[1])); }
     return `Artboard ${n + 1}`;
+  }
+
+  // An empty design's first artboard, picked from its empty card (design.js): a heading on white, in view, and the
+  // heading open for typing at once, its word selected so the first key replaces it.
+  async function firstBoard(size) {
+    if (D.readOnly || !size) return;
+    const file = newBoardFile("Artboard");
+    const fs = Math.round(Math.min(64, Math.max(28, size.w / 22))), pad = Math.round(Math.min(96, Math.max(24, size.w / 16)));
+    const html = BLANK_BOARD.replace("</helmet>", `</helmet><h1 style="margin:0;padding:${pad}px ${pad}px 0;font-size:${fs}px;line-height:1.15;font-weight:700">Heading</h1>`);
+    const entry = { page: S.pageId, x: 0, y: 0, w: size.w, h: size.h, title: size.title, handmade: true };
+    if (!D.commit([{ op: "board.add", file, entry, html }], { label: "New artboard" })) return;
+    D.zoomToBox({ x: 0, y: 0, w: size.w, h: size.h }, 80, 1);
+    await D.inside?.enter(file, { x: pad + 4, y: pad + fs / 2 });
+    if (D.inside?.active && D.inside.state.file === file && !D.inside.state.editing) D.inside.editText();
   }
 
   // A click with the artboard tool: the size the newest artboard made by hand has now (drawn, or picked in Properties),
@@ -2156,6 +2200,7 @@ export function initEdit(D) {
     cancel() { if (E.act) { const a = E.act; E.act = null; try { stage.releasePointerCapture(a.id); } catch {} } },
     selection: () => [...E.sel],
     select: (keys) => { if (keys.length) D.inside?.exit(); setSel(keys); },
+    firstBoard,
     boundsOf,
   };
 }

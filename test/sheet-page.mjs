@@ -19,7 +19,7 @@ Object.assign(Element.prototype, {
     const ref = where === "afterbegin" ? this.firstChild : where === "afterend" ? this.nextSibling : where === "beforebegin" ? this : null;
     for (const c of [...box.childNodes]) into.insertBefore(c, ref);
   },
-  getContext: () => pen, focus() { document.activeElement = this; }, blur() {}, select() {}, setSelectionRange() {}, setPointerCapture() {}, releasePointerCapture() {}, scrollIntoView() {},
+  getContext: () => pen, focus() { document.activeElement = this; }, blur() {}, select() { this.selectionStart = 0; this.selectionEnd = String(this.value ?? "").length; }, setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }, setPointerCapture() {}, releasePointerCapture() {}, scrollIntoView() {},
   scrollLeft: 0, scrollTop: 0, showModal() {}, close() { this.dispatchEvent({ type: "close" }); },
 });
 document.activeElement = document.body;

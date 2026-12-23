@@ -8,6 +8,7 @@
 import { say } from "./say.mjs";
 import { pick as pickOne, listed as list } from "./parts.mjs";
 import { anchorSpan } from "../viewer/doc-edits.js";
+import { anchorCell, cellText } from "../viewer/doc-art-edits.js";
 import { isArt, isPicture, artName } from "../viewer/doc-art.js";
 import { parseDoc, plainOf, TEXT_TYPES } from "../viewer/doc-md.js";
 
@@ -98,6 +99,17 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
         if (on.chart != null) blocks.forEach((b, i) => { if (isArt(b)) { charts.push(artName(b)); if (artName(b).toLowerCase() === want || anchorSpan(blocks, i, 0, i, 0).art?.id === on.chart) found.push([t, blocks, i, 0, i, 0]); } });
         else if (on.picture != null) blocks.forEach((b, i) => { if (isPicture(b)) { pics.push(b.alt || file(b)); if ((b.alt || "").trim().toLowerCase() === want || file(b) === want || String(b.src).toLowerCase() === want) found.push([t, blocks, i, 0, i, 0]); } });
         else for (const f of placesOf(blocks, want)) found.push([t, blocks, ...f]);
+      }
+      // Words in a table's cell: the comment goes on them there (as a person's does).
+      const cells = [];
+      if (!found.length && on.quote != null && String(on.quote).trim()) {
+        const q = String(on.quote).trim();
+        for (const t of tabs) {
+          const blocks = parseDoc((await client.call("GET", `${at(a.id)}/doc/tabs/${enc(t.id)}`)).markdown);
+          blocks.forEach((b, i) => { if (b.type === "table") (b.rows || []).forEach((row, r) => row.forEach((_, c) => { const x = cellText(b, r, c).indexOf(q); if (x >= 0) cells.push([t, blocks, i, r, c, x, x + q.length]); })); });
+        }
+        if (cells.length === 1) { const [t, blocks, ...f] = cells[0]; return { anchor: { tab: t.id, ...anchorCell(blocks, ...f) }, page: t.id }; }
+        if (cells.length > 1) fail(`${JSON.stringify(q).slice(0, 200)} is in ${cells.length} of the doc's table cells; quote more of a cell's words`);
       }
       const named = JSON.stringify(on.quote ?? on.chart ?? on.picture);
       if (!found.length && on.picture != null) fail(pics.length ? `no picture ${named}; there ${pics.length === 1 ? "is" : "are"} ${list(pics)}` : "the doc has no pictures");

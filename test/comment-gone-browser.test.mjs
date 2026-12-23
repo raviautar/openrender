@@ -40,5 +40,23 @@ test("a pin on a note or an artboard that's gone is faded where it was, and its 
     assert.deepEqual([await gone(on.id), await gone(onNote.id), await gone(onBoard.id)], [false, true, true]);
     await run(`document.querySelector('.pin[data-thread="${onNote.id}"]').click()`);
     await until(`/The note this comment was on is no longer there/.test(document.querySelector(".c-thread")?.textContent || "")`, "its card says the note is gone");
+
+    // An area over two screens that merge into one: its pin goes along with what is left, then says what it was on.
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [
+      { op: "board.add", file: "n5.dc.html", entry: { x: 0, y: 1000, w: 300, h: 500, title: "n.5" }, html: "<!doctype html><html><body><h1>Booked</h1></body></html>" },
+      { op: "board.add", file: "n6.dc.html", entry: { x: 400, y: 1000, w: 300, h: 500, title: "n.6" }, html: "<!doctype html><html><body><h1>Fixed</h1></body></html>" },
+    ] });
+    const area = await call(`/api/artifacts/${d.id}/comments`, { text: "One screen", anchor: { x: 100, y: 1100, w: 500, h: 200 }, page: "p1" });
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.remove", file: "n5.dc.html" }, { op: "board.update", file: "n6.dc.html", set: { x: 1200 } }] });
+    await b.load(S, `${s.url}/a/${d.id}`, { settle: 1200 });
+    await until(`!!document.querySelector('.pin[data-thread="${area.id}"]')`, "the area's pin");
+    const rel = await run(`(() => { const p = document.querySelector('.pin[data-thread="${area.id}"]').getBoundingClientRect(), b = [...document.querySelectorAll("#world .board")].find((e) => /n6/.test(e.dataset.file || e.dataset.board || "")) || null; return b ? Math.round((p.left - b.getBoundingClientRect().left) / (b.getBoundingClientRect().width / 300)) : null; })()`);
+    assert.ok(rel != null && Math.abs(rel - -300) < 40, `the pin sits where the area's corner was from n.6 (-300 from it): ${rel}`);
+    assert.equal(await gone(area.id), false);
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.remove", file: "n6.dc.html" }] });
+    await b.load(S, `${s.url}/a/${d.id}`, { settle: 1200 });
+    await until(`document.querySelector('.pin[data-thread="${area.id}"]')?.classList.contains("gone")`, "faded once neither is there");
+    await run(`document.querySelector('.pin[data-thread="${area.id}"]').click()`);
+    await until(`/This comment was on n\\.5 and n\\.6, no longer there/.test(document.querySelector(".c-thread")?.textContent || "")`, "its card says what it was on");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

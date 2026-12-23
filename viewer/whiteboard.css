@@ -72,6 +72,9 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
   text-overflow: ellipsis; font: 500 14px/18px var(--note-font); color: var(--muted);
 }
 .wb-sec-title:empty::before { content: attr(data-empty); color: var(--faint); }
+/* Over a section's title, which moves it (a press inside one that isn't selected doesn't) */
+#stage.wb.over-sec-title { cursor: move; }
+.wb-section.title-hover .wb-sec-title { color: var(--wb-ink); }
 .wb-section.editing .wb-sec-title { overflow: visible; text-overflow: clip; color: var(--wb-ink); }
 
 .wb-conn svg { position: absolute; left: 0; top: 0; overflow: visible; }
