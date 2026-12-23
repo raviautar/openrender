@@ -148,13 +148,35 @@ function attrText(obj, keys) {
 
 export function parseInline(src) {
   const out = [];
-  parseSeg(String(src ?? ""), {}, out);
+  try { parseSeg(String(src ?? ""), {}, out); } finally { CLOSES.clear(); RUNS.clear(); PARENS.clear(); TAGS.clear(); REACH.clear(); }
   for (const r of out) delete r.bare;
   return settle(out);
 }
 
-// The end of a code span that starts at i with n backticks, or -1.
+// The end of a code span that starts at i with n backticks, or -1. In a long text the runs of backticks are found once
+// (RUNS): the span ends at the next run of exactly n, so many runs that never close (` `` ``` …) don't each read to the end.
+const RUNS = new Map();
 function codeEnd(s, i, n) {
+  if (s.length < 1024 || s[i + n] === "`") return scanCode(s, i, n);
+  let runs = RUNS.get(s);
+  if (!runs) {
+    if (RUNS.size > 32) RUNS.clear();
+    RUNS.set(s, (runs = new Map()));
+    for (let j = s.indexOf("`"); j >= 0; j = s.indexOf("`", j)) {
+      let k = j;
+      while (s[k] === "`") k++;
+      if (!runs.has(k - j)) runs.set(k - j, []);
+      runs.get(k - j).push(j);
+      j = k;
+    }
+  }
+  const at = runs.get(n);
+  if (!at) return -1;
+  let lo = 0, hi = at.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (at[m] < i + n) lo = m + 1; else hi = m; }
+  return lo < at.length ? at[lo] : -1;
+}
+function scanCode(s, i, n) {
   let j = i + n;
   while (j < s.length) {
     if (s[j] !== "`") { j++; continue; }
@@ -168,7 +190,38 @@ function codeEnd(s, i, n) {
 
 // The index of the </tag> that closes a tag whose words start at from, or -1: not one escaped, in code, or of a tag of
 // the same name inside.
+// Where the words of each tag end is worked out once (TAGS, for the texts being read now), as with [ (closeBracket): many
+// <b> that close late or never don't each read to the end.
+const TAGS = new Map();
 function tagEnd(s, from, tag) {
+  if (s.length < 1024) return scanTag(s, from, tag);
+  let byTag = TAGS.get(s);
+  if (!byTag) { if (TAGS.size > 32) TAGS.clear(); TAGS.set(s, (byTag = new Map())); }
+  let at = byTag.get(tag);
+  if (!at) byTag.set(tag, (at = new Map()));
+  if (at.has(from)) return at.get(from);
+  const re = new RegExp(`^<(/?)${tag}\\s*>`, "i");
+  const open = [from];
+  let j = from;
+  while (j < s.length) {
+    if (s[j] === "\\") { j += 2; continue; }
+    if (s[j] === "`") { let k = j; while (s[k] === "`") k++; const e = codeEnd(s, j, k - j); j = e < 0 ? k : e + (k - j); continue; }
+    const m = s[j] === "<" ? re.exec(s.slice(j, j + 200)) : null;
+    if (m && !m[1]) {
+      const inner = j + m[0].length;
+      if (!at.has(inner)) { open.push(inner); j = inner; continue; }
+      const r = at.get(inner);
+      if (r < 0) break;
+      j = r + 1;
+      continue;
+    }
+    if (m) { at.set(open.pop(), j); if (!open.length) return j; }
+    j++;
+  }
+  for (const o of open) at.set(o, -1);
+  return -1;
+}
+function scanTag(s, from, tag) {
   const re = new RegExp(`^<(/?)${tag}\\s*>`, "i");
   for (let j = from, depth = 0; j < s.length; j++) {
     if (s[j] === "\\") { j++; continue; }
@@ -181,7 +234,36 @@ function tagEnd(s, from, tag) {
 }
 
 // The ] that closes a [ at i (nested brackets count), skipping escapes and code; -1 when none.
+// Where each [ of a text closes is worked out once (CLOSES, for the texts being read now): a scan that meets a [ it
+// knows jumps past its ], and one that never closes ends every scan that meets it. So a text of many [ that close late
+// or never ("[[[[…", "![![…", "[^a[^a…") is read in time that grows with its length, not with its square. A scan lands
+// on a [ the same way whether it starts there or before it, so what is known of it holds for both.
+const CLOSES = new Map();
 function closeBracket(s, i) {
+  if (s[i] !== "[") return scanBracket(s, i);
+  let at = CLOSES.get(s);
+  if (!at) { if (CLOSES.size > 32) CLOSES.clear(); CLOSES.set(s, (at = new Map())); }
+  if (at.has(i)) return at.get(i);
+  const open = [i];
+  let j = i + 1;
+  while (j < s.length) {
+    const c = s[j];
+    if (c === "\\") { j += 2; continue; }
+    if (c === "`") { let k = j; while (s[k] === "`") k++; const e = codeEnd(s, j, k - j); j = e > 0 ? e + (k - j) : k; continue; }
+    if (c === "[") {
+      if (!at.has(j)) { open.push(j); j++; continue; }
+      const r = at.get(j);
+      if (r < 0) break;
+      j = r + 1;
+      continue;
+    }
+    if (c === "]") { at.set(open.pop(), j); if (!open.length) return j; }
+    j++;
+  }
+  for (const o of open) at.set(o, -1);
+  return -1;
+}
+function scanBracket(s, i) {
   let depth = 0;
   for (let j = i; j < s.length; j++) {
     const c = s[j];
@@ -208,18 +290,67 @@ function readTarget(s, i) {
     return { url: unescMd(url), ...(m[1] ? { title: unescMd(m[1].slice(1, -1)) } : {}), ...(m[2] ? { dim: m[2] } : {}), end: at + m[0].length - 1 };
   };
   if (s[j] === "<") {
-    for (j++; j < s.length && s[j] !== ">" && s[j] !== "\n"; j++) if (s[j] === "\\") j++;
+    j = angleEnd(s, j + 1);
     return s[j] === ">" ? close(s.slice(a + 1, j), j + 1, /[ \t]/.test(s[j + 1] || "")) : null;
   }
-  for (let depth = 0; j < s.length && !/[ \t\n]/.test(s[j]); j++) {
-    if (s[j] === "\\") { j++; continue; }
-    if (s[j] === "(") depth++;
-    else if (s[j] === ")" && --depth < 0) break;
-  }
+  j = addressEnd(s, j);
   const hit = close(s.slice(a, j), j);
   if (hit) return hit;
   const m = /^([^()\n"<>]*[^\s()"<>])[ \t]*\)/.exec(s.slice(a, a + 2000));
   return m && (/^(?:[a-z][a-z0-9+.-]*:|\.{0,2}\/|#)/i.test(m[1]) || /\.\w{1,5}(?:[?#].*)?$/.test(m[1])) ? { url: unescMd(m[1]), end: a + m[0].length - 1 } : null;
+}
+
+// Scans whose only state is where they are, in a long text: what each place they pass comes to is kept (REACH, for the
+// texts being read now), so many that start before the same far end ([[select: without its ]], <address without its >)
+// read the text once between them.
+const REACH = new Map();
+function reachFrom(kind, s, from, step) {
+  if (s.length < 1024) { for (let e = from; ; ) { const r = step(e); if (typeof r === "object") return r.end; e = r; } }
+  let byKind = REACH.get(s);
+  if (!byKind) { if (REACH.size > 32) REACH.clear(); REACH.set(s, (byKind = new Map())); }
+  let memo = byKind.get(kind);
+  if (!memo) byKind.set(kind, (memo = new Int32Array(s.length + 2).fill(-2)));
+  const path = [];
+  let e = from, end;
+  for (;;) {
+    if (e >= 0 && e < memo.length && memo[e] !== -2) { end = memo[e]; break; }
+    const r = step(e);
+    if (typeof r === "object") { end = r.end; break; }
+    path.push(e);
+    e = r;
+  }
+  for (const p of path) if (p >= 0 && p < memo.length) memo[p] = end;
+  return end;
+}
+// The ]] that ends a [[select: whose options start at from, or -1.
+const selectEnd = (s, from) => reachFrom("select", s, from, (e) => (e >= s.length ? { end: -1 } : s.startsWith("]]", e) ? { end: e } : e + (s[e] === "\\" ? 2 : 1)));
+// Where an address in <> whose words start at from ends: its >, a line's end, or the end of the text.
+const angleEnd = (s, from) => reachFrom("angle", s, from, (j) => (j >= s.length || s[j] === ">" || s[j] === "\n" ? { end: j } : j + (s[j] === "\\" ? 2 : 1)));
+
+// Where an address written without <> that starts at a ends: at a space, a line's end, or the ) that closes more than it
+// opened. Where each ( of a text closes is worked out once (PARENS, for the texts being read now), as with [ (closeBracket):
+// many addresses that never end ("![a](![a](…") don't each read to the end.
+const PARENS = new Map();
+function addressEnd(s, a) {
+  let at = PARENS.get(s);
+  if (!at) { if (PARENS.size > 32) PARENS.clear(); PARENS.set(s, (at = new Map())); }
+  const open = [];
+  let j = a;
+  while (j < s.length && !/[ \t\n]/.test(s[j])) {
+    const c = s[j];
+    if (c === "\\") { j += 2; continue; }
+    if (c === "(") {
+      const r = at.get(j);
+      if (!r) { open.push(j); j++; continue; }
+      if (r.open) { j = r.to; break; }
+      j = r.to + 1;
+      continue;
+    }
+    if (c === ")") { if (!open.length) break; at.set(open.pop(), { to: j }); }
+    j++;
+  }
+  for (const o of open) at.set(o, { to: j, open: true });
+  return j;
 }
 
 // ![alt](src "title") with its ! at i: {src, alt, title?, dim?, end}; null when it isn't a picture.
@@ -286,34 +417,98 @@ function pairMarks(items, ctx, out) {
   }
 }
 
+const CUT_KINDS = ["_", "~", "**", "*"];
+const CUTS = { "_": /_(?![\p{L}\p{N}_])/u, "~": /~~/, "**": /\*\*/, "*": /\*/ };
 function parseSeg(s, ctx, out) {
-  let i = 0, buf = "";
+  let i = 0;
+  // The words read and not yet a run, in pieces, with how many spaces end them and their last letter: a long paragraph
+  // of many lines is never read again to see how it ends (that took 30 s for 256 KB of lines).
+  const B = { parts: [], len: 0, trail: 0, last: "" };
+  const add = (x) => {
+    if (!x) return;
+    B.parts.push(x);
+    B.len += x.length;
+    B.last = x[x.length - 1];
+    let k = x.length;
+    while (k > 0 && x[k - 1] === " ") k--;
+    B.trail = k === 0 ? B.trail + x.length : x.length - k;
+  };
+  // The spaces at the end taken off.
+  const untrail = () => {
+    for (let k = B.trail; k > 0;) {
+      const last = B.parts[B.parts.length - 1];
+      if (last.length <= k) { B.parts.pop(); B.len -= last.length; k -= last.length; } else { B.parts[B.parts.length - 1] = last.slice(0, last.length - k); B.len -= k; k = 0; }
+    }
+    B.trail = 0;
+    const last = B.parts[B.parts.length - 1];
+    B.last = last ? last[last.length - 1] : "";
+  };
   const items = [];
   const push = (run, more) => items.push({ r: run, ...more });
-  const flush = () => { if (buf) { push({ ...ctx, text: buf }); buf = ""; } };
+  const flush = () => { if (B.len) { push({ ...ctx, text: B.parts.join("") }); B.parts = []; B.len = 0; B.trail = 0; B.last = ""; } };
   const atom = (a) => { flush(); push({ ...ctx, ...a }); };
   // Words kept as they are written.
   let low = null;
-  const closed = (tag) => (low ??= s.toLowerCase()).lastIndexOf(`</${tag}`);
+  const lastClose = new Map(), codeCloses = [];
+  const closed = (tag) => { if (!lastClose.has(tag)) lastClose.set(tag, (low ??= s.toLowerCase()).lastIndexOf(`</${tag}`)); return lastClose.get(tag); };
+  // The first } from a place on, the places found once.
+  let braces = null;
+  const nextBrace = (from) => {
+    if (s.length < 1024) return s.indexOf("}", from);
+    if (!braces) { braces = []; for (let k = s.indexOf("}"); k >= 0; k = s.indexOf("}", k + 1)) braces.push(k); }
+    let lo = 0, hi = braces.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (braces[m] < from) lo = m + 1; else hi = m; }
+    return lo < braces.length ? braces[lo] : -1;
+  };
+  // The first </code> from a place on, the places found once.
+  const codeClose = (from) => {
+    if (!codeCloses.found) { low ??= s.toLowerCase(); for (let k = low.indexOf("</code>"); k >= 0; k = low.indexOf("</code>", k + 1)) codeCloses.push(k); codeCloses.found = true; }
+    let lo = 0, hi = codeCloses.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (codeCloses[m] < from) lo = m + 1; else hi = m; }
+    return lo < codeCloses.length ? codeCloses[lo] : -1;
+  };
   const ends = new Set();           // where a ] closes a [ that was kept
+  // The style marks opened so far (for an address in the words): by kind and by mark, their places among the open ones.
+  const marks = { seen: 0, size: 0, byKey: new Map(), cuts: { "_": [], "~": [], "**": [], "*": [] }, quiet: new Set() };
   const keep = (text) => { flush(); push({ ...ctx, text: text.replace(/[ \t]*\n[ \t]*/g, " "), md: true }); i += text.length; };
   const inside = (src, more) => { flush(); const runs = []; parseSeg(src, { ...ctx, ...more }, runs); for (const { bare, ...run } of runs) push(run, bare && { bare }); };
   while (i < s.length) {
     const c = s[i];
-    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test(buf.slice(-1) || s[i - 1]))) {
+    if ((c === "h" || c === "H" || c === "w" || c === "W") && !ctx.link && !ctx.b && !ctx.i && !ctx.s && !ctx.u && (i === 0 || /[\s(]/.test((B.len ? B.last : "") || s[i - 1]))) {
       let raw = bareUrl(s.slice(i, i + 2000));
-      // In words a style was opened for, what closes it ends the address: **see https://a.io**, then more.
-      const open = [];
-      for (const it of raw ? items : []) {
+      // In words a style was opened for, what closes it ends the address: **see https://a.io**, then more. (The marks
+      // seen so far are gone over once, not again for each address.)
+      for (; raw && marks.seen < items.length; marks.seen++) {
+        const it = items[marks.seen];
         if (!it.c) continue;
-        const k = it.z ? open.findLastIndex((x) => x.c === it.c && x.n === it.n) : -1;
-        if (k >= 0) open.length = k; else if (it.o) open.push(it);
+        const same = marks.byKey.get(it.c + it.n), k = it.z && same?.length ? same[same.length - 1] : -1;
+        if (k >= 0) {
+          marks.size = k;
+          for (const list of [...marks.byKey.values(), ...Object.values(marks.cuts)]) while (list.length && list[list.length - 1] >= k) list.pop();
+        } else if (it.o) {
+          if (!marks.byKey.has(it.c + it.n)) marks.byKey.set(it.c + it.n, []);
+          marks.byKey.get(it.c + it.n).push(marks.size);
+          marks.cuts[it.c === "_" ? "_" : it.c === "~" ? "~" : it.n > 1 ? "**" : "*"].push(marks.size);
+          marks.size++;
+        }
       }
-      for (const it of open) {
-        const at = raw.search(it.c === "_" ? /_(?![\p{L}\p{N}_])/u : it.c === "~" ? /~~/ : it.n > 1 ? /\*\*/ : /\*/);
-        if (at > 0) raw = bareUrl(raw.slice(0, at));
-        if (!raw) break;
+      // The open marks in order, each cutting the address where its kind closes. One that cuts nothing cuts nothing again
+      // until the address changes, so only the next mark of a kind that still may is tried.
+      for (let p = -1; raw;) {
+        let next = Infinity, kind = null;
+        for (const t of CUT_KINDS) {
+          const list = marks.cuts[t];
+          if (marks.quiet.has(t) || !list.length) continue;
+          let lo = 0, hi = list.length;
+          while (lo < hi) { const m = (lo + hi) >> 1; if (list[m] <= p) lo = m + 1; else hi = m; }
+          if (lo < list.length && list[lo] < next) { next = list[lo]; kind = t; }
+        }
+        if (!kind) break;
+        p = next;
+        const at = raw.search(CUTS[kind]);
+        if (at > 0) { raw = bareUrl(raw.slice(0, at)); marks.quiet.clear(); } else marks.quiet.add(kind);
       }
+      marks.quiet.clear();
       if (raw) {
         // &amp; in it is read, as everywhere else in the words.
         const url = raw.replace(/&amp;/g, "&");
@@ -322,18 +517,20 @@ function parseSeg(s, ctx, out) {
     }
     if (c === "\\") {
       const n = s[i + 1];
-      if (n === "\n") { buf += "\n"; i += 2; continue; }
-      if (n != null && PUNCT.test(n)) { buf += n; i += 2; continue; }
-      buf += c; i++; continue;
+      if (n === "\n") { add("\n"); i += 2; continue; }
+      if (n != null && PUNCT.test(n)) { add(n); i += 2; continue; }
+      add(c); i++; continue;
     }
     if (c === "\n") {
       // A soft break is a space, a hard break (two spaces before it) a line break.
-      if (/ {2,}$/.test(buf)) { buf = buf.replace(/ +$/, "") + "\n"; } else buf = buf.replace(/ +$/, "") + " ";
+      const hard = B.trail >= 2;
+      untrail();
+      add(hard ? "\n" : " ");
       i++;
       while (s[i] === " ") i++;
       continue;
     }
-    if (c === "&") { const e = entity(s, i); if (e) { buf += e.ch; i += e.len; continue; }
+    if (c === "&") { const e = entity(s, i); if (e) { add(e.ch); i += e.len; continue; }
       const m = ENTITY.exec(s.slice(i, i + 40));
       if (m) { keep(m[0]); continue; }
     }
@@ -345,7 +542,7 @@ function parseSeg(s, ctx, out) {
     if (c === "`") {
       let k = i; while (s[k] === "`") k++;
       const n = k - i, e = codeEnd(s, i, n);
-      if (e < 0) { buf += s.slice(i, k); i = k; continue; }
+      if (e < 0) { add(s.slice(i, k)); i = k; continue; }
       let t = s.slice(k, e).replace(/\n/g, " ");
       if (t.length > 1 && t[0] === " " && t[t.length - 1] === " " && t.trim()) t = t.slice(1, -1);
       flush();
@@ -358,7 +555,7 @@ function parseSeg(s, ctx, out) {
       const n = k - i, next = s[k], prev = s[i - 1];
       const inWord = (ch) => c === "_" && isWord(ch);
       const o = next != null && !/\s/.test(next) && !inWord(prev), z = prev != null && !/\s/.test(prev) && !inWord(next);
-      if ((o || z) && (c === "~" ? n === 2 : n <= 3)) { flush(); items.push({ c, n, size: n, o, z }); } else buf += s.slice(i, k);
+      if ((o || z) && (c === "~" ? n === 2 : n <= 3)) { flush(); items.push({ c, n, size: n, o, z }); } else add(s.slice(i, k));
       i = k;
       continue;
     }
@@ -366,10 +563,10 @@ function parseSeg(s, ctx, out) {
       const rest = s.slice(i, i + 40);
       let m;
       // (Spaces after a line break start no line: they'd be gone the next time.)
-      if ((m = /^<br\s*\/?>[ \t]*\n?[ \t]*/i.exec(s.slice(i, i + 200)))) { buf += "\n"; i += m[0].length; continue; }
+      if ((m = /^<br\s*\/?>[ \t]*\n?[ \t]*/i.exec(s.slice(i, i + 200)))) { add("\n"); i += m[0].length; continue; }
       if ((m = /^<(u|ins|i|em|b|strong|s|del|strike|code)>/i.exec(rest))) {
         const tag = m[1].toLowerCase();
-        const end = tag === "code" ? s.toLowerCase().indexOf("</code>", i + m[0].length) : closed(tag) > i ? tagEnd(s, i + m[0].length, tag) : -1;
+        const end = tag === "code" ? codeClose(i + m[0].length) : closed(tag) > i ? tagEnd(s, i + m[0].length, tag) : -1;
         if (end > 0) {
           const inner = s.slice(i + m[0].length, end);
           const mk = { u: "u", ins: "u", i: "i", em: "i", b: "b", strong: "b", s: "s", del: "s", strike: "s" }[tag];
@@ -392,9 +589,8 @@ function parseSeg(s, ctx, out) {
     if (c === "[") {
       let m;
       if (s.startsWith("[[select:", i)) {
-        let e = i + 9;
-        while (e < s.length && !s.startsWith("]]", e)) e += s[e] === "\\" ? 2 : 1;
-        if (e < s.length) {
+        const e = selectEnd(s, i + 9);
+        if (e >= 0) {
           const parts = splitPipes(s.slice(i + 9, e)).map(trimBlank).filter(Boolean);
           const options = parts.map((p) => unescMd(p[0] === "*" ? trimBlank(p.slice(1)) : p));
           atom({ atom: "select", options: options.length ? options : [""], selected: Math.max(0, parts.findIndex((p) => p[0] === "*")) });
@@ -409,7 +605,7 @@ function parseSeg(s, ctx, out) {
         if (s[e + 1] === "(") {
           const to = readTarget(s, e + 1);
           // An address that runs a script ([x](javascript:…)) leaves the words as they were written.
-          if (to && runsScript(to.url)) { buf += s.slice(i, to.end + 1); i = to.end + 1; continue; }
+          if (to && runsScript(to.url)) { add(s.slice(i, to.end + 1)); i = to.end + 1; continue; }
           // (With no words to show it would be gone: it stays as written.)
           if (to && to.url && !inner) { keep(s.slice(i, to.end + 1)); continue; }
           if (to && to.url && !to.dim) {
@@ -419,7 +615,7 @@ function parseSeg(s, ctx, out) {
           }
         }
         if (s[e + 1] === "{") {
-          const ce = s.indexOf("}", e + 2);
+          const ce = nextBrace(e + 2);
           const attrs = ce > 0 ? parseAttrs(s.slice(e + 2, ce), SPAN) : null;
           if (attrs && inner) {
             if (attrs.size != null) attrs.size = Number(attrs.size) || null;
@@ -435,12 +631,12 @@ function parseSeg(s, ctx, out) {
       }
     }
     if (c === "]" && ends.has(i)) { keep("]"); continue; }
-    if (c === "@" && /^@\d{4}-\d{2}-\d{2}(?![\d-])/.test(s.slice(i, i + 12)) && (i === 0 || !DATE_GLUE.test(s[i - 1]) || (!buf && items[items.length - 1]?.r?.atom))) {
+    if (c === "@" && /^@\d{4}-\d{2}-\d{2}(?![\d-])/.test(s.slice(i, i + 12)) && (i === 0 || !DATE_GLUE.test(s[i - 1]) || (!B.len && items[items.length - 1]?.r?.atom))) {
       atom({ atom: "date", value: s.slice(i + 1, i + 11) });
       i += 11;
       continue;
     }
-    buf += c;
+    add(c);
     i++;
   }
   flush();
@@ -690,7 +886,17 @@ function writeRuns(runs, opts) {
 
 const LIST_RE = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)$/;
 const ATTR_TAIL = /\s\{([a-z]+=(?:"[^"]*"|[^\s"}]+)(?:\s+[a-z]+=(?:"[^"]*"|[^\s"}]+))*)\}[ \t]*$/;
-const DIVIDER = /^ {0,3}([-*_])( *\1){2,} *$/;
+// A divider: up to three spaces, then three or more of one of - * _ with spaces between ( *\1 repeated as a pattern ran out
+// of stack on a line of three million stars).
+const DIVIDER = { test(line) {
+  let i = 0;
+  while (i < 3 && line[i] === " ") i++;
+  const c = line[i];
+  if (c !== "-" && c !== "*" && c !== "_") return false;
+  let n = 0;
+  for (let j = i; j < line.length; j++) { if (line[j] === c) n++; else if (line[j] !== " ") return false; }
+  return n >= 3;
+} };
 // A line that starts a new page, as other Markdown tools write it: the comment (Markdown Preview Enhanced and TinyMCE; every
 // reader hides it), Pandoc's \newpage, and the empty <div> Typora and Obsidian print as one. It is a divider with page set.
 const PAGE_BREAK = /^\s*(?:<!--\s*(?:page-?break|new-?page)\s*-->|\\(?:newpage|pagebreak)|<div\s+style="\s*(?:page-)?break-(?:after|before):\s*(?:always|page)\s*;?\s*"\s*>\s*<\/div>)\s*$/i;
