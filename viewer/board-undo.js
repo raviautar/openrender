@@ -106,7 +106,8 @@ function revertItem(it, { was, now }, can) {
   const put = (k, v) => { if (v == null) delete out[k]; else out[k] = clone(v); };
   const locked = it.locked && !("locked" in now && same(it.locked, now.locked));      // someone locked it since
   const table = it.kind === "table" && "rows" in now && size(was.rows) !== size(now.rows);
-  const units = [
+  // A sticky, shape or text turned into another kind goes back whole, or not at all.
+  const units = "kind" in now ? [Object.keys(now)] : [
     table ? TABLE : [],
     [...PLACE, ...(it.kind === "sticker" ? ["size"] : [])].filter((k) => !(table && TABLE.includes(k))),
   ];
