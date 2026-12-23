@@ -1774,7 +1774,8 @@ export function noteNumbers(blocks) {
 // What a callout is called: "Warning".
 export const calloutName = (kind) => { const k = String(kind || "note"); return escHtml(k[0].toUpperCase() + k.slice(1)); };
 
-const isCaption = (runs) => { const w = (runs || []).filter((r) => r.atom || r.text.trim()); return w.length > 0 && w.every((r) => r.i); };
+// A line in italics, or one that starts "Table 2:", "Figure 1." or the like: a caption, kept on one page with what it names.
+export const isCaption = (runs) => { const w = (runs || []).filter((r) => r.atom || r.text.trim()); return w.length > 0 && (w.every((r) => r.i) || /^(table|figure|fig\.|chart)\s*\d+\s*[.:]/i.test(readText(runs).trim())); };
 
 // A whole tab as HTML (the export and the printout). assetUrl(src) turns assets/x.png into a link; art: how charts and
 // diagrams go in (artHtml in doc-art.js). What is still to come (a placeholder) is left out. page: a page of its own, where
@@ -1846,7 +1847,11 @@ function htmlRange(blocks, from, to, base, ctx) {
         out.push(`<${b.type} id="${escHtml(h?.slug || "")}"${dirOf(b.inl)}${style(b, 0)}>${inlineHtml(b.inl, opt)}</${b.type}>`);
         break;
       }
-      case "p": out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
+      case "p": {
+        // A caption right above a table stays on its page; one right under a table goes with it (PRINT_BREAKS).
+        const cap = isCaption(b.inl) ? (blocks[i + 1]?.type === "table" ? ' class="cap-next"' : blocks[i - 1]?.type === "table" ? ' class="cap-after"' : "") : "";
+        out.push(`<p${cap}${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
+      }
       case "quote": out.push(`<blockquote${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
       case "callout": out.push(`<div class="callout ${escHtml(b.kind)}" role="note" aria-label="${calloutName(b.kind)}"${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
       case "code":
@@ -1894,7 +1899,7 @@ function htmlRange(blocks, from, to, base, ctx) {
 const PRINT_BREAKS = `
 h1,h2,h3,h4,h5,h6,.doc-title{break-after:avoid;break-inside:avoid}p,li{orphans:2;widows:2}
 thead{display:table-header-group;break-inside:avoid}tr,figure,.callout,blockquote{break-inside:avoid}
-thead,tbody>tr:first-child{break-after:avoid}figure.cap{break-after:avoid}
+thead,tbody>tr:first-child{break-after:avoid}figure.cap,p.cap-next{break-after:avoid;break-inside:avoid}p.cap-after{break-before:avoid}
 figure img,figure video,figure.art>svg{max-height:85vh;object-fit:contain}
 figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[style]>img{max-height:calc(${100 * PAPER_CAP.asked}vh*var(--w,1))}
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
@@ -1928,11 +1933,13 @@ hr.pagebreak{border-top-style:dashed}
 `;
 
 // (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
-export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null } = {}) {
+// paper: for print, "a4" or "letter": the page's size, and its number at the foot of each page.
+export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null } = {}) {
+  const pages = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:20mm 18mm 18mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${DOC_CSS}</style>${head}</head>
+<style>${DOC_CSS}</style>${pages}${head}</head>
 <body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
 ${docHtml(blocks, { assetUrl, page: true, math, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>

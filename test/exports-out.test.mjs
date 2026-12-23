@@ -71,13 +71,13 @@ test("a link to another render says no address of this computer", async () => {
 });
 
 const RPR = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "strike", "color", "sz", "szCs", "u", "shd", "vertAlign", "rtl", "lang"];
-const PPR = ["pStyle", "keepNext", "numPr", "pBdr", "shd", "bidi", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"];
+const PPR = ["pStyle", "keepNext", "numPr", "pBdr", "shd", "tabs", "bidi", "spacing", "ind", "contextualSpacing", "jc", "outlineLvl"];
 test("Word: every setting stands in the order the format asks for", () => {
   const md = "# H\n\n[**_~~<u>all</u>~~_**]{color=red bg=yellow size=20 font=Georgia} [**`c`**](https://x.test)\n\n> q\n\n> [!warning] w {align=center spacing=2}\n\n- [x] done\n- b {align=right}\n\n| **a** |\n| --- |\n| [b]{color=red} |\n\n[^1]: n\n";
   const z = docx("T", parseDoc(md));
   for (const name of ["word/document.xml", "word/styles.xml"]) {
     const xml = part(z, name);
-    const inOrder = (tag, order) => { for (const [, body] of xml.matchAll(new RegExp(`<w:${tag}>(.*?)</w:${tag}>`, "gs"))) { const flat = body.replace(/<w:(numPr|pBdr)>.*?<\/w:\1>/gs, "<w:$1/>"), at = [...flat.matchAll(/<w:(\w+)/g)].map((m) => { assert.ok(order.includes(m[1]), `${m[1]} in ${tag}`); return order.indexOf(m[1]); }); assert.deepEqual(at, at.slice().sort((a, b) => a - b), `${name}: ${flat}`); } };
+    const inOrder = (tag, order) => { for (const [, body] of xml.matchAll(new RegExp(`<w:${tag}>(.*?)</w:${tag}>`, "gs"))) { const flat = body.replace(/<w:(numPr|pBdr|tabs)>.*?<\/w:\1>/gs, "<w:$1/>"), at = [...flat.matchAll(/<w:(\w+)/g)].map((m) => { assert.ok(order.includes(m[1]), `${m[1]} in ${tag}`); return order.indexOf(m[1]); }); assert.deepEqual(at, at.slice().sort((a, b) => a - b), `${name}: ${flat}`); } };
     inOrder("rPr", RPR); inOrder("pPr", PPR);
   }
 });

@@ -1061,7 +1061,7 @@ export async function startDoc(A, ctx) {
     await flush();
     const busy = toast("Exporting…", { ms: 60000 });
     try {
-      const res = await fetchExport(base, f, D.tab);
+      const res = await fetchExport(base, f, D.tab, { paper: side.paperOf?.() });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
       const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
       const url = URL.createObjectURL(await res.blob());

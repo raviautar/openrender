@@ -56,7 +56,9 @@ test("docx holds the parts Word needs and the doc's content", () => {
   assert.match(doc, /<w:numPr>/);
   assert.match(doc, /<w:tbl>/);
   assert.match(doc, /☑|w14:checked|done/);
-  assert.match(doc, /The note\./);
+  // The note is Word's own footnote, cited where its mark is.
+  assert.match(doc, /<w:footnoteReference w:id="1"\/>/);
+  assert.match(files["word/footnotes.xml"].toString(), /<w:footnote w:id="1">.*The note\./);
   const rels = files["word/_rels/document.xml.rels"].toString();
   assert.match(rels, /Target="https:\/\/example\.com" TargetMode="External"/);
   assert.match(files["docProps/core.xml"].toString(), /Report &lt;&amp;&gt;/);

@@ -136,7 +136,10 @@ test("a footnote in a table's cell is numbered in its turn in every file", async
   const md = "One[^a].\n\n| x |\n| --- |\n| y[^b] |\n\nTwo[^c].\n\n[^a]: A\n\n[^b]: B\n\n[^c]: C\n", { base } = await newDoc("Plan", md);
   assert.match((await out(base, "txt")).body.toString(), /y\[2\][\s\S]*Two\[3\][\s\S]*\[2\] B\n\[3\] C/);
   assert.deepEqual([...(await out(base, "html")).body.toString().matchAll(/<sup[^>]*>(?:<a[^>]*>)?(\w+)</g)].map((m) => m[1]), ["1", "2", "3", "1", "2", "3"]);
-  assert.deepEqual([...unzipStored((await out(base, "docx")).body)["word/document.xml"].toString().matchAll(/superscript"\/><\/w:rPr><w:t>(\w+)</g)].map((m) => m[1]), ["1", "2", "3", "1", "2", "3"]);
+  // Word numbers its own footnotes by where they are cited: the one in the cell is the second.
+  const z = unzipStored((await out(base, "docx")).body);
+  assert.deepEqual([...z["word/document.xml"].toString().matchAll(/<w:footnoteReference w:id="(\d+)"\/>/g)].map((m) => m[1]), ["1", "2", "3"]);
+  assert.deepEqual([...z["word/footnotes.xml"].toString().matchAll(/<w:footnote w:id="(\d+)">.*?<w:t xml:space="preserve">(\w)<\/w:t>/g)].map((m) => m[1] + m[2]), ["1A", "2B", "3C"]);
 });
 
 test("without a browser: HTML has the chart inline and the diagram's code; Word has both in words, nothing lost", async () => {

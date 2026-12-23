@@ -1472,6 +1472,12 @@ export function initDocSide(ctx) {
 
   // ---------- export
 
+  // The paper Word and PDF are made for: the last one picked, else Letter where Letter is the custom, else A4.
+  function paperOf() {
+    try { const k = localStorage.getItem("openrender.paper"); if (k === "a4" || k === "letter") return k; } catch {}
+    return /^(en-US|en-CA|es-US|es-MX|fr-CA|en-PH)$/i.test(navigator.language || "") ? "letter" : "a4";
+  }
+
   async function openExport(info) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
@@ -1484,8 +1490,10 @@ export function initDocSide(ctx) {
       ${row("md", "Markdown", "M↓")}
       ${row("html", "HTML", "&lt;/&gt;")}
       ${row("txt", "Plain text", "Aa")}
+      <div class="dx-paper" role="radiogroup" aria-label="Paper for Word and PDF"><span>Paper for Word and PDF</span>${["a4", "letter"].map((k) => `<label><input type="radio" name="dx-paper" value="${k}"${k === paperOf() ? " checked" : ""}> ${k === "a4" ? "A4" : "Letter"}</label>`).join("")}</div>
       <p class="dx-foot">${ctx.tabs().length > 1 ? `Exports “${esc(ctx.tabTitle())}”. <button type="button" class="link-btn dx-all">Export every tab</button>` : ""}</p>`;
     document.body.append(d);
+    for (const r of d.querySelectorAll('input[name="dx-paper"]')) r.addEventListener("change", () => { try { localStorage.setItem("openrender.paper", r.value); } catch {} });
     let all = false;
     d.querySelector(".dx-close").addEventListener("click", () => d.close());
     d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
@@ -1497,7 +1505,7 @@ export function initDocSide(ctx) {
         await ctx.flush?.();
         const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
         try {
-          const res = await fetchExport(base, f, all ? null : ctx.tab());
+          const res = await fetchExport(base, f, all ? null : ctx.tab(), { paper: d.querySelector('input[name="dx-paper"]:checked')?.value || paperOf() });
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
           const cd = res.headers.get("content-disposition") || "";
           const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
@@ -1523,7 +1531,7 @@ export function initDocSide(ctx) {
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
     flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
-    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport,
+    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, paperOf,
     caretMoved, setHideMargin(v) { S.hideMargin = v; refresh(); },
     get panelKind() { return S.panel?.kind || null; },
   };
