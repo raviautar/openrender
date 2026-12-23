@@ -46,6 +46,7 @@ export const DI = {
   grip: svg('<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>', 14),
   strike: svg('<path d="M5 12h14M16 7.5c-.6-1.5-2-2.5-4-2.5-2.5 0-4 1.3-4 3 0 1.4.9 2.3 2.5 2.9M8 16.5c.6 1.6 2.1 2.5 4.2 2.5 2.6 0 4.1-1.3 4.1-3.1 0-.8-.3-1.4-.8-1.9"/>'),
   video: icon("video", 16),
+  math: svg('<path d="M17 5H7l6 7-6 7h10"/>'),
 };
 
 const TOOL_ITEMS = () => [
@@ -68,6 +69,7 @@ const TOOL_ITEMS = () => [
   { id: "callout", label: "Callout", icon: DI.callout, words: "note info box" },
   { id: "check", label: "Checklist", icon: DI.check, words: "todo to-do task" },
   { id: "code", label: "Code block", icon: DI.code, words: "snippet pre" },
+  { id: "math", label: "Equation", icon: DI.math, words: "math formula latex tex $$ fraction sum integral" },
   { id: "date", label: "Date", icon: DI.date, words: "today day" },
   { id: "divider", label: "Divider", icon: DI.divider, words: "line rule hr separator" },
   { id: "footnote", label: "Footnote", icon: DI.footnote, words: "note reference" },
@@ -130,6 +132,16 @@ export function initDocBars(ctx) {
         const b = sel && E.byId(sel.a.bid);
         if (b && TEXT_TYPES.includes(b.type) && !plainOf(b).length) E.updateBlock(b.id, (x) => { x.type = "code"; x.text = ""; x.lang = ""; delete x.inl; });
         else E.insertBlocks([{ type: "code", text: "", lang: "" }]);
+        const nb = E.getSel() && E.byId(E.getSel().a.bid);
+        if (nb) E.caret(nb.id, 0);
+        break;
+      }
+      case "math": {
+        // An equation: LaTeX between $$ lines in the file, drawn on the page (doc-math.js).
+        const sel = E.getSel();
+        const b = sel && E.byId(sel.a.bid);
+        if (b && TEXT_TYPES.includes(b.type) && !plainOf(b).length) E.updateBlock(b.id, (x) => { x.type = "code"; x.text = ""; x.lang = "math"; x.dollars = true; delete x.inl; });
+        else E.insertBlocks([{ type: "code", text: "", lang: "math", dollars: true }]);
         const nb = E.getSel() && E.byId(E.getSel().a.bid);
         if (nb) E.caret(nb.id, 0);
         break;
@@ -198,7 +210,12 @@ export function initDocBars(ctx) {
     const all = TOOL_ITEMS();
     if (!q) return all.filter((it) => !it.more);
     const w = q.toLowerCase();
-    return all.filter((it) => it !== "-" && (it.label.toLowerCase().includes(w) || it.words.includes(w) || it.id.includes(w)));
+    // What the name starts with first ("equ": Equation before Diagram, whose words hold "sequence").
+    const rank = (it) => {
+      const l = it.label.toLowerCase(), starts = (t) => t.split(/[\s,]+/).some((x) => x.startsWith(w));
+      return l.startsWith(w) ? 0 : starts(l) ? 1 : l.includes(w) ? 2 : starts(it.words) || it.id.startsWith(w) ? 3 : it.words.includes(w) || it.id.includes(w) ? 4 : -1;
+    };
+    return all.filter((it) => it !== "-").map((it) => [it, rank(it)]).filter(([, r]) => r >= 0).sort((a, b) => a[1] - b[1]).map(([it]) => it);
   }
   function renderSlash() {
     const items = filtered(slash.q);

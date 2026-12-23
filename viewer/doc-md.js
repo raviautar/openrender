@@ -928,6 +928,27 @@ function fenceAt(get, i, to) {
   return { end: last ? to - 1 : Math.min(k + 1, to), lang: m[3], info: m[4], text: body.join("\n"), closed: k < to };
 }
 
+// An equation: LaTeX between a line "$$" and the next line "$$", or "$$ … $$" alone on a line (viewer/doc-math.js draws
+// it). In the model it is a code block in "math" with dollars set, so it is written back the same way; a ```math fence
+// reads as the same block and stays a fence.
+function mathAt(get, i, to) {
+  const l = (get(i) || "").trim();
+  if (!l.startsWith("$$")) return null;
+  const one = /^\$\$(.*\S.*?)\$\$$/.exec(l);
+  if (one && !one[1].includes("$$")) return { end: i + 1, text: one[1].trim() };
+  if (l !== "$$" && !/^\$\$[^$]/.test(l)) return null;
+  const first = l.slice(2).trim(), body = first ? [first] : [];
+  // (An equation is never longer than this, nor goes past an empty line: a "$$" never closed costs little to read.)
+  for (let k = i + 1; k < Math.min(to, i + 200); k++) {
+    const t = (get(k) || "").trim();
+    if (t === "$$") return { end: k + 1, text: body.join("\n") };
+    if (t.endsWith("$$") && !t.slice(0, -2).includes("$$")) { body.push(t.slice(0, -2).trimEnd()); return { end: k + 1, text: body.join("\n") }; }
+    if (!t) return null;
+    body.push(get(k));
+  }
+  return null;
+}
+
 const SEPARATOR = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
 // A table starts at line i: a row, then a separator row.
 const tableAt = (get, i, to) => i + 1 < to && get(i).includes("|") && SEPARATOR.test(get(i + 1)) && /\||--/.test(get(i + 1)) && get(i + 1).includes("-");
@@ -1168,6 +1189,8 @@ function parseLines(lines, from, to, base, top) {
       boxes = boxes.slice(0, depth);
       counts = count ? counts.slice(0, depth) : [];
     };
+    const math = mathAt(get, i, to);
+    if (math) { block({ type: "code", lang: "math", dollars: true, text: math.text }, math.end); continue; }
     const fence = fenceAt(get, i, to);
     if (fence) {
       const art = fence.closed && artType(fence.lang);
@@ -1471,6 +1494,7 @@ function writeBlock(b, { rel, number, lead }) {
       return ("> " + t.replace(/\n/g, "\n> ")).replace(/^> +$/gm, ">").replace(/ +$/, "");
     }
     case "code": case "chart": case "diagram": {
+      if (b.type === "code" && b.lang === "math" && b.dollars && !String(b.text || "").includes("$$")) return `$$\n${b.text || ""}\n$$`;
       const text = b.text || "", lang = ART_LANG[b.type] || b.lang || "";
       const info = lang + (lang && b.info ? " " + b.info : "");
       let f = info.includes("`") ? "~~~" : "```";
@@ -1743,10 +1767,11 @@ const dirOf = (runs) => (isRtl(runs) ? ' dir="rtl"' : "");
 const LONG_WORD = 28, MANY_COLUMNS = 8;
 const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${LONG_WORD}}`).test(r.text || ""));
 
-export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false } = {}) {
+// math: (tex, {display}) => MathML, for equations (viewer/doc-math.js); without it an equation is its LaTeX as code.
+export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art, math });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1801,7 +1826,9 @@ function htmlRange(blocks, from, to, base, ctx) {
       case "p": out.push(`<p${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt) || "<br>"}</p>`); break;
       case "quote": out.push(`<blockquote${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</blockquote>`); break;
       case "callout": out.push(`<div class="callout ${escHtml(b.kind)}" role="note" aria-label="${calloutName(b.kind)}"${dirOf(b.inl)}${style(b, ind)}>${inlineHtml(b.inl, opt)}</div>`); break;
-      case "code": out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
+      case "code":
+        if (b.lang === "math" && ctx.math) { out.push(`<div class="math"${style(b, ind)}>${ctx.math(b.text || "", { display: true })}</div>`); break; }
+        out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
       case "toc": out.push(`<nav class="toc" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
@@ -1850,7 +1877,8 @@ figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[s
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
 details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
-export const DOC_CSS = `
+export const DOC_CSS = `.math{text-align:center;margin:14px 0;font-size:1.25em;overflow-x:auto}.math math{font-family:math}
+
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:640px;margin:48px auto;padding:0 24px;overflow-wrap:break-word}main.wide{max-width:1040px}
 h1,h2,h3,h4,h5,h6,.doc-title{font-family:"Source Serif 4",Georgia,"Times New Roman",serif;font-weight:500;line-height:1.25}
@@ -1877,13 +1905,13 @@ hr.pagebreak{border-top-style:dashed}
 `;
 
 // (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
-export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "" } = {}) {
+export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null } = {}) {
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>${DOC_CSS}</style>${head}</head>
 <body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
-${docHtml(blocks, { assetUrl, page: true, art: { pageWidth: wide ? 1040 : 640, ...art } })}
+${docHtml(blocks, { assetUrl, page: true, math, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>
 `;
 }

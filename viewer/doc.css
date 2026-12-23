@@ -707,3 +707,18 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .mention-list .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .mention-list .faint { color: var(--faint); font-size: 12px; }
 @media (hover: none) { .mc-mmore { opacity: 1; width: 32px; height: 32px; } .mention-list button { height: 40px; } }
+
+/* Equations (doc-editor.js, doc-math.js): drawn in the middle; the LaTeX under it only while the caret is in it. */
+.blk[data-type="code"].math { background: none; padding: 2px 0; }
+.blk[data-type="code"].math.math-on { background: var(--doc-code); padding: 6px 12px 12px; }
+.blk.math > .math-view math { font-family: math; }
+.blk.math > .math-view { text-align: center; font-size: 1.3em; padding: 8px; border-radius: 8px; cursor: text; overflow-x: auto; }
+.blk.math:not(.math-ro):not(.math-on):hover > .math-view { background: var(--hover); }
+.blk.math > .code-head, .blk.math > pre.tx { display: none; }
+.blk.math.math-on > .code-head { display: flex; }
+.blk.math.math-on > pre.tx { display: block; }
+.blk.math:not(.math-on):not(.math-ro) > pre.tx { display: block; position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.math-label { cursor: default; color: var(--muted); font-size: 12px; }
+.math-wait, .math-empty { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 0.7em; }
+.math-bad { display: block; margin-top: 4px; color: var(--doc-del); font-size: 12px; }
+.math-view merror { color: var(--doc-del); }

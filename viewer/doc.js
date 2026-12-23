@@ -98,7 +98,7 @@ export async function startDoc(A, ctx) {
     assetUrl: (src) => (/^assets\//.test(src) ? fileUrl(src) + (assetV.has(src) ? `?v=${assetV.get(src)}` : "") : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
-    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); },
+    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); markMath(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
@@ -402,6 +402,16 @@ export async function startDoc(A, ctx) {
     missed = t === "Not saved" || (missed && t !== "Saved");
     clearTimeout(savedTimer);
     if (t === "Saved") savedTimer = setTimeout(() => { saved.textContent = ""; }, 1500);
+  }
+
+  // An equation shows its LaTeX while the caret is in it (doc-editor.js draws it, doc.css hides the LaTeX otherwise).
+  let mathOn = null;
+  function markMath(sel) {
+    const el = sel && !E.readOnly ? E.els.get(sel.a.bid) : null, on = el?.classList.contains("math") ? el : null;
+    if (on === mathOn && on?.classList.contains("math-on")) return;
+    mathOn?.classList.remove("math-on");
+    on?.classList.add("math-on");
+    mathOn = on;
   }
 
   // Someone typing elsewhere is said once for a run of changes. What an agent changed is said by agent-live.js.

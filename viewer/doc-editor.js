@@ -23,6 +23,10 @@ import { isMedia } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
 import { drawArt } from "./doc-art-view.js";
 
+// Equations are drawn by doc-math.js, loaded the first time a doc shows one.
+let MATH = null, mathLoad = null;
+const loadMath = () => (mathLoad ||= import("./doc-math.js").then((m) => (MATH = m)));
+
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
 export function withIds(blocks) { for (const b of blocks) if (!b.id) b.id = newId(); return blocks; }
@@ -187,6 +191,17 @@ export function createEditor(root, opts = {}) {
   const tblRO = typeof ResizeObserver === "function" ? new ResizeObserver((es) => { for (const e of es) tblHint(e.target.closest?.(".tbl-wrap")); }) : null;
   root.addEventListener("scroll", (e) => tblHint(e.target), true);
 
+  // An equation as MathML, or a quiet line while doc-math.js loads (then every one is drawn).
+  function mathView(b) {
+    if (!MATH) { loadMath().then(drawMath); return `<span class="math-wait">${escHtml(b.text || "")}</span>`; }
+    if (!(b.text || "").trim()) return `<span class="math-empty">Type an equation in LaTeX, like E = mc^2</span>`;
+    const bad = MATH.problems(b.text);
+    return MATH.mathml(b.text, { display: true }) + (bad.length && !E.readOnly && !E.still ? `<span class="math-bad">Not understood: ${escHtml(bad.slice(0, 3).join(", "))}</span>` : "");
+  }
+  function drawMath() {
+    for (const b of E.blocks) if (b.type === "code" && b.lang === "math") { const v = E.els.get(b.id)?.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
+  }
+
   function renderBlock(b) {
     const el = document.createElement("div");
     el.className = "blk";
@@ -219,6 +234,13 @@ export function createEditor(root, opts = {}) {
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; el.setAttribute("role", "note"); el.setAttribute("aria-label", calloutName(b.kind)); break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
       case "code": {
+        if (b.lang === "math") {
+          // An equation: drawn, with its LaTeX under it while the caret is in it (doc.css; doc.js marks .math-on).
+          el.classList.add("math");
+          if (E.readOnly || E.still) el.classList.add("math-ro");
+          el.innerHTML = `<div class="code-head" ${ce}><span class="code-lang math-label">Equation · LaTeX</span><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy the LaTeX" title="Copy">${icon("copy", 14)}</button></div><div class="math-view" ${ce}>${mathView(b)}</div><pre class="tx" spellcheck="false" aria-label="The equation's LaTeX">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
+          break;
+        }
         // No language named reads as plain text (nothing in the doc colours code), not as "auto".
         const lang = b.lang || "Plain text";
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
@@ -1267,6 +1289,7 @@ export function createEditor(root, opts = {}) {
       nameCells(el, b, sel.a.cell);
     } else if (b.type === "code") {
       b.text = readRuns(el.querySelector(":scope > .tx")).map((r) => r.text || "").join("");
+      if (b.lang === "math") { const v = el.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
     } else if (isText(b)) {
       const tx = el.querySelector(":scope > .tx");
       b.inl = readRuns(tx);
@@ -1453,6 +1476,9 @@ export function createEditor(root, opts = {}) {
     fresh = null;
     const t = e.target;
     if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a, .pd-x")) e.preventDefault();
+    // A press on a drawn equation: the caret goes to the end of its LaTeX, which then shows.
+    const mv = !E.readOnly && t.closest(".blk.math > .math-view");
+    if (mv) { e.preventDefault(); const mb = byId(mv.parentElement.dataset.bid); if (mb) caret(mb.id, (mb.text || "").length); }
   });
   root.addEventListener("click", (e) => {
     const t = e.target;
