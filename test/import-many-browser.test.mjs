@@ -44,7 +44,7 @@ test("home: a drop of files and a folder brings in what it can, keeps the folder
     await b.load(sessionId, `${s.url}/`, { settle: 1000 });
     await run(DROP);
     let saw = "";
-    for (let i = 0; i < 100 && !(await run(`!!document.querySelector("dialog.import-report")`)); i++) { saw ||= await run(`document.querySelector(".import-progress")?.textContent || ""`); await wait(100); }
+    for (let i = 0; i < 100 && !(await run(`!!document.querySelector("dialog.import-report")`)); i++) { saw ||= await run(`document.querySelector(".oa-im-line")?.textContent || ""`); await wait(100); }
     assert.match(saw, /^Bringing in \d of 8: /, "a line says how far it is");
     const said = await run(`(() => { const d = document.querySelector("dialog.import-report"); return { title: d.querySelector("h2").textContent, made: [...d.querySelectorAll(".ir-made li a")].map((a) => a.textContent), kinds: [...d.querySelectorAll(".ir-made .ir-kind")].map((a) => a.textContent), links: [...d.querySelectorAll(".ir-made li a")].every((a) => /^\\/a\\/\\w+$/.test(a.getAttribute("href"))), left: [...d.querySelectorAll(".ir-left li")].map((l) => l.textContent), text: d.textContent }; })()`);
     assert.equal(said.title, "Brought in 4 of 8 files");
@@ -74,8 +74,8 @@ test("home: a drop of files and a folder brings in what it can, keeps the folder
     assert.equal(mine(await get("/api/artifacts")).length, 0);
     assert.equal((await get("/api/trash")).length, 4);
     assert.deepEqual(await get("/api/folders"), []);
-    for (let i = 0; i < 20 && !(await run(`[...document.querySelectorAll(".toast")].some((t) => /Took back/.test(t.textContent))`)); i++) await wait(100);
-    assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`), /Took back the 4 renders brought in: they're in the Trash/);
+    for (let i = 0; i < 20 && !(await run(`/Took back/.test(document.querySelector(".oa-im-line")?.textContent || "")`)); i++) await wait(100);
+    assert.match(await run(`document.querySelector(".oa-im-line")?.textContent`), /Took back the 4 renders brought in: they're in the Trash/);
     // One file on its own still opens as it comes in.
     await run(`(() => { const ev = new Event("drop", { bubbles: true, cancelable: true }); const file = new File(["# One\\n\\nJust one.\\n"], "One.md", { lastModified: 2 }); Object.defineProperty(ev, "dataTransfer", { value: { types: ["Files"], items: [{ kind: "file", webkitGetAsEntry: () => ({ isFile: true, isDirectory: false, name: "One.md" }) }], files: [file] } }); document.dispatchEvent(ev); })()`);
     for (let i = 0; i < 50 && !(await run(`location.pathname`)).startsWith("/a/"); i++) await wait(100);

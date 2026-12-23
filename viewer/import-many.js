@@ -3,10 +3,86 @@
 // stays), a folder becomes a folder (and one inside it a folder inside that), a line at the bottom says how far it is,
 // and one dialog at the end says by name what came in and what didn't, with why. One Undo takes the lot back: what was
 // made goes to the Trash and the folders made for it go.
+//
+// It stands on its own (no ui.js, its own few styles): the hosted site's home, a page of its own, loads it from /viewer/.
 
-import { esc, toast } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
-import { askDateOrder, whyNot } from "./design-files.js";
+import { whyNot } from "./import-kinds.js";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Its looks, in the app's colours where the page has them, else plain ones (the hosted home has its own).
+const CSS = `
+.oa-im-line { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 95; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px);
+  padding: 8px 14px; border-radius: 9px; background: var(--tip-bg, #1b2236); color: var(--tip-ink, #fff); font: 13px/1.4 system-ui, -apple-system, sans-serif; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.oa-im-line progress { width: 120px; height: 6px; accent-color: currentColor; flex: none; }
+.oa-im-line .oa-im-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oa-im-line button { margin-left: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+dialog.oa-im { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 20px 22px; border: 0; border-radius: 14px; background: var(--surface, #fff); color: var(--ink, #121a33);
+  font: 14px/1.5 system-ui, -apple-system, sans-serif; box-shadow: 0 18px 60px rgba(0,0,0,.25); }
+dialog.oa-im::backdrop { background: rgba(10, 14, 30, .35); }
+dialog.oa-im h2 { margin: 0 0 6px; font-size: 17px; }
+dialog.oa-im p { margin: 0 0 10px; color: var(--muted, #5b6886); }
+dialog.oa-im ul { margin: 0 0 14px; padding-left: 18px; max-height: 34vh; overflow: auto; overflow-wrap: anywhere; }
+dialog.oa-im li { margin: 4px 0; }
+dialog.oa-im a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+dialog.oa-im .ir-kind { margin-left: 4px; font-size: 12px; color: var(--muted, #5b6886); }
+dialog.oa-im .ir-without, dialog.oa-im .ir-note { font-size: 12.5px; color: var(--muted, #5b6886); }
+dialog.oa-im .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+dialog.oa-im .actions button { padding: 7px 14px; border-radius: 9px; border: 1px solid var(--line-strong, #c9d0e0); background: var(--surface, #fff); color: inherit; font: inherit; cursor: pointer; }
+dialog.oa-im .actions button.primary { background: var(--accent, #3b5bdb); border-color: var(--accent, #3b5bdb); color: var(--accent-ink, #fff); }
+`;
+function styled() {
+  if (document.querySelector("style[data-oa-im]")) return;
+  const st = document.createElement("style");
+  st.dataset.oaIm = "";
+  st.textContent = CSS;
+  document.head.append(st);
+}
+// A line at the bottom (how far it is, or what was done with an Undo): {text(t), remove()}.
+function line(text, { ms = 0, action = null, error = false } = {}) {
+  styled();
+  for (const old of document.querySelectorAll(".oa-im-line")) old.remove();
+  const el = document.createElement("div");
+  el.className = "oa-im-line";
+  el.setAttribute("role", "status");
+  if (error) el.style.background = "var(--danger, #c92a2a)";
+  el.innerHTML = `<span class="oa-im-text"></span>`;
+  el.firstChild.textContent = text;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = action.label;
+    b.addEventListener("click", () => { el.remove(); action.onClick(); });
+    el.append(b);
+  }
+  document.body.append(el);
+  if (ms) setTimeout(() => el.remove(), ms);
+  return el;
+}
+function dialog(html, label) {
+  styled();
+  const d = document.createElement("dialog");
+  d.className = "oa-im";
+  d.setAttribute("aria-label", label);
+  d.innerHTML = html;
+  document.body.append(d);
+  d.addEventListener("close", () => d.remove());
+  d.showModal();
+  return d;
+}
+// A sheet whose dates could go either way: "dmy", "mdy" or null, asked with its first column's own date.
+function askDateOrder(dates, name) {
+  const { column, example } = dates[0], [a, b] = example.split(/\D/).map(Number);
+  const month = (m) => new Date(2000, m - 1, 1).toLocaleString("en-GB", { month: "long" });
+  const more = dates.length > 1 ? ` The same goes for ${dates.length - 1} more column${dates.length > 2 ? "s" : ""}.` : "";
+  return new Promise((done) => {
+    const d = dialog(`<h2>${esc(name)}: is ${esc(example)} ${a} ${esc(month(b))} or ${b} ${esc(month(a))}?</h2><p>No date in ${esc(column)} says whether the day or the month comes first.${esc(more)}</p>
+      <div class="actions"><button type="button" data-o="">Skip this file</button><button type="button" data-o="mdy">${b} ${esc(month(a))}</button><button type="button" class="primary" data-o="dmy" autofocus>${a} ${esc(month(b))}</button></div>`, "Which date");
+    let said = null;
+    d.addEventListener("click", (e) => { const o = e.target.closest("button")?.dataset.o; if (o != null) { said = o || null; d.close(); } });
+    d.addEventListener("close", () => done(said));
+  });
+}
 
 const enc = encodeURIComponent;
 // What a folder holds that nobody means to bring in: said nowhere.
@@ -48,8 +124,8 @@ const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet" };
 let running = false;
 // {files: [{file, dir} | {name, dir, why}]} into the open folder (folder: its id, or null). Resolves when it's done.
 export async function importMany({ files }, { folder = null, done = () => {} } = {}) {
-  if (running) { toast("Still bringing in the last ones. Drop these again when that's done"); return; }
-  if (!files.length) { toast("There's nothing in it to bring in"); return; }
+  if (running) { line("Still bringing in the last ones. Drop these again when that's done", { ms: 5000 }); return; }
+  if (!files.length) { line("There's nothing in it to bring in", { ms: 5000 }); return; }
   running = true;
   const info = await fetch("/api/info").then((r) => r.json(), () => ({}));
   const hosted = !!info?.hosted;
@@ -83,8 +159,15 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
       else made.push({ name: where, r: got.r });
     }
   } finally { bar.remove(); running = false; }
+  // One file on its own that came in whole opens, as it does from the New menu.
+  const one = files.length === 1 && !files[0].dir.length && made.length === 1 ? made[0].r : null;
+  if (one && !one.skipped?.length && one.url) {
+    if (one.notes?.length && one.type !== "slides") try { sessionStorage.setItem("oa-copied", JSON.stringify({ id: one.id, says: one.notes.join(" "), ms: 9000 })); } catch {}
+    location.href = one.url;
+    return;
+  }
   done();
-  report({ made, left, unkept: [...unkept], madeFolders, folders: folderIds.size });
+  report({ made, left, unkept: [...unkept], madeFolders, folders: folderIds.size }, done);
 }
 
 // One file to the server, as importFile sends it, without leaving the page. -> {r} or {error}
@@ -95,8 +178,8 @@ async function sendOne(file, folder) {
   try {
     let res = await send(null), r = await res.json().catch(() => null);
     if (res.ok && r?.ask) {
-      const order = await askDateOrder(r.ask.dates);
-      if (!order) { forget(key); return { error: "you left the question about its dates open" }; }
+      const order = await askDateOrder(r.ask.dates, file.name);
+      if (!order) { forget(key); return { error: "skipped when its dates were asked about" }; }
       res = await send(order); r = await res.json().catch(() => null);
     }
     if (res.ok ? r : res.status < 500) forget(key);
@@ -109,50 +192,46 @@ const lower = (s) => String(s).replace(/\.$/, "").replace(/^[A-Z](?=[a-z ])/, (c
 
 // The line at the bottom while it runs: "Bringing in 3 of 12: Budget.xlsx", with a bar.
 function progress(n) {
-  const el = toast("", { ms: 3600000 });      // in the page's line of toasts, taken off when it's done
-  el.classList.add("import-progress");
-  el.innerHTML = `<span class="ip-text"></span><progress max="${n}" value="0"></progress>`;
+  const el = line("");
+  el.insertAdjacentHTML("beforeend", `<progress max="${n}" value="0"></progress>`);
   return {
-    at(i, name) { el.querySelector(".ip-text").textContent = `Bringing in ${i + 1} of ${n}: ${name}`; el.querySelector("progress").value = i; },
+    at(i, name) { el.querySelector(".oa-im-text").textContent = `Bringing in ${i + 1} of ${n}: ${name}`; el.querySelector("progress").value = i; },
     remove() { el.remove(); },
   };
 }
 
 // At the end, in one place: what came in (each a link, with what it came in without) and what didn't, with why.
-function report({ made, left, unkept, madeFolders, folders }) {
-  const d = document.createElement("dialog");
-  d.className = "oa-dialog import-report";
+function report({ made, left, unkept, madeFolders, folders }, after) {
   const total = made.length + left.length;
   const title = !made.length ? `Nothing could be brought in` : left.length ? `Brought in ${made.length} of ${plural(total, "file")}` : `Brought in ${plural(made.length, "file")}`;
-  d.setAttribute("aria-label", title);
   const ids = made.flatMap((m) => m.r.made?.length ? m.r.made : [m.r.id]);
   const without = (r) => {
     const s = [...(r.skipped || []), ...(r.notes || [])].map((x) => /[.!?]$/.test(x) ? x : `${x}.`);
     return s.length ? `<div class="ir-without">${esc(s.slice(0, 3).join(" "))}${s.length > 3 ? ` And ${s.length - 3} more.` : ""}</div>` : "";
   };
-  d.innerHTML = `<h2>${esc(title)}</h2>
+  const d = dialog(`<h2>${esc(title)}</h2>
     ${made.length ? `<p>${folders ? `In ${plural(folders, "new folder")}, as on your computer. ` : ""}Each opens from here or from home:</p>
-    <ul class="left-list ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
+    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
     ${left.length ? `<p>${made.length ? "These didn't come in:" : "None of these could come in:"}</p>
-    <ul class="left-list ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
+    <ul class="ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
     ${unkept.length ? `<p class="ir-note">Folders aren't on the hosted site yet, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}
-    <div class="actions">${ids.length ? `<button type="button" class="btn ir-undo">Undo</button>` : ""}<button type="button" class="btn primary ir-close" autofocus>Done</button></div>`;
-  document.body.append(d);
+    <div class="actions">${ids.length ? `<button type="button" class="ir-undo">Undo</button>` : ""}<button type="button" class="primary ir-close" autofocus>Done</button></div>`, title);
+  d.classList.add("import-report");
   let undone = false;
   d.querySelector(".ir-close").addEventListener("click", () => d.close());
-  d.querySelector(".ir-undo")?.addEventListener("click", () => { undone = true; d.close(); takeBack(ids, madeFolders); });
+  d.querySelector(".ir-undo")?.addEventListener("click", () => { undone = true; d.close(); takeBack(ids, madeFolders, after); });
   // Closed without Undo: the same Undo stays a while on a line at the bottom.
   d.addEventListener("close", () => {
-    d.remove();
-    if (ids.length && !undone) toast(`Brought in ${plural(made.length, "file")}`, { ms: 12000, action: { label: "Undo", onClick: () => takeBack(ids, madeFolders) } });
+    if (ids.length && !undone) line(`Brought in ${plural(made.length, "file")}`, { ms: 12000, action: { label: "Undo", onClick: () => takeBack(ids, madeFolders, after) } });
+    after();
   });
-  d.showModal();
 }
 
 // Undo: what came in goes to the Trash (restore it from there), and the folders made for it go, the deepest first.
-async function takeBack(ids, folders) {
+async function takeBack(ids, folders, done = () => {}) {
   let gone = 0;
   for (const id of ids) { const r = await fetch(`/api/artifacts/${enc(id)}`, { method: "DELETE" }).catch(() => null); if (r?.ok) gone++; }
   for (const f of [...folders].reverse()) await fetch(`/api/folders/${enc(f)}`, { method: "DELETE" }).catch(() => null);
-  toast(gone === ids.length ? `Took back the ${plural(gone, "render")} brought in: ${gone === 1 ? "it's" : "they're"} in the Trash` : `Took back ${gone} of ${ids.length}; the others were changed or gone already`, gone === ids.length ? {} : { error: true, ms: 8000 });
+  line(gone === ids.length ? `Took back the ${plural(gone, "render")} brought in: ${gone === 1 ? "it's" : "they're"} in the Trash` : `Took back ${gone} of ${ids.length}; the others were changed or gone already`, gone === ids.length ? { ms: 5000 } : { error: true, ms: 8000 });
+  done();
 }

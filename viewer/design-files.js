@@ -5,6 +5,7 @@
 import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
 import { dropped, picked, importMany } from "./import-many.js";
+import { canImport, isSheetFile, whyNot, MOST_HOSTED, tooBig } from "./import-kinds.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
 export function leftOut(res) {
@@ -58,21 +59,7 @@ export function designFileItems(ctx, i, get) {
 // ---------- in: a .zip with a design's source, a PowerPoint file as a deck, a Markdown file as a doc, Excel or CSV as a sheet
 
 const KINDS = { doc: ".md,.markdown,.mdown,.mkd,text/markdown", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
-const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xlsx|csv|tsv)$/i;
-export const isSheetFile = (file) => /\.(xlsx|csv|tsv)$/i.test(file?.name || "");
-export const canImport = (file) => IN.test(file?.name || "");
-// Why a file can't come in, in words, or null when it can (hosted: the hosted site's limit per file counts too).
-export function whyNot(file, { hosted = false } = {}) {
-  const n = file?.name || "", ext = /\.([^.]+)$/.exec(n)?.[1].toLowerCase() || "";
-  if (canImport(file)) return hosted && file.size > MOST_HOSTED ? tooBig(file) : file.size === 0 ? "the file is empty" : null;
-  if (/^(ppt|key|odp|pps)$/.test(ext)) return "save it as a PowerPoint file (.pptx) first, then bring that in";
-  if (/^(xls|xlsm|xlsb|ods|numbers)$/.test(ext)) return "save it as an Excel workbook (.xlsx) or a CSV first, then bring that in";
-  if (/^(doc|docx|odt|rtf|pages)$/.test(ext)) return "a Word file can't be read yet: save it as Markdown or open it and copy its text into a doc";
-  if (ext === "pdf") return "a PDF can't be read yet";
-  if (/^(png|jpe?g|gif|webp|svg|heic|avif)$/.test(ext)) return "a picture goes into a doc or a design: open one and drop it there";
-  if (ext === "txt") return "a text file can't come in yet: give it the name .md to bring it in as a doc";
-  return ext ? `OpenRender doesn't bring in .${ext} files` : "OpenRender can't tell what kind of file it is (it has no extension)";
-}
+export { isSheetFile, canImport, whyNot } from "./import-kinds.js";
 
 // What didn't come along, before its page opens (a deck says it on its own page: viewer/slides-imported.js).
 function report(r) {
@@ -88,9 +75,6 @@ function report(r) {
   d.showModal();
 }
 
-// The hosted site's server takes no more than this in one request, and says so in no words of its own.
-const MOST_HOSTED = 4.4 * 1024 * 1024;
-const tooBig = (file) => `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. ${/\.(xlsx|csv|tsv)$/i.test(file.name) ? "Save a smaller one first (fewer rows or tabs)" : /\.(md|markdown)$/i.test(file.name) ? "Split it in two first" : "Make its pictures smaller first (in PowerPoint: File, Compress Pictures)"}, or import it in OpenRender on your own computer`;
 
 let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in.
