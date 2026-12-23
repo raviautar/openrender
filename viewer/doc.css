@@ -712,6 +712,8 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.is-doc:has(.doc-textbar:not([hidden])) .doc-dock { display: none; }
   /* the block's handle fits the edge of the page, clear of its first letters */
   .doc-handle { width: 18px; border-left: 0; border-radius: 0 8px 8px 0; }
+  /* No hover to show it: the strip that adds a row is always in sight under a table, so a tap there is meant */
+  .blk[data-type="table"] .tbl-add.row { opacity: 0.8; }
   /* 16 px words: iPhone Safari zooms the whole page in when you tap into anything editable set smaller */
   .doc-blocks { font-size: 16px; }
 }

@@ -853,6 +853,29 @@ export async function startDoc(A, ctx) {
     if (e.target !== document.body && !page.contains(e.target) || e.target.closest?.("input, textarea, select, button, .mcard, [contenteditable=true]")) return;
     if (e.key.length === 1 && e.key !== " " || e.key === "Backspace" || e.key === "Delete" || e.key === "Enter" && !e.target.closest?.("a, .hfold, .mk")) viewingSaid();
   });
+  // Writing: a press on the page under the doc's last line (where a reopened doc has no line) puts the caret at its end,
+  // and a key typed with nothing focused goes in there too, not nowhere.
+  const underEnd = (e, x, y) => {
+    if (E.readOnly || e.target.closest?.(".doc-title, .mcard, .menu, .doc-textbar, .doc-dock, .doc-handle, .doc-margin, button, a, input, textarea")) return false;
+    const blks = E.root.querySelectorAll(":scope > .blk:not(.hidden)"), last = blks[blks.length - 1], pg = E.root.getBoundingClientRect();
+    return !!last && y > last.getBoundingClientRect().bottom && x >= pg.left - 40 && x <= pg.right + 40;
+  };
+  stage.addEventListener("mousedown", (e) => { if (e.button === 0 && underEnd(e, e.clientX, e.clientY)) { e.preventDefault(); E.toEnd(); } });
+  // A tap, by where the finger was: the browser gives a tap just under a table to the table.
+  let tap0 = null;
+  stage.addEventListener("touchstart", (e) => { const t = e.touches[0]; tap0 = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, at: Date.now() } : null; }, { passive: true });
+  stage.addEventListener("touchend", (e) => {
+    const t = e.changedTouches[0], s0 = tap0; tap0 = null;
+    if (!s0 || !t || Math.hypot(t.clientX - s0.x, t.clientY - s0.y) > 10 || Date.now() - s0.at > 600 || !underEnd(e, t.clientX, t.clientY)) return;
+    e.preventDefault();
+    E.toEnd();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (D.version || E.readOnly || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1 || e.key === " " || e.key === "?" || document.activeElement !== document.body) return;
+    if (document.querySelector(".menu, dialog[open], .mcard.editing")) return;
+    E.root.focus({ preventScroll: true });
+    if (!E.restoreSel()) E.toEnd();
+  });
   modeBtn.addEventListener("click", () => openMenu(modeBtn, [
     { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
     { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits to the text become suggestions", onSelect: () => setMode("suggest") },
