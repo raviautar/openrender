@@ -444,8 +444,10 @@ function followSort(op, m, idOf, names) {
   // The rows a filter hid go on being left out.
   const hidden = (o) => (Array.isArray(o.skip) ? { ...o, skip: o.skip.map((r) => goes(Number(r) - 1) + 1).sort((x, y) => x - y) } : { ...o });
   switch (op.op) {
-    // rows sorted meanwhile: what was under the data is somewhere else, so nothing grows
-    case "ranges.grow": return on(op.sheet) ? [] : [op];
+    // rows sorted meanwhile: a sort keeps every row where it is in the sheet, it only changes what is in them, so the row
+    // under the data is still that row; what grows is worked out again where it is applied (growUnder: only a range
+    // that still ends right above it, for a row that is data now), so a sort elsewhere on the tab never costs the growth
+    case "ranges.grow": return [op];
     case "cells.set": {
       const p = parseAddr(String(op.at));
       if (!p || !Array.isArray(op.values)) return [op];

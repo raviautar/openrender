@@ -83,12 +83,13 @@ test("filled down under the data with the fill handle, the ranges grow as when t
   assert.deepEqual(seen(n), { table: "A1:C5", sum: 100, part: 90, chart: "B1:C5", cf: "C2:C5", name: "Sheet1!$C$2:$C$5", pivot: 100 });
 });
 
-test("the growing step sent after someone put rows in above goes to where the rows are now; after a sort it is dropped", () => {
+test("the growing step sent after someone put rows in above goes to where the rows are now; a sort leaves it as it is", () => {
   const m = book();
   const op = { op: "ranges.grow", sheet: "s1", rows: [[5, [0, 2]]], written: [5] };
   const ins = applySheetOps(book(), [{ op: "rows.insert", at: 2, count: 2 }]).changed.moves.map((x, i) => ({ seq: i + 1, ...x }));
   assert.deepEqual(followOps([op], ins, m.book).ops, [{ ...op, rows: [[7, [0, 2]]], written: [7] }]);
   const sort = applySheetOps(book(), [{ op: "sort", range: "A2:C5", by: [{ col: "C", desc: true }] }]).changed.moves.map((x, i) => ({ seq: i + 1, ...x }));
   assert.ok(sort.length);
-  assert.deepEqual(followOps([op], sort, m.book).ops, []);
+  // a sort keeps every row where it is: the row under the data is still row 6, and growUnder checks it again where it lands
+  assert.deepEqual(followOps([op], sort, m.book).ops, [op]);
 });

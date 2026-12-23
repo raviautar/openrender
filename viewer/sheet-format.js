@@ -535,3 +535,13 @@ export function editText(cell, locale = "en-US") {
   const p = parseInput(s, locale);
   return p.f || (p.v !== s && !p.text) ? "'" + s : s;
 }
+
+// A date typed as text ("28-03-2026", "2026-03-28") as the day it is (a serial), or null: read the way its column writes
+// dates (dmy true or false), else as the sheet's language does, the other way only when that can't be a day.
+const DAYLIKE = /^\s*\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\s*$/;
+export function textDay(v, locale = "en-US", dmy = null) {
+  if (typeof v !== "string" || !DAYLIKE.test(v)) return null;
+  // the way its column writes dates (dmy), else the sheet's language; the other way only when that can't be a day (28-03-2026)
+  const p = (dmy != null && parseDate(v, locale, dmy)) || parseDate(v, locale) || parseDate(v, locale, true) || parseDate(v, locale, false);
+  return p && Number.isFinite(p.v) ? Math.floor(p.v) : null;
+}
