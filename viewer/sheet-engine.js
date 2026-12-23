@@ -960,7 +960,7 @@ export function createEngine(model, opts = {}) {
     out.fmt = fmt;
     out.value = v;
     const o = ownerAt(sid, r, c);
-    if (o && o.arr?.meta?.bold > r - o.r) out.bold = true;
+    if (o && (o.arr?.meta?.bold > r - o.r || o.arr?.meta?.total === r - o.r)) out.bold = true;
     return out;
   }
 
