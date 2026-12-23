@@ -23,11 +23,11 @@
 // (code that is the settings at the top of a file), own (a callout's kind alone on its line), more (an <img>'s other
 // attributes), pad (a block in a list item: the column its item's words start at), start (a list's first number).
 // A run is {text, b?, i?, u?, s?, code?, link?, tip?, color?, bg?, font?, size?} or an atom, one character long:
-// {atom: "fn", id}, {atom: "date", value}, {atom: "select", options, selected} or a picture in the line, {atom: "img",
-// src, alt, title?, dim?}. An atom carries the marks and the link around it too. tip is the words a link shows on
+// {atom: "fn", id}, {atom: "date", value}, {atom: "select", options, selected}, an equation in the line {atom: "math",
+// tex, two?} ($…$, two: $$…$$) or a picture in the line, {atom: "img", src, alt, title?, dim?}. An atom carries the marks and the link around it too. tip is the words a link shows on
 // hover, title a picture's own.
 // A run with md: true holds words exactly as they were written: Markdown or HTML this format has no block or style for
-// (an HTML tag, a [reference][link], &copy;, $a_b$, the items of a list in a quote). It shows as those words and is
+// (an HTML tag, a [reference][link], an unknown &name;, the items of a list in a quote). It shows as those words and is
 // written back as them, never escaped, as long as it reads back the same.
 // snug is the raw of the block right above when no empty line stood between the two; none is put there while both are as
 // they were.
@@ -103,21 +103,30 @@ export function atomText(r) {
   if (r.atom === "date") return r.value;
   if (r.atom === "select") return r.options[r.selected] ?? r.options[0] ?? "";
   if (r.atom === "img") return r.alt || "";
+  if (r.atom === "math") return r.tex || "";
   return "";
 }
 // Words a person reads: atoms as their words.
 export function readText(runs) { return (runs || []).map((r) => (r.atom ? atomText(r) : r.text)).join(""); }
 
-const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", "#39": "'" };
+// HTML's named signs a Markdown file uses most; another name stays as written.
+const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", "#39": "'", copy: "©", reg: "®", trade: "™", mdash: "—", ndash: "–", hellip: "…",
+  euro: "€", pound: "£", yen: "¥", cent: "¢", deg: "°", times: "×", divide: "÷", plusmn: "±", minus: "−", middot: "·", bull: "•", sect: "§", para: "¶",
+  laquo: "«", raquo: "»", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", sbquo: "‚", bdquo: "„", frac12: "½", frac14: "¼", frac34: "¾", sup1: "¹", sup2: "²", sup3: "³",
+  micro: "µ", larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔", rArr: "⇒", lArr: "⇐", le: "≤", ge: "≥", ne: "≠", asymp: "≈", infin: "∞", radic: "√", sum: "∑",
+  ensp: "\u2002", emsp: "\u2003", thinsp: "\u2009", shy: "\u00ad", zwj: "\u200d", zwnj: "\u200c", dagger: "†", Dagger: "‡", permil: "‰", prime: "′", Prime: "″",
+  iexcl: "¡", iquest: "¿", ordf: "ª", ordm: "º", not: "¬", szlig: "ß", eacute: "é", egrave: "è", ecirc: "ê", euml: "ë", aacute: "á", agrave: "à", acirc: "â", auml: "ä",
+  aring: "å", oacute: "ó", ograve: "ò", ocirc: "ô", ouml: "ö", oslash: "ø", uacute: "ú", ugrave: "ù", ucirc: "û", uuml: "ü", iacute: "í", iuml: "ï", ccedil: "ç", ntilde: "ñ",
+  Eacute: "É", Auml: "Ä", Ouml: "Ö", Uuml: "Ü", Aring: "Å", Oslash: "Ø", Ccedil: "Ç", Ntilde: "Ñ", aelig: "æ", AElig: "Æ", check: "✓", hearts: "♥", star: "☆" };
 function entity(s, i) {
-  const m = /^&(#\d{1,6}|#x[0-9a-f]{1,6}|[a-z]{2,8});/i.exec(s.slice(i, i + 12));
+  const m = /^&(#\d{1,6}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});/i.exec(s.slice(i, i + 12));
   if (!m) return null;
   const k = m[1];
   let ch = null;
   if (k[0] === "#") {
     const n = k[1] === "x" || k[1] === "X" ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
     if (n > 0 && n < 0x110000) ch = String.fromCodePoint(n);
-  } else ch = ENT[k.toLowerCase()] ?? null;
+  } else ch = ENT[k] ?? ENT[k.toLowerCase()] ?? null;
   return ch == null ? null : { ch, len: m[0].length };
 }
 
@@ -534,10 +543,16 @@ function parseSeg(s, ctx, out) {
       const m = ENTITY.exec(s.slice(i, i + 40));
       if (m) { keep(m[0]); continue; }
     }
-    if (c === "$" && !isWord(s[i - 1])) {
+    if (c === "$" && !isWord(s[i - 1]) && !ctx.code) {
       const m = MATH.exec(s.slice(i, i + 2000));
-      // ($5_a and $6 is no formula, and neither is one with this format's escapes in it, as docs saved before have.)
-      if (m && /[\\^_{*]/.test(m[0]) && !/\*\*|\]\(|\[\[|\[\^|:\/\/|@\d{4}|\\[\\_*[\]`~<&@]/.test(m[0])) { keep(m[0]); continue; }
+      // An equation in the line, drawn ($5 and $10 is no formula, and neither is one with this format's escapes in
+      // it, as docs saved before have). $$…$$ in a line stays one too.
+      if (m && !/\n/.test(m[0]) && !/\*\*|\]\(|\[\[|\[\^|:\/\/|@\d{4}|\\[\\_*[\]`~<&@]/.test(m[0])) {
+        const two = m[0].startsWith("$$");
+        atom({ atom: "math", tex: two ? m[0].slice(2, -2) : m[0].slice(1, -1), ...(two ? { two: true } : {}) });
+        i += m[0].length;
+        continue;
+      }
     }
     if (c === "`") {
       let k = i; while (s[k] === "`") k++;
@@ -777,6 +792,7 @@ function atomMd(r) {
   if (r.atom === "fn") return `[^${r.id}]`;
   if (r.atom === "date") return `@${r.value}`;
   if (r.atom === "img") return picMd(r);
+  if (r.atom === "math") return r.two ? `$$${r.tex}$$` : `$${r.tex}$`;
   if (r.atom === "select") return `[[select: ${r.options.map((o, k) => (k === r.selected ? "*" : "") + String(o).replace(/[|\]\\]|^\*/g, "\\$&")).join(" | ")}]]`;
   return "";
 }
@@ -1757,7 +1773,8 @@ export function picHtml(r, assetUrl = (s) => s, more = "") {
 }
 
 // refs: the footnotes pointed to so far, on a page where a note leads back to its place.
-export function inlineHtml(runs, { footnotes = null, assetUrl, refs = null } = {}) {
+// math: (tex, {display}) => MathML for an equation in a line; without it its LaTeX between dollars, as code.
+export function inlineHtml(runs, { footnotes = null, assetUrl, refs = null, math = null } = {}) {
   let out = "";
   for (const r of normRuns(runs)) {
     if (r.atom === "fn") {
@@ -1768,7 +1785,7 @@ export function inlineHtml(runs, { footnotes = null, assetUrl, refs = null } = {
     }
     let h = r.atom === "date" ? `<time datetime="${escHtml(r.value)}">${escHtml(prettyDate(r.value))}</time>`
       : r.atom === "select" ? `<span class="select">${escHtml(r.options[r.selected] ?? "")}</span>`
-        : r.atom === "img" ? picHtml(r, assetUrl) : escHtml(r.text).replace(/\n/g, "<br>");
+        : r.atom === "img" ? picHtml(r, assetUrl) : r.atom === "math" ? (math ? `<span class="math-in">${math(r.tex, { display: false })}</span>` : `<code>${escHtml(`$${r.tex}$`)}</code>`) : escHtml(r.text).replace(/\n/g, "<br>");
     if (r.code) h = `<code>${h}</code>`;
     if (r.u) h = `<u>${h}</u>`;
     if (r.s) h = `<s>${h}</s>`;
@@ -1845,7 +1862,7 @@ const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${L
 export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null, pages = null } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art, math, pages });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null, math }, hs: headings(blocks), assetUrl, fnNum, art, math, pages });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1956,7 +1973,7 @@ figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[s
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
 details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
-export const DOC_CSS = `.math{text-align:center;margin:6px 0;padding:.6em 0;font-size:1.25em;overflow-x:auto;overflow-y:hidden}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
+export const DOC_CSS = `.math-in math{font-family:math;font-size:1.05em}.math-in merror{color:#b42318}.math{text-align:center;margin:6px 0;padding:.6em 0;font-size:1.25em;overflow-x:auto;overflow-y:hidden}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
 
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:640px;margin:48px auto;padding:0 24px;overflow-wrap:break-word}main.wide{max-width:1040px}

@@ -98,8 +98,8 @@ test("a dropdown's options keep a * or a ] in them; a date touching a letter or 
 });
 
 test("words with a meaning elsewhere are kept as written: references, HTML tags, entities, math, task boxes", () => {
-  for (const md of ["[text][ref], [ref][] and ![pic][ref]\n", "## [1.2.0] - 2024\n", "Press <kbd>K</kbd>, H<sub>2</sub>O &copy; 2 &hellip;\n", "x[0] = y[i][j] and [[a wiki page]]\n", "$\\alpha_1*b*c$ costs $5 and $6\n",
-    "a <!-- note --> b <a@b.co> <ftp://x.y/z>\n", "**[1.2.0]** and <span style=\"color:red\">**b**</span>\n", "1. [ ] a numbered task\n2. [x] done\n", "| [a][b] | x&copy; |\n| --- | --- |\n", "<b>never closed\n"]) assert.equal(canon(md), md);
+  for (const md of ["[text][ref], [ref][] and ![pic][ref]\n", "## [1.2.0] - 2024\n", "Press <kbd>K</kbd>, H<sub>2</sub>O &copyx; 2\n", "x[0] = y[i][j] and [[a wiki page]]\n", "$\\alpha_1*b*c$ costs $5 and $6\n",
+    "a <!-- note --> b <a@b.co> <ftp://x.y/z>\n", "**[1.2.0]** and <span style=\"color:red\">**b**</span>\n", "1. [ ] a numbered task\n2. [x] done\n", "| [a][b] | x&copyx; |\n| --- | --- |\n", "<b>never closed\n"]) assert.equal(canon(md), md);
   // They show as the words they are, and words typed the same way in the editor stay words.
   assert.equal(readText(parseDoc("Press <kbd>K</kbd> [a][b]\n")[0].inl), "Press <kbd>K</kbd> [a][b]");
   for (const text of ["<kbd>K</kbd> [a](b) [x]{color=red} &copy; $a_b*c*$", "![a](b) \\[c\\] <b>x</b>", "[^1] @2026-12-10 [[select: a]]"]) assert.deepEqual(parseDoc(serializeDoc(para([{ text }])))[0].inl, [{ text }], text);
@@ -139,7 +139,7 @@ const FOREIGN = [
   ["- a\n\n  second paragraph\n\n      indented code\n\n- b\n", "- a\n\n  second paragraph\n\n  ```\n  indented code\n  ```\n\n- b\n"], ["1. a\n\n    ```go\n    \tx\n    ```\n2. b\n", "1. a\n\n   ```go\n   \tx\n   ```\n\n2. b\n"],
   ["- ```js\n  a\n\n  b\n  ```\n- > quote\n- # head\n- - nested\n"], ["- a\n  | x | y |\n  |---|---|\n  | 1 | 2 |\n- b\n", "- a\n\n  | x | y |\n  | --- | --- |\n  | 1 | 2 |\n\n- b\n"], ["- [ ] task\n\n      lined up after the box\n", "- [ ] task\n\n  lined up after the box\n"],
   ["a  \nb\\\nc\nd\n", "a\\\nb\\\nc d\n"], ["a<br>b<br />c\n", "a\\\nb\\\nc\n"], ["Text\n| a | b |\n|:--|--:|\n| don`t | won`t |\n| x \\| y | `p\\|q` |\n|  | |\nafter\n", "Text\n\n| a | b |\n| :--- | ---: |\n| don\\`t | won\\`t |\n| x \\| y | `p\\|q` |\n| | |\n\nafter\n"],
-  ["a | b\n- | -\n1 | 2\n", "| a | b |\n| --- | --- |\n| 1 | 2 |\n"], ["&copy; &amp; &lt;b&gt; &#169; &nbsp;x &hellip;\n", "&copy; & \\<b> © \u00a0x &hellip;\n"], ["<https://e.com/a_b> <mailto:a@b.co> <a@b.co>\n", "https://e.com/a_b [mailto:a@b.co](mailto:a@b.co) <a@b.co>\n"],
+  ["a | b\n- | -\n1 | 2\n", "| a | b |\n| --- | --- |\n| 1 | 2 |\n"], ["&copy; &amp; &lt;b&gt; &#169; &nbsp;x &hellip;\n", "© & \\<b> © \u00a0x …\n"], ["Press <kbd>K</kbd>, H<sub>2</sub>O &copy; 2 &hellip;\n", "Press <kbd>K</kbd>, H<sub>2</sub>O © 2 …\n"], ["<https://e.com/a_b> <mailto:a@b.co> <a@b.co>\n", "https://e.com/a_b [mailto:a@b.co](mailto:a@b.co) <a@b.co>\n"],
   ["snake_case *a*b **bold**text __init__ _a_b ***x*** *a **b** c* **a *b***\n", "snake_case <i>a</i>b **bold**text **init** \\_a_b **_x_** _a **b** c_ **a _b_**\n"], ["5 * 3 * 2, a*b, 2**8, ~x~, ~~~~\n", "5 \\* 3 \\* 2, a\\*b, 2\\*\\*8, ~x~, \\~\\~\\~\\~\n"],
   ["a\r\nb\r\n\r\n- c\r\n- d\r\n", "a b\n\n- c\n- d\n"], ["trailing   \n\nspaces \t\n", "trailing\n\nspaces\n"], ["+++\ntitle = \"x\"\n[params]\na = 1\n+++\n\nBody\n"], ["---\n\nnot: settings\n\n---\n"],
   ["<h1 align=\"center\">\n  <a href=\"https://e.com\"><img src=\"logo.svg\" alt=\"Logo\"></a><br>\n  Name\n</h1>\n\n<p align=\"center\"><img src='b.png' width=300 /></p>\n"], ["<br>\n\n<hr>\n\n<a name=\"top\"></a>\n"], ["<pre>\na\n\n  b\n</pre>\n"],
@@ -152,7 +152,7 @@ const FOREIGN = [
   ["[a](my file.md) [b](see this) [c]() [](d) [e](f(g)h)\n", "[a](<my file.md>) [b](see this) [c]() [](d) [e](<f(g)h>)\n"], ["\n\n   \n", ""], ["no newline at the end", "no newline at the end\n"], ["$x_1*y*z$ and $$a_b$$, $5 to $10\n"], ["term\n: definition\n", "term : definition\n"],
 ];
 
-const letters = (s) => s.replace(/&(amp|lt|gt|nbsp|#169);/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").match(/[\p{L}\p{N}]+/gu) || [];
+const letters = (s) => s.replace(/&(amp|lt|gt|nbsp|copy|hellip|#169);/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1").match(/[\p{L}\p{N}]+/gu) || [];
 
 test("Markdown in the app's own form comes back byte for byte, edited or not", () => {
   for (const md of OWN) {

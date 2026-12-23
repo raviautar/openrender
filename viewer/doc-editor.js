@@ -107,6 +107,8 @@ export function createEditor(root, opts = {}) {
       const data = escHtml(JSON.stringify(r));
       if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}"><span class="sr-only">Footnote </span>${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
       if (r.atom === "date") return `<span class="atom date" contenteditable="false" data-atom="${data}">${escHtml(prettyDate(r.value))}</span>`;
+      // An equation in the line: drawn once doc-math.js is there (its LaTeX meanwhile); a click opens it to change.
+      if (r.atom === "math") { if (!MATH) loadMath().then(drawMath); return `<span class="atom mathin" contenteditable="false" data-atom="${data}" title="${escHtml(r.tex)}">${MATH ? MATH.mathml(r.tex, { display: false }) : escHtml(r.tex)}</span>`; }
       if (r.atom === "select") return `<span class="atom sel" contenteditable="false" data-atom="${data}">${escHtml(r.options[r.selected] ?? "") || "&nbsp;"}<span class="caret">▾</span></span>`;
       // A picture in the words: no .atom, so a click on it opens no card.
       if (r.atom === "img") { const h = picHtml(r, assetUrl, `data-atom="${data}" contenteditable="false" draggable="false" class="pic-in"`); return safeHref(r.link) ? `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>` : h; }
@@ -216,6 +218,7 @@ export function createEditor(root, opts = {}) {
   }
   function drawMath() {
     for (const b of E.blocks) if (b.type === "code" && b.lang === "math") { const v = E.els.get(b.id)?.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
+    for (const el of root.querySelectorAll(".atom.mathin")) { try { el.innerHTML = MATH.mathml(JSON.parse(el.dataset.atom).tex, { display: false }); } catch {} }
   }
 
   function renderBlock(b) {

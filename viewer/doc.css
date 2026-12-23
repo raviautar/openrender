@@ -199,6 +199,11 @@ sup.fnref.flash { background: var(--accent-soft, #dbe6ff); border-radius: 3px; t
 }
 .atom.date { color: var(--doc-link); }
 .atom.sel .caret { font-size: 0.7em; color: var(--muted); }
+/* An equation in the line: drawn in its place, a click opens its LaTeX. */
+.atom.mathin { cursor: pointer; border-radius: 3px; padding: 0 1px; }
+.atom.mathin:hover { background: var(--hover, rgba(0,0,0,.05)); }
+.atom.mathin math { font-family: math; font-size: 1.1em; }
+.atom.mathin merror { color: #b42318; }
 .atom:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 
 .blk[data-type="code"] { margin: 8px 0 8px calc(var(--ind, 0) * 26px); padding: 6px 12px 12px; border-radius: 8px; background: var(--doc-code); }
