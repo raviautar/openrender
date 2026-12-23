@@ -72,7 +72,7 @@ test("an older version too heavy to work out in the time a sheet has: read in th
   later(); await me.sheet(id, { op: "cells.set", at: "B1", values: Array.from({ length: N }, () => [`=SUM(A$1:A$${N})`]) });
   later(); await me.sheet(id, { op: "cells.set", at: "B1", values: Array.from({ length: N }, () => [""]) });
   later(); await me.sheet(id, { op: "cells.set", at: "D1", values: [["later"]] });
-  const list = await me.call("GET", `${me.at(id)}/sheet/versions`), old = list.filter((v) => /B1:B3000/.test(v.changes || ""))[1]; // the formulas, before they were cleared
+  const list = await me.call("GET", `${me.at(id)}/sheet/versions`), old = list[2]; // the formulas, before they were cleared (newest first: D1, the clearing, the formulas)
   const was = process.env.OPENRENDER_SHEET_WORK_MS;
   process.env.OPENRENDER_SHEET_WORK_MS = "5";
   try {

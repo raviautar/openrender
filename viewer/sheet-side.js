@@ -22,6 +22,7 @@ import { createTidyLine } from "./sheet-tidy-line.js";
 import { leadScore } from "./sheet-lead.js";
 import { paneClip, chartZoom, HW, HH } from "./sheet-grid.js";
 import { cellDiff, spans } from "./sheet-diff.js";
+import { followOps, othersSince } from "./sheet-follow.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -691,23 +692,63 @@ export function createSide(X) {
   async function takeBack(i) {
     const v = panel?.versions?.[i], prev = panel?.versions?.[i + 1];
     if (!v || !prev) return;
-    let a, b;
-    try { [b, a] = await Promise.all([X.req("GET", `${X.base}/versions/${enc(v.id)}`), X.req("GET", `${X.base}/versions/${enc(prev.id)}`)]); } catch (e) { toast(e.message, { error: true }); return; }
+    // where the version ended in the list of moves: its cells are followed from there to where they are now
+    const end = !v.current && v.end && Number.isInteger(v.end.seq) && typeof v.end.run === "string" ? v.end : null;
+    let a, b, log;
+    try { [b, a, log] = await Promise.all([X.req("GET", `${X.base}/versions/${enc(v.id)}`), X.req("GET", `${X.base}/versions/${enc(prev.id)}`), end ? X.req("GET", `${X.base}?sheets=-&since=${end.seq}`) : null]); } catch (e) { toast(e.message, { error: true }); return; }
     if (G.viewing) X.closeVersion();
-    const live = G.model, same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null), put = new Map(), kept = new Map(), done = new Map();
-    const note = (m, d) => (m.get(d.sid) || m.set(d.sid, { name: d.name, at: [] }).get(d.sid)).at.push(d.at);
-    for (const d of cellDiff(a, b)) {
+    const live = G.model, same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null), put = new Map(), kept = new Map(), done = new Map(), then = new Map(), lost = new Map();
+    const note = (m, d, at = d.at) => (m.get(d.sid) || m.set(d.sid, { name: d.name, at: [] }).get(d.sid)).at.push(at);
+    const diffs = cellDiff(a, b), key = (d) => `${d.sid}\0${d.at}`;
+    // the moves since: [] for the version that is the sheet now, null when they can't be told (a version from before
+    // they were kept, a version put back meanwhile, too long ago)
+    let moves = v.current ? [] : null;
+    if (end && log && log.run === end.run && end.seq >= (log.from || 0)) try { moves = othersSince(log.moves || [], { seq: end.seq, by: [], also: null }); } catch { moves = null; }
+    // each cell's place now, and what it held then and after the change as it reads there (formulas follow too)
+    const at = new Map(), was = new Map(), now = new Map();
+    if (moves?.length) {
+      const bySheet = new Map();
+      for (const d of diffs) (bySheet.get(d.sid) || bySheet.set(d.sid, []).get(d.sid)).push(d);
+      const follow = (sid, cells) => { const out = {}; for (const op of followOps([{ op: "cells.put", sheet: sid, cells }], moves, live.book).ops) Object.assign(out, op.cells || {}); return out; };
+      for (const [sid, list] of bySheet) {
+        try {
+          const to = follow(sid, Object.fromEntries(list.map((d) => [d.at, { v: d.at }])));
+          for (const [t, c] of Object.entries(to)) at.set(`${sid}\0${c.v}`, t);
+          for (const [m, side] of [[was, "was"], [now, "now"]]) {
+            const placed = follow(sid, Object.fromEntries(list.map((d) => [d.at, d[side]])));
+            for (const d of list) if (at.has(key(d))) m.set(key(d), placed[at.get(key(d))] ?? null);
+          }
+        } catch { for (const d of list) at.delete(key(d)); }
+      }
+    } else if (!moves) {
+      // no telling how rows moved: a row whose other cells hold something else now is left alone
+      const other = new Set(diffs.map(key)), rows = new Map();
+      const rowsOf = (m, sid) => { const k = `${m === live ? "live" : "then"} ${sid}`; if (!rows.has(k)) { const by = new Map(); for (const [c, x] of Object.entries(m?.sheets?.[sid]?.cells || {})) { const r = parseAddr(c)?.r; if (r != null && !other.has(`${sid}\0${c}`)) (by.get(r) || by.set(r, []).get(r)).push([c, x]); } rows.set(k, by); } return rows.get(k); };
+      const differs = new Map();
+      for (const d of diffs) {
+        const r = parseAddr(d.at).r, k = `${d.sid} ${r}`;
+        if (!differs.has(k)) differs.set(k, (rowsOf(b, d.sid).get(r) || []).some(([c, x]) => !same(live.sheets[d.sid]?.cells[c], x)) || (rowsOf(live, d.sid).get(r) || []).some(([c, x]) => !same(b.sheets[d.sid]?.cells[c], x)));
+        if (!differs.get(k)) at.set(key(d), d.at);
+      }
+    }
+    if (!moves?.length && moves) for (const d of diffs) at.set(key(d), d.at);
+    for (const d of diffs) {
       const S = live.sheets[d.sid];
       if (!S) { note(kept, d); continue; }
-      const now = S.cells[d.at] ?? null;
-      if (same(now, d.now)) { (put.get(d.sid) || put.set(d.sid, {}).get(d.sid))[d.at] = d.was; note(done, d); }
-      else if (!same(now, d.was)) note(kept, d);
+      const to = at.get(key(d));
+      if (to == null) { note(lost, d); continue; }
+      const here = S.cells[to] ?? null, after = now.has(key(d)) ? now.get(key(d)) : d.now, before = was.has(key(d)) ? was.get(key(d)) : d.was;
+      if (same(here, after)) { (put.get(d.sid) || put.set(d.sid, {}).get(d.sid))[to] = before; note(done, d, to); if (to !== d.at) note(then, d); }
+      else if (!same(here, before)) note(kept, d, to);
     }
     const who = (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map(shown).map((x) => x.name).join(" and ") || "someone", whose = who === "You" ? "your" : who + "'s";
     const where = (m) => [...m.values()].map(({ name, at }) => { const b = spans(at); return `${b.length > 3 ? `${b.slice(0, 3).join(", ")} and more` : b.length > 1 ? `${b.slice(0, -1).join(", ")} and ${b.at(-1)}` : b[0]} on “${name}”`; }).join("; ");
-    const since = kept.size ? ` ${where(kept)} ${[...kept.values()].reduce((n, x) => n + x.at.length, 0) > 1 ? "were" : "was"} changed again since and stay${[...kept.values()].reduce((n, x) => n + x.at.length, 0) > 1 ? "" : "s"} as now.` : "";
-    if (!put.size) { toast(kept.size ? `Nothing taken back:${since}` : "That change is taken back already: those cells hold what they held before it."); return; }
-    if (X.apply([...put].map(([sid, cells]) => ({ op: "cells.put", sheet: sid, cells })))) X.undoToast(`Took back ${whose} change of ${day(v.at).replace(/^Today at /, "")}: ${where(done)}.${since}`);
+    const count = (m) => [...m.values()].reduce((n, x) => n + x.at.length, 0);
+    const since = kept.size ? ` ${where(kept)} ${count(kept) > 1 ? "were" : "was"} changed again since and stay${count(kept) > 1 ? "" : "s"} as now.` : "";
+    const gone = lost.size ? ` ${where(lost)} ${count(lost) > 1 ? "are" : "is"} left as now: ${moves ? `${count(lost) > 1 ? "their rows or columns were" : "its row or column was"} deleted since` : `${count(lost) > 1 ? "their rows hold" : "its row holds"} something else now, so ${count(lost) > 1 ? "they" : "it"} can't be found again`}.` : "";
+    const moved = then.size ? ` (${where(then)} then: rows or columns moved since)` : "";
+    if (!put.size) { toast(kept.size || lost.size ? `Nothing taken back:${since}${gone}` : "That change is taken back already: those cells hold what they held before it."); return; }
+    if (X.apply([...put].map(([sid, cells]) => ({ op: "cells.put", sheet: sid, cells })))) X.undoToast(`Took back ${whose} change of ${day(v.at).replace(/^Today at /, "")}: ${where(done)}${moved}.${since}${gone}`);
   }
   function versionClosed() { if (panel?.kind === "history") { panel.open = null; renderHistory(); } }
 
