@@ -158,13 +158,18 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   // A render an agent made, or changed, shows here without a reload: a look when the page is shown again or gets the
   // focus back (back from the terminal), and every little while it stays shown.
   useEffect(() => {
-    let stop = false, last = 0;
+    let stop = false, last = 0, seen: string | null = null;
     const look = async () => {
       if (stop || document.hidden || Date.now() - last < AFTER_CHANGE || Date.now() - changed.current.at < AFTER_CHANGE) return;
       last = Date.now();
       const n = changed.current.n;
+      // First how many there are and the newest change (well under a KB); the whole list (some 50 KB for 200) only when
+      // that is another.
+      const stamp = await fetch("/api/renders?stamp=1").then((x) => (x.ok ? x.text() : null)).catch(() => null);
+      if (stop || stamp == null || stamp === seen) return;
       const fresh = await fetch("/api/renders").then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (stop || !Array.isArray(fresh) || n !== changed.current.n) return;
+      seen = stamp;
       setItemsNow((list) => freshList(list, fresh as Render[], gone.current));
     };
     const shown = () => { if (!document.hidden) look(); };

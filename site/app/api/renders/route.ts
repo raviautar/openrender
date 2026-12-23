@@ -7,6 +7,8 @@ const KINDS = ["design", "doc", "whiteboard", "slides", "sheet", "data", "design
 export async function GET(request: Request) {
   const { supabase, user } = await personAndClient();
   if (!user) return Response.json({ error: "sign in first" }, { status: 401 });
+  // ?stamp: how many and the newest change, for the home looking again (renders/fresh.mjs) without every card.
+  if (new URL(request.url).searchParams.has("stamp")) return Response.json(await theHost().stamp(supabase, user), { headers: { "cache-control": "no-store" } });
   return Response.json(await theHost().list(supabase, user));
 }
 
