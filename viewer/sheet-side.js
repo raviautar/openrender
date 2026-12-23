@@ -11,6 +11,7 @@ import { chartParts, partsText } from "./sheet-chart-range.js";
 import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
+import { sameName } from "./sheet-table.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText, dateKind } from "./sheet-format.js";
@@ -264,12 +265,14 @@ export function createSide(X) {
         range = cols.map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(",");
       }
     }
-    if (d.labelCol && d.labels.length > 40) {
+    // labels that come back (four regions a month, an order a day): added up, by month over more than two months of
+    // days, else by label ("north" and "North" as one), so a chart never draws the rows of one month as its points
+    const distinct = new Set(d.labels.map(sameName)).size;
+    if (d.labelCol && (d.labels.length > 40 || distinct < d.labels.length)) {
       const first = d.vecs[0], days = [];
       for (let r = g.r1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, first.k); if (typeof sh.value === "number" && dateKind(sh.fmt) === "date") days.push(sh.value); }
-      const distinct = new Set(d.labels).size;
       if (days.length > d.labels.length / 2 && Math.max(...days) - Math.min(...days) > 62) group = "month";
-      else if (distinct <= 30 && distinct * 3 <= d.labels.length) group = "label";
+      else if (distinct <= 30 && (d.labels.length > 40 ? distinct * 3 <= d.labels.length : distinct * 2 <= d.labels.length)) group = "label";
     }
     const d2 = range !== rangeText(g) || group ? chartData(G.engine, G.sid, { range, ...(group ? { group } : {}) }, null, G.sheet()) : d;
     return { range, group, d: d2.series.length ? d2 : d };

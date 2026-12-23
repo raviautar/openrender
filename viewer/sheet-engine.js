@@ -27,7 +27,7 @@
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
-import { filteredRows, foldedLines } from "./sheet-ops.js";
+import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
 const KEY = (r, c) => r * MAX_COLS + c;
@@ -354,6 +354,19 @@ export function createEngine(model, opts = {}) {
     // the cell whose formula is worked out: text in it reads in this workbook's locale
     get here() { return standing; },
     set here(v) { standing = v; readAs(X.locale); },
+    // the rows of a pivot table's source (its fields, on one sheet, names in their first row) that add up the others: a
+    // "Q1 subtotal", a TOTAL, a SUM of the rows above (sheet-ops.js totalsRow, as charts and dashboards read them).
+    // -> Set of indexes into the data under the names, or null
+    totalsIn(refs) {
+      const one = refs[0], S = one && model.sheets?.[one.sheet];
+      if (!S || refs.some((x) => x.sheet !== one.sheet || x.r1 !== one.r1)) return null;
+      // from the sheet's first column: the word for a total often stands left of the fields a pivot reads
+      const c1 = 0, c2 = Math.max(...refs.map((x) => x.c2)), n = Math.max(...refs.map((x) => X.size(x).rows)) - 1;
+      const out = new Set();
+      for (let i = 0; i < n; i++) if (totalsRow(S, one.r1 + 1 + i, c1, c2)) out.add(i);
+      step(n);
+      return out;
+    },
     // the number format of a column's data (below its header), for what a pivot table adds up
     fmtAt: (ref) => fmtAtDep({ sid: ref.sheet, r1: ref.r1 + 1, c1: ref.c1, r2: ref.r2, c2: ref.c1 }) || null,
     // a cell's own format

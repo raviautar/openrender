@@ -4,7 +4,8 @@
 // one by one, and rows under a row of dates, are a series each. Axis steps are round numbers (1, 2, 2.5, 5 times a power of ten).
 
 import { addr, colName, colIndex } from "./sheet-formula.js";
-import { lastDataRow, filteredRows, foldedLines } from "./sheet-ops.js";
+import { lastDataRow, filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
+import { textDay, sameName, spellings } from "./sheet-table.js";
 import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
@@ -87,6 +88,14 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       if (end < r2) for (const v of mine) v.at = v.at.filter((r) => r <= end);
     }
   }
+  // rows inside that are no data: an empty row between groups, a row that adds up the rows above it ("Q1 subtotal",
+  // =SUM(D5:D16)), as the dashboard and sort read a table (viewer/sheet-table.js); not when that would leave nothing
+  if (!byRows && sheet && vecs.every((v) => v.sid === sid && v.at.length === vecs[0].at.length)) {
+    const c1 = Math.min(...vecs.map((v) => v.k)), c2 = Math.max(...vecs.map((v) => v.k));
+    const blank = (r) => vecs.every((v) => { const x = engine.value(sid, r, v.k); return x == null || x === ""; });
+    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || totalsRow(sheet, r, c1, c2)));
+    if (keep.some((k, i) => k && i >= i0)) for (const v of vecs) v.at = v.at.filter((_, i) => keep[i]);
+  }
   const n = Math.max(...vecs.map((v) => v.at.length));
   // a first column of labels: text, or dates (numbers shown as dates), when there is more than one column
   let labelCol = false;
@@ -148,15 +157,20 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   const ys = xNumbers ? series.slice(1) : series;
   const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
   const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit };
-  return chart.group && labelCol && !byRows ? grouped(out, chart.group, (i) => val(first, rowsIn[i])) : out;
+  if (!(chart.group && labelCol && !byRows)) return out;
+  // a date typed as text among the label's dates counts as that day, read the way the column writes its dates
+  const dayFmt = rowsIn.map((i) => isDate(first, i) && engine.show(first.sid, ...rc(first, i)).fmt).find(Boolean) || "";
+  const dmy = /^\W*d/i.test(dayFmt) ? true : /^\W*m/i.test(dayFmt) ? false : null;
+  return grouped(out, chart.group, (i) => { const v = val(first, rowsIn[i]); return typeof v === "string" ? textDay(v, "en-US", dmy) ?? v : v; });
 }
 
 // Thousands of rows as their sums: one bar a label (each region once, in the order they first come), or one point a month
 // (in time order, a date's month). The values of a series add up; a label with no number stays empty.
 function grouped(d, by, labelValue) {
   const keys = new Map();      // key -> {label, at}
+  const ways = by === "month" ? null : spellings(d.labels);      // "north" and "North " are North
   const keyOf = (i) => {
-    if (by !== "month") return d.labels[i] === "" ? null : [d.labels[i], d.labels[i]];
+    if (by !== "month") { const t = d.labels[i]; if (t === "" || t == null) return null; const k = sameName(t); return [k, ways.get(k) || String(t).trim()]; }
     const v = labelValue(i);
     if (typeof v !== "number") return null;
     const t = fromSerial(v);

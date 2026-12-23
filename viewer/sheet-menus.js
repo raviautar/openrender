@@ -9,6 +9,7 @@ import { detailsItems } from "./details.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
+import { tableFrom } from "./sheet-table.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, totalRowsIn } from "./sheet-ops.js";
@@ -1075,12 +1076,15 @@ export function createMenus(X) {
 
   // ---------- charts: the chart button on a range
 
+  // From one cell, the whole table it is in, as the dashboard and sort read it (viewer/sheet-table.js): from its names row,
+  // past an empty row and a subtotal to the rows of the same kind under them. A table someone made stays as it is; one
+  // the sheet made by itself while they typed doesn't stop it.
   function chartRange() {
     const g = sel();
     if (g.r1 !== g.r2 || g.c1 !== g.c2) return X.clip(g);
     const t = tableAt(G.sheet(), g.r1, g.c1);
-    if (t) return parseRange(t.range);
-    return regionAround(G.sheet(), g.r1, g.c1);
+    if (t && !t.auto && (t.own || t.name || (t.filters && Object.keys(t.filters).length) || t.sort)) return parseRange(t.range);
+    return tableFrom(G.engine, G.sid, G.sheet(), g.r1, g.c1) || (t ? parseRange(t.range) : regionAround(G.sheet(), g.r1, g.c1));
   }
   function chartMenu(anchor) {
     const P = openPop(anchor, { cls: "sx-chartmenu", above: true, width: 260 });
