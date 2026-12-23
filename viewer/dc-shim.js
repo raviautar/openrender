@@ -79,6 +79,16 @@
       if (t.attrs[k] == null) root.removeAttribute("data-" + k);
       else root.setAttribute("data-" + k, String(t.attrs[k]));
     }
+    // A deck on a design system with a display or heading face: its titles in that face. :where() so any font the
+    // deck itself gives a title still wins; decks made before have no such rule in their theme.css, so it is here.
+    var head = root.style.getPropertyValue("--font-heading"), st = document.querySelector("style[data-oa-heading]");
+    if (head && !st) {
+      st = document.createElement("style");
+      st.setAttribute("data-oa-heading", "");
+      st.textContent = ":where(.t-display, .t-h1, .t-h2, .t-h3) { font-family: var(--font-heading); }";
+      var h = document.head || root;
+      h.insertBefore(st, h.firstChild);
+    } else if (!head && st) st.remove();
   }
   try { setTweaks(window.__OPENRENDER_TWEAKS); } catch (e) {}
 

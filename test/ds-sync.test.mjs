@@ -254,3 +254,21 @@ test("a sync with nothing new writes nothing; an index that can't be read stops 
   fs.writeFileSync(file, "{ not json");
   await assert.rejects(go({ id: first.id, edits: "code" }), (e) => e.status === 409 && /isn't JSON/.test(e.message));
 }));
+
+test("what a sync keeps of the edits here is named, token by token, with the code still saying otherwise", () => inFolder(async ({ go, code }) => {
+  const { id } = await go();
+  // the accent changed here, then in the code too: mine keeps it
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "tokens.json": await recolour(id, "accent", "#0a0b0c") } });
+  code(css("#654321"));
+  const mine = await go({ edits: "mine" });
+  assert.match(colour(await tokens(id), "accent"), /#0a0b0c/);
+  assert.ok(mine.differs.some((d) => /accent/.test(d)), JSON.stringify(mine.differs));
+  // code now, with nothing new in the code: the accent still stays, and the answer says which token and why
+  const r = await go({ edits: "code" });
+  assert.match(colour(await tokens(id), "accent"), /#0a0b0c/);
+  assert.deepEqual(r.kept, ["tokens.json"]);
+  assert.ok(r.differs.length && r.differs.every((d) => /accent/.test(d)), JSON.stringify(r.differs));
+  const lines = syncLines({ ...r, found: {}, notes: [], name: "t" }, "http://x").join("\n");
+  assert.match(lines, /not as in the code: color accent/);
+  assert.match(lines, /didn't change them since the last sync/);
+}));
