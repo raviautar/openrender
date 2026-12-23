@@ -138,6 +138,50 @@ test("a growth the page showed that the sheet there doesn't make, as an agent ch
   await done();
 });
 
+test("writing over a row an agent put in a moment before, unseen here, says so with its words and puts them back on a click", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20]] }]);
+  await p.agent([{ op: "cells.set", at: "A4", values: [["Plums from the agent", 30]] }]);      // the page hasn't heard of it
+  type("A4", "Figs");
+  const said = () => [...document.querySelectorAll(".toast")].find((t) => /had just put/.test(t.textContent));
+  await until(() => said(), 5000).catch(() => {});
+  assert.match(said()?.textContent || "", /A had just put “Plums from the agent” in A4, and your edit wrote over it\./, [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+  assert.equal((await p.cells()).A4, "Figs");
+  click([...said().querySelectorAll("button")].find((b) => /Put it back/.test(b.textContent)));
+  await until(async () => (await p.cells()).A4 === "Plums from the agent", 5000).catch(() => {});
+  assert.equal((await p.cells()).A4, "Plums from the agent");
+  assert.equal((await p.cells()).B4, 30);
+  // what the page wrote over that it had seen (the agent's write heard first) is no news
+  const heard = await p.agent([{ op: "cells.set", at: "A5", values: [["Lime from the agent"]] }]);
+  heard.hear();
+  await until(() => shown("A5") === "Lime from the agent", 5000).catch(() => {});
+  for (const t of document.querySelectorAll(".toast")) t.remove?.();
+  type("A5", "Kiwi");
+  await until(async () => (await p.cells()).A5 === "Kiwi");
+  await sleep(200);
+  assert.ok(![...document.querySelectorAll(".toast")].some((t) => /“Lime from the agent”/.test(t.textContent)));
+  await done();
+});
+
+test("words an agent put in a cell while it was open here are said when what's typed there goes over them, and come back on a click", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item"], ["Apples"], ["Pears"]] }]);
+  const name = $(".sx-name"), sink = $(".sx-sink"), ta = $(".sx-editor textarea");
+  name.value = "A4"; key(name, "Enter");
+  key(sink, "Enter");
+  assert.equal($(".sx-editor").hidden, false);
+  const heard = await p.agent([{ op: "cells.set", at: "A4", values: [["Note from the agent"]] }]);
+  heard.hear();
+  await sleep(300);                                        // heard; reading the cell by the name box would close the editor
+  assert.equal($(".sx-editor").hidden, false);
+  ta.value = "Mine"; key(ta, "Enter");
+  await until(async () => (await p.cells()).A4 === "Mine", 5000).catch(() => {});
+  const said = () => [...document.querySelectorAll(".toast")].find((t) => /had just put/.test(t.textContent));
+  assert.match(said()?.textContent || "", /Someone had just put “Note from the agent” in A4, and your edit wrote over it\./);
+  click([...said().querySelectorAll("button")].find((b) => /Put it back/.test(b.textContent)));
+  await until(async () => (await p.cells()).A4 === "Note from the agent", 5000).catch(() => {});
+  assert.equal((await p.cells()).A4, "Note from the agent");
+  await done();
+});
+
 test("what is typed, and undone, on rows an agent sorted meanwhile stays with its row", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["b"], ["c"], ["a"]] }]);
   const one = await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A" }] }]);
