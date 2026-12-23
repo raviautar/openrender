@@ -58,7 +58,8 @@ function wordsOnPages(buf) {
     return f;
   };
   const tree = (n) => (/\/Type\s*\/Pages/.test(dict(n)) ? [.../\/Kids\s*\[([^\]]*)\]/.exec(dict(n))[1].matchAll(/(\d+) 0 R/g)].flatMap((k) => tree(k[1])) : [n]);
-  return tree(/\/Type\s*\/Catalog[^]*?\/Pages (\d+) 0 R/.exec(src)[1]).map((n) => {
+  // (Each page's number, at its foot, comes first in its text: left out.)
+  return tree(/\/Type\s*\/Catalog[^]*?\/Pages (\d+) 0 R/.exec(src)[1]).map((n, k) => {
     const d = dict(n), res = /\/Font\s*<<([^>]*)>>/.exec(d)?.[1] ?? "", of = new Map([...res.matchAll(/\/(\w+) (\d+) 0 R/g)].map((m) => [m[1], m[2]]));
     let f = null, out = "";
     for (const m of stream(/\/Contents (\d+) 0 R/.exec(d)[1]).matchAll(/\/(\w+) [\d.]+ Tf|<([0-9A-Fa-f]+)>(?=[^\]<>]*(?:\]|T[jJ]|<))/g)) {
@@ -66,7 +67,7 @@ function wordsOnPages(buf) {
       if (!f) continue;
       for (let k = 0, w = f.wide ? 4 : 2; k < m[2].length; k += w) out += f.map.get(parseInt(m[2].slice(k, k + w), 16)) ?? "";
     }
-    return out.replace(/\s+/g, "");
+    return out.replace(/\s+/g, "").replace(new RegExp(`^${k + 1}(?!\\d)`), "");
   });
 }
 

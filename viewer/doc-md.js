@@ -1935,7 +1935,7 @@ hr.pagebreak{border-top-style:dashed}
 // (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
 // paper: for print, "a4" or "letter": the page's size, and its number at the foot of each page.
 export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null } = {}) {
-  const pages = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:20mm 18mm 18mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
+  const pages = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:10mm 10mm 14mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
