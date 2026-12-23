@@ -7,7 +7,7 @@ const { document } = makeWindow();
 const vv = { height: 714, offsetTop: 0, scale: 1, addEventListener() {} };
 Object.defineProperty(globalThis, "navigator", { value: { userAgent: "iPhone", platform: "iPhone" }, configurable: true });
 Object.assign(globalThis, { document, window: globalThis, addEventListener() {}, innerWidth: 402, innerHeight: 714, screen: { width: 402, height: 874 }, scrollY: 0, visualViewport: vv, matchMedia: () => ({ matches: true, addEventListener() {} }), localStorage: { getItem: () => null, setItem() {} }, location: { pathname: "/", search: "", hash: "" } });
-const { keyboardUp, shownBottom, shownTop, newItems, leaveOut } = await import("../viewer/ui.js");
+const { keyboardUp, shownBottom, shownTop, newItems, leaveOut, iosSafari } = await import("../viewer/ui.js");
 const is = (innerH, height, offsetTop = 0, scrollY = 0, scale = 1) => { Object.assign(globalThis, { innerHeight: innerH, scrollY }); Object.assign(vv, { height, offsetTop, scale }); };
 
 test("New offers every type, and on a server that doesn't keep some, only the others", () => {
@@ -41,4 +41,19 @@ test("the app has no bar over the keyboard: what shows goes down to the keys", (
   is(714, 484); assert.equal(shownBottom(), 484);
   delete globalThis.__OPENRENDER_APP__;
   assert.equal(shownBottom(), 424);
+});
+
+test("an iPad's Safari (it says it is a Mac, with a touch screen) gets the same zoom guard as an iPhone's", () => {
+  const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15";
+  assert.equal(iosSafari({ userAgent: safari, maxTouchPoints: 5 }), true);      // an iPad
+  assert.equal(iosSafari({ userAgent: safari, maxTouchPoints: 0 }), false);     // a Mac
+  assert.equal(iosSafari({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 Version/27.0 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 }), true);
+  assert.equal(iosSafari({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/140.0 Mobile/15E148 Safari/604.1", maxTouchPoints: 5 }), false);
+});
+test("on a tablet the agent's card sits above a slide's tool bar, and gives way to a doc's comment sheet", async () => {
+  const fs = await import("node:fs");
+  const css = fs.readFileSync(new URL("../viewer/agent-live.css", import.meta.url), "utf8");
+  const tablet = css.slice(css.indexOf("@media (max-width: 1180px)"));
+  assert.match(tablet, /body\.slides-mode \.al-card \{ bottom: calc\(var\(--notes-h, 0px\) \+ 74px\); \}/);
+  assert.match(css, /@media \(max-width: 900px\) \{ body:is\(\.doc-card-open, \.doc-draft-kept\) \.al-card \{ display: none; \} \}/);
 });

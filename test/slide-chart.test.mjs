@@ -57,8 +57,9 @@ test("the editor gets the cells back: as typed while they still give its numbers
 
 test("the chart takes the deck's colours and font, and light words on a dark slide", () => {
   const css = ':root { --font: "Inter", sans-serif; --ink: #141a2e; --ink-2: #4a5470; --line: #dfe4ee; }';
-  assert.deepEqual(lookOf(css, "#ffffff"), { ink: "#141a2e", muted: "#4a5470", line: "#dfe4ee", font: '"Inter", sans-serif' });
+  assert.deepEqual(lookOf(css, "#ffffff"), { ink: "#141a2e", muted: "#4a5470", line: "#dfe4ee", font: '"Inter", sans-serif', bg: "#ffffff" });
   assert.equal(lookOf(css, "#1d2433").ink, "#f4f6fb");
+  assert.equal(lookOf(css, "#1d2433").bg, "#1d2433");   // the editor's preview is the slide's own dark
   assert.equal(lookOf("", null).ink, "#152038");
 });
 

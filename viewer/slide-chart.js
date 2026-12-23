@@ -70,8 +70,9 @@ export function lookOf(css, bg) {
   const v = (n) => new RegExp(`--${n}\\s*:\\s*([^;]+);`).exec(String(css || ""))?.[1]?.trim();
   const dark = /^#[0-9a-f]{6}$/i.test(bg || "") && (() => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 110; })();
   const hex = (s) => (/^#[0-9a-f]{3,8}$/i.test(s || "") ? s : null);
-  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined }
-    : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined };
+  // bg: what the chart sits on, for the editor's preview
+  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg }
+    : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined, bg: hex(bg) || hex(v("bg")) || "#ffffff" };
 }
 
 // ---------- the editor (a page only)
@@ -97,6 +98,7 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
   document.body.append(dlg);
   const $ = (s) => dlg.querySelector(s);
   const ti = $('input[name="title"]'), grid = $(".ce-grid"), look_ = $(".ce-look"), say = $(".ce-say");
+  if (look?.bg) look_.style.background = look.bg;   // the slide's own, so its words show as they will
   ti.value = title;
   const drawKinds = () => { for (const b of dlg.querySelectorAll("[data-k]")) b.setAttribute("aria-checked", String(b.dataset.k === kind)); };
   function drawGrid(focus) {

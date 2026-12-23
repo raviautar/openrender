@@ -473,13 +473,22 @@ export async function startSheet(A, ctx) {
       SY.stale = null;
       const later = () => { SY.stale = both(SY.stale, want); };
       let d;
-      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
+      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}&cells=1`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
       if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
       if (d.seq < SY.seq) { later(); continue; }   // read before an edit of ours that is in by now
       const here = (G.viewing?.liveModel || G.model).sheets;
       if (!want.all && d.moves.some((m) => m.seq > SY.base && !want.sheets.includes(m.sheet))) { SY.stale = { all: true }; continue; }   // rows of a tab we haven't read moved
       if (!want.all && d.book.sheets.some((s) => !d.sheets[s.id] && !here[s.id])) { SY.stale = { all: true }; continue; }   // a tab whose own event is still to come
+      // Only the cells changed since our last read: they go into the tabs as we have them.
+      if (d.delta) {
+        if (Object.keys(d.cells).some((sid) => !here[sid])) { SY.stale = { all: true }; continue; }
+        for (const [sid, cells] of Object.entries(d.cells)) {
+          const S = { ...here[sid], cells: { ...here[sid].cells } };
+          for (const [a, cell] of Object.entries(cells)) { if (cell) S.cells[a] = cell; else delete S.cells[a]; }
+          d.sheets[sid] = S;
+        }
+      }
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all ? d.seq || 0 : want.seq);
@@ -605,7 +614,7 @@ export async function startSheet(A, ctx) {
       const set = new Set();
       // a value this person sorts by is another one now
       const keys = Object.entries(S.mine?.tables || {}).flatMap(([id, x]) => { const t = S.tables.find((y) => y.id === id), g = t && x.sort?.length && parseRange(t.range); return g ? [{ g, cols: new Set(x.sort.map((s) => colIndex(s.col))) }] : []; });
-      for (const a of new Set([...Object.keys(old.cells), ...Object.keys(S.cells)])) if (JSON.stringify(old.cells[a]) !== JSON.stringify(S.cells[a])) set.add(a);
+      for (const a of d.delta ? Object.keys(d.cells[sid]) : new Set([...Object.keys(old.cells), ...Object.keys(S.cells)])) if (JSON.stringify(old.cells[a]) !== JSON.stringify(S.cells[a])) set.add(a);
       if (set.size > 3000) rebuild = true;
       if (sid === G.sid && keys.length && [...set].some((a) => { const p = parseAddr(a); return keys.some((k) => p.r >= k.g.r1 && p.r <= k.g.r2 && k.cols.has(p.c)); })) sortLater = true;
       touched.set(sid, set);

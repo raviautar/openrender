@@ -94,8 +94,8 @@ test("a pivot table goes out as its values, bold where it is bold, with a note n
   assert.doesNotMatch(files["xl/worksheets/sheet2.xml"].toString(), /PIVOT/);
   const back = readXlsx(buf).sheets.s2.cells;
   assert.deepEqual(back.A1, { s: { b: true }, v: "Week" });
-  assert.deepEqual(back.B2, { s: { b: true }, v: 75 });
-  assert.deepEqual(back.A3, { v: "Oct 12" });
+  assert.deepEqual(back.A2, { v: "Oct 12" });
+  assert.deepEqual(back.B5, { s: { b: true }, v: 75 });   // the Total row, under the weeks
   assert.equal(back.A7.v, "Pivot table of Sheet1!A1:C4");
 });
 
@@ -112,8 +112,9 @@ test("a PIVOT formula in an uploaded file (as Claude's sheets write one) opens a
   const back = readXlsx(buf);
   assert.deepEqual(Object.keys(back.sheets.s2.cells), ["A1"]);
   const e = createEngine(back);
-  assert.equal(e.show("s2", 1, 1).text, "15");
-  assert.equal(e.show("s2", 4, 0).text, "Oct 5");
+  // worked out again, with the Total under the rows where the file had it on top
+  assert.equal(e.show("s2", 4, 1).text, "15");
+  assert.equal(e.show("s2", 3, 0).text, "Oct 5");
   // _xludf. (Excel's mark on a function it doesn't know) is dropped
   const files2 = unzip(buf);
   files2["xl/worksheets/sheet2.xml"] = Buffer.from(files2["xl/worksheets/sheet2.xml"].toString().replace("<f>PIVOT(", "<f>_xludf.PIVOT("));

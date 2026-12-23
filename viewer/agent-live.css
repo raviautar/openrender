@@ -54,7 +54,13 @@
 body.is-sheet .al-card { bottom: calc(var(--sx-tabs-h, 34px) + 12px); }
 body.slides-mode .al-card { left: calc(var(--strip-w, 0px) + 14px); bottom: calc(var(--notes-h, 0px) + 14px); }
 /* where the middle's tool bar would run into it, above that */
-@media (max-width: 1180px) { .al-card, body.is-sheet .al-card { bottom: 74px; } }
+@media (max-width: 1180px) {
+  .al-card, body.is-sheet .al-card { bottom: 74px; }
+  /* a tablet: the slide's tool bar sits in the middle above the notes, the card goes above it */
+  body.slides-mode .al-card { bottom: calc(var(--notes-h, 0px) + 74px); }
+}
+/* a narrow doc: a comment being read or written is a sheet at the bottom, and it has that place */
+@media (max-width: 900px) { body:is(.doc-card-open, .doc-draft-kept) .al-card { display: none; } }
 body.exporting :is(.al-sign, .al-card, .al-layer), body.version-view .al-card, body.oa-embed .al-card,
 body:is(.sx-viewing, .doc-viewing-version, .play-open) .al-card, body:has(dialog[open]) .al-card { display: none; }
 @media print { .al-sign, .al-card, .al-layer, .al-box { display: none !important; } .al-mark { outline: 0 !important; background: none !important; animation: none !important; } }
@@ -107,7 +113,6 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
   .al-b > .text-btn, .al-more { display: none; }
   .al-x { grid-column: 3; grid-row: 1; margin: 0; }
   .al-b .btn { height: 40px; }
-  body.doc-draft-kept .al-card { display: none; }      /* a comment waiting to be finished has that place */
 }
 @media (pointer: coarse), (max-width: 640px) {
   .al-sign { height: 40px; }

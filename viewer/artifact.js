@@ -283,7 +283,12 @@ function versionHash() {
 function showBroken(on) {
   const b = on.broken?.();
   if (!b || SHOWN_VERSION || new URLSearchParams(location.search).has("export")) return;
-  b.follow(initBroken({ parts: b.parts, area: b.area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
+  // The panels end above the bottom tool bar: below its top the bar would hide their buttons.
+  const area = () => {
+    const a = b.area(), tb = document.querySelector("#toolbar"), t = tb && !tb.hidden && tb.offsetHeight ? tb.getBoundingClientRect().top - 8 : Infinity;
+    return { ...a, h: Math.max(0, Math.min(a.y + a.h, t) - a.y) };
+  };
+  b.follow(initBroken({ parts: b.parts, area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
 }
 
 // ---------- comments, chat and the side panel: one panel on the right at a time

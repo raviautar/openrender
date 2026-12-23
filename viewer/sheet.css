@@ -112,6 +112,7 @@ body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 360px; }
 .sx-dock.narrow { max-width: calc(100vw - 16px); }
 .sx-dock.narrow .sx-ask { font-size: 0; gap: 0; padding: 0 7px; }
 body.sx-panel-open .sx-dock, body.chat-open .sx-dock { left: calc(50% - 180px); }
+@media (min-width: 641px) { body.sx-panel-open .sx-dock.narrow, body.chat-open .sx-dock.narrow { max-width: calc(100vw - 376px); } }
 .sx-dock .icon-btn { width: 30px; height: 30px; border-radius: 8px; }
 .sx-dock .icon-btn.wide { width: auto; padding: 0 3px 0 6px; display: inline-flex; align-items: center; gap: 0; }
 .sx-dock .icon-btn .tx { font-size: 13px; min-width: 16px; text-align: center; }
