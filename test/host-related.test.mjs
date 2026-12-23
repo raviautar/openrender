@@ -51,3 +51,21 @@ test("a conversation's label: the same MCP session the same, another or none nev
   assert.match(madeIn(ctx("tok", "abc-1")), /^m[0-9a-f]{15}$/);
   assert.notEqual(madeIn(ctx("tok", "bad id\n")), madeIn(ctx("tok", "bad id\n")));
 });
+
+test("hosted: a deck sees its doc changed, though the doc was changed on another instance, and takes it in", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob");
+  const two = w.newHost(), three = w.newHost();
+  const doc = await ann.doc("Club ride", "# Club ride\n\n## The goal\n\nSixty riders by spring.\n");
+  const deck = (await ann.call("POST", `/api/artifacts/${doc}/turn-into`, { to: "slides" })).body;
+  assert.equal((await ann.call("GET", `/api/artifacts/${deck.id}/deck/doc`)).body.changes, null);
+  const tab = (await ann.call("GET", `/api/artifacts/${doc}/doc/tabs/t1`, null, two)).body;
+  assert.equal((await ann.call("PUT", `/api/artifacts/${doc}/doc/tabs/t1`, { markdown: "# Club ride\n\n## The goal\n\nSeventy riders by spring.\n\n## Food\n\nCake.\n", base: tab.hash }, two)).status, 200);
+  const c = (await ann.call("GET", `/api/artifacts/${deck.id}/deck/doc`, null, three)).body.changes;
+  assert.deepEqual([c.changed.map((x) => x.title), c.added.map((x) => x.title)], [["The goal"], ["Food"]]);
+  const plan = (await ann.call("POST", `/api/artifacts/${deck.id}/deck/doc`, { do: "plan" }, three)).body;
+  assert.equal((await ann.call("POST", `/api/artifacts/${deck.id}/deck/ops`, { ops: plan.ops }, three)).status, 200);
+  assert.equal((await ann.call("POST", `/api/artifacts/${deck.id}/deck/doc`, { do: "done", hash: plan.hash }, two)).body.ok, true);
+  assert.equal((await ann.call("GET", `/api/artifacts/${deck.id}/deck/doc`)).body.changes, null, "taken in, on every instance");
+  assert.equal((await ann.call("GET", `/api/artifacts/${deck.id}/deck`)).body.deck.slides.length, 3);
+  assert.equal((await bob.call("GET", `/api/artifacts/${deck.id}/deck/doc`)).status, 404);
+});

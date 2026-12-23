@@ -56,20 +56,21 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 }
 #layout-bar[hidden] { display: none; }
 
-/* What differs from the PowerPoint file the deck came from: one quiet line at the top of the stage (slides-imported.js). */
-.deck-imported {
+/* What differs from the PowerPoint file the deck came from (slides-imported.js), or what changed in the doc it was made
+   from (deck-follow.js): one quiet line at the top of the stage. */
+.deck-imported, .deck-from-doc {
   position: absolute; left: 50%; top: 10px; z-index: 7; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
   max-width: min(760px, calc(100% - 24px)); padding: 5px 6px 5px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
   font-size: 13px; color: var(--ink-2, var(--ink));
 }
-.deck-imported[hidden] { display: none; }
-.deck-imported .lead { color: var(--muted); }
-.deck-imported .it { min-width: 0; }
-.deck-imported .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
-.deck-imported .more { color: var(--muted); }
+.deck-imported[hidden], .deck-from-doc[hidden] { display: none; }
+.deck-imported .lead, .deck-from-doc .lead { color: var(--muted); }
+.deck-imported .it, .deck-from-doc .it { min-width: 0; }
+.deck-imported .text-btn, .deck-from-doc .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
+.deck-imported .more, .deck-from-doc .more { color: var(--muted); }
 .deck-imported-x { flex: none; width: 26px; height: 26px; margin-left: auto; }
-.deck-imported .rest { flex-basis: 100%; margin: 4px 0 2px; padding: 0; list-style: none; display: grid; gap: 4px; }
-.deck-imported .rest li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.deck-imported .rest, .deck-from-doc .rest { flex-basis: 100%; margin: 4px 0 2px; padding: 0; list-style: none; display: grid; gap: 4px; }
+.deck-imported .rest li, .deck-from-doc .rest li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 
 /* ---------- layout cards: a small drawing of each layout's parts */
 

@@ -22,6 +22,7 @@ import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
+import { docLine } from "./deck-follow.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
@@ -199,6 +200,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.after(grid, notesBox);
   stage.append(layoutBar);
   // what differs from the PowerPoint file it came from, in one line, until its ×
+  // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
+  const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
   const box = el("div", { class: "slide-box board" });
   world.append(box);
@@ -506,7 +509,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => { S.fit = false; setView(z, tx, ty); }, zoomAt, min: 0.05, max: 4,
-    skip: "#el-bar, .pop, .menu, #layout-bar, .deck-imported, input, textarea, [contenteditable]",
+    skip: "#el-bar, .pop, .menu, #layout-bar, .deck-imported, .deck-from-doc, input, textarea, [contenteditable]",
   });
   stage.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -1236,7 +1239,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || S.presenting || !current()) return;
     if (stage.classList.contains("commenting")) return;
-    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported, .in-handle, .tbl-btn")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc, .in-handle, .tbl-btn")) return;
     const w = D.toWorld(e.clientX, e.clientY);
     const onSlide = w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h;
     if (S.tool) { if (onSlide) placeTool(e, w); else setTool(null); return; }
@@ -1277,7 +1280,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("pointerdown", (e) => {
     touchAt = null;
     if (e.pointerType !== "touch" || readOnly || S.tool || S.presenting || !inside.typable || stage.classList.contains("commenting")) return;
-    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .deck-imported, .in-handle, .tbl-btn, .handle")) return;
+    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc, .in-handle, .tbl-btn, .handle")) return;
     const r = inside.screenRect(), b = stage.getBoundingClientRect();
     if (!r || inside.state.file !== curFile()) return;
     const x = e.clientX - b.left, y = e.clientY - b.top;
@@ -1314,7 +1317,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("dblclick", async (e) => {
     const w = D.toWorld(e.clientX, e.clientY);
     if (!current() || S.tool || S.presenting || w.x < 0 || w.y < 0 || w.x > S.w || w.y > S.h) return;
-    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc")) return;
     // Keys pressed from here until the words have the caret are held (End is the caret's, not the last slide's;
     // Return and a letter go into these words, not into whatever the deck's own keys would open), then typed in.
     const file = curFile(), first = S.entering;
@@ -1995,6 +1998,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   };
 
   return {
+    onOther: (evt) => fromDoc.onOther(evt),
     hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
     refresh: async () => { forget(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
     refreshIfChanged,
