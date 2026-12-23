@@ -3,8 +3,13 @@
 // a conversation (agent.mjs madeIn). The database is the in-memory stand-in (test/fake-supabase.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { register } from "node:module";
 import { hosted } from "./fake-supabase.mjs";
-import { madeIn } from "../site/lib/supabase/agent.mjs";
+
+// The site's own packages aren't installed in a fresh clone (site/node_modules): madeIn never calls the client, so a
+// stand-in for supabase-js is enough, as in host-agent.test.mjs.
+register(`data:text/javascript,${encodeURIComponent(`export const resolve = (s, c, next) => (s === "@supabase/supabase-js" ? { url: "data:text/javascript,export const createClient = () => ({});", shortCircuit: true } : next(s, c));`)}`);
+const { madeIn } = await import("../site/lib/supabase/agent.mjs");
 
 const titles = (list) => list.map((a) => a.title);
 
