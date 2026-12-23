@@ -1048,6 +1048,43 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return jsonOut(200, { ...a, basedOn });
   }
 
+  // A render's Related list (lib/http.mjs /related), from the rows: the app here holds only the renders it was asked
+  // about. What it was made from (origin.duplicatedFrom in its artifact.json), what was made from it since, what its agent
+  // session made the same day or so (session: the hosted MCP names one per conversation, x-openrender-made-in). Each look
+  // reads artifact.json out of the person's other rows, so it is narrowed by when they were made and kept a minute.
+  const relatedKept = new Map();     // "<user>/<render>" -> {at, out}
+  const RELATED_MS = 60000, RELATED_MAX = 30;
+  async function related(supabase, user, id) {
+    const key = `${user.id}/${id}`, kept = relatedKept.get(key);
+    if (kept && Date.now() - kept.at < RELATED_MS) return kept.out;
+    const { data: me, error } = await supabase.from("renders").select('id, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    if (error) throw new HostError(502, error.message);
+    if (!me) throw new HostError(404, `no artifact ${id}`);
+    let a = {};
+    try { a = JSON.parse(me.meta || "{}") || {}; } catch {}
+    const card = (r) => ({ id: r.id, type: r.kind, title: r.title, url: `/a/${encodeURIComponent(r.id)}` });
+    const holding = (k, v) => `%"${k}": "${v.replace(/[\\%_]/g, (c) => "\\" + c)}"%`;
+    const rows = (k, v, from, to) => {
+      let q = supabase.from("renders").select("id, kind, title, created_at").eq("owner_id", user.id).is("deleted_at", null).neq("id", id).gte("created_at", from);
+      if (to) q = q.lte("created_at", to);
+      return q.ilike('content->files->>"artifact.json"', holding(k, v)).order("created_at", { ascending: true }).limit(RELATED_MAX);
+    };
+    const made = Date.parse(me.created_at) || Date.now(), DAY = 86400000, iso = (t) => new Date(t).toISOString();
+    const fromId = typeof a.origin?.duplicatedFrom === "string" && ID_RE.test(a.origin.duplicatedFrom) ? a.origin.duplicatedFrom : null;
+    const session = typeof a.session === "string" && /^[\w-]{4,64}$/.test(a.session) ? a.session : null;
+    const [src, kids, mates] = await Promise.all([
+      fromId ? supabase.from("renders").select("id, kind, title").eq("id", fromId).is("deleted_at", null).maybeSingle() : { data: null },
+      rows("duplicatedFrom", id, me.created_at),
+      session ? rows("session", session, iso(made - DAY), iso(made + DAY)) : { data: [] },
+    ]);
+    for (const r of [src, kids, mates]) if (r.error) throw new HostError(502, r.error.message);
+    const from = !fromId ? null : src.data ? card(src.data) : a.origin.title ? { id: fromId, title: String(a.origin.title), type: null, url: null } : null;
+    const out = { from, made: kids.data.map(card), together: mates.data.map(card) };
+    if (relatedKept.size > 500) relatedKept.delete(relatedKept.keys().next().value);
+    relatedKept.set(key, { at: Date.now(), out });
+    return out;
+  }
+
   // The trash, last deleted first: what can still come back, and the day it goes for good.
   async function trashed(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
@@ -1146,13 +1183,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
   // designSystem: the one a design or a deck starts on, null for none; left out, the person's default.
-  async function create(supabase, user, { kind, title, designSystem } = {}) {
+  // madeIn: the agent conversation it is made in (x-openrender-made-in, for its Related list), when an agent makes it.
+  async function create(supabase, user, { kind, title, designSystem, madeIn = null } = {}) {
     const p = await personOf(user);
     if (designSystem === undefined && (kind === "design" || kind === "slides")) {
       designSystem = await defaults.get(supabase, user).then((d) => d.designSystem?.id ?? null, (e) => { console.error("renders: default", e.message); return null; });
     }
     if (designSystem) await loadAlso(supabase, user, p, designSystem);
-    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost" }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }) })));
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
@@ -1555,7 +1593,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
-          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem }));
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, madeIn: h["x-openrender-made-in"] }));
         }
         return jsonOut(405, { error: "use GET or POST" });
       }
@@ -1615,6 +1653,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           const person = await personOf(user);
           fs.mkdirSync(path.join(person.dataDir, "activity"), { recursive: true });
           fs.writeFileSync(path.join(person.dataDir, "activity", `${id}.json`), JSON.stringify(data.activity || {}));
+        }
+        if (p.startsWith("/api/") && m[2] === "/related") {
+          if (method !== "GET") return jsonOut(405, { error: "use GET" });
+          return jsonOut(200, await related(supabase, user, id));
         }
         if (p.startsWith("/api/") && m[2] === "/turn-into" && method === "POST") {
           const head = await fetchHead(supabase, user, id), no = head && cantTurnHere(head.kind, body);

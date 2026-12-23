@@ -254,8 +254,8 @@ export function detailsItems(A, opts = {}) {
   if (opts.extra?.length) items.push("-", ...opts.extra);
   const app = A.installItems?.() || [];
   if (app.length) items.push("-", ...app);
-  const others = A.together?.() || [];
-  if (others.length) items.push("-", { label: "Made together", icon: "sparkle", items: others });
+  const related = A.related?.() || [];
+  if (related.length) items.push("-", { label: "Related", icon: "link", hint: String(A.relatedCount?.() || ""), items: related });
   if (A.uses) items.push("-", { label: `Uses ${A.uses.title}`, icon: "palette", onSelect: () => { location.href = A.uses.url; } });
   if (A.synced) items.push("-", { label: `Synced from ${A.synced.name}`, icon: "refresh", disabled: true });
   if (A.basedOn) items.push("-", { label: `Based on ${A.basedOn.title}`, icon: "copy", disabled: !A.basedOn.url, onSelect: () => { location.href = A.basedOn.url; } });

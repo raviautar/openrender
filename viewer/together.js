@@ -1,6 +1,5 @@
-// Renders made together: what one agent session made, from the session its tools send (lib/store.mjs together). On a
-// render's page a small arrow beside the title goes to the others, and Details in the ··· menu lists them too. Nothing
-// shows for one that was made alone, by a person, or by an agent that names no session.
+// Renders that belong together: what one agent session made, from the session its tools send (lib/store.mjs related), and
+// what was made from what (a copy, a doc turned into a deck). The home page lists what a session made (?together=).
 
 import { api, icon, openMenu, oneOf, TYPES } from "./ui.js";
 
@@ -13,44 +12,63 @@ export function groupsOf(list) {
   return out;
 }
 
-// home(): whether the home page can show them as a list. changed(): the list came or is another one.
-export function initTogether(A, { home = () => true, changed = () => {} } = {}) {
-  if (!A.session) return { items: () => [], onEvent() {} };
-  let list = [], btn = null, timer = null;
+// A render's Related list (lib/http.mjs /related): what it was made from, what was made from it (copies, what it was
+// turned into), and what its agent session made with it. A small arrow beside the title opens it, as the title's
+// dropdown does on Claude, and Details in the ··· menu has it too. Nothing shows while it has no relations.
+// home(): whether the home page can show what a session made as a list. changed(): the list came or is another one.
+// Each render once, under the first heading it belongs to.
+export function relatedSections(r) {
+  const seen = new Set();
+  const once = (list) => (list || []).filter((a) => !seen.has(a.id) && seen.add(a.id));
+  return [
+    ["Made from", once(r?.from ? [r.from] : [])],
+    ["Made from it", once(r?.made)],
+    ["Also made in the same agent session", once(r?.together)],
+  ].filter(([, list]) => list.length);
+}
+export const relatedCount = (r) => relatedSections(r).reduce((n, [, list]) => n + list.length, 0);
 
-  const items = () => (list.length < 2 ? [] : [
-    ...list.map((a) => ({
-      label: a.title, icon: a.type, hint: a.archivedAt ? "Archived" : oneOf(a), checked: a.id === A.id,
-      onSelect: () => { if (a.id !== A.id) location.href = a.url; },
-    })),
-    ...(home() ? ["-", { label: "Show them on the home page", icon: "home", onSelect: () => { location.href = togetherUrl(A.session); } }] : []),
-  ]);
+export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
+  let rel = null, btn = null, timer = null;
+  const go = (a) => () => { if (a.url) location.href = a.url; };
+  const items = () => {
+    const out = [];
+    for (const [head, list] of relatedSections(rel)) {
+      out.push({ head });
+      for (const a of list) out.push({ label: a.title, icon: TYPES[a.type] ? a.type : "copy", hint: a.archivedAt ? "Archived" : !a.url ? "Deleted" : TYPES[a.type] ? oneOf(a) : "", disabled: !a.url, onSelect: go(a) });
+    }
+    if (rel?.together?.length && A.session && home()) out.push("-", { label: "Show them on the home page", icon: "home", onSelect: () => { location.href = togetherUrl(A.session); } });
+    return out;
+  };
   function draw() {
-    if (list.length < 2) { btn?.remove(); btn = null; return; }
+    const n = relatedCount(rel);
+    if (!n) { btn?.remove(); btn = null; return; }
     if (!btn) {
       btn = document.createElement("button");
       btn.type = "button";
       btn.id = "together-btn";
       btn.className = "icon-btn caret";
       btn.setAttribute("aria-haspopup", "menu");
-      btn.dataset.tip = "Made together";
+      btn.dataset.tip = "Related";
       btn.innerHTML = icon("down", 12);
-      btn.addEventListener("click", () => openMenu(btn, [{ head: "Made together by an agent" }, ...items()], { label: "Made together" }));
+      btn.addEventListener("click", () => openMenu(btn, items(), { label: "Related" }));
       document.querySelector(".title-wrap").after(btn);
     }
-    btn.setAttribute("aria-label", `Made together: ${list.length} renders`);
+    btn.setAttribute("aria-label", `Related: ${n} ${n === 1 ? "render" : "renders"}`);
   }
   async function load() {
     let now;
-    try { now = await api.together(A.id); } catch { return; }       // (a server from before this, or no answer: as it was)
-    if (!Array.isArray(now) || JSON.stringify(now) === JSON.stringify(list)) return;
-    list = now.filter((a) => TYPES[a.type]);
+    try { now = await api.related(A.id); } catch { return; }       // (a server from before this, or no answer: as it was)
+    if (!now || typeof now !== "object" || JSON.stringify(now) === JSON.stringify(rel)) return;
+    const known = (a) => !!a && typeof a.title === "string";
+    rel = { from: known(now.from) ? now.from : null, made: (now.made || []).filter(known), together: (now.together || []).filter(known) };
     draw();
     changed();
   }
   load();
   return {
     items,
+    count: () => relatedCount(rel),
     // Another one was made, renamed or deleted.
     onEvent(evt) { if (/^(created|deleted|renamed)$/.test(evt.type)) { clearTimeout(timer); timer = setTimeout(load, 300); } },
   };
