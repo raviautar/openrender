@@ -307,7 +307,9 @@ export function createEditor(root, opts = {}) {
         el.contentEditable = "false";
         if (b.width === "full") el.classList.add("full");
         const n = Math.max(1, ...b.rows.map((r) => r.length));
-        const rows = b.rows.map((row, ri) => `<tr>${Array.from({ length: n }, (_, ci) => {
+        // A row a comment is on: marked like commented words; a click in it opens the comment.
+        const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
+        const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ""}>${Array.from({ length: n }, (_, ci) => {
           const head = ri === 0 && b.header !== false;
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
           return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], null)}</div></${head ? "th" : "td"}>`;

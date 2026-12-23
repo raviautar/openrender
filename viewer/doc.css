@@ -311,6 +311,9 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc 
 
 .dm.cm { background: var(--doc-comment); border-bottom: 2px solid var(--doc-comment-line); border-radius: 2px; cursor: pointer; }
 .dm.cm.on { background: var(--doc-comment-on); }
+tr.dm.cm { background: none; border: 0; }
+tr.dm.cm > td, tr.dm.cm > th { background: var(--doc-comment); box-shadow: inset 0 -2px 0 var(--doc-comment-line); }
+tr.dm.cm.on > td, tr.dm.cm.on > th { background: var(--doc-comment-on); }
 ins.sg { text-decoration: none; color: inherit; box-shadow: 0 0 0 1px var(--doc-ins); background: var(--doc-ins-bg); border-radius: 2px; cursor: pointer; }
 ins.sg.on { box-shadow: 0 0 0 1.5px var(--doc-ins); }
 .dm.sg-del { text-decoration: line-through; text-decoration-color: var(--doc-del); text-decoration-thickness: 1.5px; color: var(--doc-del); cursor: pointer; }

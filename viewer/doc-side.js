@@ -202,6 +202,7 @@ export function initDocSide(ctx) {
       // (On a chart or a diagram the comment is on the whole block.)
       if (S.hideMargin && !/ on\b/.test(cls)) return;          // comments are hidden: their marks too, except of the one that is open
       if (at.bi === at.bi2 && isWhole(blocks[at.bi])) { deco(blocks[at.bi].id).marks.push({ start: 0, end: 0, cls, data: { thread } }); return; }
+      if (at.bi === at.bi2 && blocks[at.bi]?.type === "table") { deco(blocks[at.bi].id).marks.push({ start: at.start, end: at.start, cls, data: { thread }, row: at.start }); return; }
       for (let k = at.bi; k <= at.bi2; k++) {
         const b = blocks[k];
         if (!TEXT_TYPES.includes(b.type)) continue;
@@ -947,6 +948,8 @@ export function initDocSide(ctx) {
     if (!sel || sel.collapsed) { toast("Select the words to comment on"); return; }
     const B = E.blocks, txt = (i) => TEXT_TYPES.includes(B[i]?.type), len = (i) => plainOf(B[i]).length;
     let ia = E.indexOf(sel.a.bid), ib = E.indexOf(sel.f.bid);
+    // Words in a table's cell: the comment is on their row (a row can't be selected across its cells).
+    if (sel.a.cell && ia === ib && B[ia]?.type === "table") { begin(anchorSpan(B, ia, sel.a.cell[0], ia, sel.a.cell[0]), { bi: ia, start: sel.a.cell[0], bi2: ia, end: sel.a.cell[0] }, carry); return; }
     let s = sel.a.cell ? -1 : sel.a.off, e = sel.f.cell ? -1 : sel.f.off;
     // A selection that starts at the very end of a block or in one without words starts at the next words; one that
     // ends at the very start of a block (a triple click, a drag past a paragraph's end) ends at the words before.

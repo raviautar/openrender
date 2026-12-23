@@ -11,7 +11,7 @@
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
-import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
+import { anchorArt, anchorTable, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
 
@@ -329,6 +329,7 @@ export function anchorIn(blocks, bi, start, end) {
 // anchor ends at the words, or they wouldn't be found after a reload.
 export function anchorSpan(blocks, bi, start, bi2, end) {
   if (bi === bi2 && isWhole(blocks[bi])) return anchorArt(blocks, bi);
+  if (bi === bi2 && blocks[bi]?.type === "table") return anchorTable(blocks, bi, start);
   const p = (k) => plainOf(blocks[k]), has = (k, a, b) => isText(blocks[k]) && p(k).slice(a, b).trim();
   while (bi < bi2 && !has(bi, start)) { bi++; start = 0; }
   while (bi2 > bi && !has(bi2, 0, end)) { bi2--; end = p(bi2).length; }
