@@ -57,3 +57,15 @@ test("a rename keeps the card where it is; a real change later moves it by time 
   fire({ type: "changed" });
   await until(() => P.titles()[0] === "Renamed here", "first after a real edit");
 });
+
+test("deleting a folder with a folder inside says where that one goes, not that it's empty", async () => {
+  const outer = await P.call("POST", "/api/folders", { name: "Outer" });
+  await P.call("POST", "/api/folders", { name: "Inner", parent: outer.id });
+  fire({ type: "folders" });
+  await until(() => P.$$("#folder-list a").some((a) => a.textContent === "Inner"), "the folders");
+  P.click(P.$(`[data-folder-more="${outer.id}"]`));
+  P.click(button(P.$(".menu"), "Delete folder"));
+  const d = P.$("dialog.oa-dialog");
+  assert.match(d.textContent, /No render is deleted: the folder “Inner” inside it goes back to Renders\./);
+  P.click(button(d, "Cancel"));
+});
