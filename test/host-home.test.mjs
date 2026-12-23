@@ -284,7 +284,7 @@ test("the page's words for kinds and filters, a new kind included", () => {
 });
 
 test("what the page kept last time: read back, and anything odd is the default", () => {
-  const c = { types: ["doc"], pinned: true, changed: "week", sort: "opened", view: "grid" };
+  const c = { types: ["doc"], pinned: true, agent: true, changed: "week", sort: "opened", view: "grid" };
   assert.deepEqual(F.readChoice(JSON.stringify(c)), c);
   assert.deepEqual(F.readChoice(null), F.FRESH);
   assert.deepEqual(F.readChoice("{nope"), F.FRESH);
@@ -395,4 +395,17 @@ test("hosted sheet: rows put in by a save that lost are listed once, so undo on 
   const now = (await ann.call("GET", at, null, one)).body;
   assert.equal(now.run, r.body.run);
   assert.equal(now.moves.length, 1);
+});
+
+test("By an agent: only the renders whose last write was an agent's change", () => {
+  const at = "2026-12-23T10:00:00.000Z", later = "2026-12-23T12:00:00.000Z";
+  const items = [
+    { id: "a", type: "doc", title: "Plan", updatedAt: at, card: { by: { name: "Claude", at } } },
+    { id: "b", type: "doc", title: "Notes", updatedAt: later, card: { preview: null, thumbnail: null } },   // the person wrote after it: the card says no one
+    { id: "c", type: "design", title: "Poster", updatedAt: at, card: null },
+  ];
+  const shown = F.filterRenders(items, { choice: { ...F.FRESH, agent: true }, now: Date.parse(later) });
+  assert.deepEqual(shown.map((r) => r.id), ["a"]);
+  assert.equal(F.filtersOn({ ...F.FRESH, agent: true }, ["doc"]), 1);
+  assert.match(F.inWords({ ...F.FRESH, agent: true }, ["doc"]), /changed last by an agent/);
 });

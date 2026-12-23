@@ -26,6 +26,7 @@ import { openDefaults } from "./host-defaults.mjs";
 import { appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
 import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 export { TRASH_DAYS };
 
@@ -52,6 +53,16 @@ const CARD_AGAIN_MS = 60 * 60 * 1000;  // a card that couldn't be made is tried 
 // The file a card of these kinds is drawn from (lib/store.mjs preview).
 const INDEX_OF = { design: "project/canvas.json", whiteboard: "whiteboard.json" };
 const BATCHES = ".batches.json";       // which edits are in (lib/batches.mjs)
+// The agent a request comes from, by the name its connector sends (site/lib/supabase/agent.mjs); a person's page sends none.
+const savedBy = new AsyncLocalStorage();
+function agentOf(headers = {}) {
+  const v = Object.entries(headers).find(([k]) => k.toLowerCase() === "x-openrender-agent")?.[1];
+  if (typeof v !== "string" || !v || v.length > 300) return null;
+  let n = v;
+  try { n = decodeURIComponent(v); } catch {}
+  n = n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60);
+  return n || null;
+}
 const CARD_V = 3;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
@@ -1293,6 +1304,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!a) return null;
     const card = { v: CARD_V, preview: a.preview ?? null, thumbnail: null };
     if (a.thumbnail && typeof a.thumbnail === "object") { const { url, ...t } = a.thumbnail; card.thumbnail = t; }
+    // The job it came from (an agent's session), and the agent whose request this save is: Your renders says "Claude"
+    // on it, and can pick one job's renders together. Every save writes the card again, so a person's edit after the
+    // agent's takes the name off. In the card, so no column is needed for it.
+    if (typeof a.session === "string") card.job = a.session;
+    const by = savedBy.getStore();
+    if (by) card.by = { name: by, at: new Date().toISOString() };
     return fitCard(card);
   }
 
@@ -1841,7 +1858,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   return {
     // The site's way in and everything else that acts for a person: each kept in that person's folder.
-    handle: (request, ctx) => as(ctx.user, () => handle(request, ctx)),
+    handle: (request, ctx) => as(ctx.user, () => savedBy.run(agentOf(request.headers), () => handle(request, ctx))),
     list: (supabase, user) => as(user, () => list(supabase, user)),
     stamp: (supabase, user) => as(user, () => stamp(supabase, user)),
     trashed: (supabase, user) => as(user, () => trashed(supabase, user)),
