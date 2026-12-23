@@ -1115,7 +1115,10 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
   const L = pal(light, false), D = pal(dark || light, true);
   const fams = Object.values(model.type.families);
   const serif = fams.find((s) => /serif/i.test(s) && !/sans-serif/i.test(s)) || null;
-  const sans = fams.find((s) => s !== serif && !/mono/i.test(s)) || fams.find((s) => s !== serif) || serif;
+  // The words' face: one the system calls body, text or sans, before any other that isn't a display or a heading face.
+  const named = Object.entries(model.type.families).find(([k, s]) => /body|text|base|sans|copy/i.test(k) && !/mono/i.test(s))?.[1];
+  const plain = Object.entries(model.type.families).find(([k, s]) => s !== serif && !/mono/i.test(s) && !/display|head|title/i.test(k))?.[1];
+  const sans = named || plain || fams.find((s) => s !== serif && !/mono/i.test(s)) || fams.find((s) => s !== serif) || serif;
   const body = model.type.groups.flatMap((g) => g.styles).find((s) => /body|text|base|paragraph/i.test(s.name));
   const radius = model.radius.find((r) => /md|medium|card|default|base/i.test(r.name)) || model.radius[Math.floor(model.radius.length / 2)];
   const look = { system: { name, ...(id ? { designSystem: id } : {}) }, light: L, dark: D };
