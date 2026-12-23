@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A doc's Word file has its open comments as Word's own comments, on the same words, with their replies (and comes back in with them); a comment whose words are no longer in the doc is named in what the file left out.
 - An agent's find and replace in a doc that starts or ends inside **bold**, _italic_, ~~struck~~ or `code` is refused with what to do instead, rather than leaving the other half of the mark on the page as words ("The **Q").
 - A doc's Markdown export writes a table anew, with its pipes escaped, when a | in a cell's code or link only stayed in its cell by OpenRender's own reading: GitHub and other readers now see the same columns.
 - A Word file into a doc keeps its equations as equations: fractions, roots, sums, matrices, cases, accents and the rest come in as the doc's LaTeX (alone in their line as an equation block, among words between dollars), so a doc out to Word and back has the same equations. Also from Word: nested checklists keep their levels, x² and H₂O stay raised and lowered (as ² and ₂), text Word shows in capitals comes in in capitals, and signs from the Symbol and Wingdings fonts (✓, α) come in as those signs; one with no letter like it is named as left out.
