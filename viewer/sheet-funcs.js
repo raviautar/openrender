@@ -371,10 +371,11 @@ def("FILTER", "range, condition, [if_empty]", "The rows where the condition hold
 // kind: "rows" (a row field), a summary of a value field ("sum", "count", "counta", "countunique", "average", "min",
 // "max", "percent"), "filter" (a field that only filters), "cols" (a column field, in place of the first argument).
 // After a field, its options as pairs too: "order" "asc" | "desc" (a row or column field), "by" "week" | "month" |
-// "quarter" | "year" (a row or column field of dates: one row or column per week, month, quarter or year), "sort" "asc" | "desc" (rows
-// by this value), "heading" "text" (the header's words), and on a filter "keep" {values} or "match" "condition".
-// Each range is one column of the data with its header in the first cell. The result: a header row, a bold Total row,
-// then one row per value of the row fields; with a column field, the total column then one column per value of it.
+// "quarter" | "year" (a row or column field of dates: one row or column per week, month, quarter or year), "sort" "asc" |
+// "desc" (rows by this value), "heading" "text" (the header's words), and on a filter "keep" {values} or "match"
+// "condition". Each range is one column of the data with its header in the first cell. The result: a header row, one row
+// per value of the row fields, then a bold Total row under them (where Excel and Google Sheets have it); with a column
+// field, the total column then one column per value of it.
 
 export const PIVOT_VALUE_KINDS = ["sum", "count", "counta", "countunique", "average", "min", "max", "percent"];
 const PIVOT_OPTS = ["order", "sort", "heading", "keep", "match", "by"];
@@ -511,19 +512,19 @@ export function pivotCompute(a, X) {
     const byCol = (idx) => { const at = ckeys.map(() => []); for (const i of idx) at[place.get(pkey(col.data[i] ?? null))].push(i); return at; };
     X.step((list.length + 2) * (ckeys.length + lead.length) * 10);
     out.push([...lead, v.heading || pivotLabel(v.kind, toStr(v.head, X.locale)), ...ckeys.map((k) => (k == null ? "" : k))]);
-    out.push([...pad("Total"), agg(v, rowsIn, grands[0]), ...byCol(rowsIn).map((idx) => agg(v, idx, grands[0]))]);
     if (rowsF.length) for (const g of list) out.push([...g.keys, agg(v, g.idx, grands[0]), ...byCol(g.idx).map((idx) => agg(v, idx, grands[0]))]);
+    out.push([...pad("Total"), agg(v, rowsIn, grands[0]), ...byCol(rowsIn).map((idx) => agg(v, idx, grands[0]))]);
     colFmt = [...rowsF.map(fmtOf), ...Array(ckeys.length + 1).fill(valFmt(v))];
     headFmt = [...lead.map(() => null), null, ...ckeys.map(() => fmtOf(col))];
   } else {
     out.push([...lead, ...valsF.map((f) => f.heading || pivotLabel(f.kind, toStr(f.head, X.locale)))]);
-    if (valsF.length || !rowsF.length) out.push([...pad("Total"), ...valsF.map((f, k) => agg(f, rowsIn, grands[k]))]);
     if (rowsF.length) for (const g of list) out.push([...g.keys, ...valsF.map((f, k) => agg(f, g.idx, grands[k]))]);
+    if (valsF.length || !rowsF.length) out.push([...pad("Total"), ...valsF.map((f, k) => agg(f, rowsIn, grands[k]))]);
     colFmt = [...(rowsF.length ? rowsF.map(fmtOf) : [null]), ...valsF.map(valFmt)];
     headFmt = colFmt.map(() => null);
   }
   for (const row of out) for (let c = 0; c < row.length; c++) if (row[c] === undefined) row[c] = null;
-  out.meta = { pivot: true, bold: valsF.length || !rowsF.length ? 2 : 1, colFmt, headFmt };
+  out.meta = { pivot: true, bold: 1, total: valsF.length || !rowsF.length ? out.length - 1 : -1, colFmt, headFmt };
   return out;
 }
 def("PIVOT", "column_field, kind, range, [kind, range, …]", "A pivot table: row fields, values summed (or counted, averaged…) and filters, with a Total row.", (a, X) => pivotCompute(a, X));

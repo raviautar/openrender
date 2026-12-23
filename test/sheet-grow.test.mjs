@@ -15,9 +15,11 @@ function book(more = []) {
     { op: "pivot.add", from: "Sheet1!A1:C5", rows: ["Region"], values: [{ field: "Amount", by: "sum" }] }, ...more]);
   return m;
 }
+// the pivot's Total row, under its groups
+const totalRow = (e, pid) => { let r = 1; while (r < 50 && e.value(pid, r, 0) !== "Total") r++; return r; };
 const seen = (m) => {
   const e = createEngine(m), S = m.sheets.s1, pid = m.book.sheets.at(-1).id;
-  return { table: S.tables[0].range, sum: e.value("s1", 0, 4), part: e.value("s1", 0, 5), chart: S.charts[0].range, cf: S.cf[0].range, name: m.book.names.Amounts, pivot: e.value(pid, 1, 1) };
+  return { table: S.tables[0].range, sum: e.value("s1", 0, 4), part: e.value("s1", 0, 5), chart: S.charts[0].range, cf: S.cf[0].range, name: m.book.names.Amounts, pivot: e.value(pid, totalRow(e, pid), 1) };
 };
 const grown = (sum, last = 6) => ({ table: `A1:C${last}`, sum, part: 90, chart: `B1:C${last}`, cf: `C2:C${last}`, name: `Sheet1!$C$2:$C$${last}`, pivot: sum });
 
