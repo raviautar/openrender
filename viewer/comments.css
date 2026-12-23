@@ -53,6 +53,8 @@ body.pin-moving, body.pin-moving * { cursor: grabbing !important; }
 .pin.draft.kept { pointer-events: auto; opacity: 0.8; outline: 2px dashed var(--pin); outline-offset: 2px; }
 .c-card[hidden] { display: none; }
 .pin.resolved { opacity: 0.55; }
+/* on words that are gone from the slide: where they were, faded (its card says so) */
+.pin.gone { opacity: 0.55; outline: 2px dashed var(--muted); outline-offset: 2px; }
 .pin-agent {
   position: absolute; right: -7px; top: -7px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
   background: var(--agent); color: #fff; border: 1.5px solid var(--surface);

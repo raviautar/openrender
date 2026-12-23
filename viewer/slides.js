@@ -24,6 +24,7 @@ import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
+import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -188,7 +189,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   strip.append(stripList);
   const notesBox = el("div", { id: "slide-notes" });
   const notesTa = el("textarea", { "aria-label": "Speaker notes", placeholder: "Speaker notes. Never shown on the slide.", spellcheck: "true", maxlength: MAX_NOTES });
-  notesBox.append(notesTa);
+  // A quiet line over the notes when the slide's words changed since they were made (viewer/slide-said.js).
+  const notesSaid = el("div", { class: "notes-changed", role: "status", hidden: "" });
+  notesBox.append(notesSaid, notesTa);
   const grid = el("div", { id: "slide-grid", hidden: "" });
   const layoutBar = el("div", { id: "layout-bar", hidden: "" });
   // In the page as it reads: the strip, the slide, its notes.
@@ -796,7 +799,40 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (document.activeElement === notesTa && notesFor === s?.id) return;
     notesFor = s?.id ?? null;
     notesTa.value = s?.notes || "";
+    sayChanged(s);
   }
+  // Notes made from a doc that no longer say what the slide says: told, quietly, with one click to take the new words
+  // in. Notes somebody typed in are never written over: the new words go at their end.
+  let saidFor = null;
+  async function sayChanged(s) {
+    const ask = saidFor = {};
+    const html = s?.notesFrom && !readOnly ? await textOf(s.file).catch(() => null) : null;
+    if (ask !== saidFor) return;
+    const c = s && html != null && current()?.id === s.id ? notesChanged(s, html) : null;
+    notesSaid.hidden = !c;
+    if (!c) { notesSaid.replaceChildren(); return; }
+    const q = (t) => `“${t.length > 60 ? t.slice(0, 59).trimEnd() + "…" : t}”`;
+    const more = (n) => (n > 1 ? ` and ${n - 1} more` : "");
+    const line = !c.typed ? "The slide changed since these notes were made."
+      : c.added.length ? `New on the slide since these notes: ${q(c.added[0])}${more(c.added.length)}.`
+      : `${q(c.gone[0])}${more(c.gone.length)} ${c.gone.length > 1 ? "aren't" : "isn't"} on the slide any more.`;
+    const take = !c.typed ? "Take the new words in" : c.added.length ? "Add to the notes" : null;
+    notesSaid.innerHTML = `<span>${esc(line)}</span>${take ? `<button type="button" class="text-btn" data-do="take">${esc(take)}</button>` : ""}<button type="button" class="text-btn" data-do="keep">Keep the notes</button>`;
+    notesSaid.dataset.slide = s.id;
+  }
+  notesSaid.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-do]");
+    const s = b && slides().find((x) => x.id === notesSaid.dataset.slide);
+    if (!s) return;
+    const take = b.dataset.do === "take";
+    await run(async () => {
+      const html = await textOf(s.file, { fresh: true });
+      if (!notesChanged(s, html)) return [];
+      return [{ op: "slide.update", slide: s.id, ...(take ? takeNewWords(s, html) : keepNotes(s, html)) }];
+    }, take ? "Take the new words in" : "Keep the notes");
+    notesFor = null;
+    renderNotes();
+  });
   notesTa.addEventListener("input", () => {
     const s = current();
     if (!s || readOnly) return;
@@ -1151,7 +1187,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const s = slides()[indexOf(from)];
       if (!s) return null;
       const html = await textNow(s.file);
-      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
+      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.notesFrom ? { notesFrom: s.notesFrom } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
     }, "Duplicate slide", { refused: "Couldn't duplicate the slide" });
     if (j) go(indexOf(id));
   }
@@ -1894,6 +1930,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   // ---------- what the page around it uses
 
+  // A question to a slide's frame (dc-shim.js), its answer or null after two seconds.
+  function askFrame(file, type, data) {
+    const win = D.frameWindow(file);
+    if (!win) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const req = "d" + randomId(6);
+      const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
+      const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
+      addEventListener("message", h);
+      win.postMessage({ source: "oa-host", type, req, ...data }, "*");
+    });
+  }
+  async function infoAt(file, x, y) {
+    const path = await askFrame(file, "hit", { x, y });
+    return path ? askFrame(file, "info", { path }) : null;
+  }
+
   const host = {
     kind: "slides", stage,
     get readOnly() { return readOnly; },
@@ -1913,19 +1966,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     hit: (w) => (current() && S.view === "one" && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h ? { board: curFile() } : null),
     // The element at a point of a slide, in words: Heading "Q3 in one line".
     async describeAt(file, x, y) {
-      const win = D.frameWindow(file);
-      if (!win) return null;
-      const ask = (type, data) => new Promise((resolve) => {
-        const req = "d" + randomId(6);
-        const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
-        const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
-        addEventListener("message", h);
-        win.postMessage({ source: "oa-host", type, req, ...data }, "*");
-      });
-      const path = await ask("hit", { x, y });
-      if (!path) return null;
-      const info = await ask("info", { path });
+      const info = await infoAt(file, x, y);
       return info ? describeSlideEl(info) : null;
+    },
+    // The words a comment at a point is on, and where on them: {words, ex, ey} from the element's top left, so the
+    // comment follows them (findWords).
+    async wordsAt(file, x, y) {
+      const info = await infoAt(file, x, y);
+      const words = String(info?.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      return words && info.rect ? { words, ex: Math.round((x - info.rect.x) * 10) / 10, ey: Math.round((y - info.rect.y) * 10) / 10 } : null;
+    },
+    // Where those words are on the slide shown now: {x, y, w, h}, null when they're gone, undefined when it can't be
+    // told (another slide, a frame not drawn yet).
+    async findWords(file, words, x, y) {
+      if (file !== curFile() || S.view !== "one" || !D.frameWindow(file)) return undefined;
+      const r = await askFrame(file, "find", { words, x, y });
+      return r ? r.found : undefined;
     },
     // A comment's area is on the slide shown: what of the rectangle lies beside it doesn't count (comment-area.js).
     areas: () => (current() && S.view === "one" ? [{ board: curFile(), box: { x: 0, y: 0, w: S.w, h: S.h } }] : []),

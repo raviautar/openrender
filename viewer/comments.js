@@ -167,10 +167,36 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     return { kind: "canvas", it: null };
   }
 
+  // A comment on a slide's words follows them (host.findWords): where they are now, or that they're gone (its pin
+  // stays where it was, faded, and its card says so, as a doc's does). Looked for again whenever the page is drawn.
+  const followed = new Map();    // thread id -> {x, y, gone?, key: the anchor it was found for}
+  const keyOf = (a) => JSON.stringify([a.board, a.words, a.x, a.y, a.ex, a.ey]);
+  let following = 0;
+  async function follow() {
+    if (!host.findWords) return;
+    const run = ++following, cur = host.pageId();
+    const list = threads.comments().filter((t) => t.anchor?.board && t.anchor.words && !(t.anchor.w > 0) && pageOfThread(t) === cur && C.moving?.tid !== t.id);
+    let changed = false;
+    for (const t of list) {
+      const a = t.anchor, ex = Number(a.ex) || 0, ey = Number(a.ey) || 0;
+      const r = await host.findWords(a.board, a.words, a.x - ex, a.y - ey).catch(() => undefined);
+      if (run !== following) return;
+      if (r === undefined) continue;
+      const v = r ? { x: r.x + Math.max(0, Math.min(ex, r.w)), y: r.y + Math.max(0, Math.min(ey, r.h)) } : { x: a.x, y: a.y, gone: true };
+      v.key = keyOf(a);
+      const was = followed.get(t.id);
+      if (!was || was.key !== v.key || was.x !== v.x || was.y !== v.y || !!was.gone !== !!v.gone) { followed.set(t.id, v); changed = true; }
+    }
+    if (changed) { renderPins(); renderPop(); }
+  }
+  const goneFrom = (t) => { const f = followed.get(t.id); return !!f?.gone && f.key === keyOf(t.anchor || {}); };
+
   function pointOf(t) {
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
     const a = t.anchor || { x: 0, y: 0 };
     const { kind, it } = anchorTarget(t);
+    const f = it && followed.get(t.id);
+    if (f && f.key === keyOf(a)) return { x: it.x + f.x, y: it.y + f.y };
     if (it) return { x: it.x + a.x, y: it.y + a.y };
     if (kind !== "canvas") return a.cx != null ? { x: a.cx, y: a.cy } : null;
     return { x: a.x, y: a.y };
@@ -235,6 +261,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         // Its area shows while the mouse is on the pin.
         el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { C.peek = t.id; placeArea(); } });
         el.addEventListener("pointerleave", () => { if (C.peek === t.id) { C.peek = null; placeArea(); } });
+        // Got to by Tab while off the screen: the view goes there, so the ring and the pin are seen.
+        el.addEventListener("focus", () => {
+          const now = threads.thread(t.id), p = now && pointOf(now), s = p && host.toScreen(p.x, p.y);
+          if (s && host.kind !== "slides" && el.matches(":focus-visible") && !(s.x >= 0 && s.y >= PIN && s.x <= stage.clientWidth && s.y <= stage.clientHeight)) host.centerOn(p.x, p.y);
+        });
         layer.append(el);
         pins.set(t.id, el);
       }
@@ -250,6 +281,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         el.setAttribute("aria-label", `Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
       }
     }
+    for (const t of threads.comments()) pins.get(t.id)?.classList.toggle("gone", goneFrom(t));
     for (const [tid, el] of pins) if (!want.has(tid)) { el.remove(); pins.delete(tid); }
     place();
   }
@@ -410,7 +442,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!an.board) return false;
     try {
       if (an.w > 0 && host.describeArea) { const list = await host.describeArea(an.board, an); if (list?.length) { an.inside = list; return true; } }
-      else if (!an.element && host.describeAt) { const el = await host.describeAt(an.board, an.x, an.y); if (el) { an.element = el; return true; } }
+      else {
+        let found = false;
+        if (!an.element && host.describeAt) { const el = await host.describeAt(an.board, an.x, an.y); if (el) { an.element = el; found = true; } }
+        if (!an.words && host.wordsAt) { const w = await host.wordsAt(an.board, an.x, an.y); if (w) { Object.assign(an, w); found = true; } }
+        return found;
+      }
     } catch {}
     return false;
   }
@@ -584,6 +621,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     // On a slide, the element at the point, in words, for the agent (slides.js).
     if (anchor.board && !anchor.element && host.describeAt) {
       host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) { anchor.element = el; saveDraft(); } }).catch(() => {});
+    }
+    // ...and the words it is on, so it follows them when they move or change (findWords).
+    if (anchor.board && !anchor.words && host.wordsAt) {
+      host.wordsAt(anchor.board, anchor.x, anchor.y).then((w) => { if (w) { Object.assign(anchor, w); saveDraft(); } }).catch(() => {});
     }
   }
 
@@ -854,7 +895,8 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     } else msgs.innerHTML = html0;
     msgs.scrollTop = keepScroll;
     const status = card.querySelector(".c-status");
-    const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>` : "";
+    const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
+      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>` : "";
     status.innerHTML = html;
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
@@ -1135,12 +1177,13 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.draft && !C.draft.kept && dp != null && dp !== cur) keepDraft();
     if (cur !== lastPage) { lastPage = cur; if (C.hover) setHover(null); }
     renderPins();
-    if (!how?.moving) renderPanel();      // the list doesn't change while something is dragged
+    if (!how?.moving) { renderPanel(); follow(); }      // the list doesn't change while something is dragged
   });
   threads.subscribe(() => {
     for (const [tid, an] of moved) { const t = threads.thread(tid); if (t) t.anchor = an; }
     renderPins(); renderPop(); renderPanel();
     agentSpoke();
+    follow();
   });
 
   // What an agent says on a comment while the page is open is said here too, with its words, and Open goes to it:

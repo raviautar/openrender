@@ -712,6 +712,34 @@
   }
 
   // The deepest element at a point, an svg as a whole.
+  // The element whose words are these (a comment on them follows them, viewer/comments.js): the same words, else the
+  // most like them (half their words or more in common), the one nearest x, y of those. {found: its rect or null}.
+  function findWords(want, x, y) {
+    var norm = function (s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); };
+    var toks = function (s) { return s.split(/[^\p{L}\p{N}]+/u).filter(Boolean); };
+    var w = norm(want).slice(0, 400), wt = toks(w);
+    if (!w) return { found: null };
+    var like = function (t) {
+      if (t === w) return 1;
+      var tt = toks(t), have = {}, n = 0, i;
+      for (i = 0; i < wt.length; i++) have[wt[i]] = (have[wt[i]] || 0) + 1;
+      for (i = 0; i < tt.length; i++) if (have[tt[i]] > 0) { have[tt[i]]--; n++; }
+      return tt.length + wt.length ? (2 * n) / (tt.length + wt.length) : 0;
+    };
+    var best = null, all = document.body.querySelectorAll("*"), most = Math.min(all.length, MAX_NODES);
+    for (var i = 0; i < most; i++) {
+      var el = all[i];
+      if (SKIP[el.tagName.toUpperCase()] || el.ownerSVGElement || !(isLeaf(el) || /^(P|LI|H[1-6]|TD|TH|BLOCKQUOTE|FIGCAPTION)$/.test(el.tagName))) continue;
+      var t = norm(words(el, 600)).slice(0, 400);
+      if (!t) continue;
+      var s = like(t);
+      if (s < 0.5) continue;
+      var r = rectOf(el), d = Math.hypot(r.x - x, r.y - y);
+      if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) <= 1e-9 && d < best.d)) best = { s: s, d: d, r: r };
+    }
+    return { found: best ? best.r : null, same: !!best && best.s === 1 };
+  }
+
   function hit(x, y) {
     var el = document.elementFromPoint(x, y);
     if (!el || el === document.body || el === document.documentElement) return null;
@@ -749,6 +777,7 @@
         case "drawn": out = drawn(m.x, m.y); break;
         case "tree": out = tree(); break;
         case "info": out = info(m.path); break;
+        case "find": out = findWords(m.words, m.x, m.y); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
         case "words": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? words(el, 48) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;

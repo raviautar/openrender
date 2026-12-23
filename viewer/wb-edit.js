@@ -1636,6 +1636,8 @@ export function initBoardEdit(D) {
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
     ];
     if (D.readOnly) return items;
+    // (Return goes into a section by keyboard: its title is renamed here.)
+    if (ids.length === 1 && item(id)?.kind === "section" && !locked) items.push({ label: "Rename", icon: "edit", onSelect: () => startEdit(id) });
     items.push(
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !readClip(), onSelect: () => paste() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
