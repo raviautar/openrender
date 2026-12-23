@@ -13,36 +13,36 @@ export default function Local() {
       <PageHero
         hero={{
           eyebrow: "OpenRender · local",
-          title: "Your laptop.",
-          italic: "Your rules.",
-          sub: "Run OpenRender as one tiny Node process on 127.0.0.1. No account, no npm packages, no phoning home. Every render is a folder of plain files you can read, diff and keep forever.",
+          title: "Run it locally",
+          sub: "One Node process on 127.0.0.1. No account and no npm dependencies. Every render is a folder of plain files you can read, diff and back up.",
           primary: { label: "Install guide", href: "/install" },
-          secondary: { label: "View on GitHub", href: GITHUB },
-          note: "Node 20 or later · MIT licensed · works on a plane",
+          secondary: { label: "Code on GitHub", href: GITHUB },
+          note: "Node 20 or later · MIT licence",
           image: { src: "/media/gallery.webp", w: 1440, h: 757, alt: "localhost:4321" },
         }}
       />
       <Blocks
         blocks={[
-          { type: "code", eyebrow: "Quick start", title: "Two lines in Claude Code", body: "Then ask for something fun. Your agent replies with a link like localhost:4321/a/5fKq2.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
+          { type: "code", eyebrow: "From a clone", title: "Three commands", body: "Then open localhost:4321. The install guide has the lines that connect Claude Code or Codex to it.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs" },
           {
             type: "grid",
-            eyebrow: "Why local",
-            title: "Small, quick and",
-            italic: "entirely yours",
+            title: "What you get",
             cols: 3,
             items: [
-              { icon: "file", title: "Plain files", body: "JSON, HTML and Markdown under data/. Back it up, put it in git, print it out if you must." },
-              { icon: "plug", title: "Any agent", body: "MCP for Claude Code, Claude Desktop, Cursor and Codex. A CLI and plain HTTP for your scripts." },
-              { icon: "bolt", title: "Live", body: "Every write pops up on the open page right away. Even edits straight to the files." },
-              { icon: "comment", title: "Comments", body: "Pin a comment, nudge your agent, and it replies right there." },
-              { icon: "history", title: "Versions", body: "Every type keeps its history, so a bad idea is one click from undone." },
-              { icon: "lock", title: "Nothing leaves", body: "Binds to 127.0.0.1 only. No telemetry, no peeking." },
+              { icon: "file", title: "Plain files", body: "JSON, HTML and Markdown under ~/.openrender/data." },
+              { icon: "plug", title: "Any MCP client", body: "The MCP server is mcp/server.mjs. Scripts can use the CLI or plain HTTP." },
+              { icon: "lock", title: "Stays on your machine", body: "It binds to 127.0.0.1 only. No telemetry." },
             ],
           },
-          { type: "split", eyebrow: "Whiteboards", title: "Plans your agent", italic: "lays out", body: "Stickies, shapes, sections, arrows, tables, stickers and pictures, on pages and subpages, with a shared timer for good measure.", image: { src: "/media/whiteboard.webp", w: 1440, h: 757, alt: "A whiteboard" } },
-          { type: "split", eyebrow: "Sheets", title: "A formula engine,", italic: "in your browser", body: "Tables, filters, charts, pivot tables and conditional formats. Excel and CSV in and out.", image: { src: "/media/sheet.webp", w: 1440, h: 757, alt: "A sheet" }, flip: true },
-          { type: "cta", title: "Rather not run it yourself?", italic: "We'll host it.", body: "Same app, same formats, kept online and only visible to you.", primary: { label: "Start free", href: "/signup" }, secondary: { label: "Hosted vs local", href: "/hosted-vs-local" } },
+          { type: "compare", title: "Hosted or local", cols: ["Hosted", "Local"], rows: [
+            ["Setup", "Sign in", "Node 20 or later and a clone"],
+            ["Where renders live", "Your account, private to you", "~/.openrender/data on your disk"],
+            ["Open from anywhere", "Yes", "Where OpenRender runs"],
+            ["Works offline", "No", "Yes"],
+            ["Account", "Yes, with no password", "None"],
+            ["Connect your agent", "A token and one command", "The plugin or the local MCP server"],
+            ["Price", "Free while in beta", "Free, MIT licence"],
+          ] },
         ]}
       />
     </>

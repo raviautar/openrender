@@ -26,7 +26,7 @@ claude mcp add --transport http openrender ${SITE}/api/mcp \\
 
 ## Docs
 
-${["install", "agent-guide", "docs"].map(doc).join("\n")}
+${["install", "docs"].map(doc).join("\n")}
 - [Agent skill](${GITHUB}/blob/main/skills/openrender/SKILL.md): the loop and the tools, then one skill per type.
 - [What's new](${SITE}/whats-new): every release, newest first.
 
@@ -36,6 +36,6 @@ ${["about", "privacy", "terms"].map(doc).join("\n")}
 
 ---
 
-${pageMarkdown("agent-guide")}`;
+${pageMarkdown("install")}`;
   return new Response(body, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } });
 }
