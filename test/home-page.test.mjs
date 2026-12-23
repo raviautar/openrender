@@ -292,14 +292,14 @@ test("a PowerPoint file dropped on the page is a deck, opened straight away; oth
   assert.ok(at, "its page opens");
   const made = await call("GET", `/api/artifacts/${at[1]}`);
   assert.deepEqual([made.type, made.title], ["slides", "Review"]);
-  for (const [name, says] of [["old.ppt", /Save it as a PowerPoint file/], ["old.xls", /Save it as an Excel workbook/], ["notes.txt", /Only an Excel file \(\.xlsx\), a CSV, a PowerPoint file/]]) {
+  for (const [name, says] of [["old.ppt", /Not imported: save it as a PowerPoint file/], ["old.xls", /Not imported: save it as an Excel workbook/], ["data.xyz", /Not imported: OpenRender doesn't bring in \.xyz files/]]) {
     drop(new File(["x"], name));
     await until(() => $$(".toast").some((t) => says.test(t.textContent)), name);
   }
   const { open } = await import("../viewer/palette.js");
   open({});
   type($("dialog.palette input"), "import");
-  await until(() => $$("dialog.palette .pal-row").filter((r) => /^Import (a|Excel or CSV)/.test(r.textContent.trim())).length === 4, "every way in");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /^Import (a|Excel or CSV)/.test(r.textContent.trim())).length === 5, "every way in, a folder too");
   $("dialog.palette").close();
   gone.length = 0;
   drop(new File(["# Dropped\n\nHello.\n"], "dropped.md"));
