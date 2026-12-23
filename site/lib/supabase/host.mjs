@@ -114,6 +114,20 @@ const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|v
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
 const isLive = (rel) => WRITTEN.test(rel) && (!rel.split("/").some((x) => x.startsWith(".")) || (/\/index\.json$/.test(rel) && !rel.startsWith(".kept/")));
+// Reads that need none of a render's pictures but the one they name: what a design's page asks for as it opens, its
+// boards and their files (storage counts the ones still in the bucket). A big design's pictures (hundreds, 73 MB) came down before its first answer; now each when it is asked for.
+// Pictures of its boards (thumbs without peek), exports and the rest still get them all first.
+const LIGHT_READS = /^\/(?:api\/artifacts|a)\/[^/]+(?:\/(?:canvas(?:\/backgrounds)?|tweaks|board|comments|agent|activity|storage|files\/.+))?\/?$/;
+const lightRead = (method, url) => {
+  if (method !== "GET" && method !== "HEAD") return false;
+  const u = new URL(url, "http://localhost");
+  return LIGHT_READS.test(u.pathname) || (/^\/api\/artifacts\/[^/]+\/thumbs$/.test(u.pathname) && u.searchParams.has("peek"));
+};
+// What may wait for its turn on a light read: a picture, a video, a sound or a font, outside the hidden folders.
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|mp4|webm|mov|m4v|mp3|wav|ogg|m4a|woff2?|ttf|otf)$/i;
+const waits = (rel) => MEDIA.test(rel) && !rel.split("/").some((x) => x.startsWith("."));
+// The file a light read names: /a/<id>/files/<rel> or /api/artifacts/<id>/files/<rel>.
+const fileOf = (url) => { const m = /^\/(?:api\/artifacts|a)\/[^/]+\/files\/([^?#]+)/.exec(url); try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; } };
 
 // Search (the words themselves are lib/search.mjs's, as on the laptop): how much of the database one search reads.
 const SEARCH_ROWS = 100;               // renders read for one search, newest first; ones read before don't count
@@ -504,16 +518,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // Binary files from the bucket into a render's folder, BLOB_PARALLEL at a time: a big design has hundreds, and one
   // by one takes minutes.
   // Answers the ones it couldn't get, [rel, info]: they're still the render's.
-  async function download(supabase, user, id, dir, blobs) {
-    const missing = [], bucket = ownBucket(supabase, user.id);
+  // A file's bytes from the bucket, or null.
+  async function fetchBlob(supabase, user, id, rel, info) {
+    const bucket = ownBucket(supabase, user.id);
     // a connection that breaks off inside a file is thrown, not answered
     const get = async (name) => { if (!name) return null; try { const { data, error } = await bucket.download(name); return error || !data ? null : Buffer.from(await data.arrayBuffer()); } catch { return null; } };
+    let buf = await get(blobPath(user.id, id, rel, info));
+    if (!buf && info?.twin) { buf = await get(underPath(user.id, id, rel)); if (buf && sha(buf) !== info.hash) buf = null; }
+    return buf;
+  }
+  async function download(supabase, user, id, dir, blobs) {
+    const missing = [];
     let next = 0;
     const worker = async () => {
       while (next < blobs.length) {
         const [rel, info] = blobs[next++];
-        let buf = await get(blobPath(user.id, id, rel, info));
-        if (!buf && info?.twin) { buf = await get(underPath(user.id, id, rel)); if (buf && sha(buf) !== info.hash) buf = null; }
+        const buf = await fetchBlob(supabase, user, id, rel, info);
         if (!buf) { missing.push([rel, info]); continue; }   // a picture shows as missing, the render still opens
         const f = path.join(dir, rel);
         fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -529,20 +549,24 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   async function ensureLoaded(supabase, user, p, id, opts) {
     try { return await load(supabase, user, p, id, opts); } finally { const have = p.loaded.get(id); if (have) have.used = Date.now(); trim(); }
   }
-  async function load(supabase, user, p, id, { full = true } = {}) {
+  // light: a read that needs no pictures (lightRead): they wait in the bucket (later) until one is asked for, or a
+  // request that isn't light comes.
+  async function load(supabase, user, p, id, { full = true, light = false } = {}) {
     const head = await fetchHead(supabase, user, id);
     if (!head) { drop(p, id); return null; }
     const have = p.loaded.get(id);
     const dir = path.join(p.dataDir, "artifacts", id);
     if (have && have.rev === head.rev && fs.existsSync(dir)) {
-      // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS.
-      const again = [...(have.skipped || [])].filter(([rel]) => full || (Date.now() > have.retryAt && !ASIDE.test(rel)));
+      // A picture that didn't come down last time is asked for again, on a read at most every RETRY_MS; one that waits
+      // for its turn (later) comes down for anything but a light read.
+      const later = have.later || new Set();
+      const again = [...(have.skipped || [])].filter(([rel]) => full || (later.has(rel) ? !light : Date.now() > have.retryAt && !ASIDE.test(rel)));
       if (again.length) {
-        const skipped = new Map(have.skipped);
-        for (const [rel] of again) skipped.delete(rel);
+        const skipped = new Map(have.skipped), left = new Set(later);
+        for (const [rel] of again) { skipped.delete(rel); left.delete(rel); }
         const missing = await download(supabase, user, id, dir, again);
         for (const [rel, info] of missing) skipped.set(rel, info);
-        p.loaded.set(id, { ...have, snap: snapshot(p, id), skipped, retryAt: Date.now() + RETRY_MS });
+        p.loaded.set(id, { ...have, snap: snapshot(p, id), skipped, later: left, retryAt: Date.now() + RETRY_MS });
       }
       return head;
     }
@@ -551,10 +575,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const row = await fetchRow(supabase, user, id);
       if (!row) { drop(p, id); return null; }
       const t1 = Date.now();
-      const missing = await hydrate(supabase, user, p, row, { full });
+      const missing = await hydrate(supabase, user, p, row, { full, light });
       // Where a render's first load in an instance spends its time (a big design's took 4 s): said in the site's log.
-      const b = Object.entries(row.content?.blobs || {}).filter(([rel]) => full || !ASIDE.test(rel)).map(([, x]) => x);
-      console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : ", versions aside"}`);
+      const b = Object.entries(row.content?.blobs || {}).filter(([rel]) => full || !(ASIDE.test(rel) || (light && waits(rel)))).map(([, x]) => x);
+      console.log(`renders: loaded ${id} in ${Date.now() - t0} ms: row ${t1 - t0} ms (${row.content?.files ? Object.keys(row.content.files).length : 0} text files), files ${Date.now() - t1} ms (${b.length} from the bucket, ${Math.round(b.reduce((n, x) => n + (x?.size || 0), 0) / 1e5) / 10} MB)${full ? "" : light ? ", versions and pictures aside" : ", versions aside"}`);
       if (!missing) return row;
       // Perhaps a save elsewhere just took it away: its row names the new one.
       if (tries >= 2) { console.error(`renders: ${id} did not load`, missing); throw new HostError(503, "Part of this render didn't load just now. Nothing was changed; try again in a moment."); }
@@ -562,13 +586,35 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     }
   }
 
-  async function hydrate(supabase, user, p, row, { full = true } = {}) {
+  // One picture that waited in the bucket (later), now that it is asked for. got: its bytes, fetched already while
+  // the render's other requests had their turn (pictures come down side by side; only putting them in waits its turn).
+  function fetchEarly(supabase, user, p, id, method, url) {
+    const rel = lightRead(method, url) && fileOf(url), info = rel && p.loaded.get(id)?.later?.has(rel) && p.loaded.get(id).skipped.get(rel);
+    return info ? { rel, info, buf: fetchBlob(supabase, user, id, rel, info) } : null;
+  }
+  async function fetchLater(supabase, user, p, id, rel, got = null) {
+    const have = p.loaded.get(id);
+    if (!have?.later?.has(rel)) return;
+    const info = have.skipped.get(rel);
+    let buf = got?.rel === rel && got.info.hash === info?.hash ? await got.buf : null;
+    if (buf && info?.hash && sha(buf) !== info.hash) buf = null;
+    buf ||= await fetchBlob(supabase, user, id, rel, info);
+    if (!buf) return;   // it shows as missing; a request that isn't light asks for it again
+    const f = path.join(p.dataDir, "artifacts", id, rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, buf);
+    const skipped = new Map(have.skipped), later = new Set(have.later);
+    skipped.delete(rel); later.delete(rel);
+    p.loaded.set(id, { ...have, snap: snapshot(p, id), skipped, later });
+  }
+
+  async function hydrate(supabase, user, p, row, { full = true, light = false } = {}) {
     p.loading.add(row.id);
-    try { return await unpack(supabase, user, p, row, { full }); } finally { p.loading.delete(row.id); }
+    try { return await unpack(supabase, user, p, row, { full, light }); } finally { p.loading.delete(row.id); }
   }
 
   // Answers the name of a file the render can't do without that didn't come down: then nothing is loaded.
-  async function unpack(supabase, user, p, row, { full }) {
+  async function unpack(supabase, user, p, row, { full, light = false }) {
     const dir = path.join(p.dataDir, "artifacts", row.id);
     p.loaded.delete(row.id);
     const content = row.content || {};
@@ -583,11 +629,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, text);
     }
-    const skipped = new Map();
+    const skipped = new Map(), later = new Set();
     const now = [];
     for (const [rel, info] of Object.entries(content.blobs || {})) {
       if (!safePath(rel) || here.has(rel)) continue;
       if (!full && ASIDE.test(rel)) skipped.set(rel, info);
+      else if (!full && light && waits(rel)) { skipped.set(rel, info); later.add(rel); }
       else now.push([rel, info]);
     }
     for (const [rel, info] of await download(supabase, user, row.id, dir, now)) {
@@ -597,7 +644,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     let meta = {};
     try { meta = JSON.parse(content.files?.["artifact.json"] || "{}") || {}; } catch {}
     fs.writeFileSync(path.join(dir, "artifact.json"), JSON.stringify({ ...meta, ...META_FROM_ROW(row) }, null, 2) + "\n");
-    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(p, row.id), meta: metaKey(dir), skipped, blobs: content.blobs || {}, saves: Array.isArray(content.saves) ? content.saves : [], retryAt: Date.now() + RETRY_MS });
+    p.loaded.set(row.id, { rev: row.rev, snap: snapshot(p, row.id), meta: metaKey(dir), skipped, later, blobs: content.blobs || {}, saves: Array.isArray(content.saves) ? content.saves : [], retryAt: Date.now() + RETRY_MS });
     return null;
   }
 
@@ -759,7 +806,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const { error: left } = await ownBucket(supabase, user.id).remove([...new Set(gone)]);
       if (left) console.error("renders: old files stayed", left.message);   // gone with the render (purge reads the folder)
     }
-    p.loaded.set(id, { rev: have.rev + 1, snap, meta: metaKey(dir), skipped, blobs: content.blobs, saves: content.saves, retryAt: have.retryAt, used: Date.now() });
+    p.loaded.set(id, { rev: have.rev + 1, snap, meta: metaKey(dir), skipped, later: new Set([...(have.later || [])].filter((rel) => skipped.has(rel))), blobs: content.blobs, saves: content.saves, retryAt: have.retryAt, used: Date.now() });
     await saveCard(supabase, p, id);
     return true;
   }
@@ -1261,7 +1308,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!one && !(pathname.startsWith("/api/") && SHOWS_ALL.test(rest || ""))) return;
     const p = await personOf(user), dir = path.join(p.dataDir, "artifacts", id);
     const here = (file) => fs.existsSync(path.join(dir, "assets", file)) || !!p.app.store.sharedBlob(file.split(".")[0]);
-    if (one && here(one)) return;
+    // A picture of its own that waits in the bucket (later) isn't one copied from elsewhere: it comes down in its turn.
+    const later = p.loaded.get(id)?.later, waits = new Set([...(later || [])].map((rel) => /^assets\/([0-9a-f]{32})\./.exec(rel)?.[1]).filter(Boolean));
+    if (one && (here(one) || (!/^\/v\//.test(rest) && later?.has(`assets/${one}`)))) return;
     // for one picture the design only has to be here, so many asked for at once don't each read it again
     const known = () => one && p.loaded.has(id);
     if (!known() && ID_RE.test(id)) await serial(`${user.id}/${id}`, async () => { if (!known()) await ensureLoaded(supabase, user, p, id, { full: false }); });
@@ -1272,7 +1321,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (!/\.(html|json|css|js|svg)$/i.test(rel) || /(^|\/)\./.test(rel)) continue;
       for (const m of buf.toString("utf8").matchAll(/(?:\/_blob\/([0-9a-f]{32})|assets\/([0-9a-f]{32})\.[a-z0-9]{1,5})(?![\w-])/g)) names.add(m[1] || m[2]);
     }
-    await loadNamed(supabase, user, p, [...names].filter((n) => !at(n)).slice(0, 1000));
+    await loadNamed(supabase, user, p, [...names].filter((n) => !at(n) && !waits.has(n)).slice(0, 1000));
   }
 
   // A request about one render: load, answer, save; once more if someone else saved in between.
@@ -1299,14 +1348,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
   async function inTurn(supabase, user, p, id, method, url, headers, body, also, seen, goBack) {
     for (const x of also) { await loadAlso(supabase, user, p, x); seen.set(x, p.loaded.has(x)); }
+    const early = fetchEarly(supabase, user, p, id, method, url);
     return serial(`${user.id}/${id}`, async () => {
       for (let attempt = 0; ; attempt++) {
         // Reads leave a version's files in the bucket; a write, or anything about versions, gets them all.
         // An export (a POST that only reads) doesn't need them either.
         const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
-        const full = !reads || READS_ASIDE.test(url);
-        const row = await ensureLoaded(supabase, user, p, id, { full });
+        // Without a browser here a page's pictures are only looked up, never taken: that needs no picture either.
+        const full = !reads || READS_ASIDE.test(url), light = !full && (lightRead(method, url) || (!browser && method === "GET" && /^\/api\/artifacts\/[^/]+\/thumbs(\?|$)/.test(url)));
+        const row = await ensureLoaded(supabase, user, p, id, { full, light });
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
+        if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
         const r = later(await runApp(p.app, method, url, headers, body));
         let ok;
@@ -1536,7 +1588,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           if (due > 0) person.picturesDue.set(`${id}${u.search}`, { id, path: p, url: pathAndQuery, headers: h });
           return r;
         }
-        await loadCopied(supabase, user, id, p, m[2]);
+        // (without a browser here a page's pictures are only looked up: the pictures on its boards aren't needed)
+        if (browser || !/^\/thumbs\/?$/.test(m[2] || "")) await loadCopied(supabase, user, id, p, m[2]);
         if (browser && NEEDS_BROWSER.test(p)) {
           try { await browser.ready(); } catch (e) { console.error("renders: browser", e.message); }
           if (/\/thumbs$/.test(p)) await seedThumbs(supabase, user, await personOf(user));
