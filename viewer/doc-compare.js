@@ -7,6 +7,9 @@
 //   markWords(el, words)       in a block drawn from the new one: the words that came in <ins>, those that went in <del>
 //   counted(ops)               {changed, added, removed}
 //   saidOf(n)                  "2 changed, 1 added" ("No changes" when all are 0)
+//   followSpan(was, now, ops, at, textOf)
+//                              words {bi, start, bi2, end} in the old blocks, after a rewrite: the words that took their
+//                              place in the new blocks, or null when nothing did
 
 import { lcs } from "./doc-merge.js";
 
@@ -136,4 +139,77 @@ export function markWords(el, words) {
     }
   }
   return true;
+}
+
+// Where an offset in a block's old text is in its new text. The words that went map to the words that came in their
+// place: a start to where those begin, an end to where they end.
+function mapOffset(words, off, end) {
+  let o = 0, n = 0;
+  for (let k = 0; k < words.length; k++) {
+    const w = words[k], len = w.text.length;
+    if (w.op === "add") { n += len; continue; }
+    const inside = end ? off > o && off <= o + len : off >= o && off < o + len;
+    if (inside) {
+      if (w.op === "same") return n + (off - o);
+      const next = words[k + 1];
+      return end ? n + (next?.op === "add" ? next.text.length : 0) : n;
+    }
+    o += len;
+    if (w.op === "same") n += len;
+  }
+  return n;
+}
+
+// The new block a removed one became. The removed and added blocks of its run of changes are matched in order, each
+// pair of the same kind and with words in common, the most words kept over the run; a block none took goes to the one
+// at its place in the run (the last, when the run has fewer new blocks).
+const MAX_RUN = 60;
+function counterpart(ops, i, textOf) {
+  let oi = 0, nj = 0, k = 0;
+  while (k < ops.length) {
+    if (ops[k].op === "same") { oi++; nj++; k++; continue; }
+    const run = [];
+    for (; k < ops.length && ops[k].op !== "same"; k++) run.push(ops[k].op === "del" ? { ...ops[k], oi: oi++ } : { ...ops[k], ni: nj++ });
+    const d = run.find((x) => x.oi === i);
+    if (!d) continue;
+    if (textOf(d.block) == null) return null;
+    const dels = run.filter((x) => x.op === "del" && textOf(x.block) != null);
+    const adds = run.filter((x) => x.op === "add" && textOf(x.block) != null);
+    const words = (x, y) => (kindOf(x.block) === kindOf(y.block) ? wordOps(textOf(x.block), textOf(y.block)) : null);
+    if (dels.length <= MAX_RUN && adds.length <= MAX_RUN) {
+      const D = dels.length, A = adds.length, w = [], best = Array.from({ length: D + 1 }, () => new Array(A + 1).fill(0));
+      for (let p = 1; p <= D; p++) {
+        w[p] = [];
+        for (let q = 1; q <= A; q++) {
+          const ws = words(dels[p - 1], adds[q - 1]), sc = ws ? kept(ws) : 0;
+          w[p][q] = { ws, sc };
+          best[p][q] = Math.max(best[p - 1][q], best[p][q - 1], sc > 0 ? best[p - 1][q - 1] + sc : 0);
+        }
+      }
+      for (let p = D, q = A; p > 0 && q > 0;) {
+        if (best[p][q] === best[p - 1][q]) p--;
+        else if (best[p][q] === best[p][q - 1]) q--;
+        else { if (dels[p - 1] === d) return { bi: adds[q - 1].ni, words: w[p][q].ws }; p--; q--; }
+      }
+    }
+    const same = adds.filter((a) => kindOf(a.block) === kindOf(d.block)), mine = dels.filter((x) => kindOf(x.block) === kindOf(d.block));
+    const a = same[Math.min(mine.indexOf(d), same.length - 1)];
+    const ws = a && wordOps(textOf(d.block), textOf(a.block));
+    return ws ? { bi: a.ni, words: ws } : null;
+  }
+  return null;
+}
+
+export function followSpan(was, now, ops, at, textOf) {
+  const a = counterpart(ops, at.bi, textOf);
+  const b = at.bi2 === at.bi ? a : counterpart(ops, at.bi2, textOf);
+  if (!a || !b || b.bi < a.bi) return null;
+  const p = textOf(now[a.bi]), q = textOf(now[b.bi]);
+  // Words that started or ended their line still do: a comment on a whole line is on the whole new line.
+  let start = at.start === 0 ? 0 : mapOffset(a.words, at.start, false);
+  let end = at.end >= textOf(was[at.bi2]).length ? q.length : mapOffset(b.words, at.end, true);
+  while (start < p.length && /\s/.test(p[start])) start++;
+  while (end > 0 && /\s/.test(q[end - 1])) end--;
+  if (a.bi === b.bi ? end <= start : false) return null;
+  return { bi: a.bi, start, bi2: b.bi, end };
 }
