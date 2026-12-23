@@ -1792,10 +1792,10 @@ const LONG_WORD = 28, MANY_COLUMNS = 8;
 const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${LONG_WORD}}`).test(r.text || ""));
 
 // math: (tex, {display}) => MathML, for equations (viewer/doc-math.js); without it an equation is its LaTeX as code.
-export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null } = {}) {
+export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null, pages = null } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art, math });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art, math, pages });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1859,7 +1859,8 @@ function htmlRange(blocks, from, to, base, ctx) {
         out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
-      case "toc": out.push(`<nav class="toc" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
+      // On paper, the page each heading is on (pages: {slug: n}, from a first printing), after a line of dots.
+      case "toc": out.push(`<nav class="toc${ctx.pages ? " paged" : ""}" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}"><span>${escHtml(h.text)}</span>${ctx.pages?.[h.slug] ? `<span class="toc-pg">${ctx.pages[h.slug]}</span>` : ""}</a></li>`).join("")}</ul></nav>`); break;
       case "image": {
         // The line in italics under a picture is its caption: the two stay on one page.
         const cap = blocks[i + 1]?.type === "p" && isCaption(blocks[i + 1].inl) ? ' class="cap"' : "";
@@ -1926,7 +1927,7 @@ table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #
 hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
 ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done>span{color:#4f5666;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
-nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}
+nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}nav.toc.paged a{display:flex;align-items:baseline}nav.toc.paged a::after{content:"";flex:1;order:1;border-bottom:1px dotted #aab1bd;margin:0 6px}nav.toc .toc-pg{order:2;font-variant-numeric:tabular-nums}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a52c2}.back{text-decoration:none}details.nums{margin:6px 0 0;font-size:10pt}details.nums summary{color:#4a5468}details.nums table{width:auto;min-width:50%;margin:6px 0}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
 hr.pagebreak{border-top-style:dashed}
 @media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0 1px}${PRINT_BREAKS}}
@@ -1934,14 +1935,14 @@ hr.pagebreak{border-top-style:dashed}
 
 // (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
 // paper: for print, "a4" or "letter": the page's size, and its number at the foot of each page.
-export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null } = {}) {
-  const pages = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:10mm 10mm 14mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
+export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null, pages = null } = {}) {
+  const sheet = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:10mm 10mm 14mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${DOC_CSS}</style>${pages}${head}</head>
+<style>${DOC_CSS}</style>${sheet}${head}</head>
 <body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
-${docHtml(blocks, { assetUrl, page: true, math, art: { pageWidth: wide ? 1040 : 640, ...art } })}
+${docHtml(blocks, { assetUrl, page: true, math, pages, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>
 `;
 }
