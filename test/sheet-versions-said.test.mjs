@@ -81,3 +81,16 @@ test("an older version too heavy to work out in the time a sheet has: read in th
     assert.match(await A.run("get_sheet", { id, version: old.id, range: "B1:B5" }), /takes too long to work out here/);
   } finally { if (was == null) delete process.env.OPENRENDER_SHEET_WORK_MS; else process.env.OPENRENDER_SHEET_WORK_MS = was; }
 });
+
+test("a cell's history works its versions out for a second at most; older ones are said, not read", async () => {
+  const { me } = P, id = await me.make("sheet", "Cell past");
+  for (let k = 0; k < 6; k++) { later(); await me.sheet(id, { op: "cells.set", at: "A1", values: [[k * 10]] }); }
+  const all = await me.call("GET", `${me.at(id)}/sheet/history?sheet=Sheet1&cell=A1`);
+  assert.deepEqual(all.map((h) => h.text), ["50", "40", "30", "20", "10", "0"]);
+  let slow = ahead;
+  Date.now = () => real() + (slow += 400);
+  const cut = await me.call("GET", `${me.at(id)}/sheet/history?sheet=Sheet1&cell=A1`);
+  ahead = slow + 60000; Date.now = () => real() + ahead;
+  assert.ok(cut.length < 6, JSON.stringify(cut));
+  assert.deepEqual(cut.at(-1), { more: true, at: cut.at(-1).at, text: "Older versions take too long to work out here" });
+});
