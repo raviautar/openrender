@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- PowerPoint back out: a colleague's file brought in and sent back no longer gets sections it never had (the ones made from its section slides, and one without a name before them) unless you made or renamed one here; a line chart's points go as dots, as the slide shows them.
 - Presenting: a reload of the room's window (by mistake, or a hiccup) goes back to the slide it was on, black until then, instead of showing the room the editor and its notes; with a presenter window open it rejoins that one (no second window). The presenter window says when the room's window stops following.
 - Rehearse in the Presenter view: off until you press it, then one small line says this slide's time against what it should take (what its notes start with, "[About 1 minute]", else the talk's length shared out), the total against the talk's length (minutes, kept), and last time's time on this slide; Times lists every slide, now and last time, with where you ran over. Each run is kept in this browser, five per deck.
 - A number on a slide can come from a sheet: an agent writes an element with only it, empty, with data-oa-from naming a cell or a sum ({sheet, cell: "E11"} or {sheet, sum: "B2:B11"}), big or inside a sentence, and it gets the sheet's number as the sheet shows it. When the sheet says otherwise the slide says so in its quiet line ("190 (E11) is 196 in the sheet now") with Take the new numbers (Undo takes it back), and get_deck says numbers_behind_their_sheet.
