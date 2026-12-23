@@ -107,6 +107,8 @@ export function createEditor(root, opts = {}) {
       const data = escHtml(JSON.stringify(r));
       if (r.atom === "fn") return `<sup class="atom fnref" contenteditable="false" data-atom="${data}"><span class="sr-only">Footnote </span>${escHtml(E.fnNum?.get(r.id) ?? r.id)}</sup>`;
       if (r.atom === "date") return `<span class="atom date" contenteditable="false" data-atom="${data}">${escHtml(prettyDate(r.value))}</span>`;
+      // An equation in the line: drawn once doc-math.js is there (its LaTeX meanwhile); a click opens it to change.
+      if (r.atom === "math") { if (!MATH) loadMath().then(drawMath); return `<span class="atom mathin" contenteditable="false" data-atom="${data}" title="${escHtml(r.tex)}">${MATH ? MATH.mathml(r.tex, { display: false }) : escHtml(r.tex)}</span>`; }
       if (r.atom === "select") return `<span class="atom sel" contenteditable="false" data-atom="${data}">${escHtml(r.options[r.selected] ?? "") || "&nbsp;"}<span class="caret">▾</span></span>`;
       // A picture in the words: no .atom, so a click on it opens no card.
       if (r.atom === "img") { const h = picHtml(r, assetUrl, `data-atom="${data}" contenteditable="false" draggable="false" class="pic-in"`); return safeHref(r.link) ? `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}">${h}</a>` : h; }
@@ -138,7 +140,7 @@ export function createEditor(root, opts = {}) {
     if (r.font) { st.push(`font-family:${cssFont(r.font)}`); data.push(`data-font="${escHtml(r.font)}"`); }
     if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
     if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}" data-lt="${escHtml(r.tip)}"` : ""}>${h}</a>`;
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}" data-lt="${escHtml(r.tip)}"` : ""}${r.ref ? ` data-ref="${escHtml(r.ref)}"` : ""}>${h}</a>`;
     else if (r.link) h = `<span data-off="${escHtml(r.link)}"${r.tip ? ` data-lt="${escHtml(r.tip)}"` : ""} title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
     if (r.md) h = `<span data-md="1">${h}</span>`;     // words kept exactly as they were written (doc-md.js)
     return h;
@@ -216,6 +218,7 @@ export function createEditor(root, opts = {}) {
   }
   function drawMath() {
     for (const b of E.blocks) if (b.type === "code" && b.lang === "math") { const v = E.els.get(b.id)?.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
+    for (const el of root.querySelectorAll(".atom.mathin")) { try { el.innerHTML = MATH.mathml(JSON.parse(el.dataset.atom).tex, { display: false }); } catch {} }
   }
 
   function renderBlock(b) {
@@ -304,7 +307,9 @@ export function createEditor(root, opts = {}) {
         el.contentEditable = "false";
         if (b.width === "full") el.classList.add("full");
         const n = Math.max(1, ...b.rows.map((r) => r.length));
-        const rows = b.rows.map((row, ri) => `<tr>${Array.from({ length: n }, (_, ci) => {
+        // A row a comment is on: marked like commented words; a click in it opens the comment.
+        const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
+        const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ""}>${Array.from({ length: n }, (_, ci) => {
           const head = ri === 0 && b.header !== false;
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
           return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], null)}</div></${head ? "th" : "td"}>`;
@@ -349,7 +354,7 @@ export function createEditor(root, opts = {}) {
   function numberAll() {
     E.fnNum = noteNumbers(E.blocks);
     E.numLabels = new Map();          // a numbered item's label by block id, for blocks drawn outside the page too
-    const count = [], prevType = [];
+    const count = [], prevType = [], parens = [];      // parens: a list numbered 1) 2) (from a Markdown file)
     for (const b of E.blocks) {
       const lvl = b.indent || 0;
       // A paragraph under an item (indented) doesn't end the list above it; anything else does.
@@ -357,9 +362,9 @@ export function createEditor(root, opts = {}) {
       if (!LIST_TYPES.includes(b.type) && b.type !== "toggle") { count.length = 0; prevType.length = 0; continue; }
       count.length = lvl + 1; prevType.length = lvl + 1;
       if (b.type === "number") {
-        if (prevType[lvl] !== "number") count[lvl] = (b.start ?? 1) - 1;
+        if (prevType[lvl] !== "number") { count[lvl] = (b.start ?? 1) - 1; parens[lvl] = !!b.paren; }
         count[lvl] = (count[lvl] || 0) + 1;
-        const label = numLabel(count[lvl], lvl);
+        const label = parens[lvl] ? numLabel(count[lvl], lvl).replace(/\.$/, ")") : numLabel(count[lvl], lvl);
         E.numLabels.set(b.id, label);
         const mk = E.els.get(b.id)?.querySelector(":scope > .mk.num");
         if (mk && mk.textContent !== label) mk.textContent = label;
@@ -483,7 +488,7 @@ export function createEditor(root, opts = {}) {
           case "DEL": if (!c.classList.contains("sg")) k.s = true; break;
           case "CODE": k.code = true; break;
           // A bare address drawn as a link (data-bare) stays plain words in the saved doc.
-          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) { k.link = c.dataset.href || c.getAttribute("href"); if (c.dataset.lt) k.tip = c.dataset.lt; } break;
+          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) { k.link = c.dataset.href || c.getAttribute("href"); if (c.dataset.lt) k.tip = c.dataset.lt; if (c.dataset.ref) k.ref = c.dataset.ref; } break;
           case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
         }
         if (c.dataset.off) { k.link = c.dataset.off; if (c.dataset.lt) k.tip = c.dataset.lt; }

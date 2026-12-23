@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- A doc comment an agent's rewrite moved onto its new words goes back onto the words it was on when they come back: a version restored, or the agent's change undone; its highlight is there again at once.
+- A Markdown file's reference links ([text][ref], [ref][], [ref] with a [ref]: definition) are links in the doc, the HTML and the PDF, and are written back as the file wrote them; a list numbered 1) 2) stays numbered that way, also after an edit.
+- A comment can go on a table's row in a doc: select words in a cell and Comment; the row is marked like commented words, its card sits beside it, it follows the row when rows are put in above or a cell changes, and an agent is told it is on a table's row with the row's words. The Word file says it couldn't take such a comment.
+- A formula in a line of a doc ($B$, $E_{\text{yes}}$) is drawn in the page, the HTML and the PDF and is Word's own equation, both ways; a click on it opens its LaTeX to change; prices stay words ($5 and $10), a wrong one stays readable in red.
+- A Markdown file's &copy;, &mdash;, &euro; and the other named signs read as the signs; a sum with no limits comes back from Word as \sum, not ∑.
+- What changed in a doc: each paragraph of an agent's change has its own Undo, which takes back that paragraph only; the rest of the change and words typed since stay.
+- An agent's new paragraph after words a person typed onto since the agent read them goes after the person's words, so they stay in their own paragraph.
 - An agent's chart on a slide is a real chart: an empty `<svg data-oa-chart>` with its numbers, or with a sheet's range (`from: {sheet, range}`), is drawn for it by add_slide, write_slide, deck_ops and edit_file, so PowerPoint out has a chart with its data and the page's Edit chart opens it. A new deck's how says so (nothing added to the tool list).
 - A slide's chart drawn from a sheet says when the sheet no longer has its numbers: a quiet line over the slide names the chart, the sheet and what differs (Oct, Waiting list: 183 → 190), with Draw it again (Undo takes it back) and ×; get_deck tells an agent the same, and the same empty tag draws it again.
 - list_comments gives the words a slide comment was put on, not only its point, so an agent works it in on the right line.

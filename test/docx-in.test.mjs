@@ -183,7 +183,7 @@ test("Word's own: x² and H₂O raised and lowered, a Wingdings ✓, a Symbol α
     p(r("Area ") + '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>π</m:t></m:r><m:sSup><m:e><m:r><m:t>r</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>' + r(" here")),
   ].join("") });
   const d = readDocx(buf);
-  assert.deepEqual(serializeDoc(d.blocks).trim().split("\n\n"), ["E = mc² and H₂O", "done ✓ and α and ", "SMALL CAPS TEXT", "Area $\\\\pi {r}^{2}$ here"]);
+  assert.deepEqual(serializeDoc(d.blocks).trim().split("\n\n"), ["E = mc² and H₂O", "done ✓ and α and ", "SMALL CAPS TEXT", "Area $\\pi {r}^{2}$ here"]);
   assert.deepEqual(d.notes, ["A sign from a symbol font with no letter like it was left out."]);
 });
 

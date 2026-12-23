@@ -15,6 +15,14 @@ export function anchorArt(blocks, bi) {
   return { quote: artName(b), before: "", after: "", hint: bi, blockText: artWords(b).slice(0, 200), art: { type: b.type, ...(id ? { id } : {}) } };
 }
 
+// A table's row as a comment holds it: the row's words, cell by cell ("Collected · Counter · Done"). In a table a
+// place's start and end are its row.
+export const rowWords = (b, r) => (b?.rows?.[r] || []).map((c) => readText(c || []).replace(/\s+/g, " ").trim()).join(" · ");
+export function anchorTable(blocks, bi, r) {
+  const words = rowWords(blocks[bi], r).slice(0, 200);
+  return { quote: words.trim() || `row ${r + 1}`, before: "", after: "", hint: bi, blockText: words, art: { type: "table", row: r }, under: under(blocks, bi) };
+}
+
 // A picture's name: its description, else "picture".
 const picName = (b) => String(b.alt || "").trim().slice(0, 200) || "picture";
 
@@ -27,6 +35,21 @@ const under = (blocks, bi) => { for (let i = bi - 1; i >= 0; i--) if (/^h[1-6]$/
 export function locateArt(blocks, an) {
   const { type, id } = an.art || {};
   let best = null;
+  // A table's row: the row with the same words, else one much like them, of two the nearest to where it was.
+  if (type === "table") {
+    blocks.forEach((b, bi) => {
+      if (b.type !== "table") return;
+      (b.rows || []).forEach((_, r) => {
+        const w = rowWords(b, r), like = w === an.blockText ? 1 : alike(w, an.blockText || "");
+        if (like < 0.8) return;
+        let score = 4 * like + (an.under != null && under(blocks, bi) === an.under ? 1 : 0);
+        if (Number.isInteger(an.hint)) score += 1 / (1 + Math.abs(bi - an.hint));
+        if (Number.isInteger(an.art.row)) score += 0.5 / (1 + Math.abs(r - an.art.row));
+        if (!best || score > best.score) best = { bi, start: r, bi2: bi, end: r, art: true, row: r, score };
+      });
+    });
+    return best;
+  }
   // A picture: the one with its file, of two the nearest; else (put in again from another file) the one with its
   // description under the same heading.
   if (type === "image") {

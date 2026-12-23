@@ -11,7 +11,7 @@
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
-import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
+import { anchorArt, anchorTable, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
 
@@ -258,9 +258,13 @@ export function applyEdit(md, e) {
   throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before or after}, {fill, markdown} or {append}`);
 }
 
-export function applyEdits(md, edits) {
+// read: the tab as the agent last read it, when known. An edit that adds paragraphs after words that ended their
+// paragraph then (or before words that began it) goes after (before) what a person typed on that line since, so the
+// person's words stay in their own paragraph and not in the agent's new one.
+export function applyEdits(md, edits, { read = null } = {}) {
   if (!Array.isArray(edits) || !edits.length) throw new EditError("edits is a list with at least one edit");
   let out = String(md ?? "");
+  if (typeof read === "string" && read !== out) edits = edits.map((e) => besideTyped(e, read, out));
   edits.forEach((e, k) => {
     try { out = applyEdit(out, e); } catch (err) {
       // (Its words are there another number of times than in the tab the agent read: an edit before it did that.)
@@ -272,6 +276,27 @@ export function applyEdits(md, edits) {
     }
   });
   return out;
+}
+
+const once = (t, w) => { const i = t.indexOf(w); return i >= 0 && t.indexOf(w, i + 1) < 0 ? i : -1; };
+function besideTyped(e, read, now) {
+  if (!e || e.all || typeof e.find !== "string" || typeof e.replace !== "string" || !e.find || e.find.includes("\n")) return e;
+  const { find, replace } = e, r = once(read, find), n = once(now, find);
+  if (r < 0 || n < 0) return e;
+  if (replace.startsWith(find) && /^\n/.test(replace.slice(find.length))) {
+    const endR = r + find.length, endN = n + find.length;
+    if (endR < read.length && read[endR] !== "\n") return e;
+    const stop = now.indexOf("\n", endN), rest = now.slice(endN, stop < 0 ? now.length : stop);
+    if (!rest || once(now, find + rest) < 0) return e;
+    return { ...e, find: find + rest, replace: find + rest + replace.slice(find.length) };
+  }
+  if (replace.endsWith(find) && /\n$/.test(replace.slice(0, replace.length - find.length))) {
+    if (r > 0 && read[r - 1] !== "\n") return e;
+    const from = now.lastIndexOf("\n", n - 1) + 1, lead = now.slice(from, n);
+    if (!lead || once(now, lead + find) < 0) return e;
+    return { ...e, find: lead + find, replace: replace.slice(0, replace.length - find.length) + lead + find };
+  }
+  return e;
 }
 
 // ---------- where words are
@@ -304,6 +329,7 @@ export function anchorIn(blocks, bi, start, end) {
 // anchor ends at the words, or they wouldn't be found after a reload.
 export function anchorSpan(blocks, bi, start, bi2, end) {
   if (bi === bi2 && isWhole(blocks[bi])) return anchorArt(blocks, bi);
+  if (bi === bi2 && blocks[bi]?.type === "table") return anchorTable(blocks, bi, start);
   const p = (k) => plainOf(blocks[k]), has = (k, a, b) => isText(blocks[k]) && p(k).slice(a, b).trim();
   while (bi < bi2 && !has(bi, start)) { bi++; start = 0; }
   while (bi2 > bi && !has(bi2, 0, end)) { bi2--; end = p(bi2).length; }

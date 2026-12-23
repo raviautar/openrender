@@ -279,6 +279,22 @@ const types = async (id, from, to) => {
   await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: t.markdown.replace(from, to), base: t.hash });
 };
 
+// Walk, round 10: the agent read "…pay and collect." as a paragraph's end and put its new paragraph after it, while the
+// person typed a sentence after those words: the person's sentence went into the agent's paragraph.
+test("an agent's new paragraph after words the user typed onto since its read goes after the user's words, not between", async () => {
+  const tool = agentTools(), id = await newDoc("Beside", "# Shop\n\nPeople book, pay and collect.\n\n## Rules\n\nNo calls.\n");
+  await tool("get_doc", { id });
+  await types(id, "pay and collect.", "pay and collect. Nobody has to call the shop.");
+  await types(id, "No calls.", "Mine first. No calls.");
+  await tool("edit_doc", { id, edits: [{ find: "pay and collect.", replace: "pay and collect.\n\nThe pain: calls." }, { find: "No calls.", replace: "Before the rules.\n\nNo calls." }] });
+  const md = (await j("GET", `/api/artifacts/${id}/doc/tabs/t1`)).markdown;
+  assert.equal(md, "# Shop\n\nPeople book, pay and collect. Nobody has to call the shop.\n\nThe pain: calls.\n\n## Rules\n\nBefore the rules.\n\nMine first. No calls.\n");
+  // Without the agent's read (a new connection) the words are where it said, as before.
+  assert.equal(applyEdits("A. Typed.\n", [{ find: "A.", replace: "A.\n\nNew." }]), "A.\n\nNew. Typed.\n");
+  // Words that went on in the paragraph when it read them: the agent meant there.
+  assert.equal(applyEdits("A. B. Typed.\n", [{ find: "A.", replace: "A.\n\nNew." }], { read: "A. B.\n" }), "A.\n\nNew. B. Typed.\n");
+});
+
 test("edit_doc says what the user wrote in the tab since the agent's last read or write, once", async () => {
   const tool = agentTools(), id = await newDoc("Told", DOC);
   await tool("get_doc", { id });

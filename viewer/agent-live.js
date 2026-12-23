@@ -681,9 +681,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (L.changes[at]?.id !== c.id) return;
       parts = full.parts || [];
       // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
-      const one = undo && ["design", "whiteboard", "slides"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
+      const one = undo && ["design", "whiteboard", "slides", "doc"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && /^[bnis]:/.test(p.key || "") ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();

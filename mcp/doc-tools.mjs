@@ -289,7 +289,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       return inTurn(keyOf(aid, tid), async () => {
         const at = `${base(aid)}/tabs/${enc(tid)}`, { markdown: was } = await client.call("GET", at);
-        const r = await client.call("POST", `${at}/edits`, { edits: list, client: "mcp", ...as() });
+        const read = known.get(keyOf(aid, tid))?.text;
+        const r = await client.call("POST", `${at}/edits`, { edits: list, client: "mcp", ...(read != null && read !== was ? { read } : {}), ...as() });
         seen.advance(aid, `doc/${tid}.md`, r.before, r.base);
         const now = await client.call("GET", at), still = (hash, text) => hash == null || hash === contentHash(text);
         // What the edits alone make of the text read before them. Someone who typed in the moment between shows as the

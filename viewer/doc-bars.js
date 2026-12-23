@@ -616,8 +616,16 @@ export function initDocBars(ctx) {
     });
   }
 
-  // A date: change it; a dropdown: pick, or edit its choices.
+  // A date: change it; a dropdown: pick, or edit its choices; an equation in the line: its LaTeX.
   function atomCard(atomEl, b, atom, replace) {
+    if (atom.atom === "math") {
+      const c = openCard(atomEl, `<form class="lk"><input type="text" value="${esc(atom.tex)}" aria-label="Equation, in LaTeX" spellcheck="false" style="font-family:ui-monospace,Menlo,monospace"><button type="submit" class="btn primary">Set</button><button type="button" class="btn" data-x="1">Remove</button></form>`);
+      const inp = c.querySelector("input");
+      inp.focus(); inp.select();
+      c.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); const v = inp.value.trim(); closeCard(); if (v) replace({ ...atom, tex: v }); });
+      c.querySelector("[data-x]").addEventListener("click", () => { closeCard(); replace(null); });
+      return;
+    }
     if (atom.atom === "date") {
       const c = openCard(atomEl, `<form class="lk"><input type="date" value="${esc(atom.value)}" aria-label="Date"><button type="submit" class="btn primary">Set</button><button type="button" class="btn" data-x="1">Remove</button></form>`);
       c.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); const v = c.querySelector("input").value; closeCard(); if (v) replace({ ...atom, value: v }); });
