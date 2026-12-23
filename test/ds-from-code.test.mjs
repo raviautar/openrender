@@ -351,4 +351,12 @@ test("a component's own stylesheet comes along in components/bundle.css, and wha
   assert.doesNotMatch(use, /@import/);
   const none = store.create({ type: "design-system", title: "Plain" });
   assert.equal(ds.useCss(none.id), ds.cssFor(none.id), "a system without a bundle loads its tokens alone");
+  // A bundle of 2 MB of empty lines, or of @import lines without their ;, is read in a moment: the @import is taken out
+  // line by line (across lines it took 16 s at 100 KB, holding a hosted instance).
+  for (const odd of ["\n".repeat(2e6) + ".x{}", "@import x\n".repeat(2e5) + ".x{}"]) {
+    ds.write(a.id, { "components/bundle.css": odd });
+    const t0 = Date.now();
+    assert.match(ds.useCss(a.id), /\.x\{\}\n\}\n$/);
+    assert.ok(Date.now() - t0 < 1000, `${Date.now() - t0} ms`);
+  }
 });
