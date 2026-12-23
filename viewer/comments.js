@@ -44,7 +44,24 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
 }
 
-export function initComments(host, threads, { onPanel = () => {} } = {}) {
+// The words to give an agent so it reads the comments on a render (lib/comments.mjs is where it finds them: list_comments).
+export const askAgentWords = (title) => `Answer my comments on ‘${String(title || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’ in OpenRender.`;
+const AROUND_MS = 10 * 60 * 1000;
+// Whether an agent is at work on this render: writing now, or it changed something or answered a comment in the last
+// ten minutes. Not known (an old server, no answer): taken as around, so nothing is said that may be wrong.
+export async function agentAround(id, threads, now = Date.now()) {
+  const recent = (at) => now - Date.parse(at || 0) < AROUND_MS;
+  if ((threads.state?.threads || []).some((t) => (t.messages || []).some((m) => m.author?.kind === "agent" && recent(m.at)))) return true;
+  try {
+    const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/agent`);
+    if (!r.ok) return true;
+    const j = await r.json();
+    return !!(j.writing?.length || (j.changes || []).some((c) => recent(c.at)));
+  } catch { return true; }
+}
+
+// title(): the render's name, for the words an agent is given.
+export function initComments(host, threads, { onPanel = () => {}, title = () => "" } = {}) {
   const stage = host.stage;
   const layer = document.createElement("div");
   layer.id = "pins";
@@ -652,6 +669,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
         if (C.draft?.pin === pin) { cancelDraft(); if (touchOnly()) setMode(false); }      // a phone: one comment, then the design again
         else { pin.remove(); card.remove(); }
+        if (!more.trim() && t?.id) askOnce(t.id);
         if (more.trim() && t?.id) {
           if (wasOpen) { openThread(t.id); C.pop?.box.ta.focus({ preventScroll: true }); }
           else toast("Comment added. What you typed after it is kept as a reply.");
@@ -830,8 +848,23 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     renderPins();
   }
 
+  // The first comment on a render while no agent is at work on it: its card opens on one quiet line, the words to give
+  // the agent, with Copy. Once per render, in this browser; never when the agent answered it already. Nothing starts an
+  // agent by itself.
+  const ASKED = `oa-asked-agent:${threads.state.id}`;
+  const asked = () => { try { return localStorage.getItem(ASKED) === "1"; } catch { return true; } };
+  async function askOnce(tid) {
+    if (asked() || host.readOnly || C.draft || C.pop) return;
+    if (await agentAround(threads.state.id, threads)) return;
+    if (asked() || C.draft || C.pop || !threads.thread(tid)) return;
+    try { localStorage.setItem(ASKED, "1"); } catch {}
+    C.ask = tid;
+    openThread(tid);
+  }
+
   function closePop() {
     if (!C.pop) { C.open = null; return; }
+    if (C.ask === C.pop.tid) C.ask = null;
     const gone = !threads.thread(C.pop.tid);
     if (gone) {
       // Deleted, here or elsewhere: nothing to open again, so nothing is kept, but the words can be copied.
@@ -895,8 +928,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     } else msgs.innerHTML = html0;
     msgs.scrollTop = keepScroll;
     const status = card.querySelector(".c-status");
+    const ask = C.ask === t.id && !t.resolved && !t.messages.some((m) => m.author?.kind === "agent");
     const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
-      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>` : "";
+      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
+      : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
@@ -979,6 +1014,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.classList.contains("c-close")) closePop();
+    else if (b.classList.contains("c-ask-copy")) {
+      const words = askAgentWords(title());
+      Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.textContent = "Copied"; }, () => toast(words, { ms: 10000 }));
+    }
     else if (b.classList.contains("c-resolve")) {
       const was = !!t.resolved;
       const tid = t.id, set = (on) => threads.resolve(tid, on).catch((er) => { toast(er.message, { error: true }); throw er; });

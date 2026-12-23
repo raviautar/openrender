@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The first comment on a render while no agent is at work on it opens its card on one quiet line: your agent reads comments when you ask it to, with the words to give it ("Answer my comments on ‘Bike shop poster’ in OpenRender.") and Copy. Once per render; nothing starts an agent by itself.
 - A deck made from a doc says, in one quiet line, when the doc changed since: which slides have new words, what is new and what isn't in the doc any more. Take it in gives those slides the doc's new words and adds the new parts, slide by slide; a slide somebody worked on is never written over (the line says it stays), nothing is taken away, and one Undo takes it all back. Its × says no once for those changes. On the hosted site too.
 - A render's page has a Related list, from the small arrow beside its title and in Details: what it was made from, what was made from it (copies, a doc's deck or board) and what the same agent session made with it, each once and one click away. On the hosted site too, where each agent conversation counts as its own session.
 - PowerPoint out of a deck with shapes, gradients and the like is a third quicker (every-kind.pptx's 7 slides: 3.9 s, now 2.6 s): the parts PowerPoint can't draw are taken in up to three browsers kept open for them, each part on its own instead of whole layers cut up afterwards. The file is the same (positions within a third of a pixel).
