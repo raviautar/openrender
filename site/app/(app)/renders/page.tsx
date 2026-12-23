@@ -48,6 +48,8 @@ async function List({ searchParams }: { searchParams: Query }) {
       {error && <p className="app-error" role="alert">{error}</p>}
       {q.account === "switched" && <p className="app-note" role="status">That link signed you in as <b>{user.email}</b>, not the account you were in. <a href={onward || "/signout"} className="app-side-link">{onward ? "Carry on" : "Not you? Sign out"}</a>.</p>}
       {q.account === "same" && <p className="app-note" role="status">That link was already used or has expired. You&apos;re still signed in as <b>{user.email}</b>.</p>}
+      {/* A link from OpenRender on a computer, to a folder or the archive: said, and all of them shown. */}
+      {(q.folder !== undefined || q.archive !== undefined || q.archived !== undefined) && <p className="app-note" role="status">Folders and the archive aren&apos;t on the hosted site yet. These are all your renders.</p>}
       {q.deleted && <p className="app-note" role="status">Moved to the Trash. It waits there for {TRASH_DAYS} days: <a href="/trash" className="app-side-link">open the Trash</a>.</p>}
       <RendersList initial={renders} now={Date.now()} />
     </>
