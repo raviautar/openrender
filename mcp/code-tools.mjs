@@ -20,41 +20,41 @@ const language = str("A code file's language (python, .py); react with types: ts
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render with its text: a web page (html), a React component, an SVG or a Mermaid diagram, which run live in a sandbox, or a file in any language (code). Returns its id, link, hash and any problem found. The code skill says what each may load and use.",
+    description: "Make a code render: a web page (html), React component, SVG or Mermaid diagram that runs live, or a file in any language (code).",
     inputSchema: obj({
-      kind: { ...kind, description: "Else told from the code." }, language,
+      kind, language,
       title: { type: "string" },
-      code: str("react: one default export that needs no props. html: one page with its CSS and JS inside."),
+      code: str("react: a default export, no props; html: one page."),
     }, ["code"]),
   },
   {
     name: "get_code",
-    description: "Read a code render: its kind, hash (write_code's base), who wrote last, any problem, how it last ran, then the text after the --- line.",
-    inputSchema: obj({ id, version: { type: "string" } }, ["id"]),
+    description: "A code render: kind, hash (its base), problems, then its text after ---. from, to: a diff of versions. run: how it runs now, errors with their lines; after every write.",
+    inputSchema: obj({ id, version: { type: "string" }, from: { type: "string" }, to: str("Else as it is now."), run: { type: "boolean" }, wait: { type: "number", minimum: 0, maximum: 60, description: "run: seconds (3)." } }, ["id"]),
   },
   {
-    name: "write_code",
-    description: "Replace a render's whole text, or with kind or language alone only what it is. Refused when somebody changed it since base. Part of it: edit_code.",
-    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash from get_code or your last write."), kind: { type: "string" }, language: { type: "string" } }, ["id"]),
+    name: "write_code", also: "edit_code",
+    description: "Replace a render's whole text, or only its kind or language. Part of it: edit_code.",
+    inputSchema: obj({ id, code: { type: "string" }, base: str("The hash."), kind: { type: "string" }, language: { type: "string" } }, ["id"]),
   },
   {
     name: "edit_code",
-    description: "Change parts of a render by find and replace, on the text as it is now, so the user's edits elsewhere stay. In order, all or none.",
+    description: "Find and replace in a render as it is now, so the user's edits elsewhere stay; all or none. code instead: the whole text.",
     inputSchema: obj({
       id,
-      edits: { type: "array", items: obj({ find: str("Exact text from get_code, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
-      base: str("The hash: then refused when anything changed since."),
-    }, ["id", "edits"]),
+      edits: { type: "array", items: obj({ find: str("Exact, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
+      base: str("The hash."), code: { type: "string" }, kind: { type: "string" }, language: { type: "string" },
+    }, ["id"]),
   },
   {
-    name: "check_code",
-    description: "How a render runs as it is now: without errors, or the errors with their lines. Use it after every write; look_at shows it.",
-    inputSchema: obj({ id, wait: { type: "number", minimum: 0, maximum: 60, description: "Seconds to watch it (3)." } }, ["id"]),
+    name: "check_code", also: "get_code",
+    description: "How a render runs now: no errors, or each with its line. After every write.",
+    inputSchema: obj({ id, wait: { type: "number", minimum: 0, maximum: 60, description: "Seconds (3)." } }, ["id"]),
   },
   {
-    name: "diff_code",
-    description: "What changed between two versions of a render, as a unified diff: the last version's change when from and to are left out.",
-    inputSchema: obj({ id, from: str("The older one, from list_versions."), to: str("The newer; else as it is now.") }, ["id"]),
+    name: "diff_code", also: "get_code",
+    description: "A unified diff between two versions of a render; else the last change.",
+    inputSchema: obj({ id, from: { type: "string" }, to: str("Else as it is now.") }, ["id"]),
   },
 ];
 
@@ -104,8 +104,8 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       ...(r.refused?.length ? { blocked_hosts: r.refused } : {}),
       url: artifactLink(aid),
       next: r.problem ? "It doesn't run like this. Fix the problem and write it again."
-        : runs ? "check_code says whether it runs without errors."
-        : r.language === "text" ? "It is kept as plain text. If it is in a language, write_code with language names it." : "Say in a line what changed.",
+        : runs ? "get_code with run: true says whether it runs without errors."
+        : r.language === "text" ? "It is kept as plain text. If it is in a language, edit_code with language names it." : "Say in a line what changed.",
     });
   }
 
@@ -127,11 +127,13 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       const a = await client.call("POST", "/api/artifacts", { type: "code", kind: want.kind, ...(want.language ? { language: want.language } : {}), ...(title == null ? {} : { title }) });
       let r;
       try { r = await client.call("PUT", base(a.id), { text: code, ...as() }); }
-      catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its text wasn't written: ${e.message}. Write it with write_code.`); }
+      catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its text wasn't written: ${e.message}. Write it with edit_code and code.`); }
       return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), tell: "Give the user this link now; the page updates live while you work." });
     },
 
-    async get_code({ id: aid, version }) {
+    async get_code({ id: aid, version, from, to, run, wait }) {
+      if (run || wait != null) { if (version != null || from != null || to != null) throw new ToolError("run goes with the render as it is now"); return handlers.check_code({ id: aid, ...(wait != null ? { wait } : {}) }); }
+      if (from != null || to != null) { if (version != null) throw new ToolError("version reads one; from and to compare two"); return handlers.diff_code({ id: aid, from, to }); }
       const a = await codeOf(aid);
       const c = await client.call("GET", `${base(aid)}${version ? `?version=${enc(version)}` : ""}`);
       const by = c.author ? `${c.author.name}${c.author.kind === "agent" ? " (agent)" : ""}` : null;
@@ -173,7 +175,10 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       try { return written(aid, await client.call("PUT", base(aid), body)); } catch (e) { throw refused(e); }
     },
 
-    async edit_code({ id: aid, edits, base: b }) {
+    async edit_code({ id: aid, edits, base: b, code, kind, language }) {
+      // The whole text, or only what it is, as write_code did.
+      if (edits == null && (code != null || kind != null || language != null)) return handlers.write_code({ id: aid, code, base: b, kind, language });
+      if (code != null) throw new ToolError("give edits or code, not both");
       await codeOf(aid);
       if (!Array.isArray(edits) || !edits.length) throw new ToolError("edits is a list with at least one edit, e.g. [{\"find\": \"old text\", \"replace\": \"new text\"}]");
       try { return written(aid, await client.call("POST", `${base(aid)}/edits`, { edits, ...(b != null && b !== "" ? { base: String(b) } : {}), ...as() })); } catch (e) { throw refused(e); }

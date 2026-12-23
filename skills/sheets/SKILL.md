@@ -9,7 +9,7 @@ A sheet is a workbook of tabs, each a grid of cells with formulas the server wor
 
 ## The loop
 
-Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.
+Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.
 
 ## Writing cells
 
@@ -46,11 +46,11 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 
 ## Formatting
 
-`format_cells {id, range, ...}` on a range like `A1:D1`, `B:B` or `2:2`:
+`edit_sheet` with `{"op": "cells.format", range, ...}` on a range like `A1:D1`, `B:B` or `2:2`:
 
 - `fmt`: `0.00`, `#,##0`, `0%`, `0.0%`, `$#,##0.00`, `€#,##0`, `yyyy-mm-dd`, `mmm d, yyyy`, `h:mm AM/PM`, `@` (plain text) or `General`.
 - `bold`, `italic`, `underline`, `strike`, `color`, `fill`, `align` (left, center, right), `valign`, `wrap` (wrap, overflow, clip), `size` (points; 10 is the default).
-- `borders` (all, outer, inner, top, bottom, left, right, none) with `borderColor` and `borderStyle`.
+- Borders are their own op: `{"op": "cells.borders", range, kind}`, kind all, outer, inner, top, bottom, left, right or none, with `color` and `style`.
 - `type`: `checkbox`, `dropdown` (with `options`, as text or `{label, color}`), `date` or `person`; `null` takes the type off.
 
 ## Everything else: edit_sheet

@@ -87,3 +87,47 @@ test("what left the list is done by the tool that stayed", async () => {
   assert.match(await run("reply_to_comment", { id: d, thread: c.id, resolve: false }), /Opened thread/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("the list is half of what it was, and what folded into another tool is done by that one", async () => {
+  const { me } = P, run = (tool, args) => A.run(tool, args), J = async (tool, args) => JSON.parse(await run(tool, args));
+  // 57,828 characters before; the whiteboard's items, a slide's sizes and a dashboard's sources come with the answers now.
+  assert.ok(JSON.stringify(T.list).length < 28900, String(JSON.stringify(T.list).length));
+  // Boards and a note on a design in one call; the second board next to the first.
+  const d = await me.make("design");
+  assert.match(await run("get_canvas", { id: d }), /How a design is built \(design_ops\)/);
+  const r = await J("design_ops", { id: d, ops: [{ op: "board.add", name: "Home", html: "<h1>Hi</h1>", w: 390, h: 844 }, { op: "board.add", name: "Two", html: "<p>2</p>", w: 390, h: 844 }, { op: "note.add", note: { kind: "sticky", x: 0, y: -300, text: "Flow" } }] });
+  assert.deepEqual(r.boards, ["Home.dc.html", "Two.dc.html"]);
+  const c = (await me.call("GET", `${me.at(d)}/canvas`)).canvas;
+  assert.deepEqual([c.boards["Two.dc.html"].x, Object.keys(c.notes).length], [470, 1]);
+  assert.match(await run("read_file", { id: d, path: "project/Two.dc.html" }), /<p>2<\/p>/);
+  // A deck's size, and a section made by its name.
+  const k = await me.make("slides");
+  await run("add_slide", { id: k, layout: "title", text: { title: "A" } });
+  await run("get_deck", { id: k });
+  const o = await J("deck_ops", { id: k, ops: [{ op: "deck.update", size: "4:3" }, { op: "slide.update", slide: 1, section: "Intro" }] });
+  assert.deepEqual([o.size, o.sections.map((s) => s.name)], ["4:3", ["Intro"]]);
+  // A suggestion, by edit_doc; the words stay until the user takes it.
+  const doc = await me.make("doc");
+  await me.doc(doc, "# Plan\n\nFirst words.\n");
+  await run("get_doc", { id: doc });
+  await run("edit_doc", { id: doc, edits: [{ find: "First", replace: "Early" }], suggest: true });
+  const read = await run("get_doc", { id: doc, suggestions: true });
+  assert.match(read, /First words/);
+  assert.match(read, /Early/);
+  // A code render written whole by edit_code, and its change read back by get_code.
+  const made = await J("create_code", { kind: "html", code: "<p>one</p>" }), code = made.id;
+  await run("edit_code", { id: code, code: "<p>two</p>", base: made.hash });
+  assert.match(await run("get_code", { id: code }), /<p>two<\/p>/);
+  assert.match(await run("get_code", { id: code, from: (await me.call("GET", `${me.at(code)}/versions`)).at(-1).id }), /-<p>one<\/p>[\s\S]*\+<p>two<\/p>/);
+  // One file of a design system.
+  const ds = await me.make("design-system", "Brand");
+  assert.match(await run("get_design_system", { id: ds, path: "tokens.json" }), /color|tokens/);
+  // A sheet's cells made bold by edit_sheet.
+  const sh = await me.make("sheet");
+  await run("edit_sheet", { id: sh, ops: [{ op: "cells.set", at: "A1", values: [["Name"]] }, { op: "cells.format", range: "A1", bold: true, fill: "#fde68a" }] });
+  assert.match(await run("get_sheet", { id: sh, formats: true }), /"b":true/);
+  // How a dashboard runs, by get_dashboard.
+  const dash = await me.make("data");
+  assert.match(await run("get_dashboard", { id: dash, report: true }), /report|check/i);
+  await assert.rejects(run("get_dashboard", { id: dash, wait_s: 5 }), /go with report: true/);
+});

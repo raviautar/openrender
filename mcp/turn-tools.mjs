@@ -10,13 +10,13 @@ export const TURN_INTO = [...new Set(Object.values(TARGETS).flat())];
 
 export const TURN_TOOLS = [{
   name: "turn_into",
-  description: `Make a new artifact of another type from this one, which stays: ${PAIRS}. It rewrites nothing; what has no place comes back as left. Look at it and improve it. To tell it another way (a pitch from a long doc), write the new one yourself.`,
+  description: `A new artifact of another type from this one: ${PAIRS}. It rewrites nothing; what has no place comes back as left. Then improve it.`,
   inputSchema: {
     type: "object", additionalProperties: false, required: ["id", "to"],
     properties: {
       id: { type: "string" },
       to: { type: "string", enum: [...TURN_INTO, "dashboard"] },
-      params: { type: "object", description: "A dashboard's filters, e.g. {\"region\": \"EMEA\"}." },
+      params: { type: "object", description: "A dashboard's filters." },
     },
   },
 }];

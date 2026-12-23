@@ -21,17 +21,29 @@ const FILES_SHOW = 30_000;                        // of that, for the list of fi
 
 export const RUNTIME_TOOLS = [
   {
-    name: "get_render_storage",
+    name: "render_storage",
+    description: "What a render saved (window.storage), its files and what it may do. set writes keys as its code would: read one first, keep its shape. clear only if asked.",
+    inputSchema: obj({
+      id, key: str("Its value."), prefix: { type: "string" }, file: str("One, by id."), to: str("Save that file here."),
+      scope: { type: "string", enum: ["personal", "shared", "all"], description: "Own (default) or everyone's; all with clear." },
+      set: { type: "object", description: "{key: text, or null}." },
+      files: { type: "array", items: { type: "object" }, description: "{from: a path, name} adds, {delete: id} deletes." },
+      clear: { type: "string", enum: ["data", "files"] },
+      undo: { type: "boolean", description: "Back what was cleared or deleted last." },
+    }, ["id"]),
+  },
+  {
+    name: "get_render_storage", also: "render_storage",
     description: "What a render saved with window.storage, the files it keeps and what the person allowed it: names and sizes, one key's value or one file.",
     inputSchema: obj({ id, key: str("This one's value."), prefix: str("Only keys that start so."), file: str("This one, by its id."), to: str("Save the file at this path."), scope }, ["id"]),
   },
   {
-    name: "set_render_storage",
+    name: "set_render_storage", also: "render_storage",
     description: "Write into a render's saved data as its own code would, or add and delete files. Read a key first and keep its shape.",
     inputSchema: obj({ id, entries: { type: "object", description: "{key: text (JSON for anything else), or null to remove it}." }, files: { type: "array", items: { type: "object" }, description: "{from: a path on this computer, name}, or {delete: a file's id}." }, scope }, ["id"]),
   },
   {
-    name: "clear_render_storage",
+    name: "clear_render_storage", also: "render_storage",
     description: "Delete everything a render saved. Only when the user asks.",
     inputSchema: obj({ id, scope: { type: "string", enum: ["personal", "shared", "all"] }, files: { type: "boolean", description: "Its files, not its data." }, undo: { type: "boolean", description: "Bring back what you cleared or deleted last, within 30 days." } }, ["id"]),
   },
@@ -58,7 +70,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
   const known = new Set(), sets = new Map();      // id -> [set, ...], the last one last
   const knows = (aid, fid) => { known.add(`${aid}\0${fid}`); if (known.size > 20000) known.delete(known.values().next().value); };
   const me = (q = {}) => new URLSearchParams({ as: "agent", agent: agent() || "Agent", ...q });
-  const back = (aid) => `clear_render_storage {id: "${aid}", undo: true}`;
+  const back = (aid) => `render_storage {id: "${aid}", undo: true}`;
   const took = (aid, set) => { const l = sets.get(aid) || []; if (set && l.at(-1) !== set) sets.set(aid, [...l, set].slice(-50)); };
 
   // The keys whose names this connection was shown.
@@ -70,7 +82,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
   async function readFile(aid, fid, to) {
     if (to != null && hosted) throw new ToolError("a file can't be saved from here; the user downloads it on the render's page, Details, Storage");
     const f = (await client.call("GET", `${base(aid)}/files?scope=all`)).files.find((x) => x.id === fid);
-    if (!f) throw new ToolError(`that file isn't here: get_render_storage {id: "${aid}"} lists them`);
+    if (!f) throw new ToolError(`that file isn't here: render_storage {id: "${aid}"} lists them`);
     const what = `${f.name} (${f.id}, ${f.type}, ${sizeWords(f.size)})`;
     const shows = to == null && (SHOWN.has(f.type) ? f.size >= 64 && f.size <= PICTURE : isText(f.type) && f.size <= SHOW * 4);
     const buf = shows || to != null ? await client.call("GET", `${base(aid)}/files/${enc(fid)}`, null, { raw: true }) : null;
@@ -89,7 +101,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
     const added = [], deleted = [];
     const one = (f) => f && typeof f === "object" && Object.keys(f).every((k) => ["from", "name", "delete"].includes(k)) && (typeof f.from === "string") !== (typeof f.delete === "string") && (f.name == null || typeof f.name === "string");
     if (!list.length || !list.every(one)) throw new ToolError("files is a list of {from: a path on this computer, name} and {delete: a file's id}");
-    for (const f of list) if (f.delete && !known.has(`${aid}\0${f.delete}`)) throw new ToolError(`${f.delete} was not deleted: you haven't seen it. Read it first: get_render_storage {id, file}`);
+    for (const f of list) if (f.delete && !known.has(`${aid}\0${f.delete}`)) throw new ToolError(`${f.delete} was not deleted: you haven't seen it. Read it first: render_storage {id, file}`);
     const before = () => { const did = [...(added.length ? [`added ${added.join(", ")}`] : []), ...(deleted.length ? [`deleted ${deleted.join(", ")}`] : [])]; return did.length ? ` (done before it: ${did.join("; ")})` : ""; };
     const named = list.some((f) => f.delete) ? new Map((await client.call("GET", `${base(aid)}/files?scope=all`)).files.map((x) => [x.id, x.name])) : null;
     for (const f of list) {
@@ -135,6 +147,17 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
   }
 
   const handlers = {
+    // One tool for all of it: reads unless it is told to write, clear or undo.
+    async render_storage({ id: aid, key, prefix, file, to, scope: s, set, files: list, clear, undo }) {
+      if (undo) return handlers.clear_render_storage({ id: aid, undo: true });
+      if (clear != null) {
+        if (set != null || list != null) throw new ToolError("clear goes alone: not with set or files");
+        return handlers.clear_render_storage({ id: aid, scope: s, files: clear === "files" });
+      }
+      if (s === "all") throw new ToolError("scope all goes with clear; to read or write, personal or shared");
+      if (set != null || list != null) return handlers.set_render_storage({ id: aid, entries: set, files: list, scope: s || "personal" });
+      return handlers.get_render_storage({ id: aid, key, prefix, file, to, scope: s });
+    },
     async get_render_storage({ id: aid, key, prefix, file, to, scope: s }) {
       need(aid);
       if (key != null && file != null) throw new ToolError("give key or file, not both");
@@ -167,7 +190,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
     },
     async set_render_storage({ id: aid, entries, files: list, scope: s = "personal" }) {
       need(aid);
-      if (entries == null && list == null) throw new ToolError("entries or files is needed");
+      if (entries == null && list == null) throw new ToolError("set (entries) or files is needed");
       const set = token();
       if (entries == null) return changeFiles(aid, list, s, set);
       if (!entries || typeof entries !== "object" || Array.isArray(entries) || !Object.keys(entries).length) throw new ToolError('entries is {"key": "text"}');
@@ -181,7 +204,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
           note(aid, s, k, v === null ? "none" : r.hash);
           if (v === null && r.deleted) { took(aid, set); removed.push(k); }
         } catch (e) {
-          if (/changed since it was read/.test(e.message)) e = new Error(`${from === "none" ? "there is something saved there that you haven't read" : "it changed since you read it"}, and writing over it would lose it for good. Read it with get_render_storage {key}, make your change on what it says, and write again`);
+          if (/changed since it was read/.test(e.message)) e = new Error(`${from === "none" ? "there is something saved there that you haven't read" : "it changed since you read it"}, and writing over it would lose it for good. Read it with render_storage {key}, make your change on what it says, and write again`);
           throw new ToolError(`${k}: ${e.message}${done.length ? ` (written before it: ${done.join(", ")})` : ""}`);
         }
         done.push(k);
@@ -201,7 +224,7 @@ export function makeRuntimeTools({ client, artifactLink, agent = () => "Agent", 
       for (const k of last.keys()) if (k.startsWith(`${aid}\0`)) last.delete(k);
       took(aid, r.set);
       const f = (await client.call("GET", base(aid))).files, n = f ? f.personal.files + f.shared.files + (f.visitors?.files || 0) : 0;
-      return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes).${r.cleared ? ` ${back(aid)} brings ${r.cleared === 1 ? "it" : "them"} back, for 30 days.` : ""}${n ? ` The ${files(n)} it keeps ${n === 1 ? "stays" : "stay"}: files: true clears those.` : ""}${unseen(fresh)}`;
+      return `Cleared ${r.cleared} saved entr${r.cleared === 1 ? "y" : "ies"} (${r.bytes} bytes).${r.cleared ? ` ${back(aid)} brings ${r.cleared === 1 ? "it" : "them"} back, for 30 days.` : ""}${n ? ` The ${files(n)} it keeps ${n === 1 ? "stays" : "stay"}: clear: "files" clears those.` : ""}${unseen(fresh)}`;
     },
   };
   return { handlers };

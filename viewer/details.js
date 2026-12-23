@@ -69,7 +69,7 @@ const HANDOFF = {
   },
   "design-system": {
     what: "design system",
-    prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and read_design_system_file {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,
+    prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and get_design_system {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,
   },
 };
 

@@ -236,7 +236,7 @@ test("an agent can't write over saved data the person changed since, or that it 
   await set("[1]");
   await set("[1,2]");
   await ok("PUT", at, { key: "todos", value: "mine, newer" });
-  await assert.rejects(set("[1,2,3]"), /changed since you read it.*get_render_storage/);
+  await assert.rejects(set("[1,2,3]"), /changed since you read it.*render_storage \{key\}/);
   await assert.rejects(set(null), /changed since you read it/);
   assert.equal(await value(), "mine, newer");
   await assert.rejects(mcp("two").call("set_render_storage", { id: A.id, entries: { todos: "x" } }), /haven't read/);

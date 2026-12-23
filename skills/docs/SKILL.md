@@ -10,7 +10,7 @@ A doc is text in tabs, written in Markdown. The user types in it while you work:
 ## Which tool
 
 - `edit_doc` for the part you mean. This is the default. Read first (`get_doc`), edit, and look at what comes back.
-- `suggest_doc` when the user wrote the words, or asked for suggestions.
+- `edit_doc` with `suggest: true` when the user wrote the words, or asked for suggestions.
 - `write_doc` only for a new doc or a new tab, or when the user asked for a rewrite. Never rewrite a tab they're writing in.
 
 When the answer has `changedSinceYouRead`, the user (or another agent) wrote in the tab since your last read or write: it says where, and the new words. Their words win: work with them, and read the tab again before you replace a part it names. It's said once, in whichever answer comes first: `get_doc` has it at its top, above the text, so don't skip that.
@@ -127,7 +127,7 @@ Any Mermaid: flowchart, sequence, state, class, entity, gantt, `timeline`, mindm
 
 ## Comments on words
 
-The user selects words and comments on them. Change them with `edit_doc` or `suggest_doc`; the comments skill has the anchor fields and the loop.
+The user selects words and comments on them. Change them with `edit_doc` (with `suggest: true` for suggestions); the comments skill has the anchor fields and the loop.
 
 ## Into slides
 
