@@ -177,6 +177,17 @@ test("Selection in find means the cells selected when the bar opened, also after
   assert.deepEqual(p.page.findIn("x", { scope: "sel" }).map((h) => h.a), ["A2", "A3"]);
 }));
 
+test("a filter is just for you unless the table is already filtered for everyone, and the switch's focus is on what's picked", () => open(TABLE, async ({ X, G, others }) => {
+  try { localStorage.setItem("oa-sheet-who", "all"); } catch {}        // what an older page kept for every sheet
+  const t = () => G.sheet().tables[0];
+  assert.equal(X.mine.who(t()), "me");
+  const html = X.mine.switchHtml("all");
+  assert.match(html, /data-who="me" aria-checked="false" tabindex="-1"/);
+  assert.match(html, /data-who="all" aria-checked="true" tabindex="0" autofocus/);
+  await others([{ op: "filter.set", table: t().id, col: "B", values: ["open"] }], () => Object.keys(t().filters || {}).length > 0);
+  assert.equal(X.mine.who(t()), "all");
+}));
+
 test("what is typed in a comment after its cell moved is kept on that cell", () => open(TABLE, async ({ X, others }) => {
   X.side.commentOn(3, 0);
   const ta = $(".sx-card textarea"), write = (t) => { ta.value = t; ta._listeners.get("input").forEach((fn) => fn({})); };

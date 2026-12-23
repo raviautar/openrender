@@ -36,11 +36,12 @@ export function fitMine(kept, sheet, head) {
 
 export function createMine(X, { button, redraw }) {
   const { G } = X, key = `oa-sheet-mine-${X.A.id}`;
-  let who0 = "me";
-  try { who0 = localStorage.getItem("oa-sheet-who") || "me"; } catch {}
+  // A filter or a sort is just for you unless you pick Everyone for it, or the table is already filtered or sorted for
+  // everyone (then that is what you change). Nothing is remembered: Everyone once is not Everyone from then on.
   const sheet = () => G.sheet(), own = (t) => sheet().mine?.tables?.[t.id] || null;
   const seen = (t) => own(t) || sharedView(t);
-  const who = (t) => (own(t) || G.readOnly ? "me" : who0);
+  const forAll = (t) => { const x = now(t) || t; return Object.keys(x.filters || {}).length > 0 || (x.sort || []).length > 0 || !!x.query; };
+  const who = (t) => (own(t) || G.readOnly || !forAll(t) ? "me" : "all");
   const now = (t) => (sheet().tables || []).find((x) => x.id === t.id) || null;
   const viewNow = () => (sheet().views || []).find((v) => v.id === sheet().mine?.view) || null;
   const changedView = () => { const v = viewNow(); return !!v && JSON.stringify(v.tables) !== JSON.stringify(sheet().mine.tables); };
@@ -72,7 +73,6 @@ export function createMine(X, { button, redraw }) {
   // ---------- changing it
 
   function shown({ sort = true } = {}) { redraw({ sort }); save(); draw(); }
-  function remember(w) { who0 = w; try { localStorage.setItem("oa-sheet-who", w); } catch {} }
   function setOwn(t, x) { const S = sheet(); S.mine = { ...S.mine, tables: { ...S.mine?.tables, [t.id]: x } }; }
   function dropOwn(t) { const S = sheet(); if (!own(t)) return; const { [t.id]: _, ...tables } = S.mine.tables; S.mine = { ...S.mine, tables }; if (!Object.keys(tables).length) delete S.mine.view; }
   // what: {col: "B", filter: f | null}, {query}, {clear: true} or {sort: [{col, desc}]}; w: "me" or "all"
@@ -80,7 +80,7 @@ export function createMine(X, { button, redraw }) {
   function set(t, what, w = who(t)) {
     t = now(t);
     if (!t) return false;
-    if (G.readOnly) w = "me"; else remember(w);
+    if (G.readOnly) w = "me";
     if (w === "me") {
       if (what.sort?.length) { const no = sortBlocked(sheet(), t); if (no) { toast(`Can't sort this just for you: ${no}`, { error: true }); return false; } }
       const x = clone(seen(t));
@@ -106,7 +106,6 @@ export function createMine(X, { button, redraw }) {
   function turn(t, w) {
     t = now(t);
     if (!t) return;
-    if (!G.readOnly) remember(w);
     if (w === "me") { if (!own(t)) setOwn(t, clone(seen(t))); } else dropOwn(t);
     shown();
   }
@@ -175,9 +174,17 @@ export function createMine(X, { button, redraw }) {
   }
 
   // the switch at the top of a menu or a dialog about a table
-  const switchHtml = (w) => `<div class="sx-who" role="radiogroup" aria-label="Who it is for"><button type="button" role="radio" data-who="me" aria-checked="${w === "me"}">Just you</button><button type="button" role="radio" data-who="all" aria-checked="${w !== "me"}" ${G.readOnly ? "disabled" : ""}>Everyone</button></div>`;
+  // only the picked one takes focus (a dialog's first focus lands on it: autofocus, never a ring on the other); arrows switch
+  const switchHtml = (w) => `<div class="sx-who" role="radiogroup" aria-label="Who it is for"><button type="button" role="radio" data-who="me" aria-checked="${w === "me"}" tabindex="${w === "me" ? 0 : -1}"${w === "me" ? " autofocus" : ""}>Just you</button><button type="button" role="radio" data-who="all" aria-checked="${w !== "me"}" tabindex="${w !== "me" ? 0 : -1}"${w !== "me" ? " autofocus" : ""} ${G.readOnly ? "disabled" : ""}>Everyone</button></div>`;
   function bindSwitch(el, fn = () => {}) {
-    el.addEventListener("click", (e) => { const b = e.target.closest("[data-who]"); if (!b || b.disabled) return; el.querySelectorAll("[data-who]").forEach((x) => x.setAttribute("aria-checked", String(x === b))); fn(b.dataset.who); });
+    const pick = (b) => { if (!b || b.disabled) return; el.querySelectorAll("[data-who]").forEach((x) => { x.setAttribute("aria-checked", String(x === b)); x.tabIndex = x === b ? 0 : -1; }); fn(b.dataset.who); };
+    el.addEventListener("click", (e) => pick(e.target.closest("[data-who]")));
+    el.addEventListener("keydown", (e) => {
+      if (!/^Arrow(Left|Right|Up|Down)$/.test(e.key) || !e.target.closest?.("[data-who]")) return;
+      e.preventDefault();
+      const b = [...el.querySelectorAll("[data-who]")].find((x) => x !== e.target.closest("[data-who]"));
+      pick(b); b?.focus();
+    });
   }
   const readSwitch = (el) => el.querySelector('[data-who][aria-checked="true"]')?.dataset.who || "me";
   const whoItems = (t) => [{ label: "Just for you", checked: who(t) === "me", onSelect: () => turn(t, "me") }, { label: "For everyone", checked: who(t) === "all", disabled: G.readOnly, onSelect: () => turn(t, "all") }];
