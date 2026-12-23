@@ -427,7 +427,7 @@ function thumb(a) {
   if (a.type === "doc" && p?.doc) return docThumb(p);
   if (a.type === "sheet" && p?.sheet) return sheetThumb(p);
   if (a.type === "data" && p?.dash) return dashThumb(p);
-  if (a.type === "code" && p?.code) return codeThumb(p.code);
+  if (a.type === "code" && p?.code) return codeThumb(p.code, a.broken === true);
   if ((a.type !== "design" && a.type !== "whiteboard") || !p || !p.boxes?.length) {
     return `<div class="sheet portrait"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 26)}</span></div>`;
   }
@@ -534,11 +534,12 @@ function dashThumb(p) {
 }
 
 // A code render's card without a picture: its first lines, the comments and the quoted words in their own shade.
-function codeThumb(c) {
+function codeThumb(c, broken = false) {
+  const said = broken ? `<span class="broke">Doesn't run</span>` : "";
   const lines = (c.lines || []).filter((l, i, all) => l.trim() || all.slice(i).some((x) => x.trim()));
   if (!lines.some((l) => l.trim())) return `<div class="sheet portrait"><span class="type-ink" data-type="code">${icon("code", 26)}</span></div>`;
   const paint = (l) => l.split(/((?:\/\/|#(?![0-9a-fA-F]{3,8}\b)|--\s|%%).*$|"[^"]*"|'[^']*')/).map((s, i) => (i % 2 ? `<i class="${/^["']/.test(s) ? "q" : "c"}">${esc(s)}</i>` : esc(s))).join("");
-  return `<div class="sheet portrait codesheet"><pre>${lines.map(paint).join("\n")}</pre></div>`;
+  return `<div class="sheet portrait codesheet"><pre>${lines.map(paint).join("\n")}</pre>${said}</div>`;
 }
 
 // ---------- making things
