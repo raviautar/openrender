@@ -20,6 +20,7 @@ import { keepTouchFocus } from "./pinch.js";
 import { isLine, rebind, shownEnds } from "./connectors.js";
 import { claimClipboard, initPictures } from "./pictures.js";
 import { colorPicker } from "./inspect.js";
+import { nameHint, nameMoved } from "./name-hint.js";
 
 
 const $ = (s) => document.querySelector(s);
@@ -622,7 +623,11 @@ export function initEdit(D) {
           return;
         }
         // (From what is there now: an agent may have moved or deleted one of them since the pointer last did.)
-        if (moved && ops.length) { ops = moveOps(keys, by.dx, by.dy, from); if (ops.length) D.commit(ops, { label: "Move" }); else D.preview(null); }
+        if (moved && ops.length) {
+          ops = moveOps(keys, by.dx, by.dy, from);
+          if (ops.length && D.commit(ops, { label: "Move" }) && keys.some((k) => keyType(k) === "board")) nameMoved();
+          else if (!ops.length) D.preview(null);
+        }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
         // A finger's tap on the one selected sticky or text types in it (a phone has no double-click), in the tap
         // itself so the phone raises its keyboard.
@@ -658,14 +663,18 @@ export function initEdit(D) {
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
-      up() {
+      up(ev) {
         box?.remove();
         if (!moved && !base.size) setSel([]);
         // Started inside a board and caught nothing on the canvas: the board's layers wholly inside the box are picked
-        // (inspect.js pickIn), as in Claude's designs. A box over only blank picks nothing.
-        else if (moved && inside && last && !base.size && !E.sel.size && D.inside?.pickIn) {
-          const b = boundsOf(inside), file = inside.slice(2);
-          if (b && !S.data.boards[file]?.locked) D.inside.pickIn(file, { x: last.x - b.x, y: last.y - b.y, w: last.w, h: last.h });
+        // (inspect.js pickIn), as in Claude's designs. A box over only blank picks nothing: the first time, one line
+        // says what moves the board (name-hint.js), since somebody who meant to move it saw nothing happen.
+        else if (moved && inside && last && !base.size && !E.sel.size) {
+          const b = boundsOf(inside), file = inside.slice(2), x = ev?.clientX ?? sx, y = ev?.clientY ?? sy;
+          if (!b || S.data.boards[file]?.locked) return;
+          const none = () => nameHint(x, y, "Drag its name to move this artboard");
+          if (D.inside?.pickIn) D.inside.pickIn(file, { x: last.x - b.x, y: last.y - b.y, w: last.w, h: last.h }).then((n) => { if (!n) none(); }, none);
+          else none();
         }
       },
       cancel() { box?.remove(); E.sel = before; },      // called off: what was selected before it
@@ -1405,8 +1414,17 @@ export function initEdit(D) {
     try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Couldn't delete it: ${e.message}`, { error: true }); return; }
     // What went meanwhile (an agent deleted it) needs no op.
     const ops = gone.filter((k) => itemOf(k, S.data)).map((k) => keyType(k) === "board" ? { op: "board.remove", file: keyName(k) } : { op: "note.remove", id: keyName(k) });
+    // Out of sight (the view was moved away from what stayed selected): it says so, with an Undo, since nothing on the
+    // screen changed.
+    const vw = stage.clientWidth, vh = stage.clientHeight, view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
+    const away = gone.filter((k) => { const b = boundsOf(k); return b && !intersects(b, view); });
+    const first = gone.length === 1 && keyType(gone[0]) === "board" ? S.data.boards[keyName(gone[0])] : null;
+    const what = gone.length > 1 ? `${gone.length} things` : first ? `“${first.title || keyName(gone[0]).replace(/\.dc\.html$/, "")}”` : "1 item";
     // (The boards' files took a moment: what was selected meanwhile stays.)
-    if (ops.length && D.commit(ops, { html, label })) setSel([...E.sel].filter((k) => !gone.includes(k)));
+    if (ops.length && D.commit(ops, { html, label })) {
+      setSel([...E.sel].filter((k) => !gone.includes(k)));
+      if (away.length) toast(`Deleted ${what}, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
+    }
   }
 
   function nudge(dx, dy) {
