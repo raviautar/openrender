@@ -141,7 +141,7 @@ export async function startCode(A, ctx = {}) {
     bar();
     if (v === "preview") {
       if (S.dirty) await flush();
-      if (S.ran !== S.c.hash && !S.stopped) run();
+      if (S.ran !== S.c.hash && !S.stopped) (S.outside ? runWhenFree() : run());
     }
     if (v === "code") { await editor(); if (focus && S.view === "code" && !matchMedia("(pointer: coarse)").matches) S.ed.focus(); }
     if (v === "changes") showChanges();
@@ -195,11 +195,11 @@ export async function startCode(A, ctx = {}) {
   }
   // What a write answers, as the fields read() gives.
   const clean = (r) => ({ hash: r.hash, version: r.version, kind: r.kind, language: r.language, file: r.file, problem: r.problem, external: r.external, refused: r.refused, untouched: false });
-  function took(c) {
+  function took(c, { outside = false } = {}) {
     const was = S.c;
     S.c = c;
     if (was.kind !== c.kind || was.language !== c.language) { A.kind = c.kind; A.language = c.language; S.ed?.setLanguage(editorLanguage(c.kind, c.language)); }
-    if (was.hash !== c.hash || was.kind !== c.kind) { S.errors = []; S.stopped = false; S.hidden.clear(); if (S.view === "preview") run(); }
+    if (was.hash !== c.hash || was.kind !== c.kind) { S.errors = []; S.stopped = false; S.hidden.clear(); S.outside = outside; if (S.view === "preview") (outside ? runWhenFree() : run()); }
     bar();
     showProblem();
   }
@@ -212,14 +212,14 @@ export async function startCode(A, ctx = {}) {
     if (S.ed && (S.dirty || S.saving) && mine !== S.c.text) {
       const m = merge3(S.c.text, mine, theirs.text);
       if (m.conflict) { conflict(theirs); return; }
-      took(theirs);
+      took(theirs, { outside: true });
       S.ed.setText(m.text, { external: true });
       S.dirty = m.text !== theirs.text;
       if (S.dirty) { clearTimeout(S.timer); S.timer = setTimeout(flush, SAVE_MS); }
       toast(`${who(theirs.author)} changed this too. Both changes are in.`);
       return;
     }
-    took(theirs);
+    took(theirs, { outside: true });
     S.ed?.setText(theirs.text, { external: true });
     S.dirty = false;
     fire("render");
@@ -236,7 +236,7 @@ export async function startCode(A, ctx = {}) {
     if (!k) return;
     const theirs = S.conflict;
     note.hidden = true;
-    if (!theirs) { if (k === "run") { S.stopped = false; run({ again: true }); } if (k === "stop") stop(); return; }
+    if (!theirs) { if (k === "run") { S.stopped = false; run({ again: true }); } if (k === "stop") stop(); if (k === "take") run(); return; }
     S.conflict = null;
     if (k === "theirs") { S.dirty = false; took(theirs); S.ed.setText(theirs.text, { external: true }); state(); toast("Theirs is in. Undo brings yours back.", { ms: 4000 }); return; }
     // Their text stays in the version history; mine becomes the newest.
@@ -278,7 +278,23 @@ export async function startCode(A, ctx = {}) {
   }
   function paused(text) { note.hidden = false; note.innerHTML = `<span>${esc(text)}</span><button type="button" class="btn small primary" data-k="run">Run it</button>`; }
 
+  // A change made elsewhere (an agent, another tab) while the person has words typed in the page and not sent: the new
+  // version waits, so those words aren't swept away with the old page, and comes in once they're sent or cleared, or
+  // when the person asks for it. A frame that doesn't answer in time has nothing to keep.
+  let free = 0;
+  async function runWhenFree() {
+    const f = S.frame, mine = ++free;
+    clearTimeout(S.wait);
+    if (!f || !f.ready || bare || version || S.stopped || S.view !== "preview" || kind() === "code") return run();
+    const r = await ask("typed", {}, 600);
+    if (mine !== free || S.frame !== f || S.ran === S.c.hash || S.view !== "preview") return;
+    if (r?.on !== true) return run();
+    if (!S.conflict) { note.hidden = false; note.innerHTML = `<span>The page changed while you were typing in it, so it waits. Showing the new version clears what you typed.</span><button type="button" class="btn small primary" data-k="take">Show the new version</button>`; }
+    S.wait = setTimeout(() => { if (mine === free) runWhenFree(); }, 1500);
+  }
+
   function run({ again = false } = {}) {
+    free++; clearTimeout(S.wait); S.outside = false;
     if (kind() === "code") return;
     if (S.stopped) return paused("This render didn't finish starting the last time, so it waits for you.");
     if (!S.conflict) note.hidden = true;
@@ -376,7 +392,7 @@ export async function startCode(A, ctx = {}) {
         return fire("view");
       }
       case "view": if (typeof m.z === "number" && m.z > 0 && m.z < 100) $(".cv-zval", stage).textContent = `${Math.round(m.z * 100)}%`; return;
-      case "at": case "exported": case "part": {
+      case "at": case "exported": case "part": case "typed": {
         const a = typeof m.id === "string" ? S.asks.get(m.id) : null;
         if (a) { S.asks.delete(m.id); clearTimeout(a.t); a.resolve(m); }
         return;
