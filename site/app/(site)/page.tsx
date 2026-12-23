@@ -4,6 +4,7 @@ import { CtaLink } from "@/components/Swap";
 import { BigMark } from "@/components/Logo";
 import { AccountGone } from "@/components/AccountGone";
 import { AgentLogos } from "@/components/AgentLogos";
+import { PostCards } from "@/components/Blocks";
 import { posts } from "@/lib/posts";
 import { GITHUB } from "@/lib/site";
 
@@ -96,19 +97,7 @@ export default function Home() {
       {/* ---------- blog ---------- */}
       <section className="hm-sec hm-col">
         <h2 className="hm-h2 hm-h2-gap">Blog</h2>
-        <div className="hm-posts">
-          {posts.slice(0, 3).map((p, n) => (
-            <Link key={p.slug} href={`/blog/${p.slug}`} className="hm-post">
-              <span className="hm-post-art">
-                <img src={`/art/covers/cover-${n % 4}.svg`} alt="" />
-              </span>
-              <h3>{p.title}</h3>
-              <span className="hm-post-meta">
-                {p.date} · {p.mins} min
-              </span>
-            </Link>
-          ))}
-        </div>
+        <PostCards list={posts.slice(0, 3)} />
         <Link className="hm-textlink" href="/blog">
           All posts
         </Link>

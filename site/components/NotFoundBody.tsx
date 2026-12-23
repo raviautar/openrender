@@ -2,19 +2,18 @@ import Link from "next/link";
 
 export function NotFoundBody() {
   return (
-    <section className="hero" style={{ minHeight: "62vh" }}>
+    <section className="hm-hero hm-page-hero hm-lost">
       <title>Page not found · OpenRender</title>
-      <div className="wrap">
-        <div className="eyebrow">Page not found</div>
-        <h1 className="display" style={{ marginTop: 20 }}>
-          Nothing <em>here.</em>
+      <div className="hm-col">
+        <h1 className="hm-h1 hm-h1-page">
+          Nothing <span className="hm-scribble">here.</span>
         </h1>
-        <p className="lead">This page doesn't exist, or it has moved. Your renders are safe.</p>
-        <div className="hero-ctas">
-          <Link className="btn btn-primary" href="/">
-            Go to the home page <span className="arrow">→</span>
+        <p className="hm-lead">This page doesn&apos;t exist, or it has moved. Your renders are safe.</p>
+        <div className="hm-ctas">
+          <Link className="hm-btn hm-btn-ink" href="/">
+            Go to the home page
           </Link>
-          <Link className="btn btn-ghost" href="/renders">
+          <Link className="hm-btn hm-btn-line" href="/renders">
             Your renders
           </Link>
         </div>

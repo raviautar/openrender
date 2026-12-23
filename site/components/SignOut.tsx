@@ -17,19 +17,19 @@ export function SignOut() {
   }, []);
 
   return (
-    <div className="auth-card center" style={{ justifyItems: "center", minHeight: 280 }}>
+    <div className="gs-card gs-card-out">
       {state === "in" && (
         <>
-          <h1 className="h3">Sign out?</h1>
-          <p className="muted" style={{ margin: 0 }}>
+          <h1 className="gs-title">Sign out?</h1>
+          <p className="gs-sub">
             Your renders stay in your account. Sign in again any time to open them.
           </p>
-          <form method="post" action="/api/auth/signout" style={{ width: "100%" }}>
-            <button className="btn btn-dark btn-block" style={{ height: 48 }}>
+          <form method="post" action="/api/auth/signout">
+            <button className="hm-btn hm-btn-ink gs-submit">
               Sign out
             </button>
           </form>
-          <Link className="linkish small" href="/renders">
+          <Link className="hm-textlink" href="/renders">
             Back to your renders
           </Link>
         </>
