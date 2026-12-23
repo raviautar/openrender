@@ -52,13 +52,13 @@ test("a link to another of his renders: from a doc and from a page's link, in th
     assert.match(await until(`document.querySelector(".toast")?.textContent`), /isn't one of yours, or it's gone/);
     assert.equal(await run(`location.pathname`), `/a/${plan.id}`);
 
-    // From a page: his click on its link opens the poster here too (its tab, already in the row, where it was); Back.
+    // From a page (opened with tabs open: it joins them after the doc in front): his click on its link opens the poster; Back.
     await go(`${s.url}/a/${page.id}`);
     const at = await until(`(() => { const f = document.querySelector("iframe"); const r = f?.getBoundingClientRect(); return r?.width ? [r.left + 60, r.top + 62] : null; })()`);
     await wait(800);       // the page drawn in its frame
     await click(at);
     await until(`location.pathname === "/a/${poster.id}"`);
-    assert.equal(await tabs(), "Bake sale plan | *Bake sale poster | Bake sale page");
+    assert.equal(await tabs(), "Bake sale plan | Bake sale page | *Bake sale poster");
     await run(`history.back()`);
     assert.ok(await until(`location.pathname === "/a/${page.id}"`));
 

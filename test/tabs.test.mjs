@@ -1,6 +1,7 @@
-// The renders open in a browser tab (viewer/tabs.js), as plain rules: a link followed takes the place of the tab it was
-// followed in, back puts a closed one back, a job's others come in around it in the order they were made, once; Cmd+click
-// and what an agent starts go beside; closing the one in front goes to the next; what fits a row, the one in front always.
+// The renders open in a browser tab (viewer/tabs.js), as plain rules: without tabs a link followed takes the place of the
+// render open, with tabs one he opens joins them in front; back puts a closed one back, a job's others come in around it
+// in the order they were made, once; Cmd+click and what an agent starts go beside; closing the one in front goes to the
+// next; what fits a row, the one in front always.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { land, beside, join, close, move, fit, lineOf, beingMade, MOST } from "../viewer/tabs.js";
@@ -8,7 +9,7 @@ import { land, beside, join, close, move, fit, lineOf, beingMade, MOST } from ".
 const r = (id, more = {}) => ({ id, type: "doc", title: id.toUpperCase(), ...more });
 const ids = (s) => s.list.map((t) => t.id).join(" ");
 
-test("only what he opens as a tab makes tabs: a link or Back replaces the one render open, or, with tabs, leaves them be", () => {
+test("without tabs a link or Back replaces the one render open; with tabs, one he opens joins them in front, Back leaves them be", () => {
   let s = land(null, r("a"));
   s = land(s, r("z"), "navigate");
   assert.equal(ids(s), "z", "from one render to the next: still one, no row");
@@ -16,10 +17,13 @@ test("only what he opens as a tab makes tabs: a link or Back replaces the one re
   assert.equal(ids(s), "y");
   s = beside(s, [r("b"), r("c")]);
   assert.equal(ids(s), "y b c");
-  const out = land(s, r("x"), "navigate");
-  assert.equal(ids(out), "y b c", "with tabs open: a page outside them, the tabs as they were");
+  const opened = land(s, r("x"), "navigate");
+  assert.equal(ids(opened), "y x b c", "with tabs open: opened from home, it joins them after the one in front");
+  assert.equal(opened.cur, "x", "and is in front");
+  const out = land(s, r("w"), "back_forward");
+  assert.equal(ids(out), "y b c", "Back to one that isn't among them doesn't make a tab");
   assert.equal(out.cur, "y");
-  assert.equal(ids(land(out, r("x"), "back_forward")), "y b c", "Back doesn't make a tab either");
+  assert.equal(ids(land(out, r("w"), "reload")), "y b c", "nor a reload");
   s = land(out, r("b"), "navigate");
   assert.equal(s.cur, "b", "one of them: in front");
   assert.equal(ids(land(s, r("c"), "reload")), "y b c");

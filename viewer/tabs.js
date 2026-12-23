@@ -39,14 +39,15 @@ const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitle
 const at = (s, id) => s.list.findIndex((t) => t.id === id);
 const trim = (s) => { while (s.list.length > MOST) s.list.splice(s.list[0].id === s.cur ? 1 : 0, 1); return s; };
 
-// The page of render a was opened, by a link, Back or a reload (how). Only what he opens as a tab makes tabs (Open,
-// Cmd+click, "Open them all in tabs", or by themselves): a render reached any other way takes the place of the one
-// render open, or, with tabs open, is a page outside them, with no row, and the tabs wait as they were.
+// The page of render a was opened, by a link, Back or a reload (how). Without tabs, it takes the place of the one render
+// open (no row). With tabs open, one he opens (from home, the palette, a link) joins them after the one in front and is
+// in front, so the row stays in sight; Back or a reload to one that isn't among them (closed) leaves the tabs as they were.
 export function land(s, a, how = "navigate") {
   s = { list: [...(s?.list || [])], cur: s?.cur ?? null, jobs: [...(s?.jobs || [])] };
   const i = at(s, a.id);
   if (i >= 0) { s.list[i] = { ...s.list[i], ...card(a) }; s.cur = a.id; }
   else if (s.list.length <= 1) { s.list = [card(a)]; s.cur = a.id; }
+  else if (how === "navigate") { const c = at(s, s.cur); s.list.splice(c >= 0 ? c + 1 : s.list.length, 0, card(a)); s.cur = a.id; }
   return trim(s);
 }
 // Others put in beside the one in front (Cmd+click), or after the last of their own job when it has tabs already.
