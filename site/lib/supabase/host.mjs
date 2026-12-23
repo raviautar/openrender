@@ -49,7 +49,7 @@ const CARD_AGAIN_MS = 60 * 60 * 1000;  // a card that couldn't be made is tried 
 // The file a card of these kinds is drawn from (lib/store.mjs preview).
 const INDEX_OF = { design: "project/canvas.json", whiteboard: "whiteboard.json" };
 const BATCHES = ".batches.json";       // which edits are in (lib/batches.mjs)
-const CARD_V = 2;                     // cards' shape: 2 draws pen strokes
+const CARD_V = 3;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
@@ -1188,8 +1188,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // A render's card for Your renders: what the laptop's home shows for it (lib/store.mjs list: preview and thumbnail),
   // worked out by the person's own app from the folder this instance holds.
-  // A card to work out again: none yet, or a design's or whiteboard's from before pen strokes were drawn on cards
-  // (CARD_V 2), so a drawing made earlier stops being a blank card. Each is redone once, a few a visit.
+  // A card to work out again: none yet, or a design's or whiteboard's from before cards took their present shape (CARD_V:
+  // pen strokes, the lines of words), so a drawing or a brainstorm made earlier stops looking blank. Each is redone once,
+  // a few a visit.
   function staleCard(r) {
     if (r.card == null) return true;
     return (r.kind === "whiteboard" || r.kind === "design") && !r.card.thumbnail && r.card.v !== CARD_V;

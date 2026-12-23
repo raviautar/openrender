@@ -183,3 +183,19 @@ test("a numbered plan right under the board's title stays a numbered list in the
   ]);
   assert.match(md, /^1\. Buddy finder first\n2\. Tide alarm with the webcam\n3\. Showers and lockers$/m);
 });
+
+test("a group's summary written under it goes under its heading in the doc, and a board by one person and an agent names nobody", () => {
+  const card = (x, y, text, author, parent) => ({ kind: "sticky", x, y, w: 180, h: 180, text, fill: "yellow", author, ...(parent ? { parent } : {}) });
+  const { md } = docOf("Surf club", [
+    add("s1", { kind: "section", x: 0, y: 0, w: 460, h: 260, title: "People" }),
+    add("a", card(24, 40, "Buddy finder", "You", "s1")), add("b", card(228, 40, "Group chat", "You", "s1")),
+    add("s2", { kind: "section", x: 600, y: 0, w: 460, h: 260, title: "Beach" }),
+    add("c", card(624, 40, "Hot showers", "You", "s2")),
+    add("m1", { kind: "shape", shape: "rect", x: 0, y: 320, w: 460, h: 120, fill: "green", text: "Summary: buddies first" }),
+    add("m2", { kind: "shape", shape: "rect", x: 600, y: 320, w: 460, h: 120, fill: "green", text: "Summary: showers lead" }),
+    add("z", card(1400, 600, "Wax comb", "Claude")),
+  ]);
+  assert.match(md, /## People\n\n- Buddy finder\n- Group chat\n- Summary: buddies first\n/);
+  assert.match(md, /## Beach\n\n- Hot showers\n- Summary: showers lead\n/);
+  assert.doesNotMatch(md, /\(You\)|\(Claude\)/);
+});

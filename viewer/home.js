@@ -438,14 +438,14 @@ function thumb(a) {
     if (b.kind === "board") {
       parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${Math.min(b.w, b.h) * 0.04}" fill="#fff" stroke="var(--line-strong)" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "sticky") {
-      parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${FILL[b.fill] || FILL.yellow}"/>`);
+      parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${FILL[b.fill] || FILL.yellow}"/>`, written(b));
     } else if (b.kind === "title") {
       parts.push(`<rect x="${b.x}" y="${b.y + b.h * 0.2}" width="${b.w}" height="${b.h * 0.6}" rx="${b.h * 0.1}" fill="var(--canvas-title)" opacity="0.7"/>`);
     } else if (b.kind === "rect" || b.kind === "oval") {
       const fill = esc(FILL[b.fill] || b.fill || "#e4e7ee");
       parts.push(b.kind === "oval"
         ? `<ellipse cx="${b.x + b.w / 2}" cy="${b.y + b.h / 2}" rx="${b.w / 2}" ry="${b.h / 2}" fill="${fill}"/>`
-        : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`);
+        : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`, written(b));
     } else if (b.kind === "sticker") {
       parts.push(stickerSvg(b.name, "").replace("<svg ", `<svg x="${Number(b.x)}" y="${Number(b.y)}" width="${Number(b.w)}" height="${Number(b.h)}" `));
     } else if (b.kind === "line" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
@@ -459,6 +459,15 @@ function thumb(a) {
   // A page taller than the sheet fills its width and shows its top, like a page seen from above.
   const fill = W / H < 1.6 ? "xMidYMin slice" : "xMidYMin meet";
   return `<div class="sheet canvas"><svg viewBox="${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}" preserveAspectRatio="${fill}" aria-hidden="true">${parts.join("")}</svg></div>`;
+}
+
+// The words on a sticky or a box, too small to read on a card, as lines of ink: a brainstorm doesn't look empty.
+function written(b) {
+  const n = Math.min(5, Math.floor(Number(b.lines) || 0));
+  if (!n) return "";
+  const x = Number(b.x), y = Number(b.y), w = Number(b.w), h = Number(b.h);
+  const step = Math.min(h * 0.14, (h * 0.72) / n), t = step * 0.45, top = y + h * 0.16;
+  return Array.from({ length: n }, (_, i) => `<rect x="${x + w * 0.12}" y="${top + i * step}" width="${w * (i === n - 1 && n > 1 ? 0.45 : 0.72)}" height="${t}" rx="${t / 2}" fill="#1b2130" opacity="0.32"/>`).join("");
 }
 
 // A sheet's card: the top left of its first sheet as it shows, with its column letters and row numbers.

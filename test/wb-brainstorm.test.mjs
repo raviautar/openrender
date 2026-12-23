@@ -122,3 +122,42 @@ test("a note already in the section, picked with two from outside, goes into the
   const it = shown().items, place = (id) => [it[id].x, it[id].y];
   assert.deepEqual([place("k1"), place("m1"), place("m2")], [[24, 3024], [228, 3024], [24, 3228]]);
 });
+
+test("typing notes one after another: Tab makes the next to the right, ⌘Return the next below, in the section, which grows; one left empty goes, and the section with it", async () => {
+  theirs({ op: "item.add", id: "sec3", item: { kind: "section", page: "p1", x: 0, y: 5000, w: 460, h: 260, title: "Gear" } },
+    { op: "item.add", id: "k", item: note(24, 5040, "", { parent: "sec3", fill: "green" }) });
+  await page.refresh();
+  for (let n = 0; n < 4 && or.selection.length; n++) press("Escape");
+  const open = () => [...document.querySelectorAll("*")].find((e) => e.contentEditable === "plaintext-only" && e.isConnected);
+  const type = (text) => { const t = open(); assert.ok(t, "something is being typed in"); t.textContent = text; fire(t, "input"); return t; };
+  fire(stage, "dblclick", at(100, 5100));
+  fire(type("Wax"), "keydown", { key: "Tab" });
+  fire(type("Leash"), "keydown", { key: "Enter", metaKey: true });
+  fire(type("Fins"), "keydown", { key: "Tab" });
+  assert.ok(open(), "the fourth is being typed in");
+  const notes = () => Object.values(shown().items).filter((x) => x.parent === "sec3").map((x) => [x.text, x.x, x.y, x.fill]);
+  assert.deepEqual(notes(), [["Wax", 24, 5040, "green"], ["Leash", 228, 5040, "green"], ["Fins", 228, 5244, "green"], ["", 432, 5244, "green"]]);
+  assert.deepEqual([shown().items.sec3.w, shown().items.sec3.h], [636, 448], "the section grew to hold the fourth");
+  fire(open(), "keydown", { key: "Escape" });
+  await sleep(10);
+  assert.deepEqual(notes().map(([t]) => t), ["Wax", "Leash", "Fins"], "the empty one went");
+  assert.deepEqual([shown().items.sec3.w, shown().items.sec3.h], [460, 448], "and the room made for it");
+});
+
+test("a selected pile goes into a new section in one go (⌥⌘G), drawn round it; its title is typed next", async () => {
+  theirs({ op: "item.add", id: "p1n", item: note(3000, 6000, "Rain jacket") }, { op: "item.add", id: "p2n", item: note(3204, 6000, "Spare fins") },
+    { op: "item.add", id: "far", item: note(5000, 6000, "Not this one") });
+  await page.refresh();
+  for (let n = 0; n < 4 && or.selection.length; n++) press("Escape");
+  click(3090, 6090);
+  click(3294, 6090, { shiftKey: true });
+  stage.focus();
+  press("g", { code: "KeyG", metaKey: true, altKey: true });
+  await sleep(10);
+  const it = shown().items, [id, sec] = Object.entries(it).find(([, x]) => x.kind === "section" && x.x === 2960) || [];
+  assert.ok(sec, "a section round them");
+  assert.deepEqual([sec.y, sec.w, sec.h], [5960, 464, 260]);
+  assert.deepEqual([it.p1n.parent, it.p2n.parent, it.far.parent], [id, id, undefined]);
+  assert.deepEqual(or.selection, [id]);
+  assert.ok([...document.querySelectorAll(".wb-sec-title")].some((e) => e.contentEditable === "plaintext-only"), "its title is being typed");
+});

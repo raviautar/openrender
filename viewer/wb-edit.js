@@ -624,6 +624,39 @@ export function initBoardEdit(D) {
     });
   }
 
+  // The next sticky beside the one just typed in (Tab: to the right, ⌘Return: below): its size, colour and section, which
+  // grows to hold it, past whatever is in the way, in view; left empty it goes again, as a new text does.
+  const NEXT_GAP = 24;
+  function nextSticky(id, down) {
+    finishEdit();
+    const from = item(id);
+    if (!from || D.readOnly) return;
+    const step = down ? { x: 0, y: from.h + NEXT_GAP } : { x: from.w + NEXT_GAP, y: 0 };
+    const others = D.idsOnPage().filter((k) => k !== id && !["section", "connector", "sticker", "stroke"].includes(item(k)?.kind)).map(boxOf).filter(Boolean);
+    const hit = (b) => others.some((o) => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + o.h && o.y < b.y + b.h);
+    let box = { x: from.x + step.x, y: from.y + step.y, w: from.w, h: from.h };
+    for (let n = 0; n < 50 && hit(box); n++) box = { ...box, x: box.x + step.x, y: box.y + step.y };
+    const it = { kind: "sticky", page: S.pageId, x: round(box.x), y: round(box.y), w: from.w, h: from.h, text: "", fill: from.fill || personFill(), author: D.user, rot: Math.round((Math.random() * 2.4 - 1.2) * 10) / 10 };
+    if (from.size) it.size = from.size;
+    const nid = newId(), ops = [{ op: "item.add", id: nid, item: it }];
+    const sec = from.parent && item(from.parent)?.kind === "section" ? item(from.parent) : null;
+    if (sec) {
+      it.parent = from.parent;
+      const right = Math.max(sec.x + sec.w, box.x + box.w + NEXT_GAP), bottom = Math.max(sec.y + sec.h, box.y + box.h + NEXT_GAP);
+      if (right > sec.x + sec.w || bottom > sec.y + sec.h) {
+        ops.push({ op: "item.update", id: from.parent, set: { w: round(right - sec.x), h: round(bottom - sec.y) } });
+        ops.grew = { id: from.parent, w: sec.w, h: sec.h };      // (back to this if it is left empty)
+      }
+    } else { const p = parentAt(box); if (p) it.parent = p; }
+    if (!D.commit(ops, { label: "New sticky" })) return;
+    // In view: the board moves by as much as it needs, the zoom stays.
+    const W = stage.clientWidth, H = stage.clientHeight, pad = 48, sx = box.x * S.z + S.tx, sy = box.y * S.z + S.ty, bw = box.w * S.z, bh = box.h * S.z;
+    const dx = sx < pad ? pad - sx : Math.min(0, W - pad - sx - bw), dy = sy < pad ? pad - sy : Math.min(0, H - pad - sy - bh);
+    if (dx || dy) D.setView(S.z, S.tx + dx, S.ty + dy);
+    setSel([nid]);
+    startEdit(nid, { isNew: ops });
+  }
+
   function startText(e, w) {
     begin(e, {
       move() {},
@@ -1037,6 +1070,12 @@ export function initBoardEdit(D) {
       ev.stopPropagation();
       if (composing(ev)) return;
       if (ev.key === "Escape") { ev.preventDefault(); finishEdit(); return; }
+      // Typing stickies one after the other: Tab, the next one to the right; ⌘Return, the next one below.
+      if (it.kind === "sticky" && field === "text" && !ev.altKey && !ev.shiftKey && ((ev.key === "Tab" && !mod(ev)) || (ev.key === "Enter" && mod(ev)))) {
+        ev.preventDefault();
+        nextSticky(id, ev.key === "Enter");
+        return;
+      }
       if (ev.key === "Enter" && (mod(ev) || (single && !ev.shiftKey && it.kind !== "text"))) { ev.preventDefault(); finishEdit(); return; }
       if (ev.key === "Enter" && it.kind === "text" && !ev.shiftKey) { ev.preventDefault(); finishEdit(); }
     });
@@ -1097,7 +1136,8 @@ export function initBoardEdit(D) {
     const there = !!S.data.items[ed.id];
     const ops = wordsOps(ed, text);
     if (ed.isNew && !text.trim()) {
-      if (there) D.commit([{ op: "item.remove", id: ed.id }], { record: false }); else D.render();
+      const g = ed.isNew.grew, shrink = g && S.data.items[g.id] ? [{ op: "item.update", id: g.id, set: { w: g.w, h: g.h } }] : [];
+      if (there) D.commit([{ op: "item.remove", id: ed.id }, ...shrink], { record: false }); else D.render();
       D.dropLastUndo(ed.isNew);
       E.sel.delete(ed.id);
     } else if (ops.length) D.commit(ops, { label: "Edit text" });
@@ -1138,7 +1178,7 @@ export function initBoardEdit(D) {
       if (fillable.length) parts.push(B("fill", `<span class="swatch" style="background:${esc(fillOf(fillable[0].fill, fillable[0].kind === "shape" ? FILLS.grey : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
       const grouped = ids.every((k) => item(k).group && item(k).group === one.group);
       parts.push(B(grouped ? "ungroup" : "group", icon(grouped ? "ungroup" : "group", 16), grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`));
-      parts.push(B("tidy", icon("tidy", 16), "Tidy up"), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
+      parts.push(B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
     } else {
       const k = one.kind;
       if (k === "shape") parts.push(`<button type="button" class="text-btn wb-kind-btn" data-b="shapekind" aria-haspopup="menu" aria-label="Shape" data-tip="Shape">${shapeIcon(one.shape, 16)}${icon("down", 12)}</button>`);
@@ -1229,6 +1269,7 @@ export function initBoardEdit(D) {
       case "group": group(); break;
       case "ungroup": ungroup(); break;
       case "tidy": tidy(); break;
+      case "wrap": wrapInSection(); break;
       case "bold": case "italic": case "underline": setAll({ [what]: it[what] ? null : true }, cap(what)); break;
       case "dash": setAll({ dash: it.dash ? null : true }, "Dashed"); break;
       case "label": startEdit(id); break;
@@ -1459,6 +1500,30 @@ export function initBoardEdit(D) {
   }
 
   // Tidy up: the selection on an even grid, in reading order, from where its top left is.
+  // What is selected, put in a new section drawn round it (with a margin), its title typed next. What it was in, it stays
+  // in: the new section is inside that one. -> the items it takes, [] when there is nothing to put in one
+  const WRAP_PAD = 40;
+  function wrappable() {
+    const sel = [...E.sel].filter((k) => item(k) && !isLocked(k));
+    const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
+    return sel.filter((k) => item(k).kind !== "connector" && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
+  }
+  function wrapInSection() {
+    const ids = wrappable();
+    if (D.readOnly || !ids.length) return;
+    const boxes = withRiders(withChildren(ids)).map(boxOf).filter(Boolean);
+    if (!boxes.length) return;
+    const u = union(boxes), id = newId();
+    const sec = { kind: "section", page: S.pageId, title: "", x: round(u.x - WRAP_PAD), y: round(u.y - WRAP_PAD), w: round(u.w + 2 * WRAP_PAD), h: round(u.h + 2 * WRAP_PAD) };
+    const outer = [...new Set(ids.map((k) => item(k).parent || null))];
+    if (outer.length === 1 && outer[0] && item(outer[0])?.kind === "section") sec.parent = outer[0];
+    else { const p = parentAt(sec); if (p) sec.parent = p; }
+    const ops = [{ op: "item.add", id, item: sec }, ...ids.map((k) => ({ op: "item.update", id: k, set: { parent: id } }))];
+    const after = applyPreview(ops);
+    if (after) ops.push(...sectionMembers(id, after).filter((o) => !ids.includes(o.id)));
+    if (D.commit(ops, { label: "Put in a section" })) { setSel([id]); startEdit(id); }
+  }
+
   function tidy() {
     const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
     const ids = [...E.sel].filter((k) => item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
@@ -1647,6 +1712,7 @@ export function initBoardEdit(D) {
       { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
       { label: "Send to back", icon: "sendBack", onSelect: () => reorder(false) },
       { label: "Tidy up", icon: "tidy", disabled: ids.length < 2, onSelect: tidy },
+      { label: "Put in a section", icon: "hash", hint: K("⌥⌘G"), disabled: !wrappable().length, onSelect: wrapInSection },
       { label: "Connect to…", icon: "connector", disabled: !ids.some((k) => joinable(item(k))), onSelect: connectTo },
       "-",
       { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del },
@@ -1687,6 +1753,7 @@ export function initBoardEdit(D) {
     if (is.has("copy")) { e.preventDefault(); copy(); return; }
     if (is.has("duplicate")) { e.preventDefault(); duplicate(); return; }
     if (is.has("all")) { e.preventDefault(); setSel(D.idsOnPage()); return; }
+    if (is.has("wrap")) { e.preventDefault(); wrapInSection(); return; }
     if (is.has("group") || is.has("ungroup")) { e.preventDefault(); if (is.has("ungroup")) ungroup(); else group(); return; }
     if (is.has("copyLink")) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
     if (is.has("lock")) { e.preventDefault(); toggleLock(); return; }

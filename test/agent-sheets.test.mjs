@@ -251,7 +251,10 @@ test("what another program wrote: a list from cells, rules ours can't say left o
   put("xl/styles.xml", "</cellStyles>", '</cellStyles><dxfs count="2"><dxf><font><color rgb="FF9C0006"/></font><fill><patternFill><bgColor rgb="FFFFC7CE"/></patternFill></fill></dxf><dxf><font><b/><color rgb="FF00FF00"/></font></dxf></dxfs>');
   put("xl/worksheets/sheet1.xml", "<pageMargins", `<conditionalFormatting sqref="B1:B3 D1"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>1</formula></cfRule><cfRule type="cellIs" dxfId="1" priority="2" operator="lessThan"><formula>9</formula></cfRule><cfRule type="top10" dxfId="0" priority="3" rank="1"/><cfRule type="cellIs" dxfId="0" priority="4" operator="equal"><formula>$A$1</formula></cfRule></conditionalFormatting><dataValidations count="2"><dataValidation type="list" sqref="C1:C2 E5"><formula1>$A$1:$A$3</formula1></dataValidation><dataValidation type="whole" sqref="B1"><formula1>1</formula1><formula2>9</formula2></dataValidation></dataValidations><pageMargins`);
   const m = readXlsx(zip(Object.entries(files).map(([name, data]) => ({ name, data }))));
+  // equal to $A$1: each cell against that cell, written for the first cell of the rule's first range
+  const same = { kind: "eq", value: "=$A$1", at: "B1", fill: "#ffc7ce", color: "#9c0006" };
   assert.deepEqual(m.sheets.s1.cf.map(({ range, rule }) => [range, rule]), [
+    ["D1", same], ["B1:B3", same],
     ["D1", { kind: "lt", value: 9, color: "#00ff00" }], ["B1:B3", { kind: "lt", value: 9, color: "#00ff00" }],
     ["D1", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }], ["B1:B3", { kind: "gt", value: 1, fill: "#ffc7ce", color: "#9c0006" }],
   ]);
