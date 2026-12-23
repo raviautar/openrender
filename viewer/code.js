@@ -343,7 +343,7 @@ export async function startCode(A, ctx = {}) {
   async function bridge(f) {
     if (window.top !== window && !bare && !version) return;
     try {
-      const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
+      const { attachRuntime } = await (hostModule ||= import("./render-host.js"));
       if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true, save: saveKept, trial: bare ? (own.get("saved") === "1" ? "saved" : "empty") : null });
     } catch {}
   }
