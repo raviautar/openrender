@@ -662,6 +662,7 @@ export async function startSheet(A, ctx) {
     const d = g.r1 - clip.g.r1;
     if (clip.skip.skip) clip.skip = { skip: clip.skip.skip.map((r) => r + d) };
     if (clip.rows) clip.rows = clip.rows.map((r) => r + d);
+    if (clip.taken) clip.taken = clip.taken.map((r) => r + d);
     clip.g = g;
     if (G.copied) G.copied = { sid: clip.sid, g, ...(clip.rows ? { gs: runsOf(clip.rows, g) } : {}) };
   }
@@ -1864,9 +1865,15 @@ export async function startSheet(A, ctx) {
     const { rows, vals, fmts } = blockOf(list, g);
     const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
     const S = G.sheet();
-    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+    // the cells themselves (formulas, formats), as they are now: what a paste puts down, also from an older version, once
+    // the tab changed, in another sheet or window
+    const W = g.c2 - g.c1 + 1, raw = list.length * W <= 200000;
+    const own = (r, c) => { const x = S.cells[addr(r, c)]; return x ? JSON.parse(JSON.stringify(x)) : null; };
+    const html = `<meta charset="utf-8"><table${raw ? ` data-or-c="${g.c1}"` : ""}>${rows.map((r, i) => `<tr${raw ? ` data-or-r="${list[i]}"` : ""}>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); const c = raw ? own(list[i], g.c1 + j) : null; return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}${c ? ` data-or-x="${esc(JSON.stringify(c))}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
     // Copied with a filter on, the rows it hides stay behind; cut, the whole block moves.
-    clip = { sid: G.sid, g, cut, tsv, vals, skip: cut ? {} : hiddenIn(g), ...(apart ? { rows: list } : {}) };
+    const skip = cut ? {} : hiddenIn(g), gone = new Set((skip.skip || []).map((r) => r - 1));
+    const taken = apart ? list : Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => g.r1 + i).filter((r) => !gone.has(r));
+    clip = { sid: G.sid, g, cut, tsv, vals, skip, ...(apart ? { rows: list } : {}), taken, cells: raw ? taken.map((r) => Array.from({ length: W }, (_, j) => own(r, g.c1 + j))) : null };
     G.copied = { sid: G.sid, g, ...(apart ? { gs: runs } : {}) };
     if (ev) { ev.clipboardData.setData("text/plain", tsv); ev.clipboardData.setData("text/html", html); }
     else {
@@ -1910,23 +1917,29 @@ export async function startSheet(A, ctx) {
     at.r = G.order.row(from);
     // What is pasted goes in the rows one sees: the ones a filter hides are passed over.
     const where = (n, w) => { const rows = landing(from, n); return { rows, plain: inARow(rows), gs: runsOf(rows, { r1: 0, r2: 0, c1: at.c, c2: at.c + w - 1 }) }; };
-    // from this page: the block itself, formulas moving
-    if (clip && text.replace(/\r/g, "") === clip.tsv && G.model.sheets[clip.sid]) {
+    // from this page: the block itself, formulas moving. The cells as they were copied, when the sheet has others there
+    // by now (copied from an older version, the tab changed or lost rows since, or it is another sheet)
+    const here = clip && G.model.sheets[clip.sid];
+    if (clip && text.replace(/\r/g, "") === clip.tsv && (here || clip.cells)) {
+      const same = here && (!clip.cells || clip.taken.every((r, i) => clip.cells[i].every((x, j) => JSON.stringify(here.cells[addr(r, clip.g.c1 + j)] || null) === JSON.stringify(x))));
       const moves = clip.cut && !values, h = moves ? clip.g.r2 - clip.g.r1 + 1 : clip.vals.length, to = where(h, clip.g.c2 - clip.g.c1 + 1);
+      if (moves && !same) { toast("The cells you cut have changed since. Cut them again, or copy them.", { error: true }); return; }
       if (moves && !to.plain) { toast("Some rows here are hidden by a filter, or sorted just for you. Copy instead of cut, or show every row first.", { error: true }); return; }
       if (!(await guard(to.gs))) return;
       const rows = to.plain ? null : oneBased(to.rows);
       if (values) apply([{ op: "cells.set", at: addr(at.r, at.c), values: clip.vals, raw: true, ...(rows ? { rows } : {}) }]);
+      else if (!same) apply([{ op: "cells.copy", ...(here ? { fromSheet: clip.sid } : {}), from: rangeText(clip.g), fromRows: oneBased(clip.taken), cells: clip.cells, to: addr(at.r, at.c), ...(rows ? { toRows: rows } : {}) }]);
       else apply([{ op: "cells.copy", fromSheet: clip.sid, from: rangeText(clip.g), to: addr(at.r, at.c), ...(moves ? { cut: true } : clip.rows ? { fromRows: oneBased(clip.rows) } : clip.skip), ...(rows ? { toRows: rows } : {}) }]);
       if (clip.cut) { clip = null; G.copied = null; }
       setSel(at.r, at.c, { ranges: to.gs });
       return;
     }
-    let rows = null;
+    let rows = null, kept = null;
     if (html && /<table/i.test(html)) {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const t = doc.querySelector("table");
       if (t) {
+        kept = keptCells(t);
         rows = [];
         const taken = new Map();
         [...t.rows].forEach((tr, i) => {
@@ -1953,10 +1966,40 @@ export async function startSheet(A, ctx) {
     const to = where(rows.length, w);
     if (!(await guard(to.gs))) return;
     const vals = rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null ? "" : r[j])).map((x) => (x === "" ? null : x)));
+    // copied from a sheet here in another window: its cells, formulas moving, as from this page
+    if (kept && !values && kept.cells.length === rows.length && kept.cells.every((r) => r.length === w)) {
+      if (apply([{ op: "cells.copy", from: rangeText({ r1: kept.rows[0], c1: kept.c1, r2: kept.rows[0] + kept.rows.length - 1, c2: kept.c1 + w - 1 }), fromRows: oneBased(kept.rows), cells: kept.cells, to: addr(at.r, at.c), ...(to.plain ? {} : { toRows: oneBased(to.rows) }) }])) {
+        setSel(at.r, at.c, { ranges: to.gs });
+        afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
+      }
+      return;
+    }
     if (apply([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }])) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
     }
+  }
+  // The cells a sheet here put on the clipboard with what it shows (copySelection): {c1, rows, cells}, or null for a
+  // table from anywhere else, or one with merged cells.
+  function keptCells(t) {
+    const c1 = Number(t.getAttribute("data-or-c"));
+    if (!Number.isInteger(c1) || c1 < 0) return null;
+    const rows = [], cells = [];
+    for (const tr of t.rows) {
+      const r = Number(tr.getAttribute("data-or-r"));
+      if (!Number.isInteger(r) || r < 0) return null;
+      const row = [];
+      for (const td of tr.cells) {
+        if ((Number(td.rowSpan) || 1) > 1 || (Number(td.colSpan) || 1) > 1) return null;
+        const x = td.getAttribute("data-or-x");
+        let cell = null;
+        if (x) { try { cell = JSON.parse(x); } catch { return null; } }
+        if (cell != null && (typeof cell !== "object" || Array.isArray(cell) || (cell.f != null && !String(cell.f).startsWith("=")))) return null;
+        row.push(cell);
+      }
+      rows.push(r); cells.push(row);
+    }
+    return rows.length ? { c1, rows, cells } : null;
   }
   function parseTsv(t) {
     const rows = [];

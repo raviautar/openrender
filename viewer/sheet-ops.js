@@ -42,9 +42,11 @@
 //                                                  filter) are passed over; fromRows and toRows name
 //                                                  the rows one by one, as someone who sorted for
 //                                                  themselves sees them
-//   cells.copy {sheet, from, to, fromSheet?, values?, cut?, skip?, fromRows?, toRows?}   paste: formulas move with the block (without the
+//   cells.copy {sheet, from, to, fromSheet?, values?, cut?, skip?, fromRows?, toRows?, cells?}   paste: formulas move with the block (without the
 //                                                  rows in skip; values: what they show, without); after a cut, references
-//                                                  to the cut cells, anywhere in the book, follow them
+//                                                  to the cut cells, anywhere in the book, follow them. cells: [[cell | null]],
+//                                                  the block as it was copied (an older version, a tab that changed since,
+//                                                  another sheet or window), one row for each of from's rows (or fromRows)
 //   cells.replace {sheet | all: true, find, replace, range?, matchCase?, whole?, in?: values | formulas | both, skip?}   find and
 //                                                  replace in what cells hold: typed values (as their editor shows them),
 //                                                  formulas, or both; whole: only cells that are all of find. What comes out
@@ -1738,7 +1740,17 @@ const OPS = {
     const H = rows.length, W = f.c2 - f.c1 + 1;
     const src = model.sheets[from.id];
     const block = [];
-    for (let r = 0; r < H; r++) { const row = []; for (let c = 0; c < W; c++) row.push(clone(src.cells[addr(rows[r], f.c1 + c)] || null)); block.push(row); }
+    if (op.cells != null) {
+      // the cells as they were copied, not as the sheet has them now
+      if (op.cut || op.values) fail("cells goes with a copy, not with cut or values");
+      if (!Array.isArray(op.cells) || op.cells.length !== H || !op.cells.every((row) => Array.isArray(row) && row.length === W)) fail(`cells is ${H} rows of ${W} cells, as from is`);
+      for (const row of op.cells) block.push(row.map((x) => {
+        if (x == null) return null;
+        if (typeof x !== "object" || Array.isArray(x)) fail("each of cells is a cell object or null");
+        if (x.f != null && (typeof x.f !== "string" || !x.f.startsWith("="))) fail("a cell's f is a formula that starts with =");
+        return clone(x);
+      }));
+    } else for (let r = 0; r < H; r++) { const row = []; for (let c = 0; c < W; c++) row.push(clone(src.cells[addr(rows[r], f.c1 + c)] || null)); block.push(row); }
     const shown = op.values ? shownCells(src, from.id, rows, f.c1, f.c2, { value: opts.values?.(), engine: opts.engine }) : null;
     if (op.cut) forRange(f, (r, c, a) => setCell(model, from.id, a, null, R));
     // Cut and pasted, the cells take the references to them along (as a spreadsheet does): a reference that lies

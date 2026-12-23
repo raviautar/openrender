@@ -284,7 +284,8 @@ function followOp(op, { m, names, idOf, gone }) {
     if (!x || more || x.n !== g[k2] - g[k1] + 1) lost(`${why} changed meanwhile: ${what} were ${goal != null ? "moved" : count > 0 ? "added" : "deleted"} in it`);
     return rangeText({ ...g, [k1]: x.to, [k2]: x.to + x.n - 1 });
   };
-  if (op.op === "cells.copy" && idOf(op.fromSheet ?? op.sheet) === m.sheet) {
+  // a block pasted with its cells (op.cells) needs nothing from where it came from
+  if (op.op === "cells.copy" && !op.cells && idOf(op.fromSheet ?? op.sheet) === m.sheet) {
     const n = { ...op, from: rows && op.fromRows ? op.from : whole(op.from, "the block that was copied"), ...(Array.isArray(op.fromRows) ? { fromRows: listed(op.fromRows) } : {}) };
     if (rows && Array.isArray(op.skip)) n.skip = op.skip.map((r) => index(Number(r) - 1)).filter((i) => i != null).map((i) => i + 1);
     if (sid !== m.sheet) return [n];
@@ -490,9 +491,9 @@ function followSort(op, m, idOf, names) {
     }
     for (const t of [op.from, op.to]) { const g = parseRange(String(t)); if (g && part(g)) lost("the rows were sorted meanwhile"); } return [hidden(op)];
     case "cells.copy": {
-      const n = on(op.fromSheet ?? op.sheet) ? hidden(op) : { ...op }, f = parseRange(String(op.from)), p = parseRange(String(op.to));
+      const n = !op.cells && on(op.fromSheet ?? op.sheet) ? hidden(op) : { ...op }, f = parseRange(String(op.from)), p = parseRange(String(op.to));
       if (!f || !p) return [op];
-      const here = on(op.fromSheet ?? op.sheet);
+      const here = !op.cells && on(op.fromSheet ?? op.sheet);
       if (here && op.fromRows) n.fromRows = listed(op.fromRows, f.c1, f.c2);
       if (on(op.sheet) && op.toRows) n.toRows = listed(op.toRows, p.c1, p.c1 + f.c2 - f.c1);
       else if (on(op.sheet)) n.to = String(op.to).includes(":") ? block(op.to) : block(rangeText({ r1: p.r1, c1: p.c1, r2: p.r1 + (op.fromRows ? op.fromRows.length - 1 : f.r2 - f.r1), c2: p.c1 + f.c2 - f.c1 })).split(":")[0];
