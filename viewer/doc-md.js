@@ -785,6 +785,23 @@ function atomMd(r) {
 const firstCh = (runs, i) => { for (; i < runs.length; i++) { const r = runs[i]; if (r.atom) return "@"; if (r.text) return r.text[0]; } return ""; };
 const lastCh = (runs, i) => { for (; i >= 0; i--) { const r = runs[i]; if (r.atom) return r.atom === "date" ? r.value.slice(-1) : "]"; if (r.text) return r.text[r.text.length - 1]; } return ""; };
 
+// Whether text pasted as plain text is Markdown: a heading, a list, a quote, a fence, a table, a rule, **bold**, a
+// link, `code` or an equation. Words with an asterisk or a backslash alone (2*3*4, C:\Users) are not, and go in as
+// they are written (plainBlocks).
+export function looksLikeMarkdown(text) {
+  const t = String(text ?? "").replace(/\r\n?/g, "\n");
+  const lines = t.split("\n");
+  const block = [/^ {0,3}#{1,6} \S/, /^ {0,3}(?:[-*+]|\d{1,9}[.)]) +\S/, /^ {0,3}> ?\S/, /^ {0,3}(?:```|~~~)/, /^ {0,3}\$\$\s*$/, /^ {0,3}\[\[[a-z]+(?::[^\]]*)?\]\]\s*$/];
+  if (lines.some((l) => block.some((re) => re.test(l)))) return true;
+  if (lines.some((l, i) => /^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1] || ""))) return true;
+  if (lines.length > 1 && lines.some((l) => /^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l))) return true;
+  return /\*\*[^*\s][^*\n]*\*\*|__[^_\s][^_\n]*__|!?\[[^\]\n]+\]\((?:https?:|mailto:|\/|#|\.)[^)\s]*\)|(?:^|\s)`[^`\n]+`/.test(t);
+}
+// Plain text as it is written: a paragraph a line, its words as they are (no Markdown read in them); empty lines go.
+export function plainBlocks(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim()).map((l) => ({ type: "p", inl: [{ text: l.replace(/^[ \t]+/, "") }], indent: 0, attrs: {} }));
+}
+
 export function serializeInline(runs, opts = {}) {
   runs = settle(runs);
   const out = unguard(writeWords(runs, opts));

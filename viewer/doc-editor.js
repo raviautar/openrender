@@ -11,7 +11,7 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName,
+  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName, looksLikeMarkdown, plainBlocks,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
@@ -1889,11 +1889,13 @@ export function createEditor(root, opts = {}) {
     }
     let md = cd.getData("application/x-oa-doc");
     if (!md) { const html = cd.getData("text/html"); if (html && !/^\s*$/.test(html)) md = htmlToMarkdown(html); }
-    if (!md) md = plain;
-    if (!md) return;
+    // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
+    if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
+    if (!md?.length) return;
     pasteMarkdown(md, sel);
   });
 
+  // md: Markdown, or the blocks themselves.
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
     // Over a picked chart or diagram: below it, so a paste doesn't take it away.
@@ -1901,7 +1903,7 @@ export function createEditor(root, opts = {}) {
     if (!sel.collapsed && !onArt) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
     // Each block keeps its Markdown as it was written unless the paste changes it, so a README pasted in comes out
     // of the doc line for line as it went in (bullets, emphasis, a table's rule row), not rewritten in our style.
-    const list = freshArt(parseDoc(md), E.blocks);
+    const list = Array.isArray(md) ? md.map((b) => ({ ...b })) : freshArt(parseDoc(md), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
