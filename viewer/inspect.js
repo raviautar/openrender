@@ -18,7 +18,7 @@ import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 import { checkFile, isLater, keepTrying } from "./save-wait.js";
-import { insideWords, elementAt as elementIn } from "./comment-area.js";
+import { insideWords, elementAt as elementIn, elementBoxAt as elementBoxIn } from "./comment-area.js";
 import { firstLevel, placeOf, kidsOf, inRows } from "./walk.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -90,6 +90,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // A frame for the board, loaded and drawn.
   const readyWaits = new Map();       // file -> [resolve]
   const loads = new Map();            // file -> how often its frame loaded
+  let boxesRead = null;               // the elements' boxes of a board, read for elementBoxAt: { file, loads, t, list }
   D.on("frame", (file) => {
     loads.set(file, (loads.get(file) || 0) + 1);
     models.delete(file);
@@ -1156,6 +1157,27 @@ export function initInspect(D, { readOnly = false } = {}) {
       const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
       if (!I.active) D.pinFrame(null, false);
       return rects ? elementIn(nodes.map((n, i) => ({ path: n.run, role: n.role, words: n.words, kids: n.kids.length, rect: rects[i] })), x, y) : null;
+    },
+    // The same with its box on the board, to outline it: { rect, name } or null. live: only a board whose frame is
+    // already there answers (the pointer over boards in comment mode loads none).
+    // The boxes are read once for a pointer moving over the board, and again after a moment or a reload.
+    async elementBoxAt(file, x, y, { live = false } = {}) {
+      const c = boxesRead;
+      let list = c && c.file === file && c.loads === loads.get(file) && performance.now() - c.t < 1000 ? await c.list : null;
+      if (!list) {
+        if (live ? !D.frameReady(file) : !(await frameReady(file))) return null;
+        const read = (async () => {
+          const m = await model(file).catch(() => null);
+          const nodes = m ? [...m.byRun.values()].slice(0, 2000) : [];
+          const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }, live ? 600 : 4000) : null;
+          return rects ? nodes.map((n, i) => ({ path: n.run, role: n.role, words: n.words, kids: n.kids.length, rect: rects[i] })) : null;
+        })();
+        boxesRead = { file, loads: loads.get(file), t: performance.now(), list: read };
+        list = await read;
+        if (!live && !I.active) D.pinFrame(null, false);
+        if (!list && boxesRead?.list === read) boxesRead = null;
+      }
+      return list ? elementBoxIn(list, x, y) : null;
     },
     // Select the element at run of the board; true when it is selected.
     take: async (file, run) => { await select(file, run); return I.active && I.file === file; },

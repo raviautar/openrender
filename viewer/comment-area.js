@@ -152,7 +152,10 @@ export function insideWords(nodes, area, max = 24) {
 
 // What a comment at a point of a board is on, in words (Button "Book for €35"): the smallest element there that
 // says something, a picture or a shape; null on the board's background. nodes as insideWords.
-export function elementAt(nodes, x, y) {
+export const elementAt = (nodes, x, y) => elementBoxAt(nodes, x, y)?.name ?? null;
+
+// The same element with its box on the board ({x, y, w, h}), to outline it: { rect, name }, or null.
+export function elementBoxAt(nodes, x, y) {
   let best = null;
   const here = [];
   for (const n of nodes) {
@@ -162,14 +165,22 @@ export function elementAt(nodes, x, y) {
     if (!words && (n.kids || n.role === "Text" || n.role === "Cell")) continue;
     if (!best || size(r) < size(best.rect)) best = here.at(-1);
   }
-  return best ? said1(best, here) : null;
+  if (!best) return null;
+  const el = outerOf(best, here);
+  return { rect: el.rect, name: said1(el, []) };
 }
 
 // One element in words; the words of a button are in a line inside it: the button, the outermost that says only them.
 function said1(el, nodes) {
-  const clean = (n) => String(n.words || "").replace(/\s+/g, " ").trim(), w = clean(el);
-  for (const n of nodes) if (w && n.path.length < el.path.length && n.path.every((v, i) => v === el.path[i]) && clean(n) === w && !HOLDS.has(n.role)) el = n;
+  el = outerOf(el, nodes);
+  const w = clean(el);
   return w ? `${el.role} "${w.length > 60 ? w.slice(0, 59) + "…" : w}"` : el.role;
+}
+const clean = (n) => String(n.words || "").replace(/\s+/g, " ").trim();
+function outerOf(el, nodes) {
+  const w = clean(el);
+  for (const n of nodes) if (w && n.path.length < el.path.length && n.path.every((v, i) => v === el.path[i]) && clean(n) === w && !HOLDS.has(n.role)) el = n;
+  return el;
 }
 
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);

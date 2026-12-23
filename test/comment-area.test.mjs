@@ -5,7 +5,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 import { startServer } from "./helpers.mjs";
-import { areaOn, areaPress, areaSpot, insideWords, elementAt, cutTo, tapOnly } from "../viewer/comment-area.js";
+import { areaOn, areaPress, areaSpot, insideWords, elementAt, elementBoxAt, cutTo, tapOnly } from "../viewer/comment-area.js";
 
 const { document } = makeWindow();
 const nodeFetch = fetch, realTimeout = setTimeout;
@@ -140,6 +140,10 @@ test("what is in an area of an artboard: each element once, in the order of the 
   assert.equal(elementAt(nodes, 50, 200), "Image");
   assert.equal(elementAt(nodes, 50, 30), 'Heading "Welcome back"');
   assert.equal(elementAt(nodes, 300, 300), null);
+  // ...and its box, to outline it: the button's, not the line of words inside it.
+  assert.deepEqual(elementBoxAt(nodes, 30, 115), { rect: box(10, 100, 80, 30), name: 'Button "Save"' });
+  assert.deepEqual(elementBoxAt(nodes, 50, 200), { rect: box(10, 150, 80, 80), name: "Image" });
+  assert.equal(elementBoxAt(nodes, 300, 300), null);
 });
 
 // ---------- the server

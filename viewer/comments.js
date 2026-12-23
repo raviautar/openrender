@@ -433,14 +433,46 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const open = C.pop && threads.thread(C.pop.tid), peek = C.peek && threads.thread(C.peek);
     const here = (t) => { const p = pageOfThread(t); return p == null || p === host.pageId(); };
     const r = C.drawn || (C.draft && here(C.draft) ? areaOf(C.draft) : null) || (open && here(open) && areaOf(open)) || (peek && here(peek) && areaOf(peek)) || null;
+    // A comment at a point of an artboard: the element it is on, outlined and named.
+    const on = !r && !C.drawn ? elementOf(C.draft ? (here(C.draft) ? C.draft : null) : open ? (here(open) ? open : null) : peek && here(peek) ? peek : null) : null;
     let el = layer.querySelector(".c-area");
-    if (!r) { el?.remove(); return; }
+    if (!r && !on) { el?.remove(); return; }
     if (!el) { el = document.createElement("div"); el.className = "c-area"; layer.insertBefore(el, layer.firstChild); }
     const who = C.drawn || C.draft ? threads.state.user : (open || peek).messages[0]?.author;
-    const a = host.toScreen(r.x, r.y), z = host.z();
+    const box = r || on, a = host.toScreen(box.x, box.y), z = host.z();
     el.style.setProperty("--pin", avatarColor(who));
     el.classList.toggle("drawing", !!C.drawn);
-    Object.assign(el.style, { left: a.x + "px", top: a.y + "px", width: r.w * z + "px", height: r.h * z + "px" });
+    el.classList.toggle("on-el", !r);
+    nameTag(el, r ? null : on.name);
+    Object.assign(el.style, { left: a.x + "px", top: a.y + "px", width: box.w * z + "px", height: box.h * z + "px" });
+  }
+
+  // The element under a comment at a point of an artboard, on the page ({x, y, w, h, name}), read from the artboard
+  // and kept a moment; null for one on an area, a note or the canvas, and until the artboard has said.
+  const elBoxes = new Map();      // "file|x|y" -> { t, r }
+  function elementOf(t) {
+    const a = t?.anchor;
+    if (!a?.board || a.w > 0 || !host.elementBox) return null;
+    const p = pointOf(t), b = host.board(a.board);
+    if (!p || !b) return null;
+    const x = Math.round(p.x - b.x), y = Math.round(p.y - b.y), key = `${a.board}|${x}|${y}`;
+    let c = elBoxes.get(key);
+    if (!c || performance.now() - c.t > 3000) {
+      if (elBoxes.size > 50) elBoxes.clear();
+      const was = c;
+      c = { t: performance.now(), r: was?.r ?? null };
+      elBoxes.set(key, c);
+      host.elementBox(a.board, x, y).then((r) => { c.r = r || null; placeArea(); }, () => {});
+    }
+    return c.r ? { x: b.x + c.r.rect.x, y: b.y + c.r.rect.y, w: c.r.rect.w, h: c.r.rect.h, name: `${b.title} · ${c.r.name}` } : null;
+  }
+
+  // The name over an outline (null: none).
+  function nameTag(el, name) {
+    let tag = el.querySelector(".c-el-name");
+    if (!name) { tag?.remove(); return; }
+    if (!tag) { tag = document.createElement("span"); tag.className = "c-el-name"; el.append(tag); }
+    if (tag.textContent !== name) tag.textContent = name;
   }
 
   // The layer's visible part: the visual viewport shrinks when a phone keyboard opens, the layer doesn't.
@@ -597,6 +629,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
 
   function setHover(hit) {
     C.hover = hit;
+    C.hoverEl = null;
     let el = layer.querySelector(".c-hover");
     if (!hit) { el?.remove(); return; }
     if (!el) { el = document.createElement("div"); el.className = "c-hover"; layer.insertBefore(el, layer.firstChild); }
@@ -604,11 +637,33 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   }
   function placeHover() {
     const el = layer.querySelector(".c-hover");
-    const h = C.hover;
-    const box = h?.board ? host.board(h.board) : h?.note ? host.note(h.note)?.box : h?.item ? host.item?.(h.item)?.box : null;
+    const h = C.hover, b = h?.board ? host.board(h.board) : null, e = b && C.hoverEl?.board === h.board ? C.hoverEl : null;
+    const box = e ? { x: b.x + e.rect.x, y: b.y + e.rect.y, w: e.rect.w, h: e.rect.h } : b || (h?.note ? host.note(h.note)?.box : h?.item ? host.item?.(h.item)?.box : null);
     if (!el || !box) { el?.remove(); return; }
     const a = host.toScreen(box.x, box.y), z = host.z();
+    el.classList.toggle("on-el", !!e);
+    nameTag(el, e ? `${b.title} · ${e.name}` : null);
     Object.assign(el.style, { left: a.x + "px", top: a.y + "px", width: box.w * z + "px", height: box.h * z + "px" });
+  }
+  // Over an artboard in comment mode: the element the pointer is on, as the artboard says it (one question at a
+  // time, the latest point next). Only an artboard already showing live answers; until it does, the whole board.
+  let hoverAsk = null;
+  function hoverElement(file, w) {
+    if (!host.elementBox) return;
+    const want = { file, w };
+    if (hoverAsk) { hoverAsk.next = want; return; }
+    hoverAsk = want;
+    const b = host.board(file);
+    (b ? host.elementBox(file, w.x - b.x, w.y - b.y, { live: true }) : Promise.resolve(null)).catch(() => null).then((r) => {
+      const next = hoverAsk?.next;
+      hoverAsk = null;
+      if (C.on && C.hover?.board === file) {
+        const same = (x, y) => x && y && x.name === y.name && ["x", "y", "w", "h"].every((k) => x.rect[k] === y.rect[k]);
+        const now = r ? { board: file, ...r } : null;
+        if (!same(now, C.hoverEl)) { C.hoverEl = now; placeHover(); }
+      }
+      if (next && C.on && C.hover?.board === next.file) hoverElement(next.file, next.w);
+    });
   }
 
   stage.addEventListener("pointerdown", (e) => {
@@ -670,6 +725,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const keyOf = (h) => (h ? (h.board ? "b:" + h.board : h.item ? "i:" + h.item : "n:" + h.note) : null);
     const key = keyOf(hit), was = keyOf(C.hover);
     if (key !== was) setHover(hit);
+    if (hit?.board && e.pointerType === "mouse") hoverElement(hit.board, host.toWorld(e.clientX, e.clientY));
   });
   stage.addEventListener("pointerleave", () => setHover(null));
 
@@ -714,7 +770,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     }
     // On a slide, the element at the point, in words, for the agent (slides.js).
     if (anchor.board && !anchor.element && host.describeAt) {
-      host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) { anchor.element = el; saveDraft(); } }).catch(() => {});
+      host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) { anchor.element = el; saveDraft(); sayWhere(); } }).catch(() => {});
     }
     // ...and the words it is on, so it follows them when they move or change (findWords).
     if (anchor.board && !anchor.words && host.wordsAt) {
@@ -755,13 +811,22 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       },
       onCancel: keepDraft,
     });
+    // On a design, the box says what the comment is on (the artboard, and the element once the artboard has said).
+    let where = null;
+    if (anchor.board && host.kind === "design") { where = document.createElement("div"); where.className = "c-where"; card.append(where); }
     card.append(box.el);
     layer.append(pin, card);
-    C.draft = { anchor, page, pin, card, ta: box.ta, box, kept, told: kept };
+    C.draft = { anchor, page, pin, card, ta: box.ta, box, kept, told: kept, where };
+    sayWhere();
     if (text) { box.ta.value = text; box.ta.dispatchEvent(new Event("input")); }
     box.ta.addEventListener("input", saveDraft);
     if (kept) { card.hidden = true; pin.classList.add("kept"); }
     place();
+  }
+
+  function sayWhere() {
+    const d = C.draft;
+    if (d?.where) d.where.textContent = anchorLabel({ anchor: d.anchor });
   }
 
   function saveDraft() {

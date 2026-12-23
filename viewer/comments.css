@@ -33,6 +33,14 @@
   background: color-mix(in srgb, var(--pin) 9%, transparent);
 }
 .c-area.drawing { background: color-mix(in srgb, var(--pin) 14%, transparent); }
+/* A comment at a point of an artboard: the element it is on, outlined and named, as the pointer over one shows it. */
+.c-area.on-el { background: none; border-radius: 2px; }
+.c-hover .c-el-name, .c-area .c-el-name {
+  position: absolute; left: -1.5px; bottom: calc(100% + 4px); max-width: 280px; padding: 1px 6px; border-radius: 4px;
+  font: 500 11px/16px var(--sans); color: #fff; background: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.c-area .c-el-name { background: var(--pin); }
+.c-composer .c-where { padding: 8px 12px 0; font: 12px/16px var(--sans); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .pin {
   touch-action: none;   /* a finger drag from a pin moves the comment (comments.js), not the page */
