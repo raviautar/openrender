@@ -24,7 +24,7 @@ const ERRORS: Record<string, string> = {
   google_failed: "Couldn't sign you in with Google. Try again, or use your email.",
   github_soon: "GitHub sign-in isn't ready yet. Use your email for now.",
   github_failed: "Couldn't sign you in with GitHub. Try again, or use your email.",
-  not_configured: "Sign-in isn't open yet. Come back soon.",
+  not_configured: "Sign-in isn't open yet.",
   session_ended: "You were signed out. Sign in to go on where you left off.",
   email_unavailable: "Couldn't send the email. Try again in a minute.",
 };
@@ -53,21 +53,6 @@ function GitHubMark() {
 }
 
 /** One card for signing in and signing up: Google, GitHub, then an emailed sign-in link. */
-/** A little blue friend peeking over the card. */
-function Peeker() {
-  return (
-    <svg className="peeker" viewBox="0 0 120 90" aria-hidden="true">
-      <rect x="14" y="8" width="92" height="92" rx="26" fill="#3d6df2" />
-      <circle cx="46" cy="40" r="11" fill="#fff" />
-      <circle cx="78" cy="40" r="11" fill="#fff" />
-      <circle className="pupil" cx="49" cy="43" r="5" fill="#121a33" />
-      <circle className="pupil" cx="81" cy="43" r="5" fill="#121a33" />
-      <rect x="2" y="64" width="34" height="18" rx="9" fill="#3d6df2" stroke="#121a33" strokeWidth="2" />
-      <rect x="84" y="64" width="34" height="18" rx="9" fill="#3d6df2" stroke="#121a33" strokeWidth="2" />
-    </svg>
-  );
-}
-
 export function AuthForm() {
   const [notice, setNotice] = useState<{ kind: "err" | "ok"; text: string } | null>(null);
   const [next, setNext] = useState<string | null>(null);
@@ -113,7 +98,7 @@ export function AuthForm() {
     return (
       <div className="gs-card">
         <div className="gs-sent" role="status">
-          <div className="icon" aria-hidden="true">
+          <div className="gs-sent-icon" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 6h18v12H3zM3 7l9 6 9-6" />
             </svg>
@@ -130,7 +115,7 @@ export function AuthForm() {
           <div className="gs-sent-actions">
             <button
               type="button"
-              className="linkish"
+              className="hm-linkbtn"
               onClick={() => {
                 setSent(null);
                 setNotice(null);
@@ -143,7 +128,7 @@ export function AuthForm() {
               <form method="post" action="/api/auth/magic" onSubmit={() => setBusy(true)}>
                 <input type="hidden" name="email" value={sent} />
                 {next && <input type="hidden" name="next" value={next} />}
-                <button className="linkish" disabled={busy}>
+                <button className="hm-linkbtn" disabled={busy}>
                   {busy ? "Sending…" : "Send another"}
                 </button>
               </form>
@@ -156,12 +141,11 @@ export function AuthForm() {
 
   return (
     <div className="gs-card">
-      <Peeker />
       <h1 className="gs-title">Welcome to OpenRender</h1>
       {/* Here from a render's link: say up front that it opens only for the account that made it. */}
       <p className="gs-sub">{next?.startsWith("/a/")
-        ? "Sign in to open that render. Renders are private, so it opens only for the account that made it."
-        : "Sign in or make a free account, all in one. No password, and only you can see your renders."}</p>
+        ? "Sign in to open that render. A render opens only for the account that made it."
+        : "Sign in, or make an account with the same buttons. There's no password, and your renders are private to your account."}</p>
 
       {notice && (
         <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
@@ -184,7 +168,7 @@ export function AuthForm() {
 
       {EMAIL && (
         <>
-          {(GOOGLE || GITHUB) && <div className="or">or</div>}
+          {(GOOGLE || GITHUB) && <div className="gs-or">or</div>}
           <form
             method="post"
             action="/api/auth/magic"
@@ -197,21 +181,21 @@ export function AuthForm() {
           >
             {badge("email")}
             {next && <input type="hidden" name="next" value={next} />}
-            <label className="field">
+            <label className="gs-field">
               Email
               <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
-            <button className={`btn btn-block gs-submit ${GOOGLE || GITHUB ? "btn-dark" : "btn-primary"}`} disabled={busy}>
+            <button className="hm-btn hm-btn-ink gs-submit" disabled={busy}>
               {busy ? "Sending…" : "Email me a sign-in link"}
             </button>
           </form>
         </>
       )}
 
-      {none && <div className="notice ok">Sign-in isn't open yet. Come back soon.</div>}
+      {none && <div className="notice ok">Sign-in isn't open yet.</div>}
 
       <p className="gs-fine">
-        Carrying on means you're fine with the <Link href="/terms">terms</Link> and <Link href="/privacy">privacy</Link> notes.
+        By continuing you agree to the <Link href="/terms">terms</Link> and the <Link href="/privacy">privacy</Link> policy.
       </p>
     </div>
   );

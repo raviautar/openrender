@@ -28,7 +28,7 @@ function htmlToMd(html: string) {
 }
 
 export function pageMarkdown(slug: string, p: Page = pages[slug]) {
-  const out = [`# ${p.hero.title}${p.hero.italic ? ` ${p.hero.italic}` : ""}`, "", p.hero.sub, "", `Source: ${SITE}/${slug}`];
+  const out = [`# ${p.hero.title}`, "", p.hero.sub, "", `Source: ${SITE}/${slug}`];
   for (const b of p.blocks) {
     if (b.type === "rows")
       for (const r of b.rows) {
@@ -39,15 +39,13 @@ export function pageMarkdown(slug: string, p: Page = pages[slug]) {
         if (r.steps) out.push("", ...r.steps.map((s, n) => `${n + 1}. ${s}`));
       }
     else if (b.type === "grid") {
-      if (b.title) out.push("", `## ${b.title}${b.italic ? ` ${b.italic}` : ""}`);
+      out.push("", `## ${b.title}`);
       out.push("", ...b.items.map((it) => `- **${it.href ? `[${it.title}](${abs(it.href)})` : it.title}**: ${it.body}`));
     } else if (b.type === "code") {
-      out.push("", `## ${b.eyebrow ? `${b.eyebrow}: ` : ""}${b.title}`);
+      out.push("", `## ${b.title}`);
       if (b.body) out.push("", b.body);
       out.push("", "```", b.code, "```");
-    } else if (b.type === "steps") out.push("", `## ${b.title}${b.italic ? ` ${b.italic}` : ""}`, "", ...b.items.map((it, n) => `${n + 1}. **${it.title}**: ${it.body}`));
-    else if (b.type === "split") out.push("", `## ${b.title}${b.italic ? ` ${b.italic}` : ""}`, "", b.body, ...(b.bullets ?? []).map((x) => `- ${x}`));
-    else if (b.type === "compare") out.push("", `## ${b.title}${b.italic ? ` ${b.italic}` : ""}`, "", `| | ${b.cols[0]} | ${b.cols[1]} |`, "|---|---|---|", ...b.rows.map((r) => `| ${r.join(" | ")} |`));
+    } else if (b.type === "compare") out.push("", `## ${b.title}`, "", `| | ${b.cols[0]} | ${b.cols[1]} |`, "|---|---|---|", ...b.rows.map((r) => `| ${r.join(" | ")} |`));
     else if (b.type === "faq") out.push("", ...b.items.flatMap((it) => [`### ${it.q}`, "", it.a, ""]));
     else if (b.type === "prose") out.push("", htmlToMd(b.html));
     else if (b.type === "legal") {

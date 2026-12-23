@@ -1,30 +1,16 @@
 import Link from "next/link";
-import { BigMark } from "./Logo";
-import { Icon } from "./Icon";
-import { Swap } from "./Swap";
+import { Mark } from "./Logo";
 import { footer, legal, GITHUB } from "@/lib/site";
 
+/** The brand, three columns of links, and one line at the bottom. */
 export function Footer() {
   return (
     <footer className="footer">
-      <div className="wrap">
-        <div className="footer-cols-head eyebrow">Products</div>
-        <div className="products">
-          <Swap
-            out={<ProductHosted href="/signup" go="Start free ›" />}
-            in={<ProductHosted href="/renders" go="Open your renders ›" />}
-          />
-          <Link href="/local" className="product">
-            <span className="tile" style={{ background: "linear-gradient(135deg, #0e1130, #2d58d6)" }}>
-              <Icon name="terminal" className="tile-icon" />
-            </span>
-            <span>
-              <strong>OpenRender Local</strong>
-              <span className="desc">One Node process on your own laptop. Plain files, no account, no fuss.</span>
-              <span className="go">Install it ›</span>
-            </span>
-          </Link>
-        </div>
+      <div className="hm-col">
+        <Link href="/" className="brand footer-brand" aria-label="OpenRender home">
+          <Mark />
+          <span>OpenRender</span>
+        </Link>
         <div className="footer-cols">
           {footer.map((col) => (
             <div key={col.title}>
@@ -39,41 +25,23 @@ export function Footer() {
             </div>
           ))}
         </div>
-        <div className="wordmark" aria-hidden="true">
-          <BigMark />
-          <span>OpenRender</span>
-        </div>
         <div className="footer-base">
           <nav aria-label="Legal">
-            <span>© 2026 OpenRender · MIT licensed · made by agents, cheered on by humans</span>
+            <span>© 2026 OpenRender · MIT licence · Product names and logos belong to their makers</span>
             {legal.map((l) => (
               <Link key={l.href} href={l.href}>
                 {l.label}
               </Link>
             ))}
           </nav>
-          <a href={GITHUB} aria-label="OpenRender on GitHub" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-            <Icon name="github" />
+          <a href={GITHUB} className="footer-gh">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 19c-4 1.3-4-2-6-2.5M15 21v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6.2 0C6.6 2.8 5.6 3.1 5.6 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.2 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21" />
+            </svg>
             GitHub
           </a>
         </div>
       </div>
     </footer>
-  );
-}
-
-function ProductHosted({ href, go }: { href: string; go: string }) {
-  return (
-    <Link href={href} className="product">
-      <span className="tile" style={{ background: "linear-gradient(135deg, #3d6df2, #7b61ff)" }}>
-        <Icon name="cloud" className="tile-icon" />
-      </span>
-      <span>
-        <strong>OpenRender Hosted</strong>
-        <span className="desc">Your renders online, wherever you are, for your eyes only.</span>
-        <span className="go">{go}</span>
-      </span>
-      <span className="badge">New</span>
-    </Link>
   );
 }

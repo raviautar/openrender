@@ -326,7 +326,9 @@ export function createSide(X) {
       if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
       if (n === "hidden") set({ hidden: e.target.checked });
     });
-    p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape") { p.remove(); X.focusSink(); } });
+    // Escape in a list (Type, Rows) leaves the list, as anywhere; once more closes the panel
+    p.tabIndex = -1;
+    p.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.isComposing || e.keyCode === 229) return; if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur(); if (e.key === "Escape" && e.target.tagName === "SELECT") { e.preventDefault(); p.focus(); return; } if (e.key === "Escape") { p.remove(); X.focusSink(); } });
     p.querySelector("[data-x]").addEventListener("click", () => { p.remove(); X.focusSink(); });
   }
 

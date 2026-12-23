@@ -24,14 +24,14 @@ export function AgentBar({ prompt, md }: { prompt: string; md: string }) {
     setTimeout(() => setDone(null), 1600);
   };
   return (
-    <div className="agent-bar">
-      <span className="agent-bar-label">Give your agent this line</span>
-      <code className="agent-bar-prompt">{prompt}</code>
-      <button type="button" className="linkish" onClick={() => copy("prompt")}>
+    <div className="hm-agentbar">
+      <span className="hm-agentbar-label">Give your agent this line</span>
+      <code className="hm-agentbar-prompt">{prompt}</code>
+      <button type="button" className="hm-linkbtn" onClick={() => copy("prompt")}>
         {done === "prompt" ? "Copied ✓" : "Copy"}
       </button>
-      <span className="agent-bar-sep" aria-hidden="true" />
-      <button type="button" className="linkish" onClick={() => copy("md")}>
+      <span className="hm-agentbar-sep" aria-hidden="true" />
+      <button type="button" className="hm-linkbtn" onClick={() => copy("md")}>
         {done === "md" ? "Copied ✓" : "Copy page as Markdown"}
       </button>
       <span className="sr-only" aria-live="polite">

@@ -24,7 +24,7 @@ export default async function Page({ params }: PageProps<"/[slug]">) {
     <>
       <PageHero hero={p.hero} />
       {p.agent && (
-        <div className="wrap" style={{ marginBottom: 48 }}>
+        <div className="hm-col">
           <AgentBar prompt={agentPrompt} md={pageMarkdown(slug)} />
         </div>
       )}

@@ -59,10 +59,16 @@ const nextConfig: NextConfig = {
       { source: "/v/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
-  // Teams, Pricing and Lab are gone for good: their old addresses go home instead of a 404.
+  // Teams, Pricing, Lab and the demo are gone for good: their old addresses go home instead of a 404.
   async redirects() {
     return [
-      ...["teams", "pricing", "lab"].map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
+      ...["teams", "pricing", "lab", "demo"].map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
+      // Pages folded into others: each old address goes to the page that now says it.
+      ...Object.entries({
+        "why-openrender": "/", developers: "/", designers: "/", "product-managers": "/", founders: "/", writers: "/", students: "/",
+        analysts: "/", accessibility: "/", showcase: "/", "vibe-designing": "/", "agent-guide": "/install", workflows: "/install",
+        "hosted-vs-local": "/local", "vs-claude-artifacts": "/about", contribute: "/about", "media-kit": "/about", trust: "/privacy",
+      }).map(([s, to]) => ({ source: `/${s}`, destination: to, permanent: false })),
       { source: "/privacy-policy", destination: "/privacy", permanent: false },
     ];
   },

@@ -1,5 +1,7 @@
+import type { Viewport } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
+import { Instrument_Serif } from "next/font/google";
 import { Mark } from "@/components/Logo";
 import { Account } from "./account";
 import { SideLink } from "./side-link";
@@ -9,10 +11,15 @@ import { PaletteKey } from "./palette-key";
 import "./app.css";
 import "./wide.css";
 
+// Headlines in the signed-in area only: the public pages don't load it.
+const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif", display: "swap" });
+
+export const viewport: Viewport = { themeColor: "#f5f8ff" };
+
 // The signed-in area: a sidebar on a soft canvas, the page in one white sheet that scrolls on its own.
 export default function AppLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${serif.variable}`}>
       <header className="app-top">
         <Link href="/" className="brand app-brand"><Mark /> OpenRender</Link>
         <div className="app-top-right">

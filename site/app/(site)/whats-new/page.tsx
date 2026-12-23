@@ -8,23 +8,21 @@ export const metadata: Metadata = { title: "What's new", description: "What chan
 export default function WhatsNew() {
   return (
     <>
-      <PageHero hero={{ eyebrow: "What's new", title: "Shipped", italic: "lately.", sub: "The good stuff we shipped, newest first, one line each." }} />
-      <section style={{ paddingBottom: "clamp(72px, 9vw, 128px)" }}>
-        <div className="wrap news">
-          {news.map((n) => (
-            <section key={n.date} className="news-day">
-              <h2 className="news-date">{n.date}</h2>
-              <ul>
-                {n.items.map((it) => (
-                  <li key={it}>{it}</li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          <p className="muted small">
-            Want every nut and bolt? The full changelog is <a className="textlink" href={`${GITHUB}/blob/main/CHANGELOG.md`}>on GitHub</a>.
-          </p>
-        </div>
+      <PageHero hero={{ title: "What's new", sub: "What changed, newest first, one line each." }} />
+      <section className="hm-sec hm-sec-tight hm-col hm-news">
+        {news.map((n) => (
+          <section key={n.date} className="hm-news-day">
+            <h2>{n.date}</h2>
+            <ul>
+              {n.items.map((it) => (
+                <li key={it}>{it}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <a className="hm-textlink" href={`${GITHUB}/blob/main/CHANGELOG.md`}>
+          The full changelog on GitHub
+        </a>
       </section>
     </>
   );

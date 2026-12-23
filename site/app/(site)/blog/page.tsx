@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { PageHero, PostCard } from "@/components/Blocks";
+import { PageHero, PostCards } from "@/components/Blocks";
 import { posts } from "@/lib/posts";
 
 export const metadata: Metadata = { title: "Blog", description: "Product updates and ideas from OpenRender." };
@@ -7,13 +7,9 @@ export const metadata: Metadata = { title: "Blog", description: "Product updates
 export default function Blog() {
   return (
     <>
-      <PageHero hero={{ eyebrow: "Blog", title: "Notes from", italic: "the render loop.", sub: "Product news, behind-the-scenes bits, and ideas for getting the most out of your agent." }} />
-      <section className="pad-sm">
-        <div className="wrap grid grid-3">
-          {posts.map((p, n) => (
-            <PostCard key={p.slug} href={`/blog/${p.slug}`} tag={p.tag} title={p.title} meta={`${p.author} · ${p.date} · ${p.mins} min`} seed={n} />
-          ))}
-        </div>
+      <PageHero hero={{ title: "Blog", sub: "Posts about OpenRender: what changed, and how it works." }} />
+      <section className="hm-sec hm-sec-tight hm-col">
+        <PostCards list={posts} />
       </section>
     </>
   );

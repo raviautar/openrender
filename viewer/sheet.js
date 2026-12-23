@@ -362,19 +362,25 @@ export async function startSheet(A, ctx) {
     if (!ops.length) return;
     const top = U.undo.at(-1), out = apply(ops);
     if (U.undo.at(-1) !== top) U.undo.at(-1).grow = true;
-    const grew = (out?.results || []).filter((r) => r?.grew?.length);
-    if (grew.length) undoToast(grewText(grew));
+    const grew = (out?.results || []).filter((r) => r?.grew?.length || r?.filled?.length), said = grew.length ? grewText(grew) : "";
+    if (said) undoToast(said);
   }
+  // "F8 and G8 take the formula of their column. Row 8 counts in K1 and the table now.": a sum is named only when the
+  // row has something in what it reads
   function grewText(list) {
-    const rows = [...new Set(list.flatMap((r) => r.rows))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
+    const rows = [...new Set(list.flatMap((r) => r.rows || []))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
+    const filled = list.flatMap((r) => r.filled || []);
+    const both = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0]);
+    const took = filled.length ? `${filled.length > 4 ? `${filled.slice(0, 3).join(", ")} and ${filled.length - 3} more cells take` : `${both(filled)} ${filled.length > 1 ? "take" : "takes"}`} the formula of ${filled.length > 1 ? "their column" : "its column"}.` : "";
     const cells = [], what = [];
-    for (const g of list.flatMap((r) => r.grew)) {
+    for (const g of list.flatMap((r) => r.grew || [])) {
+      if (g.empty) continue;
       if (g.kind === "formula") cells.push(g.sheet === here ? g.at : `${g.sheet}!${g.at}`);
       else what.push(g.kind === "pivot" ? "the pivot table" : g.kind === "chart" ? "the chart" : g.kind === "table" ? "the table" : g.kind === "colours" ? "the colours" : `the name ${g.name}`);
     }
     const parts = [...(cells.length ? [cells.length > 3 ? `${cells.slice(0, 2).join(", ")} and ${cells.length - 2} more formulas` : cells.join(", ")] : []), ...new Set(what)];
-    const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
-    return `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${said} now.`;
+    const counts = parts.length && rows.length ? `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${both(parts)} now.` : "";
+    return [took, counts].filter(Boolean).join(" ");
   }
   // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
   // none was
@@ -477,7 +483,7 @@ export async function startSheet(A, ctx) {
     // said, not left to a total that quietly goes back
     const ops = batches.flatMap((b) => b.ops || []);
     if (Array.isArray(r.results) && r.results.length === ops.length) ops.forEach((o, i) => {
-      if (o.op !== "ranges.grow" || r.results[i]?.grew?.length || r.repeated) return;
+      if (o.op !== "ranges.grow" || r.results[i]?.grew?.length || r.results[i]?.filled?.length || r.repeated) return;
       const rows = (o.rows || []).map(([k]) => k + 1);
       if (rows.length) toast(`${rows.length > 1 ? `Rows ${rows.join(", ")} aren't` : `Row ${rows[0]} isn't`} counted in the totals after all: the rows around ${rows.length > 1 ? "them" : "it"} changed before ${rows.length > 1 ? "they were" : "it was"} saved. Check the totals.`, { error: true, ms: 12000 });
     });
@@ -656,6 +662,7 @@ export async function startSheet(A, ctx) {
     const d = g.r1 - clip.g.r1;
     if (clip.skip.skip) clip.skip = { skip: clip.skip.skip.map((r) => r + d) };
     if (clip.rows) clip.rows = clip.rows.map((r) => r + d);
+    if (clip.taken) clip.taken = clip.taken.map((r) => r + d);
     clip.g = g;
     if (G.copied) G.copied = { sid: clip.sid, g, ...(clip.rows ? { gs: runsOf(clip.rows, g) } : {}) };
   }
@@ -1858,9 +1865,15 @@ export async function startSheet(A, ctx) {
     const { rows, vals, fmts } = blockOf(list, g);
     const tsv = rows.map((r) => r.map((x) => (/[\t\n"]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join("\t")).join("\n");
     const S = G.sheet();
-    const html = `<meta charset="utf-8"><table>${rows.map((r, i) => `<tr>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
+    // the cells themselves (formulas, formats), as they are now: what a paste puts down, also from an older version, once
+    // the tab changed, in another sheet or window
+    const W = g.c2 - g.c1 + 1, raw = list.length * W <= 200000;
+    const own = (r, c) => { const x = S.cells[addr(r, c)]; return x ? JSON.parse(JSON.stringify(x)) : null; };
+    const html = `<meta charset="utf-8"><table${raw ? ` data-or-c="${g.c1}"` : ""}>${rows.map((r, i) => `<tr${raw ? ` data-or-r="${list[i]}"` : ""}>${r.map((x, j) => { const st = S.cells[addr(list[i], g.c1 + j)]?.s || {}; const css = [st.b ? "font-weight:bold" : "", st.i ? "font-style:italic" : "", st.fill ? `background:${st.fill}` : "", st.color ? `color:${st.color}` : ""].filter(Boolean).join(";"); const c = raw ? own(list[i], g.c1 + j) : null; return `<td${css ? ` style="${esc(css)}"` : ""}${copiedCell(vals[i][j], fmts[i][j])}${c ? ` data-or-x="${esc(JSON.stringify(c))}"` : ""}>${esc(x)}</td>`; }).join("")}</tr>`).join("")}</table>`;
     // Copied with a filter on, the rows it hides stay behind; cut, the whole block moves.
-    clip = { sid: G.sid, g, cut, tsv, vals, skip: cut ? {} : hiddenIn(g), ...(apart ? { rows: list } : {}) };
+    const skip = cut ? {} : hiddenIn(g), gone = new Set((skip.skip || []).map((r) => r - 1));
+    const taken = apart ? list : Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => g.r1 + i).filter((r) => !gone.has(r));
+    clip = { sid: G.sid, g, cut, tsv, vals, skip, ...(apart ? { rows: list } : {}), taken, cells: raw ? taken.map((r) => Array.from({ length: W }, (_, j) => own(r, g.c1 + j))) : null };
     G.copied = { sid: G.sid, g, ...(apart ? { gs: runs } : {}) };
     if (ev) { ev.clipboardData.setData("text/plain", tsv); ev.clipboardData.setData("text/html", html); }
     else {
@@ -1904,23 +1917,29 @@ export async function startSheet(A, ctx) {
     at.r = G.order.row(from);
     // What is pasted goes in the rows one sees: the ones a filter hides are passed over.
     const where = (n, w) => { const rows = landing(from, n); return { rows, plain: inARow(rows), gs: runsOf(rows, { r1: 0, r2: 0, c1: at.c, c2: at.c + w - 1 }) }; };
-    // from this page: the block itself, formulas moving
-    if (clip && text.replace(/\r/g, "") === clip.tsv && G.model.sheets[clip.sid]) {
+    // from this page: the block itself, formulas moving. The cells as they were copied, when the sheet has others there
+    // by now (copied from an older version, the tab changed or lost rows since, or it is another sheet)
+    const here = clip && G.model.sheets[clip.sid];
+    if (clip && text.replace(/\r/g, "") === clip.tsv && (here || clip.cells)) {
+      const same = here && (!clip.cells || clip.taken.every((r, i) => clip.cells[i].every((x, j) => JSON.stringify(here.cells[addr(r, clip.g.c1 + j)] || null) === JSON.stringify(x))));
       const moves = clip.cut && !values, h = moves ? clip.g.r2 - clip.g.r1 + 1 : clip.vals.length, to = where(h, clip.g.c2 - clip.g.c1 + 1);
+      if (moves && !same) { toast("The cells you cut have changed since. Cut them again, or copy them.", { error: true }); return; }
       if (moves && !to.plain) { toast("Some rows here are hidden by a filter, or sorted just for you. Copy instead of cut, or show every row first.", { error: true }); return; }
       if (!(await guard(to.gs))) return;
       const rows = to.plain ? null : oneBased(to.rows);
       if (values) apply([{ op: "cells.set", at: addr(at.r, at.c), values: clip.vals, raw: true, ...(rows ? { rows } : {}) }]);
+      else if (!same) apply([{ op: "cells.copy", ...(here ? { fromSheet: clip.sid } : {}), from: rangeText(clip.g), fromRows: oneBased(clip.taken), cells: clip.cells, to: addr(at.r, at.c), ...(rows ? { toRows: rows } : {}) }]);
       else apply([{ op: "cells.copy", fromSheet: clip.sid, from: rangeText(clip.g), to: addr(at.r, at.c), ...(moves ? { cut: true } : clip.rows ? { fromRows: oneBased(clip.rows) } : clip.skip), ...(rows ? { toRows: rows } : {}) }]);
       if (clip.cut) { clip = null; G.copied = null; }
       setSel(at.r, at.c, { ranges: to.gs });
       return;
     }
-    let rows = null;
+    let rows = null, kept = null;
     if (html && /<table/i.test(html)) {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const t = doc.querySelector("table");
       if (t) {
+        kept = keptCells(t);
         rows = [];
         const taken = new Map();
         [...t.rows].forEach((tr, i) => {
@@ -1947,10 +1966,40 @@ export async function startSheet(A, ctx) {
     const to = where(rows.length, w);
     if (!(await guard(to.gs))) return;
     const vals = rows.map((r) => Array.from({ length: w }, (_, j) => (r[j] == null ? "" : r[j])).map((x) => (x === "" ? null : x)));
+    // copied from a sheet here in another window: its cells, formulas moving, as from this page
+    if (kept && !values && kept.cells.length === rows.length && kept.cells.every((r) => r.length === w)) {
+      if (apply([{ op: "cells.copy", from: rangeText({ r1: kept.rows[0], c1: kept.c1, r2: kept.rows[0] + kept.rows.length - 1, c2: kept.c1 + w - 1 }), fromRows: oneBased(kept.rows), cells: kept.cells, to: addr(at.r, at.c), ...(to.plain ? {} : { toRows: oneBased(to.rows) }) }])) {
+        setSel(at.r, at.c, { ranges: to.gs });
+        afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
+      }
+      return;
+    }
     if (apply([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }])) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
     }
+  }
+  // The cells a sheet here put on the clipboard with what it shows (copySelection): {c1, rows, cells}, or null for a
+  // table from anywhere else, or one with merged cells.
+  function keptCells(t) {
+    const c1 = Number(t.getAttribute("data-or-c"));
+    if (!Number.isInteger(c1) || c1 < 0) return null;
+    const rows = [], cells = [];
+    for (const tr of t.rows) {
+      const r = Number(tr.getAttribute("data-or-r"));
+      if (!Number.isInteger(r) || r < 0) return null;
+      const row = [];
+      for (const td of tr.cells) {
+        if ((Number(td.rowSpan) || 1) > 1 || (Number(td.colSpan) || 1) > 1) return null;
+        const x = td.getAttribute("data-or-x");
+        let cell = null;
+        if (x) { try { cell = JSON.parse(x); } catch { return null; } }
+        if (cell != null && (typeof cell !== "object" || Array.isArray(cell) || (cell.f != null && !String(cell.f).startsWith("=")))) return null;
+        row.push(cell);
+      }
+      rows.push(r); cells.push(row);
+    }
+    return rows.length ? { c1, rows, cells } : null;
   }
   function parseTsv(t) {
     const rows = [];
@@ -1996,8 +2045,9 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
+    bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
       if (!(await settled())) { toast("Some of your changes aren't saved yet. Restore once they are.", { error: true }); return; }
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); clearUndo(); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -2020,8 +2070,40 @@ export async function startSheet(A, ctx) {
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     side.versionClosed?.();
   }
+  // In an older version: the selected cells as they are in it put in today's sheet (values, formulas, formats), and
+  // nothing else, in one step that one Undo takes back. Rows whose name is another now (rows put in or taken out since)
+  // are said first: the cells go to the same places.
+  async function putBack() {
+    if (!G.viewing) return;
+    const v = G.viewing.v, sid = G.sid, old = G.model.sheets[sid], live = G.viewing.liveModel.sheets[sid];
+    if (!live) { toast("This tab isn't in the sheet any more. Restore the whole version to get it back.", { error: true }); return; }
+    const cells = {}, rows = new Set(), cols = new Set();
+    let n = 0;
+    for (const g of G.sel.ranges.map(X.clip)) {
+      if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 50000) { toast("That's too many cells to put back at once. Select fewer, or restore the whole version.", { error: true }); return; }
+      for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
+        const a = addr(r, c), was = old.cells[a] || null;
+        rows.add(r); cols.add(c);
+        if (JSON.stringify(was) !== JSON.stringify(live.cells[a] || null)) { cells[a] = was; n++; }
+      }
+    }
+    const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    if (!n) { toast(`These cells are the same now as in the version of ${when}.`); return; }
+    // the row's name: its first cell of words outside the selection, there and now
+    const name = (S, r) => { for (let c = 0; c < 200; c++) { if (cols.has(c)) continue; const x = S.cells[addr(r, c)]; if (x && !x.f && typeof x.v === "string" && x.v.trim()) return { c, v: x.v }; } return null; };
+    const moved = [...rows].sort((a, b) => a - b).filter((r) => { const was = name(old, r); return was && live.cells[addr(r, was.c)]?.v !== was.v; });
+    if (moved.length) {
+      const r = moved[0], was = name(old, r), now = live.cells[addr(r, was.c)]?.v;
+      const ok = await confirmDialog({ title: "Put these cells back?", body: `Row ${r + 1} was “${was.v}” in this version and is ${now != null && now !== "" ? `“${now}”` : "empty"} now${moved.length > 1 ? `, and ${moved.length - 1} more ${moved.length > 2 ? "rows are" : "row is"} another one too` : ""}: rows may have been put in or taken out since. The cells go back to the same places, ${colName(Math.min(...cols))}${r + 1} and on.`, confirm: "Put them back" });
+      if (!ok || !G.viewing) return;
+    }
+    closeVersion();
+    setSel(Math.min(...rows), Math.min(...cols));
+    if (apply([{ op: "cells.put", sheet: sid, cells }])) undoToast(`Put back ${n === 1 ? "1 cell" : `${n} cells`} as ${n === 1 ? "it was" : "they were"} on ${when}.`);
+  }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
+  X.putBack = putBack;
 
   // ---------- the top bar's +, and the title menu
 
