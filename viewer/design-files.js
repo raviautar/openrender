@@ -66,7 +66,7 @@ function report(r) {
   const many = r.skipped.length, d = document.createElement("dialog");
   d.className = "oa-dialog";
   d.setAttribute("aria-label", "Imported");
-  d.innerHTML = `<h2>Imported, but not all of it</h2><p>These parts were left out:</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>
+  d.innerHTML = `<h2>Imported, but not all of it</h2><p>These parts were left out:</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>${(r.notes || []).map((s) => `<p>${esc(s)}</p>`).join("")}
     <div class="actions"><button type="button" class="btn primary">Open the ${r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : "design"}</button></div>`;
   document.body.append(d);
   const go = () => { location.href = r.url; };
@@ -107,7 +107,12 @@ export async function importFile(file, { folder } = {}) {
     note.remove();
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
     // a deck says what differs from the file itself, in one line over its slides
-    if (r.skipped.length && r.type !== "slides") report(r); else location.href = r.url;
+    if (r.skipped.length && r.type !== "slides") report(r);
+    else {
+      // What's good to know (the other addresses it loads from) is a quiet line on its page.
+      if (r.notes?.length && r.type !== "slides") try { sessionStorage.setItem("oa-copied", JSON.stringify({ id: r.id, says: r.notes.join(" "), ms: 9000 })); } catch {}
+      location.href = r.url;
+    }
   } catch (e) { note.remove(); toast(status ? `Not imported. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1).replace(/\.$/, "")}.` : "OpenRender didn't answer. Import the file again to open it: it isn't made twice.", { error: true, ms: 10000 }); }
   busy = false;
 }
