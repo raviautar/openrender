@@ -14,6 +14,7 @@ export function personForToken(url: string, anonKey: string, token: string, opts
   { supabase: SupabaseClient; user: HostUser & { email: string | null }; agent: Agent } | { supabase: null; user: null; agent?: undefined }
 >;
 export function notHere(name: string): string;
+export function madeIn(ctx: { agent?: { session?: string | null } | null; mcpSession?: string | null } | null): string;
 export function createMcp(opts: { host: ReturnType<typeof createHost>; repoRoot: string; siteUrl: string }): {
-  handle(body: unknown, ctx: { supabase: SupabaseClient | null; user: HostUser | null; agent?: Agent }): Promise<{ status: number; json: unknown }>;
+  handle(body: unknown, ctx: { supabase: SupabaseClient | null; user: HostUser | null; agent?: Agent; mcpSession?: string | null }): Promise<{ status: number; json: unknown }>;
 };
