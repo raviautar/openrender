@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A Word file into a doc keeps its equations as equations: fractions, roots, sums, matrices, cases, accents and the rest come in as the doc's LaTeX (alone in their line as an equation block, among words between dollars), so a doc out to Word and back has the same equations. Also from Word: nested checklists keep their levels, x² and H₂O stay raised and lowered (as ² and ₂), text Word shows in capitals comes in in capitals, and signs from the Symbol and Wingdings fonts (✓, α) come in as those signs; one with no letter like it is named as left out.
 - Pasting into a doc from Word, a web page or Google Docs: Word's lists come in as lists at their levels (no more paragraphs starting with · or o), Word's footnotes as the doc's own, raised and lowered numbers as the letters for them (mc², H₂O, 10⁻⁶, ™), and the paragraphs, lines and list items in a table's cell as lines of that cell instead of one run of words.
 - Plain text pasted into a doc (from a terminal, a .txt or a plain email) goes in as it is written when it isn't Markdown: 2*3*4 keeps its asterisks, C:\Users its backslash, <https://…> its brackets, and each line stays a line (an address no longer runs into one). Markdown pasted as plain text (a heading, a list, **bold**, a link, a table) is still read as Markdown.
 - Undo in a doc after an agent changed a word you had just typed no longer runs the agent's word into the sentence before it ("Alpha.Delta"): your words go, the agent's stay, with the space between.
