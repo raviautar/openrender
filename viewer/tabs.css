@@ -37,6 +37,10 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .tabs-row {
 }
 .tabs-row .tabs-more:hover { background: var(--hover); color: var(--ink); }
 
+/* With the row, the name is in its tab: the bar doesn't say it again (Rename in the ··· menu, or a double click on the
+   tab, brings the field back in its place; Related is in Details) */
+body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar :is(#type-mark, #title-btn, #together-btn) { display: none; }
+
 /* "3 more from this job": quiet, beside the title; on a phone under it */
 .title-wrap { align-items: center; }
 .title-wrap.has-more { flex-direction: column; align-items: flex-start; justify-content: center; }
@@ -72,6 +76,7 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .tabs-row {
 @keyframes made-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (max-width: 640px) { .made-lines { left: 12px; right: 12px; align-items: stretch; } .made-line { max-width: none; } }
 /* In a render's top bar: in place, plain words, no card */
+.topbar .made-lines.in-bar[hidden] { display: none; }
 .topbar .made-lines.in-bar { position: static; flex-direction: row; align-items: center; min-width: 0; max-width: 46vw; margin-right: 4px; pointer-events: auto; }
 .topbar .in-bar .made-line { min-width: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); }
 .topbar .in-bar .made-line + .made-line { display: none; }

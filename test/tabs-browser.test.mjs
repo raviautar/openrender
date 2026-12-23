@@ -42,11 +42,20 @@ test("an agent's renders: said on the open page, opened in tabs, kept on reload,
     // the bars move down by the row, nothing is under it
     const bars = await run(`[document.querySelector(".topbar").getBoundingClientRect().height, document.querySelector(".tabs-row").getBoundingClientRect().height, document.querySelector(".subbar").getBoundingClientRect().top, document.querySelector("#stage").getBoundingClientRect().top]`);
     assert.deepEqual(bars, [74, 30, 74, 74 + 37]);
+    // with the row the bar doesn't name it again; a double click on its tab renames it in the bar
+    assert.deepEqual(await run(`[getComputedStyle(document.querySelector("#title-btn")).display, getComputedStyle(document.querySelector("#type-mark")).display]`), ["none", "none"]);
+    const cur = await run(`(() => { const r = document.querySelector(".tabs-row .tab.cur .tab-t").getBoundingClientRect(); return [r.left + 10, r.top + r.height / 2]; })()`);
+    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: cur[0], y: cur[1], button: "left", clickCount }, sessionId);
+    assert.equal(await until(`!document.querySelector("#title-input").hidden && getComputedStyle(document.querySelector("#title-input")).display !== "none" && document.querySelector("#title-input").value`), "Street party poster");
+    await run(`(() => { const i = document.querySelector("#title-input"); i.setSelectionRange(i.value.length, i.value.length); })()`);
+    await b.send("Input.insertText", { text: " A3" }, sessionId);
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, sessionId);
+    assert.equal(await until(`document.querySelector(".tabs-row .tab.cur")?.textContent.trim() === "Street party poster A3" && location.pathname`), `/a/${poster.id}`);
     // a tab is a link; a reload keeps the row
     await run(`document.querySelector('.tabs-row .tab[data-id="${plan.id}"]').click()`);
     await until(`location.pathname === "/a/${plan.id}"`);
     await until(`document.querySelectorAll(".tabs-row .tab").length === 2`);
-    assert.equal(await tabs(), "*Street party plan | Street party poster");
+    assert.equal(await tabs(), "*Street party plan | Street party poster A3");
     await b.send("Page.reload", {}, sessionId);
     await wait(500);
     assert.equal(await until(`document.querySelectorAll(".tabs-row .tab").length === 2 && document.querySelector(".tabs-row .tab.cur")?.textContent.trim()`), "Street party plan");

@@ -220,16 +220,27 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
       } },
       ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: `<span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 16)}</span>`, hint: oneOf(a), onSelect: () => openRender(a) })),
     ], { align: "right" }));
-    // it goes by itself a while after the job's last new one
-    clearTimeout(j.fade);
-    j.fade = setTimeout(() => gone(k), auto ? 8000 : LINE_MS);
+    // it goes by itself a while after the job's last new one (the time it waits for its turn not counted)
+    j.until = Date.now() + (auto ? 8000 : LINE_MS);
+    tick();
   }
   function gone(k) {
     const j = jobs.get(k);
     if (!j) return;
-    clearTimeout(j.fade);
     j.el?.remove();
     jobs.delete(k);
+    if (!jobs.size) { clearInterval(ticking); ticking = 0; }
+  }
+  // One sentence in the bar at a time: what an agent does on this page ("Claude Code is writing in ...", its card's
+  // chip) goes first; the line waits hidden meanwhile. (Looked for each time: that part may come in later.)
+  let ticking = 0, last = Date.now();
+  const barBusy = () => where === "bar" && [...document.querySelectorAll(".topbar .al-sign, .topbar .al-chip")].some((e) => !e.hidden);
+  function tick() {
+    const now = Date.now(), wait = barBusy();
+    if (box) box.hidden = wait;
+    for (const [k, j] of jobs) { if (wait) j.until += now - last; else if (now >= j.until) gone(k); }
+    last = now;
+    if (jobs.size && !ticking) ticking = setInterval(tick, 500);
   }
   // The first look only learns the server's now: nothing made before the page opened is said.
   look();
@@ -276,6 +287,10 @@ function draw() {
   row.innerHTML = S.list.map((t, i) => (shown.includes(t.id) ? tab(t, i) : "")).join("") + (rest.length ? `<button type="button" class="tabs-more" aria-haspopup="menu">${rest.length} more</button>` : "");
   for (const x of row.querySelectorAll(".tab-x")) x.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); shut(x.closest(".tab").dataset.id); });
   for (const a of row.querySelectorAll(".tab")) a.addEventListener("auxclick", (e) => { if (e.button === 1) { e.preventDefault(); shut(a.dataset.id); } });
+  // the name is in the tab, not the bar: a double click on the one in front renames it there
+  const curTab = row.querySelector(".tab.cur");
+  curTab?.addEventListener("click", (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) e.preventDefault(); });     // here already
+  curTab?.addEventListener("dblclick", (e) => { e.preventDefault(); document.querySelector("#title-btn")?.click(); });
   row.querySelector(".tabs-more")?.addEventListener("click", (e) => openMenu(e.currentTarget, rest.map((id) => S.list.find((t) => t.id === id)).map((t) => ({
     label: t.title, iconHtml: `<span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 16)}</span>`, hint: oneOf(t), onSelect: () => { location.href = `/a/${enc(t.id)}`; },
   })), { align: "right", label: "More open renders" }));
