@@ -12,6 +12,7 @@ import {
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
+import { AFTER_CHANGE, freshList, LOOK_EVERY } from "./fresh.mjs";
 import { searchOn } from "./search-on.mjs";
 import "./list.css";
 
@@ -84,7 +85,12 @@ const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unr
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
 export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
-  const [items, setItems] = useState(initial);
+  const [items, setItemsNow] = useState(initial);
+  // Every change made here counts, so a look at the server that started before one is dropped (fresh.mjs), and the
+  // renders just sent to the Trash from here don't come back with a look that beat the server to it.
+  const changed = useRef({ n: 0, at: 0 });
+  const gone = useRef(new Set<string>());
+  const setItems: typeof setItemsNow = (v) => { changed.current = { n: changed.current.n + 1, at: Date.now() }; setItemsNow(v); };
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
@@ -149,6 +155,24 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [toast, setToast] = useState<{ r: Render; at: number; error?: string; note?: string; busy?: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
+  // A render an agent made, or changed, shows here without a reload: a look when the page is shown again or gets the
+  // focus back (back from the terminal), and every little while it stays shown.
+  useEffect(() => {
+    let stop = false, last = 0;
+    const look = async () => {
+      if (stop || document.hidden || Date.now() - last < AFTER_CHANGE || Date.now() - changed.current.at < AFTER_CHANGE) return;
+      last = Date.now();
+      const n = changed.current.n;
+      const fresh = await fetch("/api/renders").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      if (stop || !Array.isArray(fresh) || n !== changed.current.n) return;
+      setItemsNow((list) => freshList(list, fresh as Render[], gone.current));
+    };
+    const shown = () => { if (!document.hidden) look(); };
+    const every = setInterval(look, LOOK_EVERY);
+    addEventListener("focus", look);
+    document.addEventListener("visibilitychange", shown);
+    return () => { stop = true; clearInterval(every); removeEventListener("focus", look); document.removeEventListener("visibilitychange", shown); };
+  }, []);
 
   const count = (k: string) => items.filter((r) => r.type === k).length;
   const kinds = useMemo(() => kindsOf(items), [items]);
@@ -190,9 +214,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const next = shown[i + 1] || shown[i - 1];
     if (next) backTo(next.id);   // the card that takes its place, for someone on the keyboard
     const at = items.findIndex((x) => x.id === r.id);
+    gone.current.add(r.id);
     setItems((list) => list.filter((x) => x.id !== r.id));
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) {
+      gone.current.delete(r.id);
       setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
       flash({ r, at, error: "Couldn't delete it just now. Try again." });
       return;
@@ -206,9 +232,11 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     if (!list.length || busy) return;
     setBusy(true);
     picks.clear();
+    for (const x of list) gone.current.add(x.id);
     setItems((all) => all.filter((x) => !list.includes(x)));
     const r = await eachOf(list, (x) => postFor(x.id, "delete"));
     const done = r.done.map((x) => x.item);
+    for (const x of r.failed) gone.current.delete(x.item.id);
     if (r.failed.length) setItems((all) => [...r.failed.map((x) => x.item), ...all]);
     const o = said("Moved", r, " to the Trash");
     tell({ text: o.text, error: o.error, undo: done.length ? done : undefined });
@@ -221,6 +249,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setBusy(true);
     setBulk({ text: `Restoring ${back.length === 1 ? "it" : `${back.length} renders`}…` });
     const r = await eachOf(back, (x) => postFor(x.id, "restore"));
+    for (const x of r.done) gone.current.delete(x.item.id);
     await refresh();
     const o = said("Restored", r);
     tell({ text: o.text, error: o.error });
@@ -296,6 +325,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const done = () => setToast((t) => (t?.busy && t.r.id === r.id ? null : t));   // a newer toast stays
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) { flash({ r, at, error: "Couldn't restore it just now. Try again in a moment." }); return; }
+    gone.current.delete(r.id);
     // One deleted from its own page isn't in this list: the list comes again, with it.
     if (at < 0) {
       await refresh();
