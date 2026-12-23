@@ -138,9 +138,13 @@ test("dates no cell of their column tells the order of are asked about, and kept
     assert.equal(S.app.sheets.rows(id).rows.length, 0);
     const r = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/import?format=csv&name=in.csv&order=dmy`, { method: "POST", body: csv })).json();
     const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;
-    // stray spaces come off, so it's one shop, and the import says so
-    assert.deepEqual(rows.map((x) => [x.Day, x.Shop]), [["03-04-2026", "Utrecht"], ["05-06-2026", "Utrecht"]]);
-    assert.match(r.note, /Spaces before or after the words in 1 cell were taken off/);
-    assert.doesNotMatch(r.note, /first/);
+    // a person's import keeps the stray space: the page offers to take it off (viewer/sheet-tidy.js)
+    assert.deepEqual(rows.map((x) => [x.Day, x.Shop]).map(([d, s]) => [d, s.trim()]), [["03-04-2026", "Utrecht"], ["05-06-2026", "Utrecht"]]);
+    assert.ok(rows.some((x) => x.Shop !== x.Shop.trim()), "the space is still there");
+    assert.doesNotMatch(r.note || "", /taken off|first/);
+    // an agent's takes it off, so it's one shop, and says so
+    const a = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/import?format=csv&file=in.csv&order=dmy&as=agent&name=Bot`, { method: "POST", body: csv })).json();
+    assert.deepEqual(S.app.sheets.rows(id, { sheet: a.sheet }).rows.map((x) => x.Shop), ["Utrecht", "Utrecht"]);
+    assert.match(a.note, /Spaces before or after the words in 1 cell were taken off/);
   } finally { await S.stop(); }
 });

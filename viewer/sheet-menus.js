@@ -9,7 +9,8 @@ import { detailsItems } from "./details.js";
 import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
-import { planSort, dryRun } from "./sheet-sort.js";
+import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
+import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
@@ -623,6 +624,38 @@ export function createMenus(X) {
     }
     return { rows: regionAround(S, G.sel.r, G.sel.c) };
   }
+  // ---------- Remove duplicates and Split into columns: the selection, or the block around the cell; the change is
+  // tried first, and one that would change what a formula shows says so before it is made (sheet-sort.js valueChanges)
+  function cleanBlock() {
+    const g = sel();
+    if (g.r1 !== g.r2 || g.c1 !== g.c2) return { g: X.clip(g), rows: g.c1 === 0 && g.c2 >= FULL_C };
+    return { g: regionAround(G.sheet(), G.sel.r, G.sel.c), rows: false };
+  }
+  const changesSaid = (ops) => { const ch = valueChanges(G.model, ops); return ch.length ? ` ${sayChanges(ch)}: a formula reads them.` : ""; };
+  async function removeDuplicates() {
+    const { g, rows: whole } = cleanBlock(), value = (r, c) => G.engine.value(G.sid, r, c), S = G.sheet();
+    const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
+    const reps = repeatsIn(G.model, G.sid, g, value, cols);
+    if (!reps.length) { toast(`No row here repeats one above it${cols.length > 1 ? "" : ` in column ${colName(g.c1)}`}`); return; }
+    // the rows go whole: not when they hold more beside this block, unless whole rows were selected
+    const region = regionAround(S, g.r1, g.c1), c1 = Math.min(g.c1, region.c1), c2 = Math.max(g.c2, region.c2);
+    const beside = !whole && reps.find(({ r }) => Object.keys(S.cells).some((a) => { const m = /^([A-Z]+)(\d+)$/.exec(a); return m && Number(m[2]) - 1 === r && (colIndex(m[1]) < c1 || colIndex(m[1]) > c2) && S.cells[a] && (S.cells[a].f || (S.cells[a].v != null && S.cells[a].v !== "")); }));
+    if (beside) { toast(`Row ${beside.r + 1} has more beside this block, so nothing was removed. Select whole rows to remove them with all they hold`, { error: true, ms: 9000 }); return; }
+    const ops = deleteRows(G.sid, reps.map((x) => x.r)), still = X.still(), n = reps.length;
+    const list = reps.slice(0, 6).map((x) => x.r + 1).join(", ") + (n > 6 ? ` and ${n - 6} more` : "");
+    const ok = await confirmDialog({ title: `Remove ${n === 1 ? "1 repeated row" : `${n} repeated rows`}?`, body: `Row${n === 1 ? "" : "s"} ${list} ${n === 1 ? "has" : "have"} the same ${cols.length === g.c2 - g.c1 + 1 && cols.length > 1 ? "cells" : `value in ${colName(g.c1)}${g.c2 > g.c1 ? ` to ${colName(g.c2)}` : ""}`} as a row above, and ${n === 1 ? "goes" : "go"} whole; the first of each stays.${changesSaid(ops)}`, confirm: "Remove" });
+    if (!ok || !still()) return;
+    if (apply(ops)) X.undoToast(`Removed ${n === 1 ? "1 repeated row" : `${n} repeated rows`}`);
+  }
+  async function splitColumn(sep) {
+    const { g } = cleanBlock(), c = Math.min(Math.max(G.sel.c, g.c1), g.c2), value = (r, cc) => G.engine.value(G.sid, r, cc);
+    const p = splitPlan(G.model, G.sid, { r1: g.r1, r2: g.r2, c1: c, c2: c }, value, sep);
+    if (!p.ops.length) { toast(p.why); return; }
+    const said = changesSaid(p.ops), still = X.still();
+    if (said && !(await confirmDialog({ title: `Split column ${colName(c)} at ${p.name}?`, body: `It goes into ${p.cols} columns; the columns right of it move over.${said}`, confirm: "Split" }))) return;
+    if (!still()) return;
+    if (apply(p.ops)) X.undoToast(`Split column ${colName(c)} at ${p.name} into ${p.cols} columns`);
+  }
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
     if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
@@ -719,6 +752,14 @@ export function createMenus(X) {
         { head: "Sort and filter" }, ...X.mine.whoItems(t),
       ] : [{ label: "Make a table to filter it", onSelect: () => makeTable() }] },
       { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
+      { label: "Remove duplicates", disabled: G.readOnly, onSelect: () => removeDuplicates() },
+      { label: "Split into columns", disabled: G.readOnly, items: [
+        { label: "Where most cells split", onSelect: () => splitColumn(null) },
+        { label: "At commas", onSelect: () => splitColumn(",") },
+        { label: "At semicolons", onSelect: () => splitColumn(";") },
+        { label: "At spaces", onSelect: () => splitColumn(" ") },
+        { label: "At tabs", onSelect: () => splitColumn("\t") },
+      ] },
       "-",
       { label: prot ? "Unprotect cells" : "Protect cells", icon: prot ? "unlock" : "lock", onSelect: () => apply(X.selRanges().map((r) => ({ op: "protect.range", range: rangeText(X.clip(r)), on: !prot }))) },
       "-",

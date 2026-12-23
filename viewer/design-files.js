@@ -105,6 +105,7 @@ export async function importFile(file, { folder } = {}) {
     if (res.ok ? r : res.status < 500) forget(key);
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
     note.remove();
+    if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
     if (r.skipped.length) report(r); else location.href = r.url;
   } catch (e) { note.remove(); toast(status ? `Not imported. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1).replace(/\.$/, "")}.` : "OpenRender didn't answer. Import the file again to open it: it isn't made twice.", { error: true, ms: 10000 }); }
   busy = false;

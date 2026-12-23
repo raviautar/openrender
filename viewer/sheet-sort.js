@@ -140,3 +140,36 @@ export function dryRun(model, sid, g, runs, ops) {
   }
   return danger;
 }
+
+// Any change tried on a copy first (Remove duplicates, Split into columns, a fix after an import): every formula in the
+// book followed through rows and columns that shift, by a mark on its cell. What would show another value after, as
+// [{sheet, at (its address before), label, was, now}]; a formula in a row that goes goes with it and isn't counted.
+export function valueChanges(model, ops) {
+  const copy = JSON.parse(JSON.stringify({ book: model.book, sheets: model.sheets }));
+  const before = createEngine(copy), was = new Map();
+  const val = (e, s, a) => { const p = parseAddr(a), v = e.value(s, p.r, p.c); return v && typeof v === "object" ? JSON.stringify(v) : v ?? null; };
+  let n = 0;
+  const at = new Map();
+  for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { cell.__k = ++n; was.set(n, val(before, s.id, a)); at.set(n, a); }
+  try { applySheetOps(copy, ops, { engine: before }); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
+  const after = createEngine(copy), out = [];
+  for (const s of copy.book.sheets) {
+    const cells = copy.sheets[s.id]?.cells || {};
+    for (const [a, cell] of Object.entries(cells)) {
+      if (!cell?.__k || !was.has(cell.__k)) continue;
+      const now = cell.f ? val(after, s.id, a) : cell.v ?? null, w = was.get(cell.__k);
+      if (now === w) continue;
+      const { r } = parseAddr(a);
+      let label = null;
+      for (let c = 0; c < 26 && label == null; c++) { const v = cells[addr(r, c)]?.v; if (typeof v === "string" && v.trim()) label = v.trim(); }
+      out.push({ sheet: s.name, at: at.get(cell.__k), label, was: w, now });      // where it is now, by where it was
+    }
+  }
+  return out;
+}
+// In words, for a question before the change: “North total” goes from 300 to 200, and 2 more.
+export function sayChanges(list) {
+  if (!list.length) return "";
+  const one = (x) => `${x.label ? `“${x.label}” (${x.at})` : x.at} goes from ${x.was ?? "nothing"} to ${x.now ?? "nothing"}`;
+  return `${one(list[0])}${list.length > 1 ? `, and ${list.length - 1} more formula${list.length > 2 ? "s" : ""} change${list.length > 2 ? "" : "s"}` : ""}`;
+}
