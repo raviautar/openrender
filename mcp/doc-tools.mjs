@@ -40,7 +40,7 @@ const bare = { type: "array", items: { ...edit, description: "See edit_doc.", pr
 export const DOC_TOOLS = [
   {
     name: "get_doc",
-    description: "A doc's tab as Markdown, its tabs and base: GitHub's plus callouts (> [!note]), <details>, [[toc]], dates, [[select: A | *B]], ```chart and ```mermaid (keep their id line); all in the docs skill.",
+    description: "A doc's tab as Markdown, its tabs and base: GitHub's plus callouts (> [!note]), <details>, [[toc]], dates, [[select: A | *B]], ```chart and ```mermaid (keep their id line); see the docs skill.",
     inputSchema: obj({ id, tab, suggestions: { type: "boolean" }, version: { type: "string" }, plain: { type: "boolean", description: "Plain text; without tab the whole doc." } }, ["id"]),
   },
   {
