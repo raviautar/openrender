@@ -1,0 +1,101 @@
+/* What his agent is making, in tabs (viewer/tabs.js): the row above the top bar, the line at the top right, the phone's
+   "3 more", and the note on a render being made. Little on the screen: no dots, no badges. */
+
+/* The row takes its height from the top bar's, so everything placed under the bars (var(--top-h), var(--bars-h)) moves
+   down with it. Only while two or more are open, never in full screen, a picture or with the header hidden. */
+/* (--bars-h again here: worked out on :root, it would keep the bars' height without the row) */
+body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) { --tabs-h: 30px; --top-h: calc(44px + var(--tabs-h)); --bars-h: calc(var(--top-h) + var(--sub-h)); }
+body.has-tabs.is-dash:not(.oa-full):not(.picture):not(.oa-noheader) { --top-h: calc(34px + var(--tabs-h)); }
+@media (pointer: coarse) { body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) { --top-h: calc(52px + var(--tabs-h)); } }
+body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar { padding-top: var(--tabs-h); }
+.tabs-row { display: none; }
+body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .tabs-row {
+  position: absolute; top: 0; left: 0; right: 0; height: var(--tabs-h); display: flex; align-items: flex-end; gap: 2px;
+  padding: 0 8px; background: var(--stage); border-bottom: 1px solid var(--line); overflow: hidden;
+}
+.tabs-row .tab {
+  position: relative; display: flex; align-items: center; gap: 6px; flex: 0 1 190px; min-width: 116px; height: 25px; margin-bottom: -1px;
+  padding: 0 4px 0 9px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; color: var(--ink-2);
+  font-size: 12px; line-height: 1; text-decoration: none; white-space: nowrap; user-select: none; -webkit-user-drag: none;
+}
+.tabs-row .tab:not(.joined):not(:first-child) { margin-left: 8px; }
+.tabs-row .tab:hover { background: var(--hover); color: var(--ink-2); }
+.tabs-row .tab.cur { background: var(--surface); border-color: var(--line); color: var(--ink); }
+.tabs-row .tab:focus-visible { outline: 2px solid var(--accent, #3d6df2); outline-offset: -2px; }
+.tabs-row .tab .type-ink { display: grid; flex: none; opacity: 0.85; }
+.tabs-row .tab-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tabs-row .tab-x {
+  display: grid; place-items: center; flex: none; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px;
+  background: none; color: var(--muted); cursor: pointer; opacity: 0;
+}
+.tabs-row .tab:hover .tab-x, .tabs-row .tab.cur .tab-x, .tabs-row .tab-x:focus-visible { opacity: 1; }
+.tabs-row .tab-x:hover { background: var(--hover); color: var(--ink); }
+.tabs-row .tab.dragged { z-index: 1; background: var(--surface); box-shadow: var(--shadow-menu); transition: none; }
+.tabs-row .tabs-more {
+  flex: none; height: 25px; margin: 0 0 -1px 6px; padding: 0 8px; border: 0; border-radius: 7px 7px 0 0; background: none;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
+.tabs-row .tabs-more:hover { background: var(--hover); color: var(--ink); }
+
+/* With the row, the name is in its tab: the bar doesn't say it again (Rename in the ··· menu, or a double click on the
+   tab, brings the field back in its place; Related is in Details) */
+body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar :is(#type-mark, #title-btn, #together-btn) { display: none; }
+
+/* "3 more from this job": quiet, beside the title; on a phone under it */
+.title-wrap { align-items: center; }
+.title-wrap.has-more { flex-direction: column; align-items: flex-start; justify-content: center; }
+.title-wrap.has-more .title-btn, .title-wrap.has-more .title-text { height: 22px; line-height: 22px; }
+.tabs-job {
+  flex: none; height: 22px; margin-left: 2px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted);
+  font: inherit; font-size: 12px; line-height: 22px; white-space: nowrap; cursor: pointer;
+}
+.title-wrap.has-more .tabs-job { height: 18px; line-height: 18px; margin-left: 0; }
+.tabs-job:hover, .tabs-job:active { background: var(--hover); color: var(--ink); }
+.tabs-row .tabs-job.in-row { height: 25px; margin: 0 0 -1px 8px; line-height: 25px; border-radius: 7px 7px 0 0; }
+.title-wrap.has-more .tabs-job { max-width: 44vw; overflow: hidden; text-overflow: ellipsis; }
+
+/* The line: one a job; on the home page at the bottom right, clear of its header */
+.made-lines {
+  position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; z-index: 30; display: flex; flex-direction: column;
+  align-items: flex-end; gap: 6px; pointer-events: none;
+}
+.made-line {
+  display: flex; align-items: center; gap: 4px; max-width: min(460px, calc(100vw - 24px)); padding: 3px 3px 3px 10px;
+  border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-menu); color: var(--ink-2); font-size: 12.5px;
+  pointer-events: auto; animation: made-in 0.18s ease-out;
+}
+.made-line .type-ink { display: grid; flex: none; margin-right: 2px; }
+.made-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-where { color: var(--muted); }
+.made-open {
+  flex: none; height: 26px; margin-left: 6px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--hover);
+  color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+}
+.made-open:hover { background: var(--press, var(--hover)); }
+.made-line .icon-btn { width: 26px; height: 26px; color: var(--muted); }
+@keyframes made-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (max-width: 640px) { .made-lines { left: 12px; right: 12px; align-items: stretch; } .made-line { max-width: none; } }
+/* In a render's top bar: in place, plain words, no card */
+.topbar .made-lines.in-bar[hidden] { display: none; }
+.topbar .made-lines.in-bar { position: static; flex-direction: row; align-items: center; min-width: 0; max-width: 46vw; margin-right: 4px; pointer-events: auto; }
+.topbar .in-bar .made-line { min-width: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); }
+.topbar .in-bar .made-line + .made-line { display: none; }
+.topbar .in-bar .made-open { height: 24px; margin-left: 4px; padding: 0 8px; }
+.topbar .in-bar .icon-btn { width: 24px; height: 24px; }
+
+/* Being made: in place of the empty page's words */
+.making-note {
+  position: fixed; top: var(--bars-h, 0px); left: 0; right: 0; bottom: 0; z-index: 16; display: grid; place-items: center;
+  pointer-events: none;
+}
+.making-note .card {
+  display: grid; justify-items: center; gap: 4px; padding: 22px 28px; border-radius: 14px; background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line); text-align: center;
+}
+.making-note .type-ink { display: grid; margin-bottom: 6px; animation: making 1.6s ease-in-out infinite; }
+.making-note .mk-says { margin: 0; color: var(--ink); font-size: 14px; font-weight: 500; }
+.making-note .mk-sub { margin: 0; color: var(--muted); font-size: 12.5px; }
+@keyframes making { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .making-note .type-ink, .made-line { animation: none; } }
+body.oa-making #empty, body.oa-making .sx-strip, body.oa-making .mo-note { visibility: hidden; }
+body.oa-making .doc-blocks.is-empty .tx.empty::before { content: none; }
