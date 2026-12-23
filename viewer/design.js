@@ -633,14 +633,22 @@ function unload(it) {
 
 // ---------- thumbnails: a picture of the board, shown while it has no live frame
 
-let thumbTimer = null, thumbsAsk = 0, thumbsFailed = 0;
-async function loadThumbs(pageId = S.pageId) {
+// Only the boards in view and just around it (NEAR) are asked for: the others when somebody gets there (thumbsNear), and
+// once the page is left alone a few more at a time (MORE_THUMBS, from anywhere in the design), so a big design's other
+// pages have theirs by the time he goes there. A big design's pictures are many and the hosted site fetches each.
+const MORE_THUMBS = 3, MORE_THUMBS_MS = 6000;
+let thumbTimer = null, moreTimer = null, thumbsAsk = 0, thumbsFailed = 0;
+const thumbsWanted = () => S.boardsOnPage.filter((it) => (!S.thumbs[it.file] || it.oldPicture !== undefined) && within(it.b, NEAR)).map((it) => it.file);
+async function loadThumbs(pageId = S.pageId, { more = 0 } = {}) {
   if (!pageId || S.thumbsAvailable === false) return;
   const ask = ++thumbsAsk;
-  if (S.thumbsFor !== pageId) S.thumbsSlow = false;
+  clearTimeout(moreTimer);
+  if (S.thumbsFor !== pageId) { S.thumbsSlow = false; S.thumbsAsked = new Set(); }
   const slow = setTimeout(() => { if (ask === thumbsAsk && pageId === S.pageId && !S.thumbsSlow) { S.thumbsSlow = true; scheduleLive(0); } }, THUMBS_SLOW_MS);
   try {
-    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs?page=${encodeURIComponent(pageId)}`);
+    const near = pageId === S.pageId ? thumbsWanted() : [];
+    for (const f of near) S.thumbsAsked.add(f);
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs?page=${encodeURIComponent(pageId)}&boards=${near.map(encodeURIComponent).join(",")}${more ? `&more=${more}` : ""}`);
     // The site couldn't answer just now (a 502 or 503 says so): ask again, a few times, a little later each time.
     if (!res.ok) { if (res.status >= 500 && thumbsFailed < 4 && pageId === S.pageId) thumbsSoon(2000 * 2 ** thumbsFailed++); return; }
     thumbsFailed = 0;
@@ -653,7 +661,19 @@ async function loadThumbs(pageId = S.pageId) {
     if (was !== j.available || Object.keys(j.thumbs).length) scheduleLive();
     // Pictures still being taken: ask again in a while (the hosted site has no live events to say they're done).
     if (j.pending > 0 && pageId === S.pageId) thumbsSoon(4000);
+    else if (j.left > 0 && pageId === S.pageId) moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS);
   } catch {} finally { clearTimeout(slow); }
+}
+// A few more pictures while the page is left alone: not while the view moves, frames load or the tab is hidden.
+function thumbsMore() {
+  if (!S.pageId || S.thumbsFor !== S.pageId) return;
+  if (!S.idle || S.active > 0 || document.visibilityState === "hidden") { moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS); return; }
+  loadThumbs(S.pageId, { more: MORE_THUMBS });
+}
+// The view came to rest: boards now in view or just around it that were never asked for are asked for.
+function thumbsNear() {
+  if (!S.pageId || S.thumbsFor !== S.pageId || S.thumbsAvailable === false || !S.thumbsAsked) return;
+  if (thumbsWanted().some((f) => !S.thumbsAsked.has(f))) thumbsSoon(300);
 }
 function thumbsSoon(ms = 1200) {
   clearTimeout(thumbTimer);
@@ -1164,7 +1184,7 @@ function setView(z, tx, ty, now = false) {
   S.ty = ty;
   S.idle = false;
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { S.idle = true; if (S.boardsOnPage.some(noPicture)) updateLive(); }, IDLE_MS);
+  idleTimer = setTimeout(() => { S.idle = true; thumbsNear(); if (S.boardsOnPage.some(noPicture)) updateLive(); }, IDLE_MS);
   world.style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.z})`;
   labelsEl.style.transform = `translate(${S.tx}px, ${S.ty}px)`;
   frame(now);
