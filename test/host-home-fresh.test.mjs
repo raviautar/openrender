@@ -30,3 +30,26 @@ test("a change elsewhere comes in: a new name, a newer time, one deleted on anot
   assert.deepEqual(next.map((x) => [x.id, x.title]), [["b", "Renamed"], ["a", "a"]]);
   assert.equal(next[1], list[0]);
 });
+
+// The look asks first for a stamp of the list (site/lib/supabase/host.mjs stamp), and only for the whole list when it is
+// another: how many there are and when the newest changed.
+import { hosted } from "./fake-supabase.mjs";
+test("hosted: the stamp is another when a render is made, changed or deleted, the same when nothing happened", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob"), h = w.host(), as = [ann.ctx.supabase, ann.ctx.user];
+  const a = await ann.doc("Plan", "# Plan\n");
+  const one = await h.stamp(...as);
+  assert.equal(one.n, 1);
+  assert.deepEqual(await h.stamp(...as), one, "nothing happened");
+  await bob.make("doc", "Bob's");
+  assert.deepEqual(await h.stamp(...as), one, "someone else's don't count");
+  const b = await ann.make("doc", "By an agent");
+  const two = await h.stamp(...as);
+  assert.equal(two.n, 2);
+  const tab = (await ann.call("GET", `/api/artifacts/${a}/doc/tabs/t1`)).body;
+  await ann.call("PUT", `/api/artifacts/${a}/doc/tabs/t1`, { markdown: "# Plan\n\nMore.\n", base: tab.hash });
+  const three = await h.stamp(...as);
+  assert.equal(three.n, 2);
+  assert.notEqual(three.at, two.at, "a change is a newer time");
+  await ann.call("DELETE", `/api/artifacts/${b}`);
+  assert.equal((await h.stamp(...as)).n, 1);
+});

@@ -312,7 +312,7 @@ function onPanel(which) {
 function startTalk(host) {
   $("#comments-split").hidden = false;
   $("#chat-btn").hidden = false;
-  comments = initComments(host, threads, { onPanel });
+  comments = initComments(host, threads, { onPanel, title: () => A.title });
   chat = initChat(threads, { onPanel });
 }
 

@@ -38,12 +38,12 @@ export function fakeDb() {
   const now = () => new Date((clock += 1000)).toISOString();
 
   function from(owner) {
-    let op = "select", cols = "*", values = null, one = null, max = Infinity, order = null;
+    let op = "select", cols = "*", values = null, one = null, max = Infinity, order = null, counted = false, head = false;
     const tests = [], q = {};
     const where = (t) => { tests.push(t); return q; };
     const get = (row, col) => readCol(row, col)[1];
     Object.assign(q, {
-      select(c) { cols = c; return q; },
+      select(c, o) { cols = c; counted = o?.count === "exact"; head = !!o?.head; return q; },
       update(v) { op = "update"; values = v; return q; },
       insert(v) { op = "insert"; values = v; return q; },
       delete() { op = "delete"; return q; },
@@ -94,6 +94,7 @@ export function fakeDb() {
       if (order) hit = [...hit].sort((a, b) => order[1] * String(a[order[0]] ?? "").localeCompare(String(b[order[0]] ?? "")));
       const data = hit.slice(0, max).map((r) => structuredClone(Object.fromEntries(cols.split(",").map((c) => readCol(r, c)))));
       if (one && data.length !== 1) return { data: null, error: one === "must" ? { message: "not one row" } : null };
+      if (counted) return { data: head ? null : data, count: hit.length, error: null };
       return { data: one ? data[0] : data, error: null };
     }
     return q;

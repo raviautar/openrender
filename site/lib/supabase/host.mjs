@@ -912,6 +912,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
+  // What tells Your renders, looking again while it is shown, that its list is another one: how many there are and when
+  // the newest changed, without their cards (a list of 200 is some 50 KB; this, well under one).
+  async function stamp(supabase, user) {
+    const live = () => supabase.from("renders").select("id", { count: "exact", head: true }).eq("owner_id", user.id).is("deleted_at", null);
+    const [n, last] = await Promise.all([live(), supabase.from("renders").select("updated_at").eq("owner_id", user.id).is("deleted_at", null).order("updated_at", { ascending: false }).limit(1)]);
+    if (n.error || last.error) throw new HostError(502, (n.error || last.error).message);
+    return { n: n.count ?? null, at: last.data?.[0]?.updated_at ?? null };
+  }
+
   // ---------- search: the laptop's GET /api/search, over the rows. Row level security keeps it to the person's own.
 
   const kept = new Map();     // "<user>/<render>" -> {stamp, passages, size}: renders already read, oldest use first
@@ -1656,6 +1665,19 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           fs.mkdirSync(path.join(person.dataDir, "activity"), { recursive: true });
           fs.writeFileSync(path.join(person.dataDir, "activity", `${id}.json`), JSON.stringify(data.activity || {}));
         }
+        // Whether a doc's deck has news (lib/turn-into.mjs docChanges): while the doc's row is as it was when the deck last
+        // looked (docAt), nothing is loaded, two small reads.
+        if (p.startsWith("/api/") && m[2] === "/deck/doc" && method === "GET") {
+          const { data: d, error } = await supabase.from("renders").select('id, kind, f:content->files->>".from-doc.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+          if (error) throw new HostError(502, error.message);
+          let f = null;
+          try { f = JSON.parse(d?.f || "null"); } catch {}
+          if (d?.kind === "slides" && typeof f?.doc === "string" && ID_RE.test(f.doc) && typeof f.docAt === "string") {
+            const { data: doc, error: e2 } = await supabase.from("renders").select("id, updated_at").eq("id", f.doc).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+            if (e2) throw new HostError(502, e2.message);
+            if (!doc || doc.updated_at === f.docAt) return jsonOut(200, { changes: null });
+          }
+        }
         if (p.startsWith("/api/") && m[2] === "/related") {
           if (method !== "GET") return jsonOut(405, { error: "use GET" });
           return jsonOut(200, await related(supabase, user, id));
@@ -1765,6 +1787,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     // The site's way in and everything else that acts for a person: each kept in that person's folder.
     handle: (request, ctx) => as(ctx.user, () => handle(request, ctx)),
     list: (supabase, user) => as(user, () => list(supabase, user)),
+    stamp: (supabase, user) => as(user, () => stamp(supabase, user)),
     trashed: (supabase, user) => as(user, () => trashed(supabase, user)),
     search: (supabase, q, o) => as(o?.user, () => search(supabase, q, o)),
     create: (supabase, user, o) => as(user, () => create(supabase, user, o)),
