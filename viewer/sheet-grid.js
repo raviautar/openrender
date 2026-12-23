@@ -15,6 +15,12 @@ import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
 export const HH = 24, HW = 46;          // header height, row-number width
+// How much of a floating thing (a chart) at x, y, anchored at row r and column c, hides under the headers and the frozen
+// rows and columns as the sheet scrolls: {top, left} in pixels to cut off. One anchored in the frozen part stays whole.
+export function paneClip(L, r, c, x, y) {
+  const top = HH + (r >= (L?.fr || 0) ? L?.frH || 0 : 0), left = HW + (c >= (L?.fc || 0) ? L?.fcW || 0 : 0);
+  return { top: Math.max(0, Math.round(top - y)), left: Math.max(0, Math.round(left - x)) };
+}
 export const REF_COLORS = ["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
 
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();

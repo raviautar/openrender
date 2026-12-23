@@ -18,6 +18,7 @@ import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
 import { leadScore } from "./sheet-lead.js";
+import { paneClip } from "./sheet-grid.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -75,7 +76,9 @@ export function createSide(X) {
       if (!o) continue;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
       const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });        // a chart stays put when someone sorts for themselves
-      o.el.style.transform = `translate(${b.x + (ch.dx || 0)}px, ${b.y + (ch.dy || 0)}px)`;
+      const x = b.x + (ch.dx || 0), y = b.y + (ch.dy || 0), cut = paneClip(grid.L, p.r, p.c, x, y);
+      o.el.style.transform = `translate(${x}px, ${y}px)`;
+      o.el.style.clipPath = cut.top || cut.left ? `inset(${cut.top}px 0 0 ${cut.left}px)` : "";
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
     }
