@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Footnotes in a doc: the number in front of a footnote at the bottom takes you back to where it is cited; deleting a footnote's only mark in the text takes the footnote too (Undo brings both back), so adding one again gives 1, not a second 1; a footnote cited nowhere (an agent's end note) has a dash instead of a number; the footnotes start under a short line, apart from the text.
 - Docs, small things: the Comments panel's Open count includes the suggestions waiting (a comment and a suggestion are 2, not 1); scrolled to the end of a doc, the outline marks the last section on screen instead of the one above it; Version history opened from the title menu with the keyboard puts the focus in the panel, so Tab goes through the versions.
 - An open doc on the hosted site no longer reads its words, its tabs and its suggestions every few seconds: only once the render changed, as designs and whiteboards do. Three requests every five seconds less for each open doc while nothing changes.
 - An equation that's wrong never leaves an empty spot: a { without its }, a part missing or a \left without \right shows the LaTeX as typed, in red, on the page, in the PDF and in Word, and the note under it says what is wrong; a command OpenRender doesn't know shows as typed with what is in its braces while the rest is drawn. Equations also read \overset, \underbrace with its words, \xrightarrow, \boxed, \not=, \pmod, gather, split and about seventy more signs (⩽, ⟶, ⊊, △, ✓…), checked against how each should look.

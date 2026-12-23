@@ -1337,7 +1337,9 @@ export function initDocSide(ctx) {
     const p = document.createElement("aside");
     p.className = "doc-panel history";
     p.setAttribute("aria-label", "Version history");
-    const from = document.activeElement, byKeys = !!from?.matches?.(":focus-visible") && from !== document.body;
+    const from = document.activeElement;
+    let byKeys = false;
+    try { byKeys = !!from?.matches?.(":focus-visible") && from !== document.body; } catch {}
     S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null, from };
     show(p);
     document.body.classList.add("doc-panel-open");

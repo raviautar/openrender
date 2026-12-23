@@ -185,6 +185,12 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 
 .blk[data-type="footnote"] { font-size: 13px; color: var(--muted); }
 .blk[data-type="footnote"] .mk.fn { width: 22px; font-size: 11px; justify-content: start; place-items: center start; color: var(--doc-link); }
+.blk[data-type="footnote"] .mk.fn:not(.uncited) { cursor: pointer; }
+.blk[data-type="footnote"] .mk.fn.uncited { color: var(--faint); }
+/* The footnotes start under a short line, apart from the words above them, as on paper. */
+.blk:not([data-type="footnote"]) + .blk[data-type="footnote"] { margin-top: 30px; position: relative; }
+.blk:not([data-type="footnote"]) + .blk[data-type="footnote"]::before { content: ""; position: absolute; left: 0; top: -14px; width: 140px; border-top: 1px solid var(--line, #d0d5dd); }
+sup.fnref.flash { background: var(--accent-soft, #dbe6ff); border-radius: 3px; transition: background 0.3s; }
 .atom { cursor: pointer; user-select: none; }
 .atom.fnref { color: var(--doc-link); font-size: 0.72em; padding: 0 1px; font-weight: 600; }
 .atom.date, .atom.sel {

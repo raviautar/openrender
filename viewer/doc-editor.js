@@ -82,7 +82,23 @@ export function createEditor(root, opts = {}) {
   const viewing = () => E.readOnly || !!opts.suggesting?.();
   const isOpen = (b) => here.get(b.id) ?? !!b.open;
   const UNDO = "undo (reject a suggestion to take it back)";
-  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
+  const changed = (what = "edit") => { dropUncited(what); if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
+  // The footnotes cited in the text. A footnote whose last mark in the text was just deleted (here, by a person) goes with
+  // it, in the same step, so Undo brings both back and a new footnote doesn't come in as a second "1". One that was
+  // never cited (an agent's end note) stays.
+  const citedNow = () => new Set(E.blocks.flatMap((b) => notesIn(b).map((r) => r.id)));
+  function dropUncited(what) {
+    const now = citedNow(), was = E.fnCited;
+    E.fnCited = now;
+    if (!was || what === "history" || E.readOnly || opts.suggesting?.()) return;
+    const gone = new Set([...was].filter((f) => !now.has(f)));
+    if (!gone.size) return;
+    const drop = E.blocks.filter((b) => b.type === "footnote" && gone.has(b.fid));
+    if (!drop.length) return;
+    E.blocks = E.blocks.filter((b) => !drop.includes(b));
+    if (!E.blocks.length) E.blocks = withIds([{ type: "p", inl: [], indent: 0, attrs: {} }]);
+    reconcile();
+  }
 
   // ---------- drawing
 
@@ -232,7 +248,12 @@ export function createEditor(root, opts = {}) {
         if (isOpen(b)) el.classList.add("open");
         break;
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; el.setAttribute("role", "note"); el.setAttribute("aria-label", calloutName(b.kind)); break;
-      case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
+      case "footnote": {
+        // Its number takes you back to where it is cited; one cited nowhere has a dash, not a number another one has.
+        const n = E.fnNum?.get(b.fid);
+        el.innerHTML = `<span class="mk fn${n ? "" : " uncited"}" ${ce} role="link" tabindex="-1" title="${n ? "Back to where it is cited" : "Not cited in the text"}" aria-label="${n ? `Footnote ${n}: back to where it is cited` : "A footnote not cited in the text"}">${n ? escHtml(n) : "–"}</span>${tx()}`;
+        break;
+      }
       case "code": {
         if (b.lang === "math") {
           // An equation: drawn, with its LaTeX under it while the caret is in it (doc.css; doc.js marks .math-on).
@@ -1968,6 +1989,22 @@ export function createEditor(root, opts = {}) {
     setSel({ bid: id, off: 0 });
   }
 
+  // A footnote's number at the foot of the doc: back to where it is first cited, the caret right after the mark.
+  root.addEventListener("click", (e) => {
+    const mk = e.target.closest?.('.blk[data-type="footnote"] > .mk.fn');
+    if (!mk || mk.classList.contains("uncited")) return;
+    const fid = byId(mk.closest(".blk").dataset.bid)?.fid, n = E.fnNum?.get(fid);
+    const ref = n && [...root.querySelectorAll("sup.fnref")].find((x) => x.textContent.replace(/^Footnote\s*/, "").trim() === n);
+    if (!ref) return;
+    e.preventDefault();
+    ref.scrollIntoView?.({ block: "center", behavior: matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth" });
+    if (!E.readOnly) root.focus({ preventScroll: true });
+    // In a line: the caret right after the mark (in a table's cell the line is shown, and the mark lit).
+    const b = E.blocks.find((x) => (x.inl || []).some((r) => r.atom === "fn" && r.id === fid));
+    if (b) { let off = 0; for (const r of b.inl) { off += r.atom ? 1 : r.text.length; if (r.atom === "fn" && r.id === fid) break; } caret(b.id, off); }
+    ref.classList.add("flash"); setTimeout(() => ref.classList.remove("flash"), 1200);
+  });
+
   root.addEventListener("drop", (e) => {
     const all = [...(e.dataTransfer?.files || [])], files = all.filter(isMedia);
     if (!all.length) return;
@@ -2057,6 +2094,7 @@ export function createEditor(root, opts = {}) {
     if (!keepHistory) E.hist = history || createHistory();
     if (history) history.absorb(snapshot(), snapshot()); else E.hist.settle(snapshot());
     reconcile();
+    E.fnCited = citedNow();
   }
   // Another tab is about to be shown: this one's words and its Undo, to put back with setBlocks(blocks, {history}).
   function leave() {
@@ -2079,6 +2117,7 @@ export function createEditor(root, opts = {}) {
     const rowsWere = sel?.a.cell && was.blocks.find((b) => b.id === sel.a.bid)?.rows;
     E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
     reconcile();
+    E.fnCited = citedNow();
     if (own) E.hist.settle(snapshot()); else E.hist.absorb(was, snapshot());
     if (!sel) return;
     const move = (p) => {
