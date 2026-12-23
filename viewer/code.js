@@ -124,7 +124,11 @@ export async function startCode(A, ctx = {}) {
     const el = $(".cv-state", left);
     if (!el) return;
     if (text != null) S.said = text;
-    el.textContent = version ? "" : S.conflict ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
+    const t = version ? "" : S.conflict ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
+    el.textContent = t;
+    // On a phone it is a dot (code.css): grey while saving, red when not saved; the words stay for a screen reader.
+    el.title = t;
+    el.dataset.s = !t ? "" : t === "Saving…" ? "busy" : /^Not saved/.test(t) ? "bad" : "ok";
   }
 
   // ---------- views
