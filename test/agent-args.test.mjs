@@ -140,6 +140,7 @@ test("a picture, a font or a data file goes in by its path, and nothing else of 
   const d = await ok("create_artifact", { type: "design", title: "P" });
   const w = await ok("write_file", { id: d.id, path: "assets/a.png", from: put("a.png", png) });
   assert.ok(w.base);
+  assert.equal(w.in_a_board, '<img src="../assets/a.png">', "a board is in project/: it names the picture one folder up");
   const shown = await T.run("read_file", { id: d.id, path: "assets/a.png" });
   assert.deepEqual([shown[0].type, shown[0].data], ["image", png.toString("base64")]);
   await refused("write_file", { id: d.id, path: "assets/k.txt", from: put("id_rsa", "secret") }, /takes a picture, a font/);

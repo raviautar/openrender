@@ -679,7 +679,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         throw e;
       }
       const { hash, ...rest } = r;
-      return pretty({ ...rest, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
+      // A board or a slide is in project/: it names a picture one folder up.
+      const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
+      const use = kind === "design" ? { in_a_board: `<img src="../${path}">` } : kind === "slides" ? { in_a_slide: `<img src="../${path}">` } : {};
+      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {
