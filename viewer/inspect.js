@@ -18,7 +18,7 @@ import { touchKeyboard } from "./pinch.js";
 import * as E from "./board-edits.js";
 import { initInspectMore } from "./inspect-more.js";
 import { checkFile, isLater, keepTrying } from "./save-wait.js";
-import { insideWords } from "./comment-area.js";
+import { insideWords, elementAt as elementIn } from "./comment-area.js";
 import { firstLevel, placeOf, kidsOf, inRows } from "./walk.js";
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -1137,6 +1137,15 @@ export function initInspect(D, { readOnly = false } = {}) {
       const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
       if (!I.active) D.pinFrame(null, false);
       return rects ? insideWords(nodes.map((n, i) => ({ path: n.run, role: n.role, words: n.words, kids: n.kids.length, rect: rects[i] })), area) : null;
+    },
+    // The element at a point of the board (from its top left), in words, for a comment there (comment-area.js).
+    async elementAt(file, x, y) {
+      if (!(await frameReady(file))) return null;
+      const m = await model(file).catch(() => null);
+      const nodes = m ? [...m.byRun.values()].slice(0, 2000) : [];
+      const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
+      if (!I.active) D.pinFrame(null, false);
+      return rects ? elementIn(nodes.map((n, i) => ({ path: n.run, role: n.role, words: n.words, kids: n.kids.length, rect: rects[i] })), x, y) : null;
     },
     // Select the element at run of the board; true when it is selected.
     take: async (file, run) => { await select(file, run); return I.active && I.file === file; },

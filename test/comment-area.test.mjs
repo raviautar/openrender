@@ -5,7 +5,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
 import { startServer } from "./helpers.mjs";
-import { areaOn, areaPress, areaSpot, insideWords, cutTo, tapOnly } from "../viewer/comment-area.js";
+import { areaOn, areaPress, areaSpot, insideWords, elementAt, cutTo, tapOnly } from "../viewer/comment-area.js";
 
 const { document } = makeWindow();
 const nodeFetch = fetch, realTimeout = setTimeout;
@@ -131,6 +131,15 @@ test("what is in an area of an artboard: each element once, in the order of the 
   assert.deepEqual(insideWords(nodes, box(0, 0, 300, 260)), ['Heading "Welcome back"', 'Button "Save"', "Image"]);
   assert.deepEqual(insideWords(nodes, box(0, 90, 300, 45)), ['Button "Save"']);
   assert.equal(insideWords(nodes, box(0, 0, 300, 260), 1).length, 1);
+  // Drawn over the top third of the button only: nothing is mostly inside, so the element at its middle.
+  assert.deepEqual(insideWords(nodes, box(0, 95, 300, 12)), ['Button "Save"']);
+  assert.deepEqual(insideWords(nodes, box(250, 250, 40, 40)), []);
+  // A spot: the button its words are in, not the line inside it; a picture by its kind; the bare column is nothing.
+  assert.equal(elementAt(nodes, 30, 115), 'Button "Save"');
+  assert.equal(elementAt(nodes, 85, 105), 'Button "Save"');
+  assert.equal(elementAt(nodes, 50, 200), "Image");
+  assert.equal(elementAt(nodes, 50, 30), 'Heading "Welcome back"');
+  assert.equal(elementAt(nodes, 300, 300), null);
 });
 
 // ---------- the server
@@ -252,5 +261,17 @@ test("the comment tool: a drag comments on the area with its outline shown, the 
   fire(document.querySelector(".c-card textarea"), "keydown", { key: "Escape" });
   assert.equal(document.querySelector(".c-card textarea"), null, "the empty box is gone");
   assert.equal(at(), null, "and its outline");
-  C.setMode(false);
+  // Escape in the middle of a drag: nothing is made, and Comment stays on, so the next click comments; a second
+  // Escape ends Comment.
+  fire(stage, "pointerdown", { clientX: 300, clientY: 300 });
+  fire(stage, "pointermove", { clientX: 380, clientY: 360 });
+  assert.deepEqual(at(), [300, 300, 80, 60], "being drawn");
+  fire(document.body, "keydown", { key: "Escape" });
+  fire(stage, "pointermove", { clientX: 400, clientY: 380 });
+  fire(stage, "pointerup", { clientX: 400, clientY: 380 });
+  assert.equal(at(), null, "called off");
+  assert.equal(document.querySelector(".c-card textarea"), null, "no box");
+  assert.equal(C.on, true, "Comment stays on");
+  fire(document.body, "keydown", { key: "Escape" });
+  assert.equal(C.on, false, "a second Escape ends it");
 });

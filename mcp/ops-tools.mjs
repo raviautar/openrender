@@ -30,6 +30,9 @@ export const OPS_TOOLS = [
   },
 ];
 
+// Where a board's base goes, said when a board.html is refused for want of one.
+const ON_OP = "The base goes on the op: board.html {file, html, base}, board.remove {file, base}.";
+
 // op -> [what it takes as it is said, the keys it needs, the others]
 const DESIGN = {
   "board.add": ["{name, html, w, h, x?, y?, title?, page?, interactive?, radius?}, or {name, copy_of, from?} for a copy", [], ["name", "file", "html", "w", "h", "x", "y", "title", "page", "interactive", "radius", "copy_of", "from"]],
@@ -174,7 +177,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           let base = op.base ?? seen.get(a.id, path);
           if (base == null) {
             const cur = await readBytes(a.id, path);
-            if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops"));
+            if (cur?.length && cur.toString("utf8") !== BLANK_BOARD) throw new ToolError(unreadText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(path)})`, "design_ops", ON_OP));
             base = contentHash(cur ?? "");
           }
           const html = boardHtml(op.html, b.w, b.h);
@@ -234,7 +237,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
       if (Object.keys(set).length) { sent.push({ op: "note.update", id: nid, set }); freed.push(nid); }
     }
     try { await sendCanvas(a.id, sent); } catch (e) {
-      if (isStale(e)) { const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1]; throw new ToolError(staleText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(dir + file)})`, "design_ops")); }
+      if (isStale(e)) { const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1]; throw new ToolError(staleText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(dir + file)})`, "design_ops", ON_OP)); }
       throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;
     }
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));

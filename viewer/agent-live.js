@@ -550,7 +550,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   // ---------- undoing
 
   // True when it was undone. Later edits in the same place are asked about, one by one; nothing is undone meanwhile.
-  // only: the names of the places to take back (a slide's or board's file, a note), the rest of the change stays.
+  // only: the places of it to undo (a row of What changed), the rest stays.
   async function post(c, { put = false, only = null } = {}) {
     if (busy) return false;
     busy = true;
@@ -634,7 +634,15 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (!b) return;
       if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
       else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); out.go(p); }
-      else if (b.dataset.part) { const p = parts[Number(b.dataset.part)], c = L.changes[at]; d.close(); await post(c, { only: [placeName(p)] }); }
+      // That part only: the rest of the change stays, and so does this list, drawn again.
+      else if (b.dataset.part) {
+        const c = L.changes[at], p = parts[Number(b.dataset.part)];
+        if (!c || !p) return;
+        b.disabled = true;
+        if (await post(c, { only: [p.key] })) toast(`Undone: ${p.label}`, { ms: 4000 });
+        at = Math.max(0, L.changes.findIndex((x) => x.id === c.id));
+        if (d.open) draw();
+      }
       else if (b.dataset.do) {
         const c = L.changes[at];
         d.close();
@@ -642,9 +650,6 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       }
     });
     let parts = [];
-    // A part that can be taken back alone: a slide, board, note or item of a change with more than one.
-    const placeName = (p) => p.file || p.board || p.note || p.item || null;
-    const alone = (c, p) => undo && !c.undone && !c.lost && !c.first && parts.length > 1 && !!placeName(p);
     const text = (p) => {
       // A doc's words as they read (p.shown), not their Markdown; only their look changed: said so.
       const before = p.shown ? p.shown.before : p.before, after = p.shown ? p.shown.after : p.after;
@@ -675,8 +680,10 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       try { full = await req("GET", `/changes/${enc(c.id)}`); } catch (e) { if (L.changes[at]?.id === c.id) body(`<p class="al-wait">${esc(e.message)}</p>`); return; }
       if (L.changes[at]?.id !== c.id) return;
       parts = full.parts || [];
+      // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
+      const one = undo && ["design", "whiteboard", "slides"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${alone(c, p) ? `<button type="button" class="text-btn" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" data-tip="The rest of this change stays">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && /^[bnis]:/.test(p.key || "") ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();

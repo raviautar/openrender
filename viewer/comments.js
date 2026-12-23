@@ -91,6 +91,57 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   document.addEventListener("pointerdown", (e) => {
     if (pinPress && e.pointerId !== pinPress.e.pointerId && e.pointerType === "touch") handOver(pinPress);
   }, true);
+  // A press of the mouse or a pen just off a pin (its round corners, or a few px beside it) is the pin's, not the
+  // board's under it: the nearest pin within NEAR px of where it was pressed. Less on a small board, note or item, so
+  // that at a low zoom it can still be taken; never on a board's name or a control. Before the press the pin shows it
+  // (lit, the hand cursor), so what is seen is what a press does. A finger has its own way (hold, then drag).
+  const NEAR = 8;
+  function nearPin(e) {
+    if ((e.pointerType !== "mouse" && e.pointerType !== "pen") || !pins.size) return null;
+    const t = e.target;
+    if (!t?.closest || !stage.contains(t) || t.closest(".pin, .board-label, .wb-sec-title, .handle, .wb-dot, .lock-badge, button, input, textarea, select, [contenteditable='true']")) return null;
+    let best = null, least = Infinity;
+    for (const el of pins.values()) {
+      const r = el.isConnected && el.getBoundingClientRect();
+      if (!r?.width) continue;
+      const d = Math.hypot(Math.max(r.left - e.clientX, 0, e.clientX - r.right), Math.max(r.top - e.clientY, 0, e.clientY - r.bottom));
+      if (d < NEAR + 0.5 && d <= least) { best = el; least = d; }
+    }
+    if (!best) return null;
+    // What the press would take otherwise (the page knows: a whiteboard's items aren't hit by the browser), by its
+    // shorter side on the screen: a board or a sticky little wider than a pin leaves the pin little or no margin.
+    let side = Infinity;
+    try {
+      const h = host.hit?.(host.toWorld(e.clientX, e.clientY));
+      const box = h?.board ? host.board(h.board) : h?.note ? host.note(h.note)?.box : h?.item ? host.item?.(h.item)?.box : null;
+      if (box?.w > 0 && box?.h > 0 && !(h.item && host.item(h.item)?.kind === "section")) side = Math.min(box.w, box.h) * host.z();
+    } catch {}
+    return least < Math.min(NEAR, (side - PIN) / 4) + 0.5 ? best : null;
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || (isMac() && e.ctrlKey) || pinPress || C.moving || handed.size) return;
+    const pin = nearPin(e);
+    if (!pin || !(movable() || !C.on)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    delete pin.dataset.dragged;
+    pinPress = { e, pin, near: true };
+  }, true);
+  let lit = null;
+  const light = (pin) => {
+    if (pin === lit) return;
+    lit?.classList.remove("near");
+    lit = pin;
+    pin?.classList.add("near");
+    document.body.classList.toggle("pin-near", !!pin);
+  };
+  document.addEventListener("pointermove", (e) => { if (!e.buttons && !C.moving) light(nearPin(e)); }, { passive: true });
+  // A press near a pin ends with the pin: its click opens the thread, and the board under it hears nothing of it.
+  const swallowClick = () => {
+    const stop = (e) => { if (!e.target.closest?.(".pin")) { e.stopPropagation(); e.preventDefault(); } };
+    document.addEventListener("click", stop, true);
+    setTimeout(() => document.removeEventListener("click", stop, true), 0);
+  };
   layer.addEventListener("pointerdown", (e) => {
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
@@ -135,7 +186,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     p.pin.dataset.dragged = "1";
     // Where on the pin it was taken stays under the pointer.
     const w0 = host.toWorld(p.e.clientX, p.e.clientY);
-    C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below") };
+    C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below"), near: !!p.near };
     p.pin.classList.add("moving");
     document.body.classList.add("pin-moving");
     const w = host.toWorld(e.clientX, e.clientY);
@@ -145,6 +196,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   // A press handed to the design ends there too: a finger's lift still lands on the pin (a touch keeps its first
   // target), and the design would wait for it for ever.
   const endPress = (e) => {
+    const near = (pinPress?.near && e.pointerId === pinPress.e.pointerId) || (C.moving?.near && e.pointerId === C.moving.pointer);
+    const still = near && pinPress?.near && e.type === "pointerup" ? pinPress.pin : null;
+    if (near) { e.stopPropagation(); swallowClick(); }
     if (C.moving && e.pointerId === C.moving.pointer) endMove(e.type === "pointerup");
     if (handed.has(e.pointerId)) {
       handed.delete(e.pointerId);
@@ -152,6 +206,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     }
     if (pinPress && e.pointerId === pinPress.e.pointerId) { clearTimeout(pinPress.hold); pinPress.pin.classList.remove("lifted"); pinPress = null; }
     setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; });
+    if (still) still.click();
   };
   document.addEventListener("pointerup", endPress, true);
   document.addEventListener("pointercancel", endPress, true);
@@ -1199,6 +1254,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     if (C.moving) { e.stopImmediatePropagation(); endMove(false); return; }
+    // An area being drawn: Escape calls off the drawing only, and Comment stays on (a second Escape ends it).
+    if (C.drawn && endArea) { e.stopImmediatePropagation(); endArea(); return; }
     if (document.querySelector(".menu")) return;
     // Playing: a thread opened from the list shows over Play and Escape closes it; else Escape is Play's (the
     // comment tool or a draft behind it would take it unseen).

@@ -26,7 +26,8 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   for (const p of [at, real]) {
     if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}`);
     if (kind !== "media" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
-    if (p.split(path.sep).some((x) => x.startsWith("."))) throw new ToolError(`${arg} doesn't read hidden files or folders`);
+    const hid = p.split(path.sep).find((x) => x.startsWith("."));
+    if (hid) throw new ToolError(`${arg} doesn't read hidden files or folders (${hid}): copy the file to a folder that isn't hidden${kind === "media" ? ", or send its bytes as base64" : ""}`);
   }
   const st = fs.statSync(real);
   if (!st.isFile()) throw new ToolError(`${at} is not a file`);

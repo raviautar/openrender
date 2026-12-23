@@ -107,7 +107,7 @@ test("design_ops: what is locked stays as it is until an op unlocks it, and the 
 test("design_ops: a board's html and its removal go by what was read", async () => {
   const { id } = await design(), fresh = connect("Other");
   const html = (t, more = {}) => t.call("design_ops", { id, ops: [{ op: "board.html", file: "Home", html: "<p>New</p>", ...more }] });
-  await assert.rejects(html(fresh), /isn't clear which state of it you worked from[\s\S]*call design_ops again/);
+  await assert.rejects(html(fresh), /isn't clear which state of it you worked from[\s\S]*call design_ops again[\s\S]*board.html {file, html, base}/);
   await fresh.call("read_file", { id, path: "project/Home.dc.html" });
   await person(id, "canvas", [{ op: "board.html", file: "Home.dc.html", html: "<p>By hand</p>" }]);
   await assert.rejects(html(fresh), /board Home\.dc\.html changed since you read it/);
