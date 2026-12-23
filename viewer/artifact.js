@@ -772,7 +772,7 @@ function onEvent(evt) {
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();
-    if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/)/.test(x)))) systemSoon();
+    if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/|components\/bundle\.css)/.test(x)))) systemSoon();
     design?.onOther?.(evt);
     return;
   }

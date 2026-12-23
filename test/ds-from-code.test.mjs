@@ -317,3 +317,38 @@ test("the whole way: written into a design system, nothing is dropped and tokens
     assert.equal(ds.readOne(a.id, "tokens.json").text, readCodeFolder(fix(name)).files["tokens.json"]);
   }
 });
+
+test("a component's own stylesheet comes along in components/bundle.css, and what a board on the system loads has it under its own styles", (t) => {
+  const d = folder(t, {
+    "src/styles/tokens.css": ":root { --color-primary: #1452a8; --radius-pill: 999px; }",
+    "src/app.css": ".page { margin: 0 auto; }",
+    "src/components/Button/Button.tsx": "/** The shop's one button. */\nexport function Button({ label, kind = \"primary\" }: { label: string; kind?: \"primary\" | \"ghost\" }) { return <button className={`cl-btn cl-btn--${kind}`}>{label}</button>; }\n",
+    "src/components/Button/Button.css": "@import url(\"./reset.css\");\n.cl-btn { border-radius: var(--radius-pill); }\n.cl-btn--primary { background: var(--color-primary); color: #fff; }\n",
+    "src/components/Card.tsx": "export function Card({ title }: { title: string }) { return <div className=\"card\">{title}</div>; }\n",
+    "src/components/Card.module.css": ".card { padding: 16px; }\n",
+    "src/components/Other.css": ".other { color: red; }\n",
+  });
+  const r = readCodeFolder(d);
+  const bundle = r.files["components/bundle.css"];
+  assert.ok(bundle, Object.keys(r.files).join(", "));
+  assert.match(bundle, /\/\* Button: src\/components\/Button\/Button\.css \*\/\n@import[^\n]*\n\.cl-btn \{/);
+  assert.match(bundle, /\/\* Card: src\/components\/Card\.module\.css \*\/\n\.card \{ padding: 16px; \}/);
+  assert.doesNotMatch(bundle, /\.page|\.other/, "the app's own styles and a file of no component stay out");
+  assert.match(r.files["components/Button/README.md"], /Its own styles \(`src\/components\/Button\/Button\.css`\) are in `components\/bundle\.css`/);
+  sound(r);
+  // Written into a system: tokens.css stays the tokens; what boards, slides and web pages load has the bundle after
+  // them, in a layer, so a board's own styles win, and without the @import a layer can't hold.
+  const dirs = tempDirs();
+  t.after(() => dirs.cleanup());
+  const store = openStore({ dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir });
+  const ds = openDs({ store });
+  const a = store.create({ type: "design-system", title: r.title });
+  ds.write(a.id, r.files);
+  assert.doesNotMatch(ds.cssFor(a.id), /cl-btn/);
+  const use = ds.useCss(a.id);
+  assert.ok(use.startsWith(ds.cssFor(a.id)), "the tokens first");
+  assert.match(use, /@layer components \{[\s\S]*\.cl-btn--primary \{ background: var\(--color-primary\); color: #fff; \}[\s\S]*\}\n$/);
+  assert.doesNotMatch(use, /@import/);
+  const none = store.create({ type: "design-system", title: "Plain" });
+  assert.equal(ds.useCss(none.id), ds.cssFor(none.id), "a system without a bundle loads its tokens alone");
+});
