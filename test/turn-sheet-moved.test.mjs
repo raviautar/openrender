@@ -74,14 +74,14 @@ test("what stands under it stays out, also when rows go or come in between", asy
   assert.equal(cells(await m.read()).length, 8);
 });
 
-test("a name that changed is said, and columns that are gone are an error, not other cells", async () => {
+test("a name that changed is read where it stood and said, and columns that are gone are an error, not other cells", async () => {
   const m = made();
   m.then(set("C1", [["Turnover"]]));
   const r = await m.read();
   assert.equal(r.status, "ok");
-  assert.match(r.message, /no column “Sales” any more/);
-  assert.deepEqual(r.rows.map((x) => x.Region), ["North", "South"]);
-  assert.ok(r.rows.every((x) => x.Sales === undefined && x.Turnover > 0));
+  assert.equal(r.message, "“Sales” is called “Turnover” in the sheet now; it is still “Sales” here");
+  // the dashboard goes on with its numbers, never a blank page
+  assert.deepEqual(cells(r), ROWS);
   m.then(row(1), set("A1", [["2026"]]));
   const gone = await m.read();
   assert.equal(gone.status, "error");
@@ -241,4 +241,13 @@ test("the walker's half year: read until its gap, its Q1 rows made a table since
   const all = read();
   assert.equal(all.length, 27);
   assert.deepEqual([all[0], all[12], all[13], all.at(-1)], ["1/28/2026", "Q1 subtotal", "4/28/2026", "TOTAL"]);
+});
+
+test("a table whose Amount is renamed Revenue after the dashboard was made: the dashboard keeps its numbers and says the new name", async () => {
+  const m = made([...TABLE]);
+  m.then(set("C1", [["Revenue"]]), set("A4", [["East", "C", 50]]));
+  const r = await m.read();
+  assert.equal(r.status, "ok", r.message);
+  assert.deepEqual(cells(r), [...ROWS, ["East", "C", 50]]);
+  assert.equal(r.message, "“Sales” is called “Revenue” in the sheet now; it is still “Sales” here");
 });
