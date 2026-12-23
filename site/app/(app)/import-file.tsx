@@ -16,7 +16,7 @@ const load = () => (loading ||= (import(/* webpackIgnore: true */ /* turbopackIg
 // The list looks again once they're in (renders-list.tsx looks on focus).
 const done = () => dispatchEvent(new Event("focus"));
 
-const ACCEPT = ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,.zip,.md,.markdown,.xlsx,.csv,.tsv,.docx";
+const ACCEPT = ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,.zip,.md,.markdown,.txt,.xlsx,.csv,.tsv,.docx,.png,.jpg,.jpeg,.gif,.webp,.svg";
 
 export function ImportFile({ className }: { className: string }) {
   const pick = useRef<HTMLInputElement>(null);
@@ -72,7 +72,7 @@ export function DropToImport() {
   return (
     <div aria-hidden="true" style={{ position: "fixed", inset: 10, zIndex: 60, display: "grid", placeItems: "center", borderRadius: 16, border: "2px dashed #3b5bdb", background: "rgba(59, 91, 219, .08)", pointerEvents: "none" }}>
       <div style={{ padding: "10px 16px", borderRadius: 10, background: "#fff", boxShadow: "0 6px 24px rgba(0,0,0,.15)", fontSize: 14 }}>
-        Drop files or a folder to bring them in: Word, Excel or CSV, PowerPoint, Markdown, a design&apos;s .zip
+        Drop files or a folder to bring them in: Word, Excel or CSV, PowerPoint, Markdown or text, pictures, a design&apos;s .zip
       </div>
     </div>
   );

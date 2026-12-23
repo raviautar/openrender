@@ -7,7 +7,7 @@
 // It stands on its own (no ui.js, its own few styles): the hosted site's home, a page of its own, loads it from /viewer/.
 
 import { idOf, forget } from "./asked-once.js";
-import { whyNot } from "./import-kinds.js";
+import { whyNot, isPictureFile } from "./import-kinds.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Its looks, in the app's colours where the page has them, else plain ones (the hosted home has its own).
@@ -130,7 +130,10 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
   const info = await fetch("/api/info").then((r) => r.json(), () => ({}));
   const hosted = !!info?.hosted;
   const made = [], left = [], folderIds = new Map(), madeFolders = [];
-  let foldersOff = !!hosted, unkept = new Set();
+  let foldersOff = !!hosted, unkept = new Set(), whyOff = hosted ? "Folders aren't on the hosted site yet" : "";
+  // The folders there are: one of the same name in the same place is used as it is (and stays on Undo).
+  const there = hosted ? [] : await fetch("/api/folders").then((r) => (r.ok ? r.json() : []), () => []);
+  let reused = 0;
   const bar = progress(files.length);
   // The folder for a path of names, made the first time a file in it comes in.
   async function folderFor(dir) {
@@ -139,13 +142,24 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
     if (folderIds.has(key)) return folderIds.get(key);
     const parent = await folderFor(dir.slice(0, Math.min(dir.length, MAX_DEPTH) - 1));
     if (foldersOff) return folder;
-    const res = await fetch("/api/folders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: dir[Math.min(dir.length, MAX_DEPTH) - 1].slice(0, 80), ...(parent ? { parent } : {}) }) }).catch(() => null);
+    const name = dir[Math.min(dir.length, MAX_DEPTH) - 1].slice(0, 80);
+    const same = (Array.isArray(there) ? there : []).find((f) => f.name === name && (f.parent || null) === (parent || null));
+    if (same) { folderIds.set(key, same.id); reused++; return same.id; }
+    const res = await fetch("/api/folders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, ...(parent ? { parent } : {}) }) }).catch(() => null);
     const f = res?.ok ? await res.json().catch(() => null) : null;
-    if (!f?.id) { foldersOff = true; unkept.add(dir[0]); return folder; }
+    if (!f?.id) {
+      const why = res ? (await res.json().catch(() => null))?.error : null;
+      foldersOff = true; unkept.add(dir[0]);
+      whyOff = `The folder “${name}” couldn't be made${why ? ` (${lower(why)})` : ""}`;
+      return folder;
+    }
     folderIds.set(key, f.id);
     madeFolders.push(f.id);
     return f.id;
   }
+  // Pictures in the same folder are one design, a board each: the first makes it, the rest go on it.
+  const picsIn = new Map(), designFor = new Map();
+  for (const it of files) if (it.file && isPictureFile(it.file)) { const k = it.dir.join("/"); picsIn.set(k, (picsIn.get(k) || 0) + 1); }
   try {
     for (let i = 0; i < files.length; i++) {
       const it = files[i], name = it.file?.name || it.name, where = [...it.dir, name].join("/");
@@ -154,7 +168,14 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
       const why = whyNot(it.file, { hosted });
       if (why) { left.push({ name: where, why }); continue; }
       const into = await folderFor(it.dir);
-      const got = await sendOne(it.file, into);
+      const k = it.dir.join("/"), pic = isPictureFile(it.file);
+      if (pic && designFor.has(k)) {
+        const got = await addPicture(designFor.get(k), it.file);
+        if (got.error) left.push({ name: where, why: got.error }); else made.push({ name: where, r: got.r, also: true });
+        continue;
+      }
+      const got = await sendOne(it.file, into, pic && picsIn.get(k) > 1 ? (it.dir[it.dir.length - 1] || "Pictures") : null);
+      if (pic && got.r) designFor.set(k, got.r);
       if (got.error) left.push({ name: where, why: got.error });
       else made.push({ name: where, r: got.r });
     }
@@ -167,14 +188,14 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
     return;
   }
   done();
-  report({ made, left, unkept: [...unkept], madeFolders, folders: folderIds.size }, done);
+  report({ made, left, unkept: [...unkept], whyOff, madeFolders, folders: folderIds.size - reused, reused }, done);
 }
 
 // One file to the server, as importFile sends it, without leaving the page. -> {r} or {error}
-async function sendOne(file, folder) {
+async function sendOne(file, folder, title = null) {
   const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
   const sheet = /\.(xlsx|csv|tsv)$/i.test(file.name);
-  const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+  const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${title ? `&title=${enc(title)}` : ""}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
   try {
     let res = await send(null), r = await res.json().catch(() => null);
     if (res.ok && r?.ask) {
@@ -187,6 +208,15 @@ async function sendOne(file, folder) {
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}
     return { r };
   } catch { return { error: "OpenRender didn't answer. Bring it in again: it isn't made twice" }; }
+}
+// The next picture of a folder, as one more board in the design the first one made. -> {r} or {error}
+async function addPicture(design, file) {
+  try {
+    const res = await fetch(`/api/artifacts/${enc(design.id)}/canvas/picture?file=${enc(file.name)}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: file });
+    const r = await res.json().catch(() => null);
+    if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong on the server")) };
+    return { r: { ...design, id: design.id, url: `${design.url}#artboard-${enc(r.board)}`, skipped: [], notes: [], made: [] } };
+  } catch { return { error: "OpenRender didn't answer. Bring it in again" }; }
 }
 const lower = (s) => String(s).replace(/\.$/, "").replace(/^[A-Z](?=[a-z ])/, (c) => c.toLowerCase());
 
@@ -201,20 +231,20 @@ function progress(n) {
 }
 
 // At the end, in one place: what came in (each a link, with what it came in without) and what didn't, with why.
-function report({ made, left, unkept, madeFolders, folders }, after) {
+function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, after) {
   const total = made.length + left.length;
   const title = !made.length ? `Nothing could be brought in` : left.length ? `Brought in ${made.length} of ${plural(total, "file")}` : `Brought in ${plural(made.length, "file")}`;
-  const ids = made.flatMap((m) => m.r.made?.length ? m.r.made : [m.r.id]);
+  const ids = [...new Set(made.flatMap((m) => m.also ? [] : m.r.made?.length ? m.r.made : [m.r.id]))];
   const without = (r) => {
     const s = [...(r.skipped || []), ...(r.notes || [])].map((x) => /[.!?]$/.test(x) ? x : `${x}.`);
     return s.length ? `<div class="ir-without">${esc(s.slice(0, 3).join(" "))}${s.length > 3 ? ` And ${s.length - 3} more.` : ""}</div>` : "";
   };
   const d = dialog(`<h2>${esc(title)}</h2>
-    ${made.length ? `<p>${folders ? `In ${plural(folders, "new folder")}, as on your computer. ` : ""}Each opens from here or from home:</p>
-    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
+    ${made.length ? `<p>${folders || reused ? `In ${[folders ? plural(folders, "new folder") : "", reused ? `${plural(reused, "folder")} you had already` : ""].filter(Boolean).join(" and ")}, as on your computer. ` : ""}Each opens from here or from home:</p>
+    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
     ${left.length ? `<p>${made.length ? "These didn't come in:" : "None of these could come in:"}</p>
     <ul class="ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
-    ${unkept.length ? `<p class="ir-note">Folders aren't on the hosted site yet, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}
+    ${unkept.length ? `<p class="ir-note">${esc(whyOff)}, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}
     <div class="actions">${ids.length ? `<button type="button" class="ir-undo">Undo</button>` : ""}<button type="button" class="primary ir-close" autofocus>Done</button></div>`, title);
   d.classList.add("import-report");
   let undone = false;
