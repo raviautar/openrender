@@ -54,11 +54,13 @@ export function land(s, a, how = "navigate") {
 // Others put in beside the one in front (Cmd+click), or after the last of their own job when it has tabs already.
 export function beside(s, list) {
   s = { ...s, list: [...s.list] };
+  let last = null;        // a batch keeps its order: each after the one put in before it
   for (const a of list) {
     if (at(s, a.id) >= 0) continue;
     const mates = a.session ? s.list.map((t, i) => (t.session === a.session ? i : -1)).filter((i) => i >= 0) : [];
-    const after = mates.length ? mates.at(-1) : at(s, s.cur);
+    const after = mates.length ? mates.at(-1) : last ? at(s, last) : at(s, s.cur);
     s.list.splice(after >= 0 ? after + 1 : s.list.length, 0, card(a));
+    last = a.id;
   }
   return trim(s);
 }
