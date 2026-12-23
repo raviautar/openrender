@@ -2,8 +2,10 @@
 // that went struck through and the words that came marked, instead of the whole paragraph twice. No dependencies.
 //
 //   wordOps(was, now)          [{op: "same" | "add" | "del", text}] word by word (spaces kept with their words)
-//   pairBlocks(ops, textOf)    diffBlocks' answer with each removed block that came back with some of its words changed
-//                              joined to it: {op: "chg", block (the new one), was (the old one), words: wordOps}
+//   pairBlocks(ops, textOf, {work})
+//                              diffBlocks' answer with each removed block that came back with some of its words changed
+//                              joined to it: {op: "chg", block (the new one), was (the old one), words: wordOps}; at most
+//                              work (PAIR_WORK) pairs of words looked at, the rest left removed and added
 //   markWords(el, words)       in a block drawn from the new one: the words that came in <ins>, those that went in <del>
 //   counted(ops)               {changed, added, removed}
 //   saidOf(n)                  "2 changed, 1 added" ("No changes" when all are 0)
@@ -14,6 +16,8 @@
 import { lcs } from "./doc-merge.js";
 
 const MAX_TOKENS = 4000;        // a paragraph longer than this many words is shown twice, as before
+const LCS_CELLS = 4e6;          // lcs compares every pair of words up to this many (doc-merge.js), then goes in order
+const CALL = 300;              // what one word-by-word compare costs before its words, in the same pairs of words
 
 const tokens = (s) => String(s || "").match(/\s+|[\p{L}\p{N}_'’-]+|[^\s\p{L}\p{N}]/gu) || [];
 
@@ -56,8 +60,13 @@ function kept(words) {
 
 const kindOf = (b) => (b.type === "number" || b.type === "bullet" || b.type === "check" ? "list" : b.type);
 
-export function pairBlocks(ops, textOf) {
-  const out = [];
+// The word-by-word work pairBlocks may do in one call, as pairs of words looked at (about 0.1 s): over it the blocks
+// still to be looked at stay removed and added, so a doc whose lines were all rewritten doesn't hold the server.
+export const PAIR_WORK = 2e7;
+
+export function pairBlocks(ops, textOf, { work = PAIR_WORK } = {}) {
+  const out = [], size = new Map();
+  const count = (t) => { let n = size.get(t); if (n == null) size.set(t, n = tokens(t).length); return n; };
   for (let k = 0; k < ops.length;) {
     if (ops[k].op === "same") { out.push(ops[k++]); continue; }
     const dels = [], adds = [];
@@ -65,12 +74,17 @@ export function pairBlocks(ops, textOf) {
     // Each removed block with the first added one of its kind after the last joined, when half its words or more stayed.
     const joined = new Map();
     let from = 0;
+    const texts = work > 0 ? adds.map((a) => textOf(a.block)) : [];
     for (const d of dels) {
+      if (work <= 0) break;
       const t = textOf(d.block);
       if (t == null) continue;
-      for (let m = from; m < adds.length; m++) {
-        const a = adds[m], u = textOf(a.block);
+      for (let m = from; m < adds.length && --work > 0; m++) {
+        const a = adds[m], u = texts[m];
         if (u == null || kindOf(a.block) !== kindOf(d.block)) continue;
+        const x = count(t), y = count(u);
+        work -= CALL + x + y + (x > MAX_TOKENS || y > MAX_TOKENS ? 0 : Math.min(x * y, LCS_CELLS));
+        if (work < 0) break;
         const words = wordOps(t, u);
         if (words && kept(words) >= 0.5) { joined.set(a, { d, words }); from = m + 1; break; }
       }
