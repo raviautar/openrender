@@ -72,6 +72,15 @@ test("what left the bar is in ···, after its heading, and does what the butto
   menuButton($("#comments-more"), () => [{ label: "Show all comments", onSelect: () => { all++; } }]);
   const rows = foldedItems(document);
   assert.deepEqual(rows.map((r) => r.label), ["Properties", "Show all comments", "Chat with your agent"], "only what this render has");
+  // Search every render: its button has no room on the bar, and a phone has no ⌘K.
+  let searched = 0;
+  $(".topbar").insertAdjacentHTML("afterbegin", '<button type="button" id="jump-btn">S</button>');
+  $("#jump-btn").addEventListener("click", () => { searched++; });
+  const withSearch = foldedItems(document);
+  assert.equal(withSearch[0].label, "Search every render");
+  withSearch[0].onSelect();
+  assert.equal(searched, 1);
+  $("#jump-btn").remove();
   rows.at(-1).onSelect(); rows[1].onSelect();
   assert.deepEqual([chats, all], [1, 1]);
   $("#panel-btn").hidden = true;
