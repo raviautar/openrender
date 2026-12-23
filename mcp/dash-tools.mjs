@@ -46,29 +46,29 @@ const LONG = 400;
 export const DASH_TOOLS = [
   {
     name: "get_dashboard",
-    description: "A dashboard as it stands: its documents (dash/meta, dash/params, dash/look), datasets, the page's files, how it last ran, and each document's base. The person edits its words and look, and saves rows.",
-    inputSchema: obj({ id, files: { type: "boolean", description: "false: the files' sizes only, so none counts as read." }, draft: str("A draft's id (the Drafts line): its page, sources and defaults too."), version: str("An earlier version's documents instead.") }, ["id"]),
+    description: "A dashboard's documents, datasets, page files and bases. report: how it runs after your last write, what threw or looks wrong; before you hand one over.",
+    inputSchema: obj({ id, files: { type: "boolean", description: "false: sizes only." }, draft: { type: "string" }, version: { type: "string" }, report: { type: "boolean" }, params: { type: "object", description: "Filters." }, wait_s: { type: "number", description: "report: 20; 120 at most." }, page: { type: "boolean", description: "report: its markup too." } }, ["id"]),
   },
   {
     name: "edit_dashboard",
-    description: "Write a dashboard's documents, all or none. Paths and their data:\nfiles/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one: project/files/index.html)\ndatasets/<id> {title, description?, link?, source}: source is {kind: \"file\", url, name, format: csv|tsv|json|text} (upload_dashboard_file gives the url), {kind: \"sheet\", artifact, sheet?, range?}, {kind: \"url\", url, format?, headers?}, {kind: \"sqlite\", file, query} or {kind: \"store\", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}\ndash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}\ndata/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...\ndrafts/<draft>/files|datasets|dash/params: the same in a draft, which the person sees in the page's place and saves or discards; new_draft starts one, and paths without drafts/ then go into it\nset replaces a document, update merges at every depth ({\"__delete__\": true} takes a key off). Read what you replace: when it changed since, nothing is written. Then get_dashboard_report says how the page ran.",
-    inputSchema: obj({ id, writes: { type: "array", items: obj({ op: { type: "string", enum: ["set", "update", "delete"] }, path: { type: "string" }, data: { type: "object" }, base: str("From get_dashboard."), merged: str("In a draft: the base of the dashboard's own document it now holds.") }, ["op", "path"]) },
-      new_draft: { type: "object", description: "{kind: dashboard, scrollyteller, visual-short or visual-analysis, from?: a version to remix}. To propose another form or a big change." } }, ["id"]),
+    description: "Write a dashboard's documents, all or none: files/index.html {text} (the page), datasets/<id> {title, source: {kind: sheet|file|url|sqlite|store}}, dash/meta, dash/params, dash/look, data/..., drafts/... set replaces, update merges; read what you replace, then get_dashboard with report. All fields: with the first get_dashboard.",
+    inputSchema: obj({ id, writes: { type: "array", description: "[{op: set|update|delete, path, data?, base?}]" }, new_draft: { type: "object", description: "{kind}: to propose another form." } }, ["id"]),
+    reads: { writes: { type: "array", items: obj({ op: { type: "string", enum: ["set", "update", "delete"] }, path: { type: "string" }, data: { type: "object" }, base: { type: "string" }, merged: { type: "string" } }, ["op", "path"]) } },
   },
   {
     name: "upload_dashboard_file",
     description: "Store a data file and get its url for a dataset's source.",
-    inputSchema: obj({ id, name: str("E.g. sales.csv."), text: str("A CSV, TSV, JSON or text file."), from: str("Or the file's path on this computer."), base64: str("Any other file's bytes.") }, ["id"]),
+    inputSchema: obj({ id, name: str("sales.csv..."), text: str("CSV, TSV, JSON or text."), from: str("Or its path here."), base64: str("Or its bytes.") }, ["id"]),
   },
   {
     name: "query_source",
     description: "The rows a dataset gives the page, with its columns.",
-    inputSchema: obj({ id, dataset: { type: "string" }, source: { type: "object", description: "Try this source instead, before you write it." }, params: { type: "object", description: "Filters, e.g. {\"region\": \"EMEA\"}." }, limit: { type: "number", description: "20; at most 500." }, offset: { type: "number" } }, ["id", "dataset"]),
+    inputSchema: obj({ id, dataset: { type: "string" }, source: { type: "object", description: "To try one first." }, params: { type: "object" }, limit: { type: "number", description: "20; 500 at most." }, offset: { type: "number" } }, ["id", "dataset"]),
   },
   {
-    name: "get_dashboard_report",
-    description: "How the dashboard runs after your last write: passed, or what threw or looks wrong and where, sources that failed, marks that disagree with their data. Use it before you hand one over; look_at shows it.",
-    inputSchema: obj({ id, params: { type: "object", description: "Filters to run it with." }, draft: { type: "string", description: "This draft instead." }, wait_s: { type: "number", description: "For a fresh report: 20, at most 120." }, page: { type: "boolean", description: "Its markup as it shows too (long)." } }, ["id"]),
+    name: "get_dashboard_report", also: "get_dashboard",
+    description: "How a dashboard runs after your last write: passed, or what threw or looks wrong and where. Before you hand one over.",
+    inputSchema: obj({ id, params: { type: "object", description: "Filters." }, draft: { type: "string" }, wait_s: { type: "number", description: "For a fresh one: 20, at most 120." }, page: { type: "boolean", description: "Its markup as shown too (long)." } }, ["id"]),
   },
 ];
 
@@ -109,7 +109,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
     // a check of the page as it was before the last write says nothing of the page now
     if (c && !r.fresh) {
       const why = r.open ? "the page is open and still working" : r.running ? "OpenRender's own browser is still running it" : "nobody has the page open";
-      return `check: not checked since your last write (${why}). Call get_dashboard_report${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${c.at},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
+      return `check: not checked since your last write (${why}). Call get_dashboard with report: true${r.seen ? "" : " again"}.${["passed", "failed"].includes(c.state) ? ` The check before that write${c.at ? `, at ${c.at},` : ""} ${c.state}.` : ""}${c.showing && c.showing !== "published" ? `\nshowing: ${c.showing}` : ""}`;
     }
     if (!c) out.push(r.open ? "No report yet: the page is open but hasn't finished a check." : "No report: nobody has the page open, and OpenRender has no browser of its own here to run it. Ask the person to open the link, then call get_dashboard_report again.");
     else {
@@ -141,7 +141,10 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
   const behind = (k, changed) => Object.entries(changed || {}).map(([p, h]) => `  ${p} changed on the dashboard after this draft began: put those changes into drafts/${k}/${p} and write it with merged: "${h}", or Save asks the person which one to keep`);
 
   const handlers = {
-    async get_dashboard({ id: aid, files = true, draft = null, version = null }) {
+    async get_dashboard({ id: aid, files = true, draft = null, version = null, report, params, wait_s, page }) {
+      // How it runs, as get_dashboard_report says.
+      if (report) { if (version) throw new ToolError("report goes with the dashboard as it is now, not a version"); return handlers.get_dashboard_report({ id: aid, draft: draft ?? undefined, params, wait_s, page }); }
+      if (params != null || wait_s != null || page != null) throw new ToolError("params, wait_s and page go with report: true");
       const a = await dashOf(aid);
       if (version) {
         const v = await client.call("GET", `${base(aid)}/versions/${enc(version)}`), { files: f = {}, ...docs } = v.docs;

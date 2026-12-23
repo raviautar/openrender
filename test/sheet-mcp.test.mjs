@@ -68,7 +68,7 @@ const api = async (method, p, body) => {
 
 test("the sheet tools are listed, and create_artifact makes a sheet", async () => {
   const tools = (await C.request("tools/list")).result.tools;
-  for (const n of ["get_sheet", "set_cells", "format_cells", "edit_sheet"]) assert.ok(tools.some((t) => t.name === n), n);
+  for (const n of ["get_sheet", "set_cells", "edit_sheet"]) assert.ok(tools.some((t) => t.name === n), n);
   assert.ok(JSON.stringify(tools.find((t) => t.name === "create_artifact").inputSchema).includes("sheet"));
   const a = await C.ok("create_artifact", { type: "sheet", title: "Agent sheet" });
   assert.equal(a.type, "sheet");

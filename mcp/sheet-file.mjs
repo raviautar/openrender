@@ -9,8 +9,8 @@ const str = (description) => ({ type: "string", description });
 
 // The file itself instead of its path: for a file that isn't on this computer, and on the hosted site.
 export const SENT = {
-  name: str("With content or base64: the file's name, e.g. orders.csv."), content: str("The file's text: a .csv, .tsv or .md."),
-  base64: str("The file's bytes: an .xlsx, .pptx or .zip."),
+  name: str("orders.csv..."), content: str("A .csv, .tsv or .md's text."),
+  base64: str("An .xlsx, .pptx or .zip's bytes."),
 };
 
 export const IMPORT_SHEET = {

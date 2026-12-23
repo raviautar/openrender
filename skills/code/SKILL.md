@@ -22,12 +22,12 @@ Several screens side by side are a design, writing is a doc, numbers from data a
 ## The loop
 
 1. `create_code {kind, title, code}` makes it and writes it. Give the user the link it returns.
-2. `check_code {id}` runs it for 3 seconds (`wait` for longer) and gives the errors with their lines. Fix them and check again. `look_at {id}` shows it about a second after it loads (`width: 390` as on a phone; `part` for further down).
+2. `get_code {id, run: true}` runs it for 3 seconds (`wait` for longer) and gives the errors with their lines. Fix them and check again. `look_at {id}` shows it about a second after it loads (`width: 390` as on a phone; `part` for further down).
    To prove that it works, make a copy with a script at the end that clicks and types, and writes each result on the page; `look_at` the copy, then delete it. Nobody is there in these runs: the page has no focus, Claude and tools are refused, and `storage` reads what is saved but keeps nothing. Say what you didn't try.
 3. Before every later change, `get_code {id}`. It gives the whole text, its `hash`, who wrote last and the last run. The user may have edited it.
 4. `edit_code {id, edits: [{find, replace}]}` for a small change: exact text, copied from `get_code`, there once (or `all: true`). All edits land or none do.
-5. `write_code {id, code, base}` for a rewrite. `base` is the hash you read. When it's refused, someone changed the text: read again and make your change on top of theirs.
-6. `check_code` again, then say in a line what changed.
+5. `edit_code {id, code, base}` for a rewrite. `base` is the hash you read. When it's refused, someone changed the text: read again and make your change on top of theirs.
+6. `get_code {id, run: true}` again, then say in a line what changed.
 
 A write that returns `problem` doesn't compile. Fix it before you check anything else.
 
@@ -72,7 +72,7 @@ In browsers other than Chrome and Edge a render can still let a few words slip o
 
 - One diagram, no code fence: its type first (`flowchart LR`, `sequenceDiagram`, `erDiagram`), or an init line and then its type. Labels wrap at 200 px; `%%{init: {"flowchart": {"wrappingWidth": 400}}}%%` makes them wider.
 - Put labels with brackets, quotes or colons in double quotes: `A["Pay (card)"]`.
-- A mistake shows in `check_code`, not in `write_code`.
+- A mistake shows when it runs (`get_code {id, run: true}`), not in the write.
 
 ## Saving it
 
@@ -84,7 +84,7 @@ Name its language: `create_code {kind: "code", language: "python", code}`. A nam
 
 ## Versions
 
-Every write you make is a version with your name on it, and the user's edits are versions of their own. They can compare any two and go back. `list_versions {id}` lists them, `diff_code {id, from?, to?}` shows what changed, `get_code {id, version}` reads an old one, and `restore_version {id, version, base}` brings one back, only when the user asks; `base` is the hash you read.
+Every write you make is a version with your name on it, and the user's edits are versions of their own. They can compare any two and go back. `list_versions {id}` lists them, `get_code {id, from, to?}` shows what changed, `get_code {id, version}` reads an old one, and `restore_version {id, version, base}` brings one back, only when the user asks; `base` is the hash you read.
 
 ## Comments
 

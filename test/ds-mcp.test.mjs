@@ -88,7 +88,7 @@ const SYSTEM = {
 
 test("the tools are listed; create_artifact makes a design system; list_artifacts shows it", async () => {
   const list = (await C.request("tools/list")).result.tools.map((t) => t.name);
-  for (const n of ["get_design_system", "read_design_system_file", "write_design_system", "upload_design_system_asset", "use_design_system"]) assert.ok(list.includes(n), n);
+  for (const n of ["get_design_system", "write_design_system", "upload_design_system_asset", "use_design_system"]) assert.ok(list.includes(n), n);
   const made = await C.ok("create_artifact", { type: "design-system", title: "Harbor" });
   id = made.id;
   assert.equal(made.type, "design-system");

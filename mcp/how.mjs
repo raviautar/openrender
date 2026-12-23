@@ -1,0 +1,30 @@
+// What an agent needs to know to build one kind of artifact, said where it builds one: in what create_artifact answers,
+// and the first time a connection reads one of that kind. The tool list, which every chat pays for, names the fields;
+// this says what they take.
+
+import { ITEMS } from "./board-tools.mjs";
+import { styleHelp } from "./slide-tools.mjs";
+import { STICKY_FILLS } from "./notes.mjs";
+
+export const HOW = {
+  design: `How a design is built (design_ops): a board is one screen or page, its file <name>.dc.html; other boards link to it with <a href="Home.dc.html">, and interactive: true lets Play walk them. html is the screen's markup with its styles in <helmet><style>...</style></helmet>, or a whole board file (<!doctype html>, <script src="./support.js">, <x-dc>). A phone is 390 × 844, a web page 1280 to 1440 wide and 800 to 900 for its first screen. A board without x, y goes 80 px right of the page's last one. Notes: sticky (text, fill: ${STICKY_FILLS.join(", ")}, w 240, size 16), title (big text above a row of boards: text, size 75, maxW), arrow and line (x, y to x2, y2; from and to "n:<note id>" or "b:<board file>" make an end follow it), rect and oval (text, fill, color), pen (d: an SVG path from x, y) and image (src: assets/<name> from write_file, alt); "• " starts a bullet, color is the words' or the stroke's.`,
+  slides: `How a deck is built: add_slide with a layout and its words, or html. A slide is 1920 × 1080 (4:3: 1440 × 1080) and loads the deck's project/theme.css, with the text styles ${styleHelp}. Your own html is markup for the slide's body (a flex column with padding), or a whole file that keeps <link rel="stylesheet" href="./theme.css"> and <script src="./support.js">. transition magic: what both slides show (same id or words) moves and resizes, the rest fades. Speaker notes go in notes, never in the slide.`,
+  whiteboard: ITEMS,
+  data: `How a dashboard is built (edit_dashboard, paths and their data):
+files/index.html {text}: the page; .js and .css files beside it load when it names them (edit_file changes part of one: project/files/index.html)
+datasets/<id> {title, description?, link?, source}: source is {kind: "file", url, name, format: csv|tsv|json|text} (upload_dashboard_file gives the url), {kind: "sheet", artifact, sheet?, range?}, {kind: "url", url, format?, headers?}, {kind: "sqlite", file, query} or {kind: "store", path}. {{name}} in a url, range or query is a filter, with source.rules {name: {enum | pattern | type: number, minimum?, maximum? | items, minItems?, maxItems?}}
+dash/meta {title, lang?}, dash/params {name: default}, dash/look {system: {name: Harbor|Iris|Sky|Default look}, tweaks?: {chartColors, pageColor, font, corners, textSize}}
+data/<collection>/<doc>: a saved row; under data/users/ only data/users/me/...
+drafts/<draft>/files|datasets|dash/params: the same in a draft, which the person sees in the page's place and saves or discards; new_draft {kind: dashboard, scrollyteller, visual-short or visual-analysis, from?: a version to remix} starts one, to propose another form or a big change, and paths without drafts/ then go into it.`,
+  "design-system": `How a design system's files are written (write_design_system, {path: text | {"base64": "..."} | null to remove it}):
+tokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those
+README.md: the brand book, its rules naming tokens; other *.md files are sections
+components/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group="Actions" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high
+design-system.json: title, namespace, the order of groups and of what is in them
+fonts/<file> (it joins tokens.json), assets/<Group>/<file>
+tokens.css, manifest.json, api/ and the README's generated part are written for you.`,
+};
+
+// The kind of artifact a tool reads, for the first read of one on a connection. A design system is read far more often to
+// build with it than to write it: its files are said when one is made.
+export const READS = { get_canvas: "design", get_deck: "slides", get_whiteboard: "whiteboard", get_dashboard: "data" };

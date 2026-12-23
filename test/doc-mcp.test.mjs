@@ -59,7 +59,7 @@ const body = (text) => text.split("\n---\n").slice(1).join("\n---\n");
 
 test("the doc tools are listed, and create_artifact makes a doc", async () => {
   const list = (await C.request("tools/list")).result.tools.map((t) => t.name);
-  for (const n of ["get_doc", "write_doc", "edit_doc", "suggest_doc", "list_versions", "restore_version"]) assert.ok(list.includes(n), n);
+  for (const n of ["get_doc", "write_doc", "edit_doc", "list_versions", "restore_version"]) assert.ok(list.includes(n), n);
   const ca = (await C.request("tools/list")).result.tools.find((t) => t.name === "create_artifact");
   assert.ok(JSON.stringify(ca.inputSchema).includes("doc"));
   const a = await C.ok("create_artifact", { type: "doc", title: "Agent doc" });
