@@ -442,7 +442,8 @@ export function initDocSide(ctx) {
   // Words in curly quotes, left bare when they already start or end with a quote mark of their own.
   const quoted = (v) => (/^["“‘'«]|["”’»]$/.test(v) ? v : `“${v}”`);
   const fullTime = (at) => { const d = new Date(at); return isNaN(d) ? "" : d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); };
-  const who = (a, at) => `<span class="avatar" aria-hidden="true" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(nameOf(a))}</span><span class="when" data-at="${esc(at || "")}" title="${esc(fullTime(at))}">${esc(shortTime(at))}</span>`;
+  // w: not sent yet, no connection (threads.js): it says so where the time goes.
+  const who = (a, at, w) => `<span class="avatar" aria-hidden="true" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(nameOf(a))}</span>${w ? '<span class="when" title="No connection: it goes by itself when you are back">Waiting to send</span>' : `<span class="when" data-at="${esc(at || "")}" title="${esc(fullTime(at))}">${esc(shortTime(at))}</span>`}`;
   // "now" becomes "2m" while the page stays open.
   setInterval(() => { for (const el of document.querySelectorAll(".mcard .when[data-at], .dp-item .when[data-at]")) { const t = shortTime(el.dataset.at); if (el.textContent !== t) el.textContent = t; } }, 30000);
   const grow = (ta) => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
@@ -451,7 +452,7 @@ export function initDocSide(ctx) {
     const el = document.createElement("div");
     el.className = "mcard thread" + (S.active?.id === t.id ? " on" : "");
     const quote = t.anchor?.quote || "";
-    el.innerHTML = `<div class="mc-head">${who(t.messages[0]?.author, t.messages[0]?.at)}<span class="grow"></span>
+    el.innerHTML = `<div class="mc-head">${who(t.messages[0]?.author, t.messages[0]?.at, t.messages[0]?.waiting)}<span class="grow"></span>
         <button type="button" class="icon-btn mc-resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>
         <button type="button" class="icon-btn mc-more" aria-label="More" aria-haspopup="menu">${icon("more", 15)}</button></div>
       ${S.active?.id === t.id ? `<div class="mc-quote">${esc(quote.length > 80 ? quote.slice(0, 80) + "…" : quote)}</div>` : ""}
@@ -462,7 +463,7 @@ export function initDocSide(ctx) {
         const body = ed
           ? `<div class="mc-editing"><textarea class="mc-edit" rows="2" aria-label="Edit comment"></textarea><div class="mc-foot"><span class="grow"></span><button type="button" class="btn ghost sm mc-cancel">Cancel</button><button type="button" class="btn primary sm mc-save">Save</button></div></div>`
           : `<div class="mc-text">${words(m.text)}${m.editedAt ? '<span class="mc-edited"> (edited)</span>' : ""}</div>`;
-        return `<div class="mc-msg${k ? " reply" : ""}" data-m="${esc(m.id)}">${k ? `<div class="mc-head mc-who">${who(m.author, m.at)}<span class="grow"></span>${more}</div>` : ""}${body}</div>`;
+        return `<div class="mc-msg${k ? " reply" : ""}" data-m="${esc(m.id)}">${k ? `<div class="mc-head mc-who">${who(m.author, m.at, m.waiting)}<span class="grow"></span>${more}</div>` : ""}${body}</div>`;
       }).join("")}
       ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>` : ""}`;
     el.addEventListener("click", (e) => {
@@ -696,7 +697,7 @@ export function initDocSide(ctx) {
         refresh();
         // The card stays open to show it is posted. The caret stays where the person has it now.
         if (focusIsFree()) backToDoc(t.id);
-        toast("Comment added");
+        if (!t.waiting) toast("Comment added");      // (one waiting for the connection said so already)
         return;
       } catch (er) {
         // Not posted: its words stay, as a draft card that doesn't pull the typing out of the doc.
