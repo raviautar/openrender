@@ -169,6 +169,11 @@ body { overflow-x: hidden; }
 
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 40px; }
 .card { position: relative; min-width: 0; }
+/* With a thousand renders, a change to the list (a search cleared, one archived, Undo) lays out and styles only the cards
+   and rows in view: the others are skipped until they come near (1 s to 0.4 s with the processor 4x slower). The margin
+   keeps a focused link's ring, drawn just outside the card, from being cut off. */
+#results > .card { content-visibility: auto; contain-intrinsic-height: auto 260px; overflow-clip-margin: 8px; }
+#results > .row { content-visibility: auto; contain-intrinsic-height: auto 42px; overflow-clip-margin: 8px; }
 .card-link { display: block; text-decoration: none; color: inherit; border-radius: 12px; }
 .card-link:focus-visible { box-shadow: var(--focus); }
 .thumb {
