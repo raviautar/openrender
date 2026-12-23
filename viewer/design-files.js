@@ -58,7 +58,7 @@ export function designFileItems(ctx, i, get) {
 
 // ---------- in: a .zip with a design's source, a PowerPoint file as a deck, a Markdown file as a doc, Excel or CSV as a sheet
 
-const KINDS = { doc: ".md,.markdown,.mdown,.mkd,text/markdown", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+const KINDS = { doc: ".docx,.md,.markdown,.mdown,.mkd,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 export { isSheetFile, canImport, whyNot } from "./import-kinds.js";
 
 // What didn't come along, before its page opens (a deck says it on its own page: viewer/slides-imported.js).
@@ -144,7 +144,7 @@ function pickFile(kind, opt) {
 export const importItems = (opt) => [
   { label: "Import Excel or CSV…", iconHtml: `<span class="type-ink" data-type="sheet">${icon("sheet", 16)}</span>`, onSelect: () => pickFile("sheet", opt) },
   { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
-  { label: "Import a Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
+  { label: "Import a Word or Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
   { label: "Import a design…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
   { label: "Import a folder…", icon: "folder", onSelect: () => pickFile("folder", opt) },
 ];
@@ -155,7 +155,7 @@ export function dropToImport(opt) {
   const sign = document.createElement("div");
   sign.className = "import-drop";
   sign.hidden = true;
-  sign.innerHTML = "<div>Drop files or a folder to bring them in: Excel or CSV, PowerPoint, Markdown, a design's .zip</div>";
+  sign.innerHTML = "<div>Drop files or a folder to bring them in: Word, Excel or CSV, PowerPoint, Markdown, a design's .zip</div>";
   document.body.append(sign);
   let off = 0;
   document.addEventListener("dragover", (e) => {

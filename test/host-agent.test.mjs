@@ -133,7 +133,7 @@ test("hosted: a file comes in with the call: a CSV or an Excel file into a sheet
   assert.ok(!doc.error, doc.text);
   assert.match(doc.text, /^Made the doc "The plan"/);
   for (const [args, said] of [[{ path: "/Users/someone/units.csv" }, /can't be read from here: send it in the call, as content [^]* or base64 [^]*with name/], [{ content: csv }, /name is the file's name with its ending/],
-    [{ name: "units.csv", content: csv, base64: "AAAA" }, /not both/], [{ name: "a.png", base64: "AAAA" }, /takes \.pptx, \.md, \.xlsx/]]) {
+    [{ name: "units.csv", content: csv, base64: "AAAA" }, /not both/], [{ name: "a.png", base64: "AAAA" }, /takes \.pptx, \.md, \.docx, \.xlsx/]]) {
     const r = await call(mcp, ctx, "import_file", args);
     assert.ok(r.error, JSON.stringify(args));
     assert.match(r.text, said);

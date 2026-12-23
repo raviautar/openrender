@@ -70,6 +70,8 @@ export const UPLOADS = {
   // A PowerPoint file (lib/deck-in.mjs). Its parts aren't stored, only its pictures are, so it may have more of them; its
   // slides are text in the row. 285 slides of 7 MB kept others waiting 1.3 s, three of them at once 3.6 s.
   pptx: { files: 4000, nodes: 5e5, slides: 200, all: 25000, html: 6 << 20, pictures: 500, ms: 6000 },
+  // A Word file (lib/docx-in.mjs): its text goes in the row, each picture is stored by itself.
+  docx: { nodes: 6e5, pictures: 300, comments: 1000, ms: 6000 },
 };
 
 export class HostError extends Error {
