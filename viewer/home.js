@@ -41,6 +41,7 @@ const S = {
   view: store("oa-view") === "list" ? "list" : "grid",
   renaming: null,          // id being renamed
   dirty: false,            // a refresh waited for a rename to end
+  held: new Map(),          // id -> the times it had before a rename here: a rename isn't an edit, so the card stays put
   flash: null,
   picks: createPicks(),     // the renders picked to act on together (trash ids in the Trash)
   busy: false,             // a batch is on its way
@@ -78,7 +79,7 @@ const renderAt = (id) => `/api/artifacts/${encodeURIComponent(id)}`, folderAt = 
 async function refresh() {
   try {
     const [items, trash, folders] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash), req("GET", "/api/folders").catch(() => S.folders)]);
-    S.items = items.map((a) => withName(renderAt(a.id), a));
+    S.items = items.map((a) => keepPlace(withName(renderAt(a.id), a)));
     S.groups = groupsOf(S.items);
     S.folders = folders.map((f) => withName(folderAt(f.id), f));
     S.trash = trash;
@@ -90,6 +91,15 @@ async function refresh() {
   if (S.renaming) { S.dirty = true; renderSidebar(); return; }
   render();
   if (S.query.trim()) look();       // what's inside may have changed too
+}
+
+// A render renamed on this page keeps the times it had, so the order (and the card under the pointer) doesn't change.
+// A real change to it afterwards (an edit, an agent) lets go.
+function keepPlace(a) {
+  const h = S.held.get(a.id);
+  if (!h) return a;
+  if ((Date.parse(a.updatedAt || 0) || 0) > h.at + 2000) { S.held.delete(a.id); return a; }
+  return { ...a, updatedAt: h.updatedAt, openedAt: h.openedAt };
 }
 
 async function req(method, url, body) {
@@ -299,6 +309,8 @@ function foundRow(a) {
 }
 
 function card(a) {
+  // Its folder, said quietly in the line under the name, wherever it shows but in that folder itself.
+  const where = S.place.folder ? null : folderOf(a.folder)?.name || null;
   const el = document.createElement("div");
   el.className = "card";
   el.setAttribute("role", "listitem");
@@ -307,7 +319,7 @@ function card(a) {
   el.innerHTML = `${pickBox(a)}<a class="card-link" href="${esc(a.url)}">
       <div class="thumb" aria-hidden="true">${thumb(a)}</div>
       <span class="card-title">${esc(a.title)}</span>
-      <span class="card-meta"><span class="meta-text">${esc(oneOf(a))} · ${esc(whenOf(a))}</span><span class="flags">${flags(a)}</span></span>
+      <span class="card-meta"><span class="meta-text"${where ? ` title="In the folder “${esc(where)}”"` : ""}>${esc([oneOf(a), where, whenOf(a)].filter(Boolean).join(" · "))}</span><span class="flags">${flags(a)}</span></span>
     </a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".more").addEventListener("click", (e) => { e.preventDefault(); itemMenu(a, e.currentTarget); });
@@ -795,6 +807,7 @@ function startRename(id) {
     S.renaming = null;
     S.dirty = false;
     if (save && v && v !== a.title) {
+      if (!S.held.has(id)) S.held.set(id, { updatedAt: a.updatedAt, openedAt: a.openedAt, at: Date.now() });
       const had = a.title, saving = saveName(renderAt(id), { title: v });
       a.title = v;
       render();
