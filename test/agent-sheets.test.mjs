@@ -366,7 +366,7 @@ test("the sheet tools' words stay short and still say every op", () => {
   try { applySheetOps(model(), [{ op: "?" }]); } catch (e) { why = e.message; }
   const said = new Set([...d.matchAll(/((?:[a-z]+\|)*[a-z]+)\.([a-z]+(?:\|[a-z]+)*)/g)].flatMap((m) => m[1].split("|").flatMap((a) => m[2].split("|").map((b) => `${a}.${b}`))));
   for (const op of why.split("the ops are ")[1].split(", ")) {
-    if (["cells.put", "cols.fit", "source.add", "source.fill"].includes(op)) continue;      // the last two are the tool fill_from_source
+    if (["cells.put", "cols.fit", "source.add", "source.fill", "ranges.grow"].includes(op)) continue;      // source.*: the tool fill_from_source; ranges.grow: a page's own step after its cells
     assert.ok(op.includes(".") ? said.has(op) : new RegExp(`\\b${op}\\b`).test(d), op);
   }
   assert.match(d, /in rows/);
