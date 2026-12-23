@@ -41,12 +41,12 @@ const itemFields = {
   list: { type: "string", enum: ["bullet", "number"] }, link: str, shape: { type: "string", enum: SHAPES }, border: num,
   from: end, to: end, label: str, route: { type: "string", enum: ["elbow", "straight"] }, head: { type: "string", enum: ["end", "both", "none"] }, dash: bool, width: num,
   rows: list(list(str)), cols: list(num), header: bool, heat: list(num), fills: { type: "object" },
-  src: str, alt: str, poster: str, d: str, rot: num, initial: str, borderColor: str, tool: { type: "string", enum: ["pen", "marker", "highlighter"] }, target: str, locked: bool,
+  src: str, alt: str, poster: str, d: str, rot: num, initial: str, by: str, borderColor: str, tool: { type: "string", enum: ["pen", "marker", "highlighter"] }, target: str, locked: bool,
 };
 const bare = Object.fromEntries(Object.entries(itemFields).map(([k, v]) => [k, v.enum ? str : v]));
 
 export const ITEMS = `Each whiteboard item has a kind, that kind's fields, and x, y, w, h, section or locked where you want them:
-sticky: text, fill, size, rot, initial. 180 square
+sticky: text, fill, size, rot, by (the writer, on its tag). 180 square
 text: text, size (16; 28 large, 48 title), color
 shape: shape (${SHAPES.join(", ")}), text, fill, textSize (16), border (line width, 0), borderColor. 200 x 100
 section: title (stands above its box), size (its title's, 14), fill. Fits what it holds, or what lies in its box
@@ -78,7 +78,7 @@ export const BOARD_TOOLS = [
   },
   {
     name: "update_items",
-    description: "Change items: [{id, fields}], null takes one off; page moves one (a section with what it holds). A table: all its rows.",
+    description: "Change items: [{id, ...fields}], null takes one off; page moves one (a section with what it holds). A table: all its rows.",
     inputSchema: obj({ id, items: list({ type: "object" }) }, ["id", "items"]),
     reads: { items: list({ type: "object", properties: { id: str, page: str, ...bare }, required: ["id"] }) },
   },
@@ -195,6 +195,12 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     const it = {};
     for (const [k, v] of Object.entries(src)) {
       if (["ref", "id", "kind", "section", "from", "to", "page"].includes(k) || v === undefined) continue;
+      // Who wrote it, on its tag (stored as author): a person's name for a post-it typed up from their hand.
+      if (k === "by") {
+        if (!["sticky", "text", "shape"].includes(kind)) throw new ToolError(`${where}: a ${kind} has no field "by"; stickies, texts and shapes have it`);
+        it.author = v == null ? null : String(v).replace(/\s+/g, " ").trim().slice(0, 40) || null;
+        continue;
+      }
       const f = k === "type" && kind !== "shape" ? "kind" : fieldOf(kind, k);
       if (f === "kind") { if (v !== kind) throw new ToolError(`${where}: it is a ${kind}, and type says ${JSON.stringify(v)}; ${src.id ? "kind turns a sticky, shape or text into another" : "give kind alone"}`); continue; }
       if (!f || ["author", "parent"].includes(k)) throw new ToolError(`${where}: ${k === "parent" ? "use section" : noField(kind, k)}`);
@@ -416,7 +422,8 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
           it.page = pageOfEnds(b, it, pid);
           continue;
         }
-        if (!["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind)) it.author ??= who;
+        if (!["section", "image", "video", "stroke", "table", "pagecard"].includes(it.kind) && it.author === undefined) it.author = who;
+        if (it.author === null) delete it.author;
         if (it.kind === "table") { e.asked = it.h; Object.assign(it, fitTable(it)); }
         if (it.kind === "image") await shaped(it, files);
         if (it.kind === "stroke") drawn(it, `item ${list.indexOf(e) + 1}${src.ref != null ? ` (${src.ref})` : ""}`);

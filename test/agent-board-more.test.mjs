@@ -273,3 +273,18 @@ test("many items: the answer is short, and what changed is counted whole", async
   assert.equal((await ok("undo_change", { id })).what, "300 items added");
   assert.equal(Object.keys((await board(id)).items).length, 0);
 });
+
+test("post-its typed up for people: by puts the writer's name on a sticky's tag, update_items changes it, null takes it off", async () => {
+  const id = await make();
+  const r = await ok("add_items", { id, items: [{ kind: "sticky", text: "Later hours", by: "Bo", ref: "a" }, { kind: "sticky", text: "Mine", ref: "b" }] });
+  const ids = r.added.map((x) => x.id);
+  let b = await board(id);
+  const [a, mine] = [b.items[ids[0]], b.items[ids[1]]];
+  assert.equal(a.author, "Bo");
+  assert.equal(mine.author, "Tester", "without by: the agent's own name, as before");
+  await ok("update_items", { id, items: [{ id: ids[0], by: "Ama" }, { id: ids[1], by: null }] });
+  b = await board(id);
+  assert.equal(b.items[ids[0]].author, "Ama");
+  assert.equal(b.items[ids[1]].author, undefined);
+  await refused("add_items", { id, items: [{ kind: "section", title: "S", by: "Bo" }] }, /has no field "by"/);
+});
