@@ -12,7 +12,7 @@ import { systemItem } from "./ds-choose.js";
 import { groupsOf, togetherUrl } from "./together.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
-import { saveName, withName } from "./names.js";
+import { saveName, withName, renamed } from "./names.js";
 import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
 import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
@@ -657,11 +657,11 @@ async function newFolder({ parent = null, renders } = {}) {
   } catch (e) { toast(e.message, { error: true }); return null; }
 }
 
-async function renameFolder(f, name) {
+async function renameFolder(f, name, undo = true) {
   const had = f.name, saving = saveName(folderAt(f.id), { name });
   f.name = name;
   render();
-  try { await saving; } catch (e) { f.name = had; toast(e.message, { error: true }); }
+  try { await saving; if (undo) renamed(name, () => renameFolder(f, had, false)); } catch (e) { f.name = had; toast(e.message, { error: true }); }
   await refresh();
 }
 
@@ -801,7 +801,17 @@ function flashFromArtifact() {
   if (f?.deleted) deletedToast(f.deleted, f.trashId);
 }
 
-// Rename in place: the title becomes a field; Enter or leaving it saves, Esc cancels.
+// -> true once the server has it
+async function renameRender(a, v) {
+  const id = a.id;
+  if (!S.held.has(id)) S.held.set(id, { updatedAt: a.updatedAt, openedAt: a.openedAt, at: Date.now() });
+  const had = a.title, saving = saveName(renderAt(id), { title: v });
+  a.title = v;
+  render();
+  try { await saving; return true; } catch (e) { a.title = had; toast(e.message, { error: true }); return false; }
+}
+
+// Rename in place: the title becomes a field; Enter or leaving it saves, Esc cancels. The toast has an Undo.
 function startRename(id) {
   const a = S.items.find((x) => x.id === id);
   if (!a) return;
@@ -826,11 +836,8 @@ function startRename(id) {
     S.renaming = null;
     S.dirty = false;
     if (save && v && v !== a.title) {
-      if (!S.held.has(id)) S.held.set(id, { updatedAt: a.updatedAt, openedAt: a.openedAt, at: Date.now() });
-      const had = a.title, saving = saveName(renderAt(id), { title: v });
-      a.title = v;
-      render();
-      try { await saving; } catch (e) { a.title = had; toast(e.message, { error: true }); }
+      const had = a.title;
+      if (await renameRender(a, v)) renamed(v, async () => { await renameRender(a, had); await refresh(); });
     }
     await refresh();
   };

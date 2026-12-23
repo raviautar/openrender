@@ -189,13 +189,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const picks = usePicks(useMemo(() => shown.map((r) => r.id), [shown]));
   const [busy, setBusy] = useState(false);
   // What a batch did, with Undo for the renders it moved to the Trash.
-  const [bulk, setBulk] = useState<{ text: string; error?: boolean; undo?: Render[] } | null>(null);
+  const [bulk, setBulk] = useState<{ text: string; error?: boolean; undo?: Render[]; back?: () => void } | null>(null);
   const bulkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tell = (b: typeof bulk) => {
     if (bulkTimer.current) clearTimeout(bulkTimer.current);
     if (b) setToast(null);
     setBulk(b);
-    if (b) bulkTimer.current = setTimeout(() => setBulk(null), b.undo ? 10000 : 6000);
+    if (b) bulkTimer.current = setTimeout(() => setBulk(null), b.undo || b.back ? 10000 : 6000);
   };
 
   const flash = (t: typeof toast) => {
@@ -314,12 +314,16 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     backTo(r.id);
     const t = title.replace(/\s+/g, " ").trim();
     if (!t || t === r.title) return;
+    if (await renameTo(r, t, r.title)) tell({ text: `Renamed to “${t}”`, back: () => { tell(null); renameTo(r, r.title, t); } });
+  }
+  // A rename says so with an Undo (a rename back), as a delete does.
+  async function renameTo(r: Render, t: string, had: string) {
     setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: t } : x)));
     const res = await patch(r.id, { title: t.slice(0, 200) });
-    if (!res?.ok) {
-      setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: r.title } : x)));
-      flash({ r, at: 0, error: "Couldn't rename it just now. Try again." });
-    }
+    if (res?.ok) return true;
+    setItems((list) => list.map((x) => (x.id === r.id ? { ...x, title: had } : x)));
+    flash({ r, at: 0, error: "Couldn't rename it just now. Try again." });
+    return false;
   }
 
   async function undo() {
@@ -484,6 +488,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           <div className={`app-toast${bulk.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={() => bulkTimer.current && clearTimeout(bulkTimer.current)} onMouseLeave={() => tell(bulk)}>
             <span>{bulk.text}{!bulk.error && bulk.undo && <> <a href="/trash">Open the Trash</a></>}</span>
             {bulk.undo && <button type="button" onClick={undoMany} disabled={busy}>Undo</button>}
+            {bulk.back && <button type="button" onClick={bulk.back}>Undo</button>}
           </div>
         )}
         {!bulk && toast && (

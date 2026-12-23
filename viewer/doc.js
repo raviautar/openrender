@@ -24,7 +24,7 @@ import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
 import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
-import { saveName, withName } from "./names.js";
+import { saveName, withName, renamed } from "./names.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -730,10 +730,13 @@ export async function startDoc(A, ctx) {
       renaming = null;
       const v = input.value.trim();
       if (ok && v && v !== t.title) {
-        const had = t.title, saving = saveName(tabAt(tid), { title: v });
-        t.title = v;
-        renderOutline();
-        try { await saving; } catch (e) { t.title = had; toast(e.message, { error: true }); }
+        const had = t.title, to = async (name) => {
+          const saving = saveName(tabAt(tid), { title: name }), was = t.title;
+          t.title = name;
+          renderOutline();
+          try { await saving; return true; } catch (e) { t.title = was; renderOutline(); toast(e.message, { error: true }); return false; }
+        };
+        if (await to(v)) renamed(v, async () => { await to(had); await reloadInfo(); });
       }
       await reloadInfo();
     };
