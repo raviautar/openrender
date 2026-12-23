@@ -343,7 +343,8 @@ test("a person sorted cells the agent changed: undone where the sort put them, a
   assert.equal(rows[0], "b2", "b stays where the sort put it");
 });
 test("a person sorted a formula the agent wrote: not undone, and said", async () => {
-  const r = await served(LIST, ["agent", set("C3", "=B2+1")], ["me", SORT]);
+  // (a formula that reads another row would show another number after the sort, which is refused: this one reads none)
+  const r = await served(LIST, ["agent", set("C3", "=SUM(2,1)")], ["me", SORT]);
   assert.equal(r.status, 409);
   assert.match(r.v.error, /sorted/);
 });

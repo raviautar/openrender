@@ -445,12 +445,13 @@ export function createSide(X) {
   // "sid!A1" for a new comment, or a thread id -> words typed and not posted yet, kept in this browser across a reload
   const drafts = draftStore(X.A.id).map("sheet:");
   const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a + (cardFor.new.to ? `:${cardFor.new.to}` : "")) : cardFor?.thread);
-  // The card's text box keeps what was typed when the card closes, and gets it back when it opens again.
+  // The card's text box keeps what was typed when the card closes, and gets it back when it opens again: selected, so
+  // typing it again replaces it rather than doubling it, and an arrow key or a click goes on from it.
   function keepTyping() {
     const ta = card.querySelector("textarea");
     const key = draftKey();
     if (!ta || !key) return;
-    if (drafts.has(key)) { ta.value = drafts.get(key); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    if (drafts.has(key)) { ta.value = drafts.get(key); ta.setSelectionRange(0, ta.value.length); }
     ta.addEventListener("input", () => { const key = draftKey(); if (ta.value.trim()) drafts.set(key, ta.value); else drafts.delete(key); });
   }
   function placeCard() {
@@ -513,7 +514,8 @@ export function createSide(X) {
   card.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") { closeCard(); X.focusSink(); }
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
+    // Return posts, as in a doc and a design; Shift+Return is a new line
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.matches?.("textarea")) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
   });
   card.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-k]");

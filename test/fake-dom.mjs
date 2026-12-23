@@ -120,8 +120,9 @@ class Element0 extends Node0 {
   // A text box's value: what was set, else its text (a <textarea>) or its value attribute.
   get value() { return this._value ?? (this.tagName === "TEXTAREA" ? this.textContent : this.getAttribute("value") ?? ""); }
   set value(v) { this._value = String(v); }
-  setSelectionRange() {}
-  select() {}
+  // what is selected in a text box, as set
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+  select() { this.selectionStart = 0; this.selectionEnd = this.value.length; }
   // hidden mirrors the attribute, as in a browser.
   get hidden() { return this.getAttribute("hidden") !== null; }
   set hidden(v) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }

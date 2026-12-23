@@ -137,3 +137,25 @@ test("a dashboard made on 22 Dec counts typed Q1 and Q2 rows as months: it says 
   assert.equal(again.old, undefined, "counted again: nothing more to say");
   assert.ok(again.files["parts.js"].includes(KEPT_MARK));
 });
+
+test("the other reading of a total, clicked on the page, is kept with the dashboard: a reload shows it, and the agent reads it", async () => {
+  const sh = await api("POST", "/api/artifacts", { type: "sheet", title: "Months" });
+  await api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Month", "Sales", "Orders"], ["Jan", 120, 12], ["Feb", 210, 25], ["Mar", 270, 31], ["Total", 650, 68]] }] });
+  const made = await api("POST", `/api/artifacts/${sh.id}/turn-into`, { to: "data" }), b = `/api/artifacts/${made.id}/dash`;
+  let p = await openPage({ a: made });
+  // by hand: 120 + 210 + 270 = 600
+  await until(() => /Sales comes to 600 in all/.test(p.text("#lede") || ""), "the likely reading");
+  p.el("#counted button.other").click();
+  // 600 + 650 = 1,250, with Total a row
+  await until(() => /Sales comes to 1,250 in all/.test(p.text("#lede") || ""), "the other reading");
+  await until(async () => JSON.stringify((await api("GET", b)).params?.other) === '["Total"]', "kept with the dashboard");
+  p.close();
+  p = await openPage({ a: made });
+  await until(() => /Sales comes to 1,250 in all/.test(p.text("#lede") || ""), "the other reading after a reload");
+  assert.match(p.text("#counted"), /“Total” 650 is counted as a row\. Leave it out as a total/);
+  // and back: the click again leaves it out, kept too
+  p.el("#counted button.other").click();
+  await until(() => /Sales comes to 600 in all/.test(p.text("#lede") || ""), "the likely reading again");
+  await until(async () => JSON.stringify((await api("GET", b)).params?.other) === "[]", "kept with the dashboard again");
+  p.close();
+});
