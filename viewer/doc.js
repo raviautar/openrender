@@ -926,6 +926,9 @@ export async function startDoc(A, ctx) {
 
   // ---------- what the artifact page asks of a doc
 
+  async function refresh() { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); }
+  let refreshedAt = A.updatedAt ?? null;          // the doc was read at its opening
+
   return {
     E, side, bars,
     onChange,
@@ -933,7 +936,11 @@ export async function startDoc(A, ctx) {
     flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
-    refresh: async () => { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); },
+    refresh,
+    // The hosted site asks every few seconds whether anything changed: the doc, its tab and its suggestions are read
+    // again only once the render's updatedAt moved on from the one they were last read at (any change to them moves
+    // it). at: that updatedAt (artifact.js); without it, read.
+    refreshIfChanged: async (at) => { if (at != null && at === refreshedAt) return; await refresh(); refreshedAt = at ?? null; },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),
