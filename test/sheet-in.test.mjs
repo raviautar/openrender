@@ -81,3 +81,14 @@ test("the sheet's own Import names a sheet nobody named yet after the file, and 
   await fetch(`${S.url}/api/artifacts/${byAgent}/sheet/import?format=csv&file=agent.csv&as=agent&name=Bot`, { method: "POST", body: CSV });
   assert.equal((await api("GET", `/api/artifacts/${byAgent}`)).title, "Untitled spreadsheet");
 });
+
+test("a file's title row and names row look like them once brought in: bold, the names on a fill, both stay in sight; a file of numbers only is left as it is", async () => {
+  const sheet = async (id) => Object.values((await api("GET", `/api/artifacts/${id}/sheet`)).sheets)[0];
+  const a = await sheet((await bring("Orders Q1.csv", "Orders first quarter,,,\nOrder,Customer,City,Amount\n#1001,Bakker,Utrecht,12.5\n#1002,Visser,Delft,30\n")).id);
+  assert.deepEqual([a.cells.A1.s, a.cells.A2.s, a.cells.D2.s, a.cells.A3.s], [{ b: true, size: 14 }, { b: true, fill: "#eef2f7" }, { b: true, fill: "#eef2f7" }, undefined]);
+  assert.equal(a.frozen.rows, 2);
+  const b = await sheet((await bring("March orders.csv", CSV)).id);
+  assert.deepEqual([b.cells.A1.s, b.cells.C1.s, b.cells.A2.s, b.frozen.rows], [{ b: true, fill: "#eef2f7" }, { b: true, fill: "#eef2f7" }, undefined, 1]);
+  const c = await sheet((await bring("Readings.csv", "1,2,3\n4,5,6\n")).id);
+  assert.deepEqual([c.cells.A1.s, c.frozen.rows], [undefined, 0]);
+});
