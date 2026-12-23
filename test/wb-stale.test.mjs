@@ -108,3 +108,15 @@ test("a sticky nudged out of its section leaves it, and one nudged in joins it, 
   assert.deepEqual([shown().items.in.x, shown().items.in.parent], [215, "sec"]);
   await until(() => net.board.items.in.parent === "sec" && net.board.items.in.x === 215);
 });
+
+test("someone else moves the sticky being dragged: it lands where this hand lets it go, not their move and this one added up", async () => {
+  key("Escape");
+  const b0 = { x: net.board.items.b.x, y: net.board.items.b.y };
+  click(b0.x + 90, b0.y + 90);
+  press(b0.x + 90, b0.y + 90); move(b0.x + 140, b0.y + 90);
+  // their move of the same sticky, 1000 to the right, comes in meanwhile
+  await agent({ op: "item.update", id: "b", set: { x: b0.x + 1000 } });
+  move(b0.x + 190, b0.y + 140); lift(b0.x + 190, b0.y + 140);
+  await until(() => net.board.items.b.y === b0.y + 50);
+  assert.deepEqual([net.board.items.b.x, net.board.items.b.y], [b0.x + 100, b0.y + 50], "where it was let go: 100 right and 50 down of where it was taken");
+});

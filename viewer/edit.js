@@ -560,16 +560,16 @@ export function initEdit(D) {
     if (!D.readOnly) startMove(e, D.toWorld(e.clientX, e.clientY), k, was, keys);
   }
 
-  function moveOps(keys, dx, dy) {
-    const c = S.data, ops = [];
+  function moveOps(keys, dx, dy, c = S.data) {
+    const ops = [];
     // Locked things selected too stay put; an arrow moved with them keeps hold of them (its end there stays).
     const held = new Set([...E.sel].filter((k) => !keys.includes(k) && isLocked(k)));
     for (const k of keys) {
       if (keyType(k) === "board") {
-        const b = c.boards[keyName(k)];
+        const b = S.data.boards[keyName(k)] && c.boards[keyName(k)];      // (gone meanwhile: nothing to move)
         if (b) ops.push({ op: "board.update", file: keyName(k), set: { x: round(b.x + dx), y: round(b.y + dy) } });
       } else {
-        const n = c.notes[keyName(k)];
+        const n = S.data.notes[keyName(k)] && c.notes[keyName(k)];
         if (!n) continue;
         const set = { x: round(n.x + dx), y: round(n.y + dy) };
         if (typeof n.x2 === "number") set.x2 = round(n.x2 + dx);
@@ -594,6 +594,8 @@ export function initEdit(D) {
 
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
+    // From where they were when taken, so another person's move of the same thing meanwhile isn't added to this one.
+    const from = S.data;
     let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
     // Option held when it is let go: a copy lands there and the originals stay (as in other design tools).
     let clipP = null;
@@ -609,7 +611,7 @@ export function initEdit(D) {
         by = { dx, dy };
         // The boards' pages are read as soon as Option shows, so the copy is ready on release.
         if (ev.altKey && !clipP && !D.readOnly) clipP = clipOf(keys);
-        ops = moveOps(keys, dx, dy);
+        ops = moveOps(keys, dx, dy, from);
         D.preview(ops);
       },
       up(ev) {
@@ -620,7 +622,7 @@ export function initEdit(D) {
           return;
         }
         // (From what is there now: an agent may have moved or deleted one of them since the pointer last did.)
-        if (moved && ops.length) { ops = moveOps(keys, by.dx, by.dy); if (ops.length) D.commit(ops, { label: "Move" }); else D.preview(null); }
+        if (moved && ops.length) { ops = moveOps(keys, by.dx, by.dy, from); if (ops.length) D.commit(ops, { label: "Move" }); else D.preview(null); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clickKeys.length && !E.menued) setSel(clickKeys);
         // A finger's tap on the one selected sticky or text types in it (a phone has no double-click), in the tap
         // itself so the phone raises its keyboard.
