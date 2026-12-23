@@ -1,23 +1,25 @@
 // What his agent is making, in tabs (home, round 10). Three parts, on every page that isn't a picture or an export:
 //
-//   - The line: when one of his agents starts a render, any open page says so at its top right, quietly, one line a job
-//     ("Claude Code is making Street party poster and 2 more · Open"). Open puts them in the row and goes to the newest.
-//     Its menu has "Open new ones by themselves": then they go into the row behind the page he is on, and the line
-//     only says so. Nothing ever takes the page he is on. What was made is read from GET /api/made (lib/made.mjs):
-//     here when the page hears "created", on the hosted site each time it reads again (it hears no events).
+//   - The line: when one of his agents starts a render, the page says so, one line a job ("Claude Code is making Street
+//     party poster and 2 more · Open"): in a render's top bar, in place (never over the page), at the top right of the
+//     home page. It goes by itself 30 s after the job's last new one; its x means not again for that job in this
+//     browser tab. Open puts them in the row and goes to the newest. Its menu has "Open new ones by themselves": then
+//     they go into the row behind the page he is on. Nothing ever takes the page he is on. What was made is read from
+//     GET /api/made (lib/made.mjs): here when the page hears "created", on the hosted site each time it reads again.
 //   - The row: the renders open in this browser tab, a thin row above the top bar while there are two or more (none on
-//     a phone: "3 more from this job" under the bar instead). A tab is a link, so a tab not in front is no page at all:
-//     it costs nothing until it is clicked. The list lives in sessionStorage: a reload keeps it, another browser tab has
-//     its own. A link followed replaces the tab it was followed in, as in a browser; back to a closed one puts it back.
-//     A render an agent made lately brings the others of its job in beside it, made in one go, kept together.
-//   - Being made: a render an agent made a few minutes ago and hasn't written to yet says that it is being made, where
-//     its empty page would say "This design is empty" and the like.
+//     a phone). Only what he opened makes tabs: going from one render to the next with one open replaces it; with tabs
+//     open, a render opened comes in beside. A tab is a link, so a tab not in front is no page at all: it costs nothing
+//     until it is clicked. The list lives in sessionStorage: a reload keeps it, another browser tab has its own. The
+//     others an agent made with this render are "3 more from this job" beside the title: one click lists them, opens
+//     one, or all of them in tabs. On a phone that is the only part, under the title, with the other tabs in its list.
+//   - Being made: a render an agent made a few minutes ago says it is being made while its page is still empty, where
+//     the page would say "This design is empty" and the like.
 //
-//   const tabs = initTabs(A, {hosted})   on a render's page, once A is read; tabs.onEvent(evt), tabs.check() after a read
-//   const made = initMade({hosted})      on the home page: the line alone
+//   const tabs = initTabs(A)        on a render's page, once A is read; tabs.onEvent(evt), tabs.check() after a read
+//   const made = initMade()         on the home page: the line alone
 //   initMaking(A) -> {onEvent, check(A)}  the note on a render being made
 //
-// The list's rules are plain functions (land, beside, close, move, join) the tests run without a page.
+// The list's rules are plain functions (land, beside, join, close, move, fit) the tests run without a page.
 
 import { api, esc, icon, openMenu, oneOf, TYPES } from "./ui.js";
 
@@ -37,7 +39,8 @@ const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitle
 const at = (s, id) => s.list.findIndex((t) => t.id === id);
 const trim = (s) => { while (s.list.length > MOST) s.list.splice(s.list[0].id === s.cur ? 1 : 0, 1); return s; };
 
-// The page of render a was opened. how: "navigate" (a link followed: it takes the place of the tab it was followed in),
+// The page of render a was opened. how: "navigate" (a link followed: while one render is open it takes its place, so
+// going from one to the next never makes a row; with tabs open it comes in beside the one it was opened from),
 // "back_forward" (back to one that may have been closed: it comes back beside the one it left), "reload".
 export function land(s, a, how = "navigate") {
   s = { list: [...(s?.list || [])], cur: s?.cur ?? null, jobs: [...(s?.jobs || [])] };
@@ -45,7 +48,7 @@ export function land(s, a, how = "navigate") {
   if (i >= 0) s.list[i] = { ...s.list[i], ...card(a) };
   else {
     const c = at(s, s.cur);
-    if (how === "navigate" && c >= 0) s.list[c] = card(a);
+    if (how === "navigate" && c >= 0 && s.list.length === 1) s.list[c] = card(a);
     else s.list.splice(c >= 0 ? c + 1 : s.list.length, 0, card(a));
   }
   s.cur = a.id;
@@ -139,12 +142,24 @@ export function openRender(a) {
 
 // ---------- the line: what an agent started
 
-function initLine({ hosted, here = null, onAuto = () => {} } = {}) {
+const QUIET = "or-made-quiet";         // sessionStorage: the jobs he said not to be told of again
+export const LINE_MS = 30000;          // the line goes this long after the job's last new render
+
+// where: "bar" (a render's top bar, in place, never over the page), "float" (the home page, top right), "none" (a phone's
+// render page: what is made only counts into "N more from this job"). onMade(list): every new one, said or not.
+function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
   let since = read(sessionStorage, SINCE, null), said = new Set(read(sessionStorage, SAID, []));
   const jobs = new Map();          // session -> {made: [...], el}
   let busy = null, again = false, timer = 0;
   let box = null;
-  const holder = () => (box ||= Object.assign(document.body.appendChild(document.createElement("div")), { className: "made-lines", role: "status" }));
+  const holder = () => {
+    if (box) return box;
+    box = Object.assign(document.createElement("div"), { className: `made-lines${where === "bar" ? " in-bar" : ""}` });
+    box.setAttribute("role", "status");
+    const bar = document.querySelector(".topbar"), chat = bar?.querySelector("#chat-btn");
+    if (where === "bar" && bar) bar.insertBefore(box, chat || null); else document.body.append(box);
+    return box;
+  };
 
   async function look() {
     if (busy) { again = true; return busy; }
@@ -159,25 +174,29 @@ function initLine({ hosted, here = null, onAuto = () => {} } = {}) {
       if (!fresh.length) return;
       for (const a of fresh) said.add(a.id);
       write(sessionStorage, SAID, [...said].slice(-300));
+      onMade(fresh);
+      if (where === "none") return;
+      const quiet = new Set(read(sessionStorage, QUIET, []));
       for (const a of fresh) {
-        const k = a.session || a.id, j = jobs.get(k) || { made: [] };
+        const k = a.session || a.id;
+        if (quiet.has(k)) continue;
+        const j = jobs.get(k) || { made: [] };
         j.made.push(a);
         jobs.set(k, j);
+        show(k, j);
       }
-      if (autoOpen()) onAuto(fresh);
-      for (const [k, j] of jobs) show(k, j);
     })().finally(() => { busy = null; if (again) { again = false; look(); } });
     return busy;
   }
   function show(k, j) {
     const el = j.el ||= holder().appendChild(document.createElement("div"));
     el.className = "made-line";
-    const auto = autoOpen();
-    el.innerHTML = `<span class="type-ink" data-type="${esc(j.made.at(-1).type)}">${icon(TYPES[j.made.at(-1).type] ? j.made.at(-1).type : "copy", 14)}</span>
-      <span class="made-says">${esc(lineOf(j.made))}${auto ? `<span class="made-where">, in a tab</span>` : ""}</span>
+    const auto = autoOpen(), last = j.made.at(-1);
+    el.innerHTML = `<span class="type-ink" data-type="${esc(last.type)}">${icon(TYPES[last.type] ? last.type : "copy", 14)}</span>
+      <span class="made-says" title="${esc(lineOf(j.made))}">${esc(lineOf(j.made))}${auto ? `<span class="made-where">, in a tab</span>` : ""}</span>
       ${auto ? "" : `<button type="button" class="made-open">Open</button>`}
       <button type="button" class="made-more icon-btn" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>
-      <button type="button" class="made-x icon-btn" aria-label="Dismiss">${icon("x", 12)}</button>`;
+      <button type="button" class="made-x icon-btn" aria-label="Don't tell me about this job again">${icon("x", 12)}</button>`;
     el.querySelector(".made-open")?.addEventListener("click", (e) => {
       const list = j.made.filter((a) => a.url);
       gone(k);
@@ -186,13 +205,15 @@ function initLine({ hosted, here = null, onAuto = () => {} } = {}) {
       if (e.metaKey || e.ctrlKey) { draw(); return; }
       location.href = list.at(-1).url;
     });
-    el.querySelector(".made-x").addEventListener("click", () => gone(k));
+    // Dismissed: not again for this job, as long as this browser tab is open
+    el.querySelector(".made-x").addEventListener("click", () => { write(sessionStorage, QUIET, [...read(sessionStorage, QUIET, []), k].slice(-50)); gone(k); });
     el.querySelector(".made-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
       { label: "Open new ones by themselves", desc: "In a tab behind the page you're on", checked: autoOpen(), onSelect: () => { setAuto(!autoOpen()); for (const [kk, jj] of jobs) show(kk, jj); } },
       ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: `<span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 16)}</span>`, hint: oneOf(a), onSelect: () => openRender(a) })),
     ], { align: "right" }));
+    // it goes by itself a while after the job's last new one
     clearTimeout(j.fade);
-    if (auto) j.fade = setTimeout(() => gone(k), 8000);
+    j.fade = setTimeout(() => gone(k), auto ? 8000 : LINE_MS);
   }
   function gone(k) {
     const j = jobs.get(k);
@@ -206,25 +227,27 @@ function initLine({ hosted, here = null, onAuto = () => {} } = {}) {
   return {
     onEvent(evt) { if (evt?.type === "created") { clearTimeout(timer); timer = setTimeout(look, 250); } },
     check: () => look(),
-    hosted,
+    // a job whose renders are all tabs now has nothing left to say
+    tidy(open) { for (const [k, j] of jobs) if (j.made.every((a) => open.has(a.id))) gone(k); },
   };
 }
 
-// The home page: the line alone (its own list shows the new card too).
-export function initMade({ hosted = false } = {}) {
-  return initLine({ hosted, onAuto: (list) => save(beside(load(), list)) });
+// The home page: the line alone, at the top right (its own list shows the new card too).
+export function initMade() {
+  return initLine({ where: "float", onMade: (list) => { if (autoOpen()) save(beside(load(), list)); } });
 }
 
 // ---------- the row
 
-let S = null, A = null, row = null, phoneBtn = null, dragging = null;
+let S = null, A = null, row = null, dragging = null, tidy = () => {};
 
 function draw() {
   S = load();
+  tidy(new Set(S.list.map((t) => t.id)));
   if (A && !S.list.some((t) => t.id === A.id)) return;
   const many = S.list.length > 1;
   document.body.classList.toggle("has-tabs", many && !phone());
-  drawPhone(many && phone());
+  drawMore();
   if (!many || phone()) { row?.remove(); row = null; return; }
   if (!row) {
     row = document.createElement("nav");
@@ -289,44 +312,63 @@ function dragStart(e) {
   addEventListener("pointerup", onUp);
 }
 
-// A phone: no row; under the title, how many more are open ("3 more from this job"), and a list of them.
-function drawPhone(on) {
-  const others = on ? S.list.filter((t) => t.id !== S.cur) : [];
-  if (!others.length) { phoneBtn?.closest(".title-wrap")?.classList.remove("has-more"); phoneBtn?.remove(); phoneBtn = null; return; }
-  if (!phoneBtn) {
-    phoneBtn = document.createElement("button");
-    phoneBtn.type = "button";
-    phoneBtn.className = "tabs-phone";
-    phoneBtn.setAttribute("aria-haspopup", "menu");
-    phoneBtn.addEventListener("click", () => openMenu(phoneBtn, load().list.filter((t) => t.id !== load().cur).map((t) => ({
-      label: t.title, iconHtml: `<span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 16)}</span>`, hint: oneOf(t), onSelect: () => { location.href = `/a/${enc(t.id)}`; },
-    })), { label: "Open renders" }));
-    const wrap = document.querySelector(".topbar .title-wrap");
-    if (!wrap) { phoneBtn = null; return; }
-    wrap.classList.add("has-more");
-    wrap.append(phoneBtn);
+// "3 more from this job": the others its job made that aren't tabs (and on a phone, where there is no row, the other
+// tabs too), quietly beside the title; its list opens one (Cmd: beside), or all of them in tabs.
+let mates = [], moreBtn = null;
+function drawMore() {
+  const s = load(), open = new Set(s.list.map((t) => t.id));
+  const job = mates.filter((t) => !open.has(t.id));
+  const others = [...(phone() ? s.list.filter((t) => t.id !== s.cur) : []), ...job];
+  const wrap = document.querySelector(".topbar .title-wrap");
+  if (!others.length || !wrap) { wrap?.classList.remove("has-more"); moreBtn?.remove(); moreBtn = null; return; }
+  if (!moreBtn) {
+    moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "tabs-job";
+    moreBtn.setAttribute("aria-haspopup", "menu");
+    moreBtn.addEventListener("click", () => {
+      const s2 = load(), open2 = new Set(s2.list.map((t) => t.id)), job2 = mates.filter((t) => !open2.has(t.id));
+      const tabs2 = phone() ? s2.list.filter((t) => t.id !== s2.cur) : [];
+      const item = (t) => ({ label: t.title, iconHtml: `<span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 16)}</span>`, hint: oneOf(t), onSelect: () => openRender({ ...t, url: t.url || `/a/${enc(t.id)}` }) });
+      openMenu(moreBtn, [
+        ...tabs2.map(item),
+        ...(tabs2.length && job2.length ? ["-"] : []),
+        ...job2.map(item),
+        ...(!phone() && job2.length > 1 ? ["-", { label: "Open them all in tabs", icon: "copy", onSelect: () => { save(join({ ...load(), jobs: [] }, A, mates)); draw(); } }] : []),
+      ], { label: "More from this job" });
+    });
+    wrap.append(moreBtn);
   }
-  const job = A?.session && others.every((t) => t.session === A.session);
-  phoneBtn.textContent = `${others.length} more ${job ? "from this job" : "open"}`;
+  wrap.classList.toggle("has-more", phone());
+  const fromJob = A?.session && others.every((t) => t.session === A.session);
+  moreBtn.textContent = `${others.length} more ${fromJob ? "from this job" : "open"}`;
 }
 
-export function initTabs(a, { hosted = false } = {}) {
+export function initTabs(a) {
   A = a;
   document.body.classList.add("has-tabs-page");
   save(land(load(), a, howOpened()));
   draw();
-  // made by an agent lately: the others of its job come in beside it
-  if (a.session && Date.now() - Date.parse(a.createdAt || 0) < FRESH_JOB_MS && !load().jobs?.includes(a.session)) {
+  // made by an agent lately: the others of its job, a click away (not tabs until he asks)
+  if (a.session && Date.now() - Date.parse(a.createdAt || 0) < FRESH_JOB_MS) {
     api.related(a.id).then((r) => {
-      const mates = (r?.together || []).filter((t) => t && t.url && typeof t.title === "string");
-      save(join(load(), { ...a, session: a.session }, mates));
-      draw();
+      mates = (r?.together || []).filter((t) => t && t.url && typeof t.title === "string").map((t) => ({ ...t, session: a.session }));
+      drawMore();
     }).catch(() => {});
   }
   addEventListener("resize", () => { clearTimeout(draw.t); draw.t = setTimeout(draw, 100); });
-  // another browser tab of the same window can't change this one's list; a back to this page from the cache reads it again
+  // back to this page from the cache: read the list again
   addEventListener("pageshow", (e) => { if (e.persisted) { save(land(load(), A, "back_forward")); draw(); } });
-  const line = initLine({ hosted, here: a.id, onAuto: (list) => { save(beside(load(), list)); draw(); } });
+  const line = initLine({
+    here: a.id, where: phone() ? "none" : "bar",
+    onMade: (list) => {
+      if (autoOpen() && !phone()) { save(beside(load(), list)); draw(); return; }
+      // the job of this page: counted in "N more from this job"; on a phone every job's
+      const mine = list.filter((x) => phone() || (a.session && x.session === a.session));
+      if (mine.length) { mates = [...mates, ...mine.filter((x) => !mates.some((m) => m.id === x.id))]; drawMore(); }
+    },
+  });
+  tidy = (open) => line.tidy(open);
   return {
     onEvent(evt) {
       line.onEvent(evt);
@@ -336,7 +378,6 @@ export function initTabs(a, { hosted = false } = {}) {
       else if (evt.type === "deleted" && evt.id !== A.id) { save(close(s, evt.id).s); draw(); }
     },
     check: () => line.check(),
-    renamed(title) { const s = load(), t = s.list.find((x) => x.id === A.id); if (t) { t.title = title; save(s); draw(); } },
   };
 }
 

@@ -8,13 +8,17 @@ import { land, beside, join, close, move, fit, lineOf, beingMade, MOST } from ".
 const r = (id, more = {}) => ({ id, type: "doc", title: id.toUpperCase(), ...more });
 const ids = (s) => s.list.map((t) => t.id).join(" ");
 
-test("a link followed takes the place of its tab; back to a closed one puts it beside; a reload keeps all", () => {
+test("one open: a link followed takes its place; with tabs, it comes in beside; back to a closed one; a reload keeps all", () => {
   let s = land(null, r("a"));
+  s = land(s, r("z"), "navigate");
+  assert.equal(ids(s), "z", "from one render to the next: still one, no row");
+  s = land(s, r("a"), "navigate");
   s = beside(s, [r("b"), r("c")]);
   assert.equal(ids(s), "a b c");
   s = land(s, r("x"), "navigate");
-  assert.equal(ids(s), "x b c", "a's tab now shows x");
+  assert.equal(ids(s), "a x b c", "with tabs open: beside the one it was opened from, nothing lost");
   assert.equal(s.cur, "x");
+  s = close(s, "a").s;
   s = land(s, r("b"), "navigate");
   assert.equal(ids(s), "x b c", "one already open: just in front");
   s = close(s, "c").s;

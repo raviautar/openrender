@@ -37,14 +37,16 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .tabs-row {
 }
 .tabs-row .tabs-more:hover { background: var(--hover); color: var(--ink); }
 
-/* A phone: no row, a quiet "3 more from this job" under the title */
+/* "3 more from this job": quiet, beside the title; on a phone under it */
+.title-wrap { align-items: center; }
 .title-wrap.has-more { flex-direction: column; align-items: flex-start; justify-content: center; }
 .title-wrap.has-more .title-btn, .title-wrap.has-more .title-text { height: 22px; line-height: 22px; }
-.tabs-phone {
-  flex: none; height: 18px; margin-left: 0; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted);
-  font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer;
+.tabs-job {
+  flex: none; height: 22px; margin-left: 2px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted);
+  font: inherit; font-size: 12px; line-height: 22px; white-space: nowrap; cursor: pointer;
 }
-.tabs-phone:hover, .tabs-phone:active { background: var(--hover); color: var(--ink); }
+.title-wrap.has-more .tabs-job { height: 18px; line-height: 18px; margin-left: 0; }
+.tabs-job:hover, .tabs-job:active { background: var(--hover); color: var(--ink); }
 
 /* The line: one a job, at the top right under the bars */
 .made-lines {
@@ -67,6 +69,12 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .tabs-row {
 .made-line .icon-btn { width: 26px; height: 26px; color: var(--muted); }
 @keyframes made-in { from { opacity: 0; transform: translateY(-4px); } }
 @media (max-width: 640px) { .made-lines { left: 12px; right: 12px; align-items: stretch; } .made-line { max-width: none; } }
+/* In a render's top bar: in place, plain words, no card */
+.topbar .made-lines.in-bar { position: static; flex-direction: row; align-items: center; min-width: 0; max-width: 46vw; margin-right: 4px; pointer-events: auto; }
+.topbar .in-bar .made-line { min-width: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--muted); }
+.topbar .in-bar .made-line + .made-line { display: none; }
+.topbar .in-bar .made-open { height: 24px; margin-left: 4px; padding: 0 8px; }
+.topbar .in-bar .icon-btn { width: 24px; height: 24px; }
 
 /* Being made: in place of the empty page's words */
 .making-note {

@@ -67,10 +67,10 @@ test("an agent's renders: said on the open page, opened in tabs, kept on reload,
     const run3 = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, p3.sessionId)).result?.value;
     await b.load(p3.sessionId, `${s.url}/a/${plan.id}`, { settle: 300 });
     let more = null;
-    for (const end = Date.now() + 8000; !more && Date.now() < end; await wait(100)) more = await run3(`document.querySelector(".title-wrap .tabs-phone")?.textContent`);
+    for (const end = Date.now() + 8000; !more && Date.now() < end; await wait(100)) more = await run3(`document.querySelector(".title-wrap .tabs-job")?.textContent`);
     assert.equal(more, "1 more from this job");
     assert.equal(await run3(`!!document.querySelector(".tabs-row")`), false);
-    await run3(`document.querySelector(".tabs-phone").click()`);
+    await run3(`document.querySelector(".tabs-job").click()`);
     await wait(300);
     assert.match(await run3(`[...document.querySelectorAll("[role=menu]")].map((m) => m.textContent).join(" ")`), /Street party poster/);
   } finally {
