@@ -1014,6 +1014,9 @@ export function createEditor(root, opts = {}) {
   // The block a --- or ``` just made the caret land in. A writer types Return after them out of Markdown habit, and
   // that Return is already done: it doesn't add an empty line under the rule or start the code with one.
   let fresh = null;
+  // The code block ``` just made: a language's name typed as its first line, then Return, is its language (```ts).
+  let fenced = null;
+  const LANGS = new Set("js ts jsx tsx javascript typescript mjs py python rb ruby go golang rust rs java c cpp c++ cs csharp php sh bash zsh shell console sql json jsonc yaml yml toml html css scss less md markdown xml svg swift kotlin kt r lua perl dart diff text txt plaintext mermaid math latex tex graphql dockerfile makefile ini csv vue svelte elixir haskell scala clojure powershell ps1 objc".split(" "));
   function shortcut(b, off) {
     if (!isText(b) || b.type === "footnote") return false;
     const before = textOf(b).slice(0, off);
@@ -1031,7 +1034,7 @@ export function createEditor(root, opts = {}) {
       } else if (type === "code") {
         Object.assign(b, { type: "code", text: readText(rest), lang: "" }); delete b.inl; dirty(b);
         draw(b); reconcile(); caret(b.id, 0);
-        if (!b.text) fresh = b.id;
+        if (!b.text) fresh = fenced = b.id;
       } else {
         b.inl = rest;
         setBlockType(b, type, extra || {});
@@ -1164,6 +1167,15 @@ export function createEditor(root, opts = {}) {
         e.preventDefault();
         if (fresh === b.id && sel.collapsed && sel.a.off === 0 && !(b.type === "code" ? b.text : textOf(b))) { fresh = null; return; }
         fresh = null;
+        if (fenced === b.id && b.type === "code" && !b.lang && sel.collapsed && sel.a.off === (b.text || "").length && LANGS.has((b.text || "").trim().toLowerCase())) {
+          fenced = null;
+          remember(true);
+          b.lang = b.text.trim(); b.text = ""; dirty(b); draw(b); caret(b.id, 0);
+          changed();
+          say(`Code in ${b.lang}`);
+          return;
+        }
+        if (fenced !== b.id || (b.text || "").includes("\n")) fenced = null;
         if (sel.collapsed && !sel.a.cell && b.type !== "code") autoLink(b, sel.a.off, sel.a.off);
         remember(true);
         if (!sel.collapsed) deleteSelection(sel);

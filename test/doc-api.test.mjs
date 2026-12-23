@@ -468,3 +468,10 @@ test("an agent's find that starts or ends inside a bold mark is refused, and a f
   assert.equal(applyEdit(md, { find: "Analytics", replace: "Data" }), "# Team\n\nThe **Brindlewood Data** team and Brindlewood staff.\n");
   assert.equal(applyEdit(md, { find: "Brindlewood", replace: "Q", all: true }), "# Team\n\nThe **Q Analytics** team and Q staff.\n");
 });
+
+test("an agent's append goes in before the footnotes at the end, and its own footnotes after them", async () => {
+  const { applyEdit } = await import("../viewer/doc-edits.js");
+  assert.equal(applyEdit("Text[^1].\n\n[^1]: Note.\n", { append: "## More\n\nNew words[^2].\n\n[^2]: Second." }), "Text[^1].\n\n## More\n\nNew words[^2].\n\n[^1]: Note.\n\n[^2]: Second.\n");
+  assert.equal(applyEdit("Text[^1].\n\n[^1]: Note.\n", { append: "[^1]: Note again." }), "Text[^1].\n\n[^1]: Note.\n\n[^1]: Note again.\n");
+  assert.equal(applyEdit("Text.\n", { append: "More." }), "Text.\n\nMore.\n");
+});

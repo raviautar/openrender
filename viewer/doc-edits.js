@@ -246,7 +246,13 @@ export function applyEdit(md, e) {
   }
   if ("append" in e) {
     if (typeof e.append !== "string") throw new EditError("append is the Markdown to add at the end");
-    blocks.push(...parseDoc(e.append));
+    // (before the footnotes at the end: they stay the end)
+    let at = blocks.length;
+    while (at > 0 && blocks[at - 1].type === "footnote") at--;
+    if (at === 0) at = blocks.length;
+    const add = parseDoc(e.append);
+    blocks.splice(at, 0, ...add.filter((b) => b.type !== "footnote"));
+    blocks.push(...add.filter((b) => b.type === "footnote"));
     return serializeDoc(blocks);
   }
   throw new EditError(`unknown edit ${JSON.stringify(Object.keys(e))}: use {find, replace}, {after_heading, insert}, {replace_section, markdown}, {move_section, before or after}, {fill, markdown} or {append}`);
