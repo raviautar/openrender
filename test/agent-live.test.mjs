@@ -332,3 +332,26 @@ test("in the dashboard's own page the changed figure is outlined, and the outlin
   for (let i = 0; i < 100 && w.document.querySelector("[data-source]").classList.contains("oa-agent"); i++) await tick(30);
   assert.equal(w.document.querySelector("[data-source]").classList.contains("oa-agent"), false);
 });
+
+test("See what changed on a deck: each slide of a change has its own Undo, which takes back that slide alone", async () => {
+  const a = await post("/api/artifacts", { type: "slides", title: "Talk" });
+  const base = `/api/artifacts/${a.id}`;
+  const r = await post(`${base}/deck/ops`, { ops: [{ op: "slide.add", html: "<h1>One</h1>" }, { op: "slide.add", html: "<h1>Two</h1>" }] });
+  const [s1, s2] = r.deck.slides.slice(-2);
+  clock += 10 * 60000;
+  await post(`${base}/deck/ops`, { ops: [{ op: "slide.html", slide: s1.id, html: "<h1>One by the agent</h1>" }, { op: "slide.html", slide: s2.id, html: "<h1>Two by the agent</h1>" }], as: "agent", name: "Claude" });
+  const words = async (s) => (await (await realFetch(`${S.url}${base}/files/project/${s.file}`)).text()).match(/<h1>([^<]*)<\/h1>/)[1];
+  for (const x of document.querySelectorAll(".al-card, dialog")) x.remove();
+  const L = initAgentLive({ id: a.id, type: "slides" });
+  await until(() => L._live, "the page");
+  await L.load();
+  L._live.load({ now: new Date().toISOString(), writing: [], changes: L._live.changes }); L.onEvent({ state: "noop", change: null }); await tick();
+  fire(await until(() => document.querySelector('.al-card [data-al="look"]'), "the card"), "click");
+  const d = await until(() => { const x = document.querySelector("dialog.al-look"); return x?.querySelector("[data-part]") && x; }, "the list");
+  const parts = [...d.querySelectorAll("[data-part]")];
+  assert.equal(parts.length, 2, d.innerHTML);
+  assert.ok(parts.every((b) => / only$/.test(b.getAttribute("aria-label"))));
+  fire(parts[1], "click");
+  for (let i = 0; i < 100 && (await words(s2)) !== "Two"; i++) await tick(30);
+  assert.deepEqual([await words(s1), await words(s2)], ["One by the agent", "Two"]);
+});

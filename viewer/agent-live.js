@@ -550,7 +550,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   // ---------- undoing
 
   // True when it was undone. Later edits in the same place are asked about, one by one; nothing is undone meanwhile.
-  async function post(c, { put = false } = {}) {
+  // only: the names of the places to take back (a slide's or board's file, a note), the rest of the change stays.
+  async function post(c, { put = false, only = null } = {}) {
     if (busy) return false;
     busy = true;
     render();
@@ -559,7 +560,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       let overlaps = null, again = false;
       for (;;) {
         try {
-          const r = await req("POST", `/changes/${enc(c.id)}/undo`, { client: CLIENT, ...(overlaps ? { overlaps } : {}) });
+          const r = await req("POST", `/changes/${enc(c.id)}/undo`, { client: CLIENT, ...(overlaps ? { overlaps } : {}), ...(only ? { only } : {}) });
           const said = r.unchanged ? (put ? "Nothing was left to put back" : "Nothing was left of it to undo") : r.notes?.length ? r.notes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ") : r.kept?.length ? `Undone, except what was edited since: ${clip(r.kept.join(", "), 120)}` : null;
           if (said) toast(said, { ms: 6000 });
           return true;
@@ -633,6 +634,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (!b) return;
       if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
       else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); out.go(p); }
+      else if (b.dataset.part) { const p = parts[Number(b.dataset.part)], c = L.changes[at]; d.close(); await post(c, { only: [placeName(p)] }); }
       else if (b.dataset.do) {
         const c = L.changes[at];
         d.close();
@@ -640,6 +642,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       }
     });
     let parts = [];
+    // A part that can be taken back alone: a slide, board, note or item of a change with more than one.
+    const placeName = (p) => p.file || p.board || p.note || p.item || null;
+    const alone = (c, p) => undo && !c.undone && !c.lost && !c.first && parts.length > 1 && !!placeName(p);
     const text = (p) => {
       // A doc's words as they read (p.shown), not their Markdown; only their look changed: said so.
       const before = p.shown ? p.shown.before : p.before, after = p.shown ? p.shown.after : p.after;
@@ -671,7 +676,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (L.changes[at]?.id !== c.id) return;
       parts = full.parts || [];
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${alone(c, p) ? `<button type="button" class="text-btn" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" data-tip="The rest of this change stays">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();

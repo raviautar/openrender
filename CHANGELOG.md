@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- See what changed has an Undo beside each slide, board or note of an agent's change: it takes back that one alone and leaves the rest of the change (a deck's eight slides no longer go back all at once to undo one).
 - An agent's chart on a slide is a real chart: an empty `<svg data-oa-chart>` with its numbers, or with a sheet's range (`from: {sheet, range}`), is drawn for it by add_slide, write_slide, deck_ops and edit_file, so PowerPoint out has a chart with its data and the page's Edit chart opens it. A new deck's how says so (nothing added to the tool list).
 - A slide's chart drawn from a sheet says when the sheet no longer has its numbers: a quiet line over the slide names the chart, the sheet and what differs (Oct, Waiting list: 183 → 190), with Draw it again (Undo takes it back) and ×; get_deck tells an agent the same, and the same empty tag draws it again.
 - list_comments gives the words a slide comment was put on, not only its point, so an agent works it in on the right line.
