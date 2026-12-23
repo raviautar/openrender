@@ -75,7 +75,8 @@ export function createGrid(G, stage) {
       const w = (m && m.hidden) || folded.cols.has(c) ? 0 : (m && m.w) || DEFAULT_W;
       colX[c + 1] = colX[c] + w;
     }
-    const fr = Math.min(S.frozen?.rows || 0, nRows), fc = Math.min(S.frozen?.cols || 0, nCols);
+    // At most what a screen holds stays put (lib/xlsx.mjs leaves more out of a file); more would draw every row of it.
+    const fr = Math.min(S.frozen?.rows || 0, nRows, 200), fc = Math.min(S.frozen?.cols || 0, nCols, 50);
     const merges = (S.merges || []).map(parseRange).filter(Boolean);
     L = { sid: G.sid, nRows, nCols, rowY, colX, fr, fc, frH: rowY[fr], fcW: colX[fc], merges };
     spacer.style.width = (HW + colX[nCols] + 200) + "px";
