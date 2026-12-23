@@ -1,6 +1,8 @@
 // A design's notes as agents give them (add_note, update_note, design_ops): which fields each kind has (viewer/notes.js
 // draws them), and what those are in canvas.json. A field a kind doesn't have is refused, or left aside and said.
 
+import { retype } from "../viewer/canvas-ops.js";
+
 export const STICKY_FILLS = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
 export const NOTE_KINDS = ["sticky", "title", "arrow", "line", "rect", "oval", "pen", "image"];
 
@@ -31,12 +33,12 @@ export function noteSet(kind, given, was, fail, more = [], aside = null) {
     if (v === undefined) continue;
     if (!takes.includes(k)) {
       if (v === null) continue;
-      (aside || fail)(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}`);
+      (aside || fail)(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}${k === "css" ? (drawn ? ". Its outline is color and width" : '. For an outline, kind "rect" with color and width') : ""}`);
       continue;
     }
     if (v === null && (NEEDS[kind].includes(k) || k === "page")) fail(`${k} can't be taken off ${kindName(kind)}`);
     if (v !== null && NUMS.includes(k) && !isNum(v)) fail(`${k} must be a number`);
-    if (k === "fill" && v !== null && kind === "sticky" && !STICKY_FILLS.includes(v)) fail(`a sticky's fill is one of ${STICKY_FILLS.join(", ")}`);
+    if (k === "fill" && v !== null && kind === "sticky" && !STICKY_FILLS.includes(v) && !/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v)) fail(`a sticky's fill is one of ${STICKY_FILLS.join(", ")}, or a colour as #rrggbb`);
     if (drawn && (k === "color" || k === "width")) {
       const name = k === "color" ? "stroke" : "stroke-width";
       styled = true;
@@ -49,6 +51,20 @@ export function noteSet(kind, given, was, fail, more = [], aside = null) {
   }
   if (styled) set.css = Object.keys(css).length ? css : null;
   return set;
+}
+
+// What given sets on note n, where given may name another kind (sticky, title, rect, oval turn into each other in place,
+// keeping its id, so its comments and the arrows stuck to it stay). more(kind): fields every kind has too.
+// -> {kind: the kind it has after, set}
+export function changeSet(n, given, fail, more = () => [], aside = null) {
+  const kind = kindOf(n), { kind: want, ...rest } = given;
+  const to = want == null ? kind : want === "title" ? "title1" : want;
+  if (to === kind) return { kind, set: noteSet(kind, rest, n, fail, more(kind), aside) };
+  const base = retype(n, to);
+  if (!base) fail(`only a sticky, a title, a rect and an oval turn into each other, not ${kindName(kind)} into ${kindName(to)}`);
+  const was = { ...n };
+  for (const [k, v] of Object.entries(base)) { if (v === null) delete was[k]; else was[k] = v; }
+  return { kind: to, set: { ...base, ...noteSet(to, rest, was, fail, more(to), aside) } };
 }
 
 // A new note of a kind, from what was given: what is left out or null gets its usual.

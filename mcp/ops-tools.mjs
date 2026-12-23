@@ -11,7 +11,7 @@ import { randomId, applyInPlace, pageOfItem, OpError, BLANK_BOARD } from "../vie
 import { applyDeckOps, liftAside } from "../viewer/deck-ops.js";
 import { contentHash } from "../lib/base.mjs";
 import { isStale, staleText, unreadText } from "./seen.mjs";
-import { noteSet, newNote, checkNote, ends, kindOf, NOTE_KINDS } from "./notes.mjs";
+import { noteSet, newNote, checkNote, ends, kindOf, changeSet, NOTE_KINDS } from "./notes.mjs";
 import { boardIn, pageIn, pick, listed } from "./parts.mjs";
 import { say } from "./say.mjs";
 
@@ -95,6 +95,15 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
   async function design_ops({ id: aid, ops: list }) {
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
     const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
+    // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
+    // the first such move; placed: what the batch put somewhere itself, which stays where it was put).
+    const moved = new Map(), placed = new Set();
+    const placing = (what, key, item, set, i) => {
+      if (!("x" in set || "y" in set)) return;
+      placed.add(`${what}:${key}`);
+      const dx = (set.x ?? item.x) - item.x, dy = (set.y ?? item.y) - item.y;
+      if (item.group && !("group" in set) && (dx || dy) && !moved.has(item.group)) moved.set(item.group, { dx, dy, i });
+    };
     await walk(list, DESIGN, "design_ops", ToolError, async (op, name, fail, i) => {
       const put = (o) => { let r; try { r = applyInPlace(c, o, ctx); } catch (e) { if (e instanceof OpError) fail(e.message.replace(/^op 1 \([^)]*\): /, "")); throw e; } sent.push(o); from.push(i); return r; };
       const note = (nid) => (typeof nid === "string" && Object.hasOwn(c.notes, nid) ? c.notes[nid] : fail(`no note ${JSON.stringify(nid)}; get_canvas shows them`, false));
@@ -145,13 +154,15 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
             if (v === null && ["x", "y", "w", "h", "page"].includes(k)) fail(`${k} can't be taken off a board`);
             set[k === "interactive" ? "is_interactive" : k] = k === "page" ? pageIn(c.pages, v, (m) => fail(m, false)) : k === "locked" && v === false ? null : v;
           }
+          placing("board", file, c.boards[file], set, i);
           return update({ op: name, file, set }, c.boards[file], "board", file);
         }
         case "note.update": {
-          const n = note(op.id), kind = kindOf(n), set = ends(noteSet(kind, op.set, n, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
+          const n = note(op.id), { kind, set: given } = changeSet(n, op.set, (m) => fail(m, false), also), set = ends(given, c, (m) => fail(m, false));
           if (set.page != null) set.page = pageIn(c.pages, set.page, (m) => fail(m, false));
           if (!Object.keys(set).length) fail("there is nothing to change in it");
           checkNote(kind, { ...n, ...set }, (m) => fail(m, false));
+          placing("note", op.id, n, set, i);
           return update({ op: name, id: op.id, set }, n, "note", op.id);
         }
         case "note.add": {
@@ -230,6 +241,17 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
         }
       }
     });
+    for (const [g, { dx, dy, i }] of moved) {
+      const along = [], stuck = [];
+      for (const [what, all] of [["board", c.boards], ["note", c.notes]]) for (const [key, it] of Object.entries(all)) {
+        if (it.group !== g || placed.has(`${what}:${key}`)) continue;
+        if (it.locked) { stuck.push(key); continue; }
+        const set = { x: it.x + dx, y: it.y + dy, ...(what === "note" && it.x2 != null ? { x2: it.x2 + dx, y2: it.y2 + dy } : {}) };
+        const o = what === "board" ? { op: "board.update", file: key, set } : { op: "note.update", id: key, set };
+        applyInPlace(c, o, ctx); sent.push(o); from.push(i); along.push(key);
+      }
+      if (along.length) said.push(`moved with its group: ${listed(along)}${stuck.length ? `; locked, so left where they were: ${listed(stuck)}` : ""}`);
+    }
     // A line and what it is stuck to on different pages afterwards: that end lets go, as on the page.
     const away = (cv, n, end) => { const t = /^([nb]):(.+)$/.exec(n?.[end] || ""), it = t && (t[1] === "b" ? cv.boards : cv.notes)[t[2]]; return !!it && pageOfItem(cv, it) !== pageOfItem(cv, n); }, freed = [];
     for (const [nid, n] of Object.entries(c.notes)) {

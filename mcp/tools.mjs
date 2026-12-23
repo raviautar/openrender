@@ -12,7 +12,7 @@ import { replacedList } from "../lib/unseen-words.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isUtf8 } from "node:buffer";
 import { shown } from "./show-file.mjs";
-import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, kindOf as noteKind } from "./notes.mjs";
+import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, changeSet, kindOf as noteKind } from "./notes.mjs";
 import { boardIn, pageIn, slideIn, pick } from "./parts.mjs";
 import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools } from "./ops-tools.mjs";
@@ -803,8 +803,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const { c, a } = await loadCanvas(args.id);
       const n = c.notes[args.note];
       if (!n) throw new ToolError(`no note ${args.note}`);
-      const { id: _id, note: _note, ...given } = args, kind = noteKind(n), aside = [];
-      const set = ends(noteSet(kind, given, n, refuse, [], (m) => aside.push(m)), c, refuse);
+      const { id: _id, note: _note, ...given } = args, aside = [];
+      const { kind, set: changed } = changeSet(n, given, refuse, () => [], (m) => aside.push(m)), set = ends(changed, c, refuse);
       if (set.page != null) set.page = pageFor(c, set.page);
       if (!Object.keys(set).length) throw new ToolError(aside.join("; ") || "nothing to change");
       const merged = { ...n };
@@ -945,10 +945,18 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (aid) q.set("id", aid);
       const list = await client.call("GET", `/api/comments?${q}`);
       // Two agents on the same comments do everything twice, or over each other.
-      const me = as().name, busy = [];
+      const me = as().name, busy = [], ago = (at) => Math.max(1, Math.round((Date.now() - Date.parse(at)) / 1000)), lately = (at) => Date.now() - Date.parse(at) < 3 * 60000;
       for (const a of [...new Set(list.map((t) => t.artifact?.id ?? t.artifact).filter(Boolean))].slice(0, 6)) {
-        const c = (await client.call("GET", `/api/artifacts/${enc(a)}/agent`).catch(() => null))?.changes?.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && Date.now() - Date.parse(x.at) < 3 * 60000);
-        if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${Math.max(1, Math.round((Date.now() - Date.parse(c.at)) / 1000))} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
+        const ch = await client.call("GET", `/api/artifacts/${enc(a)}/agent`).catch(() => null), changes = ch?.changes || [];
+        // Another agent, or one of the same name writing right now. One of the same name that has stopped is this agent
+        // before it reconnected: its changes are its own.
+        const writing = new Set((ch?.writing || []).map((w) => w.change));
+        const c = changes.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && lately(x.at) && (x.agent.name !== me || writing.has(x.id)));
+        if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${ago(c.at)} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
+        // A person who changed it since this agent last did, on this connection or before it reconnected.
+        const mine = changes.find((x) => x.mine || x.agent.kind === "agent" && x.agent.name === me && !writing.has(x.id))?.at, v = (await client.call("GET", `/api/artifacts/${enc(a)}/versions`).catch(() => null)) || [];
+        const p = Array.isArray(v) && v.find((x) => x.author?.kind === "person" && x.changes !== "First version" && lately(x.at) && (!mine || Date.parse(x.at) > Date.parse(mine)));
+        if (p) busy.push(`${p.author.name === "You" ? "The user" : p.author.name} changed ${a} ${ago(p.at)} s ago (${p.changes || "something"}): read what you change again first.`);
       }
       // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
       if (!list.length && status === "open") {

@@ -10,8 +10,8 @@
 // line up a selection, ⇧⌥H ⇧⌥V space it out, and the bar above several things aligns, spaces out evenly and groups them.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, placeUnder, barLeft, onPanels, keyboardUp, shownBottom } from "./ui.js";
-import { randomId, BLANK_BOARD, relinkNames } from "./canvas-ops.js";
-import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
+import { randomId, BLANK_BOARD, relinkNames, retype, BOX_KINDS } from "./canvas-ops.js";
+import { drawNote, noteBox, kindOf, penPoints, strokeWidth, textStyle, boxStyle, isBox, FILL, FILL_NAMES, stickyFill, PEN_STROKE, PEN_WIDTH, LABEL_PAD } from "./notes.js";
 import { pressed as keysOf, modOf, bracketOf } from "./keys.js";
 import { inRows } from "./walk.js";
 import { duplicateSpot, distributeMoves } from "./board-edits.js";
@@ -1087,7 +1087,7 @@ export function initEdit(D) {
           `<button type="button" class="icon-btn" data-b="italic" aria-pressed="${!!n.italic}" aria-label="Italic" data-tip="Italic">${icon("italic", 16)}</button>`,
           `<button type="button" class="icon-btn" data-b="ink" aria-haspopup="menu" aria-label="Text colour" data-tip="Text colour"><span class="ink-a" style="--ink:${esc((worded ? n.ink : n.color) || "currentColor")}">A</span></button>`,
         );
-        if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${FILL[n.fill] || FILL.yellow}"></span></button>`);
+        if (kind === "sticky") parts.push(`<button type="button" class="icon-btn" data-b="fill" aria-haspopup="menu" aria-label="Colour" data-tip="Colour"><span class="swatch" style="background:${esc(stickyFill(n.fill))}"></span></button>`);
         parts.push('<span class="sep"></span>');
         if (!worded) parts.push(lockBtn, `<button type="button" class="icon-btn" data-b="comment" aria-label="Comment" data-tip="Comment">${icon("comment", 16)}</button>`);
       }
@@ -1210,7 +1210,12 @@ export function initEdit(D) {
         break;
       }
       case "ink": if (isBox(n)) colourPop(anchor, n.ink, (v) => setNotes({ ink: v }, "Text colour")); else swatchPop(anchor, INKS, n.color || "", (v) => setNotes({ color: v || null }, "Text colour")); break;
-      case "fill": swatchPop(anchor, FILL_NAMES.map((f) => [cap(f), f]), n.fill || "yellow", (v) => setNotes({ fill: v === "yellow" ? null : v }, "Colour"), (v) => FILL[v]); break;
+      case "fill": {
+        // the sticky colours, and any other as #rrggbb
+        const set = (v) => setNotes({ fill: v === "yellow" || !v ? null : v }, "Colour");
+        colourPop(anchor, stickyFill(n.fill), set, { soft: [FILL_NAMES.map((f) => [cap(f), f]), n.fill || "yellow", set] });
+        break;
+      }
       case "shapefill": {
         const set = (v) => setNotes({ fill: v, color: null }, "Fill"), fill = n.fill ?? n.color ?? null;
         colourPop(anchor, FILL[fill] || fill, (v) => set(v || "transparent"), { none: true, soft: [SHAPE_FILLS, fill, set] });
@@ -1691,15 +1696,28 @@ export function initEdit(D) {
     return { label: "Group", icon: "group", hint: K("⌘G"), disabled: keys.length < 2, onSelect: group };
   }
 
+  // A sticky, a text, a rectangle or an oval turned into another in place: its comments and arrows stay on it.
+  function turnItem() {
+    const notes = [...E.sel].filter((k) => keyType(k) === "note").map((k) => [keyName(k), S.data.notes[keyName(k)]]).filter(([, n]) => n);
+    if (!notes.length || notes.length !== E.sel.size || !notes.every(([, n]) => BOX_KINDS.includes(kindOf(n)) && !n.locked)) return null;
+    const turn = (to) => {
+      const ops = notes.filter(([, n]) => kindOf(n) !== to).map(([id, n]) => ({ op: "note.update", id, set: retype(n, to, noteBox(n, D.noteEl(id))?.h) }));
+      if (ops.length) D.commit(ops, { label: "Turn into" });
+    };
+    return { label: "Turn into", icon: "shape", items: [["Sticky", "sticky"], ["Text", "title1"], ["Rectangle", "rect"], ["Oval", "oval"]]
+      .map(([label, to]) => ({ label, disabled: notes.every(([, n]) => kindOf(n) === to), onSelect: () => turn(to) })) };
+  }
+
   function noteItems() {
     if (D.readOnly) return [{ label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy }];
-    const locked = [...E.sel].every(isLocked);
+    const locked = [...E.sel].every(isLocked), turn = turnItem();
     return [
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: !hasClip(), onSelect: () => pasteWhenCopied() },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), onSelect: duplicate },
       { label: locked ? "Unlock" : "Lock", icon: locked ? "unlock" : "lock", hint: K("⇧⌘L"), onSelect: toggleLock },
       groupItem(),
+      ...(turn ? [turn] : []),
       "-",
       { label: "Move to page", icon: "layers", items: pageItems() },
       { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
