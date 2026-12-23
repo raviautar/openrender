@@ -17,7 +17,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
 5. `look_at {id}` (`params` too), and `width: 390` for a phone. A check says nothing of how it looks.
 
-New numbers next week: `upload_dashboard_file` the new file, then `update` `datasets/<id>` with `{"source": {"url": "<the new url>"}}`. Keep the columns' names.
+New numbers next week: `upload_dashboard_file` the new file, then `update` `datasets/<id>` with `{"source": {"url": "<the new url>"}}`. Keep the columns' names. An export that adds to the ones before (yesterday's rows, a week's): upload it and add `{url, name}` to the source's `more` (read `source.more` first and write the whole list), with `key` the columns that tell a row apart (`["date", "project"]`): a row sent again, corrected, takes the earlier one's place. Never copy rows into `data/` for this.
 
 ## The documents
 
@@ -39,7 +39,7 @@ The person edits too. Read with `get_dashboard` what you replace; when it change
 
 | kind | Fields | Notes |
 | --- | --- | --- |
-| `file` | `url, name, format` (csv, tsv, json, text) | `upload_dashboard_file` gives the url (`/_blob/<hash>`). CSV splits on whichever of comma, semicolon or tab the header has most; cells are text, an empty cell null (see Numbers and dates). |
+| `file` | `url, name, format` (csv, tsv, json, text), `more?`, `key?` | `upload_dashboard_file` gives the url (`/_blob/<hash>`). `more: [{url, name}]` are later files of the same rows, read after it; with `key`, a later row with the same key takes the earlier one's place, and the source says how many did. CSV splits on whichever of comma, semicolon or tab the header has most; cells are text, an empty cell null (see Numbers and dates). |
 | `sheet` | `artifact, sheet?, range?` | Live rows from an OpenRender sheet, values worked out: the first row names the columns, numbers stay numbers, a date comes as the sheet shows it: give its column the format `yyyy-mm-dd`. `range` is best a table (its name or id) or a named range: those follow when rows or columns come and go. An address like A1:C10 doesn't, unless `columns` lists the names it starts with: then it is found by them; `labels` does that for loose cells, `[{"text": "Target", "at": [0, 0], "value": [0, 1]}]` counted from the range's first cell. |
 | `url` | `url, format?` (json, csv), `headers?` | Fetched on the server: http and https only, 15 s, 5 MB, no redirect to another scheme, and `headers` stay with the host they were written for. Private and local addresses are refused unless the host is in `OPENRENDER_DATA_HOSTS`. JSON rows are a list of flat objects, bare or under `rows`, `data` or `results`; anything else loads as a value for a loader. |
 | `sqlite` | `file, query` | Read-only, on a file under `OPENRENDER_DATA_SQL_DIR`: one `SELECT` or `WITH` statement. Needs Node 22.13 or newer. |
@@ -63,7 +63,7 @@ Start with `<meta name="dash-one-writer">`. One writer per part: words you know 
 
 Scripts get `d3` and `dash`:
 
-- `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error.
+- `dash.data(id)` gives `{status, data, columns, message, refreshing, truncated, came}`; status is `ok`, `loading`, `error` or `missing`. Draw each: a skeleton while loading, the message on an error. `came` is when a file source's rows came in (ISO time): say it beside the last day the numbers cover.
 - `dash.calc(id, {inputs: [ids], fn(...inputs), title, description})` works out rows or one value once its inputs (datasets, other calcs) are loaded (`fn` gets their `data`), and again when they or the filters `fn` reads change. `dash.data(id).data` is what it gave; Sources lists it with its code. Put every number you work out in a calc, not in a drawing, and name every source it reads in `inputs`.
 - `dash.loader(id, {description, fn(value)})` makes rows of an answer that isn't rows. One that nothing reads fails the check.
 - `dash.draw(name, fn(el) | {mount, update, unmount})` fills each `data-draw="name"` element. It reruns when what it read, the filters or the element's width change. A drawing in a `hidden` part waits until shown.
