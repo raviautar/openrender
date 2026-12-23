@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A deck imported from PowerPoint opens straight away and says in one quiet line what differs from the file (a font this computer may not have, a part left out), with the slide to go to; the × puts it away. Only when something differs. Its section slides (PowerPoint's Section Header) become sections, named by their titles, shown over their first slide in the strip and as headed rows in the grid; a file with sections of its own keeps those.
 - Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. While you type, a tap elsewhere in the words puts the cursor there and you go on typing, instead of the typing ending. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
 - Sheets on a phone: the keyboard's Done saves what you typed in a cell right away; before, it stayed unsaved on the phone until you tapped another cell or came back to the page. Held sideways, the keyboard leaves only a thin strip of the page, so the formula bar moves up into it while you type, with the cell's name and your words.
 - Opening a search hit on a phone shows the match with the keyboard down, instead of raising the keyboard over it.
