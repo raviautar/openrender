@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a phone, a design's or a slide's element bar (text style, bold, colour, lists, align, link, lock, Comment, Properties) fits the screen: what doesn't fit goes to a second row instead of running off the right edge, and the list and align buttons have their arrow beside the icon again. A design system's rows keep their own buttons (usage note, Comment, Delete) at the card's right edge while a wide table scrolls under them.
 - Version history of a doc counts a version's changes in its list the way its compare bar does (a line that came back with a word changed is one changed line), so the two no longer disagree.
 - A doc out to Word and back in keeps its code blocks' languages and how many heading levels its contents list shows.
 - In a doc, ```ts then Return makes a code block in ts (a language's name typed as the new block's first line is its language, not a line of code), and an agent's append goes in before the footnotes at the end instead of after them.

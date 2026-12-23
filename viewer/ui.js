@@ -462,7 +462,9 @@ export function shownRight() {
   return right;
 }
 // The left of a selection's bar, w wide and wanted at x, on the stage: in sight beside a side panel.
-export const barLeft = (x, w, stage) => Math.max(8, Math.min(Math.min(stage.clientWidth, shownRight() - stage.getBoundingClientRect().left) - w - 8, x));
+export const barLeft = (x, w, stage) => Math.max(8, Math.min(barRoom(stage) + 8 - w, x));
+// How wide a selection's bar may be on the stage: a bar wider than that (a phone's) wraps to a second row.
+export const barRoom = (stage) => Math.min(stage.clientWidth, shownRight() - stage.getBoundingClientRect().left) - 16;
 // fn runs when a side panel opened or closed. (Not for a toast or a menu, which are put in the page too.)
 export function onPanels(fn) {
   let right = null;
