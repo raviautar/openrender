@@ -29,6 +29,7 @@ test("nothing extra on the page until one is picked; then one bar says how many"
   assert.equal(P.$$("#results .pick").length, ALL);
   assert.ok(!bar() || bar().hidden, "no bar before anything is picked");
   assert.ok(!P.$("#results").classList.contains("picking"));
+  assert.ok(P.$("#restore-all").hidden && P.$("#empty-trash").hidden, "the Trash's own buttons stay in the Trash");
   P.click(box("Bravo"));
   assert.deepEqual(picked(), ["Bravo"]);
   assert.ok(!bar().hidden);

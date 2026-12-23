@@ -61,3 +61,31 @@ test("delete several for good: asked once, with how many; Cancel keeps them", as
   assert.equal((await P.call("GET", "/api/trash")).length, 3);
   assert.ok(!P.$$(".toast").some((t) => t.textContent.startsWith("Deleted 2") && t.querySelector(".toast-action")), "no Undo for good");
 });
+
+test("Restore all brings the whole Trash back (Undo puts it back); Empty trash asks once, with how many, and only on a click", async () => {
+  await until(() => P.titles().length === 3 && !P.$("dialog[open]"), "the Trash");
+  assert.ok(!P.$("#restore-all").hidden && !P.$("#empty-trash").hidden);
+  P.click(P.$("#restore-all"));
+  await until(() => toastSays(/^Restored 3 renders/), "one toast");
+  await until(() => P.titles().length === 0, "an empty Trash");
+  assert.ok(P.$("#restore-all").hidden && P.$("#empty-trash").hidden, "nothing to empty");
+  P.click(P.$$(".toast-action").pop());
+  await until(() => P.titles().length === 3, "them back in the Trash");
+  // Nothing goes by itself: the page drawn again, an event, a while later.
+  P.W.es.forEach((x) => x.onmessage?.({ data: JSON.stringify({ type: "changed" }) }));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal((await P.call("GET", "/api/trash")).length, 3);
+  P.click(P.$("#empty-trash"));
+  let d = P.$$("dialog.oa-dialog");
+  assert.equal(d.length, 1);
+  assert.match(d[0].textContent, /Empty the Trash\?/);
+  assert.match(d[0].textContent, /All 3 renders in it are deleted for good/);
+  P.click(button(d[0], "Cancel"));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal((await P.call("GET", "/api/trash")).length, 3);
+  P.click(P.$("#empty-trash"));
+  P.click(button(P.$("dialog.oa-dialog"), "Delete all 3"));
+  await until(() => toastSays(/^Deleted 3 renders for good/), "the toast");
+  assert.equal((await P.call("GET", "/api/trash")).length, 0);
+  await until(() => P.titles().length === 0 && P.$("#empty-trash").hidden, "an empty Trash");
+});

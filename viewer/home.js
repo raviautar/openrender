@@ -220,6 +220,7 @@ function renderResults() {
   // Nothing is said to be missing while the words inside are still being looked through.
   empty.hidden = !S.loaded || list.length > 0 || (asking && (!S.found || S.asking));
   $("#trash-note").hidden = !TRASH || !list.length;
+  if (TRASH) { $("#restore-all").hidden = $("#empty-trash").hidden = !S.trash.length; $("#restore-all").disabled = $("#empty-trash").disabled = S.busy; }
   if (!empty.hidden) empty.innerHTML = emptyText();
   if (held?.id && held.what && document.activeElement !== at) box.querySelector(`[data-id="${CSS.escape(held.id)}"]`)?.querySelector(held.what)?.focus({ preventScroll: true });
   // What a search, a filter or another folder left is said as a number, not read out whole.
@@ -886,7 +887,8 @@ async function batch(fn) {
   if (S.busy) return;
   S.busy = true;
   renderBar();
-  try { await fn(); } finally { S.busy = false; renderBar(); }
+  if (TRASH) $("#restore-all").disabled = $("#empty-trash").disabled = true;
+  try { await fn(); } finally { S.busy = false; renderBar(); if (TRASH) $("#restore-all").disabled = $("#empty-trash").disabled = false; }
 }
 const tell = (o, more = {}) => toast(o.text, o.error ? { error: true, ms: 8000 } : more);
 
@@ -972,12 +974,12 @@ async function restoreMany(list) {
 }
 
 // For good: asked once, with how many, and never undone.
-async function purgeMany(list) {
+async function purgeMany(list, { all = false } = {}) {
   const files = list.reduce((n, a) => n + (a.files || 0), 0), one = list.length === 1;
   const ok = await confirmDialog({
-    title: `Delete ${named(list)} for good?`,
-    body: `${one ? "It's" : "They're"} gone for good, with ${one ? "its" : "their"} versions and comments.${files ? ` The ${many(files, "file")} ${one ? "it keeps" : "they keep"} ${files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
-    confirm: one ? "Delete for good" : `Delete ${list.length} for good`, danger: true,
+    title: all ? "Empty the Trash?" : `Delete ${named(list)} for good?`,
+    body: `${all ? (one ? `“${list[0].title}” is deleted` : `All ${list.length} renders in it are deleted`) : one ? "It's gone" : "They're gone"} for good, with ${one ? "its" : "their"} versions and comments.${files ? ` The ${many(files, "file")} ${one ? "it keeps" : "they keep"} ${files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
+    confirm: all ? (one ? "Empty trash" : `Delete all ${list.length}`) : one ? "Delete for good" : `Delete ${list.length} for good`, danger: true,
   });
   if (!ok) return;
   await batch(async () => {
@@ -987,6 +989,13 @@ async function purgeMany(list) {
     tell(outcome("Deleted", r, " for good"));
     await refresh();
   });
+}
+
+// The whole Trash: back out without a question (Undo puts them back in), or emptied after one that says how many.
+function bindTrash() {
+  if (!TRASH) return;
+  $("#restore-all").addEventListener("click", () => { if (S.trash.length) restoreMany([...S.trash]); });
+  $("#empty-trash").addEventListener("click", () => { if (S.trash.length) purgeMany([...S.trash], { all: true }); });
 }
 
 function bindPicks() {
@@ -1160,6 +1169,7 @@ function bind() {
   addEventListener("popstate", () => goPlace(location.href, false));
   bindDrops();
   bindPicks();
+  bindTrash();
   bindPalette(() => ({}));
 
   $("#btn-new").addEventListener("click", (e) => newMenu(e.currentTarget, "right"));
