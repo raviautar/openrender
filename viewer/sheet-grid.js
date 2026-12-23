@@ -11,6 +11,8 @@
 
 import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, foldedLines } from "./sheet-ops.js";
+import { fitNumber } from "./sheet-fit.js";
+import { isDateFormat } from "./sheet-format.js";
 
 export const HH = 24, HW = 46;          // header height, row-number width
 export const REF_COLORS = ["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
@@ -488,18 +490,25 @@ export function createGrid(G, stage) {
       }
       if (clipW > w - 1) { ctx.fillStyle = theme.bg; ctx.fillRect(x + w, y + 1, clipW - w, h - 2); ctx.fillStyle = cf?.color || shown.color || st.color || theme.ink; }
     }
-    // a number too wide for its cell shows ###
     // in General format a long number loses decimals to fit, as in any spreadsheet
     if (isNum && tw > w - 2 * pad && (!shown.fmt || shown.fmt === "General") && !Number.isInteger(shown.value) && Math.abs(shown.value) < 1e15) {
       for (let d = 9; d >= 0; d--) { const t2 = String(Number(shown.value.toFixed(d))); if (ctx.measureText(t2).width <= w - 2 * pad) { text = t2; tw = ctx.measureText(t2).width; break; } }
     }
-    if (isNum && tw > w - 2 * pad && !st.wrap) { text = "#".repeat(Math.max(1, Math.floor((w - 2 * pad) / ctx.measureText("#").width))); tw = ctx.measureText(text).width; }
+    // still too wide: a little smaller, else short ("€ 1.2M"), never ### (viewer/sheet-fit.js)
+    let scaled = null;
+    if (isNum && tw > w - 2 * pad && !st.wrap) {
+      const f = fitNumber(text, shown.value, w - 2 * pad, (t) => ctx.measureText(t).width, { locale: G.model.book?.locale || "en-US", date: isDateFormat(shown.fmt) });
+      text = f.text;
+      if (f.scale < 1) { scaled = ctx.font; ctx.font = ctx.font.replace(/([\d.]+)px/, (m, n) => `${(Number(n) * f.scale).toFixed(2)}px`); }
+      tw = ctx.measureText(text).width;
+    }
     ctx.save(); ctx.beginPath(); ctx.rect(x, y, clipW, h - 1); ctx.clip();
     ctx.textAlign = align;
     const tx = align === "left" ? x + pad : align === "right" ? x + w - pad : x + w / 2;
     ctx.fillText(text, tx, ty);
     decorate(st, text, align, x, w, pad, ty);
     ctx.restore();
+    if (scaled) ctx.font = scaled;
   }
   function decorate(st, text, align, x, w, pad, ty) {
     if (!st.u && !st.st) return;
