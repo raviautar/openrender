@@ -189,6 +189,9 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
   animation: shimmer 1.4s linear infinite;
 }
 .board.flash { animation: board-flash 1.4s ease-out; }
+/* A board that sent itself to another address (design.js leftHome). */
+.board-away { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.6em; padding: 8%; background: var(--surface); color: var(--muted); font: 400 28px/1.4 system-ui, sans-serif; text-align: center; }
+.board-away p { margin: 0; }
 @keyframes shimmer { to { background-position: -150% 0; } }
 @keyframes board-flash { 0%, 30% { box-shadow: 0 0 0 4px var(--accent); } 100% { box-shadow: 0 0 0 1px var(--board-edge); } }
 

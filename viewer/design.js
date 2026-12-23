@@ -449,7 +449,7 @@ function makeLabel(file, b) {
     else if (act === "open") P.open(file, { fill: true });
     else if (act === "menu") E.boardMenu(file, e.target.closest("button"));
     else if (act === "export") hooks.exportBoard?.(file);
-    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Restarted"); } }
+    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else { comeBack(it); load(it, S.loadToken); } toast("Restarted"); } }
   });
   el.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) E.rename(file); });
   el.addEventListener("contextmenu", (e) => { e.preventDefault(); E.contextMenu(e, { board: file }); });
@@ -545,8 +545,8 @@ const idleFill = (it) => S.idle && noPicture(it);
 const pictureIn = (it) => !!S.thumbs[it.file] && !!it.img?.complete && it.img.naturalWidth > 0;
 const liveAt = (it) => (S.thumbs[it.file] ? THUMB_LIVE_PX : LIVE_PX);
 const dropAt = (it) => (it.idleFrame && !pictureIn(it) ? IDLE_PX - 1 : S.thumbs[it.file] ? THUMB_DROP_PX : DROP_PX);
-const wantsFrame = (it) => EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
-  || (idleFill(it) && it.b.w * S.z >= IDLE_PX && within(it.b, 0));
+const wantsFrame = (it) => !it.away && (EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
+  || (idleFill(it) && it.b.w * S.z >= IDLE_PX && within(it.b, 0)));
 
 function updateLive() {
   if (!S.pageId) return;
@@ -611,7 +611,9 @@ function load(it, token) {
   it.finish = finish;
   it.idleFrame = it.b.w * S.z < liveAt(it);
   frame.addEventListener("load", () => setTimeout(finish, 400), { once: true });
+  frame.addEventListener("load", () => leftHome(it, frame));
   setTimeout(finish, 8000);
+  frame.ours = true;
   frame.src = boardUrl(it.file);
   it.el.append(frame);
   it.frame = frame;
@@ -686,8 +688,35 @@ export function onThumb(evt) {
 }
 
 function reloadFrame(it) {
+  comeBack(it);
   if (!it.frame) { scheduleLive(); return; }
+  it.frame.ours = true;
   it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
+}
+
+function comeBack(it) {
+  it.left = 0;
+  if (!it.away) return;
+  it.away = false;
+  it.el.querySelector(".board-away")?.remove();
+}
+
+// A board's frame loads only what the page gives it; links are the shim's (dc-shim.js), and the sandbox has no forms.
+// So a load the page didn't ask for is the board sending itself to another address (a meta refresh, a script): it's
+// put back on its own file, and when it goes again it isn't shown until its file changes.
+function leftHome(it, frame) {
+  if (frame.ours) { frame.ours = false; return; }
+  if (it.frame !== frame) return;
+  it.left = (it.left || 0) + 1;
+  if (it.left > 1) {
+    it.away = true;
+    unload(it);
+    if (it.img) it.img.hidden = true;
+    if (!it.el.querySelector(".board-away")) it.el.insertAdjacentHTML("beforeend", `<div class="board-away"><p>This board sends itself to another address, so it isn't shown here.</p><p>Its file is as it was: change it, or Restart the board.</p></div>`);
+    return;
+  }
+  frame.ours = true;
+  frame.src = boardUrl(it.file) + "?r=" + Date.now();
 }
 
 // Frames are loaded and dropped once the view rests, so a pan or a zoom never waits on a board loading.
