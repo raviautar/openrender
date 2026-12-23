@@ -32,7 +32,7 @@ async function read({ title, rows, f = {}, ops = null }) {
   assert.equal(report()?.check.state, "passed", JSON.stringify(report()?.check.page));
   const said = (e) => e.textContent.replace(/\s+/g, " ").trim(), all = (s) => [...dom.document.querySelectorAll(s)];
   return {
-    lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
+    todo: all("#todo").map(said)[0], lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
     charts: all('[data-draw^="chart"]').map((e) => e.querySelector("svg")?.getAttribute("aria-label") || said(e)),
     first: all("tbody[data-draw]").map((b) => b.children[0]?.children.map((c) => c.textContent).join("|"))[0],
     notes: all(".note").map(said),
@@ -138,4 +138,25 @@ test("the same export once the empty row is gone and the Q1 rows are a table, wh
   const own = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", name: "Q1" }] });
   assert.equal(own.lede, "Sales comes to €540,060 in all. The highest is Feb 2026, with €182,700.");
   assert.match(own.notes.join(" "), /Counts the table A4:F16 on “[^”]+”; rows 17 to 31 under it, with the same columns, are not in it\./);
+});
+
+test("a stock list with a Status of Order or OK starts with what to order, by product, and follows the sheet", async () => {
+  const rows = [["SKU", "Product", "In stock", "Reorder at", "Status"]];
+  for (let i = 0; i < 12; i++) rows.push([`SKU-${String(i + 1).padStart(4, "0")}`, ["Honey, 1 kg", "Rice, bag", "Crackers, 6-pack", "Tea, tin", "Soap bar", "Lentils, jar"][i % 6] + (i >= 6 ? ", large" : ""), [4, 40, 5, 30, 22, 3, 18, 26, 2, 35, 41, 15][i], 10, `=IF(C${i + 2}<D${i + 2},"Order","OK")`]);
+  const p = await read({ title: "Stock", rows });
+  // by hand: below 10 are Honey, 1 kg (4), Crackers, 6-pack (5), Lentils, jar (3) and Crackers, 6-pack, large (2): 4 of 12
+  assert.equal(p.todo, "4 of 12 say Order: Honey, 1 kg; Crackers, 6-pack; Lentils, jar and 1 more.");
+  assert.equal(p.tiles[0], "Status: Order 4 of 12 Honey, 1 kg; Crackers, 6-pack; Lentils, jar and 1 more");
+  // two rows typed under it without a status yet: not counted either way, and said
+  const q = await read({ title: "Stock", rows: [...rows, ["SKU-0013", "Oat milk", 24, 8, ""], ["SKU-0014", "Rye bread", 3, 5, ""]] });
+  assert.equal(q.todo, "4 of 12 say Order: Honey, 1 kg; Crackers, 6-pack; Lentils, jar and 1 more. 2 rows have no Status yet.");
+});
+
+test("an order list with Open or Done: how many are open comes first; a list where all is fine says none", async () => {
+  const D = ["2026-03-02", "2026-03-05", "2026-03-09", "2026-03-12", "2026-03-16", "2026-03-19"];
+  const p = await read({ title: "Orders", rows: [["Order", "Date", "Customer", "Amount", "State"], ...D.map((d, i) => [`O-${101 + i}`, day(d), ["Bakery Jansen", "Hotel Duin", "Cafe Molen"][i % 3], [120, 80, 45.5, 300, 64, 99][i], i % 3 === 1 ? "Open" : "Done"])], f: { "B2:B7": "dd-mm-yyyy" } });
+  assert.equal(p.todo, "2 of 6 say Open: O-102 and O-105.");
+  assert.equal(p.tiles[0], "State: Open 2 of 6 O-102 and O-105");
+  const q = await read({ title: "Deliveries", rows: [["Delivery", "Supplier", "Boxes", "Arrived"], ["D-1", "Greenbox", 12, "On time"], ["D-2", "Noordveld", 4, "On time"], ["D-3", "Greenbox", 9, "Late"]] });
+  assert.equal(q.todo, "1 of 3 say Late: D-3.");
 });
