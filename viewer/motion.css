@@ -41,7 +41,7 @@ body.motion-playing #pins > .pin { display: none; }
 .mo-play { width: 36px; height: 36px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
 .mo-play:hover { background: var(--press); }
 .mo-clock { display: inline-flex; align-items: center; gap: 5px; margin: 0 8px 0 6px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.mo-clock input { width: 62px; height: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.mo-clock input { box-sizing: content-box; width: 7.6ch; height: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
 .mo-clock input:hover { border-color: var(--line-strong); }
 .mo-clock input:focus { border-color: var(--accent); background: var(--surface); }
 .mo-seek { display: none; flex: 1; min-width: 60px; height: 28px; accent-color: var(--accent); }
@@ -161,7 +161,7 @@ body.mo-filled .mo-seek { display: block; }
   .mo-bar { height: 56px; gap: 2px; padding: 0 8px; }
   .mo-bar .icon-btn { flex: none; width: 44px; height: 44px; }
   .mo-seek { display: block; height: 44px; }
-  .mo-clock { margin: 0 2px; } .mo-clock input { width: 56px; padding: 0 2px; font-size: 16px; } .mo-clock span { display: none; }
+  .mo-clock { margin: 0 2px; } .mo-clock input { width: 7.6ch; padding: 0 2px; font-size: 16px; } .mo-clock span { display: none; }
   .mo-add span, .mo-words span { display: none; } .mo-add, .mo-words { flex: none; width: 44px; height: 44px; padding: 0; justify-content: center; }
   .mo-state { display: none; }
   /* What is selected has its menu here: a finger has no right click. It takes the place of two that can wait. */
