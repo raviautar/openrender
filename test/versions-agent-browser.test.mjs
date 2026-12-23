@@ -1,5 +1,5 @@
 // A designer and an agent on one design (viewer/versions.js, agent-live.js, design.js), from a walk where each of these
-// made her stop and think: an earlier version opens where she was looking, not fitted to the whole page, so going
+// made a designer stop and think: an earlier version opens where it was being looked at, not fitted to the whole page, so going
 // between it and the current one shows what differs in place; an agent's change to an artboard's look (its words the
 // same) says what in its look changed; and once an earlier version is restored, the agent's card and its Undo go, as
 // what they undo isn't there any more. In a real Chrome; needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0
@@ -59,7 +59,7 @@ test("versions and an agent's change: in place, said, and gone once an earlier v
     assert.match(await run(`document.querySelector("dialog.al-look").innerText`), /words are the same/);
     await run(`document.querySelector("dialog.al-look").close()`);
 
-    // The version before the agent's, where she was looking.
+    // The version before the agent's, opened where the design was being looked at.
     await menu("Version history");
     await until(`document.querySelectorAll(".vh-panel .dp-item").length >= 2`);
     await run(`[...document.querySelectorAll(".vh-panel .dp-item")].at(-1).click()`);
