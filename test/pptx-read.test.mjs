@@ -97,6 +97,30 @@ test("a deck's section slides make its sections, and what differs is told with t
   assert.deepEqual(readPptx(every).report[0], { text: "A radar chart isn't drawn: OpenRender has no radar chart", slides: ["s6"] }, "left out comes first");
 });
 
+test("a slide made later in a deck from a file is laid out as the file's own layouts: its title, text, columns and picture where they are there", () => {
+  const t = readPptx(every).theme.split("/* new slides")[1], rule = (sel) => new RegExp(`\\n${sel.replace(/[.>]/g, (c) => `\\${c}`)} \\{ ([^}]*)\\}`).exec(t)?.[1] || "";
+  // the file's Title and Content layout: the title in its box, centred; the points start where its text box does
+  for (const l of ["bullets", "title-body", "table"]) {
+    assert.match(rule(`body.layout-${l} > .t-h2`), /^position: absolute; left: 96px; top: 43\.25px; width: 1728px; height: 180px;.*justify-content: center;.*text-align: center;/, l);
+    assert.match(rule(`body.layout-${l}`), /^padding: 259\.2px 110\.4px 122\.45px 110\.4px; justify-content: flex-start; $/, l);
+  }
+  assert.match(rule("body.layout-bullets > .oa-bullet"), /margin-left: 54px; padding-left: 0px/, "its points' indent");
+  // its Title Slide, for ours and for the closing one; its Section Header with the look of its words there
+  for (const l of ["title", "closing"]) assert.match(rule(`body.layout-${l} > .t-display`), /left: 144px; top: 335\.5px; width: 1632px;.*text-align: center/);
+  assert.match(rule("body.layout-title > .t-lead"), /left: 288px; top: 612px; width: 1344px/);
+  assert.match(rule("body.layout-section > .t-h1"), /font-size: 80px; font-weight: 700;.*text-transform: uppercase;.*left: 151\.67px; top: 694px/);
+  assert.match(rule("body.layout-section > .t-eyebrow"), /color: #898989;.*top: 457\.75px;.*justify-content: flex-end/);
+  // two columns across both of its Two Content boxes, the gap between them kept; its picture where Picture with Caption has it
+  assert.match(rule("body.layout-two-columns"), /^padding: 259\.2px 110\.4px/);
+  assert.match(rule("body.layout-two-columns .oa-cols"), /^gap: 60\.8px; $/);
+  assert.match(rule("body.layout-two-columns .oa-col > .t-h3"), /^font-size: 48px; font-weight: 700;/, "its headings as its Comparison layout has them");
+  assert.match(rule("body.layout-image-caption > .oa-image"), /^position: absolute; left: 376\.33px; top: 96\.5px; width: 1152px; height: 648px/);
+  assert.match(rule("body.layout-image-caption > .t-caption"), /font-size: 28px;.*top: 845\.25px/);
+  assert.doesNotMatch(t, /NaN|undefined|\{ ; \}/);
+  // a file without layouts of these kinds: ours as they are
+  assert.doesNotMatch(one([box("<a:p><a:r><a:t>Hi</a:t></a:r></a:p>")]).theme, /new slides|layout-bullets \{ padding/);
+});
+
 test("words: styles, a break, levels and numbers; places and sizes in slide pixels", () => {
   const p = (pr, r) => `<a:p>${pr}${r}</a:p>`, r = (t, pr = "") => `<a:r><a:rPr lang="en"${pr}/><a:t>${t}</a:t></a:r>`;
   const d = one([box(p("", r("Plain ") + r("bold", ' b="1"') + "<a:br/>" + r("a &lt;b&gt; tag", ' i="1" u="sng" sz="4000"')) + p('<a:pPr algn="r"><a:buAutoNum type="arabicPeriod"/></a:pPr>', r("One")) + p('<a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr>', r("Two")))]);
