@@ -573,15 +573,18 @@ export async function startDoc(A, ctx) {
       : [...box.querySelectorAll(row.matches(".ol-h") ? ".ol-h" : ".ol-name")].find((x) => x.closest("[data-tab]").dataset.tab === row.dataset.tab && x.dataset.slug === row.dataset.slug);
     (same || box.querySelector('[aria-selected="true"]'))?.focus({ preventScroll: true });
   }
-  // The outline marks the section being read: the last heading above the top of the page's view.
+  // The outline marks the section being read: the last heading above the top of the page's view. Scrolled to the end,
+  // where the last sections can't come up to the top, the last heading on screen.
   function markCurrent() {
     if (D.version) return;
-    const top = stage.getBoundingClientRect().top + 90;
+    const view = stage.getBoundingClientRect(), top = view.top + 90;
+    const atEnd = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 4 && stage.scrollTop > 0;
     let slug = null;
     for (const h of headings(E.blocks)) {
       const el = E.els.get(E.blocks[h.index]?.id);
       if (!el || el.classList.contains("hidden")) continue;
-      if (el.getBoundingClientRect().top <= top) slug = h.slug; else break;
+      const y = el.getBoundingClientRect().top;
+      if (y <= top || (atEnd && y < view.bottom - 40)) slug = h.slug; else break;
     }
     for (const box of [pinned, outlineCard]) {
       if (!box) continue;

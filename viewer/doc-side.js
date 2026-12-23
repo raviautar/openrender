@@ -1248,9 +1248,11 @@ export function initDocSide(ctx) {
     const keepTop = p.querySelector(".dp-list")?.scrollTop || 0;
     const refocus = keepFocus(p), focusId = p.contains(document.activeElement) ? document.activeElement.closest?.(".dp-item")?.dataset.tid : null;
     const all = threads.comments().filter((t) => typeof t.anchor?.quote === "string");
-    const counts = { open: all.filter((t) => !t.resolved).length, resolved: all.filter((t) => t.resolved).length, all: all.length };
     const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
     const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused);
+    // The suggestions waiting are open too, and listed under Open and All: counted there.
+    const waiting = S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused).length;
+    const counts = { open: all.filter((t) => !t.resolved).length + waiting, resolved: all.filter((t) => t.resolved).length, all: all.length + waiting };
     const tabs = ctx.tabs();
     const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || "A deleted tab";
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
@@ -1335,10 +1337,14 @@ export function initDocSide(ctx) {
     const p = document.createElement("aside");
     p.className = "doc-panel history";
     p.setAttribute("aria-label", "Version history");
-    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null, from: document.activeElement };
+    const from = document.activeElement, byKeys = !!from?.matches?.(":focus-visible") && from !== document.body;
+    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null, from };
     show(p);
     document.body.classList.add("doc-panel-open");
     await loadHistory();
+    // Opened from the keyboard (the title menu, Enter): the focus goes into the panel, to its tab, so Tab and the arrows
+    // go through the versions from there, not along the top bar into the doc's words.
+    if (byKeys && S.panel?.el === p && !p.contains(document.activeElement)) p.querySelector('[role="tab"][aria-selected="true"]')?.focus();
   }
   async function loadHistory() {
     if (!S.panel || S.panel.kind !== "history") return;
