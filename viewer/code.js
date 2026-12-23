@@ -334,8 +334,10 @@ export async function startCode(A, ctx = {}) {
   // The runtime bridge (viewer/render-host.js): Claude, storage, files and connectors for the render, listening before
   // its first line runs. Without it, or when it fails, the render runs on its own.
   let hostModule = null;
+  // A page in a frame gets none, except an older version in its own history: that one reads what is saved, so its
+  // data doesn't look lost, and can't write or ask (render-host.js refuses both there).
   async function bridge(f) {
-    if (window.top !== window && !bare) return;
+    if (window.top !== window && !bare && !version) return;
     try {
       const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
       if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true, save: saveKept, trial: bare ? (own.get("saved") === "1" ? "saved" : "empty") : null });
