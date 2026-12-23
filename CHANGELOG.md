@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A chart on a slide by hand: Chart under the slide opens a small table (names on top, labels down the side, pasted straight from a sheet if you like), a kind (bars, bars across, stacked, line, area, pie) and a title, with the chart drawn as you type; Done puts it on the slide in the deck's colours and font. Edit chart, or a double-click, opens it again. It goes to PowerPoint as a real chart with its numbers, and an agent reads it like any other
 - A slide added to a deck from PowerPoint gets the file's own logo, band and footer from its master, in the layouts that show them (not on a title slide that hides them); they stay put and can't be dragged by mistake. Saved back to PowerPoint, they go once into the master or a layout, not as loose pictures on every slide
 - Slides by keyboard: F6 now also reaches the line about a PowerPoint import; a slide's element menu (Shift+F10) says Copy link to slide and copies the slide's own link, not an artboard's
 - On a phone: one finger moves around a zoomed slide when nothing is selected (a tap still selects); menus show no key hints (R, O, ⌘0, [, F2); the slide strip marks a section's start with a thin line instead of its name

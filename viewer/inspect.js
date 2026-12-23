@@ -495,6 +495,10 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (D.addPicture && pic && !readOnly) {
         parts.push(`<button type="button" class="text-btn" data-b="addpic" aria-label="${pic}">${icon("image", 16)}<span>${pic}</span></button>`, '<span class="sep"></span>');
       }
+      // A chart of ours: its kind, title and numbers (slides).
+      if (D.editChart && !readOnly && I.src && I.info?.attrs && "data-oa-chart" in I.info.attrs) {
+        parts.push(`<button type="button" class="text-btn" data-b="editchart" aria-label="Edit chart">${icon("chart", 16)}<span>Edit chart</span></button>`, '<span class="sep"></span>');
+      }
       const locked = !!I.node?.locked;
       parts.push(
         btn("lock", icon(locked ? "lock" : "unlock", 16), locked ? "Unlock" : "Lock", ` aria-pressed="${locked}"`),
@@ -536,6 +540,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         const now = textStyleNow();
         for (const [name, size, weight] of TEXT_STYLES) el.append(popItem(`${name}<span class="num">${size}</span>`, now.name === name, () => commit({ style: { "font-size": size + "px", "font-weight": String(weight) } }, "Text style")));
       }); break;
+      case "editchart": D.editChart?.(); break;
       case "bold": commit({ style: { "font-weight": Number(c["font-weight"]) >= 600 ? "400" : "700" } }, "Bold"); break;
       case "italic": commit({ style: { "font-style": c["font-style"] === "italic" ? "normal" : "italic" } }, "Italic"); break;
       case "underline": commit({ style: { "text-decoration": /underline/.test(c["text-decoration-line"] || "") ? "none" : "underline" } }, "Underline"); break;
