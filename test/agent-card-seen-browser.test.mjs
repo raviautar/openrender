@@ -71,3 +71,41 @@ test("the agent's card: in the top bar over a place the page was opened at, gone
     }
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
+
+test("What changed: Undo on one row takes back that part only, and the list stays open with the rest", { skip, timeout: 90000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-card-part-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  try {
+    const d = await post("/api/artifacts", { type: "design", title: "Bike share" });
+    await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [
+      { op: "board.add", file: "s13-end-ride.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "13 End ride" }, html: page("#cf222e", "#fff") },
+      { op: "note.add", id: "n1", note: { x: 0, y: 900, text: "Ends the ride", fill: "yellow" } },
+    ] });
+    await wait(1100);
+    // One change of the agent's: the board's colours and the note's words.
+    await post(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Walker", ops: [
+      { op: "board.html", file: "s13-end-ride.dc.html", html: page("#eaeef2", "#24292f") },
+      { op: "note.update", id: "n1", set: { text: "Ends the ride, with the price" } },
+    ] });
+    const { sessionId: S } = await b.page(1440, 900);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
+    const until = async (expr, what) => { for (let i = 0; i < 80; i++) { if (await run(expr)) return; await wait(100); } assert.fail(what); };
+    await wait(6500);       // the card shows once the agent has stopped writing
+    await b.load(S, `${s.url}/a/${d.id}`, { settle: 1000 });
+    for (let i = 0; i < 80 && !(await run(`!document.querySelector(".al-card")?.hidden && !!document.querySelector('.al-card [data-al="look"]')`)); i++) await wait(100);
+    assert.ok(await run(`!!document.querySelector('.al-card [data-al="look"]')`), `the card: ${await run(`document.querySelector(".al-card")?.outerHTML?.slice(0, 400)`)} ${JSON.stringify(await (await fetch(`${s.url}/api/artifacts/${d.id}/agent`)).json()).slice(0, 400)}`);
+    await run(`document.querySelector('.al-card [data-al="look"]').click()`);
+    await until(`document.querySelectorAll("dialog.al-look .al-one").length === 2`, "an Undo on each row");
+    await run(`[...document.querySelectorAll("dialog.al-look .al-list li")].find((li) => li.querySelector("strong").textContent === "13 End ride").querySelector(".al-one").click()`);
+    await until(`!!document.querySelector("dialog.al-look") && document.querySelectorAll("dialog.al-look .al-list li").length === 1`, "the list again, without that row");
+    assert.match(await run(`document.querySelector("dialog.al-look .al-list li").textContent`), /with the price/, "the note's row stays");
+    assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" ")`), /Undone: 13 End ride/);
+    const html = await (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/s13-end-ride.dc.html`)).text();
+    assert.match(html, /#cf222e/, "the board is as it was");
+    const canvas = (await (await fetch(`${s.url}/api/artifacts/${d.id}/canvas`)).json()).canvas;
+    assert.equal(canvas.notes.n1.text, "Ends the ride, with the price", "the note keeps the agent's words");
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});

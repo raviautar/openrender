@@ -550,7 +550,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   // ---------- undoing
 
   // True when it was undone. Later edits in the same place are asked about, one by one; nothing is undone meanwhile.
-  async function post(c, { put = false } = {}) {
+  // only: the places of it to undo (a row of What changed), the rest stays.
+  async function post(c, { put = false, only = null } = {}) {
     if (busy) return false;
     busy = true;
     render();
@@ -559,7 +560,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       let overlaps = null, again = false;
       for (;;) {
         try {
-          const r = await req("POST", `/changes/${enc(c.id)}/undo`, { client: CLIENT, ...(overlaps ? { overlaps } : {}) });
+          const r = await req("POST", `/changes/${enc(c.id)}/undo`, { client: CLIENT, ...(overlaps ? { overlaps } : {}), ...(only ? { only } : {}) });
           const said = r.unchanged ? (put ? "Nothing was left to put back" : "Nothing was left of it to undo") : r.notes?.length ? r.notes.map((n) => n[0].toUpperCase() + n.slice(1)).join(". ") : r.kept?.length ? `Undone, except what was edited since: ${clip(r.kept.join(", "), 120)}` : null;
           if (said) toast(said, { ms: 6000 });
           return true;
@@ -633,6 +634,15 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (!b) return;
       if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
       else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); out.go(p); }
+      // That part only: the rest of the change stays, and so does this list, drawn again.
+      else if (b.dataset.part) {
+        const c = L.changes[at], p = parts[Number(b.dataset.part)];
+        if (!c || !p) return;
+        b.disabled = true;
+        if (await post(c, { only: [p.key] })) toast(`Undone: ${p.label}`, { ms: 4000 });
+        at = Math.max(0, L.changes.findIndex((x) => x.id === c.id));
+        if (d.open) draw();
+      }
       else if (b.dataset.do) {
         const c = L.changes[at];
         d.close();
@@ -670,8 +680,10 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       try { full = await req("GET", `/changes/${enc(c.id)}`); } catch (e) { if (L.changes[at]?.id === c.id) body(`<p class="al-wait">${esc(e.message)}</p>`); return; }
       if (L.changes[at]?.id !== c.id) return;
       parts = full.parts || [];
+      // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
+      const one = undo && ["design", "whiteboard", "slides"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && /^[bnis]:/.test(p.key || "") ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();
