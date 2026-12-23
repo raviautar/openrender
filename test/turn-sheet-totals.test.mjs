@@ -162,3 +162,25 @@ test("numbers kept as text read by the sheet's language and what the column show
   const made = T.turnInto(id, "data");
   assert.ok(made.left.some((x) => /a number in “Amount” on “.+” that can be read two ways \(“1,500”: a thousand and more, or one and a bit\), kept as text/.test(x)), JSON.stringify(made.left));
 });
+
+test("the last row the sum of every plain row above it is a total whatever its name, and said; with two above, the name decides and the doubt is said", async () => {
+  const one = async (rows, ms) => { const p = await read({ title: "Sheet", rows }); return { ...figuresOf(p, ms), notes: p.notes }; };
+  // by hand: 40 + 25 + 30 + 15 + 20 + 10 = 140
+  const a = await one([["Region", "Item", "Sold"], ["Coast", "Bread", 40], ["Coast", "Cake", 25], ["Coast", "Subtotal", 65], ["Hills", "Bread", 30], ["Hills", "Subtotal", 30], ["Lakes", "Bread", 15], ["Lakes", "Cake", 20], ["Lakes", "Pie", 10], ["Lakes", "Subtotal", 45], ["All regions", "", 140]], ["Sold"]);
+  assert.deepEqual(a.figures, { Sold: 140 });
+  assert.ok(a.notes.includes("“All regions” 140 is left out as a total. Count it as a row 6 rows counted; left out as totals: “Coast Subtotal”, “Hills Subtotal” and “Lakes Subtotal”."), a.notes.join(" | "));
+  // a margin % beside the sums counts for nor against; by hand 5,000 + 3,000 + 2,000 + 1,000 = 11,000; 3,500 + 2,400 + 1,300 + 700 = 7,900
+  const b = await one([["Shop", "Revenue", "Cost", "Margin %"], ["North", 5000, 3500, 30], ["South", 3000, 2400, 20], ["East", 2000, 1300, 35], ["West", 1000, 700, 30], ["All shops", 11000, 7900, 28.18]], ["Revenue", "Cost"]);
+  assert.deepEqual(b.figures, { Revenue: 11000, Cost: 7900 });
+  // by hand: 310 + 290 + 330 + 350 + 345 + 370 = 1,995
+  const c = await one([["Month", "Orders"], ["Jan 2025", 310], ["Feb 2025", 290], ["Mar 2025", 330], ["Q1 2025", 930], ["Jan 2026", 350], ["Feb 2026", 345], ["Mar 2026", 370], ["Q1 2026", 1065], ["Both years", 1995]], ["Orders"]);
+  assert.deepEqual(c.figures, { Orders: 1995 });
+  // a real last row, large, not the sum: a row; by hand 120 + 80 + 100 + 900 = 1,200
+  assert.deepEqual((await one([["Shop", "Sales"], ["North", 120], ["South", 80], ["East", 100], ["West", 900]], ["Sales"])).figures, { Sales: 1200 });
+  // Mar is Jan + Feb, two above: a month, said, with one click; by hand 100 + 200 + 300 = 600
+  const d = await one([["Month", "Sales"], ["Jan", 100], ["Feb", 200], ["Mar", 300]], ["Sales"]);
+  assert.deepEqual(d.figures, { Sales: 600 });
+  assert.ok(d.notes.includes("“Mar” 300 is counted as a row. Leave it out as a total 3 rows counted."), d.notes.join(" | "));
+  // Apr is Jan to Mar, and a running total beside it says it is a month; by hand 10 + 20 + 30 + 60 = 120
+  assert.deepEqual((await one([["Month", "Amount", "Running total"], ["Jan", 10, 10], ["Feb", 20, 30], ["Mar", 30, 60], ["Apr", 60, 120]], ["Amount"])).figures, { Amount: 120 });
+});
