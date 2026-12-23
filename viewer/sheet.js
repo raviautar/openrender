@@ -455,9 +455,17 @@ export async function startSheet(A, ctx) {
   }
   // Cells typed in while someone deleted their rows or columns.
   function sayGone(r, why = "Someone deleted the rows or columns they were in.") { if (r.gone?.length) toast(`Not saved: what you put in ${r.gone.slice(0, 5).join(", ")}${r.gone.length > 5 ? ` and ${r.gone.length - 5} more cells` : ""}. ${why}`, { error: true, ms: 15000 }); }
-  function onSaved(r) {
+  function onSaved(r, batches = []) {
     if (r.run !== SY.run) newRun(r.run);
     sayGone(r);
+    // a growth this page showed ("Row 6 counts in E1 now") that the sheet there didn't make, as the rows changed first:
+    // said, not left to a total that quietly goes back
+    const ops = batches.flatMap((b) => b.ops || []);
+    if (Array.isArray(r.results) && r.results.length === ops.length) ops.forEach((o, i) => {
+      if (o.op !== "ranges.grow" || r.results[i]?.grew?.length || r.repeated) return;
+      const rows = (o.rows || []).map(([k]) => k + 1);
+      if (rows.length) toast(`${rows.length > 1 ? `Rows ${rows.join(", ")} aren't` : `Row ${rows[0]} isn't`} counted in the totals after all: the rows around ${rows.length > 1 ? "them" : "it"} changed before ${rows.length > 1 ? "they were" : "it was"} saved. Check the totals.`, { error: true, ms: 12000 });
+    });
     if (r.repeated) { SY.seq = r.seq; SY.stale = { all: true }; }
     else if (!r.unchanged) {
       // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.

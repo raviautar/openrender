@@ -104,6 +104,40 @@ test("a copy of a tab that an agent changed just before shows what was saved", a
   await done();
 });
 
+test("a row typed under the data still counts in the total when someone sorted something on the tab meanwhile", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30], ["Figs", 40]] }, { op: "cells.set", at: "E1", values: [["=SUM(B2:B5)"]] }, { op: "cells.set", at: "G1", values: [[3], [1], [2]] }]);
+  await p.agent([{ op: "sort", range: "G1:G3", by: [{ col: "G" }] }]);      // the page hasn't heard of it yet
+  type("A6", "Kiwi");
+  type("B6", "50");
+  await until(async () => (await p.model()).sheets.s1.cells.E1?.f === "=SUM(B2:B6)", 5000).catch(() => {});
+  assert.equal((await p.model()).sheets.s1.cells.E1?.f, "=SUM(B2:B6)");
+  // and after a sort the page did hear of, the next row too
+  const two = await p.agent([{ op: "sort", range: "G1:G3", by: [{ col: "G", desc: true }] }]);
+  two.hear();
+  await sleep(100);
+  type("A7", "Lime");
+  type("B7", "60");
+  await until(async () => (await p.model()).sheets.s1.cells.E1?.f === "=SUM(B2:B7)", 5000).catch(() => {});
+  assert.equal((await p.model()).sheets.s1.cells.E1?.f, "=SUM(B2:B7)");
+  await done();
+});
+
+test("a growth the page showed that the sheet there doesn't make, as an agent changed the total first, is said", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30], ["Figs", 40]] }, { op: "cells.set", at: "E1", values: [["=SUM(B2:B5)"]] }]);
+  type("A6", "Kiwi");
+  await until(async () => (await p.cells()).A6 === "Kiwi");
+  let release = null;
+  net.gate = async (url, o, go) => { if (isPost(o)) await new Promise((f) => { release = f; }); return go(); };
+  type("B6", "50");
+  await until(() => release);
+  await p.agent([{ op: "cells.set", at: "E1", values: [["=SUM(B2:B4)"]] }]);
+  net.gate = null;
+  release();
+  await until(() => document.querySelectorAll(".toast").some((t) => /Row 6 isn't counted in the totals after all/.test(t.textContent)), 5000).catch(() => {});
+  assert.ok(document.querySelectorAll(".toast").some((t) => /Row 6 isn't counted in the totals after all/.test(t.textContent)), [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+  await done();
+});
+
 test("what is typed, and undone, on rows an agent sorted meanwhile stays with its row", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["b"], ["c"], ["a"]] }]);
   const one = await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A" }] }]);
