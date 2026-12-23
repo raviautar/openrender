@@ -14,6 +14,7 @@ const PAGE = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
 <label>Your name <input id="name"></label>
 <select id="size"><option>Small</option><option>Large</option></select>
 <button id="add">Add me</button> <button id="clear">Clear all</button>
+<label>Day <input type="date" id="day"></label>
 <ul id="list"></ul><p id="keys"></p>
 <script>
 const S = window.storage, list = document.getElementById("list");
@@ -25,8 +26,19 @@ document.getElementById("add").onclick = async () => {
   show(r.value);
 };
 document.getElementById("clear").onclick = () => { if (confirm("Clear everybody?")) S.delete("people", true); };
+document.getElementById("day").onchange = (e) => { document.getElementById("keys").textContent += "day " + e.target.value + " "; };
 addEventListener("keydown", (e) => { document.getElementById("keys").textContent += e.key + " "; if (e.key === "x") undefinedThing(); });
 </script></body></html>`;
+
+const BOARD = `<h1>Orders</h1><ul data-draw="list"></ul>
+<label>Bread <input id="bread"></label> <button id="go">Order it</button> <p id="said"></p>
+<script>
+dash.draw("list", (el) => { const r = dash.data("orders"); el.innerHTML = (r.data || []).map((x) => "<li>" + x.bread + "</li>").join(""); });
+document.getElementById("go").onclick = async () => {
+  const db = await claude.use("db"), r = await db.collection("orders").add({ bread: document.getElementById("bread").value });
+  document.getElementById("said").textContent = "Ordered " + r.id;
+};
+</script>`;
 
 test("steps use a page on a copy of what it saves, and say what went wrong", { skip, timeout: 120000 }, async () => {
   const s = await startServer({ watch: false });
@@ -48,14 +60,31 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
     assert.match(text, /In its console: [^\n]*ReferenceError: undefinedThing is not defined/);
     assert.doesNotMatch(text, /Step 4|Content-Security-Policy/, "the wait saw its words; our own policy's words aren't the page's fault");
     // The keys went to the page.
-    const keys = await T.run("look_at", { id, steps: [{ press: "ArrowLeft" }, { press: "a" }, { wait: "ArrowLeft a" }] });
-    assert.doesNotMatch(keys[1].text, /Step 3/, keys[1].text);
+    const keys = await T.run("look_at", { id, steps: [{ press: "ArrowLeft" }, { press: "a" }, { wait: "ArrowLeft a" },
+      { type: "2027-01-02", into: "Day" }, { wait: "day 2027-01-02" }, { type: "Sat 2 Jan", into: "Day" }, { type: "Huge", into: "#size" }] });
+    assert.doesNotMatch(keys[1].text, /Step [1-5]:/, keys[1].text);
+    // A date field takes its value set (typing reaches none); words it can't take, and a list's missing option, are said.
+    assert.match(keys[1].text, /Step 6: nothing was set: a date field takes words like "2027-01-02"/);
+    assert.match(keys[1].text, /Step 7: the list has no "Huge"; it has "Small", "Large"/);
     // What the person keeps: as it was.
     assert.deepEqual(JSON.parse(await T.call("render_storage", { id, scope: "shared", key: "people" })), ["Bo (Small)"]);
     // Steps that can't be: refused before anything runs.
     await assert.rejects(T.call("look_at", { id, steps: [{ click: "a", press: "b" }] }), /step 1: one of click, type \(with into\), press or wait/);
     await assert.rejects(T.call("look_at", { id, steps: [{ press: "NoSuchKey" }] }), /step 1: press is one key/);
     const d = JSON.parse(await T.call("create_artifact", { type: "doc" })).id;
-    await assert.rejects(T.call("look_at", { id: d, steps: [{ click: "x" }] }), /steps go with a web page or a React component; .* is a doc/);
+    await assert.rejects(T.call("look_at", { id: d, steps: [{ click: "x" }] }), /steps go with a web page, a React component or a dashboard; .* is a doc/);
+    // A dashboard too: a row it saves meanwhile is kept in the look, and the saved rows stay as they were.
+    const b = JSON.parse(await T.call("create_artifact", { type: "dashboard", title: "Orders" })).id;
+    await T.call("edit_dashboard", { id: b, writes: [
+      { op: "set", path: "datasets/orders", data: { title: "Orders", source: { kind: "store", path: "orders" } } },
+      { op: "set", path: "data/orders/a", data: { bread: "Spelt" } },
+      { op: "set", path: "files/index.html", data: { text: BOARD } },
+    ] });
+    const o = await T.run("look_at", { id: b, steps: [{ type: "Rye", into: "Bread" }, { click: "Order it" }, { wait: "Ordered" }] });
+    assert.equal(o[0].type, "image");
+    assert.match(o[1].text, /^The dashboard after 3 steps/, o[1].text);
+    assert.match(o[1].text, /kept in this look only[^\n]*add orders\/look-1 = \{"bread":"Rye"\}/, o[1].text);
+    assert.doesNotMatch(o[1].text, /Step \d/, o[1].text);
+    assert.doesNotMatch(JSON.stringify(await T.call("query_source", { id: b, dataset: "orders" })), /Rye/);
   } finally { await s.stop(); }
 });
