@@ -255,7 +255,6 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrameNow(f); },
     addPicture: () => pickFile("image", { replace: true }),
-    // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
     // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
     barSpots: (h) => [S.ty - h - 6, S.ty + S.h * S.z + 6],
     barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
@@ -1194,8 +1193,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const onSlide = w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h;
     if (S.tool) { if (onSlide) placeTool(e, w); else setTool(null); return; }
     if (S.space) { pan(e); return; }
-    if (!onSlide) { inside.exit(); return; }
     const file = curFile();
+    // A finger on a slide zoomed in, with nothing selected: a drag moves around the slide (on it or on the grey round
+    // it), and a tap does what a click does once the finger lifts.
+    if (e.pointerType === "touch" && !S.fit && !inside.active) { fingerPan(e, () => { if (!onSlide) inside.exit(); else if (curFile() === file) holdKeysFor(inside.enter(file, w)); }); return; }
+    if (!onSlide) { inside.exit(); return; }
     if (inside.active && inside.state.file === file) {
       if (inside.down(e, file, w)) { if (inside.state.picking) holdKeysFor(inside.state.picking); return; }
     }
@@ -1287,6 +1289,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const w = D.toWorld(e.clientX, e.clientY);
     if (current() && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h) inside.menu(e, curFile(), w);
   });
+  function fingerPan(e, tap) {
+    const id = e.pointerId, x0 = e.clientX, y0 = e.clientY, tx = S.tx, ty = S.ty;
+    let moved = false;
+    const mv = (ev) => {
+      if (ev.pointerId !== id || (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8)) return;
+      moved = true;
+      setView(S.z, tx + ev.clientX - x0, ty + ev.clientY - y0);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== id) return;
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      if (ev.type === "pointerup" && !moved) tap();
+    };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+  }
   function pan(e) {
     const x0 = e.clientX, y0 = e.clientY, tx = S.tx, ty = S.ty;
     S.fit = false;

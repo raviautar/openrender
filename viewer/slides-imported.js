@@ -50,7 +50,8 @@ export function importedLine({ stage, id, deck, go, shown = () => {} }) {
     else if (b.classList.contains("deck-imported-x")) { try { localStorage.setItem(key, "1"); } catch {} update(); }
   });
   // keys on it stay with it (the deck's own shortcuts don't take them)
-  line.addEventListener("keydown", (e) => e.stopPropagation());
+  // its own keys stay its own (an arrow on its buttons isn't the next slide); F6 goes on round the page's areas
+  line.addEventListener("keydown", (e) => { if (e.key !== "F6") e.stopPropagation(); });
   line.addEventListener("pointerdown", (e) => e.stopPropagation());
   return { update, el: line };
 }

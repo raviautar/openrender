@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Slides by keyboard: F6 now also reaches the line about a PowerPoint import; a slide's element menu (Shift+F10) says Copy link to slide and copies the slide's own link, not an artboard's
+- On a phone: one finger moves around a zoomed slide when nothing is selected (a tap still selects); menus show no key hints (R, O, ⌘0, [, F2); the slide strip marks a section's start with a thin line instead of its name
 - Slides: undo of a change on another slide shows that slide first; Move to… in a slide's Move menu takes it to a slide number in one go; an agent writing one slide is "writing on slide 20", not in its file; the grid and the slide end where Version history starts; a new slide fills the stage again once its first words are typed
 - A selected text's tool bar never covers the words around it: over the text where the line above leaves room, else under it, else above or under the slide; a comment pin, the import line and the layout choice never sit on it either
 - A slide added to a deck imported from PowerPoint is laid out as that deck's own layouts: its title, text, columns and picture where the file's Title Slide, Title and Content, Section Header, Two Content and Picture with Caption layouts have them, aligned and sized as there, in the deck's fonts and colours

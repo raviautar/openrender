@@ -42,7 +42,8 @@
   function error(e) {
     if (++errors > 20) return;
     var stack = str(e.stack, 4000), at = e.line ? { line: e.line, col: e.col } : where(stack);
-    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col });
+    // at: when, on the render's own clock, so a check can tell whether it came within the seconds it watches
+    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col, at: Math.round(performance.now()) });
   }
   window.addEventListener("error", function (ev) {
     var t = ev.target;
@@ -315,7 +316,8 @@
   // ---------- drawn: said once
 
   var told = false;
-  function ready() { if (told) return; told = true; requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash }); scrolled(); }, 0); }); }
+  // at: when it loaded, on the render's own clock; the page may hear of it much later on a busy machine.
+  function ready() { if (told) return; told = true; var at = Math.round(performance.now()); requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash, at: at }); scrolled(); }, 0); }); }
   say("hello", { hash: R.hash });
   if (R.kind === "html" || R.kind === "react") window.addEventListener("load", ready);
 

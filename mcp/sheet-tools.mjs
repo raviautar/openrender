@@ -39,7 +39,7 @@ export const SHEET_TOOLS = [
   },
   {
     name: "set_cells",
-    description: "Write a block of cells from at. Text starting with = is a formula (=SUM(B2:B9)); other text reads as if typed (\"12%\", \"2026-12-10\") unless raw; null clears. Answers with the block as shown, and errors it caused.",
+    description: "Write a block of cells from at. Text starting with = is a formula (=SUM(B2:B9)); other text reads as if typed (\"12%\", \"2026-12-10\") unless raw; null clears. Answers with the block as shown, and its errors.",
     inputSchema: obj({
       id, sheet, at: str("Top left, e.g. A1."),
       values: { type: "array", description: "Rows: [[\"Tea\", 3.5]]", items: { type: "array", items: {} } },
@@ -76,7 +76,7 @@ export const SHEET_TOOLS = [
       "sheet.add|rename {name}, sheet.move {to}, sheet.duplicate|delete, sheet.hide|protect {hidden | on}, protect.range {range, on}",
       "table.add {range, name?}, table.update|remove {table}, sort {range|table, by: [{col: \"B\", desc?}], header?}, filter.set {table, col, values? | test: gt|lt|eq|between|contains|..., value?}, filter.clear {table, col?}: for everyone",
       "view.add {name, table, filters?: [{col, values}], sort?}: for who opens it, view.update|remove|apply {view}, source.update|remove {source, url?}",
-      "chart.add {type: bar|column|stacked|line|area|pie|scatter, range (names and labels in; series in columns \"Data!A1:A9,Data!C1:C9\" or in rows \"A3:M3,A7:M7\"), title?, at?}, chart.update|remove {chart}",
+      "chart.add {type: bar|column|stacked|line|area|pie|scatter, range (names and labels in; series in columns \"Data!A1:A9,Data!C1:C9\" or in rows \"A3:M3,A7:M7\"), title?, at?, group?: label|month}, chart.update|remove {chart}",
       "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?, color?}}, cf.remove {id}, name.set|remove {name, ref: \"Sheet1!A1:B9\" or a formula}, book.update {locale?, timeZone?}",
       "pivot.add {from: \"Sheet1!A1:C9\" (header in, no Total row), rows: [field], cols?: [field], values: [{field, by: sum|count|average|percent|..., sort?}], filters?, at?}, pivot.update {at, ...}. A field: its header or column letter.",
     ].join("\n"),

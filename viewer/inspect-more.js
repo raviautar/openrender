@@ -301,7 +301,7 @@ export function initInspectMore(X) {
     out.push(
       { label: "Cut", icon: "copy", hint: K("⌘X"), disabled: dis(!ok), onSelect: () => copy(true) },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copy(false) },
-      { label: "Copy link to artboard", icon: "link", hint: K("⌥⌘L"), onSelect: copyLink },
+      { label: D.kind === "slides" ? "Copy link to slide" : "Copy link to artboard", icon: "link", hint: K("⌥⌘L"), onSelect: copyLink },
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: dis(!can() || !hasClip()), onSelect: () => paste(false) },
       { label: "Paste here", icon: "page", disabled: dis(!can() || !hasClip()), onSelect: () => paste(true) },
       { label: "Duplicate", icon: "copy", hint: K("⌘D"), disabled: dis(!ok), onSelect: () => run("duplicate", "Duplicate") },
@@ -405,9 +405,11 @@ export function initInspectMore(X) {
     toast(cut ? "Cut" : name ? `Copied ${name[0].toLowerCase()}${name.slice(1)}` : "Copied");
   }
 
+  // A deck's slide is #slide-<its id>, as the strip's own Copy link to slide gives it.
   function copyLink() {
-    const url = `${location.origin}${location.pathname}#artboard-${encodeURIComponent(I.file)}`;
-    writeClip({ "text/plain": url }).then((ok) => toast(ok ? "Link to the artboard copied" : url, { ms: ok ? 2600 : 6000 }));
+    const slide = D.kind === "slides" && D.pageId;
+    const url = `${location.origin}${location.pathname}#${slide ? `slide-${encodeURIComponent(slide)}` : `artboard-${encodeURIComponent(I.file)}`}`;
+    writeClip({ "text/plain": url }).then((ok) => toast(ok ? `Link to the ${slide ? "slide" : "artboard"} copied` : url, { ms: ok ? 2600 : 6000 }));
   }
 
   // Copy as PNG: the server's Chrome takes the element (lib/export.mjs), and the picture goes on the clipboard.
