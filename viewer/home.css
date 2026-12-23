@@ -131,6 +131,7 @@ body { overflow-x: hidden; }
 .cover .runs { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(16, 22, 38, 0.72); color: #fff; font: 500 11px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
 .sheet.codesheet { padding: 12px 14px; overflow: hidden; display: block; }
 .codesheet pre { margin: 0; font: 6.5px/1.55 ui-monospace, Menlo, Consolas, monospace; color: #33405e; text-align: left; white-space: pre; overflow: hidden; }
+.codesheet { position: relative; } .codesheet .broke { position: absolute; left: 10px; bottom: 10px; padding: 2px 7px; border-radius: 6px; background: var(--danger-soft); color: var(--danger); font: 500 11px/16px var(--font, system-ui); }
 .codesheet i { font-style: normal; } .codesheet i.c { color: #626e8b; } .codesheet i.q { color: #14706a; }
 .tile.more { width: 64px; }
 .tile.more .face { background: var(--surface-2); color: var(--muted); }
