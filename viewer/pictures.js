@@ -133,6 +133,10 @@ export function initPictures(D, { boardAt, select }) {
         return pictureHtml(p.src, p.alt, { left: clamp(c.x - s.w / 2 + i * 24, b.w - s.w), top: clamp(c.y - s.h / 2 + i * 24, b.h - s.h), ...s });
       });
       const res = await D.inside.commitEdits(file, (text) => insertAt(text, topParent(text), list.join("\n")), label(pics.length));
+      // What else was selected on the design (another picture, a note) is let go: the new picture in this artboard is
+      // what Delete, the arrows and the bar are about now.
+      const was = D.E.selection();
+      if (res && D.pageId === page && was.some((k) => k !== "b:" + file)) D.E.select(["b:" + file]);
       if (res && !D.inside.active) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
       return;
     }
