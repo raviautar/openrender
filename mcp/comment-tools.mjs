@@ -21,7 +21,7 @@ export const COMMENT_TOOLS = [
     description: "Comment on a thing for the user: a question, or something to check.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture: its description or file name}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
+      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
     }, ["id", "text"]),
   },
   {
