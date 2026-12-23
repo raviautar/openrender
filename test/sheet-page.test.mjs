@@ -393,6 +393,22 @@ test("a screen reader hears the cell you are on and what it shows, or how many a
   await done();
 });
 
+test("a cell opened with Enter and left for the name box is finished, and what is typed next lands where the name box went", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Club budget"]] }]);
+  const name = $(".sx-name"), sink = $(".sx-sink");
+  name.value = "A2"; key(name, "Enter");
+  key(sink, "Enter");                                    // Enter on a cell opens it, as in Google Sheets
+  assert.equal($(".sx-editor").hidden, false);
+  name.dispatchEvent({ type: "focus" });
+  name.value = "A3"; key(name, "Enter");
+  sink.value = "Fees paid"; sink.dispatchEvent({ type: "input" });
+  assert.equal($(".sx-editor textarea").value, "Fees paid");
+  key($(".sx-editor textarea"), "Enter");
+  await until(async () => (await p.cells()).A3 === "Fees paid", 5000).catch(() => {});
+  assert.equal((await p.cells()).A3, "Fees paid");
+  await done();
+});
+
 test("a row scrolled half under the frozen row shows no number over the frozen row's", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Date", "Amount"], ...Array.from({ length: 30 }, (_, i) => [`d${i}`, i])] }, { op: "freeze", rows: 1, cols: 0 }]);
   const pen = document.createElement("canvas").getContext("2d"), seen = [], stack = [];

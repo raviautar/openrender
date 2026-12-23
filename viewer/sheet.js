@@ -1276,7 +1276,9 @@ export async function startSheet(A, ctx) {
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
     return rangeText(g);
   }
-  nameEl.addEventListener("focus", () => nameEl.select());
+  // the name box takes the keys: a cell being written is finished first, as in any spreadsheet (left open, what is
+  // typed after going somewhere would land in neither)
+  nameEl.addEventListener("focus", () => { if (G.editing) commitEdit(); nameEl.select(); });
   nameEl.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
