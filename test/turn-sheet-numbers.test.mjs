@@ -148,11 +148,18 @@ test("an invoice adds up to its own total, with the tax as a row", async () => {
 });
 
 test("a name with a total word in it that adds nothing up stays a row", async () => {
-  // only the word, adding up nothing: a company called Total, or a total gone stale; no telling, so no figure, and said
+  // only the word, adding up nothing, smaller than a row beside it: a company called Total more likely than a total gone
+  // stale, so a row; said, with one click to read it the other way
   for (const t of ["Company|Sales / Shell|100 / BP|300 / Total|250 / Eni|200", "Company|Sales / Shell|100 / BP|300 / Eni|200 / Total|250"]) {
     const p = await turned(t);
-    assert.equal(p.all("#counted")[0].textContent, "Not sure whether “Total” is a total or a row, so no total is shown. 4 rows counted.");
-    assert.ok(p.all("#lede")[0].hidden);
+    assert.equal(p.all("#counted")[0].textContent, "“Total” 250 is counted as a row. Leave it out as a total 4 rows counted.");
+    assert.equal(p.all("#counted button")[0].textContent, "Leave it out as a total");
+    // by hand: 100 + 300 + 250 + 200 = 850
+    assert.equal(p.lede, "Sales comes to 850 in all. The highest is BP, with 300.");
+    // the other reading, clicked: 600, and said the other way round
+    const q = await turned(t, { params: { other: ["Total"] } });
+    assert.equal(q.lede, "Sales comes to 600 in all. The highest is BP, with 300.");
+    assert.equal(q.all("#counted")[0].textContent, "“Total” 250 is left out as a total, though its rows add up to " + (t.endsWith("250") ? "600" : "400") + ". Count it as a row 3 rows counted.");
   }
   assert.equal(await lede("Company|Sales / Shell|100 / Total Energies|300 / Eni|200 / Total|600"), "Sales comes to 600 in all. The highest is Total Energies, with 300.");
   assert.equal(await lede("Band|Sales / Queen|10 / Muse|3 / Sum 41|12"), "Sales comes to 25 in all. The highest is Sum 41, with 12.");

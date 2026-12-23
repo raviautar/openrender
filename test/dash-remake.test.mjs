@@ -2,7 +2,7 @@
 // OpenRender wrote it): it says its totals may be too high, changes nothing by itself, and one press makes the numbers
 // again in its place, with Undo.
 import { test, before, after, afterEach } from "node:test";
-import { keptBefore } from "../lib/turn-sheet.mjs";
+import { keptBefore, KEPT_MARK } from "../lib/turn-sheet.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -126,7 +126,7 @@ test("a dashboard made on 22 Dec counts typed Q1 and Q2 rows as months: it says 
   assert.equal(now.old, undefined, "made today: counted right");
   // as a page made on 22 Dec has it: totals over their rows, no parts of the year
   const parts = now.files["parts.js"];
-  assert.ok(parts.includes("out.unsure = ["));
+  assert.ok(parts.includes(KEPT_MARK));
   // its kept() as it was that day, put in the page's place
   const at = parts.indexOf("\nfunction kept(rows, "), end = parts.indexOf("\n}\n", at);
   const before = String(keptBefore).replace("function keptBefore(", "function kept(").replace("part = parts && said.some((t) => PART.test(t.trim()))", "part = false");
@@ -135,5 +135,5 @@ test("a dashboard made on 22 Dec counts typed Q1 and Q2 rows as months: it says 
   await api("POST", `${b}/remake`, {});
   const again = await api("GET", b);
   assert.equal(again.old, undefined, "counted again: nothing more to say");
-  assert.ok(again.files["parts.js"].includes("out.unsure = ["));
+  assert.ok(again.files["parts.js"].includes(KEPT_MARK));
 });

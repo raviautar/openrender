@@ -65,14 +65,31 @@ test("hundreds of sheets with totals among their rows: every figure the sum of t
   assert.deepEqual(wrong, []);
 });
 
-test("a row that is the sum of the two above it, named like the rest, in the middle: not sure, so no figure, and said; a month among months is a month", async () => {
-  const p = await read({ title: "Hours", rows: [["Item", "Hours"], ["Paper", 100], ["Pens", 120], ["Toner", 250], ["Desks", 370], ["Chairs", 300]] });
-  const { figures, unsure } = figuresOf(p, ["Hours"]);
-  assert.equal(figures.Hours, null);
-  assert.ok(unsure);
-  assert.deepEqual(p.notes, ["Not sure whether “Desks” is a total or a row, so no total is shown. 5 rows counted."]);
-  // by hand: 100 + 120 + 250 + 370 + 300 = 1,140
-  assert.deepEqual(figuresOf(await read({ title: "Hours", rows: [["Month", "Hours"], ["Jan", 100], ["Feb", 120], ["Mar", 250], ["Apr", 370], ["May", 300]] }), ["Hours"]).figures, { Hours: 1140 });
+test("a name like the rest is a row however its numbers add up, columns that move together too; a word for a total is one, a group of one too; a typed total that is off is said", async () => {
+  const sum = async (rows, ms) => figuresOf(await read({ title: "Sheet", rows }), ms).figures;
+  // by hand: 100 + 120 + 250 + 370 + 300 = 1,140 (Desks is Pens + Toner, Chairs is no sum)
+  assert.deepEqual(await sum([["Item", "Hours"], ["Paper", 100], ["Pens", 120], ["Toner", 250], ["Desks", 370], ["Chairs", 300]], ["Hours"]), { Hours: 1140 });
+  assert.deepEqual(await sum([["Month", "Hours"], ["Jan", 100], ["Feb", 120], ["Mar", 250], ["Apr", 370], ["May", 300]], ["Hours"]), { Hours: 1140 });
+  // Sales is Orders times 10: Mar is Jan + Feb, Apr is Jan to Mar, in both; by hand 10 + 20 + 30 + 60 + 25 + 35 = 180
+  assert.deepEqual(await sum([["Month", "Orders", "Sales"], ...[["Jan", 10], ["Feb", 20], ["Mar", 30], ["Apr", 60], ["May", 25], ["Jun", 35]].map(([m, o]) => [m, o, o * 10])], ["Orders", "Sales"]), { Orders: 180, Sales: 1800 });
+  // Amount is Hours times 100, a refund among them; Client C is the three above it; by hand 10 + 6 - 2 + 14 + 3 = 31
+  assert.deepEqual(await sum([["Client", "Hours", "Amount"], ...[["Client A", 10], ["Client B", 6], ["Refund B", -2], ["Client C", 14], ["Client D", 3]].map(([c, h]) => [c, h, h * 100])], ["Hours", "Amount"]), { Hours: 31, Amount: 3100 });
+  // Insurance is the two above it: a cost like the rest; by hand 1,200 + 300 + 1,500 + 80 = 3,080
+  assert.deepEqual(await sum([["Cost", "Amount"], ["Rent", 1200], ["Power", 300], ["Insurance", 1500], ["Phone", 80]], ["Amount"]), { Amount: 3080 });
+  // a group of one row, its subtotal the same as that row; by hand 10 + 20 + 40 + 5 + 6 = 81
+  const g = await read({ title: "Regions", rows: [["Region", "Product", "Units", "Sales"], ["North", "Apples", 10, 100], ["North", "Pears", 20, 200], ["North", "Subtotal", 30, 300], ["South", "Apples", 40, 400], ["South", "Subtotal", 40, 400], ["West", "Apples", 5, 50], ["West", "Pears", 6, 60], ["West", "Subtotal", 11, 110]] });
+  assert.deepEqual(figuresOf(g, ["Units", "Sales"]).figures, { Units: 81, Sales: 810 });
+  assert.ok(g.notes.includes("5 rows counted; left out as totals: “North Subtotal”, “South Subtotal” and “West Subtotal”."), g.notes.join(" | "));
+  // North is the three under it and Share moves with Sales: a region; Total and Average left out; by hand 5,000 + 3,000 + 1,200 + 800 = 10,000
+  assert.equal((await sum([["Region", "Sales"], ["North", 5000], ["South", 3000], ["West", 1200], ["East", 800], ["Total", 10000], ["Average", 2500]], ["Sales"])).Sales, 10000);
+  // a typed total 50 more than its rows: left out, and said, with one click to count it
+  const w = await read({ title: "Months", rows: [["Month", "Sales", "Orders"], ["Jan", 120, 12], ["Feb", 210, 25], ["Mar", 270, 31], ["Total", 650, 68]] });
+  // by hand: 120 + 210 + 270 = 600; 12 + 25 + 31 = 68
+  assert.deepEqual(figuresOf(w, ["Sales", "Orders"]).figures, { Sales: 600, Orders: 68 });
+  assert.ok(w.notes.includes("“Total” 650 is left out as a total, though its rows add up to 600. Count it as a row 3 rows counted."), w.notes.join(" | "));
+  // 2,000 names with whole amounts, some the sum of the ones beside them by chance: every one a row
+  const names = Array.from({ length: 2000 }, (_, i) => [`Customer ${String.fromCharCode(65 + (i % 26))}${i}`, 1 + ((i * 7919) % 500)]);
+  assert.deepEqual(await sum([["Customer", "Amount"], ...names], ["Amount"]), { Amount: names.reduce((s, r) => s + r[1], 0) });
 });
 
 test("H1 typed above its months, 2nd half typed above the rest: left out, and said under the headline", async () => {
@@ -106,4 +123,21 @@ test("totals typed above their rows by any name, a title over groups parted by e
   const b = await read({ title: "Budget", rows: [["Department", "Month", "Budget", "Actual"], ...[0, 1, 2].map((n) => ["Marketing", M(n), 1000, [1100, t(950), 1300][n]]), ["Marketing", "1st half", 3000, "=SUM(D2:D4)"], ...[0, 1, 2].map((n) => ["IT", M(n), 2000, [1800, 2600, t(2100)][n]]), ["IT", "1st half", 6000, "=SUM(D6:D8)"], ["Total", null, "=C5+C9", "=D5+D9"]] });
   assert.deepEqual(figuresOf(b, ["Budget", "Actual"]).figures, { Budget: 9000, Actual: 9850 });
   assert.ok(b.notes.includes("6 rows counted; left out as totals: “Marketing 1st half”, “IT 1st half” and “Total”."), b.notes.join(" | "));
+});
+
+test("a column of zeros beside 10,000 rows, and an old page's check of them: well under a second each", async () => {
+  const { kept, countsAgain } = await import("../lib/turn-sheet.mjs");
+  const rows = Array.from({ length: 10000 }, (_, i) => ({ Item: `Item ${i}`, Amount: 1000 + i * 7.31, Discount: 0 }));
+  const keep = { cols: ["Item", "Amount", "Discount"], words: ["Item"] };
+  let t0 = performance.now();
+  assert.equal(kept(rows, keep).length, 10000);
+  assert.ok(performance.now() - t0 < 1000, `kept() took ${Math.round(performance.now() - t0)} ms`);
+  t0 = performance.now();
+  countsAgain(rows.slice(0, 5000), keep, true, true);
+  assert.ok(performance.now() - t0 < 1000, `countsAgain() took ${Math.round(performance.now() - t0)} ms`);
+  // every row nameless in a table with names, and every one a hit: still bounded
+  const half = Array.from({ length: 6000 }, (_, i) => (i % 2 ? { Item: null, Amount: 5, Discount: 0 } : { Item: `Item ${i}`, Amount: 5, Discount: 0 }));
+  t0 = performance.now();
+  kept(half, keep);
+  assert.ok(performance.now() - t0 < 1000, `kept() on nameless rows took ${Math.round(performance.now() - t0)} ms`);
 });
