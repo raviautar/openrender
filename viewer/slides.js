@@ -1930,6 +1930,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   // ---------- what the page around it uses
 
+  // A question to a slide's frame (dc-shim.js), its answer or null after two seconds.
+  function askFrame(file, type, data) {
+    const win = D.frameWindow(file);
+    if (!win) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const req = "d" + randomId(6);
+      const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
+      const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
+      addEventListener("message", h);
+      win.postMessage({ source: "oa-host", type, req, ...data }, "*");
+    });
+  }
+  async function infoAt(file, x, y) {
+    const path = await askFrame(file, "hit", { x, y });
+    return path ? askFrame(file, "info", { path }) : null;
+  }
+
   const host = {
     kind: "slides", stage,
     get readOnly() { return readOnly; },
@@ -1949,19 +1966,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     hit: (w) => (current() && S.view === "one" && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h ? { board: curFile() } : null),
     // The element at a point of a slide, in words: Heading "Q3 in one line".
     async describeAt(file, x, y) {
-      const win = D.frameWindow(file);
-      if (!win) return null;
-      const ask = (type, data) => new Promise((resolve) => {
-        const req = "d" + randomId(6);
-        const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
-        const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
-        addEventListener("message", h);
-        win.postMessage({ source: "oa-host", type, req, ...data }, "*");
-      });
-      const path = await ask("hit", { x, y });
-      if (!path) return null;
-      const info = await ask("info", { path });
+      const info = await infoAt(file, x, y);
       return info ? describeSlideEl(info) : null;
+    },
+    // The words a comment at a point is on, and where on them: {words, ex, ey} from the element's top left, so the
+    // comment follows them (findWords).
+    async wordsAt(file, x, y) {
+      const info = await infoAt(file, x, y);
+      const words = String(info?.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      return words && info.rect ? { words, ex: Math.round((x - info.rect.x) * 10) / 10, ey: Math.round((y - info.rect.y) * 10) / 10 } : null;
+    },
+    // Where those words are on the slide shown now: {x, y, w, h}, null when they're gone, undefined when it can't be
+    // told (another slide, a frame not drawn yet).
+    async findWords(file, words, x, y) {
+      if (file !== curFile() || S.view !== "one" || !D.frameWindow(file)) return undefined;
+      const r = await askFrame(file, "find", { words, x, y });
+      return r ? r.found : undefined;
     },
     // A comment's area is on the slide shown: what of the rectangle lies beside it doesn't count (comment-area.js).
     areas: () => (current() && S.view === "one" ? [{ board: curFile(), box: { x: 0, y: 0, w: S.w, h: S.h } }] : []),
