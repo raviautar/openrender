@@ -38,7 +38,7 @@ test("dark is the same whether the system or the person chose it", () => assert.
 
 test("no rule takes the ring away and puts nothing for it", () => {
   // These show the focus themselves, or are shown by what holds them.
-  const fine = [/^#stage:focus-visible$/, /\.by-keys/, /input:focus-visible$/, /textarea:focus-visible/, /^\.doc-/, /doc-title|doc-blocks|mcard/, /^\.c-edit:/];
+  const fine = [/^#stage:focus-visible$/, /\.by-keys/, /input:focus-visible$/, /textarea:focus-visible/, /^\.doc-/, /doc-title|doc-blocks|mcard/, /^\.c-edit:/, /^\.pick:focus-visible$/]; // .pick: the ring is on its .box
   for (const f of fs.readdirSync(new URL("../viewer/", import.meta.url)).filter((x) => x.endsWith(".css"))) {
     for (const m of read(f).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*:focus-visible[^{}]*)\{([^}]*)\}/g)) {
       if (!/box-shadow:\s*none/.test(m[2])) continue;

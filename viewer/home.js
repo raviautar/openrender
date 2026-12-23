@@ -657,10 +657,15 @@ async function changeFolder(f, patch, said) {
 }
 
 async function removeFolder(f) {
-  const n = S.items.filter((a) => a.folder === f.id).length, up = folderOf(f.parent);
+  const n = S.items.filter((a) => a.folder === f.id).length, up = folderOf(f.parent), inner = S.folders.filter((x) => x.parent === f.id);
+  const to = up ? `to “${up.name}”` : "back to Renders";
+  // What's in it, renders and folders, and where each goes; nothing in it is deleted.
+  const folders = inner.length ? (inner.length === 1 ? `the folder “${inner[0].name}”` : `the ${inner.length} folders`) + " inside it" : "";
   const ok = await confirmDialog({
     title: `Delete the folder “${f.name}”?`,
-    body: n ? `No render is deleted: the ${n === 1 ? "one" : n} in it ${n === 1 ? "goes" : "go"} ${up ? `to “${up.name}”` : "back to Renders"}.` : "It's empty.",
+    body: n || inner.length
+      ? `No render is deleted: ${[n ? `the ${n === 1 ? "one" : n} in it` : "", folders].filter(Boolean).join(" and ")} ${n + inner.length === 1 ? "goes" : "go"} ${to}.`
+      : "It's empty.",
     confirm: "Delete folder", danger: true,
   });
   if (!ok) return;

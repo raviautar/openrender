@@ -51,6 +51,15 @@ test("the tiles for something new leave the screen to the renders; the picking b
     const picked = await wide.run(LOOK);
     assert.ok(picked.boxShows && picked.bar, "the box shows and the bar came up");
     assert.equal(await wide.run("location.pathname"), "/", "the click picked it, it didn't open it");
+    // A name typed for a new folder and Enter: the folder is made and nothing asks again (Enter used to reach the New
+    // folder button the focus went back to, and press it).
+    await wide.run(`document.querySelector("#pick-bar [data-act=clear]")?.click(); document.querySelector("#new-folder").focus(); document.querySelector("#new-folder").click()`);
+    await new Promise((r) => setTimeout(r, 150));
+    await b.send("Input.insertText", { text: "Typed folder" }, wide.sessionId);
+    for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, wide.sessionId);
+    await new Promise((r) => setTimeout(r, 500));
+    const after = await wide.run(`({ open: document.querySelectorAll("dialog[open]").length, folders: [...document.querySelectorAll("#folder-list a")].map((a) => a.textContent) })`);
+    assert.deepEqual(after, { open: 0, folders: ["Typed folder"] }, "made once, and no second question");
     await b.send("Target.closeTarget", { targetId: wide.targetId }).catch(() => {});
     const phone = await open(390, 760);
     assert.ok(phone.v.make <= 90, `a phone keeps its small row (${phone.v.make} px)`);
