@@ -33,7 +33,7 @@ export function noteSet(kind, given, was, fail, more = [], aside = null) {
     if (v === undefined) continue;
     if (!takes.includes(k)) {
       if (v === null) continue;
-      (aside || fail)(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}`);
+      (aside || fail)(`${kindName(kind)} has no ${k}; it takes ${takes.join(", ")}${kind === "title1" && k === "w" ? ". maxW is where a title wraps" : ""}${k === "css" ? (drawn ? ". Its outline is color and width" : '. For an outline, kind "rect" with color and width') : ""}`);
       continue;
     }
     if (v === null && (NEEDS[kind].includes(k) || k === "page")) fail(`${k} can't be taken off ${kindName(kind)}`);

@@ -44,6 +44,9 @@ test("an agent turns a sticky into a shape and back in place: its comment and it
   await ok("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { fill: "#c9b6ff" } }] });
   assert.equal((await canvas(id)).notes.card.fill, "#c9b6ff");
   await assert.rejects(T.call("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { fill: "lilac" } }] }), /yellow, gray.*or a colour as #rrggbb/);
+  // an outline asked for as css (the walk's agent did, twice) is told where an outline is
+  await assert.rejects(T.call("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { css: { border: "2px solid #6741d9" } } }] }), /a sticky has no css.*For an outline, kind "rect" with color and width/);
+  await assert.rejects(T.call("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { kind: "rect", css: { stroke: "#6741d9" } } }] }), /a rect has no css.*Its outline is color and width/);
   // a shape, with a border, in one call
   await ok("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { kind: "rect", fill: "#cdb8ff", color: "#6741d9", bold: true } }] });
   let n = (await canvas(id)).notes.card;
