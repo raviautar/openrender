@@ -54,7 +54,7 @@ const DESIGN = [
     FULL, ["panels", "Show or hide panels", "⌘\\"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const WHITEBOARD = [
-  ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group, or edit the words", "↵"],
+  ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group or a section, or edit the words", "↵"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
     ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP_Q]],

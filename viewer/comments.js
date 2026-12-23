@@ -261,6 +261,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         // Its area shows while the mouse is on the pin.
         el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { C.peek = t.id; placeArea(); } });
         el.addEventListener("pointerleave", () => { if (C.peek === t.id) { C.peek = null; placeArea(); } });
+        // Got to by Tab while off the screen: the view goes there, so the ring and the pin are seen.
+        el.addEventListener("focus", () => {
+          const now = threads.thread(t.id), p = now && pointOf(now), s = p && host.toScreen(p.x, p.y);
+          if (s && host.kind !== "slides" && el.matches(":focus-visible") && !(s.x >= 0 && s.y >= PIN && s.x <= stage.clientWidth && s.y <= stage.clientHeight)) host.centerOn(p.x, p.y);
+        });
         layer.append(el);
         pins.set(t.id, el);
       }
