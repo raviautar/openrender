@@ -272,6 +272,16 @@ test("a check watches a render for a few seconds, so an error after it loaded co
   assert.match(six.errors.join(" "), /AT-4000/);
 });
 
+// A busy machine: the page hears late that the render has loaded (here the render keeps its frame busy right after
+// it loaded). The seconds are the render's own, from when it loaded, so an error 4 s in is never inside 3 s of watching.
+test("a check's seconds are counted from when the render loaded, however late its page hears of it", { skip, timeout: 180000 }, async () => {
+  const slow = await html("<script>setTimeout(() => { throw new Error('AT-4000'); }, 4000); addEventListener('load', () => { const t = Date.now(); while (Date.now() - t < 1600); });</script>");
+  const three = await ok("check_code", { id: slow.id });
+  assert.equal(three.ok, true, three.errors?.join(" "));
+  assert.match(three.note, /watched for 3 seconds/);
+  assert.match((await ok("check_code", { id: slow.id, wait: 6 })).errors.join(" "), /AT-4000/);
+});
+
 test("a check right after another, with the text changed between, runs the new text", { skip, timeout: 180000 }, async () => {
   let w = await html("<script>throw new Error('ONE')</script>");
   for (const [was, now] of [["ONE", "TWO"], ["TWO", "THREE"]]) {
