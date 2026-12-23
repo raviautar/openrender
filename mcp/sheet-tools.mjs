@@ -85,7 +85,7 @@ export const SHEET_TOOLS = [
       "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}",
       "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove",
       "chart.add {type: bar|column|stacked|line|area|pie|scatter, range: \"A1:A9,C1:C9\" (series in columns, or in rows), title?, group?: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}}, cf.remove, name.set|remove {name, ref}, book.update",
+      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}} (value \"=B3\" for C3:C20: each cell against its own row's B), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{\"op\": \"rows.insert\", \"at\": 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
