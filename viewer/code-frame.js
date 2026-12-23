@@ -182,7 +182,11 @@
       if (s && m.y > 0) { s.scrollTo({ top: m.y, behavior: "instant" }); requestAnimationFrame(function () { requestAnimationFrame(tell); }); }      // answered once it shows there: a picture is taken right after
       else tell();
     }
-    if (m.type === "anchor" && document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();
+    // a link to a part of the page: the page's own hash too, so a page that shows its views by the hash opens on the one linked
+    if (m.type === "anchor") {
+      if (location.hash.slice(1) !== m.name) try { location.hash = m.name; } catch (e) {}
+      if (document.getElementById(m.name)) document.getElementById(m.name).scrollIntoView();
+    }
     if (m.type === "zoom" && P) { if (m.fit) fit(); else zoom(m.to ? m.to / P.z : m.by); }
     if (m.type === "export" && P) save(m.id, m.as);
   });
