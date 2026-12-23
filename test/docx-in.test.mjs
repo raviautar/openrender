@@ -271,3 +271,16 @@ test("our own Word file back in: a code block's language and a contents list's d
   const src = "[[toc: 2]]\n\n# A\n\n## B\n\n### C\n\n```js\nlet a = 1;\n```\n\n```c++\nint x;\n```\n\n```\nplain\n```\n";
   assert.equal(serializeDoc(readDocx(docx("T", parseDoc(src))).blocks), src);
 });
+
+test("the import: a file that starts one comment in every paragraph, or names comments it hasn't, makes one comment and comes in at once", async () => {
+  const comments = `<w:comments><w:comment w:id="0" w:author="Sam Baker"><w:p>${r("Check this")}</w:p></w:comment></w:comments>`;
+  const body = Array.from({ length: 8000 }, (_, i) => `<w:p><w:commentRangeStart w:id="0"/><w:commentRangeStart w:id="${i + 1}"/>${r(`Line ${i}`)}<w:commentRangeEnd w:id="${i + 1}"/></w:p>`).join("")
+    + Array.from({ length: 2000 }, (_, i) => p(`${r("x")}<w:r><w:commentReference w:id="${9000 + i}"/></w:r>`)).join("");
+  const t0 = Date.now();
+  const { status, r: got } = await send("Marks.docx", file({ body, comments }));
+  assert.equal(status, 201, JSON.stringify(got));
+  assert.ok(Date.now() - t0 < 5000, `${Date.now() - t0} ms`);
+  assert.equal(got.comments, 1);
+  const threads = await (await fetch(`${S.url}/api/artifacts/${got.id}/comments`)).json();
+  assert.deepEqual((threads.threads || threads).map((x) => [x.anchor.quote, x.messages[0].text]), [["Line 0", "Sam Baker (in Word): Check this"]]);
+});
