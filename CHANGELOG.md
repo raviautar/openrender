@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sheets on an iPad upright: with comments or the chat open, the bottom format bar fits the room left beside the panel (borders, table, chart and the cell's own buttons go to ···, as on a phone) instead of running off the left edge.
 - Slides: the chart editor's preview shows the chart on the slide's own background, so on a dark slide its light words show as they will (it was always white).
 - On an iPad: typing on a slide, a sheet's cell or a doc no longer zooms the whole page in (and leaves the bars off screen), as on an iPhone; the agent's "changed this" card sits above a slide's tool bar instead of over it, and gives way to a doc's comment while it is written or kept.
 - Dashboards: a comment on an area. Comment on an area (in the comment options) lets you drag over any part of the page; the comment keeps to the part it lies on, where in it, and the words inside ("April · May · June · 1,320…"), so it stays put when the page is wider or narrower. Its pin sits at the area's corner, and opening it shows the area again. An agent reads the part, the area and its words
