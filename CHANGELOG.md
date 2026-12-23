@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Version history of a doc counts a version's changes in its list the way its compare bar does (a line that came back with a word changed is one changed line), so the two no longer disagree.
+- A doc out to Word and back in keeps its code blocks' languages and how many heading levels its contents list shows.
 - In a doc, ```ts then Return makes a code block in ts (a language's name typed as the new block's first line is its language, not a line of code), and an agent's append goes in before the footnotes at the end instead of after them.
 - A doc's Word file has its open comments as Word's own comments, on the same words, with their replies (and comes back in with them); a comment whose words are no longer in the doc is named in what the file left out.
 - An agent's find and replace in a doc that starts or ends inside **bold**, _italic_, ~~struck~~ or `code` is refused with what to do instead, rather than leaving the other half of the mark on the page as words ("The **Q").

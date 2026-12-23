@@ -48,3 +48,14 @@ test("a doc's version: lines changed, added and removed, tabs, and which tab", (
   assert.equal(docChanges(v(A), v({ t1: A, t2: "" }, two)), "tab “Notes” added");
   assert.equal(docChanges(v({ t1: A, t2: "" }, two), v(A, { t1: "The plan" })), "tab “Plan” renamed “The plan” · tab “Notes” removed");
 });
+
+test("a doc version's line in the list counts as its compare bar does: a line that came back with a word more is one changed", async () => {
+  const { pairBlocks, counted, saidOf } = await import("../viewer/doc-compare.js");
+  const { parseDoc, readText, TEXT_TYPES } = await import("../viewer/doc-md.js");
+  const { diffBlocks } = await import("../viewer/doc-edits.js");
+  const a = "Intro words here.\n\nOne two three four.\n\nFive six seven eight.\n", b = "Intro words here.\n\nBrand new line.\n\nOne two three four nine.\n";
+  const v = (md) => ({ tabs: [{ id: "t1", title: "T" }], md: { t1: md } });
+  assert.equal(docChanges(v(a), v(b)), "1 line changed · 1 line added · 1 line removed");
+  const bar = saidOf(counted(pairBlocks(diffBlocks(parseDoc(a), parseDoc(b)), (x) => (TEXT_TYPES.includes(x.type) ? readText(x.inl) : null))));
+  assert.equal(bar, "1 changed, 1 added, 1 removed");
+});

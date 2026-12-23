@@ -266,3 +266,8 @@ test("the import: a Word file with no title of its own is named by its first hea
   assert.equal(h.r.title, "Minutes of the club");
   assert.equal((await (await fetch(`${S.url}/api/artifacts/${h.r.id}/doc/tabs/t1`)).json()).markdown.trim(), "We met at six.");
 });
+
+test("our own Word file back in: a code block's language and a contents list's depth come back", () => {
+  const src = "[[toc: 2]]\n\n# A\n\n## B\n\n### C\n\n```js\nlet a = 1;\n```\n\n```c++\nint x;\n```\n\n```\nplain\n```\n";
+  assert.equal(serializeDoc(readDocx(docx("T", parseDoc(src))).blocks), src);
+});
