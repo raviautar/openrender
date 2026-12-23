@@ -1140,7 +1140,33 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   threads.subscribe(() => {
     for (const [tid, an] of moved) { const t = threads.thread(tid); if (t) t.anchor = an; }
     renderPins(); renderPop(); renderPanel();
+    agentSpoke();
   });
+
+  // What an agent says on a comment while the page is open is said here too, with its words, and Open goes to it:
+  // otherwise only a small mark on the pin tells. Not what was there when the page opened, nor the comment open on the
+  // screen (it shows there), nor one resolved.
+  const heard = new Set();
+  let heardFirst = false;
+  function agentSpoke() {
+    if (!threads.state.loaded) return;
+    const came = [];
+    for (const t of threads.comments()) for (const m of t.messages) {
+      if (m.author?.kind !== "agent" || heard.has(m.id)) continue;
+      heard.add(m.id);
+      if (heardFirst && !t.resolved && C.open !== t.id) came.push({ t, m });
+    }
+    heardFirst = true;
+    if (!came.length) return;
+    const who = came[0].m.author?.name || "Your agent";
+    if (came.length > 1) {
+      toast(`${who} said something on ${came.length} comments`, { ms: 10000, action: { label: "See them", onClick: () => togglePanel(true) } });
+      return;
+    }
+    const { t, m } = came[0], words = String(m.text || "").replace(/\s+/g, " ").trim();
+    const said = words.length > 90 ? words.slice(0, 89) + "…" : words;
+    toast(`${who} ${m === t.messages[0] ? "commented" : "answered"}: “${said}”`, { ms: 10000, action: { label: "Open", onClick: () => focusThread(t.id) } });
+  }
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
 
