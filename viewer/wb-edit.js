@@ -21,6 +21,7 @@ import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
 import { pressed } from "./keys.js";
+import { stickersOn } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -102,6 +103,13 @@ export function initBoardEdit(D) {
       }
     }
     return [...out];
+  }
+
+  // These and the stickers on them (votes and remarks): a sticker goes where the item it sits on goes, unless it is locked.
+  function withRiders(ids, b = S.data) {
+    const set = new Set(ids);
+    for (const [st, on] of stickersOn(b, S.pageId, D.boxFor(b))) if (set.has(on) && !isLocked(st)) set.add(st);
+    return [...set];
   }
 
   // ---------- hit tests, in canvas pixels
@@ -416,8 +424,45 @@ export function initBoardEdit(D) {
     return ops;
   }
 
+  // Several things brought onto a section from outside it and let go with the pointer on it: all of them go in, in rows
+  // in the order they were in (top to bottom, left to right), under what it holds already, and the section grows to hold
+  // them. Moved as they lay, a spread-out selection mostly landed around the section, on its neighbours. -> ops or null
+  const GATHER_GAP = 24;
+  function gatherOps(ids, p) {
+    const before = S.data, after = S.shown, all = new Set(withChildren(ids));
+    const sec = sectionAt(after, S.pageId, { x: p.x, y: p.y, w: 0, h: 0 }, all);
+    const s = sec && before.items[sec];
+    if (!s || s.locked) return null;
+    const top = ids.filter((id) => { const it = before.items[id]; return it && !["connector", "section", "sticker"].includes(it.kind) && !it.locked && !(it.parent && all.has(it.parent) && it.parent !== id); });
+    const holds = new Set(Object.values(before.items).map((x) => x.parent).filter(Boolean));
+    // Those already in it come into the rows too, so none is left under the others; one from outside at least.
+    const coming = top.filter((id) => !holds.has(id));      // (a group keeps its own move)
+    if (coming.length < 2 || coming.every((id) => before.items[id].parent === sec)) return null;
+    const boxAfter = D.boxFor(after), boxBefore = D.boxFor(before);
+    if (coming.every((id) => { const b = boxAfter(id); return b && contains(s, b); })) return null;      // they fit as they lie
+    const order = coming.map((id) => [id, boxBefore(id)]).filter(([, b]) => b).sort(([, a], [, b]) => (Math.abs(a.y - b.y) > Math.min(a.h, b.h) / 2 ? a.y - b.y : a.x - b.x));
+    const cellW = Math.max(...order.map(([, b]) => b.w));
+    const width = Math.max(s.w, cellW + 2 * GATHER_GAP), cols = Math.max(1, Math.floor((width - GATHER_GAP) / (cellW + GATHER_GAP)));
+    let y = s.y + GATHER_GAP;
+    for (const [id, it] of Object.entries(before.items)) if (it.parent === sec && !all.has(id)) { const b = boxBefore(id); if (b) y = Math.max(y, b.y + b.h + GATHER_GAP); }
+    const ops = [], riders = stickersOn(before, S.pageId, boxBefore);
+    let rowH = 0, col = 0;
+    for (const [id, b] of order) {
+      if (col === cols) { col = 0; y += rowH + GATHER_GAP; rowH = 0; }
+      const it = before.items[id];
+      const set = { x: round(s.x + GATHER_GAP + col * (cellW + GATHER_GAP) + (it.x - b.x)), y: round(y + (it.y - b.y)), parent: sec };
+      ops.push({ op: "item.update", id, set });
+      for (const [st, on] of riders) if (on === id && all.has(st)) ops.push(...moveOps([st], set.x - it.x, set.y - it.y, before));
+      rowH = Math.max(rowH, b.h);
+      col++;
+    }
+    const bottom = y + rowH + GATHER_GAP;
+    if (bottom > s.y + s.h || width > s.w) ops.push({ op: "item.update", id: sec, set: { w: round(width), h: round(Math.max(s.h, bottom - s.y)) } });
+    return ops;
+  }
+
   function startMove(e, w, clicked, wasSelected, ref = null) {
-    const ids = withChildren([...E.sel]).filter((k) => !isLocked(k));
+    const ids = withRiders(withChildren([...E.sel]).filter((k) => !isLocked(k)));
     let moved = false, warned = false, ops = [];
     begin(e, {
       move(ev) {
@@ -432,8 +477,10 @@ export function initBoardEdit(D) {
       },
       up(ev) {
         if (moved && ops.length) {
-          const extra = membershipOps(ids, S.shown);
-          D.commit(ops.concat(extra), { label: "Move" });
+          const p = D.toWorld(ev.clientX, ev.clientY), gather = gatherOps(ids, p);
+          // (gathered: their places in the section, in place of where the move took them)
+          if (gather) D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" });
+          else D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
         } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
         // A finger's tap on the one selected sticky, shape or text types in it (a phone has no double-click). Here,
@@ -651,9 +698,9 @@ export function initBoardEdit(D) {
         const s = 64;
         const it = { kind: "sticker", page: S.pageId, x: round(w.x - s / 2), y: round(w.y - s / 2), size: s, name, author: D.user };
         if (name === "me") it.initial = (D.user.trim()[0] || "?").toUpperCase();
-        const id = newId();
-        if (D.commit([{ op: "item.add", id, item: it }], { label: "Sticker" })) setSel([id]);
-        if (!E.held) setTool("select");
+        // Voting is many dots in a row: the tool stays on, and nothing is selected, so no bar covers the next note.
+        // Escape or another tool ends it.
+        D.commit([{ op: "item.add", id: newId(), item: it }], { label: "Sticker" });
       },
     });
   }
@@ -1387,7 +1434,7 @@ export function initBoardEdit(D) {
     if (after) D.commit(ops.concat(membershipOps(ids, after)), { label });
   }
   function nudge(dx, dy) {
-    const ids = withChildren([...E.sel]).filter((k) => !isLocked(k));
+    const ids = withRiders(withChildren([...E.sel]).filter((k) => !isLocked(k)));
     commitMoves(ids, moveOps(ids, dx, dy), "Nudge");
   }
 
@@ -1413,7 +1460,8 @@ export function initBoardEdit(D) {
 
   // Tidy up: the selection on an even grid, in reading order, from where its top left is.
   function tidy() {
-    const ids = [...E.sel].filter((k) => item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)));
+    const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
+    const ids = [...E.sel].filter((k) => item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
     if (ids.length < 2) return;
     const boxes = new Map(ids.map((k) => [k, boxOf(k)]));
     const u = union([...boxes.values()]);
@@ -1426,9 +1474,9 @@ export function initBoardEdit(D) {
     sorted.forEach((k, i) => {
       const b = boxes.get(k);
       const x = u.x + (i % cols) * (cw + gap) + (cw - b.w) / 2, y = u.y + Math.floor(i / cols) * (ch + gap) + (ch - b.h) / 2;
-      ops.push(...moveOps(withChildren([k]), round(x - b.x), round(y - b.y)));
+      ops.push(...moveOps(withRiders(withChildren([k])), round(x - b.x), round(y - b.y)));
     });
-    commitMoves(withChildren(ids), ops, "Tidy up");
+    commitMoves(withRiders(withChildren(ids)), ops, "Tidy up");
   }
 
   // ---------- copy, paste, duplicate (between whiteboards too)
@@ -1813,7 +1861,7 @@ export function initBoardEdit(D) {
         closeTrays(false);
         E.sticker = name;
         setTool("sticker");
-        toast(`${stickerLabel(name)}: ${touchOnly() ? "tap" : "click"} the board to place it`);
+        toast(`${stickerLabel(name)}: ${touchOnly() ? "tap" : "click"} the board to place it, as often as you like${touchOnly() ? "" : ". Esc when done"}`);
       });
     });
     if (!touchOnly()) el?.querySelector("input")?.focus();

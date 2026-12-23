@@ -133,3 +133,27 @@ test("a slide measured in a browser: its list is one box, its charts charts, a l
     assert.deepEqual(pic.boards, ["slide 2"]);
   } finally { await B.stop(); }
 });
+
+test("a doc's numbered list made into slides goes to PowerPoint as one box with a numbered list, and comes back as one", { skip: browser ? false : "no Chrome or Chromium here", timeout: 60000 }, async () => {
+  const B = await startServer({ watch: false, browser });
+  try {
+    const call = (m, p, body) => fetch(B.url + p, { method: m, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
+    const doc = await call("POST", "/api/artifacts", { type: "doc", title: "Ride plan" });
+    const tab = (await call("GET", `/api/artifacts/${doc.id}/doc`)).tabs[0].id;
+    await call("PUT", `/api/artifacts/${doc.id}/doc/tabs/${tab}`, { markdown: "# Ride plan\n\nFour steps to the spring ride.\n\n## Steps\n\n1. Pick the route\n2. Check the bikes\n3. Ask the riders\n4. Ride on 3 May\n\n## Risks\n\n- Rain\n- Flat tyres\n" });
+    const deck = await call("POST", `/api/artifacts/${doc.id}/turn-into`, { to: "slides" });
+    const r = await fetch(`${B.url}/api/artifacts/${deck.id}/export?format=pptx`);
+    assert.equal(r.status, 200);
+    const buf = Buffer.from(await r.arrayBuffer()), parts = unzip(buf);
+    const xml = Object.keys(parts).filter((k) => /^ppt\/slides\/slide\d+\.xml$/.test(k)).map((k) => parts[k].toString()).find((s) => /Pick the route/.test(s));
+    assert.equal(shapes(xml), 2, "the title and one list");
+    const box = xml.split("<p:sp>").find((s) => /Pick the route/.test(s));
+    assert.match(box, /Pick the route[\s\S]*Check the bikes[\s\S]*Ask the riders[\s\S]*Ride on 3 May/);
+    assert.equal((box.match(/<a:buAutoNum type="arabicPeriod"/g) || []).length, 4);
+    assert.doesNotMatch(box, /startAt|<a:t>\d\.<\/a:t>/);
+    const back = readPptx(buf).slides.find((s) => /Pick the route/.test(s.html)).html;
+    const body = back.slice(back.indexOf("<body"));
+    assert.equal((body.match(/list-style-type: decimal/g) || []).length, 4);
+    assert.equal((body.match(/position: absolute/g) || []).length, 2, "back in as the title and one box");
+  } finally { await B.stop(); }
+});
