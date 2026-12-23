@@ -173,3 +173,13 @@ test("boxes that only happen to be coloured mean nothing, and left says how a bo
   assert.doesNotMatch(md, /_\(/);
   assert.match(left.join(), /\(yellow, pink, blue\) stand for: it is read from a text like “Blue is Facilities, green is HR”, or from a row of small boxes/);
 });
+
+test("a numbered plan right under the board's title stays a numbered list in the doc, not one line of its steps", () => {
+  const { md } = docOf("Brainstorm", [
+    add("h", { kind: "text", x: 0, y: 0, w: 520, size: 28, bold: true, text: "The plan" }),
+    add("l", { kind: "text", x: 0, y: 57, w: 520, list: "number", text: "Buddy finder first\nTide alarm with the webcam\nShowers and lockers" }),
+    add("s", { kind: "section", x: 0, y: 400, w: 600, h: 300, title: "People" }),
+    add("n", { kind: "sticky", x: 24, y: 440, w: 180, h: 180, text: "Buddy finder", fill: "yellow", parent: "s" }),
+  ]);
+  assert.match(md, /^1\. Buddy finder first\n2\. Tide alarm with the webcam\n3\. Showers and lockers$/m);
+});
