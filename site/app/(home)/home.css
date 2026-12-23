@@ -349,6 +349,7 @@ body:has(> .home:not([style*="display: none"])) { background: #faf8f2; }
   .home .hm-askcard { rotate: 0deg; padding: 24px 22px 26px; }
   .home .hm-askcard .hm-askcard-link { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .home .hm-code { max-width: 100%; font-size: 12px; padding: 18px; align-self: stretch; }
+  .home .hm-code-light { font-size: 11px; padding: 16px; }
 }
 @media (max-width: 520px) {
   .home .hm-btn { height: 46px; padding: 0 18px; font-size: 15px; }

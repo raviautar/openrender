@@ -45,7 +45,7 @@ export const posts: Post[] = [
 <h2>Point at it instead</h2>
 <p>In OpenRender a comment sits on the screen, the element or the sticky it's about. Queue a few, send them, and the agent reads each one where it sits, makes the change, replies and resolves it.</p>
 <h2>On the agent's side</h2>
-<p>These are plain MCP tools: wait for comments, reply, resolve. Nothing special about any one agent, so Claude Code, Cursor and Codex all get the same loop.</p>
+<p>These are plain MCP tools: wait for comments, reply, resolve. Nothing special about any one agent, so Claude Code, Codex and any other MCP client get the same loop.</p>
 <p>Every change is a version, named for whoever made it, person or agent. If a fix goes sideways, restore the one before.</p>`,
   },
   {

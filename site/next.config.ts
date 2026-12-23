@@ -63,6 +63,12 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       ...["teams", "pricing", "lab", "demo"].map((s) => ({ source: `/${s}`, destination: "/", permanent: false })),
+      // Pages folded into others: each old address goes to the page that now says it.
+      ...Object.entries({
+        "why-openrender": "/", developers: "/", designers: "/", "product-managers": "/", founders: "/", writers: "/", students: "/",
+        analysts: "/", accessibility: "/", showcase: "/", "vibe-designing": "/", "agent-guide": "/install", workflows: "/install",
+        "hosted-vs-local": "/local", "vs-claude-artifacts": "/about", contribute: "/about", "media-kit": "/about", trust: "/privacy",
+      }).map(([s, to]) => ({ source: `/${s}`, destination: to, permanent: false })),
       { source: "/privacy-policy", destination: "/privacy", permanent: false },
     ];
   },

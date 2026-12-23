@@ -6,16 +6,16 @@ export const news: News[] = [
   {
     date: "17 December 2026",
     items: [
-      "Your renders can live online now. Sign in and open them from any device, for your eyes only.",
-      "Sign in with Google or a sign-in link by email. No password to forget.",
-      "Hook up your agent with one personal token and one line, on Connect your agent.",
-      "Deleted renders chill in the Trash for 30 days, and there's an Undo right after you delete.",
+      "Hosted renders: sign in and open your renders from any device. They're private to your account.",
+      "Sign in with Google or a link by email. No password.",
+      "Connect your agent with a personal token and one command, on Connect your agent.",
+      "Deleted renders stay in the Trash for 30 days, and there's an Undo right after you delete.",
       "Comments wait for your agent until you ask it to read them, instead of being queued and sent.",
     ],
   },
   {
     date: "16 December 2026",
-    items: ["Open Artifacts is now OpenRender. New name for the plugin and the command line, same old work right where you left it."],
+    items: ["Open Artifacts is now OpenRender. The plugin and the command line have the new name; your renders stay where they were."],
   },
   {
     date: "15 December 2026",
@@ -31,7 +31,7 @@ export const news: News[] = [
   {
     date: "10 December 2026",
     items: [
-      "Sheets work: a fast grid with formulas, charts and number formats.",
+      "Sheets: a grid with formulas, charts and number formats.",
       "Slides work: ten layouts, speaker notes and a presenter view.",
       "Docs work: you and your agent write in the same doc, and its changes come as suggestions you accept or reject.",
       "Tables, and editing inside a design's screens by hand.",

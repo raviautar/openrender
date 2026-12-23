@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "What's new", description: "What chan
 export default function WhatsNew() {
   return (
     <>
-      <PageHero hero={{ eyebrow: "What's new", title: "Shipped", italic: "lately.", sub: "The good stuff we shipped, newest first, one line each." }} />
+      <PageHero hero={{ eyebrow: "What's new", title: "What's new", sub: "What changed, newest first, one line each." }} />
       <section style={{ paddingBottom: "clamp(72px, 9vw, 128px)" }}>
         <div className="wrap news">
           {news.map((n) => (
@@ -22,7 +22,7 @@ export default function WhatsNew() {
             </section>
           ))}
           <p className="muted small">
-            Want every nut and bolt? The full changelog is <a className="textlink" href={`${GITHUB}/blob/main/CHANGELOG.md`}>on GitHub</a>.
+            The full changelog is <a className="textlink" href={`${GITHUB}/blob/main/CHANGELOG.md`}>on GitHub</a>.
           </p>
         </div>
       </section>
