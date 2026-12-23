@@ -12,6 +12,7 @@ import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
+import { serverInfo } from "./share.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText, dateKind } from "./sheet-format.js";
@@ -766,7 +767,7 @@ export function createSide(X) {
   }
   async function download(format) {
     if (format === "seen") return downloadSeen();
-    const busy = toast("Exporting…", { ms: 60000 });
+    const busy = toast(format === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
     try {
       const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
@@ -780,14 +781,15 @@ export function createSide(X) {
       if (!tellLeft(res, "About this file", "The numbers came along. Good to know before you send it on:")) toast(`Downloaded ${name}`);
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
-  function openExport() {
-    const seen = seenNow();
+  async function openExport() {
+    const seen = seenNow(), pdf = !!(await serverInfo()).browser;       // a PDF takes Chrome where OpenRender runs
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
     d.setAttribute("aria-label", "Export");
     d.innerHTML = `<div class="dx-head"><h2>Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dx-sec">Download as</div>
       <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet and every row, with formulas and formats${seen ? ". Filters and views stay here" : ""}</span></span>${icon("download", 16)}</button>
+      <button type="button" class="dx-row" data-f="pdf" ${pdf ? "" : "disabled"}><span class="dx-ic dx-pdf">PDF</span><span class="dx-label">PDF<span class="dx-note">${pdf ? `“${esc(X.sheetName())}” on one page, as it shows` : "PDF needs Chrome or Chromium where OpenRender runs"}</span></span>${icon("download", 16)}</button>
       <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”${seen ? ", every row in the sheet's order" : ""}</span></span>${icon("download", 16)}</button>
       ${seen ? `<button type="button" class="dx-row" data-f="seen"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV as you see it<span class="dx-note">${esc(seen.says)}</span></span>${icon("download", 16)}</button>` : ""}`;
     document.body.append(d);
@@ -799,6 +801,7 @@ export function createSide(X) {
   function exportItems() {
     return [
       { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
+      { label: `PDF (${X.sheetName()})`, icon: "download", onSelect: () => download("pdf") },
       { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
       ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }] : []),
     ];
