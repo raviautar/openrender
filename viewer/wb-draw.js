@@ -247,7 +247,7 @@ export function drawItem(id, it, ctx) {
     }
     case "section": {
       el = document.createElement("div");
-      el.className = "wb-item wb-section";
+      el.className = "wb-item wb-section" + (it.locked ? " locked" : "");
       box(el, it.x, it.y, it.w, it.h);
       // a white section is the board's section colour, so it turns dark with the board and what's on it stays readable
       if (it.fill) el.style.background = it.fill === "white" ? "var(--wb-section-white)" : fillOf(it.fill);

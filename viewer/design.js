@@ -106,6 +106,7 @@ export async function startDesign(artifact) {
   noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   S.a = artifact;
   S.readOnly = !!artifact.readOnly;
+  stage.classList.toggle("ro", S.readOnly);      // (no grip on the names: nothing moves)
   S.index = artifact.index || "project/canvas.json";
   S.boardDir = S.index.includes("/") ? S.index.slice(0, S.index.lastIndexOf("/") + 1) : "";
   $("#zoom").hidden = false;
@@ -436,7 +437,7 @@ function connectHere(el) {
 
 function makeLabel(file, b) {
   const el = document.createElement("div");
-  el.className = "board-label";
+  el.className = "board-label" + (b.locked ? " locked" : "");
   el.dataset.file = file;
   el.title = b.title || file;
   // As on Claude: a prototype (is_interactive) shows download, reload, play and full window; a static board expand

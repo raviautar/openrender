@@ -72,6 +72,14 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
   text-overflow: ellipsis; font: 500 14px/18px var(--note-font); color: var(--muted);
 }
 .wb-sec-title:empty::before { content: attr(data-empty); color: var(--faint); }
+/* A section's title moves it (a press inside one that isn't selected doesn't): a faint grip before it says so before the
+   pointer comes (not on a locked one, nor when nothing can be moved). */
+.wb-section:not(.locked) > .wb-sec-title {
+  padding-left: 0.8em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='10' fill='%23888' fill-opacity='.7'%3E%3Ccircle cx='1.2' cy='1.5' r='.95'/%3E%3Ccircle cx='4.8' cy='1.5' r='.95'/%3E%3Ccircle cx='1.2' cy='5' r='.95'/%3E%3Ccircle cx='4.8' cy='5' r='.95'/%3E%3Ccircle cx='1.2' cy='8.5' r='.95'/%3E%3Ccircle cx='4.8' cy='8.5' r='.95'/%3E%3C/svg%3E") no-repeat 0 50% / 0.43em 0.71em;
+}
+#stage.ro .wb-section > .wb-sec-title, .wb-section.editing > .wb-sec-title { background: none; }
+#stage.ro .wb-section > .wb-sec-title { padding-left: 0; }
 /* Over a section's title, which moves it (a press inside one that isn't selected doesn't) */
 #stage.wb.over-sec-title { cursor: move; }
 .wb-section.title-hover .wb-sec-title { color: var(--wb-ink); }
