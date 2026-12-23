@@ -1,7 +1,7 @@
 // OpenRender sheets: what the cells of a CSV file, a web address or a filled range stand for. Shared by the page and the
 // server. No server imports.
 //
-//   readColumns(rows, locale, {order}) -> {rows, said, unsure}
+//   readColumns(rows, locale, {order}) -> {rows, said, unsure, lang?}
 //   proof(figures), bare(text), NUMBER: what a cell's figures prove about its decimal mark (for viewer/sheet-tidy.js too)
 //
 // rows     lists of texts in (numbers, TRUE and null go through as they are); each text a cell can be read for comes back
@@ -9,6 +9,8 @@
 // said     what a person should know: ["Column B: 1.234 was read as 1.234, not as 1,234", ...]
 // unsure   [{column: "Column A", example: "03-04-2026"}]: dates no cell of their column says the order of; read as order
 //          says ("dmy" or "mdy") when it is given, else as the sheet's language does
+// lang     the language the file writes numbers in, when every number that proves a mark proves a decimal comma: fr-FR
+//          with 1 234,50, de-DE with dates like 03.01.2026, else nl-NL (1.234,50). Not there for a decimal point.
 // A date keeps the file's way of writing it: 03-01-2026 read with the day first shows and goes out as 03-01-2026.
 //
 // A column is read one way. 12,50 proves a decimal comma, 12.50 a decimal point, 1,234,567 and 1.234.567 what stands
@@ -66,6 +68,13 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
     if (NUMBER.test(b)) { const p = proof(b); if (p) marks.add(p); }
   }
   const fileMark = marks.size === 1 ? [...marks][0] : null;
+  let lang;
+  if (fileMark === ",") {
+    const seps = { ".": 0, "/": 0, "-": 0 };
+    let spaced = 0;
+    for (let r = top; r < rows.length; r++) for (const v of rows[r]) { if (typeof v !== "string") continue; const m = /^\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d\d)(?=$|[T\s])/.exec(v.trim()); if (m) seps[m[1]] = (seps[m[1]] || 0) + 1; else if (/\d \d{3},\d/.test(v)) spaced++; }
+    lang = spaced ? "fr-FR" : seps["."] > seps["/"] + seps["-"] ? "de-DE" : "nl-NL";
+  }
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
@@ -130,5 +139,5 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
       out[r][c] = typeof x.v === "number" && !isDateFormat(x.fmt) ? { v: x.v, ...(x.fmt ? { fmt: x.fmt } : {}) } : { v };
     }
   }
-  return { rows: out, said, unsure };
+  return { rows: out, said, unsure, ...(lang ? { lang } : {}) };
 }

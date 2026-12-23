@@ -83,7 +83,9 @@ test("an import says what it could not be sure of, and a filled range reads its 
   try {
     const { id } = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "In" }) })).json();
     const r = S.app.sheets.importFile(id, Buffer.from("Shop;Price;Date\nA;12,50;13/02/2026\nB;3,125;01/02/2026\nC;7,00;02/02/2026\n"), { format: "csv", name: "in.csv" });
-    assert.equal(r.note, undefined);
+    // nothing it wasn't sure of; a new sheet takes the file's decimal comma
+    assert.equal(r.note, "The sheet now writes numbers the way the file does: 1.234,50.");
+    assert.equal(S.app.sheets.info(id).locale, "nl-NL");
     const rows = S.app.sheets.rows(id, { sheet: r.sheet }).rows;
     assert.deepEqual(rows.map((x) => [x.Price, x.Date]), [[12.5, "13/02/2026"], [3.125, "01/02/2026"], [7, "02/02/2026"]]);   // the way the file writes them
     assert.match(S.app.sheets.importFile(id, Buffer.from("a,b\n1,1.234\n2,2.500\n"), { format: "csv", name: "b.csv" }).note, /“b”: the point in 1\.234/);
@@ -163,4 +165,28 @@ test("a column that proves nothing is read the way the file's other columns writ
   const mixed = readColumns([["A", "B", "C"], ["x", "1.234", "12,50"], ["y", "3", "1.5"]], "en-US");
   assert.equal(mixed.rows[1][1], "1.234");          // left for the cell to read, as the sheet's language does
   assert.match(mixed.said.join(" "), /nothing in the column says which/i);
+});
+
+test("a Dutch file in a new sheet shows as the file writes it (€ 1.234,50, 03-01-2026); into a sheet with cells, the sheet's own way stays", async () => {
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const make = () => S.app.store.create({ type: "sheet", title: "Orders" }).id;
+    const csv = Buffer.from("Bestelling;Datum;Bedrag\nA-1;03-01-2026;€ 1.234,50\nA-2;16-01-2026;€ 12,50\n");
+    const id = make(), r = S.app.sheets.importFile(id, csv, { format: "csv", name: "orders.csv" });
+    assert.equal(S.app.sheets.info(id).locale, "nl-NL");
+    assert.match(r.note, /^The sheet now writes numbers the way the file does: 1\.234,50/);
+    const v = S.app.sheets.values(id, { sheet: r.sheet, range: "B2:C3" });
+    assert.deepEqual(v.rows, [["03-01-2026", "€ 1.234,50"], ["16-01-2026", "€ 12,50"]]);
+    assert.deepEqual(S.app.sheets.rows(id, { sheet: r.sheet }).rows.map((x) => x.Bedrag), [1234.5, 12.5]);
+    // a sheet that has cells keeps its own language; the numbers still read right
+    const other = make();
+    S.app.sheets.ops(other, [{ op: "cells.set", at: "A1", values: [["kept"]] }]);
+    const r2 = S.app.sheets.importFile(other, csv, { format: "csv", name: "orders.csv" });
+    assert.equal(S.app.sheets.info(other).locale, "en-US");
+    assert.deepEqual(S.app.sheets.values(other, { sheet: r2.sheet, range: "C2:C3" }).rows, [["€ 1,234.50"], ["€ 12.50"]]);
+    // French spacing proves French; dates with dots German
+    const fr = make(); S.app.sheets.importFile(fr, Buffer.from("a;b\nx;1 234,50\ny;2,5\n"), { format: "csv", name: "f.csv" });
+    const de = make(); S.app.sheets.importFile(de, Buffer.from("a;b\n03.01.2026;2,5\n04.01.2026;3,25\n"), { format: "csv", name: "d.csv" });
+    assert.deepEqual([S.app.sheets.info(fr).locale, S.app.sheets.info(de).locale], ["fr-FR", "de-DE"]);
+  } finally { await S.stop(); }
 });
