@@ -133,6 +133,7 @@ const NUMBER = /[#?]|(?<!s[.,]?0*)0/i;
 const quoteWords = (sec) => (NUMBER.test(bare(sec)) ? sec.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]|E(?=[+-])|[a-z]+/gi, (m) => (/^[a-z]+$/i.test(m) && !/^(E|General)$/i.test(m) ? `"${m}"` : m)) : sec);
 
 function compile(fmt) {
+  if (fmt.length > 255) fmt = "General";
   let hit = fmtCache.get(fmt);
   if (hit) return hit;
   const secs = splitSections(fmt).map((raw) => {
@@ -312,7 +313,8 @@ export function formatValue(v, fmt, locale = "en-US") {
   if (typeof v === "object" && v.error) return { text: v.error, error: true };
   if (typeof v === "boolean") return { text: v ? "TRUE" : "FALSE" };
   const L = loc(locale);
-  if (!fmt || fmt === "General") {
+  // Longer than Excel takes (255): only a file made to be slow has one, and reading it costs time for each cell shown.
+  if (!fmt || fmt === "General" || fmt.length > 255) {
     if (typeof v === "number") return { text: displayGeneral(v, locale) };
     return { text: String(v) };
   }
