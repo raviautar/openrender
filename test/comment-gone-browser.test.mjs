@@ -57,6 +57,6 @@ test("a pin on a note or an artboard that's gone is faded where it was, and its 
     await b.load(S, `${s.url}/a/${d.id}`, { settle: 1200 });
     await until(`document.querySelector('.pin[data-thread="${area.id}"]')?.classList.contains("gone")`, "faded once neither is there");
     await run(`document.querySelector('.pin[data-thread="${area.id}"]').click()`);
-    await until(`/This comment was on n\\.6 and n\\.5, no longer there/.test(document.querySelector(".c-thread")?.textContent || "")`, "its card says what it was on");
+    await until(`/This comment was on n\\.5 and n\\.6, no longer there/.test(document.querySelector(".c-thread")?.textContent || "")`, "its card says what it was on");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
