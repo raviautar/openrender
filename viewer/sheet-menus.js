@@ -1023,8 +1023,10 @@ export function createMenus(X) {
     d.className = "oa-dialog sx-cf";
     d.setAttribute("aria-label", label.replace("…", ""));
     let fill = ruleLook({ kind }).fill;
-    d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.</p>
-      <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : "Number"}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
+    // a cell to compare with, as =B3: written for the first cell, so each cell compares with its own row's
+    const cell = kind === "contains" ? null : `=${colName(Math.max(0, g.c1 - 1))}${g.r1 + 1}`;
+    d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.${cell ? ` To compare each with a cell of its own row, type ${esc(cell)} for ${esc(addr(g.r1, g.c1))}.` : ""}</p>
+      <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : `Number or ${esc(cell)}`}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Add rule</button></div>`;
     document.body.append(d);
@@ -1035,7 +1037,7 @@ export function createMenus(X) {
       const v1 = d.querySelector(".v1").value, v2 = d.querySelector(".v2")?.value;
       d.close();
       if (b.value !== "yes" || v1 === "" || !still()) return;
-      const num = (s) => (kind === "contains" ? s : Number(s));
+      const num = (s) => (kind === "contains" || s.trim().startsWith("=") ? s.trim() : Number(s));
       apply([{ op: "cf.add", range: rangeText(g), rule: { kind, value: num(v1), ...(two ? { value2: num(v2) } : {}), fill } }]);
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });

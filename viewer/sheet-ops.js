@@ -129,6 +129,46 @@ export function ruleLook(rule) {
   const color = rule.color || null;
   return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
 }
+// A rule may compare with a formula instead of a number: "=B3", written for its cell at (its range's first when it was
+// made), so each cell compares with its own row's B, as in Excel ("Spent is more than Budget").
+const BOUNDS = ["value", "value2"];
+const isFormula = (x) => typeof x === "string" && x.startsWith("=");
+export const ruleFormula = (rule) => !!rule?.at && BOUNDS.some((k) => isFormula(rule[k]));
+// What cell r, c compares with: the rule's value, or what its formula gives there. evalAt(text, r, c) works one out.
+export function ruleBound(rule, k, r, c, evalAt) {
+  const x = rule[k], a = isFormula(x) && rule.at && parseAddr(rule.at);
+  return a ? evalAt(moveFormula(x, r - a.r, c - a.c), r, c) : x;
+}
+// Whether a rule (not a scale) holds for v, the value of cell r, c. text(): what the cell shows (contains).
+export function ruleHolds(rule, v, r, c, { evalAt, text }) {
+  const n = (k) => { const x = ruleBound(rule, k, r, c, evalAt); return typeof x === "number" ? x : x == null || x === "" || typeof x === "object" ? NaN : Number(x); };
+  if (rule.kind === "gt") return typeof v === "number" && v > n("value");
+  if (rule.kind === "lt") return typeof v === "number" && v < n("value");
+  if (rule.kind === "between") { const a = n("value"), b = n("value2"); return typeof v === "number" && v >= Math.min(a, b) && v <= Math.max(a, b); }
+  if (rule.kind === "eq") { const x = ruleBound(rule, "value", r, c, evalAt); return typeof v === "number" ? v === n("value") : String(v ?? "").toLowerCase() === String(typeof x === "object" ? "" : x ?? "").toLowerCase(); }
+  if (rule.kind === "contains") return v != null && String(text()).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
+  return false;
+}
+// A rule with a formula after rows or columns of its sheet (name) were put in, taken out or moved: the formula and its
+// cell go along; when its cell goes, it is written for the first of the range's cells that stay.
+function shiftRule(f, name, axis, at, count, to) {
+  if (!ruleFormula(f.rule)) return f;
+  const key = axis === "rows" ? "r" : "c", g = parseRange(f.range);
+  let a = parseAddr(f.rule.at);
+  const rule = { ...f.rule };
+  if (!a || !g) return f;
+  if (to == null && count < 0 && a[key] >= at && a[key] < at - count) {
+    const lo = at - count, hi = key === "r" ? g.r2 : g.c2;
+    if (lo > hi) return f;
+    for (const k of BOUNDS) if (isFormula(rule[k])) rule[k] = moveFormula(rule[k], key === "r" ? lo - a.r : 0, key === "c" ? lo - a.c : 0);
+    a = { ...a, [key]: lo };
+  }
+  const i = shiftIndex(a[key], at, count, to);
+  if (i == null) return f;
+  for (const k of BOUNDS) if (isFormula(rule[k])) rule[k] = shiftFormula(rule[k], { sheet: name, axis, at, count, to, here: name });
+  rule.at = addr(key === "r" ? i : a.r, key === "c" ? i : a.c);
+  return { ...f, rule };
+}
 // The words format_cells has for a style, and how a cell keeps it.
 const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
@@ -766,6 +806,7 @@ function shiftRest(model, sid, axis, at, count, to, R) {
   const fk = axis === "rows" ? "rows" : "cols";
   if (S.frozen) S.frozen[fk] = shiftFrozen(S.frozen[fk] || 0, at, count, to);
   S.merges = S.merges.map((m) => shiftRangeText(m, axis, at, count, to)).filter((m) => m && parseRange(m) && (parseRange(m).r1 !== parseRange(m).r2 || parseRange(m).c1 !== parseRange(m).c2));
+  S.cf = (S.cf || []).map((f) => shiftRule(f, name, axis, at, count, to));
   if (to != null) {
     S.protectedRanges = [...new Set((S.protectedRanges || []).flatMap((m) => movedPieces(m, axis, at, count, to)))];
     const own = (S.cf || []).slice();
@@ -2033,7 +2074,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
     const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}");
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
@@ -2042,8 +2083,14 @@ const OPS = {
     const clean = { kind: rule.kind };
     for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
     fitRule(clean, fail);
+    // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
+    if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
+      try { parse(rule[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
+      clean[k] = rule[k]; clean.at = addr(g.r1, g.c1);
+    }
     // a number as typed: "10%", "$500", a date
     if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
+      if (isFormula(rule[k])) continue;
       const n = typeof rule[k] === "string" ? parseInput(rule[k], model.book.locale).v : rule[k];
       if (typeof n !== "number" || !Number.isFinite(n)) fail(`${rule.kind} compares with a number, not ${JSON.stringify(rule[k])}`);
       clean[k] = n;

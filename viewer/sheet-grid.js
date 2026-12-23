@@ -10,7 +10,7 @@
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
 import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, foldedLines, totalsRow } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow } from "./sheet-ops.js";
 import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
@@ -428,19 +428,13 @@ export function createGrid(G, stage) {
       if (r < f.g.r1 || r > f.g.r2 || c < f.g.c1 || c > f.g.c2) continue;
       const v = G.engine.value(G.sid, r, c);
       const rule = f.rule;
-      const n = (x) => Number(x);
       if (rule.kind === "scale") {
         if (f.sums?.has(r)) continue;
         if (typeof v !== "number" || !(f.hi > f.lo)) { if (typeof v === "number") out = { fill: mix(0.5) }; continue; }
         out = { fill: mix((v - f.lo) / (f.hi - f.lo)) };
         continue;
       }
-      let ok = false;
-      if (rule.kind === "gt") ok = typeof v === "number" && v > n(rule.value);
-      else if (rule.kind === "lt") ok = typeof v === "number" && v < n(rule.value);
-      else if (rule.kind === "between") ok = typeof v === "number" && v >= Math.min(n(rule.value), n(rule.value2)) && v <= Math.max(n(rule.value), n(rule.value2));
-      else if (rule.kind === "eq") ok = typeof v === "number" ? v === n(rule.value) : String(v ?? "").toLowerCase() === String(rule.value ?? "").toLowerCase();
-      else if (rule.kind === "contains") ok = v != null && String(G.engine.show(G.sid, r, c).text).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
+      const ok = ruleHolds(rule, v, r, c, { evalAt: (t, rr, cc) => G.engine.evalText(t, G.sid, rr, cc), text: () => G.engine.show(G.sid, r, c).text });
       if (ok) { const look = ruleLook(rule); out = { fill: look.fill || out?.fill || null, color: look.color }; }
     }
     return out;
