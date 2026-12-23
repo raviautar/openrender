@@ -135,7 +135,39 @@ export function insideWords(nodes, area, max = 24) {
     taken.push(n.path);
     if (out.length < max) out.push(words ? `${n.role} "${words.length > 60 ? words.slice(0, 59) + "…" : words}"` : n.role);
   }
+  // An area drawn over part of a button, a line or a picture, none of it mostly inside: the one it covers most of.
+  if (!out.length) {
+    let best = null, top = 0.1;
+    for (const n of nodes) {
+      if (!n.rect || HOLDS.has(n.role) || !size(n.rect)) continue;
+      const words = String(n.words || "").replace(/\s+/g, " ").trim(), part = shared(n.rect, area) / size(n.rect);
+      if ((words || (!n.kids && n.role !== "Text" && n.role !== "Cell")) && part > top) { best = n; top = part; }
+    }
+    if (best) out.push(said1(best, nodes));
+  }
   return out;
+}
+
+// What a comment at a point of a board is on, in words (Button "Book for €35"): the smallest element there that
+// says something, a picture or a shape; null on the board's background. nodes as insideWords.
+export function elementAt(nodes, x, y) {
+  let best = null;
+  const here = [];
+  for (const n of nodes) {
+    const r = n.rect, words = String(n.words || "").replace(/\s+/g, " ").trim();
+    if (!r || !(x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) || HOLDS.has(n.role)) continue;
+    here.push({ ...n, words });
+    if (!words && (n.kids || n.role === "Text" || n.role === "Cell")) continue;
+    if (!best || size(r) < size(best.rect)) best = here.at(-1);
+  }
+  return best ? said1(best, here) : null;
+}
+
+// One element in words; the words of a button are in a line inside it: the button, the outermost that says only them.
+function said1(el, nodes) {
+  const clean = (n) => String(n.words || "").replace(/\s+/g, " ").trim(), w = clean(el);
+  for (const n of nodes) if (w && n.path.length < el.path.length && n.path.every((v, i) => v === el.path[i]) && clean(n) === w && !HOLDS.has(n.role)) el = n;
+  return w ? `${el.role} "${w.length > 60 ? w.slice(0, 59) + "…" : w}"` : el.role;
 }
 
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);

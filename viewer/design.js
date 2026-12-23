@@ -1823,6 +1823,8 @@ export function commentHost() {
       return out;
     },
     describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),
+    // The element a comment at a point of an artboard is on, in words, for the agent.
+    describeAt: (file, x, y) => api.inside?.elementAt(file, x, y) ?? Promise.resolve(null),
     // A comment moved: a step of this page's undo list. step: {undo(), redo()}, each resolving false when it couldn't.
     recordUndo: (step, label) => record(step, label),
     endPan: () => E?.cancel(),
