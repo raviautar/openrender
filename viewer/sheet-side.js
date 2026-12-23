@@ -210,24 +210,44 @@ export function createSide(X) {
   }
   function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; X.undoToast("Chart deleted"); } }
   function askChart(id) { const ch = chartsOf().find((c) => c.id === id); if (ch) ctx.chat()?.open(`About the ${CHART_LABELS[ch.type].toLowerCase()} chart${ch.title ? ` “${ch.title}”` : ""} (${ch.id}) of ${ch.range} on the sheet “${X.sheetName()}”: `); }
-  async function copyChart(id) {
-    const o = els.get(id);
-    if (!o) return;
-    const svgText = o.el.querySelector("svg").outerHTML;
+  // the chart as a PNG, twice its size, on the sheet's own background
+  async function chartPng(o) {
+    const svgText = o.el.querySelector("svg").outerHTML, img = new Image();
+    const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
     try {
-      const img = new Image();
-      const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
       const cv = document.createElement("canvas");
       cv.width = img.width * 2; cv.height = img.height * 2;
       const c2 = cv.getContext("2d");
       c2.fillStyle = css("--surface") || "#fff"; c2.fillRect(0, 0, cv.width, cv.height);
       c2.scale(2, 2); c2.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
-      const png = await new Promise((res) => cv.toBlob(res, "image/png"));
+      return await new Promise((res) => cv.toBlob(res, "image/png"));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function saveChart(o, ch) {
+    chartPng(o).then((png) => {
+      const a = document.createElement("a"), name = `${String(ch?.title || "Chart").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 100)}.png`;
+      a.href = URL.createObjectURL(png); a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(`Downloaded ${name}`);
+    }, () => toast("Couldn't make the picture of the chart", { error: true }));
+  }
+  async function copyChart(id) {
+    const o = els.get(id), ch = chartsOf().find((c) => c.id === id);
+    if (!o) return;
+    // the browser keeps the clipboard shut on an address that isn't https or this computer's own: said, with the way out
+    if (!navigator.clipboard || !window.isSecureContext) {
+      toast("Copy needs a secure address (https, or localhost on this computer): the browser keeps the clipboard shut on this one. Download the chart as a picture instead, or open this sheet on its https address.", { ms: 15000, action: { label: "Download picture", onClick: () => saveChart(o, ch) } });
+      return;
+    }
+    const svgText = o.el.querySelector("svg").outerHTML;
+    try {
+      const png = await chartPng(o);
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
       toast("Chart copied as a picture");
-    } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
+    } catch {
+      navigator.clipboard.writeText(svgText).then(() => toast("Chart copied as SVG"), () => toast("Couldn't copy the chart: the browser said no. Download it as a picture instead.", { error: true, ms: 12000, action: { label: "Download picture", onClick: () => saveChart(o, ch) } }));
+    }
   }
   function addChart(type, g, { whole = false } = {}) {
     let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());

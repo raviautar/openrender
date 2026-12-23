@@ -4,6 +4,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { openSheet, until, $, click } from "./sheet-page.mjs";
 import { hooks } from "../viewer/sheet.js";
+import { MESSY_OPS } from "./messy-sales.mjs";
 
 after(() => setTimeout(() => process.exit(), 50));
 const El = document.createElement("div").constructor;
@@ -37,5 +38,25 @@ test("a cleanup can be seen afterwards: what changed and where, marked in the ce
     click(line().querySelector(".sx-tidy-x"));
     assert.equal(line().hidden, true);
     assert.deepEqual(marks(), []);
+  } finally { await p.stop(); }
+});
+
+test("names written two ways and a date kept as text are on the line after an import, each one click that asks first", async () => {
+  const p = await openSheet(MESSY_OPS, { before: (a) => sessionStorage.setItem(`oa-tidy:${a.id}`, "1") });
+  const ask = () => [...document.querySelectorAll("dialog")].find((d) => /\?/.test(d.textContent));
+  try {
+    await until(() => line() && !line().hidden && /written another way/.test(said()) && /kept as text \(“28-03-2026”\)/.test(said()));
+    press("Write them one way");
+    await until(() => ask() && /Write the names one way\?/.test(ask().textContent));
+    assert.match(ask().textContent, /“north” \(B13\) becomes North/);
+    click([...ask().querySelectorAll("button")].find((b) => b.textContent.trim() === "Write them one way"));
+    await until(async () => (await p.cells()).B13 === "North");
+    assert.deepEqual([(await p.cells()).B21, (await p.cells()).B26], ["East", "West"]);
+    press("Make it a date");
+    await until(() => ask() && /Make it a date\?/.test(ask().textContent) && /becomes 3\/28\/2026/.test(ask().textContent));
+    click([...ask().querySelectorAll("button")].find((b) => b.textContent.trim() === "Make it a date"));
+    await until(async () => typeof (await p.cells()).A15 === "number");
+    await until(() => /made dates of A15/.test(said()), 3000).catch(() => {});
+    assert.match(said(), /Changed: wrote one way B13, B21 and B26; made dates of A15\./);
   } finally { await p.stop(); }
 });

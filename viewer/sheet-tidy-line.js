@@ -30,7 +30,7 @@ export function createTidyLine(X) {
   function doneOf(x, pick) {
     const at = x.kind === "repeats" ? [] : x.cells.map(String);
     const words = x.kind === "repeats" ? `removed ${x.cells.length === 1 ? `row ${x.cells[0] + 1}, a repeat` : `rows ${list(x.cells.map((r) => String(r + 1)))}, repeats`}`
-      : x.kind === "spaces" ? "took the spaces off" : x.kind === "text" ? "made numbers of"
+      : x.kind === "spaces" ? "took the spaces off" : x.kind === "text" ? "made numbers of" : x.kind === "names" ? "wrote one way" : x.kind === "dates" ? "made dates of"
       : x.kind === "twoways" ? `read ${pick.label.includes("thousands") ? "as thousands" : "as decimals"}` : null;
     return { at, words, ...(x.kind === "total" ? { after: at.length === 1 ? "is a sum now" : "are sums now" } : {}), ...(x.kind === "repeats" ? { rows: x.cells.slice().sort((a, b) => a - b) } : {}) };
   }
@@ -65,7 +65,7 @@ export function createTidyLine(X) {
     const still = X.still();
     const ch = valueChanges(G.model, pick.ops), said = [ch.length ? `${sayChanges(ch)}: a formula reads ${x.kind === "repeats" ? "these rows" : "these cells"}` : "", x.warn || ""].filter(Boolean);
     if (said.length) {
-      const title = { repeats: x.cells.length === 1 ? "Remove the repeated row?" : `Remove ${x.cells.length} repeated rows?`, spaces: "Take the spaces off?", text: "Make them numbers?", total: "Make the total a sum?", twoways: `${pick.label}?` }[x.kind];
+      const title = { repeats: x.cells.length === 1 ? "Remove the repeated row?" : `Remove ${x.cells.length} repeated rows?`, spaces: "Take the spaces off?", text: "Make them numbers?", total: "Make the total a sum?", twoways: `${pick.label}?`, names: "Write the names one way?", dates: x.cells.length === 1 ? "Make it a date?" : "Make them dates?" }[x.kind];
       const yes = await confirmDialog({ title, body: `${said.join(". ")}.`, confirm: pick.label });
       X.focus?.();
       if (!yes || !still()) return;
@@ -75,7 +75,7 @@ export function createTidyLine(X) {
     // the cells marked before move up with rows taken out above them
     if (x.kind === "repeats") for (const d of done) if (d.sid === sid) d.at = d.at.map((a) => { const p = parseAddr(a); return p ? addr(p.r - x.cells.filter((r) => r < p.r).length, p.c) : a; });
     done.push({ sid, kind: x.kind, key: keyOf(x), ...doneOf(x, pick) });
-    X.undoToast(x.kind === "repeats" ? `Removed ${x.cells.length === 1 ? "the repeated row" : `${x.cells.length} repeated rows`}` : x.kind === "spaces" ? "Spaces taken off" : x.kind === "text" ? "Made numbers" : x.kind === "twoways" ? `Read as ${pick.label.includes("thousands") ? "thousands" : "decimals"}` : "The total is a sum now");
+    X.undoToast(x.kind === "repeats" ? `Removed ${x.cells.length === 1 ? "the repeated row" : `${x.cells.length} repeated rows`}` : x.kind === "spaces" ? "Spaces taken off" : x.kind === "text" ? "Made numbers" : x.kind === "twoways" ? `Read as ${pick.label.includes("thousands") ? "thousands" : "decimals"}` : x.kind === "names" ? "Names written one way" : x.kind === "dates" ? (x.cells.length === 1 ? "Made a date" : "Made dates") : "The total is a sum now");
     render();
   });
   // after an import into these tabs: say what's off on the one shown, if anything
