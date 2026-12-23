@@ -1383,12 +1383,31 @@ function readPara(get, i, to) {
 const trimBlank = (s) => trimTail(s.replace(/^[ \t]+/, ""));
 
 // The cells of a table row. \| is a | in a cell, whatever is around it (GitHub reads it the same), so cellText undoes it
-// exactly. A | inside inline code splits nothing either, as docs saved before wrote it, unless the row only has the
+// exactly. A | inside inline code splits nothing either, as docs saved before wrote it, nor one inside a mark of ours
+// ([[select: To do | Done]]) or a link's words, address or title ([a | b](url "c | d")), unless the row only has the
 // columns it should (n) when it does: | don`t | won`t | is two cells, not one with code in it.
 function rowCells(t, n = 0) {
   let s = t;
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  // Where a mark or a link that starts at i ends (just past it), or -1. Each search goes on from where the last one
+  // stopped, so a row full of [[ or [ that never close is read once.
+  let noMark = -1, noLink = -1;
+  const markEnd = (i) => {
+    if (i < noMark) return -1;
+    const e = s.indexOf("]]", i + 2);
+    if (e < 0) { noMark = s.length; return -1; }
+    return e + 2;
+  };
+  const linkEnd = (i) => {
+    if (i < noLink) return -1;
+    const m = s.indexOf("](", i + 1), nl = s.indexOf("[", i + 1);
+    if (m < 0) { noLink = s.length; return -1; }
+    if (nl >= 0 && nl < m) return -1;                       // another [ first: this one is words
+    const e = s.indexOf(")", m + 2);
+    if (e < 0) { noLink = s.length; return -1; }
+    return e + 1;
+  };
   const split = (code) => {
     const out = [];
     let cur = "";
@@ -1396,6 +1415,10 @@ function rowCells(t, n = 0) {
       const c = s[i];
       if (c === "\\" && s[i + 1] === "|") { cur += "|"; i++; continue; }
       if (c === "\\" && (s[i + 1] === "`" || (s[i + 1] === "\\" && s[i + 2] !== "|"))) { cur += c + s[++i]; continue; }
+      if (c === "[" && code) {
+        const to = s[i + 1] === "[" ? markEnd(i) : linkEnd(i);
+        if (to > 0 && s.slice(i, to).includes("|")) { cur += s.slice(i, to).replace(/\\\|/g, "|"); i = to - 1; continue; }
+      }
       if (c === "`" && code) {
         let k = i; while (s[k] === "`") k++;
         const e = codeEnd(s, i, k - i), to = e < 0 ? k : e + (k - i);
@@ -1410,7 +1433,7 @@ function rowCells(t, n = 0) {
     return out.map(trimBlank);
   };
   const cells = split(true);
-  if (!n || cells.length === n || !s.includes("`")) return cells;
+  if (!n || cells.length === n || !/[`[]/.test(s)) return cells;
   const plain = split(false);
   return plain.length === n ? plain : cells;
 }
