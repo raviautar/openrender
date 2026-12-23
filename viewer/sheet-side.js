@@ -21,6 +21,7 @@ import { draftStore } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
 import { leadScore } from "./sheet-lead.js";
 import { paneClip, chartZoom, HW, HH } from "./sheet-grid.js";
+import { cellDiff, spans } from "./sheet-diff.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -660,20 +661,53 @@ export function createSide(X) {
     panel.el.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div><div class="dp-list"></div>`;
     const box = panel.el.querySelector(".dp-list");
     if (!panel.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the sheet is edited.</p>`;
-    for (const v of panel.versions) {
+    panel.versions.forEach((v, i) => {
       const it = document.createElement("button");
       it.type = "button";
       it.className = "dp-item ver" + (panel.open === v.id || (!panel.open && v.current) ? " on" : "");
       it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
-        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}`;
+        ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : ""}
+        ${v.changes ? `<div class="dp-n ver-what">Changed ${esc(v.changes)}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { panel.open = null; X.closeVersion(); renderHistory(); return; }
         try { const data = await X.req("GET", `${X.base}/versions/${enc(v.id)}`); panel.open = v.id; renderHistory(); X.showVersion(v, data); } catch (e) { toast(e.message, { error: true }); }
       });
       box.append(it);
-    }
+      // its change taken back, whoever made it, keeping what came after
+      if (v.changes && panel.versions[i + 1] && !v.restoredFrom && !X.A.readOnly) {
+        const take = document.createElement("button");
+        take.type = "button";
+        take.className = "btn ver-take";
+        take.textContent = "Take back this change";
+        take.addEventListener("click", () => takeBack(i));
+        box.append(take);
+      }
+    });
     panel.el.querySelector(".dp-close").addEventListener("click", closePanel);
+  }
+  // A version's change taken back: each cell it changed goes back to what it held before, where it still holds what this
+  // version left in it; a cell changed again since stays as it is, and is said. One step, one Undo.
+  async function takeBack(i) {
+    const v = panel?.versions?.[i], prev = panel?.versions?.[i + 1];
+    if (!v || !prev) return;
+    let a, b;
+    try { [b, a] = await Promise.all([X.req("GET", `${X.base}/versions/${enc(v.id)}`), X.req("GET", `${X.base}/versions/${enc(prev.id)}`)]); } catch (e) { toast(e.message, { error: true }); return; }
+    if (G.viewing) X.closeVersion();
+    const live = G.model, same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null), put = new Map(), kept = new Map(), done = new Map();
+    const note = (m, d) => (m.get(d.sid) || m.set(d.sid, { name: d.name, at: [] }).get(d.sid)).at.push(d.at);
+    for (const d of cellDiff(a, b)) {
+      const S = live.sheets[d.sid];
+      if (!S) { note(kept, d); continue; }
+      const now = S.cells[d.at] ?? null;
+      if (same(now, d.now)) { (put.get(d.sid) || put.set(d.sid, {}).get(d.sid))[d.at] = d.was; note(done, d); }
+      else if (!same(now, d.was)) note(kept, d);
+    }
+    const who = (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map(shown).map((x) => x.name).join(" and ") || "someone", whose = who === "You" ? "your" : who + "'s";
+    const where = (m) => [...m.values()].map(({ name, at }) => { const b = spans(at); return `${b.length > 3 ? `${b.slice(0, 3).join(", ")} and more` : b.length > 1 ? `${b.slice(0, -1).join(", ")} and ${b.at(-1)}` : b[0]} on “${name}”`; }).join("; ");
+    const since = kept.size ? ` ${where(kept)} ${[...kept.values()].reduce((n, x) => n + x.at.length, 0) > 1 ? "were" : "was"} changed again since and stay${[...kept.values()].reduce((n, x) => n + x.at.length, 0) > 1 ? "" : "s"} as now.` : "";
+    if (!put.size) { toast(kept.size ? `Nothing taken back:${since}` : "That change is taken back already: those cells hold what they held before it."); return; }
+    if (X.apply([...put].map(([sid, cells]) => ({ op: "cells.put", sheet: sid, cells })))) X.undoToast(`Took back ${whose} change of ${day(v.at).replace(/^Today at /, "")}: ${where(done)}.${since}`);
   }
   function versionClosed() { if (panel?.kind === "history") { panel.open = null; renderHistory(); } }
 

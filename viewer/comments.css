@@ -148,6 +148,17 @@ body.pin-moving, body.pin-moving * { cursor: grabbing !important; }
 .c-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .c-foot:empty { display: none; }
 .c-replies { color: var(--muted); font-size: 12px; }
+/* answered by the agent or not, at a glance (comments.js stateOf) */
+.c-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; }
+.c-state.answered { color: var(--agent); }
+.c-state.waits { color: var(--ink-2, var(--ink)); }
+.c-state .dot { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.c-seg { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.c-seg[hidden] { display: none; }
+.c-seg button { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 6px; border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.c-seg button[aria-pressed="true"] { background: var(--hover); color: var(--ink); border-color: transparent; font-weight: 600; }
+.c-seg button:focus-visible { outline: 0; box-shadow: var(--focus); }
+.c-seg .n { color: var(--muted); font-weight: 400; margin-left: 2px; }
 .c-empty { margin: 0; padding: 18px 14px; color: var(--muted); font-size: 13px; }
 
 /* ---------- chat */

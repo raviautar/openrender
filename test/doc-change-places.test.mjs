@@ -42,3 +42,13 @@ test("a chart: the rows that changed, by their names; its whole code stays in be
   assert.equal(added.what, "added");
   assert.equal(added.shown.after, "type: bar\ntitle: Revenue\nQuarter,2025,2026\nQ1: 2025 12, 2026 18\nQ4: 2025 19, 2026 44");
 });
+
+test("a design: a board is named by its title also when only its file changed, and a change of look says what it is on", () => {
+  const canvas = JSON.stringify({ boards: { "s13-end-ride.dc.html": { x: 0, y: 0, w: 390, h: 844, title: "13 End ride" } }, pages: [], order: [] });
+  const page = (bg) => `<!doctype html><html><body><header style="background:${bg};color:#fff"><h1>End ride</h1></header></body></html>`;
+  const [p] = placesOf("design", { "project/s13-end-ride.dc.html": { was: page("#cf222e"), now: page("#eaeef2") } }, canvas);
+  assert.equal(p.label, "13 End ride");
+  assert.deepEqual(p.look, { before: "background:#cf222e", after: "background:#eaeef2", at: "header" });
+  const added = placesOf("design", { "project/canvas.json": { was: JSON.stringify({ boards: {}, pages: [], order: [] }), now: canvas }, "project/s13-end-ride.dc.html": { was: null, now: page("#fff") } });
+  assert.equal(added[0].label, "13 End ride", "an added one by the same name");
+});

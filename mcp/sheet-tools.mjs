@@ -38,8 +38,8 @@ export function functionHelp(search = "") {
 export const SHEET_TOOLS = [
   {
     name: "get_sheet",
-    description: "A sheet as the user sees it: shown values, and the workbook's sheets, tables, views, sources, charts, merges.",
-    inputSchema: obj({ id, sheet, range: str("A1:F40; else up to 4000 cells."), formulas: { type: "boolean" }, formats: { type: "boolean" }, view: str("A saved view, or \"shared\"."), full: { type: "boolean", description: "Texts uncut." } }, ["id"]),
+    description: "A sheet as the user sees it: shown values, and its tabs, tables, views, sources, charts, merges.",
+    inputSchema: obj({ id, sheet, range: str("A1:F40; else up to 4000 cells."), formulas: { type: "boolean" }, formats: { type: "boolean" }, view: str("A saved view, or \"shared\"."), full: { type: "boolean", description: "Texts uncut." }, version: {} }, ["id"]),
   },
   {
     name: "sheet_functions",
@@ -245,13 +245,15 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       return search ? list.slice(0, 80).map((f) => `${f.name}(${f.args}): ${f.about}`).join("\n") + (list.length > 80 ? `\nand ${list.length - 80} more: ask for something narrower` : "") : `${list.length} functions: ${list.map((f) => f.name).join(", ")}`;
     },
 
-    async get_sheet({ id: aid, sheet: s, range, formulas, formats, full, view }) {
+    async get_sheet({ id: aid, sheet: s, range, formulas, formats, full, view, version }) {
       const a = await sheetOf(aid);
-      const v = await values(aid, { sheet: s, range, formulas, formats, view, read: 1, cut: full ? null : CUT });
+      // an older version (list_versions): as it was then, to read; no base to write with
+      const v = await values(aid, { sheet: s, range, formulas, formats, view, read: 1, cut: full ? null : CUT, ...(version ? { version } : {}) });
+      if (version) { delete v.run; v.view = null; }
       if (v.run) read.set(aid, { seq: v.seq, run: v.run });
       const sheets = v.sheets.map((x) => `${x.id} “${x.name}”${x.id === v.sheet.id ? " (this one)" : ""}${x.hidden ? " (hidden)" : ""}`).join(", ");
       const out = [
-        `Sheet “${a.title}” (${aid}) · ${artifactLink(aid)}`,
+        `Sheet “${a.title}” (${aid}) · ${artifactLink(aid)}${version ? ` · as it was in version ${version}, not now` : ""}`,
         `Sheets: ${sheets}`,
         ...(v.run ? [`base: ${baseText(v)}`] : []),
         `${v.used ? `Used ${v.used}` : "Empty"} · showing ${v.range}${v.truncated ? " (cut short: ask for a range)" : ""}${v.view ? ` · ${v.view.id === "shared" ? "only the rows everyone's filters show" : `as the view “${v.view.name}” shows it`}` : ""}`,

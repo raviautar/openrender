@@ -734,3 +734,6 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .math-bad { display: block; margin-top: 4px; color: var(--doc-del); font-size: 12px; }
 .math-view merror { color: var(--doc-del); }
 .math-view merror mtext { font-family: ui-monospace, Menlo, monospace; font-size: 0.8em; }
+
+.ver-take { margin: -2px 0 8px 12px; font-size: 12px; padding: 3px 10px; }
+.ver-what { word-break: break-word; }
