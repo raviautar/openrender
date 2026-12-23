@@ -500,14 +500,21 @@ if (typeof window !== "undefined" && typeof innerWidth !== "undefined") { keyboa
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
+// Safari on an iPhone or an iPad (which says it is a Mac, with a touch screen), not an app's own browser.
+export const iosSafari = (nav) => {
+  const ua = String(nav?.userAgent || "");
+  return (/iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && Number(nav?.maxTouchPoints) > 1)) && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|GSA\//.test(ua);
+};
+
 // The page itself never scrolls (each view scrolls inside), but with a phone keyboard up iOS scrolls it anyway to keep
 // the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the
 // scroller the caret is in, so the words stay where iOS put them and the bars stay.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  // iPhone Safari zooms the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a name),
-  // and the bars go off screen. maximum-scale stops that; iOS still lets a person pinch the page bigger.
-  // Safari itself only: an app's own browser (Gmail, Slack) would honour the limit and lose pinch zoom.
-  if (/iPhone|iPod/.test(navigator.userAgent) && /Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|GSA\//.test(navigator.userAgent)) {
+  // iPhone and iPad Safari zoom the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a
+  // name, a slide's words shown small), and the bars go off screen. maximum-scale stops that; iOS still lets a person
+  // pinch the page bigger. Safari itself only: an app's own browser (Gmail, Slack) would honour the limit and lose pinch
+  // zoom. An iPad's Safari says it is a Mac: one with a touch screen is an iPad.
+  if (iosSafari(navigator)) {
     const m = document.querySelector('meta[name="viewport"]');
     if (m && !/maximum-scale/.test(m.content)) m.content += ", maximum-scale=1";
   }
