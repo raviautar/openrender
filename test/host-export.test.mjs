@@ -50,3 +50,19 @@ for (const cdp of [false, true]) test(`an artboard exported beside another perso
   assert.deepEqual(list.map((a) => a.title), ["Hers"], "nothing was planted");
   assert.equal((await ann.call("GET", `/api/artifacts/${doc}/doc/tabs/t1`, null, h)).body.markdown.trim(), "ZEBRAQUILT");
 });
+
+test("one board as a PDF its own size, on the site, with the browser driven over its pipe", { skip: chrome ? false : "no Chrome here" }, async (t) => {
+  const was = process.env.OPENRENDER_BROWSER_CDP;
+  process.env.OPENRENDER_BROWSER_CDP = "1";
+  t.after(() => { if (was == null) delete process.env.OPENRENDER_BROWSER_CDP; else process.env.OPENRENDER_BROWSER_CDP = was; });
+  const w = hosted(t), bob = w.person("bob"), h = w.newHost({ browser: { path: chrome, ready: async () => chrome } });
+  const own = (await bob.call("POST", "/api/artifacts", { type: "design", title: "Fair" }, h)).body.id;
+  const html = `<!doctype html><html><body style="margin:0;background:#123456;color:#fff;font:48px Georgia">Bring a plate</body></html>`;
+  assert.equal((await bob.call("POST", `/api/artifacts/${own}/canvas/ops`, { ops: [{ op: "board.add", file: "Flyer.dc.html", entry: { x: 0, y: 0, w: 560, h: 794, title: "Flyer" }, html }] }, h)).status, 200);
+  const r = await h.handle({ method: "GET", url: `/api/artifacts/${own}/export?format=pdf&board=Flyer.dc.html`, headers: {}, body: Buffer.alloc(0) }, bob.ctx);
+  assert.equal(r.status, 200, String(r.body).slice(0, 200));
+  const pdf = Buffer.from(r.body).toString("latin1"), box = /\/MediaBox\s*\[([^\]]+)\]/.exec(pdf)[1].trim().split(/\s+/).map(Number);
+  assert.equal((pdf.match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
+  assert.ok(Math.abs(box[2] - 420) < 1.5 && Math.abs(box[3] - 595.5) < 1.5, String(box));
+  assert.match(pdf, /\/FontFile/);
+});

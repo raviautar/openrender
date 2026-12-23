@@ -296,6 +296,34 @@ test("a kind of file a design or a whiteboard doesn't have is refused, with the 
   assert.equal(await ask("doc", "pdf"), "400 a doc is exported at /api/artifacts/ID/doc/export?format=");
 });
 
+// A PDF's page sizes, how many pages, and the colours its pages fill with ("r g b rg"), from its unpacked streams.
+const pdfLook = (buf) => {
+  const t = buf.toString("latin1"), fills = new Set();
+  for (const m of t.matchAll(/stream\r?\n/g)) {
+    const from = m.index + m[0].length, to = t.indexOf("endstream", from);
+    try { for (const f of zlib.inflateSync(buf.subarray(from, to)).toString("latin1").matchAll(/([\d.]+) ([\d.]+) ([\d.]+) rg/g)) fills.add(f.slice(1).map((v) => Math.round(Number(v) * 255)).join(",")); } catch {}
+  }
+  return { pages: (t.match(/\/Type\s*\/Page[^s]/g) || []).length, box: /\/MediaBox\s*\[([^\]]+)\]/.exec(t)?.[1].trim().split(/\s+/).map(Number), fonts: (t.match(/\/FontFile/g) || []).length, fills };
+};
+
+test("one board as a PDF: one page its own size, words as words, as the screen shows it", chrome, async () => {
+  const d = await api("POST", "/api/artifacts", { type: "design", title: "Street party" });
+  const html = `<!doctype html><html><body style="margin:0"><div style="height:100vh;box-sizing:border-box;border:40px solid #222;background:#ffd43b;display:grid;place-items:center;font:700 120px Georgia">Street party<br>6 June</div><style>@media print{div{background:#ff0000!important}}</style></body></html>`;
+  await api("POST", `/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "Poster.dc.html", entry: { x: 0, y: 0, w: 1123, h: 1587, title: "Poster A3" }, html }] });
+  const r = await fetch(`${S.url}/api/artifacts/${d.id}/export?format=pdf&board=Poster.dc.html`);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-disposition"), /Poster A3\.pdf/);
+  const look = pdfLook(Buffer.from(await r.arrayBuffer()));
+  assert.equal(look.pages, 1);
+  // A3 at 96 px an inch is 842.25 by 1190.25 points; Chrome rounds the paper up by under a point.
+  assert.ok(Math.abs(look.box[2] - 842.25) < 1.5 && Math.abs(look.box[3] - 1190.25) < 1.5, String(look.box));
+  assert.ok(look.fonts >= 1, "the words are words, in their font");
+  assert.ok(look.fills.has("255,212,59") && look.fills.has("34,34,34"), [...look.fills].join(" "));
+  assert.ok(!look.fills.has("255,0,0"), "the screen's look, not the print styles");
+  const page = await fetch(`${S.url}/api/artifacts/${d.id}/export?format=pdf&board=Nope.dc.html`);
+  assert.equal(page.status, 404);
+});
+
 test("PowerPoint: a shape of points is drawn in its own size, so macOS's preview shows it whole", () => {
   const item = { kind: "shape", geom: "poly", points: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]], x: 0, y: 0, w: 200, h: 100, fill: "rgb(1, 2, 3)" };
   const s = part(pptx({ title: "T", w: 1920, h: 1080, slides: [{ w: 1920, h: 1080, items: [item] }] }), "ppt/slides/slide1.xml");

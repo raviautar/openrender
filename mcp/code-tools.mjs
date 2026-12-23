@@ -20,7 +20,7 @@ const language = str("A code file's language (python, .py); react with types: ts
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render: a web page (html), React component, SVG or Mermaid diagram that runs live, or a file in any language (code).",
+    description: "Make a code render: a live web page (html) or React component, SVG or Mermaid diagram, or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
     inputSchema: obj({
       kind, language,
       title: { type: "string" },

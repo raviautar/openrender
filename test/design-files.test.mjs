@@ -409,6 +409,8 @@ test("agents: the address per kind, what a kind doesn't have, and never over a f
   assert.equal(exportUrl({ id: "a", type: "design" }, {}).url, "/api/artifacts/a/export?format=html");
   assert.match(exportUrl({ id: "a", type: "doc" }, { format: "txt" }).url, /doc\/export\?format=txt/);
   assert.equal(exportUrl({ id: "a", type: "design" }, { format: "png", board: "H.dc.html" }).url, "/api/artifacts/a/export?board=H.dc.html");
+  assert.equal(exportUrl({ id: "a", type: "design" }, { format: "pdf", board: "H.dc.html" }).url, "/api/artifacts/a/export?format=pdf&board=H.dc.html", "one board, a page its size");
+  assert.throws(() => exportUrl({ id: "a", type: "design" }, { format: "pdf", page: "p2" }), /one board as a page its own size/);
   assert.equal(exportUrl({ id: "a", type: "sheet" }, { format: "csv" }).url, "/api/artifacts/a/sheet/export?format=csv");
   assert.throws(() => exportUrl({ id: "a", type: "design" }, { format: "docx" }), /exports as html/);
   assert.throws(() => exportUrl({ id: "a", type: "design" }, { format: "source", board: "x" }), /whole design/);
