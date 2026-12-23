@@ -408,12 +408,22 @@ function updateEmpty() {
   const anything = Object.keys(S.shown.boards).length || Object.keys(S.shown.notes).length;
   el.classList.toggle("plain", !!anything);
   const draw = S.readOnly ? "" : "<p>Draw with the tools below, or ask your agent to build it.</p>";
+  // A first artboard in one click, typing in its heading at once.
+  const first = S.readOnly || !E ? "" : `<div class="first-boards" role="group" aria-label="Start with an artboard">${FIRST_BOARDS.map((f, i) => {
+    const k = 22 / Math.max(f.w, f.h);
+    return `<button type="button" data-i="${i}"><span class="fb-shape" style="width:${Math.round(f.w * k)}px;height:${Math.round(f.h * k)}px"></span><span class="fb-name">${f.title}</span><span class="fb-size">${f.w} × ${f.h}</span></button>`;
+  }).join("")}</div>`;
   el.innerHTML = anything
     ? `<div class="card"><p>Nothing on this page yet.</p>${draw}</div>`
-    : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${draw}
+    : `<div class="card">${typeMark("design", 40, 22)}<h2>This design is empty</h2>${first}${draw}
         <p class="how-connect">No agent connected yet? Claude Code has an OpenRender plugin. Any other agent can start with <code>openrender help</code> in a terminal.</p></div>`;
+  for (const btn of el.querySelectorAll(".first-boards button")) btn.addEventListener("click", () => E?.firstBoard(FIRST_BOARDS[btn.dataset.i]));
   if (!anything) onHosted.then((h) => { if (h) connectHere(el); });
 }
+// (A4 at 96 px to the inch, as a doc's page)
+const FIRST_BOARDS = [
+  { title: "Desktop", w: 1440, h: 1024 }, { title: "Phone", w: 390, h: 844 }, { title: "Square", w: 1080, h: 1080 }, { title: "A4", w: 794, h: 1123 },
+];
 
 // On the hosted site there's no shell or plugin to point at: the agent connects with a token from Connect your agent.
 const onHosted = fetch("/api/info").then((r) => r.json()).then((i) => !!i.hosted).catch(() => false);
@@ -1825,6 +1835,8 @@ export function commentHost() {
     describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),
     // The element a comment at a point of an artboard is on, in words, for the agent.
     describeAt: (file, x, y) => api.inside?.elementAt(file, x, y) ?? Promise.resolve(null),
+    // ...and its box on the artboard with that name, to outline it ({ rect, name } or null).
+    elementBox: (file, x, y, o) => api.inside?.elementBoxAt(file, x, y, o) ?? Promise.resolve(null),
     // A comment moved: a step of this page's undo list. step: {undo(), redo()}, each resolving false when it couldn't.
     recordUndo: (step, label) => record(step, label),
     endPan: () => E?.cancel(),

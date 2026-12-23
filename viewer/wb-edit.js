@@ -381,12 +381,44 @@ export function initBoardEdit(D) {
         return;
       }
       const was = E.sel.has(hit);
+      // Inside a section that isn't selected a drag never moves it (somebody missed a sticky, say): it draws a selection
+      // box, and a click selects the section. Its title moves it at once, and once selected a drag anywhere in it does.
+      // (A sticky still moves at once: that is what stickies are for.)
+      const it = item(hit);
+      if (!was && it?.kind === "section" && !inBox(w, titleBox(it))) { sectionPress(e, w, ids); return; }
       if (!was) setSel(ids);
       if (!D.readOnly) startMove(e, w, ids, was, ref);
       else if (ref) D.openPage(ref);
       return;
     }
     startMarquee(e, w);
+  }
+
+  // A section's title is what moves it from a standstill: the pointer says so over it (items take no pointer events).
+  let overTitle = null;
+  stage.addEventListener("pointermove", (e) => {
+    let on = null;
+    if (!e.buttons && e.pointerType === "mouse" && E.tool === "select" && !E.act) {
+      const w = D.toWorld(e.clientX, e.clientY), id = hitTest(w), it = id && item(id);
+      if (it?.kind === "section" && inBox(w, titleBox(it))) on = id;
+    }
+    if (on === overTitle) return;
+    if (overTitle) D.el(overTitle)?.classList.remove("title-hover");
+    overTitle = on;
+    if (on) D.el(on)?.classList.add("title-hover");
+    stage.classList.toggle("over-sec-title", !!on);
+  });
+
+  function sectionPress(e, w, ids) {
+    const sx = e.clientX, sy = e.clientY;
+    begin(e, {
+      move(ev) {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
+        startMarquee(e, w);
+        E.act?.move?.(ev);
+      },
+      up() { setSel(ids); },
+    });
   }
 
   // Ops that move items by dx, dy: free connector ends move too; attached ones follow their items.

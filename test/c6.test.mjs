@@ -166,6 +166,13 @@ test("Set as thumbnail: one of the design's boards, kept in artifact.json and sh
   assert.match(listed.thumbnail.src, /home\.dc\.html$/);
   const off = await call("PATCH", `/api/artifacts/${a.id}`, { thumbnail: null });
   assert.equal(off.json.thumbnail, undefined);
+  // None set: the list shows its first board (the top left one), not its boards as blank sheets.
+  await call("POST", `/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "later.dc.html", entry: { x: 500, y: 0, w: 842, h: 1191, title: "Later" }, html: "<!doctype html><p>Later</p>\n" }] });
+  const auto = (await call("GET", "/api/artifacts")).json.find((x) => x.id === a.id).thumbnail;
+  assert.equal(auto.board, "home.dc.html");
+  assert.equal(auto.auto, true);
+  const empty = (await call("POST", "/api/artifacts", { type: "design", title: "Nothing yet" })).json;
+  assert.equal((await call("GET", "/api/artifacts")).json.find((x) => x.id === empty.id).thumbnail, undefined);
 });
 
 // ---------- the whiteboard table item, videos, lists and links
