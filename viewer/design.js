@@ -140,6 +140,7 @@ export async function startDesign(artifact) {
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   if (!EXPORTING && !SHOWN_VERSION) restoreViews();
+  if (SHOWN_VERSION) viewFromAddress();
   fromHash(true);
   if (back) save.say(back);
 }
@@ -1145,6 +1146,13 @@ async function restoreHistory() {
   fire("undo");
 }
 addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
+
+// An earlier version opens where the design was being looked at (versions.js: &view=z,tx,ty,w,h with #page-<id>), so
+// going between it and the current one shows what differs in place, not the whole page fitted.
+function viewFromAddress() {
+  const v = (new URLSearchParams(location.search).get("view") || "").split(",").map(Number), page = /^#page-(.+)$/.exec(decoded(location.hash || ""))?.[1];
+  if (page && v.length === 5 && v.every(Number.isFinite) && v[0] > 0) S.views[page] = { z: v[0], tx: v[1], ty: v[2], w: v[3], h: v[4] };
+}
 
 // Where each page was looked at, kept over a reload in this tab as the undo list is: a reload opens the page where
 // it was, not fitted again.

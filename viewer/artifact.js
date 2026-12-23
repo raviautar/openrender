@@ -235,7 +235,7 @@ async function start() {
     shareBtn.style.visibility = "";
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
-  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   if (design) live = initAgentLive(A, { design, reread: async () => { if (HOSTED) await reread(); } });
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
@@ -271,7 +271,15 @@ async function startVersionView() {
 
 // Where an earlier version opens: the page or the slide shown now.
 function versionHash() {
-  if (A.type === "design") return design?.editorApi?.pageId ? `#page-${encodeURIComponent(design.editorApi.pageId)}` : "";
+  if (A.type === "design") {
+    // the page shown, and where on it (design.js viewFromAddress): the version opens there too
+    const D = design?.editorApi, st = D?.stage;
+    if (!D?.pageId) return "";
+    // (the width left of the history panel, which lies over the stage: the version is shown there)
+    const w = st?.clientWidth - (document.querySelector(".vh-panel")?.getBoundingClientRect().width || 0);
+    const view = D.S && w > 0 ? `&view=${[D.S.z, D.S.tx, D.S.ty, w, st.clientHeight].map((n) => Math.round(n * 1000) / 1000).join(",")}` : "";
+    return `${view}#page-${encodeURIComponent(D.pageId)}`;
+  }
   if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
   if (A.type === "motion") return design?.at?.() || "";
   if (A.type === "code") return `#view=${design?.view?.() || "preview"}`;
@@ -754,6 +762,8 @@ function onEvent(evt) {
     return;
   }
   if (evt.type === "changed") {
+    // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
+    if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
       if (["design", "slides", "motion"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
