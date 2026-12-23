@@ -83,7 +83,16 @@ test("what agents are told is so, and nothing is offered that is always refused"
   const { tools } = await ask("tools/list"), texts = JSON.stringify(tools);
   assert.doesNotMatch(texts, /motion|animation|create_code|import_|Mermaid diagram|MP4|Without id: the one|user's default/);
   assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system"]);
-  for (const no of ["import_file", "import_doc", "import_sheet", "get_motion", "edit_motion", "write_motion", "import_design", "import_deck", "sync_design_system", "set_default_design_system", "open_url", "create_code"]) { assert.ok(!list.includes(no), no); assert.ok((await call(mcp, ctx, no, {})).error, no); }
+  for (const no of ["import_file", "import_doc", "import_sheet", "get_motion", "edit_motion", "write_motion", "import_design", "import_deck", "sync_design_system", "set_default_design_system", "open_url", "create_code", "get_render_storage"]) {
+    assert.ok(!list.includes(no), no);
+    // Said in a sentence an agent can pass on, not "unknown tool": it may know the tool from OpenRender on a computer.
+    const r = await call(mcp, ctx, no, {});
+    assert.ok(r.error, no);
+    assert.match(r.text, /^[A-Z].* works? in OpenRender on (your|their) own computer\. [^]*\.$/, `${no}: ${r.text}`);
+  }
+  for (const no of ["list_folders", "edit_folder"]) assert.deepEqual(await call(mcp, ctx, no, { name: "Work" }), { error: true, text: "Folders and the archive aren't on the hosted site yet." });
+  assert.deepEqual(await call(mcp, ctx, "list_artifacts", { archived: true }), { error: true, text: "Folders and the archive aren't on the hosted site yet." });
+  assert.match((await call(mcp, ctx, "no_such_tool", {})).text, /unknown tool/);
   for (const [, name] of instructions.matchAll(/\b([a-z]+_[a-z_]+)\b/g)) assert.ok(list.includes(name), `${name} is named and there`);
   // base: refused without it, taken with the one that was read, though nothing is remembered in between.
   const id = await ann.doc("Notes", "One.\n"), read = await call(mcp, ctx, "get_doc", { id }), base = /base: (\S+)/.exec(read.text)[1];

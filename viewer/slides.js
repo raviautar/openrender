@@ -21,6 +21,7 @@ import { openPlayer, composing, canFullScreen, canPresenterView } from "./presen
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
+import { importedLine } from "./slides-imported.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -192,6 +193,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.before(strip);
   stage.after(grid, notesBox);
   stage.append(layoutBar);
+  // what differs from the PowerPoint file it came from, in one line, until its ×
+  const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
   const box = el("div", { class: "slide-box board" });
   world.append(box);
   if (readOnly) notesTa.readOnly = true;
@@ -253,12 +256,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrameNow(f); },
     addPicture: () => pickFile("image", { replace: true }),
     // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
-    barY: (y, r, h) => {
-      if (y <= S.ty + 6) return y;
-      if (6 + h <= 104 * S.z + 6) return Math.max(8, S.ty + 6);
-      if (S.ty - h - 6 >= 8) return S.ty - h - 6;
-      return y;
-    },
+    // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
+    barSpots: (h) => [S.ty - h - 6, S.ty + S.h * S.z + 6],
+    barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
@@ -436,9 +436,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const W = stage.clientWidth, H = stage.clientHeight;
     // Little height (a phone held sideways): the slide takes nearly all of it, with the toolbar just under it.
     const pad = H < 320 ? 8 : PAD, bar = S.toolbarPad || 56;
-    const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar) / S.h));
+    // the line about the PowerPoint file it came from takes its room above the slide
+    const top = imported && !imported.el.hidden ? imported.el.offsetHeight + 4 : 0;
+    const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar - top) / S.h));
     S.fit = true;
-    setView(z, (W - S.w * z) / 2, Math.max(pad, (H - bar - S.h * z) / 2));
+    setView(z, (W - S.w * z) / 2, top + Math.max(pad, (H - top - bar - S.h * z) / 2));
   }
   function zoomTo(z) {
     z = Math.max(0.05, Math.min(4, z));
@@ -490,7 +492,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => { S.fit = false; setView(z, tx, ty); }, zoomAt, min: 0.05, max: 4,
-    skip: "#el-bar, .pop, .menu, #layout-bar, input, textarea, [contenteditable]",
+    skip: "#el-bar, .pop, .menu, #layout-bar, .deck-imported, input, textarea, [contenteditable]",
   });
   stage.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -530,6 +532,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     syncFrames();
     renderNotes();
     renderLayoutBar();
+    imported.update();
     if (S.view === "grid") renderGrid();
     else if (grid.firstChild) grid.replaceChildren();
     if (location.hash !== (current() ? `#slide-${current().id}` : "") && current() && !/^#comment-/.test(location.hash)) {
@@ -633,6 +636,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     li.classList.toggle("on", i === S.cur);
     li.classList.toggle("skip", !!s.skip);
     li.querySelector(".num").textContent = String(i + 1);
+    // the first slide of a section has the section's name over it
+    const sec = s.section && s.section !== slides()[i - 1]?.section ? S.deck.sections.find((x) => x.id === s.section) : null;
+    let head = li.querySelector(".strip-sec");
+    if (sec && !head) { head = el("div", { class: "strip-sec" }); li.prepend(head); }
+    if (head) { if (sec) { head.textContent = sec.name || "Untitled section"; head.title = sec.name || ""; } else head.remove(); }
+    li.classList.toggle("sec-start", !!sec);
     const th = li.querySelector(".thumb"), on = i === S.cur;
     th.setAttribute("aria-label", `Slide ${i + 1} of ${slides().length}${s.skip ? ", skipped" : ""}`);
     // The strip is one stop for Tab, on the slide shown, and its ⋯; the arrows go along it.
@@ -1165,7 +1174,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || S.presenting || !current()) return;
     if (stage.classList.contains("commenting")) return;
-    if (e.target.closest("#el-bar, .pop, #layout-bar, .in-handle, .tbl-btn")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported, .in-handle, .tbl-btn")) return;
     const w = D.toWorld(e.clientX, e.clientY);
     const onSlide = w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h;
     if (S.tool) { if (onSlide) placeTool(e, w); else setTool(null); return; }
@@ -1203,7 +1212,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("pointerdown", (e) => {
     touchAt = null;
     if (e.pointerType !== "touch" || readOnly || S.tool || S.presenting || !inside.typable || stage.classList.contains("commenting")) return;
-    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .in-handle, .tbl-btn, .handle")) return;
+    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .deck-imported, .in-handle, .tbl-btn, .handle")) return;
     const r = inside.screenRect(), b = stage.getBoundingClientRect();
     if (!r || inside.state.file !== curFile()) return;
     const x = e.clientX - b.left, y = e.clientY - b.top;
@@ -1240,7 +1249,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("dblclick", async (e) => {
     const w = D.toWorld(e.clientX, e.clientY);
     if (!current() || S.tool || S.presenting || w.x < 0 || w.y < 0 || w.x > S.w || w.y > S.h) return;
-    if (e.target.closest("#el-bar, .pop, #layout-bar")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported")) return;
     // Keys pressed from here until the words have the caret are held (End is the caret's, not the last slide's;
     // Return and a letter go into these words, not into whatever the deck's own keys would open), then typed in.
     const file = curFile(), first = S.entering;

@@ -695,7 +695,7 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
 export function promptDialog({ title, label = "", placeholder = "", confirm = "OK", value = "" }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
-    d.className = "oa-dialog";
+    d.className = "oa-dialog oa-prompt";
     d.setAttribute("aria-labelledby", "oa-dialog-title");
     d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2><label class="oa-field">${label ? `<span>${esc(label)}</span>` : ""}<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button>

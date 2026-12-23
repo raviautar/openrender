@@ -61,13 +61,13 @@ const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xl
 export const isSheetFile = (file) => /\.(xlsx|csv|tsv)$/i.test(file?.name || "");
 export const canImport = (file) => IN.test(file?.name || "");
 
-// What didn't come along, before its page opens.
+// What didn't come along, before its page opens (a deck says it on its own page: viewer/slides-imported.js).
 function report(r) {
-  const deck = r.type === "slides", many = r.skipped.length, d = document.createElement("dialog");
+  const many = r.skipped.length, d = document.createElement("dialog");
   d.className = "oa-dialog";
   d.setAttribute("aria-label", "Imported");
-  d.innerHTML = `<h2>Imported, but not all of it</h2><p>${deck ? `${r.slides} slide${r.slides === 1 ? "" : "s"} came in. These parts differ from the file. A mark on the slide shows where something is missing:` : "These parts were left out:"}</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>
-    <div class="actions"><button type="button" class="btn primary">Open the ${deck ? "deck" : r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : "design"}</button></div>`;
+  d.innerHTML = `<h2>Imported, but not all of it</h2><p>These parts were left out:</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>
+    <div class="actions"><button type="button" class="btn primary">Open the ${r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : "design"}</button></div>`;
   document.body.append(d);
   const go = () => { location.href = r.url; };
   d.querySelector("button").addEventListener("click", go);
@@ -106,7 +106,8 @@ export async function importFile(file, { folder } = {}) {
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
     note.remove();
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
-    if (r.skipped.length) report(r); else location.href = r.url;
+    // a deck says what differs from the file itself, in one line over its slides
+    if (r.skipped.length && r.type !== "slides") report(r); else location.href = r.url;
   } catch (e) { note.remove(); toast(status ? `Not imported. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1).replace(/\.$/, "")}.` : "OpenRender didn't answer. Import the file again to open it: it isn't made twice.", { error: true, ms: 10000 }); }
   busy = false;
 }

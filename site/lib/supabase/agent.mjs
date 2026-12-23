@@ -91,6 +91,19 @@ const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
   "get_motion", "edit_motion", "write_motion",
   "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
 
+// Why one of those isn't here, in a sentence an agent can pass on: it may know the tool from OpenRender on a computer.
+const NO_FOLDERS = "Folders and the archive aren't on the hosted site yet.";
+export function notHere(name) {
+  if (/folder/.test(name)) return NO_FOLDERS;
+  if (/code/.test(name)) return "Code renders work in OpenRender on your own computer. The hosted site doesn't keep them yet.";
+  if (/motion/.test(name)) return "Animations work in OpenRender on your own computer. The hosted site doesn't keep them yet.";
+  if (/^import_|^sync_design_system$/.test(name)) return "Reading a file or a folder on a computer works in OpenRender on your own computer. The hosted site can't reach one.";
+  if (name === "open_url") return "Opening a page on the person's screen works in OpenRender on their own computer. Give them the link instead.";
+  if (/render_storage/.test(name)) return "What a render keeps for itself works in OpenRender on your own computer. The hosted site doesn't keep it yet.";
+  if (name === "set_default_design_system") return "A default design system works in OpenRender on your own computer. The hosted site keeps none yet.";
+  return "That works in OpenRender on your own computer. The hosted site doesn't have it yet.";
+}
+
 // A batch is answered a few calls at a time (an export runs a browser the instance shares), and only so long a one.
 export const MAX_BATCH = 20;
 const AT_ONCE = 3;
@@ -144,9 +157,12 @@ export function createMcp({ host, repoRoot, siteUrl }) {
       case "tools/call": {
         const { tools, ToolError } = await toolsFor(ctx, params?._meta?.agent);
         const name = params?.name;
-        if (!tools.has(name) || NOT_HERE.has(name)) return error(id, -32602, `unknown tool: ${name}`);
+        if (NOT_HERE.has(name)) return result(id, { content: [{ type: "text", text: notHere(name) }], isError: true });
+        if (!tools.has(name)) return error(id, -32602, `unknown tool: ${name}`);
+        const args = params.arguments ?? {};
+        if (args && typeof args === "object" && "archived" in args) return result(id, { content: [{ type: "text", text: NO_FOLDERS }], isError: true });
         try {
-          const content = await tools.run(name, params.arguments ?? {});
+          const content = await tools.run(name, args);
           return result(id, { content, isError: false });
         } catch (e) {
           if (!(e instanceof ToolError)) console.error(e);
