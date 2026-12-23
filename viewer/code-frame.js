@@ -168,6 +168,12 @@
     var m = ev.data;
     if (ev.source !== host || !m || m.or !== 1 || m.ch !== "frame") return;
     if (m.type === "typed") say("typed", { id: m.id, on: typing() });
+    // The design system it uses changed, or another was picked: its tokens in place of the ones it was served with.
+    if (m.type === "ds") {
+      var st = document.querySelector("style[data-oa-ds]");
+      if (typeof m.css === "string" && m.css) { if (!st) { st = document.createElement("style"); st.setAttribute("data-oa-ds", ""); (document.head || document.documentElement).insertBefore(st, (document.head || document.documentElement).firstChild); } st.textContent = m.css; }
+      else if (st) st.remove();
+    }
     if (m.type === "copied" && copies[m.id]) copies[m.id](m.ok === true);
     if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
     if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }

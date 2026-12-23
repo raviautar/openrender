@@ -291,3 +291,17 @@ test("comments on a line and on the preview read with where they sit", async () 
   list = await C.ok("list_comments", { id });
   assert.equal(find(list, "Shorter").anchor.gone, true);
 });
+
+test("an agent's first web page says how a page keeps data, with update for what is shared; once, and not for an SVG", async () => {
+  const D = mcp({ OPENRENDER_URL: S.url, OPENRENDER_DATA: S.dataDir, OPENRENDER_AGENT: "Test agent" });
+  await D.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+  D.notify("notifications/initialized");
+  const said = async (args) => { const m = await D.request("tools/call", { name: "create_code", arguments: args }); assert.ok(!m.result.isError, JSON.stringify(m)); return m.result.content.map((c) => c.text).join("\n"); };
+  try {
+    assert.doesNotMatch(await said({ kind: "svg", title: "Dot", code: SVG }), /storage/);
+    const first = await said({ kind: "html", title: "Slots", code: PAGE });
+    assert.match(first, /storage\.update\(key, \(now\) => next, shared\?\)/);
+    assert.match(first, /Everything shared \(a list, bookings, votes\) changes with update, never get then set/);
+    assert.doesNotMatch(await said({ kind: "react", title: "Counter", code: APP }), /storage\.update/, "said once on a connection");
+  } finally { await D.end(); }
+});

@@ -679,7 +679,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         throw e;
       }
       const { hash, ...rest } = r;
-      return pretty({ ...rest, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
+      // A board or a slide is in project/: it names a picture one folder up.
+      const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
+      const use = kind === "design" ? { in_a_board: `<img src="../${path}">` } : kind === "slides" ? { in_a_slide: `<img src="../${path}">` } : {};
+      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {
@@ -1001,12 +1004,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
     // stands alone, when it makes one).
-    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : platform === "hosted" || given.report || given.path != null ? null : READS[name];
+    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : name === "create_code" ? (["svg", "mermaid", "code"].includes(given.kind) ? null : "code") : platform === "hosted" || given.report || given.path != null ? null : READS[name];
     if (HOW[kind] && !told.has(kind)) {
       told.add(kind);
-      // What create_artifact answers is JSON: the how goes in it.
+      // What create_artifact and create_code answer is JSON: the how goes in it.
       let made = null;
-      if (name === "create_artifact") try { made = JSON.parse(parts[0].text); } catch {}
+      if (name === "create_artifact" || name === "create_code") try { made = JSON.parse(parts[0].text); } catch {}
       if (made && typeof made === "object") parts[0] = { type: "text", text: pretty({ ...made, how: HOW[kind] }) };
       else parts.push({ type: "text", text: HOW[kind] });
     }
