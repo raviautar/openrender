@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A sheet's chart in a doc stays a chart, not a picture: + then Chart from a sheet… (or /chart from a sheet) lists the charts in your sheets, and the one picked goes in with its numbers as the sheet shows them and where they came from. When the doc is opened and the sheet has other numbers since, the chart says so, and Update (also in its menu) takes them in, one Undo. The PDF, Word and Markdown use the numbers it has.
 - A doc's PDF with a table of contents says the page each heading is on, after a line of dots, as Word's does: the PDF is printed once to see where the headings fall, then with their pages (a little slower only for a doc with contents).
 - Footnotes in a doc: the number in front of a footnote at the bottom takes you back to where it is cited; deleting a footnote's only mark in the text takes the footnote too (Undo brings both back), so adding one again gives 1, not a second 1; a footnote cited nowhere (an agent's end note) has a dash instead of a number; the footnotes start under a short line, apart from the text.
 - Docs, small things: the Comments panel's Open count includes the suggestions waiting (a comment and a suggestion are 2, not 1); scrolled to the end of a doc, the outline marks the last section on screen instead of the one above it; Version history opened from the title menu with the keyboard puts the focus in the panel, so Tab goes through the versions.

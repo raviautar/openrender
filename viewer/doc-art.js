@@ -44,7 +44,7 @@ const KIND_WORDS = {
   horizontal: "column", "horizontal bar": "column", "horizontal-bar": "column", "bars across": "column", hbar: "column",
   lines: "line", "line chart": "line", "area chart": "area", "pie chart": "pie", donut: "pie", doughnut: "pie", points: "scatter", "scatter plot": "scatter",
 };
-const SETTINGS = ["type", "title", "line", "caption", "alt", "width", "id"];
+const SETTINGS = ["type", "title", "line", "caption", "alt", "width", "id", "from"];
 const one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 // More than this is not drawn or laid out in a table: a doc from anywhere must not hold up the server or the page.
 const MAX = { rows: 2000, cols: 100, cells: 20000 };
@@ -117,12 +117,12 @@ const csvCell = (v) => { const s = one(v); return /[",\t|]|^\s|\s$/.test(s) ? `"
 // The table as comma-separated text, a row a line.
 export const csvOf = (rows) => rows.map((r) => { const l = r.map(csvCell).join(","); return l.trim() ? l : '""' + l; });
 
-// {type, title, line, caption, alt, width, id, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
+// {type, title, line, caption, alt, width, id, from, more: [other settings as written], rows: [[text]], problem?, big?}. A setting
 // written twice counts the first time, and a width that is no share of the page is kept as written: both are in more.
 // big: too much to draw; its rows are then as long as they were written.
 export function readChart(text) {
   const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const c = { type: "bar", title: "", line: "", caption: "", alt: "", width: 0, id: "", more: [], rows: [] };
+  const c = { type: "bar", title: "", line: "", caption: "", alt: "", width: 0, id: "", from: "", more: [], rows: [] };
   const had = new Set();
   let i = 0, begun = false;
   for (; i < lines.length; i++) {
@@ -211,6 +211,8 @@ export function writeChart(c) {
   for (const k of ["title", "line", "caption", "alt"]) if (one(c[k])) out.push(`${k}: ${one(c[k])}`);
   if (widthOf(c.width)) out.push(`width: ${widthOf(c.width)}`);
   if (c.id) out.push(`id: ${one(c.id)}`);
+  // (where its numbers came from: a sheet's chart, doc-sheet-chart.js)
+  if (one(c.from)) out.push(`from: ${one(c.from)}`);
   out.push(...(c.more || []));
   return out.join("\n") + (c.rows?.length ? `\n\n${csvOf(c.rows).join("\n")}` : "");
 }

@@ -929,7 +929,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- what the artifact page asks of a doc
 
-  async function refresh() { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); }
+  async function refresh() { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); art.checkSheets(true); }
   let refreshedAt = A.updatedAt ?? null;          // the doc was read at its opening
 
   return {

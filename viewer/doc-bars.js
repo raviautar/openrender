@@ -59,6 +59,7 @@ const TOOL_ITEMS = () => [
   { id: "h6", label: "Heading 6", icon: DI.h6, words: "", more: true },
   { id: "table", label: "Table", icon: DI.table, words: "grid rows columns" },
   { id: "chart", label: "Chart", icon: DI.chart, words: "graph bar line area pie scatter numbers data" },
+  { id: "sheetchart", label: "Chart from a sheet", icon: DI.chart, words: "graph sheet spreadsheet linked numbers data", more: true },
   { id: "diagram", label: "Diagram", icon: DI.diagram, words: "mermaid flowchart flow gantt sequence mind map picture" },
   { id: "timeline", label: "Timeline", icon: DI.timeline, words: "mermaid diagram dates plan", more: true },
   { id: "select", label: "Dropdown", icon: DI.select, words: "select choice options" },
@@ -147,6 +148,7 @@ export function initDocBars(ctx) {
         break;
       }
       case "chart": case "diagram": case "timeline": page.art?.insert(id); break;
+      case "sheetchart": page.art?.fromSheet(); break;
       case "at": case "emoji": page.at?.start(id); break;
       case "divider": E.insertBlocks([P("divider")], { caretIn: 1 }); break;
       case "pagebreak": E.insertBlocks([P("divider", { page: true })], { caretIn: 1 }); break;
@@ -690,6 +692,7 @@ export function initDocBars(ctx) {
     if (d === "list") { if (page.suggesting?.()) toast("Switch to Editing to make a list"); else openMenu(b, listItems()); }
     if (d === "plus") openMenu(b, [
       { label: "Chart", iconHtml: DI.chart, onSelect: () => run("chart") },
+      { label: "Chart from a sheet…", iconHtml: DI.chart, onSelect: () => page.art?.fromSheet(b) },
       { label: "Diagram", iconHtml: DI.diagram, onSelect: () => run("diagram") },
       "-",
       { label: "Code block", iconHtml: DI.code, onSelect: () => run("code") },
