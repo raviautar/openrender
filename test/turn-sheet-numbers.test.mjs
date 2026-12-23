@@ -460,7 +460,13 @@ test("what the sheet hides stays off the page, and hidden rows are counted and n
   assert.match(p.left.join("\n"), /the hidden column “Salary” on “Sheet1”/);
   const q = await turned(D, { ops: [{ op: "rows.hide", at: 3, count: 1, hidden: true }] });
   assert.equal(q.tiles[1], "Days, total 12 Highest: Cy, 42% of it");
-  assert.match(q.left.join("\n"), /1 hidden row on “Sheet1”/);
+  // said on top, where the numbers are, not in a box at the bottom
+  assert.equal(q.all(".note").map((e) => e.textContent.trim())[0], "1 row is hidden on “Sheet1”; the dashboard shows and counts it.");
+  assert.ok(!q.left.join("\n").includes("hidden row"), q.left.join("\n"));
+  // a filter on a table that hides some of its rows: said on top too, and every row counted
+  const f = await turned("Region|Sales / North|100 / South|300 / North|50 / East|20", { ops: [{ op: "table.add", range: "A1:B5", name: "Sales" }, { op: "filter.set", table: "Sales", col: "A", test: "eq", value: "North" }] });
+  assert.match(f.all(".note").map((e) => e.textContent.trim()).join(" | "), /The filter on “Sheet1” hides 2 rows of these; the dashboard counts every row, also those\./);
+  assert.match(f.tiles[0], /^Sales, total 470 /);
 });
 
 test("a filter counts what it lets through, totals and lent names worked out first", async () => {

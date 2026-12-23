@@ -14,10 +14,12 @@ let srv, T, app;
 before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
 after(async () => { await srv?.stop(); });
 
-async function read({ title, rows, f = {}, ops = null }) {
+async function read({ title, rows, f = {}, ops = null, later = null }) {
   const id = app.store.create({ type: "sheet", title }).id;
   app.sheets.ops(id, ops || [{ op: "cells.set", at: "A1", values: rows }, ...Object.entries(f).map(([range, fmt]) => ({ op: "cells.format", range, fmt }))]);
   const made = T.turnInto(id, "data"), d = app.dash.read(made.id), html = d.files["index.html"];
+  // the sheet changed after the dashboard was made
+  if (later) app.sheets.ops(id, later);
   const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params: {}, user: "you", theme: "light", mode: "select", scripts: [] } });
   loadFrame(dom);
   for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? d.files[src] : text);
@@ -138,6 +140,11 @@ test("the same export once the empty row is gone and the Q1 rows are a table, wh
   const own = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", name: "Q1" }] });
   assert.equal(own.lede, "Sales comes to €540,060 in all. The highest is Feb 2026, with €182,700.");
   assert.match(own.notes.join(" "), /Counts the table A4:F16 on “[^”]+”; rows 17 to 31 under it, with the same columns, are not in it\./);
+  // the person makes the table take in the rows under it: the page counts them and no longer says they are out
+  const wide = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", name: "Q1" }], later: [{ op: "table.update", table: "Q1", range: "A4:F31" }] });
+  assert.equal(wide.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
+  assert.ok(!/rows 17 to 31/.test(wide.notes.join(" ")), wide.notes.join(" | "));
+  assert.match(wide.notes.join(" "), /Counts the table on “[^”]+”, as far as it goes now\./);
 });
 
 test("a stock list with a Status of Order or OK starts with what to order, by product, and follows the sheet", async () => {
@@ -169,4 +176,31 @@ test("an order list within one month: the tiles name the biggest order, never on
   assert.equal(p.lede, "Qty comes to 34 in all. The highest is #1004, with 12.");
   assert.deepEqual(p.tiles, ["Qty, total 34 Highest: #1004, 35% of it", "Price, average 15.78 Highest: #1007, 49"]);
   // hours of a team (no order numbers) still go day by day
+});
+
+test("typed Q1, Q2 and Total rows inside the table are subtotals, never months: the half year once, not three times", async () => {
+  const M = [["Jan", 78458.41, 21910.24, 94104.16, 56247.99], ["Feb", 53910.74, 36553.24, 81244.94, 27187.92], ["Mar", 60384.59, 77853.98, 65574.47, 59477.31], ["Apr", 35730.65, 25706.57, 23073.45, 91914.26], ["May", 83741.72, 58737.67, 77401.56, 47261.34], ["Jun", 61051.51, 49269.75, 49850.75, 61613.48]];
+  const sum = (rs, c) => Math.round(rs.reduce((p, r) => p + r[c], 0) * 100) / 100, row = (name, rs) => [name, ...[1, 2, 3, 4].map((c) => sum(rs, c))];
+  const all = [...M.slice(0, 3), row("Q1", M.slice(0, 3)), ...M.slice(3), row("Q2", M.slice(3)), row("Total", M)].map((r) => [...r, Math.round((r[1] + r[2] + r[3] + r[4]) * 100) / 100]);
+  const p = await read({ title: "Regions, half year", ops: [{ op: "cells.set", at: "A1", values: [["Month", "North", "South", "East", "West", "Total"], ...all] }, { op: "table.add", range: "A1:F10", name: "Sales" }] });
+  // by hand: North 373,277.62, South 270,031.45, East 391,249.33, West 343,702.30; together 1,378,260.70; May the best month, 267,142.29
+  const said = [p.lede, ...p.tiles, ...p.charts, ...p.notes].join(" | ");
+  assert.ok(!/1,119,832|Highest: Total|Q1:|Q2:/.test(said), said);
+  assert.equal(p.lede, "Total comes to 1,378,260.70 in all. The highest is May, with 267,142.29.");
+  assert.deepEqual(p.tiles, ["Total 1,378,260.70 Jun: 221,785.49, 17% down on May", "North, total 373,277.62 Jun: 61,051.51, 27% down on May", "South, total 270,031.45 Jun: 49,269.75, 16% down on May", "East, total 391,249.33 Jun: 49,850.75, 36% down on May"]);
+  assert.ok(!p.charts.some((c) => /\bQ[12]\b/.test(c)), p.charts.join(" | "));
+});
+
+test("typed Q1 and Q2 stay subtotals after a month changed under them", async () => {
+  const rows = [["Month", "North", "South"], ["Jan", 100, 50], ["Feb", 120, 60], ["Mar", 90, 40], ["Q1", 310, 150], ["Apr", 80, 70], ["May", 110, 65], ["Jun", 130, 75], ["Q2", 320, 210]];
+  const p = await read({ title: "Two regions", ops: [{ op: "cells.set", at: "A1", values: rows }, { op: "table.add", range: "A1:C9", name: "Sales" }, { op: "cells.set", at: "B2", values: [[140, 70]] }] });
+  // by hand, Jan now 140 and 70, so Q1 adds up in neither column: North 140 + 120 + 90 + 80 + 110 + 130 = 670, South 410
+  assert.equal(p.tiles[0].split(" Jun")[0], "North, total 670");
+  assert.ok(!p.charts.some((c) => /\bQ[12]\b/.test(c)), p.charts.join(" | "));
+});
+
+test("a sheet of quarters is quarters: Q1 to Q4 that add up to nothing above them stay rows", async () => {
+  const p = await read({ title: "Quarters", rows: [["Quarter", "Sales"], ["Q1", 120], ["Q2", 150], ["Q3", 260], ["Q4", 200]] });
+  // Q3 is near Q1 and Q2 together, and still a quarter
+  assert.equal(p.lede, "Sales comes to 730 in all. The highest is Q3, with 260.");
 });

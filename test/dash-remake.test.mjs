@@ -102,7 +102,7 @@ test("a dashboard from before 22 Dec says its totals are off only when they are,
     assert.deepEqual(was.old, { sheet: d.sheet, title: "Regions", recount: true });
     const p = await openPage(d), bar = () => p.q(".dx-oldbar");
     assert.equal(bar().hidden, false);
-    assert.match(bar().textContent, /The totals here are off: this page counts “Regions” the way OpenRender did before 22 December\. Counting again keeps the page as it is\./);
+    assert.match(bar().textContent, /The totals here are off: this page counts “Regions” the way OpenRender did when it was made\. Counting again keeps the page as it is\./);
     await until(() => p.text("#lede").includes("in all"), "the page drawn");
     assert.doesNotMatch(p.text("#lede"), /1,000 in all/, "the old count");
     assert.deepEqual((await d.get()).files, was.files, "nothing is changed by itself");
@@ -115,4 +115,21 @@ test("a dashboard from before 22 Dec says its totals are off only when they are,
     assert.equal(bar().hidden, true);
     p.close();
   }
+});
+
+test("a dashboard made on 22 Dec counts typed Q1 and Q2 rows as months: it says so, Count again leaves them out, and then it says nothing", async () => {
+  const sh = await api("POST", "/api/artifacts", { type: "sheet", title: "Half year" });
+  const rows = [["Month", "North", "South"], ["Jan", 100, 50], ["Feb", 120, 60], ["Mar", 90, 40], ["Q1", 310, 150], ["Apr", 80, 70], ["May", 110, 65], ["Jun", 130, 75], ["Q2", 320, 210], ["Total", 630, 360]];
+  await api("POST", `/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: rows }, { op: "table.add", range: "A1:C10", name: "Sales" }] });
+  const made = await api("POST", `/api/artifacts/${sh.id}/turn-into`, { to: "data" }), b = `/api/artifacts/${made.id}/dash`, now = await api("GET", b);
+  assert.equal(now.old, undefined, "made today: counted right");
+  // as a page made on 22 Dec has it: totals over their rows, no parts of the year
+  const parts = now.files["parts.js"];
+  assert.ok(parts.includes("part = parts && said.some("));
+  await api("POST", `${b}/write`, { writes: [{ op: "set", path: "files/parts.js", data: { text: parts.replace(/\nconst PART = [^\n]*/, "").replace(", PART = /", ", PARTX = /").replace("part = parts && said.some((t) => PART.test(t.trim()))", "part = false") } }] });
+  assert.deepEqual((await api("GET", b)).old, { sheet: sh.id, title: "Half year", recount: true });
+  await api("POST", `${b}/remake`, {});
+  const again = await api("GET", b);
+  assert.equal(again.old, undefined, "counted again: nothing more to say");
+  assert.ok(again.files["parts.js"].includes("part = parts && said.some("));
 });

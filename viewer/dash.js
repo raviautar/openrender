@@ -1568,7 +1568,7 @@ export async function startDash(A, ctx = {}) {
     const from = old.title ? `“${esc(old.title)}”` : "a sheet";
     // made before 22 Dec 2026: only how it counts is made again, the page stays as it is
     oldBar.innerHTML = (old.recount
-      ? `<span role="status"><b>The totals here are off:</b> this page counts ${from} the way OpenRender did before 22 December. Counting again keeps the page as it is.</span><span class="grow"></span>`
+      ? `<span role="status"><b>The totals here are off:</b> this page counts ${from} the way OpenRender did when it was made. Counting again keeps the page as it is.</span><span class="grow"></span>`
       : `<span role="status"><b>The totals here may be too high.</b> An older OpenRender made this page from ${from} and could count its total rows twice.${more}</span><span class="grow"></span>`)
       + `<button type="button" class="btn dx-later">Not now</button>${can ? `<button type="button" class="btn primary dx-again">${old.recount ? "Count again" : "Make the numbers again"}</button>` : ""}`;
     oldBar.querySelector(".dx-later").addEventListener("click", () => { S.oldLater = true; showOld(); });
