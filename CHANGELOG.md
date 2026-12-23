@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A number on a slide can come from a sheet: an agent writes an element with only it, empty, with data-oa-from naming a cell or a sum ({sheet, cell: "E11"} or {sheet, sum: "B2:B11"}), big or inside a sentence, and it gets the sheet's number as the sheet shows it. When the sheet says otherwise the slide says so in its quiet line ("190 (E11) is 196 in the sheet now") with Take the new numbers (Undo takes it back), and get_deck says numbers_behind_their_sheet.
 - What changed in a doc: two parts of one change that read the same (two lines put in, two pictures without words, one heading in two sections) are two rows, and undoing one leaves the other; an agent naming them both by their words is asked which one.
 - A big doc whose lines were all rewritten no longer holds the server: its version list says what each version changed in well under a second (newest first; older ones say theirs on a later look), and What changed, the compare and the comments that follow a rewrite each stop after a short, fixed amount of work. Before, 4,000 rewritten lines took 25 s.
 - A doc comment an agent's rewrite moved onto its new words goes back onto the words it was on when they come back: a version restored, or the agent's change undone; its highlight is there again at once.

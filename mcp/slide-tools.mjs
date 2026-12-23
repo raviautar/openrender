@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES, sizeOf } from "../viewer/slide-layouts.js";
 import { drawCharts, staleCharts } from "../viewer/chart-from.js";
+import { fillFigures, staleFigures, sayFigure } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
@@ -104,7 +105,14 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   }
   // An empty <svg data-oa-chart> in a slide's html drawn (viewer/chart-from.js), with its numbers or a sheet's.
   async function withCharts(aid, d, html) {
-    if (typeof html !== "string" || !/data-oa-chart/.test(html)) return html;
+    if (typeof html !== "string" || !/data-oa-(chart|from)/.test(html)) return html;
+    // A number from a sheet's cell or sum, written empty, gets the sheet's number.
+    if (/data-oa-from/.test(html)) {
+      const f = await fillFigures(html, { get: sheetRows });
+      if (f.problems.length) throw new ToolError(`Nothing was written: ${f.problems.join("; ")}`);
+      html = f.html;
+      if (!/data-oa-chart/.test(html)) return html;
+    }
     let css = "";
     try { css = (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true })).toString("utf8"); } catch {}
     const look = { ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w };
@@ -158,11 +166,13 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
         // A chart drawn from a sheet that now says otherwise.
         const behind = /data-oa-chart/.test(text) ? (await staleCharts(text, sheetRows)).map((c) => `"${c.spec.title || "chart"}" (sheet ${c.spec.from.sheet} ${c.spec.from.range}): ${c.changes.join("; ")}`) : [];
+        const numbers = /data-oa-from/.test(text) ? (await staleFigures(text, sheetRows)).map((f) => `${sayFigure(f)} (sheet ${f.from.sheet})`) : [];
         slides.push({
           number: deck.slides.indexOf(s) + 1, id: s.id, file: s.file, ...(layout ? { layout } : {}), words,
           notes: s.notes || "", ...(s.notes ? { notes_base: notesHash } : {}), ...(s.skip ? { skip: true } : {}), ...(s.transition ? { transition: s.transition } : {}),
           ...(s.section ? { section: deck.sections.find((x) => x.id === s.section)?.name || s.section } : {}),
           ...(behind.length ? { charts_behind_their_sheet: behind } : {}),
+          ...(numbers.length ? { numbers_behind_their_sheet: numbers } : {}),
           ...(html ? { base: hash, html: text } : {}),
         });
       }
