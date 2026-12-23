@@ -60,7 +60,7 @@ const WHITEBOARD = [
     ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["section", "Section", "F", "#"], ["sticky", "Sticky note", "S"], ["draw", "Draw", "P"],
     ["shape", "Shape", "R"], ["connector", "Connector", "L"]]],
-  ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
+  ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["wrap", "Put in a section", "⌥⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
     ["nudgeMore", "Move more", "⇧Arrows"], ["cell", "Next table cell", "⇥"]]],
   ["View", [["zoomIn", "Zoom in", "⌘+"], ["zoomOut", "Zoom out", "⌘-"], ["fit", "Fit the board", "⇧1"], ["zoom100", "Zoom to 100%", "⌘0", "⇧0"],
     ["pan", "Hold to move the view", "Space"], ["nextPage", "Next page", "Page Down"], ["prevPage", "Previous page", "Page Up"], FULL,
