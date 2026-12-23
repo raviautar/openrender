@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After an import, one quiet line says what's off in the file, only when something is: a row that's there twice, spaces around words, numbers kept as text, a total typed as a number that won't follow. Each has one click to fix it and one Undo; nothing changes by itself (a person's CSV now keeps its spaces until you take them off). A fix that would change what a formula shows says so first ("Total goes from 137.5 to 107.5").
+- Remove duplicates and Split into columns are in a cell's menu, for any selection or the block around the cell; both say before they change what a formula shows.
 - An Excel or CSV file comes in from everywhere: New and Cmd+K on home have "Import Excel or CSV…", and a file dropped on home or on an open folder becomes a sheet (in that folder). Dropped on an open sheet it goes straight in when the sheet is empty, else you're asked: a new tab here, or a sheet of its own. The sheet takes the file's name, and Import sits at the top of a sheet's menu at any time.
 - Sort can't change a total any more: rows a formula needs stay put, no row is sorted into or out of a range a formula reads, and the sort is tried first; when it would change any value it isn't done and says what. When the names row, a title or a heading is a guess, a small question says which rows stay, and one click sorts them too.
 - A sheet of thousands of rows with a chart stays smooth while an agent writes in it: a chart with more bars than pixels draws one bar per pixel, from the lowest to the highest value in it, and charts are drawn again just after a change instead of with it. Each change used to stop the page for about 150 ms.

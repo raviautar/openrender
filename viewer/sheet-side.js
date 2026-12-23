@@ -16,6 +16,7 @@ import { asViewed } from "./sheet-order.js";
 import { editText } from "./sheet-format.js";
 import { toDelimited } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
+import { createTidyLine } from "./sheet-tidy-line.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -601,6 +602,9 @@ export function createSide(X) {
 
   // ---------- import and export
 
+  // what's off in a file just imported (here, or on home: design-files.js leaves a note for this page)
+  const tidy = createTidyLine(X);
+  try { if (sessionStorage.getItem(`oa-tidy:${X.A.id}`)) { sessionStorage.removeItem(`oa-tidy:${X.A.id}`); setTimeout(() => tidy.show(G.sid), 0); } } catch {}
   function importFile(kind) {
     const input = document.createElement("input");
     input.type = "file";
@@ -633,7 +637,7 @@ export function createSide(X) {
       await X.settled();      // the sheet is read once our own edits are in
       await X.refetch();
       const target = r.sheet || r.sheets?.[0]?.id;
-      if (target && G.model.sheets[target]) X.switchSheet(target);
+      if (target && G.model.sheets[target]) { X.switchSheet(target); tidy.show(target); }
       const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
       if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
       else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
@@ -798,11 +802,12 @@ export function createSide(X) {
   // of rows each stay short enough not to stop a scroll, and changes that come together draw once.
   let chartsSoon = null;
   function changed(ch) {
+    tidy.changed();
     dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book));
     if (!chartsSoon) chartsSoon = setTimeout(() => { chartsSoon = null; renderCharts(); }, 0);
     placeTables(); X.sources.place(); X.whose.place();
   }
-  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
+  function sheetShown() { tidy.changed(); dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
   function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
   function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }
   // Delete or ⌘C on a selected chart

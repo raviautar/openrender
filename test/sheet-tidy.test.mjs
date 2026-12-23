@@ -1,0 +1,103 @@
+// What's off in a sheet that came from a file, and each fix (viewer/sheet-tidy.js): only what is there is said, nothing
+// changes by itself, a fix is one step that one undo takes back, and a fix that would change what a formula shows is
+// known before (sheet-sort.js valueChanges). Remove duplicates and Split into columns for any selection. Made-up files.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { findIssues, repeatsIn, splitPlan, deleteRows } from "../viewer/sheet-tidy.js";
+import { valueChanges, sayChanges } from "../viewer/sheet-sort.js";
+
+function book(rows, more = []) {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }, ...more]);
+  const engine = createEngine(m);
+  return { m, engine, value: (r, c) => engine.value("s1", r, c) };
+}
+const grid = (m, rows, cols) => { const e = createEngine(m), out = []; for (let r = 0; r < rows; r++) { const l = []; for (let c = 0; c < cols; c++) l.push(e.value("s1", r, c) ?? ""); out.push(l.join("|").replace(/\|+$/, "")); } return out; };
+const fix = (m, ops) => { const { undo } = applySheetOps(m, ops); return undo; };
+const same = (cells) => JSON.stringify(Object.keys(cells).sort().map((k) => [k, cells[k]]));
+// as an Excel file holding the number 45 as text brings it in (typing 45 makes a number)
+const exported = () => { const b = book(EXPORT); b.m.sheets.s1.cells.C5 = { v: "45" }; const e = createEngine(b.m); return { m: b.m, value: (r, c) => e.value("s1", r, c) }; };
+
+// an export with every problem: a repeated order, a space after a shop, an amount kept as text, a typed total
+const EXPORT = [["Shop", "Day", "Amount"], ["Leiden ", "Mon", 12.5], ["Utrecht", "Tue", 30], ["Utrecht", "Tue", 30], ["Delft", "Wed", "45"], ["Gouda", "Thu", 20], ["Total", "", 137.5]];
+
+test("an export with a repeat, a stray space, a number as text and a typed total: each said, with its fix", () => {
+  const { m, value } = exported();
+  const said = findIssues(m, "s1", value);
+  assert.deepEqual(said.map((x) => x.kind), ["repeats", "spaces", "text", "total"]);
+  assert.match(said[0].text, /A row is there twice \(row 4\)/);
+  assert.match(said[1].text, /Spaces around the words in 1 cell \(“Leiden ”\)/);
+  assert.match(said[2].text, /A number is kept as text \(“45”\)/);
+  assert.match(said[3].text, /The total in C7 is typed, so it won't follow a change above it/);
+  assert.equal(grid(m, 7, 3)[1], "Leiden |Mon|12.5", "nothing changed by itself");
+});
+
+test("each fix is one step, one undo brings back exactly what was there, and the line then says the rest", () => {
+  const { m, value } = exported();
+  const before = same(m.sheets.s1.cells);
+  for (const kind of ["repeats", "spaces", "text", "total"]) {
+    const e = createEngine(m), issue = findIssues(m, "s1", (r, c) => e.value("s1", r, c)).find((x) => x.kind === kind);
+    const undo = fix(m, issue.ops);
+    const e2 = createEngine(m), left = findIssues(m, "s1", (r, c) => e2.value("s1", r, c)).map((x) => x.kind);
+    assert.ok(!left.includes(kind), `${kind} is fixed`);
+    applySheetOps(m, undo);
+    assert.equal(same(m.sheets.s1.cells), before, `one undo of ${kind}`);
+  }
+  // all of them, one after the other
+  for (;;) { const e = createEngine(m), [x] = findIssues(m, "s1", (r, c) => e.value("s1", r, c)); if (!x) break; fix(m, x.ops); }
+  assert.deepEqual(grid(m, 6, 3), ["Shop|Day|Amount", "Leiden|Mon|12.5", "Utrecht|Tue|30", "Delft|Wed|45", "Gouda|Thu|20", "Total||107.5"]);
+  assert.equal(m.sheets.s1.cells.C6.f, "=SUM(C2:C5)");
+  void value;
+});
+
+test("a clean file says nothing", () => {
+  const { m, value } = book([["Shop", "Amount"], ["Leiden", 12], ["Delft", 30], ["Total", "=SUM(B2:B3)"]]);
+  assert.deepEqual(findIssues(m, "s1", value), []);
+});
+
+test("codes that look like numbers in a column of words aren't numbers kept as text", () => {
+  const { m, value } = book([["Item", "Code"], ["Pen", "007"], ["Tape", "Z12"], ["Ink", "Q9"]]);
+  assert.deepEqual(findIssues(m, "s1", value).map((x) => x.kind), []);
+});
+
+test("a fix that changes what a formula shows is known before: removing a repeat under a SUM", () => {
+  const { m } = book([["Item", "Cost"], ["Pen", 4], ["Pen", 4], ["Ink", 6], ["Total", "=SUM(B2:B4)"]]);
+  const reps = repeatsIn(m, "s1", { r1: 0, c1: 0, r2: 4, c2: 1 }, (r, c) => createEngine(m).value("s1", r, c));
+  assert.deepEqual(reps.map((x) => x.r), [2]);
+  const ch = valueChanges(m, deleteRows("s1", reps.map((x) => x.r)));
+  assert.deepEqual(ch.map((x) => [x.label, x.was, x.now]), [["Total", 14, 10]]);
+  assert.equal(sayChanges(ch), "“Total” (B5) goes from 14 to 10");
+  // and a change that moves nothing a formula reads says nothing
+  assert.deepEqual(valueChanges(m, [{ op: "cells.set", at: "D9", values: [["x"]] }]), []);
+});
+
+test("Remove duplicates judged by the selected columns only", () => {
+  const { m, value } = book([["Name", "City", "Age"], ["Ann", "Leiden", 30], ["Bo", "Leiden", 41], ["Ann", "Delft", 30]]);
+  assert.deepEqual(repeatsIn(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 2 }, value).map((x) => x.r), []);
+  assert.deepEqual(repeatsIn(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 2 }, value, [0]).map((x) => [x.r, x.first]), [[3, 1]]);
+  assert.deepEqual(repeatsIn(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 2 }, value, [1]).map((x) => x.r), [2]);
+});
+
+test("Split into columns: at the separator most cells have, numbers as numbers, the columns to the right make room", () => {
+  const { m, value } = book([["Name;Age", "Note"], ["Ann;30", "x"], ["Bo;41", "y"], ["Cy", "z"]]);
+  const p = splitPlan(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 0 }, value);
+  assert.deepEqual([p.sep, p.name, p.cols], [";", "semicolons", 2]);
+  const undo = fix(m, p.ops);
+  assert.deepEqual(grid(m, 4, 3), ["Name|Age|Note", "Ann|30|x", "Bo|41|y", "Cy||z"]);
+  assert.equal(typeof m.sheets.s1.cells.B2.v, "number");
+  applySheetOps(m, undo);
+  assert.deepEqual(grid(m, 4, 3), ["Name;Age|Note", "Ann;30|x", "Bo;41|y", "Cy|z"]);
+  // names with a space: split at spaces when asked
+  const b = book([["Ann de Vries"], ["Bo Jansen"]]);
+  assert.deepEqual(splitPlan(b.m, "s1", { r1: 0, c1: 0, r2: 1, c2: 0 }, b.value, " ").cols, 3);
+  assert.match(splitPlan(b.m, "s1", { r1: 0, c1: 0, r2: 1, c2: 0 }, b.value, ";").why, /more than one part/);
+});
+
+test("Split into columns next to a total across the row: the change is known before", () => {
+  const { m, value } = book([["a,b", 1, 2, "=SUM(A1:C1)"]]);
+  const p = splitPlan(m, "s1", { r1: 0, c1: 0, r2: 0, c2: 0 }, value);
+  assert.equal(p.cols, 2);
+  assert.deepEqual(valueChanges(m, p.ops).length, 0, "the sum's range grows with the new column; it still shows 3");
+});
