@@ -22,7 +22,7 @@ import { Readable, Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
-import { cantTurnHere, openPageHead } from "./host-page.mjs";
+import { appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 
 export { TRASH_DAYS };
 
@@ -1489,6 +1489,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
           let b = null;
           try { b = JSON.parse(body?.toString() || "null"); } catch {}
           if (b && typeof b === "object" && ("folder" in b || "archived" in b)) return jsonOut(400, { error: NO_FOLDERS });
+        }
+        // A render as an app of its own (its page names this, lib/page-head.mjs): for its owner only, like the page.
+        if (p.startsWith("/a/") && m[2] === "/app.webmanifest" && method === "GET") {
+          const head = await fetchHead(supabase, user, id, "id, kind, title");
+          if (!head) return jsonOut(404, { error: `no artifact ${id}` });
+          const out = Buffer.from(JSON.stringify(await appManifestOf(repoRoot, head)));
+          return { status: 200, headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "no-cache", "content-length": out.length }, body: out };
         }
         // The page itself is the same for every render: say it's there and send it, the render loads while its
         // scripts do.
