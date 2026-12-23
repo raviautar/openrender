@@ -425,7 +425,7 @@ export function initBoardEdit(D) {
   function moveOps(ids, dx, dy, b = S.data) {
     const ops = [];
     for (const id of ids) {
-      const it = b.items[id];
+      const it = S.data.items[id] && b.items[id];     // (gone meanwhile: nothing to move)
       if (!it || it.locked) continue;
       if (it.kind === "connector") {
         const set = {};
@@ -495,6 +495,9 @@ export function initBoardEdit(D) {
 
   function startMove(e, w, clicked, wasSelected, ref = null) {
     const ids = withRiders(withChildren([...E.sel]).filter((k) => !isLocked(k)));
+    // Where they were when taken: the drop puts them where this hand left them, even when someone else's move of the
+    // same note comes in meanwhile (from the board as it is now, the two moves added up and it landed where nobody put it).
+    const from = S.data;
     let moved = false, warned = false, ops = [];
     begin(e, {
       move(ev) {
@@ -504,7 +507,7 @@ export function initBoardEdit(D) {
         if (!ids.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
         moved = true;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-        ops = moveOps(ids, dx, dy);
+        ops = moveOps(ids, dx, dy, from);
         D.preview(ops);
       },
       up(ev) {
