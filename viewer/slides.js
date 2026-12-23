@@ -261,7 +261,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
-    record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
+    record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo, file: entry.data?.board }); },
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from. When the
     // server can't be reached, hangs or breaks, the queue keeps it and the page goes on as if it were written.
     // keepalive: the page is going, and these are the words being typed. undoing: nothing to keep when the slide is gone.
@@ -365,7 +365,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (f.frame.contentWindow !== ev.source) continue;
       // The words being typed, until they come back whole: the layouts go at once, and the frame stays.
       if (m.type === "typing") { typing.add(f.file); if (f.file === curFile()) layoutBar.hidden = true; }
-      if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
+      // Typing done: a new slide whose layouts went with its first words fills the stage again.
+      if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } if (f.file === curFile() && S.padFor === current()?.id) S.padFor = null; inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
       if (m.type === "ready") { f.ready = true; typing.delete(f.file); f.frame.classList.add("ready"); fire("frame", f.file); if (f.file === curFile()) { fire("render"); } }
       if (m.type === "key" && !inside.state.editing) onFrameKey(m);
     }
@@ -730,6 +731,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Move", icon: "up", disabled: ro, items: [
         { label: "Move up", icon: "up", disabled: i === 0, onSelect: () => moveSlide(s.id, -1) },
         { label: "Move down", icon: "down", disabled: i === slides().length - 1, onSelect: () => moveSlide(s.id, 1) },
+        { label: "Move to…", icon: "hash", disabled: slides().length < 2, onSelect: () => moveSlideTo(s.id) },
       ] },
       "-",
       { label: "Delete slide", icon: "trash", hint: "⌫", danger: true, disabled: ro, onSelect: () => deleteSlide(i) },
@@ -738,6 +740,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   function moveSlide(id, by) {
     return run(() => [{ op: "slide.move", slide: id, index: Math.max(0, indexOf(id) + by) }], "Move slide").then(() => go(indexOf(id)));
+  }
+  // Far in one go: the number the slide will have.
+  async function moveSlideTo(id) {
+    const n = slides().length, now = indexOf(id) + 1;
+    const said = await promptDialog({ title: `Move slide ${now}`, label: `To slide number (1 to ${n})`, placeholder: String(now), confirm: "Move" });
+    if (said == null || indexOf(id) < 0) return;
+    const to = Number(said.replace(/^slide\s*/i, ""));
+    if (!Number.isInteger(to) || to < 1 || to > slides().length) { toast(`A slide number from 1 to ${slides().length}`); return; }
+    if (to === indexOf(id) + 1) return;
+    return run(() => [{ op: "slide.move", slide: id, index: to - 1 }], "Move slide").then(() => go(indexOf(id)));
   }
 
   // ---------- speaker notes: saved a moment after the typing stops, and at once when anything else is done. Until the
@@ -818,7 +830,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const show = t != null && !typing.has(s.file) && untouched(t, current().layout);
     layoutBar.hidden = !show;
     // Room under the slide for the layouts and the toolbar. Once typing starts the layouts go, but the slide keeps
-    // its size until another slide is shown: it doesn't jump under the pointer while it's being filled in.
+    // its size while it is being typed in, so it doesn't jump under the pointer; when the typing ends it fills the stage.
     if (show) S.padFor = s.id;
     else if (S.padFor !== s.id) S.padFor = null;
     const pad = show || S.padFor === s.id ? 150 : 56;
@@ -1077,6 +1089,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       S[from].pop();
       KB.speaker.note(`${verb === "undo" ? "Undid" : "Redid"} ${e.label ? `“${e.label}”` : "a change"}`);
       e.toast?.remove();
+      // A change on another slide is taken back where it can be seen: that slide comes up first.
+      const there = (id) => { const i = id ? indexOf(id) : -1; if (i >= 0 && i !== S.cur) go(i); };
+      there(e.file || e.ops?.find((o) => typeof o.slide === "string" && o.op !== "undo.added")?.slide);
       if (e.ops) {
         // Notes typed here on a slide just added go with it, and come back with it.
         const j = await apply(e.ops.map((o) => (o.op === "undo.added" && myNotes.has(o.slide) ? { ...o, notes: myNotes.get(o.slide) } : o)), `Can't ${verb} that`);
