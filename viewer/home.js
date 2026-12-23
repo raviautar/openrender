@@ -536,6 +536,10 @@ function renderTiles() {
     b.addEventListener("click", () => { if (TYPES[b.dataset.type].creatable) createAndOpen(b.dataset.type); });
   }
   tiles.querySelector(".tile.more").addEventListener("click", (e) => newMenu(e.currentTarget));
+  // A row too long for the window scrolls sideways, and fades at the end while there is more to see.
+  const edge = () => tiles.classList.toggle("cut", tiles.scrollLeft + tiles.clientWidth < tiles.scrollWidth - 2);
+  tiles.addEventListener("scroll", edge, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(edge).observe(tiles);
 }
 
 // What is imported while in a folder goes in it.

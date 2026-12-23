@@ -135,6 +135,30 @@ body { overflow-x: hidden; }
 .tile.more { width: 64px; }
 .tile.more .face { background: var(--surface-2); color: var(--muted); }
 .tile.more .face::before { display: none; }
+.tiles.cut { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+
+/* Wider than a phone: one low row of small tiles, the kind's colour beside its name, so the renders start near the top.
+   A window too narrow for the row scrolls it sideways. */
+@media (min-width: 521px) {
+  .make { margin-top: 14px; }
+  .make-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tiles { flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; margin: -2px -2px 0; scrollbar-width: none; }
+  .tiles::-webkit-scrollbar { display: none; }
+  .tile {
+    flex: none; grid-template-rows: none; grid-template-columns: 28px auto; align-items: center; gap: 8px; width: auto; height: 40px;
+    padding: 0 11px 0 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); transition: background 0.12s, border-color 0.12s;
+  }
+  .tile .face { width: 28px; height: 28px; border-radius: 7px; }
+  .tile .face::before { display: none; }
+  .tile .face svg { width: 17px; height: 17px; }
+  .tile .name { font-size: 13.5px; white-space: nowrap; padding: 0; }
+  .tile:hover:not([aria-disabled="true"]) { background: var(--hover); border-color: var(--line-strong); }
+  .tile:hover:not([aria-disabled="true"]) .face { transform: none; box-shadow: none; }
+  .tile.more { width: auto; padding: 0 5px; grid-template-columns: 28px; }
+  .tile.more .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .grid { margin-top: 28px; }
+  .list { margin-top: 22px; }
+}
 
 /* ---------- results: grid of cards */
 
@@ -392,7 +416,7 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
   .tools:has(.search-box:not([hidden])) { flex: 1; margin-left: 0; }
   .make { margin: 12px -16px 0; }
   .make-head { display: none; }
-  .tiles { flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 2px 16px 6px; scroll-padding-inline: 16px; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .tiles { flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 16px 6px; scroll-padding-inline: 16px; scrollbar-width: none; scroll-snap-type: x proximity; }
   .tiles::-webkit-scrollbar { display: none; }
   .tile { flex: none; width: 64px; grid-template-rows: 48px auto; gap: 4px; scroll-snap-align: start; }
   .tile .face { border-radius: 12px; }
