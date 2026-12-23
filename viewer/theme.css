@@ -207,6 +207,8 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color
 .menu button .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .menu button .hint { color: var(--faint); font-size: 12px; }
 .menu button .label.two { display: flex; flex-direction: column; gap: 1px; white-space: normal; }
+/* a row with a line under its name is as tall as both lines, so that line never runs into the next row */
+.menu button:has(> .label.two) { height: auto; min-height: 30px; padding-block: 5px; }
 .menu button .desc { color: var(--muted); font-size: 12px; max-width: 260px; }
 .menu button.danger { color: var(--danger); }
 .menu button[aria-checked="true"] .check { color: var(--accent); }
