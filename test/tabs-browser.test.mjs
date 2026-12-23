@@ -40,8 +40,8 @@ test("an agent's renders: said on the open page, opened in tabs, kept on reload,
     assert.equal(await until(`document.querySelector(".making-note")?.textContent.replace(/\\s+/g, " ").trim()`), "Claude Code is making this designIt shows here as it comes.");
     assert.equal(await run(`getComputedStyle(document.querySelector("#empty")).visibility`), "hidden");
     // the bars move down by the row, nothing is under it
-    const bars = await run(`[document.querySelector(".topbar").getBoundingClientRect().height, document.querySelector(".tabs-row").getBoundingClientRect().height, document.querySelector(".subbar").getBoundingClientRect().top]`);
-    assert.deepEqual(bars, [74, 30, 74]);
+    const bars = await run(`[document.querySelector(".topbar").getBoundingClientRect().height, document.querySelector(".tabs-row").getBoundingClientRect().height, document.querySelector(".subbar").getBoundingClientRect().top, document.querySelector("#stage").getBoundingClientRect().top]`);
+    assert.deepEqual(bars, [74, 30, 74, 74 + 37]);
     // a tab is a link; a reload keeps the row
     await run(`document.querySelector('.tabs-row .tab[data-id="${plan.id}"]').click()`);
     await until(`location.pathname === "/a/${plan.id}"`);

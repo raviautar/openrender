@@ -3,7 +3,8 @@
 
 /* The row takes its height from the top bar's, so everything placed under the bars (var(--top-h), var(--bars-h)) moves
    down with it. Only while two or more are open, never in full screen, a picture or with the header hidden. */
-body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) { --tabs-h: 30px; --top-h: calc(44px + var(--tabs-h)); }
+/* (--bars-h again here: worked out on :root, it would keep the bars' height without the row) */
+body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) { --tabs-h: 30px; --top-h: calc(44px + var(--tabs-h)); --bars-h: calc(var(--top-h) + var(--sub-h)); }
 body.has-tabs.is-dash:not(.oa-full):not(.picture):not(.oa-noheader) { --top-h: calc(34px + var(--tabs-h)); }
 @media (pointer: coarse) { body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) { --top-h: calc(52px + var(--tabs-h)); } }
 body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar { padding-top: var(--tabs-h); }
