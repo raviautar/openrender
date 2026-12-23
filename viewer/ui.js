@@ -152,6 +152,7 @@ const P = {
   split: '<path d="M12 4v16"/><path d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4"/>',
   fit: '<path d="M4 6v12M20 6v12M7.5 12h9M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
   left: '<path d="m14 7.5-4.5 4.5 4.5 4.5"/>',
+  chart: '<path d="M4 4v16h16"/><path d="M8 16v-5M12 16V8M16 16v-7" stroke-width="2.4"/>',
   table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
   roundRect: '<rect x="4.5" y="6" width="15" height="12" rx="4"/>',
   diamond: '<path d="M12 4 20 12 12 20 4 12z"/>',
