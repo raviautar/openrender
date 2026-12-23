@@ -75,7 +75,7 @@ export async function startDoc(A, ctx) {
   pinchPage({ scroller: stage, page: stage.querySelector(".doc-page") });
   const left = $(".subbar .left"), right = $(".subbar .right");
   left.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn" id="doc-outline-btn" aria-label="Tabs and outline" aria-haspopup="dialog" aria-expanded="false" data-tip="Tabs and outline" data-tip-pos="right">${DI.toc}</button>`);
-  right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode">${icon("edit", 15)}<span>Editing</span>${icon("down", 12)}</button>`);
+  right.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn" id="doc-mode-btn" aria-haspopup="menu" aria-label="Editing mode"><i class="mode-ic">${icon("edit", 15)}</i><span>Editing</span>${icon("down", 12)}</button>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="doc-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
 
   // Links copied from the doc use the address the Share dialog gives (the public one when there is one).
@@ -88,7 +88,13 @@ export async function startDoc(A, ctx) {
   let preTab = ctx.prefetch?.tab || null;
 
   let sync = null;
-  D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
+  // How it opens: as the person last chose for this doc; else a doc with words that only an agent (or a file) wrote
+  // opens for reading, so a stray click adds no row and a link opens at once; else Editing.
+  let mode0 = "edit";
+  try { mode0 = A.readOnly ? "edit" : localStorage.getItem(`oa-doc-mode-${A.id}`) || (info && info.touched === false && info.tabs.some((t) => t.words > 0) ? "view" : "edit"); } catch {}
+  if (!["edit", "suggest", "view"].includes(mode0)) mode0 = "edit";
+  D = { A, info, get tab() { return sync?.tab ?? null; }, mode: mode0, tabCache: new Map(), version: null };
+  const reading = () => !!D.version || A.readOnly || D.mode === "view";
 
   // A picture written over since the page opened (an agent, a restored version) gets a new address, else the browser
   // goes on showing its own copy of the old one.
@@ -96,7 +102,7 @@ export async function startDoc(A, ctx) {
   const fileUrl = (src) => `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}`;
   let beside = null;           // this doc beside another (doc-beside.js)
   const E = createEditor(stage.querySelector(".doc-editor"), {
-    readOnly: !!A.readOnly, art: true, onDrawn: () => art.drawn(),
+    readOnly: !!A.readOnly || D.mode === "view", art: true, onDrawn: () => art.drawn(),
     assetUrl: (src) => (/^assets\//.test(src) ? fileUrl(src) + (assetV.has(src) ? `?v=${assetV.get(src)}` : "") : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { beside?.changed(); sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
@@ -135,7 +141,7 @@ export async function startDoc(A, ctx) {
     E, stage,
     page: {
       origin,
-      readOnly: () => !!D.version || A.readOnly,
+      readOnly: reading,
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
@@ -143,6 +149,7 @@ export async function startDoc(A, ctx) {
       get art() { return art; }, get at() { return at; },
       wide: () => !!D.info.wide, setWide: (v) => setWide(v),
       ask: () => askAgent(),
+      reading: () => D.mode === "view" && !D.version && !A.readOnly, edit: () => { setMode("edit"); },
       upload: (kind) => pickFile(kind),
       follow: (hash) => follow(hash),
       canComment: () => !D.version,
@@ -152,7 +159,7 @@ export async function startDoc(A, ctx) {
   });
 
   // Charts and diagrams: picked, edited and resized in the page (doc-art-panel.js).
-  const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
+  const art = initDocArt({ E, stage, page: { readOnly: reading, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
   const comment = (bid = art.picked(true)) => side.startComment(bid);
 
   // This doc beside another (doc-beside.js).
@@ -166,8 +173,8 @@ export async function startDoc(A, ctx) {
   });
 
   // "@" and ":" in the words (doc-at.js).
-  const keys = initDocKeys({ E, bars, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", get art() { return art; }, toast, hideComments: () => hideComments() } });
-  const at = initDocAt({ E, id: A.id, page: { tabs: () => D.info.tabs, tab: () => D.tab, people: () => side.people(), readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest" } });
+  const keys = initDocKeys({ E, bars, page: { readOnly: reading, suggesting: () => D.mode === "suggest", get art() { return art; }, toast, hideComments: () => hideComments() } });
+  const at = initDocAt({ E, id: A.id, page: { tabs: () => D.info.tabs, tab: () => D.tab, people: () => side.people(), readOnly: reading, suggesting: () => D.mode === "suggest" } });
 
   let sideTimer = null;
   const sideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(() => side.refresh(), 150); };
@@ -815,24 +822,41 @@ export async function startDoc(A, ctx) {
   }
   addEventListener("hashchange", () => { const c = /^#comment-(.+)$/.exec(location.hash); if (c) toComment(c[1]); else follow(location.hash); });
 
-  // ---------- Editing or Suggesting
+  // ---------- Editing, Suggesting or Viewing
 
   const modeBtn = $("#doc-mode-btn");
-  // The mode stays per doc across a reload: someone suggesting on another's doc isn't put back to Editing unawares.
+  const MODES = { edit: ["Editing", "edit"], suggest: ["Suggesting", "comment"], view: ["Viewing", "eye"] };
+  // The mode the person picks stays per doc across a reload: someone suggesting on another's doc isn't put back to
+  // Editing unawares, and a doc they chose to edit opens for editing.
   function setMode(m, { quiet = false } = {}) {
+    const was = D.mode;
     D.mode = m;
-    try { if (m === "suggest") localStorage.setItem(`oa-doc-mode-${A.id}`, m); else localStorage.removeItem(`oa-doc-mode-${A.id}`); } catch {}
-    modeBtn.querySelector("span").textContent = m === "suggest" ? "Suggesting" : "Editing";
+    if (!quiet) try { localStorage.setItem(`oa-doc-mode-${A.id}`, m); } catch {}
+    modeBtn.querySelector("span").textContent = MODES[m][0];
+    const ic = modeBtn.querySelector(".mode-ic"); if (ic) ic.innerHTML = icon(MODES[m][1], 15);
+    modeBtn.setAttribute("aria-label", `${MODES[m][0]} mode`);
     modeBtn.classList.toggle("suggesting", m === "suggest");
     document.body.classList.toggle("doc-suggesting", m === "suggest");
+    document.body.classList.toggle("doc-reading", m === "view");
+    titleEl.contentEditable = String(!A.readOnly && m !== "view");
     // A menu or a small card opened before the switch goes with it.
     bars.hideBar(); bars.closeSlash(); bars.closeCard(); art.close(); at.close();
     bars.handle.hidden = true;
-    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits to the text become suggestions" : "Editing: you change the text directly");
+    if (!D.version && (m === "view" || was === "view")) E.readOnly = A.readOnly || m === "view";
+    if (!quiet) toast(m === "suggest" ? "Suggesting: your edits to the text become suggestions" : m === "view" ? "Viewing: links open with one click, nothing changes" : "Editing: you change the text directly");
   }
+  // Reading, a key that would type: nothing changes, and the toast says how to change it.
+  let saidAt = 0;
+  function viewingSaid() { if (Date.now() - saidAt < 2600) return; saidAt = Date.now(); toast("Viewing. Choose Edit to change the doc", { action: { label: "Edit", onClick: () => { setMode("edit"); } } }); }
+  document.addEventListener("keydown", (e) => {
+    if (D.mode !== "view" || D.version || A.readOnly || e.metaKey || e.ctrlKey || e.altKey || e.key === "?" || e.key === "/") return;
+    if (e.target !== document.body && !page.contains(e.target) || e.target.closest?.("input, textarea, select, button, .mcard, [contenteditable=true]")) return;
+    if (e.key.length === 1 && e.key !== " " || e.key === "Backspace" || e.key === "Delete" || e.key === "Enter" && !e.target.closest?.("a, .hfold, .mk")) viewingSaid();
+  });
   modeBtn.addEventListener("click", () => openMenu(modeBtn, [
     { label: "Editing", iconHtml: icon("edit", 16), checked: D.mode === "edit", tip: "Change the text directly", onSelect: () => setMode("edit") },
     { label: "Suggesting", iconHtml: icon("comment", 16), checked: D.mode === "suggest", tip: "Your edits to the text become suggestions", onSelect: () => setMode("suggest") },
+    { label: "Viewing", iconHtml: icon("eye", 16), checked: D.mode === "view", tip: "Read it: links open with one click, nothing changes", onSelect: () => setMode("view") },
   ].map((it) => ({ ...it, label: it.label, badge: null })), { align: "right" }));
 
   // ---------- the comments button and its menu
@@ -907,7 +931,7 @@ export async function startDoc(A, ctx) {
   function closeVersion() {
     if (!D.version) return;
     D.version = null;
-    E.readOnly = A.readOnly;
+    E.readOnly = A.readOnly || D.mode === "view";
     stage.querySelector(".doc-editor").hidden = false;
     stage.querySelector(".doc-version").hidden = true;
     stage.querySelector(".doc-version").textContent = "";
@@ -939,7 +963,7 @@ export async function startDoc(A, ctx) {
   if (!first) try { first = localStorage.getItem(`oa-doc-tab-${A.id}`); } catch {}
   if (!D.info.tabs.some((t) => t.id === first)) first = D.info.tabs[0].id;
   await openTab(first, { restore: !h.get("h") && !cm });
-  try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
+  if (D.mode !== "edit") setMode(D.mode, { quiet: true });
   if (!A.readOnly) await sync.strays(D.info.tabs.map((t) => t.id), (tid, d) => goOn(d.title, (t) => `“${t}” was deleted before words you wrote in it were saved. They are in a new tab.`));
   renderOutline();
   beside.openFromHash();
@@ -990,7 +1014,7 @@ export async function startDoc(A, ctx) {
     // typing and Undo carry on there.
     refocus() { if (E.readOnly) return; E.root.focus({ preventScroll: true }); E.restoreSel?.(); },
     async replaceIn(q, w, all, hit) {
-      if (E.readOnly) { if (D.version) toast("Go back to the current version to replace words"); return null; }
+      if (E.readOnly) { if (D.version) toast("Go back to the current version to replace words"); else if (D.mode === "view") viewingSaid(); return null; }
       if (!q) return 0;
       if (D.mode === "suggest") {
         // Suggested, not changed: the match stays in the doc, so Replace goes on to the next one.

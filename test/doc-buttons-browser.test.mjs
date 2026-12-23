@@ -24,7 +24,7 @@ const BUTTONS = [
   ["#share-btn", "Share"],
   ['.doc-dock button[aria-label="Table"]', "Table"], ['.doc-dock button[aria-label="Picture or video"]', "Picture or video"],
   ['.doc-dock button[aria-label="Lists"]', "Lists"], ['.doc-dock button[aria-label="Insert"]', "Insert"],
-  ['.doc-dock button[aria-label="Words and fonts"]', "Words and fonts"], [".doc-dock .text-btn", "Ask agent"],
+  ['.doc-dock button[aria-label="Words and fonts"]', "Words and fonts"], ['.doc-dock [data-d="ask"]', "Ask agent"],
 ];
 
 // In the page before its own scripts: errors are kept, and every change to the page after `window.__arm()` is counted.
