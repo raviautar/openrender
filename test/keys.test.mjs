@@ -44,7 +44,7 @@ test("⌘K is the search's everywhere, and only Link's while writing a doc", () 
 
 test("the keys round every page ask the list: find, the list itself, the bottom toolbar, comments", () => {
   const artifact = read("artifact.js"), details = read("details.js"), comments = read("comments.js");
-  assert.match(artifact, /pressed\(A\.type, e\)\.has\("find"\)/);
+  assert.match(artifact, /keys\.has\("find"\)/);
   assert.match(artifact, /asksShortcuts\(e, A\.type\)/);
   assert.match(read("keys.js"), /pressed\(kind, e\)\.has\("help"\)/);
   assert.match(read("keys.js"), /textarea:not\(\.sx-sink\)/, "also with a sheet's grid in focus");

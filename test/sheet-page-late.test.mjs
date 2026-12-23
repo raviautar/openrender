@@ -169,6 +169,14 @@ test("what was found, and where to look, go along with their cells", () => open(
   assert.equal((await saved()).A4, "y");
 }));
 
+test("Selection in find means the cells selected when the bar opened, also after going to a match in all of the sheet", () => open([{ op: "cells.set", at: "A1", values: [["x"], ["x"], ["x"], ["x"]] }, { op: "cells.set", at: "C1", values: [["x"]] }], async ({ p, X }) => {
+  X.setSel(1, 0, { range: { r1: 1, r2: 2, c1: 0, c2: 0 } });
+  p.page.findOpened();
+  const all = p.page.findIn("x", { scope: "all" });
+  all.at(-1).go();                                   // the last match is selected now: C1
+  assert.deepEqual(p.page.findIn("x", { scope: "sel" }).map((h) => h.a), ["A2", "A3"]);
+}));
+
 test("what is typed in a comment after its cell moved is kept on that cell", () => open(TABLE, async ({ X, others }) => {
   X.side.commentOn(3, 0);
   const ta = $(".sx-card textarea"), write = (t) => { ta.value = t; ta._listeners.get("input").forEach((fn) => fn({})); };

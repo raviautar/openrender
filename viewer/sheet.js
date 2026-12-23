@@ -1974,7 +1974,7 @@ export async function startSheet(A, ctx) {
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
     closePanels() { side.closePanel(); },
     renamed: () => {},
-    findIn: (q, opts) => side.findIn(q, opts), replaceIn: side.replaceIn, findAfter: side.findAfter,
+    findIn: (q, opts) => side.findIn(q, opts), findOpened: () => side.findOpened(), replaceIn: side.replaceIn, findAfter: side.findAfter,
     exportItems: () => side.exportItems(),
     moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
     // What agent-live.js outlines an agent's cells with.
