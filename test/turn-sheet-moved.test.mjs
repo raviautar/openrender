@@ -213,3 +213,16 @@ test("a block read until its gap goes on being found when it becomes a table, is
   assert.equal(r.rows.length, 0);
   assert.match(r.message, /A4:C\d+ of “Sheet1” gives no rows under “Region”, “Shop”, “Sales” now, where it gave 4 before: the cells may have moved, been emptied or had their names changed/);
 });
+
+test("a block read until its gap and made a table since: the table's rows, also once the empty row under it is taken out", async () => {
+  // the walker's sheet: the rows, their subtotal, an empty row, another block; the rows made a table for another dashboard
+  const id = app.store.create({ type: "sheet", title: "Book" }).id;
+  app.sheets.ops(id, [set("A1", [["Sales of the half year"]]), set("A4", [...V, ["East", "C", 50]]), set("A8", [["Q1 subtotal", null, 450]]), set("A10", [["Region", "Rep"], ["North", "Ana"], ["South", "Tom"]])]);
+  const d = turn.turnInto(id, "data").id, [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.columns && x.source.range?.startsWith("A4"));
+  assert.equal(source.until, "gap");
+  const read = () => app.dash.run(d, key), then = (...ops) => app.sheets.ops(id, ops), want = [...ROWS, ["East", "C", 50]];
+  then({ op: "table.add", range: "A4:C7" });
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "rows.delete", at: 9, count: 1 });
+  assert.deepEqual(cells(await read()), want);
+});
