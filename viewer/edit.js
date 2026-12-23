@@ -1020,11 +1020,13 @@ export function initEdit(D) {
               toast("It was deleted while you typed, so your words are in a new one");
             }
           }
-        } else if (!text.trim() && isBox(now)) {
-          D.commit([{ op: "note.update", id: ed.id, set: { text: null } }], { label: "Edit text" });
+        } else if (!text.trim() && (isBox(now) || isBox(ed.note))) {
+          // A shape without words is a shape. One an agent turned into a sticky or a text while its words were emptied
+          // stays too, without words: emptying wasn't deleting when it was done.
+          D.commit([{ op: "note.update", id: ed.id, set: { text: isBox(now) ? null : "" } }], { label: "Edit text" });
         } else if (!text.trim()) {
           if (now.locked) toast("Locked: unlock it to delete it");
-          else if ((now.text || "") !== was) toast("It was changed while you typed, so it stays");
+          else if ((now.text || "") !== was || (now.kind || "sticky") !== (ed.note.kind || "sticky")) toast("It was changed while you typed, so it stays");
           else D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
         } else if (text !== now.text) {
           const theirs = (now.text || "") !== was;
