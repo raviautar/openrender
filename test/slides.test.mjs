@@ -393,7 +393,10 @@ for (const token of [null, "a-token-for-the-export-test"]) test(`exports with a 
     assert.equal(Object.keys(all).length, 2);
     for (const fonts of ["current", "basic", "pictures"]) {
       const parts = unzip((await get(`format=pptx&fonts=${fonts}`)).buf);
-      assert.ok(parts["ppt/slides/slide2.xml"] && !parts["ppt/slides/slide3.xml"], fonts);
+      // the two skipped slides go too, hidden (PowerPoint's own), so the deck comes back the same
+      assert.ok(parts["ppt/slides/slide4.xml"] && !parts["ppt/slides/slide5.xml"], fonts);
+      assert.doesNotMatch(parts["ppt/slides/slide2.xml"].toString(), /<p:sld [^>]*show="0"/, fonts);
+      assert.match(parts["ppt/slides/slide3.xml"].toString(), /<p:sld [^>]*show="0"/, fonts);
       const s1 = parts["ppt/slides/slide1.xml"].toString();
       if (fonts === "pictures") assert.match(s1, /<p:pic>/);
       else {
@@ -403,6 +406,8 @@ for (const token of [null, "a-token-for-the-export-test"]) test(`exports with a 
       }
       assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString(), /Notes one/);
     }
+    // the skipped slide that knocks now goes to PowerPoint too, hidden: held in, still nothing reaches the other server
+    if (token) assert.equal(knocks, 0, "PowerPoint export held in too");
     assert.deepEqual(said.filter((l) => /export failed/.test(l)), [], "a browser stopped once it has answered is no failure");
   } finally { console.error = error; other.close(); await B.stop(); }
 });

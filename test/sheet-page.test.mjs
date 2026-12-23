@@ -393,6 +393,27 @@ test("a screen reader hears the cell you are on and what it shows, or how many a
   await done();
 });
 
+test("a row scrolled half under the frozen row shows no number over the frozen row's", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Date", "Amount"], ...Array.from({ length: 30 }, (_, i) => [`d${i}`, i])] }, { op: "freeze", rows: 1, cols: 0 }]);
+  const pen = document.createElement("canvas").getContext("2d"), seen = [], stack = [];
+  let clip = null, path = null;
+  const cut = (a, b) => { const x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]); return [x, y, Math.min(a[0] + a[2], b[0] + b[2]) - x, Math.min(a[1] + a[3], b[1] + b[3]) - y]; };
+  Object.assign(pen, {
+    save: () => stack.push(clip), restore: () => { clip = stack.pop() ?? null; }, beginPath: () => { path = null; },
+    rect: (...b) => { path = b; }, clip: () => { if (path) clip = clip ? cut(clip, path) : path; },
+    fillText: (t, x, y) => { if (x === HW / 2 && /^\d+$/.test(t) && (!clip || (y >= clip[1] && y <= clip[1] + clip[3] && clip[2] > 0))) seen.push([t, y]); },
+  });
+  Object.assign($(".sg-scroll"), { scrollLeft: 0, scrollTop: 15 });
+  $(".sg-scroll").dispatchEvent({ type: "scroll" });
+  await until(() => seen.some(([t]) => t === "1"), 5000).catch(() => {});
+  await sleep(50);
+  for (const k of ["save", "restore", "beginPath", "rect", "clip", "fillText"]) delete pen[k];
+  const band = seen.filter(([, y]) => y >= HH && y <= HH + 23).map(([t]) => t);
+  assert.ok(band.includes("1"), JSON.stringify(seen));
+  assert.deepEqual([...new Set(band)], ["1"], "only the frozen row's number in its band");
+  await done();
+});
+
 test("a title over a frozen column and the rest shows its words in both", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Budget"]] }, { op: "merge", range: "A1:F1" }, { op: "freeze", rows: 0, cols: 1 }]);
   const pen = document.createElement("canvas").getContext("2d"), at = [];

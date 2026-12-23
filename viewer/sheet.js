@@ -19,7 +19,7 @@ import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIn
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
-import { createGrid, REF_COLORS } from "./sheet-grid.js";
+import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
@@ -114,6 +114,13 @@ export async function startSheet(A, ctx) {
     url: `${base}/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`, together: true, again: [409],
     on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT], ...(SY.also ? { also: SY.also } : {}) }),
     onSaved, onRefused, onState: (st, was) => { setSaving(st.state); notice(st, was); },
+    // A server of the release before doesn't know the growing step (it grows inside the write, or not at all): what
+    // was written is sent without it, and the sheet read again shows what that server made of it.
+    amend: async (message, b) => {
+      if (!/unknown op "ranges\.grow"/.test(message) || !b.ops.some((o) => o.op === "ranges.grow")) return null;
+      SY.stale = { all: true };
+      return b.ops.filter((o) => o.op !== "ranges.grow");
+    },
   });
   // What an earlier visit could not send goes first, so the sheet read now has it.
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
@@ -169,6 +176,12 @@ export async function startSheet(A, ctx) {
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
+  // on a phone, the block at the top left whole when it only just misses the width
+  if (touchOnly() && G.sheet()) {
+    const reg = regionAround(G.sheet(), 0, 0), b = reg && grid.cellBox(reg.r1, reg.c2);
+    const z = b ? openingZoom(grid.viewSize().w, b.x + b.w) : 1;
+    if (z < 1) grid.zoomTo(z, 0, 0);
+  }
   const groups = createGroups(X);
   X.sources = createSources(X, { redraw: () => { seeRows({ sort: true }); grid.layout(); updateBars(); } });
   const menus = createMenus(X);
@@ -871,7 +884,11 @@ export async function startSheet(A, ctx) {
   // screen, where the phone would push the whole page up.
   function aboveKeyboard(r, c) {
     const b = grid.cellBox(r, c), under = grid.canvas.getBoundingClientRect().top + b.y + b.h - innerHeight * 0.45;
-    if (under > 0) { sc.scrollTop += Math.min(under, Math.max(0, b.y - 60)); grid.layout(); }
+    // and all of the cell on the screen: one cut off at the right edge is opened where it can be seen whole
+    const right = b.x + b.w - grid.viewSize().w + 4;
+    if (under > 0) sc.scrollTop += Math.min(under, Math.max(0, b.y - 60));
+    if (right > 0) sc.scrollLeft += Math.min(right, Math.max(0, b.x - 50));
+    if (under > 0 || right > 0) grid.layout();
   }
   // Held sideways, the keyboard and its bar leave a strip of the page too low for the grid: the formula bar, with the
   // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes.
@@ -901,7 +918,9 @@ export async function startSheet(A, ctx) {
     placeEditor();
     inKeyboardView();
     const target = from === "bar" ? inputEl : edText;
-    target.focus();
+    // the layer the editor is on never scrolls: a browser bringing the focused box into view would move it off its cell
+    target.focus({ preventScroll: true });
+    if (ed.parentElement) ed.parentElement.scrollLeft = ed.parentElement.scrollTop = 0;
     const n = caretEnd ? start.length : 0;
     target.setSelectionRange(n, n);
     paintEdit();

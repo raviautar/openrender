@@ -18,7 +18,7 @@ import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
 import { leadScore } from "./sheet-lead.js";
-import { paneClip } from "./sheet-grid.js";
+import { paneClip, chartZoom, HW, HH } from "./sheet-grid.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -106,11 +106,32 @@ export function createSide(X) {
     const end = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
-      if (!moved && ev.type === "pointerup") selectChart(id);
+      if (!moved && ev.type === "pointerup") { selectChart(id); bringChart(id); }
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", end);
     addEventListener("pointercancel", end);
+  }
+  // A chart tapped on a phone comes whole into view to be read: the sheet zooms out only as far as it must (a chart is
+  // wider than a phone), then scrolls it clear of the headers and the screen's edge.
+  function bringChart(id) {
+    const ch = chartsOf().find((c) => c.id === id), p = ch && parseAddr(ch.at), L = grid.L;
+    if (!p || !L) return;
+    const view = grid.viewSize(), left = HW + (p.c >= L.fc ? L.fcW || 0 : 0), top = HH + (p.r >= L.fr ? L.frH || 0 : 0);
+    const want = chartZoom(view, left, top, ch.w, ch.h);
+    if (grid.zoom() > want) grid.zoomTo(want, 0, 0);
+    const z = grid.zoom(), b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }), sc = grid.scroller;
+    const x = b.x + (ch.dx || 0) * z, y = b.y + (ch.dy || 0) * z, w = ch.w * z, h = ch.h * z;
+    if (p.c >= L.fc) {
+      if (x < left * z + 4) sc.scrollLeft -= left * z + 4 - x;
+      else if (x + w > view.w - 4) sc.scrollLeft += Math.min(x + w - view.w + 4, x - left * z - 4);
+    }
+    if (p.r >= L.fr) {
+      if (y < top * z + 4) sc.scrollTop -= top * z + 4 - y;
+      else if (y + h > view.h - 4) sc.scrollTop += Math.min(y + h - view.h + 4, y - top * z - 4);
+    }
+    grid.draw();
+    placeCharts();
   }
   function bindChart(el) {
     el.addEventListener("pointerdown", (e) => {

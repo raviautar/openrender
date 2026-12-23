@@ -97,3 +97,24 @@ test("a name typed first waits for its number: then the sum, the chart and a piv
   const pid = m.book.sheets.at(-1).id;
   assert.match(m.sheets[pid].cells.A1.f, /\$A\$1:\$A\$6.*\$B\$1:\$B\$6/);
 });
+
+test("a lone number typed under the data is no row until its name or date is there; in a block of numbers alone it is", () => {
+  const m = book();
+  set(m, "B6", [[100]]);      // a total typed by hand under the column
+  assert.equal(total(m), 100);
+  set(m, "A6", [["Kiwis"]]);  // ...and then it had a name after all: now it is a row
+  assert.equal(total(m), 200);
+  // a date beside it says which row it is
+  const d = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(d, [{ op: "cells.set", at: "A1", values: [["Day", "Km"], ["2026-01-05", 5], ["2026-01-06", 7], ["2026-01-07", 3]] }, { op: "cells.set", at: "E1", values: [["=SUM(B2:B4)"]] }]);
+  set(d, "B5", [[9]]);
+  assert.equal(total(d), 15);
+  set(d, "A5", [["2026-01-08"]]);
+  assert.equal(total(d), 24);
+  // only numbers in the block: a number under them is one more
+  const n = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(n, [{ op: "cells.set", at: "A1", values: [["Amount"], [10], [20], [30]] }, { op: "cells.set", at: "E1", values: [["=SUM(A2:A4)"]] }]);
+  set(n, "A5", [[40]]);
+  const e = createEngine(n);
+  assert.equal(e.value("s1", 0, 4), 100);
+});

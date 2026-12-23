@@ -25,7 +25,7 @@ export const ONE_AT_A_TIME = [
   "cdp.test.mjs", "sheet-buttons-browser.test.mjs", "doc-buttons-browser.test.mjs", "page-file.test.mjs",
   "dash-buttons-browser.test.mjs", "agent-sheets.test.mjs", "design-files.test.mjs", "host-agent.test.mjs",
   "search.test.mjs", "doc-keys-browser.test.mjs", "zoom-still.test.mjs", "pptx-read.test.mjs",
-  "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs",
+  "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs", "board-away-browser.test.mjs",
 ];
 const LIGHT_LANES = 3;
 
