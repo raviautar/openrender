@@ -132,7 +132,7 @@ for (const [kind, values, want] of [["a number beside its label", [["Target", 20
   });
 }
 
-test("a label that is gone, or stands in two places: said, and no number", async () => {
+test("a label that is gone, or stands in two places as near: said, and no number", async () => {
   let m = loose([["Target", 2000]]);
   m.then(set("F10", [["Goal"]]));
   let r = await m.read();
@@ -141,11 +141,16 @@ test("a label that is gone, or stands in two places: said, and no number", async
   m = loose([["Target", 2000]]);
   m.then(set("F20", [["Target", 900]]));
   assert.equal(said(await m.read()), "Target|2000", "the one that stayed where it was");
+  // a row put in above: the one nearest to where it was is it
   m.then(row(1));
+  assert.equal(said(await m.read()), "Target|2000", "the one a row put in above moved");
+  // two as near: asked about, by their rows
+  m = loose([["Target", 2000]]);
+  m.then(set("F8", [["Target", 900]]), row(1));
   r = await m.read();
   assert.equal(r.status, "error");
   assert.deepEqual(r.rows, []);
-  assert.match(r.message, /“Target” stands in 2 places/);
+  assert.match(r.message, /“Target” is in rows 9 and 11 of “.*” now, both one row from row 10 where this dashboard found it, so it can't tell which one to show\. Tell your agent which row is right/);
   // the name of a column that has no number beside it is no second place
   m = loose([["Target", 2000]]);
   m.then(set("J1", [["Target", "Month"], ["a", "b"]]), row(1));
