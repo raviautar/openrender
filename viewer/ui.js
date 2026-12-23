@@ -317,7 +317,10 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
     if (document.visibilityState === "hidden") hideTimer = setTimeout(shut, HIDDEN_MS);
     else { look(); open(); }
   });
-  open();
+  // A page opened in a tab that isn't shown (a link opened in the background) listens from when it is, and reads again
+  // then: until somebody looks at it, it neither holds a connection nor asks the server every few seconds.
+  if (document.visibilityState === "hidden") lost = true;
+  else open();
   return () => { stopped = true; clearInterval(looking); leaving(); };
 }
 

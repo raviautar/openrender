@@ -72,7 +72,8 @@ if (EXPORTING) { document.body.classList.add("exporting"); document.documentElem
 start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => document.body.classList.remove("opening"));
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
-const reread = () => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh());
+// at: the render's updatedAt as just read; a design or a whiteboard reads itself again only once that has moved on.
+const reread = (at) => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged(at) : design?.refresh());
 
 async function start() {
   try {
@@ -118,7 +119,7 @@ async function start() {
     reloadMeta().then(() => {
       // The hosted site comes by here every few seconds: what agents changed is read when something did.
       if (!HOSTED || A.updatedAt !== was) live?.load();
-      return reread();
+      return reread(A.updatedAt);
     });
     threads.load();
     timer?.load();

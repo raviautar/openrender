@@ -435,15 +435,21 @@ export function onChange(path, evt = {}) {
 // The hosted site reconnects every few seconds to catch edits made elsewhere. Redraw only when the server's copy has
 // moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
 const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
-export async function refreshIfChanged() {
+// at: the render's updatedAt (artifact.js), when known: the board isn't read again while that is the one it was last
+// found up to date at. A check skipped because of an edit in progress is made at the next one.
+let seenAt = null;
+export async function refreshIfChanged(at) {
   if (!E) { missed = true; return; }
   sync.Q.kick();
   const busy = () => S.pending.length || S.previewOps || typing();
   if (busy()) return;
+  if (at != null && at === seenAt && !sync.stale) return;
   let j;
   try { j = await fetchBoard(); } catch { return; }
-  if ((j.rev === S.rev && !sync.stale) || busy()) return;
-  return refresh();
+  if (busy()) return;
+  if (j.rev === S.rev && !sync.stale) { seenAt = at ?? null; return; }
+  await refresh();
+  seenAt = at ?? null;
 }
 
 export async function refresh() {

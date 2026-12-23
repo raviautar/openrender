@@ -80,6 +80,23 @@ test("words written in an artboard while the server is away are put together wit
   assert.equal(await file("b.dc.html"), html("no, theirs", "the agent's"));
 });
 
+test("read again every few seconds on the hosted site, the canvas is fetched only once the render changed (refreshIfChanged)", async () => {
+  online();
+  const was = net.gate;
+  let reads = 0;
+  net.gate = (url, o = {}) => { if (!isPost(o) && /\/canvas(\?|$)/.test(url)) reads++; return was(url, o); };
+  await page.refreshIfChanged("d1");
+  const first = reads;
+  assert.ok(first >= 1, "the first time it looks");
+  for (let i = 0; i < 5; i++) await page.refreshIfChanged("d1");
+  assert.equal(reads, first, "the same updatedAt: nothing fetched");
+  await call(`${at}/ops`, { as: "agent", ops: [{ op: "note.add", id: "n9", note: { text: "theirs", x: 0, y: 600 } }] });
+  await page.refreshIfChanged("d2");
+  await until(() => page.editorApi.S.shown.notes.n9);
+  assert.ok(reads > first, "another updatedAt: read, and the agent's note shows");
+  net.gate = was;
+});
+
 test("a page name half typed when the page is closed is saved", async () => {
   const first = (await there()).pages[0];
   doc.querySelector("#page-button").dispatchEvent({ type: "click", target: doc.querySelector("#page-button"), stopPropagation() {}, preventDefault() {} });
