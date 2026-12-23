@@ -39,7 +39,7 @@ export const SHEET_TOOLS = [
   },
   {
     name: "set_cells",
-    description: "Write a block of cells from at. Text starting with = is a formula (=SUM(B2:B9)); other text reads as if typed (\"12%\", \"2026-12-10\") unless raw; null clears. Answers with the block as shown, and errors it caused.",
+    description: "Write a block of cells from at. Text starting with = is a formula (=SUM(B2:B9)); other text reads as if typed (\"12%\", \"2026-12-10\") unless raw; null clears. Answers with the block as shown, and its errors.",
     inputSchema: obj({
       id, sheet, at: str("Top left, e.g. A1."),
       values: { type: "array", description: "Rows: [[\"Tea\", 3.5]]", items: { type: "array", items: {} } },
