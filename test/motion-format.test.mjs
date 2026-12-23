@@ -329,3 +329,16 @@ test("a shape's row on the timeline is called by the id an agent gave it, the pa
   ].map(nameOf);
   assert.deepEqual(names, ["Wheel", "Hub", "Speed bar", "Speed bar", "Ellipse", "Rectangle", "Group", "Logo", "Front wheel", "Out today"]);
 });
+
+test("words that run into a shape or a picture are a warning; words on a panel or inside a ring are not", () => {
+  const scene = (elements) => ({ size: [1920, 1080], fps: 30, theme: { ground: "#10231c", ink: "#f4f1e8", accent: "#ff8a3d" }, scenes: [{ id: "a", length: 3, camera: { keys: { zoom: [[0, 1], ["tail", 1.04, "linear"]] } }, elements }] });
+  const ring = { id: "wheel", type: "shape", shape: "ellipse", x: 1420, y: 540, w: 520, h: 520, fill: "none", stroke: "var(--accent)", strokeWidth: 28 };
+  const says = (elements) => warnings(checkMotion(scene(elements)), { has: () => true }).map((w) => `${w.el || w.scene}: ${w.say}`).join("\n");
+  const words = (text, more = {}) => ({ id: "line", type: "text", text, x: 140, y: 540, anchor: "left", size: 120, weight: 800, ...more });
+  assert.match(says([ring, words("Third time this month.")]), /^line: its words run into the shape wheel, from 0 s$/m);
+  assert.equal(says([ring, words("Again.")]), "");
+  assert.equal(says([ring, words("Third time this month.", { w: 900 })]), "", "wrapped short of the wheel");
+  assert.equal(says([{ id: "panel", type: "shape", x: 960, y: 540, w: 1600, h: 400, radius: 24, fill: "var(--accent)" }, words("Third time this month.", { x: 260 })]), "", "on its own panel");
+  assert.equal(says([ring, { id: "hub", type: "text", text: "€25", x: 1420, y: 540, size: 90 }]), "", "inside the ring");
+  assert.match(says([{ id: "logo", type: "image", src: "assets/logo.png", x: 900, y: 540, w: 300, h: 300 }, words("Third time this month.")]), /line: its words run into the picture logo/);
+});

@@ -577,6 +577,7 @@ export function changesIn(a, b) {
 // ---------- what looks wrong, without drawing it: widths are near enough, the page measures them
 
 const sayT = (t) => `${Math.round(t * 100) / 100} s`;
+const MOVES = ["x", "y", "w", "h", "scale", "scaleX", "scaleY", "rotate"];
 const STILL = 4;          // more seconds than this with nothing moving in a scene reads as a slide
 export function warnings(m, { colours = {}, has = () => true, fault = () => null } = {}) {
   const out = [], L = layoutOf(m), [W, H] = m.size, add = (at, say) => { if (out.length < 40) out.push({ ...at, say }); };
@@ -585,7 +586,7 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
   for (const [list, place] of lists(m)) {
     const p = L.scenes.find((x) => x.scene.id === place) || { scene: null, i: 0, start: 0, length: L.total, tail: L.total, into: 0 };
     if (p.scene && !list.length && !m.under?.length && !m.over?.length) add({ scene: place }, `nothing is in this scene (${sayT(p.start)} to ${sayT(p.start + p.length)})`);
-    const c = { scene: p, W, H }, boxes = [];
+    const c = { scene: p, W, H }, boxes = [], solids = [];
     // What moves when, in the scene's own seconds: its coming in, every arrival, leaving and key, and what plays all along.
     const moving = [[0, p.into]];
     const movesBy = (keys) => {
@@ -630,6 +631,15 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
       const inWant = e.in && e.in.type !== "type" ? (e.in.length ?? 0.6) + (e.in.each ?? (e.in.by ? 0.06 : 0)) * (n - 1) : 0;
       if (e.in && inWant > (sp.leave - sp.from) * 0.8) add(at, `it takes ${sayT(inWant)} to arrive and is there for ${sayT(sp.leave - sp.from)}`);
       if (p.into > 0.2 && e.in && sp.from < p.into * 0.3) add(at, `it arrives while the scene itself is still coming in (the first ${sayT(p.into)}); from: ${Math.round(p.into * 60) / 100} or later reads better`);
+      // A shape or a picture as it stands, for words that run into it. One that moves or turns is left alone, and so is a
+      // path or a polygon: its box isn't where it is drawn.
+      if (e.parent == null && (["image", "svg", "video"].includes(e.type) || (e.type === "shape" && ["rect", "ellipse", "line"].includes(e.shape || "rect"))) && !MOVES.some((k) => e.keys?.[k])) {
+        const st = stateOf(e, Math.min(sp.leave - 0.02, Math.max(sp.from, w.in.end)), c);
+        if (st && st.opacity > 0.05 && !st.rotate && st.scale > 0) {
+          const [ax, ay] = anchorOf(e.anchor), sw = (st.w ?? 0) * st.scale, sh = Math.max(st.h ?? 0, st.strokeWidth ?? 0) * st.scale;
+          if (sw > 0 && sh > 0) solids.push({ e, r: { l: st.x - ax * sw, t: st.y - ay * sh, w: sw, h: sh }, round: e.type === "shape" && e.shape === "ellipse", from: w.in.end, to: sp.leave });
+        }
+      }
       if (e.type !== "text" || e.parent != null) continue;
       const seen = sp.leave - Math.min(w.in.end, sp.leave), words = String(e.text).split("\n").flatMap(wordsOf).length;
       if (words > 3 && seen < words / 5) add(at, `${words} words are still for ${sayT(seen)}; people need about ${sayT(words / 3)}`);
@@ -646,6 +656,18 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
       const ink = s.color && rgba(resolve(s.color, vars)), ground = rgba(resolve(p.scene?.background ?? m.background ?? "var(--ground)", vars));
       if (ink && ground && ink[3] > 0.5 && list.filter((x) => x.type !== "text").every((x) => list.indexOf(x) > list.indexOf(e)) && contrast(ink, ground) < 2.5) add(at, "its colour is hard to tell from the background");
       boxes.push({ e, r, from: w.in.end, to: sp.leave });
+    }
+    // Words that run into a shape or a picture: partly on it, partly off. Words on a panel or inside a ring are meant.
+    const inside = (a, b, k = 2) => a.l >= b.l - k && a.t >= b.t - k && a.l + a.w <= b.l + b.w + k && a.t + a.h <= b.t + b.h + k;
+    for (const a of boxes) for (const b of solids) {
+      const t0 = Math.max(a.from, b.from), t1 = Math.min(a.to, b.to);
+      const w = Math.min(a.r.l + a.r.w, b.r.l + b.r.w) - Math.max(a.r.l, b.r.l), h = Math.min(a.r.t + a.r.h, b.r.t + b.r.h) - Math.max(a.r.t, b.r.t);
+      if (t1 - t0 <= 0.2 || w <= 4 || h <= 4 || inside(a.r, b.r) || inside(b.r, a.r)) continue;
+      if (b.round) {
+        const cx = b.r.l + b.r.w / 2, cy = b.r.t + b.r.h / 2, nx = Math.min(Math.max(cx, a.r.l), a.r.l + a.r.w), ny = Math.min(Math.max(cy, a.r.t), a.r.t + a.r.h);
+        if (((nx - cx) / (b.r.w / 2)) ** 2 + ((ny - cy) / (b.r.h / 2)) ** 2 >= 1) continue;
+      }
+      add({ scene: place, el: a.e.id }, `its words run into the ${b.e.type === "shape" ? "shape" : b.e.type === "video" ? "video" : "picture"} ${b.e.id}, from ${sayT(p.start + t0)}`);
     }
     // A scene that stands still for long looks like a slide, and an agent sees single frames, not that.
     if (p.scene && list.length) {
