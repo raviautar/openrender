@@ -256,12 +256,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrameNow(f); },
     addPicture: () => pickFile("image", { replace: true }),
     // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
-    barY: (y, r, h) => {
-      if (y <= S.ty + 6) return y;
-      if (6 + h <= 104 * S.z + 6) return Math.max(8, S.ty + 6);
-      if (S.ty - h - 6 >= 8) return S.ty - h - 6;
-      return y;
-    },
+    // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
+    barSpots: (h) => [S.ty - h - 6, S.ty + S.h * S.z + 6],
+    barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
     record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },

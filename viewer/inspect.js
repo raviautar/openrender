@@ -10,6 +10,7 @@
 // Paths: a live board's elements are named by their path in the frame ("run"), the file's by their path in the
 // file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
 
+import { barTop as placeBar } from "./bar-place.js";
 import { icon, esc, toast, placeUnder, barLeft, onPanels } from "./ui.js";
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
@@ -511,14 +512,18 @@ export function initInspect(D, { readOnly = false } = {}) {
       I.bar = el;
     }
     const el = I.bar, w = el.offsetWidth, h = el.offsetHeight;
-    const stage = D.stage;
-    let x = r.x + r.w / 2 - w / 2, y = r.y - h - 10;
-    // A slide: the bar keeps to the slide's top margin, so it never covers the line above the text.
-    if (D.barY) y = D.barY(y, r, h);
-    if (y < 8) y = r.y + r.h + 10;
-    x = barLeft(x, w, stage);
-    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    const stage = D.stage, x = barLeft(r.x + r.w / 2 - w / 2, w, stage);
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(barTop(r, x, w, h, stage))}px)`;
     if (I.pop) placePop();
+  }
+
+  // The words around it and the comment pins, in the stage's pixels, for the bar to keep off (bar-place.js).
+  function barTop(r, x, w, h, stage) {
+    const b = D.canvas.boards[I.file], z = D.z, sr = stage.getBoundingClientRect();
+    const near = b ? (I.info?.near || []).map((q) => { const p = D.toScreen(b.x + q.x, b.y + q.y); return { x: p.x, y: p.y, w: q.w * z, h: q.h * z }; }) : [];
+    // the page's own boxes on the stage (a deck's line about its import, its layout choice) count as pins do
+    for (const pin of [...document.querySelectorAll("#pins .pin"), ...(D.barAvoid ? D.barAvoid() : [])]) { const q = pin.getBoundingClientRect(); if (q.width) near.push({ x: q.left - sr.left, y: q.top - sr.top, w: q.width, h: q.height, pin: true }); }
+    return placeBar({ r, x, w, h, near, more: D.barSpots ? D.barSpots(h) : [], H: stage.clientHeight || innerHeight });
   }
 
   const alignIcon = (a) => ({ center: "alignCenter", right: "alignRight", end: "alignRight", justify: "alignJustify" }[a] || "alignLeft");

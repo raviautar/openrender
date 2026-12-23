@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A selected text's tool bar never covers the words around it: over the text where the line above leaves room, else under it, else above or under the slide; a comment pin, the import line and the layout choice never sit on it either
 - A slide added to a deck imported from PowerPoint is laid out as that deck's own layouts: its title, text, columns and picture where the file's Title Slide, Title and Content, Section Header, Two Content and Picture with Caption layouts have them, aligned and sized as there, in the deck's fonts and colours
 - A deck imported from PowerPoint opens straight away and says in one quiet line what differs from the file (a font this computer may not have, a part left out), with the slide to go to; the × puts it away. Only when something differs. Its section slides (PowerPoint's Section Header) become sections, named by their titles, shown over their first slide in the strip and as headed rows in the grid; a file with sections of its own keeps those.
 - Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. While you type, a tap elsewhere in the words puts the cursor there and you go on typing, instead of the typing ending. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
