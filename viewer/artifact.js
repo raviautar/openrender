@@ -24,6 +24,7 @@ import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
 import { installItems, initApp, serverState } from "./install.js";
 import { initRelated } from "./together.js";
+import { initTabs, initMaking } from "./tabs.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
@@ -62,6 +63,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
+let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
@@ -112,11 +114,14 @@ async function start() {
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
+  if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
     const was = A.updatedAt;
+    tabs?.check();
     reloadMeta().then(() => {
+      making?.check(A);
       // The hosted site comes by here every few seconds: what agents changed is read when something did.
       if (!HOSTED || A.updatedAt !== was) live?.load();
       return reread(A.updatedAt);
@@ -769,6 +774,8 @@ ${colours ? `:root[data-theme="light"] body.is-doc .doc-page { ${colours} }
 
 function onEvent(evt) {
   together?.onEvent(evt);
+  tabs?.onEvent(evt);
+  making?.onEvent(evt);
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();

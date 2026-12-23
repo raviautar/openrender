@@ -16,6 +16,7 @@ import { saveName, withName } from "./names.js";
 import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
 import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
+import { initMade } from "./tabs.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -66,7 +67,8 @@ setMode();
 refresh();
 flashFromArtifact();
 dataNote();
-onEvents(() => scheduleRefresh(), () => refresh());
+const made = initMade();
+onEvents((e) => { scheduleRefresh(); made.onEvent(e); }, () => { refresh(); made.check(); });
 setInterval(() => { if (!S.renaming) render(); }, 60000);   // "2m ago" keeps moving
 
 let refreshTimer = null;

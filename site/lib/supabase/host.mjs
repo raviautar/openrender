@@ -1107,7 +1107,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     ]);
     for (const r of [src, kids, mates]) if (r.error) throw new HostError(502, r.error.message);
     const from = !fromId ? null : src.data ? card(src.data) : a.origin.title ? { id: fromId, title: String(a.origin.title), type: null, url: null } : null;
-    const out = { from, made: kids.data.map(card), together: mates.data.map(card) };
+    const out = { from, made: kids.data.map(card), together: mates.data.map((r) => ({ ...card(r), createdAt: r.created_at })) };
     if (relatedKept.size > 500) relatedKept.delete(relatedKept.keys().next().value);
     relatedKept.set(key, { at: Date.now(), out });
     return out;
@@ -1129,12 +1129,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       .eq("owner_id", user.id).is("deleted_at", null).gt("created_at", at).ilike('content->files->>"artifact.json"', '%"session": "%')
       .order("created_at", { ascending: true }).limit(MADE_MAX);
     if (error) throw new HostError(502, error.message);
-    const made = madeSince(new Date(0).toISOString(), data.map((r) => {
+    const { made } = madeSince(new Date(0).toISOString(), data.map((r) => {
       let m = {};
       try { m = JSON.parse(r.meta || "{}") || {}; } catch {}
       return { id: r.id, type: r.kind, title: r.title, createdAt: r.created_at, ...(typeof m.session === "string" ? { session: m.session } : {}), ...(typeof m.agent === "string" ? { agent: m.agent } : {}) };
-    })).made;
-    return { now: data.at(-1)?.created_at || at, made };
+    }));
+    return { now: data.at(-1)?.created_at || at, made, ...(data.length === MADE_MAX ? { more: true } : {}) };
   }
 
   // The trash, last deleted first: what can still come back, and the day it goes for good.
