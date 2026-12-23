@@ -394,6 +394,25 @@ test("PowerPoint: words beside words keep the room between them, and a button's 
   assert.equal(btn.wrap, "none", "a padded button's one line doesn't wrap on a computer whose font is wider");
 });
 
+test("PowerPoint: a slide's title is PowerPoint's title, its list the body, where they stand, and both come back as they were", chrome, async () => {
+  const id = await deckOf([{ html: '<h2 class="t-h2">What went well</h2><ul class="t-body"><li>Subscriptions up</li><li>Less waste</li></ul>' }, { html: '<h2 class="t-h2">In numbers</h2><div class="t-display">412</div><p class="t-body">sales</p><p class="t-body">more</p>' }]);
+  const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), xml = (n) => part(z, n);
+  const one = shapesOf(xml("ppt/slides/slide1.xml")), two = shapesOf(xml("ppt/slides/slide2.xml"));
+  const ph = (list, type) => list.filter((x) => new RegExp(`<p:ph type="${type}"`).test(x.sp)).map((x) => x.t);
+  assert.deepEqual(ph(one, "title"), ["What went well"]);
+  assert.deepEqual(ph(one, "body"), ["Subscriptions upLess waste"]);
+  assert.deepEqual(ph(two, "title"), ["In numbers"], "the heading, not the big number");
+  assert.deepEqual(ph(two, "body"), [], "two texts in the body style: neither is the body");
+  assert.match(one.find((x) => x.t === "What went well").sp, /<a:off x="\d+" y="\d+"\/>/, "where it stands on the page");
+  assert.match(xml("ppt/slideLayouts/slideLayout1.xml"), /<p:ph type="title"\/>.*<p:ph type="body" idx="1"\/>/s);
+  assert.match(xml("ppt/slideMasters/slideMaster1.xml"), /<p:ph type="title"\/>/);
+  const back = await fetch(`${S.url}/api/artifacts/import?title=Back&file=back.pptx`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: z }).then((r) => r.json());
+  const deck = S.app.store.readDeck(back.id).deck, html = async (i) => (await bytes(`/a/${back.id}/files/project/${deck.slides[i].file}`)).toString();
+  assert.match(await html(0), /<h2 class="t-h2"[^>]*>What went well/);
+  assert.match(await html(0), /class="t-body oa-bullet"[^>]*>Subscriptions up/);
+  assert.match(await html(1), /class="t-display"[^>]*>412/);
+});
+
 test("PowerPoint: a deck's export says which fonts the other computer needs", chrome, async () => {
   const a = await api("POST", "/api/artifacts", { type: "slides", title: "F" });
   await api("POST", `/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", html: "<h1>Words</h1>" }] });

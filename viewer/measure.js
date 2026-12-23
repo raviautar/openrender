@@ -317,6 +317,9 @@
       // the text style it is written in, so the deck brought back has it too
       var styled = el.closest("[class*='t-']"), style = styled && /(?:^|\s)(t-[a-z0-9]+)(?:\s|$)/.exec(styled.getAttribute("class") || "");
       if (style) it.style = style[1];
+      // a heading's level, for the slide's title in PowerPoint (the outline and a screen reader read it)
+      var hd = el.closest("h1, h2, h3, h4, h5, h6");
+      if (hd) it.head = +hd.tagName.charAt(1);
       if (whole) {
         it.pad = ["Top", "Right", "Bottom", "Left"].map(function (s) { return px(cs["padding" + s]) + px(cs["border" + s + "Width"]); });
         marked(el, cs, it);

@@ -456,12 +456,14 @@ test("pptx: a deck's master and layout shapes go out once, in the master and a l
   ] }), parts = unzip(buf);
   const t = (n) => parts[n].toString();
   // the master has the band and the logo, once
-  assert.equal((t("ppt/slideMasters/slideMaster1.xml").match(/<p:sp>|<p:pic>/g) || []).length, 2);
+  // (its own shapes: not the title and body placeholders every master and layout has)
+  const own = (xml) => (xml.match(/<p:(sp|pic)>.*?<\/p:\1>/gs) || []).filter((sp) => !/<p:ph /.test(sp)).length;
+  assert.equal(own(t("ppt/slideMasters/slideMaster1.xml")), 2);
   assert.match(t("ppt/slideMasters/_rels/slideMaster1.xml.rels"), /Target="\.\.\/media\/image1\.png"/);
   // a layout per way of showing them: the master's alone, with the red strip, and none
   const layoutOf = (n) => /slideLayout(\d+)\.xml/.exec(t(`ppt/slides/_rels/slide${n}.xml.rels`))[1];
   assert.deepEqual([1, 2, 3, 4].map(layoutOf), ["1", "2", "3", "1"]);
-  assert.equal((t("ppt/slideLayouts/slideLayout2.xml").match(/<p:sp>/g) || []).length, 1, "the strip in its layout");
+  assert.equal(own(t("ppt/slideLayouts/slideLayout2.xml")), 1, "the strip in its layout");
   assert.match(t("ppt/slideLayouts/slideLayout3.xml"), /showMasterSp="0"/, "the slide without them hides the master's");
   assert.doesNotMatch(t("ppt/slideLayouts/slideLayout1.xml"), /showMasterSp/);
   // slides keep only their own things, and a copy that was moved
@@ -475,10 +477,10 @@ test("pptx: a deck's master and layout shapes go out once, in the master and a l
   assert.deepEqual(back.slides.map((x) => /data-oa-master="master-1" data-oa-locked/.test(x.html)), [true, true, false, true]);
   assert.match(back.decor.bullets, /data-oa-master="master-1"/);
   assert.equal(back.decor.title, undefined, "a title slide: none, as the file has a layout without them");
-  // a deck with none: one blank layout, as before
+  // a deck with none: one layout (a title and a body), as before
   const plain = unzip(pptx({ slides: [{ items: [words("Plain")] }] }));
   assert.ok(plain["ppt/slideLayouts/slideLayout1.xml"] && !plain["ppt/slideLayouts/slideLayout2.xml"]);
-  assert.match(plain["ppt/slideLayouts/slideLayout1.xml"].toString(), /name="Blank"/);
+  assert.match(plain["ppt/slideLayouts/slideLayout1.xml"].toString(), /name="Title and Content"/);
 });
 
 test("a new slide in a deck with decor (a PowerPoint master's logo) starts with its layout's, and can still change layout", () => {
