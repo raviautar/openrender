@@ -145,7 +145,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, undoTop: () => U.undo.at(-1), setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
@@ -326,6 +326,8 @@ export async function startSheet(A, ctx) {
   function apply(ops, { record = true, sel = null, refused = "" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
     ops = withIds(ops);
+    // what the cells written under the data make grow is a step of its own, after them (growStep)
+    if (record) ops = ops.map((o) => ((o.op === "cells.set" || o.op === "cells.fill") && o.grow === undefined ? { ...o, grow: false } : o));
     let out;
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(refused + e.message, { error: true }); return null; }
     if (!changes(out)) return out;
@@ -336,7 +338,29 @@ export async function startSheet(A, ctx) {
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
     lastStep = entry;
     out.batch = send(sortedOps(ops, out.results), entry);
+    if (record) growStep(out.results);
     return out;
+  }
+  // Rows written right under the data: the sums, charts, colours, pivots, tables and names over all of it take them in,
+  // as a step of its own, said in a toast whose Undo (or the next ⌘Z) takes back only that and keeps what was written.
+  function growStep(results) {
+    const ops = results.flatMap((r) => (r?.grow ? [{ op: "ranges.grow", sheet: r.sheet, ...r.grow }] : []));
+    if (!ops.length) return;
+    const top = U.undo.at(-1), out = apply(ops);
+    if (U.undo.at(-1) !== top) U.undo.at(-1).grow = true;
+    const grew = (out?.results || []).filter((r) => r?.grew?.length);
+    if (grew.length) undoToast(grewText(grew));
+  }
+  function grewText(list) {
+    const rows = [...new Set(list.flatMap((r) => r.rows))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
+    const cells = [], what = [];
+    for (const g of list.flatMap((r) => r.grew)) {
+      if (g.kind === "formula") cells.push(g.sheet === here ? g.at : `${g.sheet}!${g.at}`);
+      else what.push(g.kind === "pivot" ? "the pivot table" : g.kind === "chart" ? "the chart" : g.kind === "table" ? "the table" : g.kind === "colours" ? "the colours" : `the name ${g.name}`);
+    }
+    const parts = [...(cells.length ? [cells.length > 3 ? `${cells.slice(0, 2).join(", ")} and ${cells.length - 2} more formulas` : cells.join(", ")] : []), ...new Set(what)];
+    const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    return `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${said} now.`;
   }
   // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
   // none was

@@ -327,6 +327,13 @@ function followOp(op, { m, names, idOf, gone }) {
       if (parts.length === 1 && parts[0].n === size) return [{ ...op, at: addr(rows ? parts[0].to : p.r, rows ? p.c : parts[0].to) }];
       return parts.map((g) => ({ ...op, at: addr(rows ? g.to : p.r, rows ? p.c : g.to), values: rows ? op.values.slice(g.i, g.i + g.n) : op.values.map((r) => r.slice(g.i, g.i + g.n)) }));
     }
+    // rows (0-based) and the columns each had something in go where they are now; a row gone, nothing grows for it
+    case "ranges.grow": {
+      if (!Array.isArray(op.rows)) return [op];
+      if (!rows) return [{ ...op, rows: op.rows.map(([r, cs]) => [r, Array.isArray(cs) ? cs.map((c) => index(c)).filter((c) => c != null) : cs]) }];
+      const left = op.rows.map(([r, cs]) => [index(r), cs]).filter(([r]) => r != null);
+      return left.length ? [{ ...op, rows: left, ...(Array.isArray(op.written) ? { written: op.written.map((r) => index(r)).filter((r) => r != null) } : {}) }] : [];
+    }
     case "cells.put": {
       const cells = {};
       for (const [a, c] of Object.entries(op.cells || {})) { const to = spot(a); if (to != null) cells[to] = c; else if (c && (c.f || (c.v != null && c.v !== ""))) gone.push(a); }
@@ -437,6 +444,8 @@ function followSort(op, m, idOf, names) {
   // The rows a filter hid go on being left out.
   const hidden = (o) => (Array.isArray(o.skip) ? { ...o, skip: o.skip.map((r) => goes(Number(r) - 1) + 1).sort((x, y) => x - y) } : { ...o });
   switch (op.op) {
+    // rows sorted meanwhile: what was under the data is somewhere else, so nothing grows
+    case "ranges.grow": return on(op.sheet) ? [] : [op];
     case "cells.set": {
       const p = parseAddr(String(op.at));
       if (!p || !Array.isArray(op.values)) return [op];
