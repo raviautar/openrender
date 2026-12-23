@@ -8,30 +8,27 @@ import { land, beside, join, close, move, fit, lineOf, beingMade, MOST } from ".
 const r = (id, more = {}) => ({ id, type: "doc", title: id.toUpperCase(), ...more });
 const ids = (s) => s.list.map((t) => t.id).join(" ");
 
-test("one open: a link followed takes its place; with tabs, it comes in beside; back to a closed one; a reload keeps all", () => {
+test("only what he opens as a tab makes tabs: a link or Back replaces the one render open, or, with tabs, leaves them be", () => {
   let s = land(null, r("a"));
   s = land(s, r("z"), "navigate");
   assert.equal(ids(s), "z", "from one render to the next: still one, no row");
-  s = land(s, r("a"), "navigate");
+  s = land(s, r("y"), "back_forward");
+  assert.equal(ids(s), "y");
   s = beside(s, [r("b"), r("c")]);
-  assert.equal(ids(s), "a b c");
-  s = land(s, r("x"), "navigate");
-  assert.equal(ids(s), "a x b c", "with tabs open: beside the one it was opened from, nothing lost");
-  assert.equal(s.cur, "x");
-  s = close(s, "a").s;
-  s = land(s, r("b"), "navigate");
-  assert.equal(ids(s), "x b c", "one already open: just in front");
-  s = close(s, "c").s;
-  s = land(s, r("c"), "back_forward");
-  assert.equal(ids(s), "x b c", "back to the closed one: beside the one it left");
-  assert.equal(ids(land(s, r("c"), "reload")), "x b c");
+  assert.equal(ids(s), "y b c");
+  const out = land(s, r("x"), "navigate");
+  assert.equal(ids(out), "y b c", "with tabs open: a page outside them, the tabs as they were");
+  assert.equal(out.cur, "y");
+  assert.equal(ids(land(out, r("x"), "back_forward")), "y b c", "Back doesn't make a tab either");
+  s = land(out, r("b"), "navigate");
+  assert.equal(s.cur, "b", "one of them: in front");
+  assert.equal(ids(land(s, r("c"), "reload")), "y b c");
   assert.equal(land(s, r("b", { title: "Renamed" })).list[1].title, "Renamed");
 });
 
 test("a job's others come in around it as they were made, once; closed ones don't come back", () => {
   const job = "sjob", t = (id, m) => r(id, { session: job, createdAt: `2026-12-23T20:0${m}:00Z` });
-  let s = land(null, r("mine"));
-  s = land(s, t("sheet", 3), "back_forward");
+  let s = beside(land(null, r("mine")), [t("sheet", 3)]);
   s = join(s, t("sheet", 3), [t("doc", 1), t("poster", 2), t("deck", 4)]);
   assert.equal(ids(s), "mine doc poster sheet deck");
   assert.ok(s.list.slice(1).every((x) => x.session === job));

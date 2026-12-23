@@ -39,19 +39,14 @@ const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitle
 const at = (s, id) => s.list.findIndex((t) => t.id === id);
 const trim = (s) => { while (s.list.length > MOST) s.list.splice(s.list[0].id === s.cur ? 1 : 0, 1); return s; };
 
-// The page of render a was opened. how: "navigate" (a link followed: while one render is open it takes its place, so
-// going from one to the next never makes a row; with tabs open it comes in beside the one it was opened from),
-// "back_forward" (back to one that may have been closed: it comes back beside the one it left), "reload".
+// The page of render a was opened, by a link, Back or a reload (how). Only what he opens as a tab makes tabs (Open,
+// Cmd+click, "Open them all in tabs", or by themselves): a render reached any other way takes the place of the one
+// render open, or, with tabs open, is a page outside them, with no row, and the tabs wait as they were.
 export function land(s, a, how = "navigate") {
   s = { list: [...(s?.list || [])], cur: s?.cur ?? null, jobs: [...(s?.jobs || [])] };
   const i = at(s, a.id);
-  if (i >= 0) s.list[i] = { ...s.list[i], ...card(a) };
-  else {
-    const c = at(s, s.cur);
-    if (how === "navigate" && c >= 0 && s.list.length === 1) s.list[c] = card(a);
-    else s.list.splice(c >= 0 ? c + 1 : s.list.length, 0, card(a));
-  }
-  s.cur = a.id;
+  if (i >= 0) { s.list[i] = { ...s.list[i], ...card(a) }; s.cur = a.id; }
+  else if (s.list.length <= 1) { s.list = [card(a)]; s.cur = a.id; }
   return trim(s);
 }
 // Others put in beside the one in front (Cmd+click), or after the last of their own job when it has tabs already.
@@ -135,10 +130,11 @@ const wantsBeside = () => mods.beside && Date.now() - mods.at < 1000;
 // Open a render from a menu or the line: here, or beside the one in front with Cmd.
 export function openRender(a) {
   if (!a?.url) return;
-  if (wantsBeside() && document.body.classList.contains("has-tabs-page")) { save(beside(load(), [a])); draw(); return; }
-  if (document.body.classList.contains("has-tabs-page")) save(beside(load(), [a]));     // a tab of its own, beside this one
+  if (wantsBeside() && document.body.classList.contains("has-tabs-page")) { save(beside(inTabs(load()), [a])); draw(); return; }
   location.href = a.url;
 }
+// Tabs made from a page that isn't one yet: it is the first of them.
+const inTabs = (s) => (A && !s.list.some((t) => t.id === A.id) ? { ...s, list: [...s.list, card(A)], cur: A.id } : s);
 
 // ---------- the line: what an agent started
 
@@ -203,7 +199,9 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
       const list = j.made.filter((a) => a.url);
       if (!(e.metaKey || e.ctrlKey) || rowHere()) gone(k);
       if (!list.length) return;
-      save(beside(load(), list));
+      // from a render's page: it and these; from the home page: these, beside tabs he has, else alone
+      const was = load();
+      save(beside(rowHere() ? inTabs(was) : was.list.length > 1 ? was : { list: [], cur: null, jobs: was.jobs || [] }, list));
       if (e.metaKey || e.ctrlKey) {
         if (rowHere()) draw();
         else window.open(list.at(-1).url, "_blank");     // the home page has no row: a browser tab of its own
@@ -217,7 +215,7 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
       { label: "Open new ones by themselves", desc: "In a tab behind the page you're on", checked: autoOpen(), onSelect: () => {
         setAuto(!autoOpen());
         // these too, not only the next ones
-        if (autoOpen() && rowHere()) { save(beside(load(), j.made.filter((a) => a.url))); draw(); }
+        if (autoOpen() && rowHere()) { save(beside(inTabs(load()), j.made.filter((a) => a.url))); draw(); }
         for (const [kk, jj] of jobs) show(kk, jj);
       } },
       ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: `<span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 16)}</span>`, hint: oneOf(a), onSelect: () => openRender(a) })),
@@ -245,7 +243,7 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
 
 // The home page: the line alone, at the top right (its own list shows the new card too).
 export function initMade() {
-  return initLine({ where: "float", onMade: (list) => { if (autoOpen()) save(beside(load(), list)); } });
+  return initLine({ where: "float" });
 }
 
 // ---------- the row
@@ -329,7 +327,8 @@ let mates = [], moreBtn = null, saying = null;
 function drawMore() {
   const s = load(), open = new Set(s.list.map((t) => t.id));
   const job = mates.filter((t) => !open.has(t.id));
-  const others = [...(phone() ? s.list.filter((t) => t.id !== s.cur) : []), ...job];
+  const tabs = phone() && s.list.some((t) => t.id === A?.id) ? s.list.filter((t) => t.id !== A.id) : [];
+  const others = [...tabs, ...job.filter((t) => !tabs.some((x) => x.id === t.id))];
   const wrap = document.querySelector(".topbar .title-wrap");
   if (!others.length || !wrap) { wrap?.classList.remove("has-more"); moreBtn?.remove(); moreBtn = null; return; }
   if (!moreBtn) {
@@ -339,13 +338,13 @@ function drawMore() {
     moreBtn.setAttribute("aria-haspopup", "menu");
     moreBtn.addEventListener("click", () => {
       const s2 = load(), open2 = new Set(s2.list.map((t) => t.id)), job2 = mates.filter((t) => !open2.has(t.id));
-      const tabs2 = phone() ? s2.list.filter((t) => t.id !== s2.cur) : [];
+      const tabs2 = phone() && s2.list.some((t) => t.id === A?.id) ? s2.list.filter((t) => t.id !== A.id) : [];
       const item = (t) => ({ label: t.title, iconHtml: `<span class="type-ink" data-type="${esc(t.type)}">${icon(TYPES[t.type] ? t.type : "copy", 16)}</span>`, hint: oneOf(t), onSelect: () => openRender({ ...t, url: t.url || `/a/${enc(t.id)}` }) });
       openMenu(moreBtn, [
         ...tabs2.map(item),
         ...(tabs2.length && job2.length ? ["-"] : []),
         ...job2.map(item),
-        ...(!phone() && job2.length > 1 ? ["-", { label: "Open them all in tabs", icon: "copy", onSelect: () => { save(join({ ...load(), jobs: [] }, A, mates)); draw(); } }] : []),
+        ...(!phone() && job2.length > 1 ? ["-", { label: "Open them all in tabs", icon: "copy", onSelect: () => { save(join({ ...inTabs(load()), jobs: [] }, A, mates)); draw(); } }] : []),
       ], { label: "More from this job" });
     });
     wrap.append(moreBtn);
@@ -377,7 +376,7 @@ export function initTabs(a) {
   const line = initLine({
     here: a.id, where: phone() ? "none" : "bar",
     onMade: (list) => {
-      if (autoOpen() && !phone()) { save(beside(load(), list)); draw(); return; }
+      if (autoOpen() && !phone()) { save(beside(inTabs(load()), list)); draw(); return; }
       // the job of this page: counted in "N more from this job"; on a phone every job's
       const mine = list.filter((x) => phone() || (a.session && x.session === a.session));
       if (mine.length) { mates = [...mates, ...mine.filter((x) => !mates.some((m) => m.id === x.id))]; drawMore(); }
