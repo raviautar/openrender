@@ -11,7 +11,8 @@ import {
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
 import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
-import { eachOf, postFor, said } from "./picks.mjs";
+import { eachOf, many, postFor, said } from "./picks.mjs";
+import { searchOn } from "./search-on.mjs";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: Card | null };
@@ -78,7 +79,7 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, failed: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
@@ -127,11 +128,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   useEffect(() => {
     if (term.length < 2) return;
     const ctl = new AbortController();
+    const get = () => fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))));
     const t = setTimeout(() => {
-      fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
-        .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))))
-        .then((j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, failed: false }))
-        .catch((e) => { if (e?.name !== "AbortError") setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
+      // Past the newest renders: asked again while it gets further (search-on.mjs).
+      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false }), () => ctl.signal.aborted)
+        .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [term]);
@@ -431,7 +433,9 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         </ul>
       )}
       {answered && found.total > found.hits.size && <p className="app-trash-foot">The best {found.hits.size} of {found.total} are here. Add a word to narrow it down.</p>}
-      {answered && found.unread > 0 && <p className="app-trash-foot">Search looked inside your newest renders. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} searched. Add a word to narrow it down.</p>}
+      {answered && found.unread > 0 && (found.stuck
+        ? <p className="app-trash-foot">Search looked inside your newest renders. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} searched. Add a word to narrow it down.</p>
+        : <p className="app-trash-foot" role="status">Looking in {many(found.unread, "older render", "older renders")}…</p>)}
       {menuFor && menu && <CardMenu key={menu.id} anchor={menu.anchor} label={name(menuFor, local)} items={menuItems(menuFor)} onClose={() => setMenu(null)} />}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
