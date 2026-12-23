@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs to Word: comments brought in from Word go back under the names of who wrote them there (not "You"), resolved comments go too, marked done as Word marks them, and a Word file on A4 keeps A4 in the doc's Word file and its print (it was Letter).
 - Docs open in Viewing when only an agent (or a file) has written in them: a link opens with one click, the table has no Add a row, keys change nothing and say how to edit, words can still be commented on. Edit on the bottom bar (on a phone too) or Editing in the mode menu switches, and the doc then opens in Editing. Viewing is also in the mode menu next to Editing and Suggesting. A doc the person has written in opens in Editing as before.
 - Docs on a phone, side by side: the button that shows the other doc sits above the doc's bottom bar, no longer over its ··· and Ask agent.
 - A table copied from a doc (or any page) pastes into a sheet as its words, row by row; it was refused with "fromRows names a row twice", taken for a copy from a sheet. Find marks its match in a doc table's cell. On a phone the doc's outline stays inside the screen, and Find in this doc is at the top of the ⋯ menu.
