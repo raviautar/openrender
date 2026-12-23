@@ -54,6 +54,12 @@
 .app-scrim { display: none; position: fixed; inset: 0; z-index: 29; }
 @media (hover: none) { .app-scrim { display: block; } }
 
+/* With a thousand renders, a change to the list (a search cleared, a filter) lays out only the cards near the view:
+   the others are skipped until they come near (1 s to 0.4 s with the processor 4x slower). The margin keeps a focused
+   link's ring (2 px, 2 px out) whole. */
+.app-renders > .app-row { content-visibility: auto; contain-intrinsic-height: auto 72px; overflow-clip-margin: 8px; }
+@media (min-width: 1100px) { .app-cards > .app-row { contain-intrinsic-height: auto 253px; } }
+
 /* Where the search words are inside a render: up to three places under its name. */
 .app-renders .app-row { flex-wrap: wrap; }
 .app-hits { flex: 0 0 100%; min-width: 0; list-style: none; margin: -6px 0 0; padding: 0 0 8px; display: grid; }
