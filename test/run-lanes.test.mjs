@@ -26,3 +26,20 @@ test("the files named are split into the two lanes, none lost, the browsers' lan
   assert.deepEqual(heavy, ["test/look.test.mjs", "test/slides.test.mjs"]);
   assert.deepEqual(rest, ["test/api.test.mjs", "test/tweaks.test.mjs"]);
 });
+
+test("a run has a temporary folder of its own, for the tests and their browsers, and it goes at the end, also after a failure", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const os = await import("node:os");
+  const report = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "or-run-report-")), "where.json");
+  try {
+    for (const fail of ["0", "1"]) {
+      const r = spawnSync(process.execPath, [path.join(HERE, "run.mjs"), path.join(HERE, "fixtures", "run-tmp.mjs")], { env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "NODE_TEST_CONTEXT")), RUN_TMP_REPORT: report, RUN_TMP_FAIL: fail }, encoding: "utf8" });
+      assert.equal(r.status, Number(fail), r.stdout + r.stderr);
+      const was = JSON.parse(fs.readFileSync(report, "utf8"));
+      assert.match(path.basename(was.tmp), /^openrender-run-/);
+      assert.equal(was.chrome, was.tmp, "the browsers' temporary folders go there too");
+      assert.ok(was.left.startsWith(was.tmp + path.sep));
+      assert.equal(fs.existsSync(was.tmp), false, `gone after a run that ${fail === "1" ? "failed" : "passed"}`);
+    }
+  } finally { fs.rmSync(path.dirname(report), { recursive: true, force: true }); }
+});
