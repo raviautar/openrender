@@ -198,7 +198,7 @@ async function start() {
     chat = initChat(threads, { onPanel });
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({
-      search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter,
+      search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), placeholder: "Find in the sheet",
       setup: { scopes: [["all", "All tabs"], ["tab", "This tab"], ["sel", "Selection"]], toggles: [["matchCase", "Match case"], ["whole", "Whole cell"], ["formulas", "In formulas"]] },
     });
   } else if (A.type === "data") {
@@ -360,9 +360,10 @@ async function findInDesign(q, D) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!find || !pressed(A.type, e).has("find") || document.body.classList.contains("vh-viewing")) return;
+  const keys = find && !document.body.classList.contains("vh-viewing") ? pressed(A.type, e) : null;
+  if (!keys || !(keys.has("find") || keys.has("replace"))) return;
   e.preventDefault();
-  find.open();
+  find.open(null, { replace: keys.has("replace") });
 }, true);
 
 // ---------- share and export

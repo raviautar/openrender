@@ -9,7 +9,8 @@ import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
 // A single-key shortcut (C, K, ], ⇧A): not shown while single-key shortcuts are off (keys.js), as the key does nothing then.
 const SINGLE_KEY = /^(?:⇧|Shift\+)?[A-Za-z[\]]$/;
-const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off");
+// A phone has no keys to press: no key hints in its menus (R, O, ⌘0), only words.
+const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off") && !((KEY_HINT.test(h) || SINGLE_KEY.test(h) || /^F\d{1,2}$/.test(h)) && touchOnly());
 
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',

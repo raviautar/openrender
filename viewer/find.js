@@ -3,6 +3,7 @@
 // page; the count says which page a match is on.
 //
 // source: {search(q, opts) -> Promise<[{label, pageName?, go()}]>, replace?(q, words, all, hit, opts) -> how many,
+// opened?(): the bar is about to show (a sheet keeps the cells selected then, for "Selection"), placeholder?,
 // after?(h, hit): whether a match comes after the one just replaced, setup?: {scopes: [[key, label]], toggles: [[key,
 // label]]}: where to look and how, in a row of their own (opts: {scope, <toggle>: true})}
 // open(q, {score?, tries?}): opened for words already known (a search that led here): they're typed in, and the match
@@ -17,10 +18,11 @@ export function initFind(source) {
   // A phone's keyboard stays down until the box is tapped, when the words came with the link.
   const quiet = () => F.led && matchMedia("(hover: none) and (pointer: coarse)").matches;
 
-  async function open(q = null, { score = null, tries = 1 } = {}) {
+  async function open(q = null, { score = null, tries = 1, replace = false } = {}) {
     F.led = q != null;
-    if (!F.el) build();
+    if (!F.el) { source.opened?.(); build(); }
     else if (q == null) { F.el.querySelector("input").select(); F.el.querySelector("input").focus(); }
+    if (replace && source.replace) { toggleReplace(true); F.el.querySelector("input").focus(); }
     if (q == null) return;
     F.el.querySelector("input").value = q;
     for (let i = 0; i < tries; i++) {
@@ -41,7 +43,7 @@ export function initFind(source) {
     const el = document.createElement("div");
     el.id = "find-bar";
     el.setAttribute("role", "search");
-    el.innerHTML = `<span class="fic">${icon("search", 15)}</span><input type="search" placeholder="Find on every page" aria-label="Find on every page" spellcheck="false">
+    el.innerHTML = `<span class="fic">${icon("search", 15)}</span><input type="search" placeholder="${source.placeholder || "Find on every page"}" aria-label="${source.placeholder || "Find on every page"}" spellcheck="false">
       <span class="count" aria-live="polite"></span>
       <button type="button" class="icon-btn" data-f="prev" aria-label="Previous" data-tip="Previous  ${K("⇧↵")}">${icon("up", 15)}</button>
       <button type="button" class="icon-btn" data-f="next" aria-label="Next" data-tip="Next  ↵">${icon("down", 15)}</button>

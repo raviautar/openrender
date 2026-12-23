@@ -286,3 +286,15 @@ test("the sum in the bottom bar leaves out what doesn't show: rows a filter or a
     assert.equal(sum(), "Sum 40");
   } finally { await p.stop(); }
 });
+
+test("a group's fold button stays when the row right above it is hidden: it goes to the nearest row shown", async () => {
+  const p = await open(), { X } = hooks, { G } = X;
+  try {
+    X.apply([{ op: "rows.hide", at: 2, count: 1, hidden: true }, { op: "rows.group", at: 3, count: 2 }]);      // row 2 hidden, rows 3 and 4 a group
+    X.groups.place();
+    const b = $(".sx-folds.rows button");
+    assert.ok(b, "a fold button");
+    assert.equal(b.getAttribute("aria-label"), "Fold rows 3 to 4");
+    assert.ok(G.sheet().groups.length === 1);
+  } finally { p.stop(); }
+});

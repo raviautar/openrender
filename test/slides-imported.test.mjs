@@ -11,7 +11,7 @@ let S = null;
 after(async () => { await sleep(200); await S?.stop(); });
 const every = fs.readFileSync(path.join(ROOT, "test", "fixtures", "every-kind.pptx"));
 
-test("after a PowerPoint import, one line says what differs, goes to its slide, and goes for good with its ×", async () => {
+test("after a PowerPoint import, one line says what differs, goes to its slide, is reached by F6, and goes for good with its ×", async () => {
   S ||= await startServer({ watch: false, browser: null });
   const r = await (await fetch(`${S.url}/api/artifacts/import?file=Review.pptx`, { method: "POST", headers: { "content-type": "application/zip", connection: "close" }, body: every })).json();
   const storage = memoryStorage();
@@ -27,6 +27,14 @@ test("after a PowerPoint import, one line says what differs, goes to its slide, 
   await until(() => p.cur?.id === "s6", "slide 6 shown");
   p.click(line().querySelector("[data-more]"));
   assert.match(line().querySelector(".rest").textContent, /Calibri.*Slide 1/);
+  // F6 round the page's areas reaches the line, the last before the top bar, and goes on from it
+  p.in(() => p.$("#stage").focus());
+  for (let n = 0; n < 12 && !line().contains(p.document.activeElement); n++) p.press("F6");
+  assert.ok(line().contains(p.document.activeElement), "F6 reaches the line");
+  p.press("F6");
+  assert.ok(!line().contains(p.document.activeElement), "and F6 goes on from it");
+  p.press("F6", { shiftKey: true });
+  assert.ok(line().contains(p.document.activeElement), "Shift+F6 comes back to it");
   p.click(line().querySelector(".deck-imported-x"));
   assert.equal(line().hidden, true);
   p.leave();
