@@ -361,6 +361,15 @@ test("a slide's pictures in a .zip are numbered as they come, without the hidden
   assert.deepEqual(parts(await bytes(`/api/artifacts/${id}/export?format=zip`)), Array.from({ length: has }, (_, i) => `${i + 1}.png`));
 });
 
+test("a deck's .zip: every slide's own picture, in its place, taken in a few browsers for many slides", chrome, async () => {
+  const colours = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#000000", "#ffffff", "#808080"];
+  const id = await deckOf(colours.map((c) => ({ html: `<div style="position:absolute;inset:0;background:${c}"></div>` })));
+  const z = unzip(await bytes(`/api/artifacts/${id}/export?format=zip`)), names = Object.keys(z).sort();
+  assert.equal(names.length, colours.length);
+  const first = (png) => "#" + [0, 1, 2].map((i) => pixels(png).px[i].toString(16).padStart(2, "0")).join("");
+  assert.deepEqual(names.map((n) => first(z[n])), colours);
+});
+
 test("PowerPoint: an item with a list in it keeps its number and its styled words together", chrome, async () => {
   const id = await deckOf([{ html: '<ol style="font-size:30px"><li>One</li><li>Two <b>bold</b> words<ul><li>In</li></ul></li><li><b>Three</b> too<ul><li>In</li></ul></li></ol>' }]);
   const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), all = parts(z).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => part(z, n)).join("");
