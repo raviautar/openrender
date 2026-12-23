@@ -26,7 +26,7 @@ const FORMATS = {
 };
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
 const OPTIONS = {
-  design: { board: ["html", "pptx", "png"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
+  design: { board: ["html", "pptx", "png", "pdf"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
   slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv"], view: ["csv", "tsv"] }, motion: { time: ["png"] },
 };
 const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "view", "time"];
@@ -94,7 +94,7 @@ export function exportUrl(a, opt = {}) {
   if (!has.includes(format)) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} exports as ${has.join(", ")}, not ${format}`);
   const q = new URLSearchParams();
   if (format !== "png" || ["slides", "data", "code"].includes(a.type)) q.set("format", format);
-  if (a.type === "design" && ["source", "pdf"].includes(format) && (board || page)) throw new Error(`${format} is always the whole design; html, pptx and png take a board or a page`);
+  if (a.type === "design" && (format === "source" ? board || page : format === "pdf" && page)) throw new Error(format === "pdf" ? "pdf is the whole design, or one board as a page its own size (board); html, pptx and png take a page" : "source is always the whole design; html, pptx and png take a board or a page");
   for (const k of ASKED.filter((x) => opt[x] != null && opt[x] !== "")) {
     const takes = OPTIONS[a.type] || {}, name = { data: "dashboard", code: "code render" }[a.type] || a.type;
     const why = !Object.hasOwn(takes, k) ? `${k} does nothing for a ${name}${Object.keys(takes).length ? `, which takes ${Object.keys(takes).join(", ")}` : ""}`

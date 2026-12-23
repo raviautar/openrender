@@ -92,6 +92,8 @@ test("the list is half of what it was, and what folded into another tool is done
   const { me } = P, run = (tool, args) => A.run(tool, args), J = async (tool, args) => JSON.parse(await run(tool, args));
   // 57,828 characters before; the whiteboard's items, a slide's sizes and a dashboard's sources come with the answers now.
   assert.ok(JSON.stringify(T.list).length < 28900, String(JSON.stringify(T.list).length));
+  // A page an agent makes can keep data, its own or everybody's, and hear of others' changes: the agent is told so.
+  assert.match(T.list.find((t) => t.name === "create_code").description, /window\.storage.*shared.*onChange/);
   // Boards and a note on a design in one call; the second board next to the first.
   const d = await me.make("design");
   assert.match(await run("get_canvas", { id: d }), /How a design is built \(design_ops\)/);
