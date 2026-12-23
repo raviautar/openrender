@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A slide added to a deck from PowerPoint gets the file's own logo, band and footer from its master, in the layouts that show them (not on a title slide that hides them); they stay put and can't be dragged by mistake. Saved back to PowerPoint, they go once into the master or a layout, not as loose pictures on every slide
 - Slides by keyboard: F6 now also reaches the line about a PowerPoint import; a slide's element menu (Shift+F10) says Copy link to slide and copies the slide's own link, not an artboard's
 - On a phone: one finger moves around a zoomed slide when nothing is selected (a tap still selects); menus show no key hints (R, O, ⌘0, [, F2); the slide strip marks a section's start with a thin line instead of its name
 - Slides: undo of a change on another slide shows that slide first; Move to… in a slide's Move menu takes it to a slide number in one go; an agent writing one slide is "writing on slide 20", not in its file; the grid and the slide end where Version history starts; a new slide fills the stage again once its first words are typed

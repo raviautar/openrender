@@ -225,3 +225,23 @@ test("an agent adds a pivot with pivot.add, reads it back with get_sheet, and ch
   assert.match(got2, /Sport\s*\|\s*Longest/);
   assert.match(got2, /Run\s*\|\s*10/);
 });
+
+test("a field of dates goes by month, quarter or year, written into the formula", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: [["Day", "Region", "Amount"], ["2026-01-05", "North", 10], ["2026-01-20", "South", 5], ["2026-02-03", "North", 7], ["2026-03-15", "South", 2], ["2026-04-01", "North", 1]] }]);
+  applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:C6", rows: ["Region"], cols: [{ field: "Day", group: "month" }], values: [{ field: "Amount", by: "sum" }] }]);
+  const sid = m.book.sheets.at(-1).id, f = m.sheets[sid].cells.A1.f;
+  assert.equal(f, '=PIVOT(Sheet1!$A$1:$A$6,"by","month","rows",Sheet1!$B$1:$B$6,"sum",Sheet1!$C$1:$C$6)');
+  assert.equal(pivotFormula(readPivot(f)), f);
+  let e = createEngine(m);
+  const row = (r, n) => Array.from({ length: n }, (_, c) => e.show(sid, r, c).text);
+  assert.deepEqual(row(0, 6), ["Region", "Sum of Amount", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026"]);
+  assert.deepEqual(row(2, 6), ["North", "18", "10", "7", "", "1"]);
+  applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "quarter" }], cols: [] }]);
+  e = createEngine(m);
+  assert.deepEqual([row(2, 2), row(3, 2)], [["2026 Q1", "24"], ["2026 Q2", "1"]]);
+  applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "year" }] }]);
+  e = createEngine(m);
+  assert.deepEqual(row(2, 2), ["2026", "25"]);
+  assert.throws(() => applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "week" }] }]), /group is month, quarter, year or none/);
+});

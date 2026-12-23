@@ -13,7 +13,7 @@
   "scripts": {
     "start": "node server.mjs",
     "mcp": "node mcp/server.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "node test/run.mjs",
     "pull": "node scripts/pull.mjs"
   },
   "engines": {

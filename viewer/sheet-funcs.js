@@ -370,13 +370,25 @@ def("FILTER", "range, condition, [if_empty]", "The rows where the condition hold
 //   =PIVOT(column field | empty, kind, range, kind, range, ...)
 // kind: "rows" (a row field), a summary of a value field ("sum", "count", "counta", "countunique", "average", "min",
 // "max", "percent"), "filter" (a field that only filters), "cols" (a column field, in place of the first argument).
-// After a field, its options as pairs too: "order" "asc" | "desc" (a row or column field), "sort" "asc" | "desc" (rows
+// After a field, its options as pairs too: "order" "asc" | "desc" (a row or column field), "by" "month" | "quarter" |
+// "year" (a row or column field of dates: one row or column per month, quarter or year), "sort" "asc" | "desc" (rows
 // by this value), "heading" "text" (the header's words), and on a filter "keep" {values} or "match" "condition".
 // Each range is one column of the data with its header in the first cell. The result: a header row, a bold Total row,
 // then one row per value of the row fields; with a column field, the total column then one column per value of it.
 
 export const PIVOT_VALUE_KINDS = ["sum", "count", "counta", "countunique", "average", "min", "max", "percent"];
-const PIVOT_OPTS = ["order", "sort", "heading", "keep", "match"];
+const PIVOT_OPTS = ["order", "sort", "heading", "keep", "match", "by"];
+export const PIVOT_GROUPS = ["month", "quarter", "year"];
+// a date's month (its first day, shown "Jan 2026"), quarter ("2026 Q1") or year; anything else stays as it is
+function grouped(f) {
+  const by = f.group;
+  f.data = f.data.map((v) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) return v;
+    const t = fromSerial(v);
+    return by === "month" ? toSerial(t.y, t.m, 1) : by === "quarter" ? `${t.y} Q${Math.ceil(t.m / 3)}` : t.y;
+  });
+  f.fmtBy = by === "month" ? "mmm yyyy" : by === "year" ? "0" : null;
+}
 const PIVOT_LABEL = { sum: "Sum of", count: "Count of", counta: "Count of", countunique: "Distinct count of", average: "Average of", min: "Smallest of", max: "Largest of", percent: "% of total of" };
 export const pivotLabel = (by, name) => `${PIVOT_LABEL[by] || "Sum of"} ${name}`;
 const pkey = (v) => (v == null || v === "" ? "" : typeof v === "string" ? "s:" + v.toLowerCase() : isErr(v) ? "e:" + v.error : typeof v + ":" + v);
@@ -397,6 +409,7 @@ export function pivotCompute(a, X) {
     if (PIVOT_OPTS.includes(kind)) {
       if (!last) return E.VALUE;
       if (kind === "keep") last.keep = toArr(arg, X).flat();
+      else if (kind === "by") { const v = String(scalar(arg, X) ?? "").trim().toLowerCase(); if ((last.kind !== "rows" && last.kind !== "cols") || !PIVOT_GROUPS.includes(v)) return E.VALUE; last.group = v; }
       else { const v = scalar(arg, X); last[kind] = v == null ? "" : isErr(v) ? v : String(v); }
       continue;
     }
@@ -406,6 +419,7 @@ export function pivotCompute(a, X) {
     if (kind === "cols") { if (col) return E.VALUE; col = f; } else fields.push(f);
     last = f;
   }
+  for (const f of [...fields, ...(col ? [col] : [])]) if (f.group) grouped(f);
   const rowsF = fields.filter((f) => f.kind === "rows"), filters = fields.filter((f) => f.kind === "filter");
   let valsF = fields.filter((f) => PIVOT_VALUE_KINDS.includes(f.kind));
   if (col && valsF.length > 1) valsF = valsF.slice(0, 1);
@@ -481,7 +495,7 @@ export function pivotCompute(a, X) {
   }
   const lead = rowsF.length ? rowsF.map(name) : [""];
   const pad = (first) => [first, ...Array(lead.length - 1).fill(null)];
-  const fmtOf = (f) => (X.fmtAt ? X.fmtAt(f.ref) : null);
+  const fmtOf = (f) => (f.fmtBy !== undefined ? f.fmtBy : X.fmtAt ? X.fmtAt(f.ref) : null);
   const valFmt = (f) => (f.kind === "percent" ? "0.00%" : ["count", "counta", "countunique"].includes(f.kind) ? null : fmtOf(f));
   const out = [];
   let colFmt, headFmt;

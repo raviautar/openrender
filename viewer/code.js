@@ -355,6 +355,7 @@ export async function startCode(A, ctx = {}) {
         if (f.ready) return;
         f.ready = true;
         f.since = Date.now();
+        f.loadedAt = Number.isFinite(m.at) ? m.at : null;
         clearTimeout(f.slow);
         if (!S.conflict && !S.stopped) note.hidden = true;
         mem.set(null);
@@ -366,7 +367,7 @@ export async function startCode(A, ctx = {}) {
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
         if (S.frame !== f) show(f);
-        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col) });
+        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
       }
       case "scroll": {
         const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -474,7 +475,10 @@ export async function startCode(A, ctx = {}) {
     };
     reportTimer = setTimeout(() => {
       if (S.ran !== S.c.hash) return;
-      const errors = (S.c.problem ? [S.c.problem] : [...S.errors].sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
+      // A check that watches for some seconds counts them on the render's own clock, from when it loaded: an error past
+      // them stays out, however late this page heard that it loaded or got round to saying so.
+      const f = S.frame, end = bare && watch && f?.loadedAt != null ? f.loadedAt + watch * 1000 : Infinity;
+      const errors = (S.c.problem ? [S.c.problem] : S.errors.filter((e) => e.frame !== f || e.at == null || e.at <= end).sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
       const watched = S.frame?.since ? Math.floor((Date.now() - S.frame.since) / 1000) : 0;
       send({ hash: S.c.hash, errors, watched, ...(bare ? { by: "server" } : {}) });
       if (bare && watch && watched >= watch) window.openRenderWatched = true;

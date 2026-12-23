@@ -9,6 +9,7 @@ import { applyDeckOps, undoOf, normalizeDeck, emptyDeck, sectionRuns, DECK_OPS }
 import * as L from "../viewer/slide-layouts.js";
 import { textHash } from "../viewer/board-source.js";
 import { pptx, colorOf, basicFont, imageSize, EMU } from "../lib/pptx.mjs";
+import { readPptx } from "../lib/pptx-read.mjs";
 import { zip, unzip, crc32 } from "../lib/zip.mjs";
 import { findBrowser } from "../lib/thumbs.mjs";
 
@@ -435,4 +436,57 @@ test("an untitled deck takes its first slide's heading as its name; a name given
   const b = (await call("POST", "/api/artifacts", { type: "slides", title: "Board pack" })).json;
   await call("POST", `/api/artifacts/${b.id}/deck/ops`, { ops: [{ op: "slide.add", id: "t", layout: "title", text: { title: "Q4" } }] });
   assert.equal((await call("GET", `/api/artifacts/${b.id}`)).json.title, "Board pack");
+});
+
+test("pptx: a deck's master and layout shapes go out once, in the master and a layout, not on every slide", () => {
+  const band = { kind: "shape", geom: "rect", fill: "rgb(20, 130, 140)", line: null, radius: 0, x: 0, y: 0, w: 1920, h: 36, master: "master-1" };
+  const logo = { kind: "pic", data: png(8, 8), x: 1800, y: 960, w: 84, h: 84, master: "master-1" };
+  const strip = { kind: "shape", geom: "rect", fill: "rgb(200, 0, 0)", line: null, radius: 0, x: 0, y: 1040, w: 1920, h: 40, master: "layout-4" };
+  const words = (t, y = 100) => ({ kind: "text", x: 100, y, w: 800, h: 80, size: 64, paras: [{ runs: [{ text: t, font: "Arial", size: 64 }] }] });
+  const buf = pptx({ slides: [
+    { items: [{ ...band }, { ...logo }, words("One")] },
+    { items: [{ ...band }, { ...logo }, { ...strip }, words("Two")] },
+    { items: [words("Title, no master shapes")] },
+    { items: [{ ...band }, { ...logo, x: 100, y: 500 }, words("Its logo moved")] },
+  ] }), parts = unzip(buf);
+  const t = (n) => parts[n].toString();
+  // the master has the band and the logo, once
+  assert.equal((t("ppt/slideMasters/slideMaster1.xml").match(/<p:sp>|<p:pic>/g) || []).length, 2);
+  assert.match(t("ppt/slideMasters/_rels/slideMaster1.xml.rels"), /Target="\.\.\/media\/image1\.png"/);
+  // a layout per way of showing them: the master's alone, with the red strip, and none
+  const layoutOf = (n) => /slideLayout(\d+)\.xml/.exec(t(`ppt/slides/_rels/slide${n}.xml.rels`))[1];
+  assert.deepEqual([1, 2, 3, 4].map(layoutOf), ["1", "2", "3", "1"]);
+  assert.equal((t("ppt/slideLayouts/slideLayout2.xml").match(/<p:sp>/g) || []).length, 1, "the strip in its layout");
+  assert.match(t("ppt/slideLayouts/slideLayout3.xml"), /showMasterSp="0"/, "the slide without them hides the master's");
+  assert.doesNotMatch(t("ppt/slideLayouts/slideLayout1.xml"), /showMasterSp/);
+  // slides keep only their own things, and a copy that was moved
+  assert.equal((t("ppt/slides/slide1.xml").match(/<p:sp>|<p:pic>/g) || []).length, 1);
+  assert.equal((t("ppt/slides/slide2.xml").match(/<p:sp>|<p:pic>/g) || []).length, 1);
+  assert.equal((t("ppt/slides/slide4.xml").match(/<p:pic>/g) || []).length, 1, "the moved logo stays on its slide");
+  assert.equal((t("[Content_Types].xml").match(/slideLayout\+xml/g) || []).length, 3);
+  assert.equal((t("ppt/slideMasters/slideMaster1.xml").match(/<p:sldLayoutId /g) || []).length, 3);
+  // back in: the master's shapes on the slides that show them, marked, and on new slides of it
+  const back = readPptx(buf);
+  assert.deepEqual(back.slides.map((x) => /data-oa-master="master-1" data-oa-locked/.test(x.html)), [true, true, false, true]);
+  assert.match(back.decor.bullets, /data-oa-master="master-1"/);
+  assert.equal(back.decor.title, undefined, "a title slide: none, as the file has a layout without them");
+  // a deck with none: one blank layout, as before
+  const plain = unzip(pptx({ slides: [{ items: [words("Plain")] }] }));
+  assert.ok(plain["ppt/slideLayouts/slideLayout1.xml"] && !plain["ppt/slideLayouts/slideLayout2.xml"]);
+  assert.match(plain["ppt/slideLayouts/slideLayout1.xml"].toString(), /name="Blank"/);
+});
+
+test("a new slide in a deck with decor (a PowerPoint master's logo) starts with its layout's, and can still change layout", () => {
+  const decor = { bullets: '<div data-oa-master="master-1" data-oa-locked data-oa-shape="rect" style="position: absolute; left: 0px; top: 0px; width: 1920px; height: 36px"></div>' };
+  const deck = { ...normalizeDeck({}), decor };
+  const r = apply(deck, [{ op: "slide.add", id: "a", layout: "bullets" }, { op: "slide.add", id: "b", layout: "title" }]);
+  r.files = Object.fromEntries(r.files.write);
+  assert.match(r.files["slide-a.html"], /<body class="slide layout-bullets">\n  <div data-oa-master="master-1" data-oa-locked[\s\S]*Key points/);
+  assert.doesNotMatch(r.files["slide-b.html"], /data-oa-master/, "a title slide: none, as its layout has none");
+  assert.ok(L.untouched(r.files["slide-a.html"], "bullets", L.decorOf(r.deck, "bullets")));
+  const sw = apply(r.deck, [{ op: "slide.layout", slide: "a", layout: "title" }, { op: "slide.layout", slide: "b", layout: "bullets" }], r.files);
+  sw.files = Object.fromEntries(sw.files.write);
+  assert.doesNotMatch(sw.files["slide-a.html"], /data-oa-master/);
+  assert.match(sw.files["slide-b.html"], /data-oa-master="master-1"/);
+  assert.deepEqual(normalizeDeck(sw.deck).decor, decor, "the deck keeps it");
 });
