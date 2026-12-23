@@ -15,6 +15,7 @@ import { createSync } from "./doc-sync.js";
 import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
+import { initBeside } from "./doc-beside.js";
 import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
@@ -93,11 +94,12 @@ export async function startDoc(A, ctx) {
   // goes on showing its own copy of the old one.
   const assetV = new Map();
   const fileUrl = (src) => `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}`;
+  let beside = null;           // this doc beside another (doc-beside.js)
   const E = createEditor(stage.querySelector(".doc-editor"), {
     readOnly: !!A.readOnly, art: true, onDrawn: () => art.drawn(),
     assetUrl: (src) => (/^assets\//.test(src) ? fileUrl(src) + (assetV.has(src) ? `?v=${assetV.get(src)}` : "") : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
-    onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
+    onChange: (what) => { beside?.changed(); sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); markMath(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
@@ -153,6 +155,8 @@ export async function startDoc(A, ctx) {
   const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
   const comment = (bid = art.picked(true)) => side.startComment(bid);
 
+  // This doc beside another (doc-beside.js).
+  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab) });
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
@@ -937,6 +941,7 @@ export async function startDoc(A, ctx) {
   try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
   if (!A.readOnly) await sync.strays(D.info.tabs.map((t) => t.id), (tid, d) => goOn(d.title, (t) => `“${t}” was deleted before words you wrote in it were saved. They are in a new tab.`));
   renderOutline();
+  beside.openFromHash();
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -1122,6 +1127,7 @@ export async function startDoc(A, ctx) {
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: side.exportItems(H.info || {}) },
+      { label: beside.other ? "Close side by side" : "Side by side with another doc…", icon: "split", onSelect: async () => { if (beside.other) beside.close(); else openMenu(anchor, await beside.items(), { label: "Side by side with" }); } },
       ...(A.readOnly ? [] : [{ label: "Bring in a Word file", icon: "doc", items: [
         { label: "Here, where the cursor is…", onSelect: () => wordIn("here") },
         { label: "At the end…", onSelect: () => wordIn("end") },

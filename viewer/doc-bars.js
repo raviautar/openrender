@@ -759,8 +759,13 @@ export function initDocBars(ctx) {
     while (blk && blk.parentNode !== E.root) blk = blk.parentElement?.closest(".blk");
     if (blk || !el?.closest?.(".doc-handle, .menu")) placeHandle(blk, el);
   });
+  // The last cell of a table the pointer was over: the table's menu does its row and column ones on it.
+  let hoverCell = null;
   function placeHandle(blk, target) {
     if (blk && blk.parentNode === E.root && !blk.classList.contains("hidden")) {
+      if (hoverId !== blk.dataset.bid) hoverCell = null;
+      const c = target?.closest?.(".cell[data-r]");
+      if (c && blk.contains(c)) hoverCell = [Number(c.dataset.r), Number(c.dataset.c)];
       hoverId = blk.dataset.bid;
       const r = blk.getBoundingClientRect(), s = stage.getBoundingClientRect();
       const tx = blk.querySelector(":scope > .tx, :scope > figure, :scope > hr, :scope > .tbl-wrap, :scope > .code-head, :scope > nav") || blk;
@@ -867,7 +872,7 @@ export function initDocBars(ctx) {
       ? [{ label: "Comment", icon: "comment", onSelect: () => { E.selectText(E.indexOf(id), 0, plainOf(b).length); page.comment(); } }] : [];
     if (b.type === "table") {
       const sel = E.getSel();
-      const cell = sel && sel.a.bid === id ? sel.a.cell : null;
+      const cell = (sel && sel.a.bid === id ? sel.a.cell : null) || (hoverId === id ? hoverCell : null);
       // A comment on the whole row (words selected in a cell get one on those words).
       if (cell && page.canComment?.() !== false) items.push({ label: "Comment on this row", icon: "comment", onSelect: () => page.comment(id, { row: cell[0] }) });
       items.push("-",

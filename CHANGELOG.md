@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Two docs side by side: the doc's menu has Side by side with another doc (its related docs first): the other one on the right, marked against this one as Version history marks two versions, the two scrolling together; Take this puts one of its paragraphs into this doc (one Undo), Take out takes one of this doc's out, and Switch sides opens the other with this one beside it. On a phone the two take turns, with a button to show the other.
 - A Word file into the open doc: the doc's menu has Bring in a Word file, here where the cursor is, at the end, or as a new doc; its words, tables and pictures go in as one change that one Undo takes out, and a picture of the doc by the same name is not written over.
 - A comment on words in a doc table's cell sits on those words, not on the whole row; the table's menu has Comment on this row for one on the row. Comments on a table (on a cell's words or on a row) go into the Word file as Word's own comments.
 - What changed in a doc: two parts of one change that read the same (two lines put in, two pictures without words, one heading in two sections) are two rows, and undoing one leaves the other; an agent naming them both by their words is asked which one.
