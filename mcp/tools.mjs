@@ -1009,13 +1009,14 @@ const LIST = JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").replaceA
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
 const NOT_HOSTED = [", motion (an animation made of scenes). A web page, React component, SVG, Mermaid diagram or code file: create_code.", ", motion: its id. The user's default when left out; null for none.", " Code: file (its own text), a diagram also svg and png, an SVG png. An animation: html (plays by itself), json, srt, vtt, png (one frame); MP4 and GIF the user makes with Export on its page.",
-  " (a .zip for import_file)", ", a deck or an animation use", " Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks."];
-const FOR_HOSTED = [".", ": its id; null for none.", "", " (a .zip)", " or a deck use", ""];
+ " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks."];
+const FOR_HOSTED = [".", ": its id; null for none.", "", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", ""];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
   if (t.name === "create_artifact") { delete p.motion; p.type.enum = p.type.enum.filter((x) => !["code", "html", "react", "svg", "mermaid", "motion"].includes(x)); }
   if (t.name === "look_at") delete p.times;
+  if (t.name === "import_file") delete p.path;
   if (t.name === "export_artifact") delete p.time;
   if (t.name === "use_design_system") t.inputSchema.required = ["id", "system"];
   delete p.confirm;

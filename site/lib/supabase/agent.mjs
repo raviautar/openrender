@@ -83,8 +83,8 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
 
 // Tools the hosted site has nothing behind.
 const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
-  // a file or a folder on the person's own computer
-  "import_file", "import_design", "import_deck", "import_doc", "import_sheet", "sync_design_system",
+  // a folder on the person's own computer (a file comes in with the call: import_file {content | base64, name})
+  "sync_design_system",
   // a design system new renders start from: the site keeps none
   "set_default_design_system",
   // animations, code renders and what a render keeps: on the person's own computer only
@@ -97,7 +97,7 @@ export function notHere(name) {
   if (/folder/.test(name)) return NO_FOLDERS;
   if (/code/.test(name)) return "Code renders work in OpenRender on your own computer. The hosted site doesn't keep them yet.";
   if (/motion/.test(name)) return "Animations work in OpenRender on your own computer. The hosted site doesn't keep them yet.";
-  if (/^import_|^sync_design_system$/.test(name)) return "Reading a file or a folder on a computer works in OpenRender on your own computer. The hosted site can't reach one.";
+  if (name === "sync_design_system") return "Reading a folder on a computer works in OpenRender on your own computer. The hosted site can't reach one.";
   if (name === "open_url") return "Opening a page on the person's screen works in OpenRender on their own computer. Give them the link instead.";
   if (/render_storage/.test(name)) return "What a render keeps for itself works in OpenRender on your own computer. The hosted site doesn't keep it yet.";
   if (name === "set_default_design_system") return "A default design system works in OpenRender on your own computer. The hosted site keeps none yet.";
