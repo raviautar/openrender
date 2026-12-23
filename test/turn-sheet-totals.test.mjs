@@ -184,3 +184,22 @@ test("the last row the sum of every plain row above it is a total whatever its n
   // Apr is Jan to Mar, and a running total beside it says it is a month; by hand 10 + 20 + 30 + 60 = 120
   assert.deepEqual((await one([["Month", "Amount", "Running total"], ["Jan", 10, 10], ["Feb", 20, 30], ["Mar", 30, 60], ["Apr", 60, 120]], ["Amount"])).figures, { Amount: 120 });
 });
+
+test("a grand total on top with an empty row under it, then the groups: one table, read; a header of two rows says why there is no figure", async () => {
+  const s05 = [["Region", "Product", "Units", "Sales"], ["Grand total", "", "=C7+C12+C17", "=D7+D12+D17"], [],
+    ["North", "Apples", 120, 2400], ["", "Pears", 80, 1760], ["", "Plums", 45, 1125], ["", "Subtotal", "=SUM(C4:C6)", "=SUM(D4:D6)"], [],
+    ["South", "Apples", 200, 4000], ["", "Pears", 150, 3300], ["", "Plums", 60, 1500], ["", "Subtotal", "=SUM(C9:C11)", "=SUM(D9:D11)"], [],
+    ["West", "Apples", 90, 1800], ["", "Pears", 30, 660], ["", "Plums", 110, 2750], ["", "Subtotal", "=SUM(C14:C16)", "=SUM(D14:D16)"]];
+  const a = await read({ title: "Regions", rows: s05 });
+  // by hand: 120 + 80 + 45 + 200 + 150 + 60 + 90 + 30 + 110 = 885; 2,400 + 1,760 + 1,125 + 4,000 + 3,300 + 1,500 + 1,800 + 660 + 2,750 = 19,295
+  assert.deepEqual(figuresOf(a, ["Units", "Sales"]).figures, { Units: 885, Sales: 19295 });
+  assert.match(a.lede, /The highest is South, with 8,800\./);
+  // typed, one column: by hand 2,500 + 7,300 + 1,660 = 11,460
+  const b = await read({ title: "Regions", rows: [["Region", "Sales"], ["Grand total", 11460], [], ["North", 2500], ["South", 7300], ["Subtotal", 9800], [], ["West", 1660], ["Subtotal", 1660]] });
+  assert.deepEqual(figuresOf(b, ["Sales"]).figures, { Sales: 11460 });
+  // Q1 and Q2 over Units and Revenue
+  const id = app.store.create({ type: "sheet", title: "Stores" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [["Store results 2026"], ["", "Q1", "", "Q2", ""], ["Store", "Units", "Revenue", "Units", "Revenue"], ["Amsterdam", 100, 5000, 120, 6000], ["Utrecht", 80, 4100, 90, 4500], [], ["Berlin", 150, 7500, 160, 8200]] }]);
+  const html = app.dash.read(T.turnInto(id, "data").id).files["index.html"];
+  assert.match(html, /<p class="note" id="why">No figures: the table on “Sheet1” has its column names on two rows \(Q1 and Q2 over Units and Revenue\), and a dashboard reads them from one\. Put them in one row \(Q1 Units, Q1 Revenue, …\) and turn the sheet into a dashboard again\.<\/p>/);
+});

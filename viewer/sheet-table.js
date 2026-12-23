@@ -76,13 +76,19 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
     return "?";
   };
   const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
-  if (r + 1 >= b.rows || r - g.r1 < 3 || !empty(r) || empty(r + 1)) return -1;
+  if (r + 1 >= b.rows || r - g.r1 < 2 || !empty(r) || empty(r + 1)) return -1;
   let e = r + 1; while (e + 1 < b.rows && !empty(e + 1)) e++;
   const said = (k) => { const w = []; for (let c = g.c1; c <= g.c2; c++) if (kind(k, c) === "w") w.push(engine.value(sid, k, c)); return w.join(" "); };
   const sums = (k) => TOTAL.test(said(k));
   const kinds = [], filled = [], used = [];
   for (let k = g.r1 + 1; k < r; k++) if (!empty(k) && !sums(k)) used.push(k);
-  for (let c = g.c1; c <= g.c2; c++) {
+  if (r - g.r1 < 3 && used.length) return -1;
+  // a header with only its grand total under it: the numbers go where the total has them, the words anywhere ("*")
+  if (!used.length) {
+    const top = [...Array(r - g.r1 - 1)].map((_, i) => g.r1 + 1 + i).filter((k) => !empty(k));
+    for (let c = g.c1; c <= g.c2; c++) { const x = top.map((k) => kind(k, c)).find((y) => y && y !== "w"); kinds.push(x || "*"); filled.push(false); }
+  }
+  else for (let c = g.c1; c <= g.c2; c++) {
     const n = {}; let of = 0;
     for (const k of used) { const x = kind(k, c); if (x) { n[x] = (n[x] || 0) + 1; of++; } }
     kinds.push(Object.entries(n).sort((p, q) => q[1] - p[1])[0]?.[0] || null);
@@ -94,7 +100,7 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
   for (let k = r + 1; k <= e; k++) {
     if (sums(k)) continue;
     let numbers = 0;
-    for (let c = g.c1; c <= g.c2; c++) { const x = kind(k, c); if (!x) continue; if (x !== kinds[c - g.c1]) return -1; if (x !== "w") numbers++; }
+    for (let c = g.c1; c <= g.c2; c++) { const x = kind(k, c); if (!x) continue; if (x !== kinds[c - g.c1] && !(kinds[c - g.c1] === "*" && x === "w")) return -1; if (x !== "w") numbers++; }
     if (!numbers) return -1;
     rows++;
   }
