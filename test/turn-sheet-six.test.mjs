@@ -100,4 +100,8 @@ test("a messy export: every month from the one names row, subtotals and the TOTA
   assert.match(p.charts[0], /^Stacked bar chart: Sales by Calendar month, for each Region\. North, South, East and West by Calendar month, Jan 2026 to Jun 2026, 6 points\. Together: highest €182,700 \(Feb 2026\), lowest €176,860 \(May 2026\)/);
   assert.ok(!p.charts.join(" ").includes("No month"));
   assert.match(p.notes.join(" "), /“Q1 subtotal”, “Q2 subtotal” and “TOTAL” add up the rows above them and are left out, so nothing is counted twice\./);
+  // with a chart of the sheet that adds the rows up by month (Quick chart makes one): the same six months, not 24 points
+  const q = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "chart.add", type: "line", range: "A4:A32,D4:D32", group: "month", title: "Sales by month" }] });
+  assert.equal(q.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
+  assert.equal(q.charts[0], "Line chart: Sales by month. Sales by Calendar month. Highest €182,700 (Feb 2026), lowest €176,860 (May 2026), last €178,000 (Jun 2026). Jan 2026: €179,600; Feb 2026: €182,700; Mar 2026: €177,760; Apr 2026: €177,940; May 2026: €176,860; Jun 2026: €178,000.");
 });
