@@ -46,7 +46,8 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
   // Every function the editor hands out is either one of these, which change nothing, or is called below.
   const SAFE = {
     byId: 1, indexOf: 1, markdown: 1, getSel: 1, setSel: 1, caret: 1, caretRect: 1, restoreSel: 1, plainLen: 1, readRuns: 1, txOf: 1, state: 1, span: 1,
-    selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1, renameMark: 1,
+    // (toEnd: while suggesting it only puts the caret at the end, it adds no line)
+    toEnd: 1, selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1, renameMark: 1,
     // Loading a tab or an edit from elsewhere, and the plumbing around a change.
     setBlocks: 1, leave: 1, leave: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, changed: 1,
   };
@@ -77,6 +78,9 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
     assert.equal(d.md(), before, `E.${name} changed the doc`);
     if (name !== "setOpen" && name !== "fold") assert.match(d.said().join(), /^Switch to Editing to /, `E.${name} says why nothing happened`);
   }
+  E.toEnd();
+  await tick();
+  assert.equal(d.md(), before, "E.toEnd adds no line while suggesting");
   // The same calls do change it in Editing, so the test above means something.
   d.D.mode = "edit";
   sel(); E.setType("h2");

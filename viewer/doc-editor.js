@@ -754,7 +754,8 @@ export function createEditor(root, opts = {}) {
         caret(nx.id, 0);
         return;
       }
-      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; say(`Row added, ${b.rows.length} rows`); }
+      // (a new row is written from its first cell: the next item starts with its name)
+      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; say(`Row added, ${b.rows.length} rows`); caret(b.id, 0, [r + 1, 0]); return; }
       caret(b.id, 0, [r + 1, c]);
       return;
     }
@@ -1409,6 +1410,8 @@ export function createEditor(root, opts = {}) {
           let j = i + (up ? -1 : 1);
           while (j >= 0 && j < E.blocks.length && E.els.get(E.blocks[j].id)?.classList.contains("hidden")) j += up ? -1 : 1;
           const x = E.blocks[j];
+          // Down out of a table that ends the doc: a line to write on after it.
+          if (!x && !up && !E.readOnly && !opts.suggesting?.()) { e.preventDefault(); toEnd(); return; }
           if (x && (isText(x) || x.type === "code")) {
             e.preventDefault();
             caret(x.id, up ? (x.type === "code" ? (x.text || "").length : textOf(x).length) : 0);
@@ -1818,6 +1821,24 @@ export function createEditor(root, opts = {}) {
     return list;
   }
 
+  // The caret at the end of the doc, as a click on the page under its last line puts it: at the end of the last line of
+  // words, or on a new empty line after a table, picture, rule or code that ends it (a reopened doc has none there).
+  function toEnd() {
+    if (E.readOnly) return;
+    if (document.activeElement !== root) root.focus({ preventScroll: true });
+    let last = E.blocks[E.blocks.length - 1];
+    while (last && E.els.get(last.id)?.classList.contains("hidden")) last = E.blocks[indexOf(last.id) - 1];
+    if (last && isText(last) && last.type !== "code") { caret(last.id, textOf(last).length); return; }
+    if (opts.suggesting?.()) { const l = E.blocks[E.blocks.length - 1]; if (l) caret(l.id, l.type === "code" ? (l.text || "").length : 0); return; }
+    remember(true);
+    const p = { type: "p", inl: [], indent: 0, attrs: {} };
+    withIds([p]);
+    E.blocks.push(p);
+    reconcile();
+    caret(p.id, 0);
+    changed("shape");
+  }
+
   function insertInline(runs) {
     runs = normRuns(runs);
     const sel = getSel() || restoreSel();
@@ -2103,7 +2124,8 @@ export function createEditor(root, opts = {}) {
     });
     E.lastTable = act;
     const to = Math.min(at, size() - 1);
-    caret(id, 0, row ? [to, c] : [r, to]);
+    // A new row is written from its first cell, as in Word (the next item of minutes starts with its name).
+    caret(id, 0, row ? [to, add ? 0 : c] : [r, to]);
     say(`${row ? "Row" : "Column"} ${add ? "added" : "deleted"}, ${size()} ${noun}${size() === 1 ? "" : "s"}`);
   }
 
@@ -2230,7 +2252,7 @@ export function createEditor(root, opts = {}) {
     get lastSel() { return E.lastSel; }, get lastTable() { return E.lastTable || null; },
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
-    markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
+    markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
