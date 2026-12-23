@@ -2045,8 +2045,9 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
+    bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
       if (!(await settled())) { toast("Some of your changes aren't saved yet. Restore once they are.", { error: true }); return; }
       try { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); clearUndo(); closeVersion(); await refetch(true); toast("Restored. The sheet before is kept as a version too."); side.loadHistory(); } catch (e) { toast(e.message, { error: true }); }
@@ -2069,8 +2070,40 @@ export async function startSheet(A, ctx) {
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     side.versionClosed?.();
   }
+  // In an older version: the selected cells as they are in it put in today's sheet (values, formulas, formats), and
+  // nothing else, in one step that one Undo takes back. Rows whose name is another now (rows put in or taken out since)
+  // are said first: the cells go to the same places.
+  async function putBack() {
+    if (!G.viewing) return;
+    const v = G.viewing.v, sid = G.sid, old = G.model.sheets[sid], live = G.viewing.liveModel.sheets[sid];
+    if (!live) { toast("This tab isn't in the sheet any more. Restore the whole version to get it back.", { error: true }); return; }
+    const cells = {}, rows = new Set(), cols = new Set();
+    let n = 0;
+    for (const g of G.sel.ranges.map(X.clip)) {
+      if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 50000) { toast("That's too many cells to put back at once. Select fewer, or restore the whole version.", { error: true }); return; }
+      for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
+        const a = addr(r, c), was = old.cells[a] || null;
+        rows.add(r); cols.add(c);
+        if (JSON.stringify(was) !== JSON.stringify(live.cells[a] || null)) { cells[a] = was; n++; }
+      }
+    }
+    const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    if (!n) { toast(`These cells are the same now as in the version of ${when}.`); return; }
+    // the row's name: its first cell of words outside the selection, there and now
+    const name = (S, r) => { for (let c = 0; c < 200; c++) { if (cols.has(c)) continue; const x = S.cells[addr(r, c)]; if (x && !x.f && typeof x.v === "string" && x.v.trim()) return { c, v: x.v }; } return null; };
+    const moved = [...rows].sort((a, b) => a - b).filter((r) => { const was = name(old, r); return was && live.cells[addr(r, was.c)]?.v !== was.v; });
+    if (moved.length) {
+      const r = moved[0], was = name(old, r), now = live.cells[addr(r, was.c)]?.v;
+      const ok = await confirmDialog({ title: "Put these cells back?", body: `Row ${r + 1} was “${was.v}” in this version and is ${now != null && now !== "" ? `“${now}”` : "empty"} now${moved.length > 1 ? `, and ${moved.length - 1} more ${moved.length > 2 ? "rows are" : "row is"} another one too` : ""}: rows may have been put in or taken out since. The cells go back to the same places, ${colName(Math.min(...cols))}${r + 1} and on.`, confirm: "Put them back" });
+      if (!ok || !G.viewing) return;
+    }
+    closeVersion();
+    setSel(Math.min(...rows), Math.min(...cols));
+    if (apply([{ op: "cells.put", sheet: sid, cells }])) undoToast(`Put back ${n === 1 ? "1 cell" : `${n} cells`} as ${n === 1 ? "it was" : "they were"} on ${when}.`);
+  }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
+  X.putBack = putBack;
 
   // ---------- the top bar's +, and the title menu
 
