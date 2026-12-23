@@ -481,7 +481,16 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
   const has = (r, c) => hasContent(S.cells[addr(r, c)]);
   const cols = (c1, c2) => Array.from({ length: Math.min(c2, c1 + 200) - c1 + 1 }, (_, i) => c1 + i);
   const above = (r, c, n = 20) => Array.from({ length: Math.min(n, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]?.v).filter((x) => x != null && x !== "");
-  const numeric = (r, c) => { const v = above(r, c); return v.length > 0 && v.filter((x) => typeof x === "number").length * 2 >= v.length; };
+  // a column of numbers above (dates are names of rows, not numbers)
+  const numeric = (r, c) => {
+    const up = Array.from({ length: Math.min(20, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]).filter((x) => hasContent(x) && x.v != null && x.v !== "");
+    return up.length > 0 && up.filter((x) => typeof x.v === "number" && !isDateFormat(x.fmt)).length * 2 >= up.length;
+  };
+  // a column of names or dates above: what says which row a number belongs to
+  const naming = (r, c) => {
+    const up = Array.from({ length: Math.min(20, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]).filter((x) => hasContent(x) && x.v != null && x.v !== "");
+    return up.length > 0 && up.filter((x) => typeof x.v === "string" || (typeof x.v === "number" && isDateFormat(x.fmt))).length * 2 > up.length;
+  };
   // a formula that sums up rows above it, and reads nothing of its own row: a total (=SUM(B2:B5)); =B6*C6 and
   // =B6/SUM($B$2:$B$5) are the row's own
   const totalFormula = (f, r) => {
@@ -536,10 +545,13 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
     const grows = (g) => {
       if (!g || g.r1 >= g.r2 || g.c2 - g.c1 >= 200 || !(g.r2 === r - 1 || (reach != null && g.r2 >= r - 1 && g.r2 < reach))) return false;
       const [a, b] = run(g);
-      // in a block with columns of numbers the row counts once one of them has something: a name typed first waits for
-      // its number (and a names row of a block under it shows itself by the word in that column)
-      const nums = cols(a, b).filter((c) => numeric(r, c)), key = nums.length ? nums : cols(a, b);
-      return key.some((c) => has(r, c)) && !key.some((c) => before?.has(c)) && !summary(r, a, b) && dataRow(r, a, b)
+      // in a block with columns of numbers the row counts once one of them has something and, when the block has a
+      // column of names or dates, that has something too: a name typed first waits for its number, a number typed alone
+      // for its name or date (a hand-typed total under the data is no row), and a names row of a block under it shows
+      // itself by the word in a number column. It grows when the row becomes one, not again after.
+      const nums = cols(a, b).filter((c) => numeric(r, c)), names = cols(a, b).filter((c) => !nums.includes(c) && naming(r, c));
+      const whole = (is) => (nums.length ? nums.some(is) && (!names.length || names.some(is)) : cols(a, b).some(is));
+      return whole((c) => has(r, c)) && !whole((c) => !!before?.has(c)) && !summary(r, a, b) && dataRow(r, a, b)
         && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
     };
     const to = (g) => endOf(...run(g));

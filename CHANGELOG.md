@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Decks: a PowerPoint file dropped on an open deck becomes a deck of its own, as it says; the drop did nothing at all before (an error on the page).
+- A text file renamed to .pptx is refused with one plain line, "The file list.pptx isn't a PowerPoint file. It may be another kind of file given a PowerPoint name.", instead of "this isn't a .zip file".
+- PowerPoint out keeps a deck's skipped slides as hidden slides, as PowerPoint does, so a deck out and in again is the same deck; they were left out before. PDF and pictures still leave them out.
 - PowerPoint out of a long deck is four times quicker: a deck of 120 slides with pictures, charts and tables took 7.6 s and now takes 1.7 s (its slides are measured in one start of the browser instead of ten), with the same file out. A page that can't send back what it measured is measured again in halves.
 - Turning an iPad (or making a window wider or narrower) keeps what was in the middle of a board in the middle, as a design already did, and the same for a deck that's zoomed in; before, the view kept its left edge and the middle ran off to one side.
 - Sheets: two fingers zoom the grid on an iPad or a phone (half to three times), about the point between them, and move it as they go; the cells, headers, charts and the cell being typed in grow together, while the bars and the format bar stay as they are. Before, an iPad didn't zoom a sheet at all and a phone zoomed the whole page, bars and all.

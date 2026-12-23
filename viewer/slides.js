@@ -23,6 +23,7 @@ import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
+import { canImport, importFile } from "./design-files.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;

@@ -114,6 +114,13 @@ export async function startSheet(A, ctx) {
     url: `${base}/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`, together: true, again: [409],
     on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT], ...(SY.also ? { also: SY.also } : {}) }),
     onSaved, onRefused, onState: (st, was) => { setSaving(st.state); notice(st, was); },
+    // A server of the release before doesn't know the growing step (it grows inside the write, or not at all): what
+    // was written is sent without it, and the sheet read again shows what that server made of it.
+    amend: async (message, b) => {
+      if (!/unknown op "ranges\.grow"/.test(message) || !b.ops.some((o) => o.op === "ranges.grow")) return null;
+      SY.stale = { all: true };
+      return b.ops.filter((o) => o.op !== "ranges.grow");
+    },
   });
   // What an earlier visit could not send goes first, so the sheet read now has it.
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
