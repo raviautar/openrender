@@ -256,6 +256,9 @@
         if (it.kind === "shape" && cut(r, vis)) { it.x = vis.x; it.y = vis.y; it.w = vis.w; it.h = vis.h; }
       } else { it.x = vis.x; it.y = vis.y; it.w = vis.w; it.h = vis.h; }
       if (it.kind !== "text" && it.kind !== "table") { var l = hrefOf(el); if (l.href) it.href = l.href; }
+      // a deck's master or layout shape (a logo, a band): PowerPoint out keeps it there once (lib/pptx.mjs)
+      var dm = el.closest ? el.closest("[data-oa-master]") : null;
+      if (dm) it.master = dm.getAttribute("data-oa-master");
       items.push(it);
       return it;
     };

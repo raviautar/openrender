@@ -334,13 +334,17 @@ ${inner ? inner + "\n" : ""}</body>
 `;
 }
 
-// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}).
-export function layoutHtml(id, text = null) {
+// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}). decor: what the deck's
+// layout of that kind puts on every slide (a deck from PowerPoint: its master's logo and band, deck.json's decor),
+// before the parts, so they sit over it.
+export function layoutHtml(id, text = null, decor = null) {
   const l = layoutOf(id);
   if (!l) throw new Error(`no layout ${JSON.stringify(id)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
   const t = text && typeof text === "object" ? textFor(l, text) : null;
-  return slideDoc(l.parts.map((p) => partHtml(p, t, 1)).join("\n"), { layout: l.id });
+  return slideDoc([...(typeof decor === "string" && decor.trim() ? ["  " + decor.trim()] : []), ...l.parts.map((p) => partHtml(p, t, 1))].join("\n"), { layout: l.id });
 }
+// A deck's decor for a layout of ours, or null.
+export const decorOf = (deck, layout) => (typeof deck?.decor?.[layout] === "string" ? deck.decor[layout] : null);
 
 // html given for a slide: a whole file is kept (support.js added when it has none); a fragment of markup is put in
 // a slide's body, which keeps the classes given (its layout's: those the slide had) when the markup has no <body> of its own.
@@ -360,9 +364,9 @@ export function slideFromHtml(html, classes = "") {
 }
 
 // Whether a slide's text is its layout as it was made (nobody has typed in it yet).
-export function untouched(text, layout) {
+export function untouched(text, layout, decor = null) {
   if (!layout || !layoutOf(layout)) return false;
-  return textHash(text) === textHash(layoutHtml(layout));
+  return textHash(text) === textHash(layoutHtml(layout, null, decor)) || (decor != null && textHash(text) === textHash(layoutHtml(layout)));
 }
 
 // ---------- reading a slide: its words in reading order, its placeholders
