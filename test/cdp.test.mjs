@@ -5,7 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { openCdp, capture, protocolArgs } from "../lib/cdp.mjs";
+import { openCdp, capture, captureIn, protocolArgs } from "../lib/cdp.mjs";
 import { findBrowser, launchArgs, sweep } from "../lib/thumbs.mjs";
 import { pixels } from "../lib/png.mjs";
 
@@ -38,4 +38,25 @@ test("a picture with nothing behind the page: the browser is still there when th
   assert.deepEqual([...px.subarray(0, 4)], [255, 0, 0, 255]);
   assert.equal(px[(150 * w + 250) * 4 + 3], 0, "nothing behind it");
   assert.equal(asked, 1);
+});
+
+test("parts of pages in one browser: only those parts, at the page's scale, and each page goes when its parts are taken", { skip: !browser && "no Chrome on this computer", timeout: 60000 }, async (t) => {
+  const server = http.createServer((req, res) => res.writeHead(200, { "content-type": "text/html" }).end(`<body style="margin:0"><div style="position:absolute;left:40px;top:20px;width:60px;height:30px;background:${req.url === "/a" ? "#f00" : "#00f"}"></div></body>`));
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-cdp-")), at = `http://127.0.0.1:${server.address().port}`;
+  t.after(() => { server.close(); server.closeAllConnections(); return sweep([profile]).then(() => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5 })); });
+  // As lib/slides-export.mjs takes the parts of a deck's layers that PowerPoint can't draw.
+  const b = openCdp(browser, protocolArgs(launchArgs(["--headless", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--use-mock-keychain", `--user-data-dir=${profile}`])));
+  try {
+    for (const [p, colour] of [["/a", [255, 0, 0]], ["/b", [0, 0, 255]]]) {
+      const parts = await captureIn(b, { url: at + p, width: 300, height: 200, scale: 2, clear: true, budget: 1000, timeout: 20000, close: true, clips: [{ x: 40, y: 20, w: 60, h: 30 }, { x: 200, y: 100, w: 20, h: 20 }] });
+      assert.equal(parts.length, 2);
+      const one = pixels(parts[0]), two = pixels(parts[1]);
+      assert.deepEqual([one.w, one.h], [120, 60], "the part at twice the size");
+      assert.deepEqual([...one.px.subarray(0, 3)], colour);
+      assert.equal(two.px[3], 0, "a part with nothing in it is see-through");
+    }
+    const { targetInfos } = await b.send("Target.getTargets");
+    assert.equal(targetInfos.filter((x) => x.type === "page" && x.url.startsWith(at)).length, 0, "no page left open");
+  } finally { b.close(); }
 });
