@@ -50,11 +50,12 @@ export function createGroups(X) {
       const strip = strips[axis], rows = axis === "rows";
       strip.hidden = !deep[axis];
       if (!deep[axis]) { strip.textContent = ""; continue; }
-      const off = rows ? deep.cols : deep.rows, head = rows ? HH : HW, edge = head + (rows ? L.frH : L.fcW);
+      // boxes are in screen pixels, the layout in the sheet's own: zoomed, these go by the zoom
+      const z = grid.zoom(), off = rows ? deep.cols : deep.rows, head = (rows ? HH : HW) * z, edge = head + (rows ? L.frH : L.fcW) * z;
       strip.style[rows ? "width" : "height"] = deep[axis] + "px";
       // where a line starts on the strip; one scrolled under the frozen ones stops at their edge
       const at = (i) => { const b = grid.placeBox(rows ? { r1: i, r2: i, c1: 0, c2: 0 } : { r1: 0, r2: 0, c1: i, c2: i }), v = rows ? b.y : b.x; return i >= (rows ? L.fr : L.fc) ? Math.max(edge, v) : v; };
-      const size = (i) => (rows ? L.rowY[Math.min(i + 1, L.nRows)] - L.rowY[Math.min(i, L.nRows)] : L.colX[Math.min(i + 1, L.nCols)] - L.colX[Math.min(i, L.nCols)]);
+      const size = (i) => z * (rows ? L.rowY[Math.min(i + 1, L.nRows)] - L.rowY[Math.min(i, L.nRows)] : L.colX[Math.min(i + 1, L.nCols)] - L.colX[Math.min(i, L.nCols)]);
       const last = rows ? L.nRows : L.nCols, view = rows ? grid.viewSize().h : grid.viewSize().w;
       strip.innerHTML = all[axis].map(({ g, a, b, level }) => {
         if (a >= last) return "";

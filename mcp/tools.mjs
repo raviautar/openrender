@@ -16,6 +16,7 @@ import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, kindOf as 
 import { boardIn, pageIn, slideIn, pick } from "./parts.mjs";
 import { makeCopier } from "./copy.mjs";
 import { OPS_TOOLS, makeOpsTools } from "./ops-tools.mjs";
+import { HOW, READS } from "./how.mjs";
 export { STICKY_FILLS, NOTE_KINDS };
 import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
@@ -94,27 +95,27 @@ const OFF = ["fill", "color", "width", "from", "to"];
 export const TOOLS = [
   {
     name: "list_artifacts",
-    description: "The artifacts, the latest changed first: id, type (a code render's kind too), title, last change, folder, archived, read-only, link. madeIn: made in one agent session. By what it says: search_artifacts.",
+    description: "The artifacts, last changed first: id, type, title, folder, link.",
     inputSchema: obj({
       type: { type: "string" },
-      folder: str("Its id or name."),
+      folder: str("Id or name."),
       limit: px,
     }),
   },
   {
     name: "create_artifact",
-    description: "Make an artifact and get its id and link. Give the user the link right away: they watch it fill. Types: design (artboards: screens, web pages), whiteboard, doc (Markdown in tabs), slides (one HTML file each), sheet, dashboard (also data), design-system (a brand's tokens, components and assets), motion (an animation made of scenes). A web page, React component, SVG, Mermaid diagram or code file: create_code.",
+    description: "Make an artifact; give the user its link at once, they watch it fill. A web page, React, SVG, Mermaid or code file: create_code.",
     inputSchema: obj({
-      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] },
+      type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system", "motion"] },
       title: { type: "string" },
-      motion: { type: "object", description: "motion: the file to start with, as in write_motion." },
-      design_system: { type: ["string", "null"], description: "design, slides, motion: its id. The user's default when left out; null for none." },
+      motion: { type: "object", description: "Its first file." },
+      design_system: { type: ["string", "null"], description: "design, slides, motion: its id; else the user's default, null for none." },
     }, ["type"]),
-    reads: { kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"] }, language: { type: "string" } },
+    reads: { type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] }, kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"] }, language: { type: "string" } },
   },
   {
     name: "get_artifact",
-    description: "One artifact's type, title, times, files with their sizes, and how many pages, boards, notes or items it has.",
+    description: "An artifact's type, title, times, files and sizes, and how many parts it has.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
@@ -124,21 +125,21 @@ export const TOOLS = [
   },
   {
     name: "duplicate_artifact",
-    description: "Copy an artifact, also a read-only one: the copy can be edited.",
+    description: "Copy an artifact, a read-only one too, to edit.",
     inputSchema: obj({ id, title: { type: "string" } }, ["id"]),
   },
   {
     name: "delete_artifact",
-    description: "Move an artifact to the trash. Only when the user asks, or one you made and don't need.",
+    description: "Move an artifact to the trash: only when the user asks, or one you made.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "open_url",
-    description: "The link to an artifact, or to one part of it, by its id or name.",
+    description: "The link to an artifact or a part of it.",
     inputSchema: obj({
-      id, page: { type: "string" }, board: { type: "string" }, slide: { type: "string" }, tab: str("A doc's or a sheet's."), item: str("A whiteboard's."),
-      play: { type: "boolean", description: "With board: it plays as a prototype." },
-      open: { type: "boolean", description: "Also open it in the user's browser." },
+      id, page: { type: "string" }, board: { type: "string" }, slide: { type: "string" }, tab: { type: "string" }, item: { type: "string" },
+      play: { type: "boolean", description: "A board as a prototype." },
+      open: { type: "boolean", description: "In the user's browser too." },
     }, ["id"]),
   },
   {
@@ -148,50 +149,50 @@ export const TOOLS = [
   },
   {
     name: "read_file",
-    description: "Read one file of an artifact, with its base. A design: project/<name>.dc.html for each board; pictures in assets/.",
+    description: "One file of an artifact, with its base. A design's boards: project/<name>.dc.html.",
     inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "write_file",
-    description: "Write a whole file of an artifact, new or over the old one (read it first: refused when it changed since). Part of one: edit_file. Boards, notes and comments have their own tools.",
+    description: "Write a whole file of an artifact; one that is there, read first. Part of one: edit_file.",
     inputSchema: obj({
-      id, path: str("E.g. assets/logo.png."),
+      id, path: str("assets/logo.png..."),
       content: { type: "string" },
-      encoding: { type: "string", enum: ["utf8", "base64"], description: "base64 for binary files." },
-      from: str("Instead of content: the path of a picture, font, sound or video on this computer."),
+      encoding: { type: "string", enum: ["utf8", "base64"] },
+      from: str("Or a file's path on this computer."),
       base: baseArg("the file", "read_file"),
     }, ["id", "path"]),
   },
   {
     name: "edit_file",
-    description: "Change parts of a text file by find and replace, on the file as it is now, so the user's edits elsewhere in it stay. All or none. A board is project/Home.dc.html, a slide project/<file> from get_deck, a deck's theme project/theme.css, a dashboard's page project/files/index.html, a design system's project/README.md.",
+    description: "Find and replace in a text file as it is now; all or none. A board: project/<name>.dc.html, a slide project/<file>, a deck's theme project/theme.css, a dashboard's page project/files/index.html.",
     inputSchema: obj({
       id, path: { type: "string" },
-      edits: { type: "array", items: obj({ find: str("Exact text from the file, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
+      edits: { type: "array", items: obj({ find: str("Exact, there once unless all."), replace: { type: "string" }, all: { type: "boolean" } }, ["find", "replace"]) },
     }, ["id", "path", "edits"]),
   },
   {
     name: "get_canvas",
-    description: "A design's pages, boards (file name -> place, size, title, page) and notes.",
-    inputSchema: obj({ id, page: str("Only what is on this page.") }, ["id"]),
+    description: "A design's pages, boards and notes.",
+    inputSchema: obj({ id, page: str("Only this page.") }, ["id"]),
   },
   {
-    name: "add_board",
+    name: "add_board", also: "design_ops",
     description: "Add a board (one screen or web page) to a design, 80 px right of the page's last one unless you give x and y. Give html, w and h, or copy_of.",
     inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields, copy_of: str("The board to copy."), from: str("Its design, if another.") }, ["id", "name"]),
   },
   {
-    name: "update_board",
+    name: "update_board", also: "design_ops",
     description: "Change a board: only the fields you give, as add_board has them. html replaces the whole file: read it first. Part of it: edit_file.",
     inputSchema: obj({ id, name: { type: "string" }, ...Object.fromEntries(Object.entries(boardFields).map(([k, { type }]) => [k, { type }])), base: baseArg("the board's file", "read_file") }, ["id", "name"]),
   },
   {
-    name: "remove_board",
+    name: "remove_board", also: "design_ops",
     description: "Remove a board from a design, its file too.",
     inputSchema: obj({ id, name: { type: "string" }, base: str("Only after a refusal, when the user still wants it gone: from read_file.") }, ["id", "name"]),
   },
   {
-    name: "add_note",
+    name: "add_note", also: "design_ops",
     description: "Add a note to a design: a sticky, a title (big text above a row of boards), an arrow, a line, a shape, a pen stroke or a picture. design_ops changes and removes them.",
     inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS }, ...noteFields }, ["id", "kind", "x", "y"]),
   },
@@ -207,8 +208,8 @@ export const TOOLS = [
   },
   {
     name: "add_page",
-    description: "Add a page to a design or a whiteboard, or with copy_of a copy of one with all that is on it.",
-    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboards: the page it goes under."), copy_of: { type: "string" }, from: str("The copied page's artifact, if another.") }, ["id", "name"]),
+    description: "Add a page to a design or whiteboard, or a copy of one.",
+    inputSchema: obj({ id, name: { type: "string" }, parent: str("Whiteboard: the page above."), copy_of: { type: "string" }, from: { type: "string" } }, ["id", "name"]),
   },
   {
     name: "move_page", also: "rename_page",
@@ -220,24 +221,24 @@ export const TOOLS = [
   },
   {
     name: "rename_page",
-    description: "Rename a page of a design or a whiteboard, or a doc's tab; or move a page, with its subpages.",
-    inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" }, at: num("Its place among its siblings, from 0."), parent: { type: ["string", "null"], description: "Whiteboards: the page to put it under; null for the top." } }, ["id", "page"]),
+    description: "Rename or move a page of a design or whiteboard, or rename a doc's tab.",
+    inputSchema: obj({ id, page: { type: "string" }, name: { type: "string" }, at: num("Its place, from 0."), parent: { type: ["string", "null"], description: "Whiteboard: the page above." } }, ["id", "page"]),
   },
   {
     name: "remove_page",
-    description: "Remove a page from a design or a whiteboard, or a doc's tab. Only when the user asks, or one you made.",
-    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "With what is on it." }, base: str(`A tab's, from get_doc. ${MEANT}`) }, ["id", "page"]),
+    description: "Remove a page of a design or whiteboard, or a doc's tab: only when the user asks, or one you made.",
+    inputSchema: obj({ id, page: { type: "string" }, force: { type: "boolean", description: "With what is on it." }, base: str(`A tab's. ${MEANT}`) }, ["id", "page"]),
   },
   {
     name: "get_tweaks",
-    description: "A design's tweaks, with your values and what the user turned them to.",
+    description: "A design's tweaks: your values and the user's.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
     name: "set_tweaks",
-    description: "Give the user controls over a design (a brand colour, a radius, dark mode): this list replaces the old one. Each sets the CSS variable --<id> on every board, used as var(--accent, #2f6bff); a toggle sets 1 or 0, and data-<id>=\"true\" or \"false\" on <html>. The user's values stay.",
-    inputSchema: obj({
-      id,
+    description: "Give the user controls over a design (a colour, a radius, dark mode); replaces the list, keeps their values. Each sets --<id> on every board (var(--accent, #2f6bff)); a toggle 1 or 0.",
+    inputSchema: obj({ id, tweaks: { type: "array", description: "{id, type: color|number|select|toggle|text, value, label?, min?, max?, options?}" } }, ["id", "tweaks"]),
+    reads: {
       tweaks: {
         type: "array",
         items: obj({
@@ -250,7 +251,7 @@ export const TOOLS = [
           description: { type: "string" },
         }, ["id", "type", "value"]),
       },
-    }, ["id", "tweaks"]),
+    },
   },
   ...OPS_TOOLS,
   ...BOARD_TOOLS,
@@ -399,7 +400,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     }
     if (a.type !== "design") return {};
     const { c, dir } = await loadCanvas(aid, { write: false });
-    return Object.keys(c.boards).some((f) => dir + f === path) ? {} : { note: "The user doesn't see this file: it isn't a board on the canvas. add_board {name, w, h, html} puts a screen or a page there." };
+    return Object.keys(c.boards).some((f) => dir + f === path) ? {} : { note: "The user doesn't see this file: it isn't a board on the canvas. design_ops board.add {name, w, h, html} puts a screen or a page there." };
   }
   // A path that isn't there, with the one that was probably meant.
   async function noFile(aid, p) {
@@ -553,7 +554,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
-        return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with write_code and this hash as base." });
+        return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with edit_code {code} and this hash as base." });
       }
       if (a.type === "motion") {
         let m = await client.call("GET", `/api/artifacts/${enc(a.id)}/motion`);
@@ -890,7 +891,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
-  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml }, deck: slides.deck }).handlers);
+  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
   // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
   const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
@@ -975,7 +976,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   // What a tool answers, as MCP content: its text, and for a read also the base of what it read, in a part of its own
   // so the text stays exactly what is in the file.
-  const byName = new Map(TOOLS.map((t) => [t.name, t]));
+  const byName = new Map(TOOLS.map((t) => [t.name, t])), told = new Set();
   async function run(name, args = {}) {
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
@@ -988,6 +989,17 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       throw e;
     });
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
+    // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
+    // stands alone, when it makes one).
+    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : platform === "hosted" || given.report || given.path != null ? null : READS[name];
+    if (HOW[kind] && !told.has(kind)) {
+      told.add(kind);
+      // What create_artifact answers is JSON: the how goes in it.
+      let made = null;
+      if (name === "create_artifact") try { made = JSON.parse(parts[0].text); } catch {}
+      if (made && typeof made === "object") parts[0] = { type: "text", text: pretty({ ...made, how: HOW[kind] }) };
+      else parts.push({ type: "text", text: HOW[kind] });
+    }
     // The write went through, and what it replaced may be the user's newest.
     if (c.replaced.length) parts.push({ type: "text", text: platform === "hosted" ? `This wrote over: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` : `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
     return parts;
@@ -999,27 +1011,33 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 }
 
 // The tools as a client gets them, in as few words: an argument a tool doesn't have is taken as meant or refused by
-// readArgs, so the schemas don't each say that there are no others.
+// readArgs, so the schemas don't each say that there are no others; and text is what an argument is unless it says
+// otherwise (readArgs holds every one to its full definition, so a number for a name is still refused in words).
 const lean = (s) => {
   if (Array.isArray(s)) return s.map(lean);
   if (!s || typeof s !== "object") return s;
-  return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)).map(([k, v]) => [k, lean(v)]));
+  return Object.fromEntries(Object.entries(s).filter(([k, v]) => !(k === "additionalProperties" && v === false && s.type === "object") && !(k === "required" && Array.isArray(v) && !v.length)
+    && !(k === "type" && v === "string" && !s.enum) && !(k === "items" && v && typeof v === "object" && (!Object.keys(v).length || (v.type === "object" && Object.keys(v).length === 1)))).map(([k, v]) => [k, lean(v)]));
 };
+// confirm goes along with any tool's call (run takes it), so no listed tool names it: a refusal says when to send it.
+const unconfirmed = (t) => { const { confirm, ...properties } = t.inputSchema.properties; return { ...t, inputSchema: { ...t.inputSchema, properties } }; };
 // The tools that write into what is there: a refusal of theirs may ask for confirm.
 const ASKED = ["rename_artifact", "organize_artifact", "update_board", "remove_board", "update_note", "remove_note", "rename_page", "move_page", "remove_page", "set_tweaks", "design_ops", "deck_ops", "add_items", "update_items", "remove_items", "whiteboard_ops", "set_doc_page",
   "restore_version", "update_slide", "remove_slide", "write_slide", "set_deck", "set_cells", "format_cells", "edit_sheet", "edit_dashboard", "edit_motion", "write_motion"];
 for (const t of TOOLS) if (ASKED.includes(t.name)) t.inputSchema.properties.confirm = {};
 // What a chat pays for. A tool with also isn't on it: the one also names does the same, and an agent that knows the old name
 // may still call it.
-const ALL = TOOLS.filter((t) => !t.also).map(({ reads, ...t }) => ({ ...t, inputSchema: lean(t.inputSchema) }));
+const ALL = TOOLS.filter((t) => !t.also).map(({ reads, ...t }) => unconfirmed({ ...t, inputSchema: lean(t.inputSchema) }));
 // That a base may be left out is said once, in the server's first words (mcp/server.mjs), not with each of them.
-const LIST = JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").replaceAll(" Your last reads' when left out.", ""));
+// And a base is what the last read printed: the answers say so, and a refusal says how to read again.
+const unbased = (s) => (Array.isArray(s) ? s.map(unbased) : s && typeof s === "object" ? Object.fromEntries(Object.entries(s).map(([k, v]) => [k, k === "properties" ? Object.fromEntries(Object.entries(v).map(([p, d]) => [p, /^(base|notes_base)$/.test(p) ? (({ description, ...x }) => x)(d) : unbased(d)])) : unbased(v)])) : s);
+const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").replaceAll(" Your last reads' when left out.", "")));
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [", motion (an animation made of scenes). A web page, React component, SVG, Mermaid diagram or code file: create_code.", ", motion: its id. The user's default when left out; null for none.", " Code: file (its own text), a diagram also svg and png, an SVG png. An animation: html (plays by itself), json, srt, vtt, png (one frame); MP4 and GIF the user makes with Export on its page.",
- " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks."];
-const FOR_HOSTED = [".", ": its id; null for none.", "", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", ""];
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid or code file: create_code.", ", motion: its id; else the user's default, null for none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
+ " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change that only when the user asks."];
+const FOR_HOSTED = ["", ": its id; null for none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", ""];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;

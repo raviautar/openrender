@@ -7,7 +7,7 @@
 // are drawn again only when they change. ?perf shows frames per second.
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
-import { wheelZoom } from "./view.js";
+import { wheelZoom, recentred } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
@@ -566,7 +566,17 @@ function bindUi() {
     if (!e.target.closest?.("#page-list, .menu, dialog")) togglePages(false);
     if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
   });
-  window.addEventListener("resize", () => frame());
+  // An iPad turned, or a window made wider or narrower: what was in the middle stays in the middle (as in a design).
+  let shownAt = null;
+  const keepCentre = () => {
+    const was = shownAt, now = shownAt = { w: stage.clientWidth, h: stage.clientHeight };
+    if (!was || !was.w || !now.w || was.w === now.w) return;      // (only the height: a phone's bars or keyboard)
+    const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now);
+    setView(v.z, v.tx, v.ty, true);
+  };
+  window.addEventListener("resize", () => { keepCentre(); frame(); });
+  if (typeof ResizeObserver === "function") new ResizeObserver(keepCentre).observe(stage);
+  keepCentre();
   // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js), also from the
   // words being typed: a lone finger there is the text's, as its press goes on to it.
   pinchGesture({

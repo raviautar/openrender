@@ -14,7 +14,7 @@ const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
-const sheet = str("Id or name; default the first.");
+const sheet = str("Else the first.");
 const base = str("From your last read; refused if rows moved.");
 const over = { type: "boolean", description: "Protected cells too, if asked." };
 
@@ -29,56 +29,55 @@ export function functionHelp(search = "") {
 export const SHEET_TOOLS = [
   {
     name: "get_sheet",
-    description: "The sheet as the user sees it: shown values, the workbook's sheets, tables, views, sources, groups, what charts plot, merges.",
-    inputSchema: obj({ id, sheet, range: str("A1:F40; default all, up to 4000 cells."), formulas: { type: "boolean" }, formats: { type: "boolean", description: "Styles and cell types too." }, view: str("Only a saved view's rows, or \"shared\"."), full: { type: "boolean", description: "Texts uncut." } }, ["id"]),
+    description: "A sheet as the user sees it: shown values, and the workbook's sheets, tables, views, sources, charts, merges.",
+    inputSchema: obj({ id, sheet, range: str("A1:F40; else up to 4000 cells."), formulas: { type: "boolean" }, formats: { type: "boolean" }, view: str("A saved view, or \"shared\"."), full: { type: "boolean", description: "Texts uncut." } }, ["id"]),
   },
   {
     name: "sheet_functions",
     description: "The 508 formula functions and what each takes.",
-    inputSchema: obj({ search: str("XLOOKUP, or a word.") }),
+    inputSchema: obj({ search: str("A name or a word.") }),
   },
   {
     name: "set_cells",
-    description: "Write a block of cells from at. Text starting with = is a formula (=SUM(B2:B9)); other text reads as if typed (\"12%\", \"2026-12-10\") unless raw; null clears. Answers with the block as shown, and its errors.",
+    description: "Write cells from at: =SUM(B2:B9) is a formula, \"12%\" reads as typed unless raw, null clears. Answers with them as shown, and errors.",
     inputSchema: obj({
-      id, sheet, at: str("Top left, e.g. A1."),
+      id, sheet, at: str("Top left: A1."),
       values: { type: "array", description: "Rows: [[\"Tea\", 3.5]]", items: { type: "array", items: {} } },
       raw: { type: "boolean" }, base, over,
     }, ["id", "at", "values"]),
   },
   {
-    name: "format_cells",
+    name: "format_cells", also: "edit_sheet",
     description: "Format a range; false or null takes a style off.",
     inputSchema: obj({
       id, sheet, range: str("A1:D1, B:B or 2:2."),
-      fmt: str("0.00, #,##0, 0%, yyyy-mm-dd, h:mm AM/PM, €#,##0, @ (text), General."),
+      fmt: str("0.00, #,##0, 0%, yyyy-mm-dd, €#,##0, @ (text)..."),
       bold: { type: "boolean" }, italic: { type: "boolean" }, underline: { type: "boolean" }, strike: { type: "boolean" },
-      color: str("The text's."), fill: { type: "string" },
+      color: { type: "string" }, fill: { type: "string" },
       align: { enum: ["left", "center", "right"] }, valign: { enum: ["top", "middle", "bottom"] },
       wrap: { enum: ["wrap", "overflow", "clip"] }, size: { type: "number" },
       borders: { enum: ["all", "outer", "inner", "top", "bottom", "left", "right", "none"] },
       borderColor: { type: "string" }, borderStyle: { enum: ["thin", "medium", "thick", "dashed", "dotted"] }, base,
       type: { enum: ["checkbox", "dropdown", "date", "person", null] },
-      options: { type: "array", description: "Text or {label, color}.", items: {} }, over,
+      options: { type: "array", description: "Texts or {label, color}.", items: {} }, over,
     }, ["id", "range"]),
   },
   {
     name: "fill_from_source",
-    description: "Fill a range from a web address or a file here (CSV, TSV, JSON), or refresh a source (a file: path too). Cells it would write over come back: ask the user, then over: true. Everyone sees the address: no password in it.",
-    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Default A1."), source: str("Its id or range."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
+    description: "Fill cells from a web address or a file here (CSV, TSV, JSON), or refresh a source. Cells it would write over come back: ask, then over: true.",
+    inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1."), source: str("To refresh: its id."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
     name: "edit_sheet",
     description: [
-      "Sheet ops, in order, all or none. Each takes sheet (default the first). | means or.",
-      "cells.set {at, values}, cells.clear {range, what?: all|contents|formats}, cells.format {range, fmt?, style?: {b, i, color, fill, ...}, type?, options?}, cells.borders {range, kind}, cells.fill {from, to}, cells.copy {from, to, fromSheet?, cut?, values?}, cells.replace {find, replace, range? | all?, in?: values|formulas|both}",
-      "rows|cols.insert|delete|group|ungroup {at: 5 or \"C\", count?}, rows|cols.move {at, count?, to}, rows|cols.fold {at, closed}, rows|cols.resize|hide {at, size | hidden}, freeze {rows?, cols?}, merge|unmerge {range}",
-      "sheet.add|rename {name}, sheet.move {to}, sheet.duplicate|delete, sheet.hide|protect {hidden | on}, protect.range {range, on}",
-      "table.add {range, name?}, table.update|remove {table}, sort {range|table, by: [{col: \"B\", desc?}], header?}, filter.set {table, col, values? | test: gt|lt|eq|between|contains|..., value?}, filter.clear {table, col?}: for everyone",
-      "view.add {name, table, filters?: [{col, values}], sort?}: for who opens it, view.update|remove|apply {view}, source.update|remove {source, url?}",
-      "chart.add {type: bar|column|stacked|line|area|pie|scatter, range (names and labels in; series in columns \"Data!A1:A9,Data!C1:C9\" or in rows \"A3:M3,A7:M7\"), title?, at?, group?: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?, color?}}, cf.remove {id}, name.set|remove {name, ref: \"Sheet1!A1:B9\" or a formula}, book.update {locale?, timeZone?}",
-      "pivot.add {from: \"Sheet1!A1:C9\" (header in, no Total row), rows: [field], cols?: [field], values: [{field, by: sum|count|average|percent|..., sort?}], filters?, at?}, pivot.update {at, ...}. A field: its header or column letter.",
+      "Sheet ops in order, all or none; each takes sheet (else the first); | is or.",
+      "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
+      "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5 or \"C\", count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
+      "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}",
+      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove",
+      "chart.add {type: bar|column|stacked|line|area|pie|scatter, range: \"A1:A9,C1:C9\" (series in columns, or in rows), title?, group?: label|month}, chart.update|remove {chart}",
+      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}}, cf.remove, name.set|remove {name, ref}, book.update",
+      "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{\"op\": \"rows.insert\", \"at\": 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
   },

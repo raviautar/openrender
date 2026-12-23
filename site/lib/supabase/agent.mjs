@@ -75,7 +75,7 @@ const KNOWN = [PROTOCOL, "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other renders on the hosted OpenRender site and shows them in their browser. "
   + "Make or find a render, give the user its link (create_artifact returns it), then build; they see it when they open or reload the page. "
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
-  + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
+  + "A doc is Markdown in tabs: edit_doc changes part of a tab, and with suggest: true proposes changes the user accepts or rejects. "
   + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused. "
   + "undo_change takes back your own last write and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
   + "export_artifact gives a link the user opens, signed in, to download a render as a file, PNG, PDF, PowerPoint, Word and more; not a dashboard. "
@@ -89,7 +89,7 @@ const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
   "set_default_design_system",
   // animations, code renders and what a render keeps: on the person's own computer only
   "get_motion", "edit_motion", "write_motion",
-  "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
+  "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "render_storage", "get_render_storage", "set_render_storage", "clear_render_storage"]);
 
 // Why one of those isn't here, in a sentence an agent can pass on: it may know the tool from OpenRender on a computer.
 const NO_FOLDERS = "Folders and the archive aren't on the hosted site yet.";

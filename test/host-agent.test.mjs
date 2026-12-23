@@ -82,7 +82,7 @@ test("what agents are told is so, and nothing is offered that is always refused"
   // Nothing that works only on the person's own computer is in the texts, and nothing is left over of what was taken out of them.
   const { tools } = await ask("tools/list"), texts = JSON.stringify(tools);
   assert.doesNotMatch(texts, /motion|animation|create_code|import_(?!file)|Mermaid diagram|MP4|Without id: the one|user's default|on this computer/);
-  assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system"]);
+  assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system"]);
   for (const no of ["get_motion", "edit_motion", "write_motion", "sync_design_system", "set_default_design_system", "open_url", "create_code", "get_render_storage"]) {
     assert.ok(!list.includes(no), no);
     // Said in a sentence an agent can pass on, not "unknown tool": it may know the tool from OpenRender on a computer.

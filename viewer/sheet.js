@@ -920,7 +920,7 @@ export async function startSheet(A, ctx) {
     const st = cell?.s || {};
     ed.style.fontWeight = st.b ? "600" : "";
     ed.style.fontStyle = st.i ? "italic" : "";
-    ed.style.fontSize = ((Number(st.size) || 10) * 4 / 3) + "px";
+    ed.style.fontSize = ((Number(st.size) || 10) * 4 / 3) * grid.zoom() + "px";   // as big as the zoomed cell
     ed.style.textAlign = st.al || (!E.formula && typeof G.engine.value(G.sid, E.r, E.c) === "number" && edText.value === E.orig ? "right" : "left");
     // grow with the text
     edText.style.height = "0px";

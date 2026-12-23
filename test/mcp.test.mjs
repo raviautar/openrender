@@ -92,8 +92,7 @@ test("initialize, ping, tools/list", async () => {
   const { tools } = (await C.request("tools/list")).result;
   const names = tools.map((t) => t.name);
   for (const n of ["list_artifacts", "create_artifact", "get_artifact", "organize_artifact", "duplicate_artifact", "delete_artifact",
-    "open_url", "read_file", "write_file", "get_canvas", "add_board", "update_board", "remove_board",
-    "add_note", "design_ops", "add_page", "rename_page", "remove_page",
+    "open_url", "read_file", "write_file", "get_canvas", "design_ops", "add_page", "rename_page", "remove_page",
     "list_comments", "reply_to_comment",
     "get_whiteboard", "add_items", "update_items", "remove_items", "whiteboard_ops", "get_tweaks", "set_tweaks"]) assert.ok(names.includes(n), n);
   assert.ok(!names.includes("wait_for_comments"), "comments are read when asked, not waited for");

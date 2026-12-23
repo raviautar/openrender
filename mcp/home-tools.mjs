@@ -10,43 +10,43 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const HOME_TOOLS = [
   {
     name: "search_artifacts",
-    description: "Find artifacts by the words in them: titles, the text of every type (a sheet's values as shown, a dashboard's rows), speaker notes, comments and chat. It has to hold every word; \"words in quotes\" stand together. Each result has up to 3 hits, with a link that opens there. Archived ones are found too, trashed ones aren't.",
+    description: "Find artifacts holding every word (\"in quotes\" together) in titles, text, notes, comments, chat; up to 3 hits each, with links.",
     inputSchema: obj({
       query: { type: "string" },
-      type: { type: "array", items: { type: "string" }, description: "E.g. [\"doc\", \"slides\"]." },
-      folder: str("Its id or name."),
-      id: str("In one artifact: any text in its files, styles and code too."),
+      type: { type: "array", items: { type: "string" }, description: "[\"doc\", \"slides\"]" },
+      folder: { type: "string" },
+      id: str("In one, code too."),
       limit: { type: "number", description: "20; at most 100." },
     }, ["query"]),
   },
   {
     name: "restore_artifact",
-    description: "Bring an artifact back from the trash. Without id: what is in it. Only what you deleted yourself, or when the user asks.",
-    inputSchema: obj({ id: str("Its id; its trashId when it was deleted more than once.") }),
+    description: "Bring an artifact back from the trash (without id: what is there): yours, or if asked.",
+    inputSchema: obj({ id: str("Or its trashId.") }),
   },
   {
     name: "list_folders",
-    description: "The folders on the home page: id, name, parent, how many artifacts.",
+    description: "The home page's folders.",
     inputSchema: obj({}),
   },
   {
     name: "edit_folder",
-    description: "Make, rename, move or delete a folder on the home page. What is in a deleted one moves up. Delete only when the user asks.",
+    description: "Make, rename, move or delete a folder on the home page; delete only when the user asks.",
     inputSchema: obj({
       action: { type: "string", enum: ["create", "update", "delete"] },
-      folder: str("update, delete: its id or name."), name: str("create, or a new name."),
-      parent: { type: ["string", "null"], description: "The folder it goes in; null for the top." },
-      artifacts: { type: "array", items: { type: "string" }, description: "create: ids to put in it." },
+      folder: str("update, delete: id or name."), name: { type: "string" },
+      parent: { type: ["string", "null"] },
+      artifacts: { type: "array", items: { type: "string" }, description: "create: ids in it." },
     }, ["action"]),
   },
   {
     name: "organize_artifact",
-    description: "Rename an artifact (title), put it in a folder, archive it (off the home page, still found), pin it or choose its card's picture. Only when the user asks, or for what you made.",
+    description: "Rename an artifact, file it, archive, pin, or pick its card's picture: if asked, or yours.",
     inputSchema: obj({
       id: { type: "string" }, title: { type: "string" },
-      folder: { type: ["string", "null"], description: "Its id or name; null takes it out." },
+      folder: { type: ["string", "null"] },
       archived: { type: "boolean" }, pinned: { type: "boolean" },
-      thumbnail: { type: ["string", "null"], description: "The board or slide it shows; null for the usual." },
+      thumbnail: { type: ["string", "null"], description: "A board or slide; null: the usual." },
     }, ["id"]),
   },
 ];

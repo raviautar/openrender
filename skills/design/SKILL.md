@@ -7,12 +7,12 @@ description: Make or change an OpenRender design canvas (pages, phone and web bo
 
 A design is a canvas with pages. Each page holds boards (one screen or web page each, real HTML) and notes (stickies, text, arrows, shapes) around them.
 
-Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`. Write a board with `add_board`, change part of it with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `update_board`; notes with `add_note`, and `design_ops` (`note.update {id, set}`, `note.remove {id}`) once they are there. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
+Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`. Write boards and notes with `design_ops` (`board.add`, `note.add`, several in one call), change part of a board with `edit_file {id, path: "project/Home.dc.html", edits}`, or its place, title or whole html with `board.update` and `board.html`; `note.update {id, set}` and `note.remove {id}` once notes are there. After each board, `look_at {id, board}`: it shows the board and names words that are cut off or lie on others. Look at the whole page (`look_at {id}`) before you say it's done.
 
 ## Start
 
-1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `add_board`/`add_note` take a `page` id.
-2. Add boards left to right in the order a person goes through them, so the user watches the flow fill in. Leave `x` and `y` out and `add_board` puts each one 80 px right of the last board on the page.
+1. One page per flow or topic. The design starts with "Page 1"; `add_page` adds more, `rename_page {id, page, name}` renames one, with `at` it goes to another place (from 0), and `board.add` and `note.add` take a `page` id.
+2. Add boards left to right in the order a person goes through them, so the user watches the flow fill in. Leave `x` and `y` out and `board.add` puts each one 80 px right of the last board on the page.
 
 ## Boards
 
@@ -24,11 +24,11 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`.
 - `name` is the board's file name: `Home`, `Sign-up`, `Checkout-2`. Letters, digits, dot, dash, underscore. It's also what links use.
 - `title` is the name above the board ("1.1 Welcome"). It defaults to the name.
 - `interactive: true` on every board that links to another. Play starts at the first interactive board. `open_url {id, board, play: true}` gives the link that plays a board (`#play-<board>`).
-- A variant of a board: `add_board {id, name: "Home-dark", copy_of: "Home"}`, then `edit_file` what differs. `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
+- A variant of a board: `{"op": "board.add", "name": "Home-dark", "copy_of": "Home"}`, then `edit_file` what differs. `from` names another design the board is in. `add_page {id, name, copy_of}` copies a page with all that is on it. Links between the copies and their pictures come along.
 
 ### The board file
 
-You can pass just the screen's markup as `html`; `add_board` wraps it in this skeleton. Or pass the whole file:
+You can pass just the screen's markup as `html`; `board.add` wraps it in this skeleton. Or pass the whole file:
 
 ```html
 <!doctype html>
@@ -61,7 +61,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 
 ## Notes
 
-`add_note {kind, x, y, ...}`, all in canvas pixels:
+`{"op": "note.add", "note": {kind, x, y, ...}}` in `design_ops`, all in canvas pixels:
 
 - `sticky`: `text`, `w` (240, or the board's width), `size` (16), `fill`: yellow (default), gray, red, orange, green, teal, blue, purple, pink. Lines that start with `• ` become a list.
 - `title`: `text`, `size` (75), `maxW` (where it wraps). One above each row of boards, about 220 px above the row's top so it clears the board names. In canvas.json it's `kind: "title1"`; the text tool makes the same kind at size 28 with `bold: false`.
@@ -74,7 +74,7 @@ Keep the screen the size of the board's `w` and `h`. On the canvas, anything pas
 
 ## Many things at once
 
-`design_ops {id, ops}` does in one go, all or none and one undo, what the tools above do one by one, and what they can't: lining up a row, groups, what lies on top, letting go of an arrow's end.
+`design_ops {id, ops}` does it all in one go, all or none and one undo, also what has no other way: lining up a row, groups, what lies on top, letting go of an arrow's end.
 
 ```json
 [{"op": "board.update", "file": "Home", "set": {"y": 0}},
@@ -89,7 +89,7 @@ A board or a note with `locked: true` was locked by someone on purpose, and ever
 
 ## Layout
 
-- 80 px between boards in a row (`add_board` does this for you).
+- 80 px between boards in a row (`board.add` does this for you).
 - A title about 220 px above each row (its size is 75).
 - Stickies 40 px under the board they're about, as wide as the board.
 - The next row 400 px below the lowest thing in the row above, stickies included, so its title has room.
@@ -109,7 +109,7 @@ The canvas tools write these to canvas.json:
 
 - Text: `{kind: "title1", size: 28, w: 240, bold: false, text}`, maybe with `italic`, `color` and `maxW`.
 - Sticky: `{text, w: 240, size: 16}`, maybe with `fill`, `bold`, `italic` and `color`.
-- Artboard: a board `Artboard-<4 characters>.dc.html` titled "Artboard 1", "Artboard 2" and so on, with `handmade: true`. Its file is an empty white page. Asked to fill one, `update_board` it with `html` and keep its name, place and size.
+- Artboard: a board `Artboard-<4 characters>.dc.html` titled "Artboard 1", "Artboard 2" and so on, with `handmade: true`. Its file is an empty white page. Asked to fill one, give it its `html` with `board.html` and keep its name, place and size.
 - Pen: `{kind: "pen", d, x, y, w, h, css: {"stroke-width": "2"}}`, `d` relative to (`x`, `y`). Without a stroke colour it is drawn in the ink colour.
 - Rectangle and ellipse: `{kind: "rect" | "oval", x, y, w, h}`, maybe with a label: `text`, `size`, `bold`, `italic`, `ink` (its colour). Line and arrow: `{kind: "line" | "arrow", x, y, x2, y2, css: {"stroke-width": "2"}}`.
 

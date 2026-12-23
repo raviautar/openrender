@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
-import { makeTools, ToolError } from "../mcp/tools.mjs";
+import { makeTools, ToolError, TOOLS } from "../mcp/tools.mjs";
 import { exportUrl, downloaded } from "../mcp/file-tools.mjs";
 import { contentHash } from "../lib/base.mjs";
 import { duplicatePageOps, applyOps } from "../viewer/canvas-ops.js";
@@ -81,8 +81,9 @@ test("design_ops: refused before anything is written, with what an op takes", as
   await no({ op: "board.update", file: "Home", set: { x: "left" } }, /a board needs x as a number/);
   await no({ op: "note.add", note: { kind: "arrow", x: 0, y: 0, x2: 9, y2: 9, to: "b:Nope" } }, /no board Nope for to/);
   await no({ op: "page.remove", id: "p1" }, /remove_page does that/);
-  await no({ op: "board.add", file: "X" }, /add_board does that/);
-  await no({ op: "undo.step", ops: [], left: [] }, /unknown op; the ops are board\.update/);
+  await no({ op: "board.add", file: "X" }, /html is the board's markup; or give copy_of/);
+  await no({ op: "board.add", name: "Home", html: "<p>x</p>", w: 9, h: 9 }, /board Home\.dc\.html is already there/);
+  await no({ op: "undo.step", ops: [], left: [] }, /unknown op; the ops are board\.add, board\.update/);
   await no({ op: "constructor" }, /op 2 \(constructor\): unknown op/);
   await no({ op: "note.update", id: "__proto__", set: { x: 1 } }, /no note "__proto__"/);
   await no({ op: "group", ids: [a] }, /two or more/);
@@ -162,7 +163,7 @@ test("a rectangle and an oval have words, whichever tool gives them, and a colou
 test("project/canvas.json written as a file is checked as the ops are, and is no way round a lock", async () => {
   const { id, a } = await design(), path = "project/canvas.json";
   const raw = await text(id, path);
-  await refused("edit_file", { id, path, edits: [{ find: '"x": 470', replace: '"x": "oops"' }] }, /not written: board Details\.dc\.html: a board needs x as a number\. Use update_board/);
+  await refused("edit_file", { id, path, edits: [{ find: '"x": 470', replace: '"x": "oops"' }] }, /not written: board Details\.dc\.html: a board needs x as a number\. Use board\.update in design_ops/);
   await refused("edit_file", { id, path, edits: [{ find: '"text": "One"', replace: '"text": 1' }] }, /a sticky needs text|text must be text/);
   assert.equal(await text(id, path), raw);
   await ok("edit_file", { id, path, edits: [{ find: '"x": 470', replace: '"x": 480' }] });
@@ -204,10 +205,11 @@ test("deck_ops: guards and refusals", async () => {
   const { id, ids } = await deck(), fresh = connect("Other"), was = JSON.stringify(await deckOf(id));
   const no = (op, ...res) => refused("deck_ops", { id, ops: [{ op: "slide.update", slide: "1", skip: true }, op] }, /^Nothing was (done|written)/, ...res);
   await no({ op: "slide.layout", slide: "1", layout: "quote" }, /op 2 \(slide\.layout\): the slide is not empty any more: its words would be lost/);
-  await no({ op: "slide.update", slide: "2", section: "Nope" }, /no section "Nope".*section\.add makes one/);
+  await no({ op: "section.update", id: "Nope", name: "Yes" }, /no section "Nope".*section\.add makes one/);
   await no({ op: "slide.update", slide: "2", layout: "quote" }, /it has no layout\. slide\.update takes/);
   await no({ op: "slide.move", slide: "2" }, /give after or to/);
-  await no({ op: "deck.update", size: "4:3" }, /set_deck does that/);
+  await no({ op: "deck.update" }, /give size or background; the theme is project\/theme\.css/);
+  await no({ op: "slide.add" }, /add_slide does that/);
   await no({ op: "sections.set", sections: [] }, /unknown op/);
   assert.equal(JSON.stringify(await deckOf(id)), was);
   await assert.rejects(fresh.call("deck_ops", { id, ops: [{ op: "slide.html", slide: "1", html: "<p>x</p>" }] }), /isn't clear which state/);
@@ -226,8 +228,11 @@ test("update_slide takes the section away with its last slide, and set_deck take
   await ok("update_slide", { id, slide: "1", section: "" });
   assert.deepEqual((await ok("get_deck", { id })).sections, []);
   assert.equal((await ok("set_deck", { id, size: "1728x1080" })).size, "1728x1080");
-  assert.equal(T.list.find((t) => t.name === "set_deck").inputSchema.properties.size.enum, undefined);
+  assert.equal(TOOLS.find((t) => t.name === "set_deck").inputSchema.properties.size.enum, undefined);
   await refused("set_deck", { id, size: "big" }, /short side is 1080/);
+  // deck_ops does the same now, and set_deck answers to its old name.
+  assert.equal((await ok("deck_ops", { id, ops: [{ op: "deck.update", size: "4:3" }] })).size, "4:3");
+  await refused("deck_ops", { id, ops: [{ op: "deck.update", size: "big" }] }, /short side is 1080/);
 });
 
 test("copy_of: a board and a page, with their links and pictures, also from another design", async () => {

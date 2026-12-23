@@ -17,31 +17,31 @@ const id = { type: "string" };
 export const DS_TOOLS = [
   {
     name: "get_design_system",
-    description: "A design system: its README (the brand book and how to use it), its tokens, type styles, components and assets in short, and every value that was skipped, with why. Read it before you build with it.",
-    inputSchema: obj({ id }, ["id"]),
+    description: "A design system in short: README (the brand book), tokens, type styles, components, assets; read it before you build with it. path: one file of it.",
+    inputSchema: obj({ id, path: { type: "string" } }, ["id"]),
   },
   {
-    name: "read_design_system_file",
-    description: "One file of a design system, e.g. tokens.json, api/tokens.md, api/components/<Comp>.md, components/<Comp>/preview.html. A picture is shown.",
+    name: "read_design_system_file", also: "get_design_system",
+    description: "One file of a design system: tokens.json, api/components/<Comp>.md, components/<Comp>/preview.html...",
     inputSchema: obj({ id, path: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null to remove it}.\ntokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those\nREADME.md: the brand book, its rules naming tokens; other *.md files are sections\ncomponents/<Comp>/README.md (first sentence: the summary) and components/<Comp>/preview.html (line 1: <!-- @dsCard group=\"Actions\" height=88 -->); components/bundle.js (a classic script that sets window.<namespace>), bundle.css, index.d.ts, lib/*.js; components/Cover/preview.html is the cover, 960 wide and 240 to 360 high\ndesign-system.json: title, namespace, the order of groups and of what is in them\nfonts/<file>, assets/<Group>/<file>\ntokens.css, manifest.json, api/ and the README's generated part are written for you.",
+    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: with create_artifact's answer, and the design-system skill. Fix what the answer says it refused.",
     inputSchema: obj({
       id, files: { type: "object" },
       note: str("What changed, in a line."),
-      bases: { type: "object", description: "{path: base} for the files you replace. Your last reads' when left out." },
+      bases: { type: "object", description: "{path: base} of what you replace. Your last reads' when left out." },
     }, ["id", "files"]),
   },
   {
     name: "upload_design_system_asset",
-    description: "Put a font (fonts/<file>; it joins tokens.json) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
-    inputSchema: obj({ id, path: { type: "string" }, from: str("The file's path on this computer."), base64: str("Or its bytes."), family: str("A font's, when its file name doesn't say it."), base: str("To replace a file that is there: from read_design_system_file.") }, ["id", "path"]),
+    description: "Put a font (fonts/<file>) or a logo, icon or picture (assets/<Group>/<file>) in a design system.",
+    inputSchema: obj({ id, path: { type: "string" }, from: str("Its path on this computer."), base64: str("Or its bytes."), family: str("A font's."), base: { type: "string" } }, ["id", "path"]),
   },
   {
     name: "use_design_system",
-    description: "Make a design, a deck or an animation use a design system: its tokens.css loads first, so var(--name) and its type classes work. Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks. A dashboard takes one with edit_dashboard: dash/look {\"system\": {\"name\": \"<title>\", \"designSystem\": \"<id>\"}}.",
+    description: "Make a design, a deck or an animation use a design system, so var(--name) and its type classes work. Without id: the one new designs and decks start on; change that only when the user asks.",
     inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
@@ -51,11 +51,11 @@ export const DS_TOOLS = [
   },
   {
     name: "sync_design_system",
-    description: "Make a design system from a code folder on this computer (CSS variables, a Tailwind config, JSON tokens, fonts, components, logos), or bring one up to date with it. The user's edits stay; where the code changed the same thing, nothing is written and you get the list: ask the user, then call again with edits.",
+    description: "Make a design system from a code folder on this computer (CSS variables, Tailwind, tokens, fonts, components), or bring one up to date. Where the user and the code both changed a thing you get a list: ask, then call with edits.",
     inputSchema: obj({
-      folder: str("E.g. ~/code/shop/packages/ui."), title: str("Else the package's name."),
-      id: str("The one to sync; else the one made from this folder, or a new one."),
-      edits: { type: "string", enum: ["ask", "mine", "code"], description: "mine keeps the user's, code takes the code's." },
+      folder: { type: "string" }, title: { type: "string" },
+      id: str("Else the one from this folder, or new."),
+      edits: { type: "string", enum: ["ask", "mine", "code"], description: "mine: the user's; code: the code's." },
     }, ["folder"]),
   },
 ];
@@ -85,7 +85,8 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
   const there = (p, h) => `${p} is there already, and the user may have put it there (base ${h})`;
 
   const handlers = {
-    async get_design_system({ id: aid }) {
+    async get_design_system({ id: aid, path }) {
+      if (path != null) return handlers.read_design_system_file({ id: aid, path });
       const a = await dsOf(aid);
       const text = (await client.call("GET", `${base(aid)}/summary`, null, { raw: true })).toString("utf8");
       return `Design system “${a.title}” (${aid}) · ${artifactLink(aid)}\n\n${text}`;
@@ -101,13 +102,13 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
     async write_design_system({ id: aid, files, note, bases: given = {} }) {
       await dsOf(aid);
       if (!files || typeof files !== "object" || Array.isArray(files)) throw new ToolError("files is {path: text | {base64} | null}");
-      if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base read_design_system_file printed}");
+      if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base get_design_system printed for it}");
       const rel = (p) => String(p).replace(/^\.\//, "").replace(/^project\//, "");
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
       for (const p of Object.keys(files).map(rel)) bases[p] ??= seen.get(aid, `project/${p}`) ?? undefined;
       // Text files replaced with no base: fine when they aren't there, or nobody has written in this system yet.
       const unknown = Object.entries(files).filter(([p]) => bases[rel(p)] == null && TEXT_EXT.test(rel(p)) && !GENERATED(rel(p))).map(([p]) => rel(p));
-      const how = "Read it with read_design_system_file";
+      const how = "Read it with get_design_system and its path";
       if (unknown.length) {
         const now = await client.call("GET", base(aid));
         const there = new Map(now.files.filter((f) => f.text != null).map((f) => [f.path, f.text]));
@@ -158,7 +159,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const q = new URLSearchParams({ path: p, client: "mcp", as: "agent", name: agent() || "Agent", base: from, ...(family ? { family } : {}) });
       let r;
       try { r = await client.call("POST", `${base(aid)}/upload?${q}`, buf, { type: "application/octet-stream" }); } catch (e) {
-        if (isStale(e)) throw new ToolError(staleText(p, "Look at it with read_design_system_file, ask the user which one to keep", "upload_design_system_asset"));
+        if (isStale(e)) throw new ToolError(staleText(p, "Look at it with get_design_system and its path, ask the user which one to keep", "upload_design_system_asset"));
         throw e;
       }
       if (r.hashes?.[p]) seen.wrote(aid, `project/${p}`, r.hashes[p]);
