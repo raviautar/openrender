@@ -523,11 +523,104 @@ function underData(S, cells) {
   for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (rows.has(p.r) && hasContent(S.cells[a])) (rows.get(p.r) || rows.set(p.r, new Set()).get(p.r)).add(p.c); }
   return rows;
 }
-// What grew: [{kind: "formula" | "pivot", sheet, at} | {kind: "chart", title} | {kind: "table", name} | {kind: "colours",
-// range} | {kind: "name", name}], and rows: the rows taken in.
+// ---------- a column's formula in a new row
+// The formula of column c that rows r1 to r2 (new ones) take, as a spreadsheet fills a table's column: the one most of
+// the nearest rows of the block above them (and under them, for rows put in the middle) have, moved there; a row with
+// its own number or another formula doesn't stop it. lo, hi: the block's rows. plain (a block that is no table): only
+// when the formula runs through to the rows next to the new ones, and the block ends at an empty cell.
+function columnFormula(S, c, r1, r2, lo, hi, plain) {
+  const forms = new Map();
+  let n = 0;
+  const look = (k) => {
+    const x = S.cells[addr(k, c)];
+    if (!hasContent(x)) return !plain;
+    n++;
+    if (x.f) { const f = moveFormula(x.f, r1 - k, 0); if (!f.includes("#REF!")) { const o = forms.get(f) || forms.set(f, { n: 0, from: k }).get(f); o.n++; } }
+    return true;
+  };
+  for (let k = r1 - 1, i = 0; k >= lo && i < 10; k--, i++) if (!look(k)) break;
+  for (let k = r2 + 1, i = 0; k <= hi && i < 10; k++, i++) if (!look(k)) break;
+  let best = null;
+  for (const [f, o] of forms) if (!best || o.n > best.n) best = { f, ...o };
+  if (!best || best.n * 2 <= n) return null;
+  if (plain) {
+    const next = (k) => k < lo || k > hi || !hasContent(S.cells[addr(k, c)]) || moveFormula(S.cells[addr(k, c)].f || "", r1 - k, 0) === best.f;
+    if (r1 - 1 < lo || !next(r1 - 1) || !next(r2 + 1) || !S.cells[addr(r1 - 1, c)]?.f) return null;
+  }
+  return best;
+}
+// The empty cells of rows (new ones) in the columns c1 to c2 take the formula of their column (columnFormula), with
+// its format: never over what is in a cell. The cells filled, as A1 addresses.
+function fillRows(model, sid, rows, c1, c2, lo, hi, plain, R) {
+  const S = model.sheets[sid], out = [];
+  if (!S || !rows.length || rows.length > 5000) return out;
+  const sorted = [...new Set(rows)].sort((a, b) => a - b);
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    const a = sorted[i], b = sorted[j];
+    for (let c = c1; c <= Math.min(c2, c1 + 200); c++) {
+      if (sorted.slice(i, j + 1).every((r) => hasContent(S.cells[addr(r, c)]))) continue;
+      const got = columnFormula(S, c, a, b, lo, hi, plain);
+      if (!got) continue;
+      const src = S.cells[addr(got.from, c)];
+      for (let r = a; r <= b; r++) {
+        const at = addr(r, c), old = S.cells[at];
+        if (hasContent(old)) continue;
+        const cell = { ...(old || {}), f: moveFormula(got.f, r - a, 0) };
+        delete cell.v;
+        if (src.fmt && !cell.fmt) cell.fmt = src.fmt;
+        if (src.s && !cell.s) cell.s = src.s;
+        setCell(model, sid, at, cell, R);
+        out.push(at);
+      }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+// Before a write: for each row it writes, the columns that had something then.
+function rowsBefore(S, rows) {
+  const out = new Map(rows.map((r) => [r, new Set()]));
+  if (!out.size) return out;
+  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (out.has(p.r) && hasContent(S.cells[a])) out.get(p.r).add(p.c); }
+  return out;
+}
+// After a write: a row inside a table that had nothing in it, or a row put in the middle of a block, gets the formula
+// of its columns (a row right under the data gets them with the growing: growUnder).
+function fillWritten(model, sid, before, R) {
+  const S = model.sheets[sid], out = [];
+  if (!S || !before.size || before.size > 5000) return out;
+  const has = (r, c) => hasContent(S.cells[addr(r, c)]);
+  const done = new Set();
+  for (const t of S.tables || []) {
+    const g = parseRange(t.range);
+    if (!g) continue;
+    const lo = g.r1 + (t.header === false ? 0 : 1);
+    const rows = [...before].filter(([r, cols]) => r >= lo && r <= g.r2 && ![...cols].some((c) => c >= g.c1 && c <= g.c2)).map(([r]) => r)
+      .filter((r) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => g.c1 + i).some((c) => has(r, c)));
+    rows.forEach((r) => done.add(r));
+    out.push(...fillRows(model, sid, rows, g.c1, g.c2, lo, g.r2, false, R));
+  }
+  // a plain block: a row that was empty, between two rows of it
+  for (const [r, cols] of before) {
+    if (done.has(r) || cols.size || r < 1) continue;
+    const mine = Object.keys(S.cells).map(parseAddr).filter((p) => p.r === r && has(r, p.c)).map((p) => p.c);
+    if (!mine.length || !mine.some((c) => has(r - 1, c) && has(r + 1, c))) continue;
+    let a = Math.min(...mine), b = Math.max(...mine);
+    while (a > 0 && has(r - 1, a - 1) && has(r + 1, a - 1)) a--;
+    while (b < a + 200 && has(r - 1, b + 1) && has(r + 1, b + 1)) b++;
+    out.push(...fillRows(model, sid, [r], a, b, 0, MAX_ROWS - 1, true, R));
+  }
+  return out;
+}
+
+// What grew: [{kind: "formula" | "pivot", sheet, at, empty?: the rows taken in have nothing in what it reads} |
+// {kind: "chart", title} | {kind: "table", name} | {kind: "colours", range} | {kind: "name", name}], rows: the rows taken
+// in, and filled: the cells of those rows that took the formula of their column.
 function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
-  const S = model.sheets[sid], name = model.book.sheets.find((x) => x.id === sid)?.name, grew = [], taken = new Set();
-  if (!S || !name) return { grew, rows: [] };
+  const S = model.sheets[sid], name = model.book.sheets.find((x) => x.id === sid)?.name, grew = [], taken = new Set(), filled = [];
+  if (!S || !name) return { grew, rows: [], filled };
   const has = (r, c) => hasContent(S.cells[addr(r, c)]);
   const cols = (c1, c2) => Array.from({ length: Math.min(c2, c1 + 200) - c1 + 1 }, (_, i) => c1 + i);
   const above = (r, c, n = 20) => Array.from({ length: Math.min(n, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]?.v).filter((x) => x != null && x !== "");
@@ -605,13 +698,41 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
         && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
     };
     const to = (g) => endOf(...run(g));
+    // the new rows take the formula of each column: of the table they come in, or of the block above when it runs
+    // through to its last row
+    const span = (g) => Array.from({ length: to(g) - r + 1 }, (_, i) => r + i);
+    const table = (S.tables || []).map((t) => ({ t, g: parseRange(t.range) })).find(({ g }) => grows(g));
+    if (table) filled.push(...fillRows(model, sid, span(table.g), table.g.c1, table.g.c2, table.g.r1 + (table.t.header === false ? 0 : 1), r - 1, false, R));
+    else {
+      const c0 = cols(0, 200).find((c) => has(r, c) && has(r - 1, c));
+      if (c0 != null) {
+        let a = c0, b = c0, lo = r - 1;
+        while (a > 0 && has(r - 1, a - 1)) a--;
+        while (b < c0 + 200 && has(r - 1, b + 1)) b++;
+        while (lo > 0 && cols(a, b).some((c) => has(lo - 1, c))) lo--;
+        const g = { r1: lo, c1: a, r2: r - 1, c2: b };
+        const names = cols(a, b).every((c) => !has(lo, c) || (typeof S.cells[addr(lo, c)].v === "string" && !S.cells[addr(lo, c)].f));
+        if (grows(g)) filled.push(...fillRows(model, sid, span(g), a, b, names ? lo + 1 : lo, r - 1, true, R));
+      }
+    }
     const text = (t) => { const g = parseRange(t); return grows(g) ? rangeText({ ...g, r2: to(g) }) : t; };
     // own: the formula's cell on this sheet; a running total on the last row (=SUM($B$2:B5) in C5) stays
+    let read = false;
+    // something there: typed, or a formula whose cells on its own row have something (=D8*F8 with D8 empty has none yet)
+    const valueIn = (k, c) => {
+      const x = S.cells[addr(k, c)];
+      if (!hasContent(x)) return false;
+      if (!x.f) return true;
+      let mine = 0, some = false;
+      rewriteRefs(x.f, (t) => { const q = t.sheet == null ? refRange(t) : null; if (q && q.r1 === k && q.r2 === k) { mine++; for (let cc = q.c1; cc <= Math.min(q.c2, q.c1 + 50); cc++) if (cc !== c && has(k, cc)) some = true; } return undefined; });
+      return !mine || some;
+    };
     const formula = (f, here, own = null) => rewriteRefs(f, (t) => {
       if (t.kind !== "range" || String(t.sheet ?? here).toLowerCase() !== name.toLowerCase()) return undefined;
       const g = refRange(t);
       if (!grows(g)) return undefined;
       if (own && own.r === g.r2) { const [a, b] = run(g); if (own.c >= a && own.c <= b) return undefined; }
+      for (let k = r; k <= to(g) && !read; k++) for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 200) && !read; c++) read = valueIn(k, c);
       const parts = t.parts.map((x) => ({ ...x })), low = parts[0].r <= parts[1].r ? parts[1] : parts[0];
       low.r = to(g);
       return refTokenText({ ...t, parts });
@@ -624,8 +745,9 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
         if (!cell.f || (mark && !cell.f.includes(mark))) continue;
         const p = x.id === sid ? parseAddr(a) : null;
         if (p && p.r >= r && p.r <= (reach ?? r)) continue;
+        read = false;
         const f = formula(cell.f, x.name, p);
-        if (f !== cell.f) { setCell(model, x.id, a, { ...cell, f }, R); grew.push({ kind: /^=\s*PIVOT\(/i.test(f) ? "pivot" : "formula", sheet: x.name, at: a }); }
+        if (f !== cell.f) { setCell(model, x.id, a, { ...cell, f }, R); grew.push({ kind: /^=\s*PIVOT\(/i.test(f) ? "pivot" : "formula", sheet: x.name, at: a, ...(read ? {} : { empty: true }) }); }
       }
     }
     const tables = (S.tables || []).map((t) => { const g = parseRange(t.range); return grows(g) ? { ...t, range: rangeText({ ...g, r2: to(g) }) } : t; });
@@ -642,7 +764,7 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
     if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
     if (grew.length > had) for (let k = r; k <= (reach ?? endOf(0, 200)); k++) taken.add(k);
   }
-  return { grew, rows: [...taken].sort((a, b) => a - b) };
+  return { grew, rows: [...taken].sort((a, b) => a - b), filled };
 }
 // A row of totals at r in the columns c1 to c2, for what makes a table of a block: a word for a total or a summary in it, or
 // a formula that sums up the rows above it and reads nothing of its own row.
@@ -667,7 +789,7 @@ function growOrSay(model, sid, op, rows, written, R) {
   if (!rows) return {};
   if (op.grow === false) return { grow: { rows: [...rows].map(([r, cols]) => [r, cols ? [...cols] : null]), written: [...written] } };
   const g = growUnder(model, sid, rows, R, written);
-  return g.grew.length ? g : {};
+  return g.grew.length ? g : g.filled.length ? { filled: g.filled } : {};
 }
 
 // ---------- shifting everything that names rows or columns
@@ -1437,6 +1559,7 @@ const OPS = {
     const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
     const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
+    const before = op.values.length <= 5000 && !op.raw ? rowsBefore(S, op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
@@ -1446,7 +1569,9 @@ const OPS = {
       if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
+    const filled = fillWritten(model, s.id, before, R);
     const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))), R);
+    if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
   },
 
@@ -1644,6 +1769,7 @@ const OPS = {
     // copied (not cut) under the data: as if typed there
     const toList = op.cut ? [] : toRows || Array.from({ length: TH }, (_, i) => tg.r1 + i);
     const under = toList.length && toList.length * TW <= 50000 ? underData(model.sheets[s.id], toList.flatMap((r) => Array.from({ length: TW }, (_, i) => [r, tg.c1 + i]))) : null;
+    const before = toList.length <= 5000 ? rowsBefore(model.sheets[s.id], toList) : new Map();
     for (let r = 0; r < (toRows ? toRows.length : TH); r++) for (let c = 0; c < TW; c++) {
       const tr = toRows ? toRows[r] : tg.r1 + r, tc = tg.c1 + c;
       if (tr >= MAX_ROWS || tc >= MAX_COLS) continue;
@@ -1653,7 +1779,9 @@ const OPS = {
       if (shown) { const own = model.sheets[s.id].cells[addr(tr, tc)]?.fmt; cell = shown[r % H][c % W]; if (cell && own) cell = { ...cell, fmt: own }; }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
+    const filled = fillWritten(model, s.id, before, R);
     const more = growOrSay(model, s.id, op, under, new Set(toList), R);
+    if (filled.length) more.filled = [...filled, ...(more.filled || [])];
     if (toRows) return { sheet: s.id, range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }), ...more };
     return { sheet: s.id, range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }), ...more };
   },
@@ -1847,7 +1975,15 @@ const OPS = {
     R.meta(s.id);
     if (op.range != null) {
       const g = rangeOf(op.range), was = op.grow ? parseRange(t.range) : null;      // grow: two people typing under it, the longer one stays
+      const old = parseRange(t.range);
       t.range = rangeText(was ? { r1: Math.min(g.r1, was.r1), c1: Math.min(g.c1, was.c1), r2: Math.max(g.r2, was.r2), c2: Math.max(g.c2, was.c2) } : g);
+      // rows typed under it come in with the formula of each of its columns
+      const now = parseRange(t.range);
+      if (old && now.r2 > old.r2 && now.r1 === old.r1 && now.r2 - old.r2 <= 5000) {
+        const rows = Array.from({ length: now.r2 - old.r2 }, (_, i) => old.r2 + 1 + i).filter((r) => Array.from({ length: now.c2 - now.c1 + 1 }, (_, i) => now.c1 + i).some((c) => hasContent(S.cells[addr(r, c)])));
+        const filled = fillRows(model, s.id, rows, now.c1, now.c2, now.r1 + (t.header === false ? 0 : 1), old.r2, false, R);
+        if (filled.length) return { id: t.id, filled };
+      }
     }
     if (op.name !== undefined) { if (op.name) t.name = String(op.name).slice(0, 80); else delete t.name; }
     if (op.name || op.header !== undefined) { if (t.auto) { delete t.auto; t.own = true; } }

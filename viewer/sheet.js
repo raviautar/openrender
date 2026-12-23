@@ -362,19 +362,25 @@ export async function startSheet(A, ctx) {
     if (!ops.length) return;
     const top = U.undo.at(-1), out = apply(ops);
     if (U.undo.at(-1) !== top) U.undo.at(-1).grow = true;
-    const grew = (out?.results || []).filter((r) => r?.grew?.length);
-    if (grew.length) undoToast(grewText(grew));
+    const grew = (out?.results || []).filter((r) => r?.grew?.length || r?.filled?.length), said = grew.length ? grewText(grew) : "";
+    if (said) undoToast(said);
   }
+  // "F8 and G8 take the formula of their column. Row 8 counts in K1 and the table now.": a sum is named only when the
+  // row has something in what it reads
   function grewText(list) {
-    const rows = [...new Set(list.flatMap((r) => r.rows))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
+    const rows = [...new Set(list.flatMap((r) => r.rows || []))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
+    const filled = list.flatMap((r) => r.filled || []);
+    const both = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0]);
+    const took = filled.length ? `${filled.length > 4 ? `${filled.slice(0, 3).join(", ")} and ${filled.length - 3} more cells take` : `${both(filled)} ${filled.length > 1 ? "take" : "takes"}`} the formula of ${filled.length > 1 ? "their column" : "its column"}.` : "";
     const cells = [], what = [];
-    for (const g of list.flatMap((r) => r.grew)) {
+    for (const g of list.flatMap((r) => r.grew || [])) {
+      if (g.empty) continue;
       if (g.kind === "formula") cells.push(g.sheet === here ? g.at : `${g.sheet}!${g.at}`);
       else what.push(g.kind === "pivot" ? "the pivot table" : g.kind === "chart" ? "the chart" : g.kind === "table" ? "the table" : g.kind === "colours" ? "the colours" : `the name ${g.name}`);
     }
     const parts = [...(cells.length ? [cells.length > 3 ? `${cells.slice(0, 2).join(", ")} and ${cells.length - 2} more formulas` : cells.join(", ")] : []), ...new Set(what)];
-    const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
-    return `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${said} now.`;
+    const counts = parts.length && rows.length ? `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${both(parts)} now.` : "";
+    return [took, counts].filter(Boolean).join(" ");
   }
   // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
   // none was
@@ -477,7 +483,7 @@ export async function startSheet(A, ctx) {
     // said, not left to a total that quietly goes back
     const ops = batches.flatMap((b) => b.ops || []);
     if (Array.isArray(r.results) && r.results.length === ops.length) ops.forEach((o, i) => {
-      if (o.op !== "ranges.grow" || r.results[i]?.grew?.length || r.repeated) return;
+      if (o.op !== "ranges.grow" || r.results[i]?.grew?.length || r.results[i]?.filled?.length || r.repeated) return;
       const rows = (o.rows || []).map(([k]) => k + 1);
       if (rows.length) toast(`${rows.length > 1 ? `Rows ${rows.join(", ")} aren't` : `Row ${rows[0]} isn't`} counted in the totals after all: the rows around ${rows.length > 1 ? "them" : "it"} changed before ${rows.length > 1 ? "they were" : "it was"} saved. Check the totals.`, { error: true, ms: 12000 });
     });
