@@ -953,8 +953,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         const writing = new Set((ch?.writing || []).map((w) => w.change));
         const c = changes.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && lately(x.at) && (x.agent.name !== me || writing.has(x.id)));
         if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${ago(c.at)} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
-        // A person who changed it since this connection last did.
-        const mine = changes.find((x) => x.mine)?.at, v = (await client.call("GET", `/api/artifacts/${enc(a)}/versions`).catch(() => null)) || [];
+        // A person who changed it since this agent last did, on this connection or before it reconnected.
+        const mine = changes.find((x) => x.mine || x.agent.kind === "agent" && x.agent.name === me && !writing.has(x.id))?.at, v = (await client.call("GET", `/api/artifacts/${enc(a)}/versions`).catch(() => null)) || [];
         const p = Array.isArray(v) && v.find((x) => x.author?.kind === "person" && x.changes !== "First version" && lately(x.at) && (!mine || Date.parse(x.at) > Date.parse(mine)));
         if (p) busy.push(`${p.author.name === "You" ? "The user" : p.author.name} changed ${a} ${ago(p.at)} s ago (${p.changes || "something"}): read what you change again first.`);
       }

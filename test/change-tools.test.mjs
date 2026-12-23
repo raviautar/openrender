@@ -285,6 +285,12 @@ test("everything an agent did today is one call, and comments another agent is b
   await http("POST", `/api/artifacts/${id}/canvas/ops`, { ops: [{ op: "board.update", file: "Home.dc.html", set: { title: "Start" } }] });
   const now = (await again.run("list_comments", { id })).map((c) => c.text).join("\n");
   assert.match(now, /The user changed .* s ago \(.*\): read what you change again first/, now);
+  // Once this agent has changed it after the person, on another connection, the person's change is old news to it.
+  clock += 1000;
+  await T.call("add_board", { id, name: "After", html: "<h1>A</h1>", w: 390, h: 844 });
+  clock += 10000;
+  const third = (await makeTools({ client, link: (p) => p, agent: () => name }).run("list_comments", { id })).map((c) => c.text).join("\n");
+  assert.doesNotMatch(third, /The user changed|is changing/, third);
   await assert.rejects(other.call("add_board", { id, name: "home", html: "x", w: 1, h: 1 }), /it is somebody's: look at it first/);
   // edits that no longer fit say why
   const path = "project/Home.dc.html";
