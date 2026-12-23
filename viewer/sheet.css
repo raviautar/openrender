@@ -352,3 +352,6 @@ body.sx-moving .sg-scroll { cursor: grabbing !important; }
   .sx-who button { min-height: 36px; }
   .sx-views { min-height: 36px; max-width: 130px; }
 }
+
+/* Held sideways while typing, the formula bar sits in the strip the keyboard leaves (top set from the page). */
+body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }

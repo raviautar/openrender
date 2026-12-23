@@ -839,19 +839,19 @@ export async function startSheet(A, ctx) {
     const b = grid.cellBox(r, c), under = grid.canvas.getBoundingClientRect().top + b.y + b.h - innerHeight * 0.45;
     if (under > 0) { sc.scrollTop += Math.min(under, Math.max(0, b.y - 60)); grid.layout(); }
   }
-  // Once the keyboard is up (held sideways it leaves a strip of the page above it), the cell being typed in is moved
-  // into what still shows, clear of the keyboard and its bar.
+  // Held sideways, the keyboard and its bar leave a strip of the page too low for the grid: the formula bar, with the
+  // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes.
+  const subbar = $(".subbar");
   function inKeyboardView() {
     const E = G.editing, vv = window.visualViewport;
-    if (!E || E.sid !== G.sid || !vv || !touchOnly() || ed.hidden || vv.height > innerHeight * 0.8) return;
-    const r = ed.getBoundingClientRect(), top = vv.offsetTop + 4, bottom = vv.offsetTop + vv.height - 4;
-    const by = r.bottom > bottom ? Math.min(r.bottom - bottom, r.top - top) : r.top < top ? r.top - top : 0;
-    if (!by) return;
-    const was = sc.scrollTop;
-    sc.scrollTop = Math.max(0, was + by);
-    if (sc.scrollTop !== was) { grid.layout(); placeEditor(); }
+    const on = !!(E && E.sid === G.sid && vv && touchOnly() && !ed.hidden && vv.height < 160 && vv.height < innerHeight * 0.8);
+    subbar.classList.toggle("sx-pinned", on);
+    subbar.style.top = on ? vv.offsetTop + "px" : "";
   }
-  for (const t of ["resize", "scroll"]) window.visualViewport?.addEventListener(t, () => requestAnimationFrame(inKeyboardView));
+  // iOS tells of the keyboard before its last numbers are in: looked at again once it has settled
+  let kbLater = null;
+  const keyboardMoved = () => { requestAnimationFrame(inKeyboardView); clearTimeout(kbLater); kbLater = setTimeout(inKeyboardView, 400); };
+  for (const t of ["resize", "scroll"]) { window.visualViewport?.addEventListener(t, keyboardMoved); addEventListener(t, keyboardMoved); }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
@@ -865,6 +865,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = false;
     if (touchOnly()) aboveKeyboard(r, c);
     placeEditor();
+    inKeyboardView();
     const target = from === "bar" ? inputEl : edText;
     target.focus();
     const n = caretEnd ? start.length : 0;
@@ -947,6 +948,12 @@ export async function startSheet(A, ctx) {
   }
   edText.addEventListener("input", () => onEditInput(edText));
   inputEl.addEventListener("input", () => onEditInput(inputEl));
+  // On a phone the keyboard's Done (or a tap outside) takes the focus away and the keyboard down: what was typed is
+  // saved then, as Enter would. Focus going to the cell or the formula bar, or a formula being written, keeps it open.
+  for (const el of [edText, inputEl]) el.addEventListener("blur", () => setTimeout(() => {
+    const E = G.editing, a = document.activeElement;
+    if (E && !E.formula && touchOnly() && a !== edText && a !== inputEl) commitEdit();
+  }, 250));
   inputEl.addEventListener("scroll", () => { hlEl.scrollLeft = inputEl.scrollLeft; });
   inputEl.addEventListener("focus", () => {
     if (G.editing) { G.editing.from = "bar"; return; }
@@ -1086,6 +1093,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
+    inKeyboardView();
     // a formula finished on the tab it pointed at: back to its own first
     if (E.sid !== G.sid && G.model.sheets[E.sid]) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     let ok = true;
@@ -1129,6 +1137,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
+    inKeyboardView();
     if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     grid.schedule();
