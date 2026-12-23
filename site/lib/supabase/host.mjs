@@ -25,6 +25,7 @@ import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
 import { appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
 import { viewerVersion } from "../../../lib/viewer-version.mjs";
+import { madeSince, MADE_MAX } from "../../../lib/made.mjs";
 
 export { TRASH_DAYS };
 
@@ -1112,6 +1113,30 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return out;
   }
 
+  // What the person's agents made since then (lib/made.mjs), from the rows: those made after it whose artifact.json names
+  // an agent session. Asked by an open page each time it reads again (every few seconds while it is shown), so it is
+  // one narrow query. Times are the database's own (created_at), not this instance's clock: without since, now is when
+  // the person's newest render was made; after, the newest one read.
+  async function madeLately(supabase, user, since) {
+    const t = Date.parse(since || "");
+    if (!Number.isFinite(t)) {
+      const { data, error } = await supabase.from("renders").select("created_at").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1);
+      if (error) throw new HostError(502, error.message);
+      return { now: data[0]?.created_at || new Date(0).toISOString(), made: [] };
+    }
+    const at = new Date(t).toISOString();
+    const { data, error } = await supabase.from("renders").select('id, kind, title, created_at, meta:content->files->>"artifact.json"')
+      .eq("owner_id", user.id).is("deleted_at", null).gt("created_at", at).ilike('content->files->>"artifact.json"', '%"session": "%')
+      .order("created_at", { ascending: true }).limit(MADE_MAX);
+    if (error) throw new HostError(502, error.message);
+    const made = madeSince(new Date(0).toISOString(), data.map((r) => {
+      let m = {};
+      try { m = JSON.parse(r.meta || "{}") || {}; } catch {}
+      return { id: r.id, type: r.kind, title: r.title, createdAt: r.created_at, ...(typeof m.session === "string" ? { session: m.session } : {}), ...(typeof m.agent === "string" ? { agent: m.agent } : {}) };
+    })).made;
+    return { now: data.at(-1)?.created_at || at, made };
+  }
+
   // The trash, last deleted first: what can still come back, and the day it goes for good.
   async function trashed(supabase, user) {
     if (user) await purgeOld(supabase, user).catch((e) => console.error("renders: purge", e.message));
@@ -1211,13 +1236,13 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
   // designSystem: the one a design or a deck starts on, null for none; left out, the person's default.
   // madeIn: the agent conversation it is made in (x-openrender-made-in, for its Related list), when an agent makes it.
-  async function create(supabase, user, { kind, title, designSystem, madeIn = null } = {}) {
+  async function create(supabase, user, { kind, title, designSystem, madeIn = null, agent = null } = {}) {
     const p = await personOf(user);
     if (designSystem === undefined && (kind === "design" || kind === "slides")) {
       designSystem = await defaults.get(supabase, user).then((d) => d.designSystem?.id ?? null, (e) => { console.error("renders: default", e.message); return null; });
     }
     if (designSystem) await loadAlso(supabase, user, p, designSystem);
-    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }) })));
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
@@ -1623,12 +1648,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         try { b = JSON.parse(body?.toString() || "null"); } catch {}
         return jsonOut(200, await defaults.set(supabase, user, b));
       }
+      if (p === "/api/made") {
+        if (method !== "GET" && method !== "HEAD") return jsonOut(405, { error: "use GET" });
+        return jsonOut(200, await madeLately(supabase, user, u.searchParams.get("since")));
+      }
       if (p === "/api/artifacts") {
         if (method === "GET") return jsonOut(200, await list(supabase, user));
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
-          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, madeIn: h["x-openrender-made-in"] }));
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"] }));
         }
         return jsonOut(405, { error: "use GET or POST" });
       }
