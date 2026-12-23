@@ -6,7 +6,7 @@
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom, subSpot } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
-import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
@@ -828,12 +828,21 @@ export function createMenus(X) {
     ];
     openMenu(null, items, { x, y });
   }
+  // A column's own block is sorted: its table, or the columns filled beside it up to an empty one. What stands beside
+  // it across an empty column (a total, a note, the numbers of a chart) neither moves nor keeps a row of it in place.
   function sortSheet(c, desc) {
     const S = G.sheet();
     const b = G.engine.bounds(G.sid);
     const fr = S.frozen?.rows || 0;
     if (b.rows <= fr + 1) return;
-    sortRows({ r1: fr, c1: 0, r2: b.rows - 1, c2: Math.max(0, b.cols - 1) }, [{ col: colName(c), desc }]);
+    const t = (S.tables || []).map((x) => ({ x, g: parseRange(x.range) })).find(({ g }) => g && c >= g.c1 && c <= g.c2 && g.r2 >= fr);
+    if (t) { sortRows({ r1: Math.max(fr, t.g.r1 + (t.x.header === false ? 0 : 1)), c1: t.g.c1, r2: t.g.r2, c2: t.g.c2 }, [{ col: colName(c), desc }]); return; }
+    const filled = new Set();
+    for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (p && p.r >= Math.max(0, fr - 1) && S.cells[a] && (S.cells[a].f || (S.cells[a].v != null && S.cells[a].v !== ""))) filled.add(p.c); }
+    let c1 = c, c2 = c;
+    while (c1 > 0 && filled.has(c1 - 1)) c1--;
+    while (c2 < b.cols - 1 && filled.has(c2 + 1)) c2++;
+    sortRows({ r1: fr, c1, r2: b.rows - 1, c2 }, [{ col: colName(c), desc }]);
   }
 
   // ---------- tables
