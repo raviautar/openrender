@@ -56,7 +56,7 @@ export function Footer({ plain = false }: { plain?: boolean } = {}) {
         )}
         <div className="footer-base">
           <nav aria-label="Legal">
-            <span>© 2026 OpenRender · MIT licence</span>
+            <span>© 2026 OpenRender · MIT licence · Product names and logos belong to their makers</span>
             {legal.map((l) => (
               <Link key={l.href} href={l.href}>
                 {l.label}

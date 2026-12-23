@@ -3,6 +3,7 @@ import { HomeHero } from "@/components/HomeHero";
 import { CtaLink } from "@/components/Swap";
 import { BigMark } from "@/components/Logo";
 import { AccountGone } from "@/components/AccountGone";
+import { AgentLogos } from "@/components/AgentLogos";
 import { posts } from "@/lib/posts";
 import { GITHUB } from "@/lib/site";
 
@@ -35,7 +36,8 @@ export default function Home() {
       {/* ---------- connect ---------- */}
       <section className="hm-sec hm-col">
         <h2 className="hm-h2">Connect your agent</h2>
-        <p>Works with Claude Code and any other agent that speaks MCP. Scripts can use the CLI or plain HTTP.</p>
+        <p>Works with agents that speak MCP. Scripts can use the CLI or plain HTTP.</p>
+        <AgentLogos />
         <pre className="hm-code hm-code-light" aria-label="Connect Claude Code to hosted OpenRender">
           <code>
             <span className="hm-code-note"># Claude Code, with a token from your Connect page</span>
