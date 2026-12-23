@@ -333,7 +333,7 @@ test("an earlier version says what was added and what was removed", async () => 
   const get = globalThis.fetch;
   globalThis.fetch = async (u, o) => (/versions\/v1/.test(u) ? { ok: true, status: 200, json: async () => ({ tabs: [{ id: "t1", title: "One" }], md: { t1: "New\n" }, previous: { md: { t1: "Old\n" } } }) } : /versions$/.test(u) ? { ok: true, status: 200, json: async () => [{ id: "v1", at: new Date().toISOString(), author: CLAUDE }] } : get(u, o));
   await p.openHistory();
-  assert.match((await heard(() => $(".dp-item.ver").click())).join(), /added or changed, 1 removed/);
+  assert.match((await heard(() => $(".dp-item.ver").click())).join(), /1 added, 1 removed since the version before/);
   assert.match($(".doc-version").textContent, /Added: New/);
   assert.match($(".doc-version").textContent, /Removed: Old/);
 });
