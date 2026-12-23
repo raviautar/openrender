@@ -23,7 +23,7 @@ import { say, openDialogOrMenu } from "./ui.js";
 import { pressed } from "./keys.js";
 import { createSpeaker } from "./walk.js";
 
-const AREAS = [".topbar, .subbar", "#slide-strip", "#stage, .mo-view", "#float-bar, #el-bar", "#slide-notes, .mo-time", "#side-panel, .mo-props", "#toolbar, #zoom, .wb-pop, .mo-bar", ".c-card", "#comments-panel", "#chat-panel", "#slide-grid", ".deck-imported"];
+const AREAS = [".topbar, .subbar", "#slide-strip", "#stage, .mo-view", "#float-bar, #el-bar", "#slide-notes, .mo-time", "#side-panel, .mo-props", "#toolbar, #zoom, .wb-pop, .mo-bar", ".c-card", "#comments-panel", "#chat-panel", "#slide-grid", ".deck-imported, .deck-from-doc"];
 const OWN = [3, AREAS.length - 1];      // areas that stand on the stage and are areas of their own: the bars, a deck's import line
 const POPS = ".pop, .wb-pop, .layout-pop, #zoom-menu";
 const BARS = "#toolbar, #float-bar, #el-bar";

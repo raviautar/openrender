@@ -1282,6 +1282,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (from && /^[\w-]{1,40}$/.test(from)) scan(read(`.dash-history/${from}.json`), "artifact");
       scan(sent, "artifact");
     }
+    // A deck made from a doc sees what changed in the doc (lib/turn-into.mjs docChanges): the doc too.
+    if (/\/deck\/doc\/?(\?|$)/.test(url)) { const doc = /"doc"\s*:\s*"([A-Za-z0-9][A-Za-z0-9._-]{0,63})"/.exec(read(".from-doc.json"))?.[1]; if (doc) out.add(doc); }
     out.delete(id);
     return [...out];
   }
