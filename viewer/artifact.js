@@ -724,7 +724,7 @@ let metaTimer = null;
 
 let systemId = null, systemTimer = null;
 function systemSoon(ms = 120) {
-  if (!["design", "slides", "motion", "code"].includes(A.type)) return;
+  if (!["design", "slides", "motion", "code", "whiteboard"].includes(A.type)) return;
   clearTimeout(systemTimer);
   systemTimer = setTimeout(pushSystem, ms);
 }
@@ -773,7 +773,7 @@ function onEvent(evt) {
     // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
     if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
-      if (["design", "slides", "motion", "code"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      if (["design", "slides", "motion", "code", "whiteboard"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
       return;

@@ -42,7 +42,7 @@ test("a design and a deck start on the design system asked for, also on an insta
   }
   const n = w.db.rows.length;
   assert.match((await a.call("POST", "/api/artifacts", { type: "design", designSystem: "nope" }, two)).body.error, /no design system nope/);
-  assert.match((await a.call("POST", "/api/artifacts", { type: "doc", designSystem: sys }, two)).body.error, /goes with a design, slides or an animation/);
+  assert.match((await a.call("POST", "/api/artifacts", { type: "doc", designSystem: sys }, two)).body.error, /goes with a design, slides, a whiteboard, an animation or a web page/);
   assert.equal(w.db.rows.length, n, "nothing half made");
 });
 
