@@ -12,7 +12,6 @@ export default function Local() {
     <>
       <PageHero
         hero={{
-          eyebrow: "OpenRender · local",
           title: "Run it locally",
           sub: "One Node process on 127.0.0.1. No account and no npm dependencies. Every render is a folder of plain files you can read, diff and back up.",
           primary: { label: "Install guide", href: "/install" },
@@ -23,15 +22,15 @@ export default function Local() {
       />
       <Blocks
         blocks={[
-          { type: "code", eyebrow: "From a clone", title: "Three commands", body: "Then open localhost:4321. The install guide has the lines that connect Claude Code or Codex to it.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs" },
+          { type: "code", title: "Three commands", body: "Then open localhost:4321. The install guide has the lines that connect Claude Code or Codex to it.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs" },
           {
             type: "grid",
             title: "What you get",
             cols: 3,
             items: [
-              { icon: "file", title: "Plain files", body: "JSON, HTML and Markdown under ~/.openrender/data." },
-              { icon: "plug", title: "Any MCP client", body: "The MCP server is mcp/server.mjs. Scripts can use the CLI or plain HTTP." },
-              { icon: "lock", title: "Stays on your machine", body: "It binds to 127.0.0.1 only. No telemetry." },
+              { title: "Plain files", body: "JSON, HTML and Markdown under ~/.openrender/data." },
+              { title: "Any MCP client", body: "The MCP server is mcp/server.mjs. Scripts can use the CLI or plain HTTP." },
+              { title: "Stays on your machine", body: "It binds to 127.0.0.1 only. No telemetry." },
             ],
           },
           { type: "compare", title: "Hosted or local", cols: ["Hosted", "Local"], rows: [

@@ -102,11 +102,12 @@ export function Connect({ mcpUrl, initial }: { mcpUrl: string; initial: Token[] 
             OpenRender&apos;s address for agents (its MCP server) is <code>{mcpUrl}</code>. {made ? "Your new token is filled in below." : "Make a token first and it's filled in below."}
           </p>
           <Snippet label="Claude Code" text={c.claude} />
-          <Snippet label="Cursor, Windsurf and other agents that use MCP (in mcp.json)" text={c.json} />
+          <Snippet label="Codex (it reads the token from OPENRENDER_TOKEN, so set that wherever Codex runs)" text={c.codex} />
           <Snippet
             label={<>Claude Desktop (claude_desktop_config.json: on a Mac in ~/Library/Application Support/Claude, on Windows in %APPDATA%\Claude)</>}
             text={c.desktop}
           />
+          <Snippet label="Grok Build, Devin Desktop and other agents that use MCP (most take an HTTP server in this shape)" text={c.json} />
           <p className="app-sub app-sub-tight">Then ask it for a design or a doc. It gives you a link that opens here.</p>
         </section>
       </div>

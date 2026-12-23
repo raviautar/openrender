@@ -35,7 +35,7 @@ export const pages: Record<string, Page> = {
     title: "Install guide",
     agent: true,
     description: "Connect your agent to OpenRender, hosted or on your own machine.",
-    hero: { eyebrow: "Install guide", title: "Connect your agent", sub: "Hosted: make a token and add one MCP server. Local: Node 20 or later and a clone of the repo.", primary: connect, secondary: local },
+    hero: { title: "Connect your agent", sub: "Hosted: make a token and add one MCP server. Local: Node 20 or later and a clone of the repo.", primary: connect, secondary: local },
     blocks: [
       { type: "rows", rows: [
         { eyebrow: "Hosted · 1", title: "Make a token", body: "Sign in and open Connect your agent. The token acts as you and reaches only your renders.", link: { label: "Open Connect your agent", href: "/signup?next=/connect" } },
@@ -62,29 +62,29 @@ export const pages: Record<string, Page> = {
     title: "Docs",
     agent: true,
     description: "OpenRender documentation: hosted MCP, local MCP, the CLI and the HTTP API.",
-    hero: { eyebrow: "Docs", title: "Docs", sub: "Four ways to drive OpenRender. The full reference is in the repo, next to the code.", primary: { label: "Open on GitHub", href: GITHUB }, secondary: { label: "Install guide", href: "/install" } },
+    hero: { title: "Docs", sub: "Four ways to drive OpenRender. The full reference is in the repo, next to the code.", primary: { label: "Open on GitHub", href: GITHUB }, secondary: { label: "Install guide", href: "/install" } },
     blocks: [
       { type: "grid", cols: 4, title: "Ways in", items: [
-        { icon: "cloud", title: "Hosted MCP", body: "Your agent talks to /api/mcp with a token from Connect your agent.", href: "/install" },
-        { icon: "plug", title: "Local MCP", body: "node mcp/server.mjs, or the Claude Code plugin, on port 4321.", href: `${GITHUB}#readme` },
-        { icon: "terminal", title: "CLI", body: "node bin/openrender.mjs help. OPENRENDER_URL points it at another server.", href: `${GITHUB}/blob/main/bin/openrender.mjs` },
-        { icon: "code", title: "HTTP", body: "One route per kind for edits, applied in order, all or nothing.", href: `${GITHUB}/blob/main/lib/http.mjs` },
+        { title: "Hosted MCP", body: "Your agent talks to /api/mcp with a token from Connect your agent.", href: "/install" },
+        { title: "Local MCP", body: "node mcp/server.mjs, or the Claude Code plugin, on port 4321.", href: `${GITHUB}#readme` },
+        { title: "CLI", body: "node bin/openrender.mjs help. OPENRENDER_URL points it at another server.", href: `${GITHUB}/blob/main/bin/openrender.mjs` },
+        { title: "HTTP", body: "One route per kind for edits, applied in order, all or nothing.", href: `${GITHUB}/blob/main/lib/http.mjs` },
       ] },
       { type: "grid", cols: 3, title: "Also", items: [
-        { icon: "layers", title: "Agent skill", body: "What your agent reads first: the loop, and the tools for each kind.", href: `${GITHUB}/blob/main/skills/openrender/SKILL.md` },
-        { icon: "chart", title: "Dashboard data", body: "Dashboards read from a file, a sheet, a web address or, on your own machine, a SQLite database.", href: `${GITHUB}/blob/main/lib/dash-sources.mjs` },
-        { icon: "history", title: "What's new", body: "What changed, newest first.", href: "/whats-new" },
+        { title: "Agent skill", body: "What your agent reads first: the loop, and the tools for each kind.", href: `${GITHUB}/blob/main/skills/openrender/SKILL.md` },
+        { title: "Dashboard data", body: "Dashboards read from a file, a sheet, a web address or, on your own machine, a SQLite database.", href: `${GITHUB}/blob/main/lib/dash-sources.mjs` },
+        { title: "What's new", body: "What changed, newest first.", href: "/whats-new" },
       ] },
     ],
   },
   support: {
     title: "Support",
     description: "Get help with OpenRender.",
-    hero: { eyebrow: "Support", title: "Support", sub: "Check the docs first. For a bug or a question they don't answer, open an issue on GitHub." },
+    hero: { title: "Support", sub: "Check the docs first. For a bug or a question they don't answer, open an issue on GitHub." },
     blocks: [
       { type: "grid", cols: 2, title: "Where to look", items: [
-        { icon: "book", title: "Docs", body: "Setup, the tools, and every kind of render.", href: "/docs" },
-        { icon: "github", title: "GitHub issues", body: "Bugs and requests, in the open.", href: `${GITHUB}/issues` },
+        { title: "Docs", body: "Setup, the tools, and every kind of render.", href: "/docs" },
+        { title: "GitHub issues", body: "Bugs and requests, in the open.", href: `${GITHUB}/issues` },
       ] },
       { type: "faq", items: [
         { q: "I can't sign in.", a: "Ask for a new sign-in link and use the newest one: a link works once, within the hour. Still stuck? Open an issue on GitHub. There's no password." },
@@ -97,7 +97,7 @@ export const pages: Record<string, Page> = {
   security: {
     title: "Report a security issue",
     description: "How to report a vulnerability in OpenRender.",
-    hero: { eyebrow: "Security", title: "Report a security issue", sub: "Please report it privately first, through GitHub." },
+    hero: { title: "Report a security issue", sub: "Please report it privately first, through GitHub." },
     blocks: [
       { type: "prose", html: `<h2>How to report</h2><p>Open a private security advisory on <a href="${GITHUB}/security/advisories/new">GitHub</a>. Say what you found, how to reproduce it and what someone could do with it.</p><h2>In scope</h2><ul><li>This website and the hosted renders</li><li>The OpenRender server, MCP server and CLI</li><li>Anything that lets one account read or change another account's renders</li></ul><h2>What we ask</h2><p>Don't touch other people's data, don't try to take the service down, and give us time to fix it before you publish. We credit reporters in the release notes if they want.</p>` },
     ],
@@ -107,7 +107,7 @@ export const pages: Record<string, Page> = {
   about: {
     title: "About",
     description: "What OpenRender is and who makes it.",
-    hero: { eyebrow: "About", title: "About OpenRender", sub: "Open source (MIT) designs, whiteboards, docs, slides, sheets and dashboards that your coding agent reads and writes over MCP. It works like Claude Artifacts, with any agent.", primary: { label: "Code on GitHub", href: GITHUB }, secondary: { label: "Read the story", href: STORY } },
+    hero: { title: "About OpenRender", sub: "Open source (MIT) designs, whiteboards, docs, slides, sheets and dashboards that your coding agent reads and writes over MCP. It works like Claude Artifacts, with any agent.", primary: { label: "Code on GitHub", href: GITHUB }, secondary: { label: "Read the story", href: STORY } },
     blocks: [
       { type: "prose", html: `<h2>Who makes it</h2><p><a href="https://ravilution.ai">Ravi Autar</a>, with Claude agents writing most of the code.</p><h2>Contributing</h2><p>Issues and pull requests are welcome on <a href="${GITHUB}">GitHub</a>. It needs Node 20 or later and has no npm dependencies; <code>npm test</code> runs the tests.</p><h2>Screenshots</h2><p>The screenshots on this site are OpenRender itself. They're in <a href="${GITHUB}/tree/main/docs/media">docs/media</a> in the repo.</p>` },
     ],
@@ -117,7 +117,7 @@ export const pages: Record<string, Page> = {
   privacy: {
     title: "Privacy",
     description: "What the hosted OpenRender service keeps, and what it never does.",
-    hero: { eyebrow: "Privacy & security", title: "Privacy", sub: "Last updated 17 December 2026. The short version comes first, and each part has a plain note beside it." },
+    hero: { title: "Privacy", sub: "Last updated 17 December 2026. The short version comes first, and each part has a plain note beside it." },
     blocks: [
       { type: "legal", short: "Only you can see your renders. Nothing is sold or tracked, and the only cookies keep you signed in and load your own pictures.", clauses: [
         { title: "What we keep", html: "<p>We store your email address so you can sign in with a link. If you sign in with Google or GitHub, we receive your email address and name from them. We store the renders you make so we can show them back to you.</p>", means: "Your email, maybe your name, and your work." },
@@ -132,7 +132,7 @@ export const pages: Record<string, Page> = {
   terms: {
     title: "Terms",
     description: "Terms of use for the hosted OpenRender service.",
-    hero: { eyebrow: "Legal", title: "Terms of use", sub: "Last updated 17 December 2026." },
+    hero: { title: "Terms of use", sub: "Last updated 17 December 2026." },
     blocks: [
       { type: "legal", short: "Make and keep your own work here, and don't misuse it. It's free in beta and comes with no warranty.", clauses: [
         { title: "Using the service", html: "<p>You may use the hosted service to make and keep your own renders. Don't use it to break the law, to harm others or to attack the service.</p>", means: "Use it for your own work, and don't misuse it." },
@@ -146,12 +146,12 @@ export const pages: Record<string, Page> = {
   "data-controls": {
     title: "Data controls",
     description: "Export or delete your OpenRender data.",
-    hero: { eyebrow: "Legal", title: "Data controls", sub: "Export your renders, or delete them or your whole account, yourself and at once.", primary: { label: "Open your renders", href: "/renders" } },
+    hero: { title: "Data controls", sub: "Export your renders, or delete them or your whole account, yourself and at once.", primary: { label: "Open your renders", href: "/renders" } },
     blocks: [
       { type: "grid", cols: 3, title: "What you can do", items: [
-        { icon: "export", title: "Export", body: "Every render exports to its own formats: HTML, JSON, Markdown, PDF and more.", href: "/renders" },
-        { icon: "file", title: "Delete a render", body: `It goes to the Trash for ${TRASH_DAYS} days, then it's gone for good.`, href: "/trash" },
-        { icon: "users", title: "Delete your account", body: "Your account, renders, files and agent tokens are deleted together.", href: "/account/delete" },
+        { title: "Export", body: "Every render exports to its own formats: HTML, JSON, Markdown, PDF and more.", href: "/renders" },
+        { title: "Delete a render", body: `It goes to the Trash for ${TRASH_DAYS} days, then it's gone for good.`, href: "/trash" },
+        { title: "Delete your account", body: "Your account, renders, files and agent tokens are deleted together.", href: "/account/delete" },
       ] },
     ],
   },

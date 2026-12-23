@@ -3,6 +3,7 @@
 
 .app-shell {
   --canvas: #f3f6fd;
+  --serif: var(--font-serif), "Iowan Old Style", Georgia, serif;
   --hair: #e3e9f5;
   --soft: #eef2fb;
   height: 100vh; height: 100dvh;

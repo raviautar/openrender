@@ -2,14 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Mark } from "./Logo";
-import { Wave } from "./Wave";
 import { Swap } from "./Swap";
-import { mainNav, productToggle } from "@/lib/site";
+import { mainNav } from "@/lib/site";
 import { AUTH_COOKIE } from "@/lib/supabase/env";
-
-const useIso = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /** Reads the Supabase session cookie in the browser, so pages stay static. Returns the email when signed in. */
 function readSession(): { email: string } | null {
@@ -33,21 +30,20 @@ function readSession(): { email: string } | null {
   }
 }
 
-/** `plain`: the landing page's bar, flat on the page with plain links, and Local as a link instead of the switch. */
-export function Nav({ plain = false }: { plain?: boolean } = {}) {
+// The links in the bar and in the phone menu.
+const LINKS = [...mainNav, { label: "Run it locally", href: "/local" }];
+
+/** The bar on every public page: flat on the paper, plain links, and a sheet for them on a phone. */
+export function Nav() {
   const path = usePathname();
   const [scrolled, setScrolled] = useState(false);
   const [away, setAway] = useState(false);
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [session, setSession] = useState<{ email: string } | null>(null);
-  const toggleRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const [sheetTop, setSheetTop] = useState(76);
-  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
-
-  const activeToggle = path === "/local" ? "/local" : path === "/" ? "/" : null;
 
   useEffect(() => {
     const s = readSession();
@@ -112,50 +108,36 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
     };
   }, [menu, open]);
 
-  useIso(() => {
-    const el = toggleRef.current?.querySelector<HTMLAnchorElement>(`a[href="${activeToggle ?? "/"}"]`);
-    if (el && activeToggle) setPill({ left: el.offsetLeft, width: el.offsetWidth });
-    else setPill(null);
-  }, [activeToggle]);
-
   const initial = (session?.email || "?").slice(0, 1).toUpperCase();
   // On the sign-in card the card is the call to action, so the nav offers neither Sign in nor Sign up there.
   const onCard = path === "/signin" || path === "/signup";
 
   return (
     <>
-      <div className={`nav-shell${plain ? " nav-plain" : ""}${away && !open ? " away" : ""}`}>
+      <div className={`nav-shell${away && !open ? " away" : ""}`}>
         <nav ref={navRef} className={`nav${scrolled ? " scrolled" : ""}`} aria-label="Main">
           <Link href="/" className="brand" aria-label="OpenRender home">
             <Mark />
             <span>OpenRender</span>
           </Link>
-          {!plain && <div className={`toggle${activeToggle ? "" : " none"}`} ref={toggleRef}>
-            {pill && <span className="pill" style={{ left: pill.left, width: pill.width }} />}
-            {productToggle.map((l) => (
-              <Link key={l.href} href={l.href} aria-current={activeToggle === l.href ? "page" : undefined}>
-                {l.label}
-              </Link>
-            ))}
-          </div>}
           <div className="nav-links">
-            {(plain ? [...mainNav, { label: "Run it locally", href: "/local" }] : mainNav).map((l) => (
+            {LINKS.map((l) => (
               <Link key={l.href} href={l.href} aria-current={path === l.href ? "page" : undefined}>
-                <Wave>{l.label}</Wave>
+                {l.label}
               </Link>
             ))}
           </div>
           <div className="nav-cta">
             <Swap out={!onCard && <>
                 <Link href="/signin" className="nav-signin">
-                  <Wave>Sign in</Wave>
+                  Sign in
                 </Link>
-                <Link href="/signup" className="btn btn-primary btn-sm">
-                  <Wave>Sign up</Wave>
+                <Link href="/signup" className="hm-btn hm-btn-ink hm-btn-sm">
+                  Sign up
                 </Link>
               </>} in={<>
-                <Link href="/renders" className="btn btn-primary btn-sm">
-                  <Wave>Your renders</Wave>
+                <Link href="/renders" className="hm-btn hm-btn-ink hm-btn-sm">
+                  Your renders
                 </Link>
                 <div className="acct" ref={menuRef}>
                   <button className="avatar" aria-label="Account" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
@@ -189,13 +171,13 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
           <Swap
             out={
               !onCard && (
-                <Link href="/signup" className="btn btn-primary btn-sm nav-mobile-cta">
+                <Link href="/signup" className="hm-btn hm-btn-ink hm-btn-sm nav-mobile-cta">
                   Sign up
                 </Link>
               )
             }
             in={
-              <Link href="/renders" className="btn btn-primary btn-sm nav-mobile-cta">
+              <Link href="/renders" className="hm-btn hm-btn-ink hm-btn-sm nav-mobile-cta">
                 Your renders
               </Link>
             }
@@ -212,28 +194,28 @@ export function Nav({ plain = false }: { plain?: boolean } = {}) {
       <div className={`sheet-scrim${open ? " open" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
       <div className={`sheet${open ? " open" : ""}`} aria-hidden={!open} style={{ top: sheetTop, maxHeight: `calc(100dvh - ${sheetTop + 12}px)` }}
         onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
-        {[{ label: "Hosted", href: "/" }, { label: "Run it locally", href: "/local" }, ...mainNav].map((l) => (
+        {LINKS.map((l) => (
           <Link key={l.href} href={l.href} className="big" tabIndex={open ? 0 : -1}>
             {l.label}
           </Link>
         ))}
         <div className="sheet-cta">
           <Swap out={!onCard && <>
-              <Link href="/signup" className="btn btn-primary btn-block" tabIndex={open ? 0 : -1}>
+              <Link href="/signup" className="hm-btn hm-btn-ink" tabIndex={open ? 0 : -1}>
                 Sign up
               </Link>
-              <Link href="/signin" className="btn btn-ghost btn-block" tabIndex={open ? 0 : -1}>
+              <Link href="/signin" className="hm-btn hm-btn-line" tabIndex={open ? 0 : -1}>
                 Sign in
               </Link>
             </>} in={<>
-              <Link href="/renders" className="btn btn-primary btn-block" tabIndex={open ? 0 : -1}>
+              <Link href="/renders" className="hm-btn hm-btn-ink" tabIndex={open ? 0 : -1}>
                 Your renders
               </Link>
-              <Link href="/connect" className="btn btn-ghost btn-block" tabIndex={open ? 0 : -1}>
+              <Link href="/connect" className="hm-btn hm-btn-line" tabIndex={open ? 0 : -1}>
                 Connect your agent
               </Link>
               <form method="post" action="/api/auth/signout">
-                <button className="btn btn-ghost btn-block" tabIndex={open ? 0 : -1}>
+                <button className="hm-btn hm-btn-line" tabIndex={open ? 0 : -1}>
                   Sign out
                 </button>
               </form>

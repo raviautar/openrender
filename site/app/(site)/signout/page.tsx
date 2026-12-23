@@ -5,7 +5,7 @@ export const metadata: Metadata = { title: "Sign out" };
 
 export default function SignOutPage() {
   return (
-    <section className="auth-main" style={{ minHeight: "70vh" }}>
+    <section className="gs">
       <SignOut />
     </section>
   );

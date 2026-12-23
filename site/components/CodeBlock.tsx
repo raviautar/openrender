@@ -20,9 +20,9 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
     setTimeout(() => setCopied(false), 1600);
   }
   return (
-    <div className="code-wrap">
-      <pre className="code">{code}</pre>
-      <button type="button" className={`code-copy${copied ? " done" : ""}`} onClick={copy} aria-label={copied ? "Copied" : `Copy ${label ?? "code"}`}>
+    <div className="hm-cb">
+      <pre>{code}</pre>
+      <button type="button" className={`hm-cb-copy${copied ? " done" : ""}`} onClick={copy} aria-label={copied ? "Copied" : `Copy ${label ?? "code"}`}>
         {copied ? "Copied ✓" : "Copy"}
       </button>
       <span className="sr-only" aria-live="polite">
