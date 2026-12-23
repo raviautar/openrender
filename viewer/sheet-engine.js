@@ -74,8 +74,11 @@ const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAG
 
 // opts.steps: how many steps inside LAMBDAs all formulas together may take (LOOP times as many outside them). opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
 export function createEngine(model, opts = {}) {
-  const until = opts.until || 0;
-  const inTime = () => { if (until && Date.now() > until) throw new Stop("the sheet takes too long to work out"); };
+  // opts.budget: the ms one recalculation may take; the formulas not worked out by then show #ERROR! (late()), for a server
+  // that has others waiting. Finding which formulas a change reaches goes on past it: that is quick, and without it a
+  // formula could go on showing what it gave before.
+  let until = opts.until || 0, gathering = false;
+  const inTime = () => { if (until && !(gathering && opts.budget) && Date.now() > until) throw new Stop("the sheet takes too long to work out"); };
   const ALL_STEPS = (opts.steps || MOST) * LOOP, STEPS = ALL_STEPS / 5;
   let left = STEPS, all = ALL_STEPS, since = 0, depth = 0, calls = 0;      // calls: the LAMBDAs at work, one inside another
   function step(n = 1) {
@@ -278,7 +281,8 @@ export function createEngine(model, opts = {}) {
     for (const d of [...rec.deps, ...(rec.dyn || [])]) if (d.kind === "single" && !deps.includes(d)) sheets.get(d.sid)?.single.get(KEY(d.r1, d.c1))?.add(rec);
   }
 
-  function readersOf(sid, r, c, out) {
+  // later: where the rows of a column that many formulas read whole are gathered, to be looked up once (tallReaders)
+  function readersOf(sid, r, c, out, later) {
     const S = sheets.get(sid);
     if (!S) return;
     const one = S.single.get(KEY(r, c));
@@ -286,7 +290,8 @@ export function createEngine(model, opts = {}) {
     const blk = S.blocks.get(c * 4200 + (r >> 8));
     if (blk) for (const e of blk) if (r >= e.r1 && r <= e.r2) out.add(e.rec);
     const tall = S.tall.get(c);
-    if (tall) for (const e of tall) if (r >= e.r1 && r <= e.r2) out.add(e.rec);
+    if (tall && later && tall.size > 16) { const k = `${sid} ${c}`, had = later.get(k); if (had) had.rows.push(r); else later.set(k, { tall, rows: [r] }); }
+    else if (tall) for (const e of tall) if (r >= e.r1 && r <= e.r2) out.add(e.rec);
     for (const e of S.wide) if (r >= e.r1 && r <= e.r2 && c >= e.c1 && c <= e.c2) out.add(e.rec);
   }
 
@@ -634,7 +639,8 @@ export function createEngine(model, opts = {}) {
   function evaluate(rec, changed) {
     const S = sheets.get(rec.sid);
     let out;
-    if (rec.cyc) out = { v: E.CYCLE };
+    if (rec.late === "now") out = { v: E.ERROR };
+    else if ((rec.late = false), rec.cyc) out = { v: E.CYCLE };
     else if (!rec.ast) out = { v: E.ERROR };
     else { const uses = []; out = workOut(rec.ast, rec, uses); rec.costs = STEPS - left; learn(rec, uses); }
     const old = rec.area;
@@ -681,18 +687,31 @@ export function createEngine(model, opts = {}) {
   // ---------- recalculating
 
   // the formulas being worked out, by sheet and column, from the top down
-  let laid = null, laidFor = null;
+  // placed: where each is in its list; list.nx: the next one not put in order yet, from each (order() skips the others,
+  // so 12,000 cells that each add up all those above them are put in order once, not 72 million times)
+  let laid = null, laidFor = null, placed = new Map();
   function byColumn(dirty) {
     if (laidFor === dirty) return laid;
-    laid = new Map(); laidFor = dirty;
+    laid = new Map(); laidFor = dirty; placed = new Map();
     for (const p of dirty) {
       let cols = laid.get(p.sid); if (!cols) laid.set(p.sid, (cols = new Map()));
       const list = cols.get(p.c); if (list) list.push(p); else cols.set(p.c, [p]);
     }
-    for (const cols of laid.values()) for (const list of cols.values()) list.sort((a, b) => a.r - b.r);
+    for (const cols of laid.values()) for (const list of cols.values()) {
+      list.sort((a, b) => a.r - b.r);
+      list.nx = Int32Array.from({ length: list.length + 1 }, (_, i) => i);
+      list.forEach((p, i) => placed.set(p, [list, i]));
+    }
     return laid;
   }
-  function precedents(rec, dirty, self = rec) {
+  function nextLeft(nx, i) {
+    let r = i;
+    while (nx[r] !== r) r = nx[r];
+    while (nx[i] !== r) { const n = nx[i]; nx[i] = r; i = n; }
+    return r;
+  }
+  // inOrder: the ones already put in order are left out
+  function precedents(rec, dirty, self = rec, inOrder = false) {
     const out = [];
     for (const d of rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps) {
       const S = sheets.get(d.sid);
@@ -708,7 +727,8 @@ export function createEngine(model, opts = {}) {
         if (cols) for (const [c, list] of cols) if (c >= d.c1 && c <= c2) {
           let lo = 0, hi = list.length;
           while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].r < d.r1) lo = m + 1; else hi = m; }
-          for (; lo < list.length && list[lo].r <= r2; lo++) out.push(list[lo]);
+          if (inOrder) for (lo = nextLeft(list.nx, lo); lo < list.length && list[lo].r <= r2; lo = nextLeft(list.nx, lo + 1)) out.push(list[lo]);
+          else for (; lo < list.length && list[lo].r <= r2; lo++) out.push(list[lo]);
         }
       }
       const had = new Set(), look = (set) => { for (const a of set) if (a !== self && dirty.has(a) && !had.has(a) && over(a, d.r1, d.c1, d.r2, d.c2)) { had.add(a); out.push(a); } };
@@ -719,17 +739,23 @@ export function createEngine(model, opts = {}) {
     return out;
   }
 
+  let ticks = 0;
   function order(dirty) {
     laidFor = null;
+    byColumn(dirty);
     const state = new Map(), out = [];
     for (const start of dirty) {
       if (state.get(start)) continue;
       state.set(start, 1);
-      const stack = [{ rec: start, ps: precedents(start, dirty), i: 0 }];
+      const stack = [{ rec: start, ps: precedents(start, dirty, start, true), i: 0 }];
       while (stack.length) {
-        inTime();
+        if ((++ticks & 1023) === 0) inTime();
         const top = stack[stack.length - 1];
-        if (top.i >= top.ps.length) { state.set(top.rec, 2); out.push(top.rec); stack.pop(); continue; }
+        if (top.i >= top.ps.length) {
+          state.set(top.rec, 2); out.push(top.rec); stack.pop();
+          const at = placed.get(top.rec); if (at) at[0].nx[at[1]] = at[1] + 1;
+          continue;
+        }
         const p = top.ps[top.i++];
         const s = state.get(p);
         if (s === 2) continue;
@@ -739,14 +765,34 @@ export function createEngine(model, opts = {}) {
           continue;
         }
         state.set(p, 1);
-        stack.push({ rec: p, ps: precedents(p, dirty), i: 0 });
+        stack.push({ rec: p, ps: precedents(p, dirty, p, true), i: 0 });
       }
     }
     return out;
   }
 
+  // the entries of a column read in tall ranges that take in one of these rows
+  function tallReaders(tall, rows, add) {
+    rows.sort((a, b) => a - b);
+    for (const e of tall) {
+      let lo = 0, hi = rows.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m] < e.r1) lo = m + 1; else hi = m; }
+      if (lo < rows.length && rows[lo] <= e.r2) add(e.rec);
+    }
+    inTime();
+  }
+
   // dirty: formula cells to work out; positions: [sid, r, c] whose values changed.
-  const recalc = (dirty, positions) => keeping(() => settle(dirty, positions));
+  const recalc = (dirty, positions) => keeping(() => {
+    if (!opts.budget) return settle(dirty, positions);
+    until = Date.now() + opts.budget; pend = null; doneNow = new Set();
+    try { settle(dirty, positions); } catch (e) { if (!(e instanceof Stop)) throw e; giveUp(); } finally { until = opts.until || 0; gathering = false; }
+  });
+  // out of time: what wasn't worked out yet shows #ERROR!, and stays so (late) until something it reads changes
+  let pend = null, doneNow = new Set();
+  function giveUp() {
+    for (const rec of pend || []) if (!doneNow.has(rec)) { rec.late = "now"; evaluate(rec, null); rec.late = true; }
+  }
   function settle(dirty, positions) {
     all = ALL_STEPS;
     hides = new Map(); folds = new Map();
@@ -754,22 +800,33 @@ export function createEngine(model, opts = {}) {
     for (let pass = 0; pass < 40; pass++) {
       const queue = positions.slice();
       for (const rec of dirty) queue.push([rec.sid, rec.r, rec.c]);
-      for (let i = 0; i < queue.length; i++) {
-        inTime();
-        const [sid, r, c, own] = queue[i];
-        const found = new Set();
-        readersOf(sid, r, c, found);
-        // a formula whose spill is held up by this cell, or spills over it
-        const S = sheets.get(sid);
-        for (const a of S?.anchors.get(r >> 8) || []) if (a !== own && over(a, r, c, r, c) && (r !== a.r || c !== a.c)) found.add(a);
-        for (const rec of found) {
-          if (dirty.has(rec)) continue;
-          dirty.add(rec);
-          queue.push([rec.sid, rec.r, rec.c]);
-          const g = rec.area || rec.want;
-          if (g) for (let rr = rec.r; rr <= g.r2; rr++) for (let cc = rec.c; cc <= g.c2; cc++) if (rr !== rec.r || cc !== rec.c) queue.push([rec.sid, rr, cc, rec]);
+      const add = (rec) => {
+        if (dirty.has(rec)) return;
+        dirty.add(rec);
+        queue.push([rec.sid, rec.r, rec.c]);
+        const g = rec.area || rec.want;
+        if (g) for (let rr = rec.r; rr <= g.r2; rr++) for (let cc = rec.c; cc <= g.c2; cc++) if (rr !== rec.r || cc !== rec.c) queue.push([rec.sid, rr, cc, rec]);
+      };
+      // 12,000 sums of a whole column and the 12,000 cells of it written at once: each sum is looked at once, not 12,000 times
+      const later = new Map();
+      gathering = true;
+      for (let i = 0; ; ) {
+        for (; i < queue.length; i++) {
+          inTime();
+          const [sid, r, c, own] = queue[i];
+          const found = new Set();
+          readersOf(sid, r, c, found, later);
+          // a formula whose spill is held up by this cell, or spills over it
+          const S = sheets.get(sid);
+          for (const a of S?.anchors.get(r >> 8) || []) if (a !== own && over(a, r, c, r, c) && (r !== a.r || c !== a.c)) found.add(a);
+          for (const rec of found) add(rec);
         }
+        if (!later.size) break;
+        for (const { tall, rows } of later.values()) tallReaders(tall, rows, add);
+        later.clear();
       }
+      gathering = false;
+      pend = dirty; doneNow = new Set();
       for (const rec of dirty) {
         // a loop through cells worked out, not written, may be gone: look again
         if (rec.cyc && rec.dyn?.length && pass === 0) { const old = rec.dyn; rec.dyn = null; leave(rec, old); }
@@ -778,7 +835,7 @@ export function createEngine(model, opts = {}) {
       const changed = [];
       again = new Set();
       working = dirty;
-      for (const rec of order(dirty)) { inTime(); evaluate(rec, changed); }
+      for (const rec of order(dirty)) { inTime(); evaluate(rec, changed); doneNow.add(rec); }
       positions = changed;
       dirty = again;
       // still another answer each time: it goes round
@@ -1004,6 +1061,12 @@ export function createEngine(model, opts = {}) {
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
+    // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
+    late() {
+      let count = 0, first = null;
+      for (const S of sheets.values()) for (const rec of S.cells.values()) if (rec.late === true) { count++; if (!first || rec.c < first.c || (rec.c === first.c && rec.r < first.r)) first = { sid: S.id, r: rec.r, c: rec.c }; }
+      return count ? { count, first } : null;
+    },
     // every cell that shows an error: [{sid, r, c, error, f: its formula, from?: {r, c} when the formula is in another cell}]
     errors() {
       const out = [];

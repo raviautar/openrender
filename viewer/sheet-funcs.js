@@ -16,7 +16,17 @@ import "./sheet-fn-arrays.js";
 import "./sheet-fn-info.js";
 
 // Math
-def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (a, X) => { let s = 0; return eachNum(a, X, (n) => { s += n; }) || s; });
+// A range many formulas add up (12,000 sums of one whole column) is added up once: the engine hands each of them the same
+// rows it read once, until a cell in it changes, and what they come to is kept with those rows.
+const SUMS = new WeakMap();
+def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (a, X) => {
+  const rows = a.length === 1 && isRef(a[0]) ? X.read(a[0]) : null;
+  if (rows && SUMS.has(rows)) return SUMS.get(rows);
+  let s = 0;
+  const out = eachNum(rows ? [rows] : a, X, (n) => { s += n; }) || s;
+  if (rows && rows.length > 32) SUMS.set(rows, out);
+  return out;
+});
 def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { let s = 0, k = 0; return eachNum(a, X, (n) => { s += n; k++; }) || (k ? s / k : E.DIV0); });
 def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n < m) m = n; }) || m || 0; });
 def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n > m) m = n; }) || m || 0; });
