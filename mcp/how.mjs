@@ -21,7 +21,8 @@ await storage.get(key, shared?) -> {value}, and it throws when nothing is saved:
 await storage.set(key, text, shared?) writes over whatever is there: for what is only this person's
 await storage.update(key, (now) => next, shared?) changes it on top of what is saved now (now is null when nothing is); when someone else wrote in between it runs again, so two people adding at the same moment both stay. Everything shared (a list, bookings, votes) changes with update, never get then set
 storage.list(prefix?, shared?), storage.delete(key, shared?), storage.onChange(({shared}) => reload()) for another person's or an agent's change
-Asking Claude: await claude.complete(prompt). The render-runtime skill has files and tools too.`,
+Asking Claude: await claude.complete(prompt). The render-runtime skill has files and tools too.
+In the user's style: use_design_system {id, system} puts the system's tokens first in the page, so var(--name) and its classes work and follow the system when it changes; don't copy its colours.`,
   "design-system": `How a design system's files are written (write_design_system, {path: text | {"base64": "..."} | null to remove it}):
 tokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those
 README.md: the brand book, its rules naming tokens; other *.md files are sections

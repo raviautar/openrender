@@ -724,7 +724,7 @@ let metaTimer = null;
 
 let systemId = null, systemTimer = null;
 function systemSoon(ms = 120) {
-  if (!["design", "slides", "motion"].includes(A.type)) return;
+  if (!["design", "slides", "motion", "code"].includes(A.type)) return;
   clearTimeout(systemTimer);
   systemTimer = setTimeout(pushSystem, ms);
 }
@@ -735,7 +735,10 @@ async function pushSystem() {
   A.designSystem = systemId;
   A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
   renderSystem();
-  const msg = { source: "oa-host", type: "ds", href: sy.href ? `${sy.href}?v=${Date.now()}` : null, ...(sy.vars ? { vars: sy.vars } : {}) };
+  // A web page's frame is sealed off from this server: it gets the tokens themselves.
+  let css = null;
+  if (A.type === "code" && sy.href) try { css = await (await fetch(sy.href, { cache: "no-store" })).text(); } catch { return; }
+  const msg = A.type === "code" ? { or: 1, ch: "frame", type: "ds", css } : { source: "oa-host", type: "ds", href: sy.href ? `${sy.href}?v=${Date.now()}` : null, ...(sy.vars ? { vars: sy.vars } : {}) };
   for (const f of document.querySelectorAll("iframe")) { try { f.contentWindow?.postMessage(msg, "*"); } catch {} }
   design?.systemChanged?.();
 }
@@ -770,7 +773,7 @@ function onEvent(evt) {
     // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
     if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
-      if (["design", "slides", "motion"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      if (["design", "slides", "motion", "code"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
       return;
