@@ -11,7 +11,7 @@
 // file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
 
 import { barTop as placeBar } from "./bar-place.js";
-import { icon, esc, toast, placeUnder, barLeft, onPanels } from "./ui.js";
+import { icon, esc, toast, placeUnder, barLeft, barRoom, onPanels } from "./ui.js";
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
 import { touchKeyboard } from "./pinch.js";
@@ -515,8 +515,10 @@ export function initInspect(D, { readOnly = false } = {}) {
       overlay.append(el);
       I.bar = el;
     }
+    const stage = D.stage;
+    I.bar.style.maxWidth = `${Math.max(120, barRoom(stage))}px`;      // on a phone it wraps, so Comment and Properties stay in sight
     const el = I.bar, w = el.offsetWidth, h = el.offsetHeight;
-    const stage = D.stage, x = barLeft(r.x + r.w / 2 - w / 2, w, stage);
+    const x = barLeft(r.x + r.w / 2 - w / 2, w, stage);
     el.style.transform = `translate(${Math.round(x)}px, ${Math.round(barTop(r, x, w, h, stage))}px)`;
     if (I.pop) placePop();
   }

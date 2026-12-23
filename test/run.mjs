@@ -24,13 +24,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // The files that start browsers, the longest first, so the lane ends about when the others do. (A file run on its own,
 // with the browsers it started counted: test/run-lanes.test.mjs checks that one that starts its own is here.)
 export const ONE_AT_A_TIME = [
-  "import-many-browser.test.mjs", "comment-offline-browser.test.mjs", "comment-thumb-browser.test.mjs", "agent-card-seen-browser.test.mjs",
+  "import-many-browser.test.mjs", "comment-near-pin-browser.test.mjs", "comment-offline-browser.test.mjs", "comment-thumb-browser.test.mjs", "agent-card-seen-browser.test.mjs",
   "look.test.mjs", "exports-out.test.mjs", "host-export.test.mjs", "keys-design.test.mjs", "agent-docs.test.mjs",
   "canvas-buttons-browser.test.mjs", "slides.test.mjs", "slide-buttons-browser.test.mjs", "page-head.test.mjs",
   "cdp.test.mjs", "sheet-buttons-browser.test.mjs", "doc-buttons-browser.test.mjs", "page-file.test.mjs",
   "dash-buttons-browser.test.mjs", "agent-sheets.test.mjs", "design-files.test.mjs", "host-agent.test.mjs",
   "search.test.mjs", "doc-keys-browser.test.mjs", "zoom-still.test.mjs", "pptx-read.test.mjs",
-  "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs", "board-away-browser.test.mjs", "thumbs-warm-browser.test.mjs", "versions-agent-browser.test.mjs", "keys-a11y-browser.test.mjs", "agent-answer-browser.test.mjs", "first-board-fit-browser.test.mjs", "comment-drag-browser.test.mjs", "wb-fit-browser.test.mjs", "home-many-browser.test.mjs", "deck-follow-browser.test.mjs", "ask-agent-browser.test.mjs", "code-typed-browser.test.mjs", "motion-clock-browser.test.mjs", "code-version-browser.test.mjs", "storage-update-browser.test.mjs", "code-bar-browser.test.mjs", "storage-size-browser.test.mjs", "deck-title-font-browser.test.mjs", "doc-picture-browser.test.mjs", "doc-paste-html-browser.test.mjs",
+  "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs", "board-away-browser.test.mjs", "thumbs-warm-browser.test.mjs", "versions-agent-browser.test.mjs", "keys-a11y-browser.test.mjs", "agent-answer-browser.test.mjs", "first-board-fit-browser.test.mjs", "comment-drag-browser.test.mjs", "wb-fit-browser.test.mjs", "home-many-browser.test.mjs", "deck-follow-browser.test.mjs", "ask-agent-browser.test.mjs", "code-typed-browser.test.mjs", "motion-clock-browser.test.mjs", "code-version-browser.test.mjs", "storage-update-browser.test.mjs", "code-bar-browser.test.mjs", "storage-size-browser.test.mjs", "deck-title-font-browser.test.mjs", "doc-picture-browser.test.mjs", "doc-paste-html-browser.test.mjs", "phone-row-bars-browser.test.mjs",
 ];
 const LIGHT_LANES = 3;
 

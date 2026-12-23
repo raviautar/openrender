@@ -292,6 +292,8 @@ body.hide-pins .ds-pin { display: none; }
   .ds-table th { padding: 0 5px; }
   /* a table wider than the card scrolls sideways; a shadow at the cut edge says there is more */
   .ds-tw { background: linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local, linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local, radial-gradient(farthest-side at 0 50%, rgba(21, 32, 56, 0.16), transparent) left / 10px 100% no-repeat scroll, radial-gradient(farthest-side at 100% 50%, rgba(21, 32, 56, 0.16), transparent) right / 10px 100% no-repeat scroll; }
+  /* a row's own buttons (note, Comment, Delete) stay at the card's right edge while the rest scrolls under them */
+  .ds-table td.ds-end, .ds-table th:last-child { position: sticky; right: 0; z-index: 1; background: var(--surface); box-shadow: -8px 0 8px -8px rgba(21, 32, 56, 0.25); }
   .ds-frame { min-width: 200px; }
   body.ds-panel-open #ds-stage, body.is-ds.chat-open #ds-stage { right: 0; }
 }
