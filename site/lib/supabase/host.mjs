@@ -23,6 +23,7 @@ import { pathToFileURL } from "node:url";
 import { TRASH_DAYS } from "../trash-days.mjs";
 import { openDefaults } from "./host-defaults.mjs";
 import { appManifestOf, cantTurnHere, openPageHead } from "./host-page.mjs";
+import { viewerVersion } from "../../../lib/viewer-version.mjs";
 
 export { TRASH_DAYS };
 
@@ -1489,7 +1490,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // ---------- a render's page gets going at once: its scripts preloaded (the kind's whole module graph, instead of
-  // one import after another) and its first reads already on their way (window.__orPre, taken by the viewer).
+  // one import after another) and its first reads already on their way (window.__orPre, taken by the viewer). Its
+  // scripts and styles come from /v/<the viewer's version>/viewer/, kept by the browser for good (site/next.config.ts):
+  // the next open asks for none of them. A module imports the others by ./name, so they all come from there.
 
   const graphs = new Map();   // entry -> the /viewer/ modules it imports, itself included
   function moduleGraph(entry) {
@@ -1516,8 +1519,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const base = `/api/artifacts/${encodeURIComponent(id)}`;
     const reads = { meta: base, ...(kind === "design" ? { canvas: `${base}/canvas`, backgrounds: `${base}/canvas/backgrounds` } : {}) };
     const start = `<script>window.__orPre=(function(u){var o={},k;for(k in u){o[k]=fetch(u[k]).then(function(r){if(!r.ok)throw new Error(String(r.status));return r.json()});o[k].catch(function(){})}return o})(${JSON.stringify(reads).replace(/</g, "\\u003c")})</script>`;
-    const links = mods.map((m) => `<link rel="modulepreload" href="${m}">`).join("");
-    const html = r.body.toString("utf8");
+    let kept = null;
+    try { kept = `/v/${viewerVersion(path.join(repoRoot, "viewer"))}/viewer/`; } catch (e) { console.error("viewer version:", e.message); }
+    const fromKept = (m) => (kept ? kept + m.slice("/viewer/".length) : m);
+    const links = mods.map((m) => `<link rel="modulepreload" href="${fromKept(m)}">`).join("");
+    let html = r.body.toString("utf8");
+    if (kept) html = html.replace(/(<script\b[^>]*?\ssrc="|<link rel="stylesheet" href=")\/viewer\//g, `$1${kept}`);
     const at = html.indexOf("</head>");
     if (at < 0) return r;
     const body = Buffer.from(html.slice(0, at) + start + links + html.slice(at));
