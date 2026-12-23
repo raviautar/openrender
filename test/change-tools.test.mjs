@@ -275,6 +275,20 @@ test("one board, one sticky or one slide of a change goes back, and the rest of 
   // The rest is still one change, undone as one.
   await tool("undo_change", { id: doc });
   assert.equal((await http("GET", `/api/artifacts/${doc}/doc/tabs/t1`)).markdown, "# Plan\n\nOne.\n\nTwo.\n\nThree. Mine.\n");
+
+  // Two places of one change that read the same (two lines put in) are two rows: undoing one leaves the other, and the
+  // name they share is asked about rather than taking both.
+  clock += 10 * 60000;
+  const was = await http("GET", `/api/artifacts/${doc}/doc/tabs/t1`);
+  await http("PUT", `/api/artifacts/${doc}/doc/tabs/t1`, { markdown: "# Plan\n\nIntro.\n\nMiddle.\n\nEnd.\n", base: was.hash });
+  clock += 10 * 60000;
+  await T.call("edit_doc", { id: doc, edits: [{ find: "Intro.", replace: "Intro.\n\n---" }, { find: "End.", replace: "End.\n\n---" }, { find: "Middle.", replace: "Middle, better." }] });
+  const [latest] = await tool("list_changes", { id: doc });
+  const keys = (await http("GET", `/api/artifacts/${doc}/agent/changes/${latest.change}`)).parts.map((p) => p.key);
+  assert.deepEqual(keys.filter((k) => /a line/.test(k)), ["t1:a line", "t1:a line (2)"]);
+  await assert.rejects(T.call("undo_change", { id: doc, only: ["a line"] }), /"a line" is the name of 2 places/);
+  await tool("undo_change", { id: doc, only: ["t1:a line (2)"] });
+  assert.equal((await http("GET", `/api/artifacts/${doc}/doc/tabs/t1`)).markdown, "# Plan\n\nIntro.\n\n---\n\nMiddle, better.\n\nEnd.\n");
 });
 
 test("everything an agent did today is one call, and comments another agent is busy with are said", async () => {
