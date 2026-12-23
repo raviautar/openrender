@@ -1169,10 +1169,23 @@ function zoomMoving() {
     stillBoards.add(it);
   }
 }
+// The frames come back one per frame, the middle of the view first: all at once, the browser draws them all anew at
+// the new scale in one frame (5 at 100%: 50 to 67 ms, a stutter when the zoom buttons are pressed again). A zoom that
+// starts again on the way leaves the rest as pictures.
 function zoomRested() {
   stillTimer = null;
-  for (const it of stillBoards) it.el.classList.remove("still");
-  stillBoards.clear();
+  const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
+  const far = (it) => (it.b ? Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy) : Infinity);
+  const order = [...stillBoards].sort((p, q) => far(p) - far(q));
+  const next = () => {
+    if (stillTimer) return;
+    const it = order.shift();
+    if (!it) return;
+    it.el.classList.remove("still");
+    stillBoards.delete(it);
+    if (order.length) requestAnimationFrame(next);
+  };
+  next();
 }
 
 let frameReq = 0;

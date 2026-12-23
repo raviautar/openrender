@@ -10,6 +10,8 @@ import {
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
+import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
+import { eachOf, postFor, said } from "./picks.mjs";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: Card | null };
@@ -152,6 +154,17 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const on = filtersOn(choice, kinds), types = typesOn(choice, kinds);
   const menuFor = menu && shown.find((r) => r.id === menu.id);
   const view: View = choice.view || (wide ? "grid" : "list");
+  const picks = usePicks(useMemo(() => shown.map((r) => r.id), [shown]));
+  const [busy, setBusy] = useState(false);
+  // What a batch did, with Undo for the renders it moved to the Trash.
+  const [bulk, setBulk] = useState<{ text: string; error?: boolean; undo?: Render[] } | null>(null);
+  const bulkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tell = (b: typeof bulk) => {
+    if (bulkTimer.current) clearTimeout(bulkTimer.current);
+    if (b) setToast(null);
+    setBulk(b);
+    if (b) bulkTimer.current = setTimeout(() => setBulk(null), b.undo ? 10000 : 6000);
+  };
 
   const flash = (t: typeof toast) => {
     if (timer.current) clearTimeout(timer.current);
@@ -183,6 +196,33 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       return;
     }
     flash({ r, at });
+  }
+
+  // Several at once: out of the list at once, to the Trash one by one, and one toast with one Undo for them all.
+  async function removeMany() {
+    const list = items.filter((r) => picks.has(r.id));
+    if (!list.length || busy) return;
+    setBusy(true);
+    picks.clear();
+    setItems((all) => all.filter((x) => !list.includes(x)));
+    const r = await eachOf(list, (x) => postFor(x.id, "delete"));
+    const done = r.done.map((x) => x.item);
+    if (r.failed.length) setItems((all) => [...r.failed.map((x) => x.item), ...all]);
+    const o = said("Moved", r, " to the Trash");
+    tell({ text: o.text, error: o.error, undo: done.length ? done : undefined });
+    setBusy(false);
+  }
+
+  async function undoMany() {
+    const back = bulk?.undo;
+    if (!back?.length || busy) return;
+    setBusy(true);
+    setBulk({ text: `Restoring ${back.length === 1 ? "it" : `${back.length} renders`}…` });
+    const r = await eachOf(back, (x) => postFor(x.id, "restore"));
+    await refresh();
+    const o = said("Restored", r);
+    tell({ text: o.text, error: o.error });
+    setBusy(false);
   }
 
   // Back to a card's ··· button, once what its menu started is done.
@@ -222,6 +262,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   const menuItems = (r: Render): MenuItem[] => [
     { label: "Open", href: url(r) },
+    { label: "Select", run: () => picks.add(r.id) },
     { label: "Rename", run: () => setRenaming(r.id) },
     { label: "Duplicate", run: () => duplicate(r) },
     { label: r.pinned ? "Unpin" : "Pin", run: () => setPinned(r, !r.pinned) },
@@ -332,14 +373,20 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (
-        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}`}>
+        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}${picks.size ? " app-picking" : ""}`}>
           {shown.map((r) => {
             const prev = CardPreview({ type: r.type, card: r.card ?? null });
             const hit = found.hits.get(r.id);
             const opened = choice.sort === "opened" && r.openedAt;
             return (
-            <li key={r.id} className="app-row">
-              <a href={url(r)} className="app-open">
+            <li key={r.id} className={`app-row${picks.has(r.id) ? " app-picked" : ""}`}>
+              <PickBox id={r.id} label={name(r, local)} on={picks.has(r.id)} onPick={picks.click} />
+              <a href={url(r)} className="app-open" onClick={(e) => {
+                // While some are picked (or with shift), a click picks it instead of opening it. ⌘ or Ctrl still opens.
+                if (renaming === r.id || e.metaKey || e.ctrlKey || e.altKey || !(picks.size || e.shiftKey)) return;
+                e.preventDefault();
+                picks.click(r.id, e.shiftKey);
+              }}>
                 {/* The render's own picture (as the laptop's home draws it), else its kind's. */}
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
@@ -388,8 +435,17 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {menuFor && menu && <CardMenu key={menu.id} anchor={menu.anchor} label={name(menuFor, local)} items={menuItems(menuFor)} onClose={() => setMenu(null)} />}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
-      <div className="app-toast-wrap" aria-live="polite">
-        {toast && (
+      <PickBar n={picks.size} shown={shown.length} onAll={picks.all} onClear={picks.clear}>
+        <SureButton label="Delete" sure={`Sure? Delete ${picks.size}`} disabled={busy} onYes={removeMany} />
+      </PickBar>
+      <div className={`app-toast-wrap${picks.size ? " app-toast-up" : ""}`} aria-live="polite">
+        {bulk && (
+          <div className={`app-toast${bulk.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={() => bulkTimer.current && clearTimeout(bulkTimer.current)} onMouseLeave={() => tell(bulk)}>
+            <span>{bulk.text}{!bulk.error && bulk.undo && <> <a href="/trash">Open the Trash</a></>}</span>
+            {bulk.undo && <button type="button" onClick={undoMany} disabled={busy}>Undo</button>}
+          </div>
+        )}
+        {!bulk && toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
             <span>{toast.error || toast.note || (toast.busy ? <>Restoring “<strong>{name(toast.r)}</strong>”…</> : <>Moved “<strong>{name(toast.r)}</strong>” to the <a href="/trash">Trash</a></>)}</span>
             {!toast.error && !toast.note && !toast.busy && <button type="button" onClick={undo}>Undo</button>}
