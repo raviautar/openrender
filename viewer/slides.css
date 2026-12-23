@@ -100,6 +100,9 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 .mini .cols { display: flex; gap: 10%; }
 .mini .cols > span { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .mini .cols .b { width: 100%; }
+.mini-numbers { justify-content: flex-start; }
+.mini .cols.stats > span { gap: 3px; padding-top: 3px; border-top: 1.5px solid #8d97ac; }
+.mini .cols.stats .b.l { width: 55%; }
 .mini .tbl {
   flex: 1; border-radius: 2px;
   background: linear-gradient(#e3e7f0 0 22%, transparent 22%) top / 100% 100% no-repeat,
