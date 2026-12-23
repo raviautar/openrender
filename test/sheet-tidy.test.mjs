@@ -101,3 +101,55 @@ test("Split into columns next to a total across the row: the change is known bef
   assert.equal(p.cols, 2);
   assert.deepEqual(valueChanges(m, p.ops).length, 0, "the sum's range grows with the new column; it still shows 3");
 });
+
+// as an Excel file holding them as text brings them in
+function asTextBook(rows) {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  rows.forEach((row, r) => row.forEach((v, c) => { if (v !== "") m.sheets.s1.cells[String.fromCharCode(65 + c) + (r + 1)] = { v }; }));
+  const e = createEngine(m);
+  return { m, value: (r, c) => e.value("s1", r, c) };
+}
+
+test("what only looks like a number is never offered as one: phones, postcodes, ids with a leading zero, 1.234", () => {
+  const { m, value } = asTextBook([
+    ["Name", "Mobile", "Postcode", "Order", "Amount", "Ref"],
+    ["Ann", "0612345678", "1012 AB", "000123", 4, "0071"],
+    ["Bo", "0687654321", "01234", "000124", 5, "0072"],
+    ["Cy", "+31 6 1234 5678", "2511", "10023", "1.234", "0073"],
+    ["Di", "06 1234 5678", "3011", "10024", "1,234", "0074"],
+  ]);
+  const said = findIssues(m, "s1", value);
+  assert.deepEqual(said.filter((x) => x.kind === "text"), [], JSON.stringify(said.map((x) => x.text)));
+});
+
+test("a column of numbers all kept as text is offered, unless it is named as codes", () => {
+  const cost = asTextBook([["Item", "Cost"], ["Pen", "40"], ["Tape", "12.5"], ["Ink", "9"]]);
+  const t = findIssues(cost.m, "s1", cost.value).find((x) => x.kind === "text");
+  assert.equal(t?.cells.length, 3);
+  const codes = asTextBook([["Item", "Item code"], ["Pen", "40"], ["Tape", "125"], ["Ink", "9"]]);
+  assert.equal(findIssues(codes.m, "s1", codes.value).find((x) => x.kind === "text"), undefined);
+});
+
+test("a date kept as text that could be either day first or month first is never turned into a day", () => {
+  const { m, value } = asTextBook([["Day", "Amount"], ["03-04-2026", 4], ["13-04-2026", 5], ["05-06-2026", 6]]);
+  m.sheets.s1.cells.A3 = { v: 46125, fmt: "dd-mm-yyyy" };      // one real date in the column
+  const e = createEngine(m), t = findIssues(m, "s1", (r, c) => e.value("s1", r, c)).find((x) => x.kind === "text");
+  assert.ok(!t || !t.cells.some((a) => a === "A2" || a === "A4"), JSON.stringify(t?.cells));
+  void value;
+});
+
+test("Split into columns keeps a phone number, a postcode and an id as they are", () => {
+  const { m, value } = asTextBook([["Ann;0612345678;1012 AB;000123;1.234"], ["Bo;0687654321;2511 CD;000124;7"]]);
+  const p = splitPlan(m, "s1", { r1: 0, c1: 0, r2: 1, c2: 0 }, value);
+  applySheetOps(m, p.ops);
+  const c = m.sheets.s1.cells;
+  assert.deepEqual([c.B1.v, c.C1.v, c.D1.v, c.E1.v, c.E2.v], ["0612345678", "1012 AB", "000123", "1.234", 7]);
+});
+
+test("taking spaces off never makes a number, a date or a formula of words", () => {
+  const { m, value } = asTextBook([["Name", "Phone", "Note"], [" Ann", " 0612345678 ", "=1+1 "], ["Bo", "12.5 ", " 03-04-2026"]]);
+  const t = findIssues(m, "s1", value).find((x) => x.kind === "spaces");
+  applySheetOps(m, t.ops);
+  const c = m.sheets.s1.cells;
+  assert.deepEqual([c.A2.v, c.B2.v, c.C2.v, c.B3.v, c.C3.v, c.C2.f], ["Ann", "0612345678", "=1+1", "12.5", "03-04-2026", undefined]);
+});
