@@ -307,6 +307,30 @@ test("a render's page is sent with its title and its kind's icon to its owner, a
   assert.match(String((await a.call("GET", `/a/${id}`, null, w.newHost())).body), /<title>Renamed · OpenRender/);
 });
 
+test("installed as an app: a render's page names its own manifest, a window that opens on it, for its owner only; the site's opens on Your renders", async (t) => {
+  const w = hosted(t), a = w.person("ann"), b = w.person("bob"), id = await a.doc("Bakery plan", "# Plan\n\nBread.\n");
+  for (const h of [undefined, w.newHost()]) {
+    const page = String((await a.call("GET", `/a/${id}`, null, h)).body);
+    assert.match(page, new RegExp(`<link rel="manifest" crossorigin="use-credentials" href="/a/${id}/app.webmanifest">`));
+    assert.match(page, /<link rel="apple-touch-icon" href="\/viewer\/icons\/doc-mask\.png">/);
+    const r = await a.call("GET", `/a/${id}/app.webmanifest`, null, h);
+    assert.equal(r.status, 200);
+    assert.deepEqual({ id: r.body.id, name: r.body.name, start_url: r.body.start_url, scope: r.body.scope, display: r.body.display }, { id: `/a/${id}`, name: "Bakery plan", start_url: `/a/${id}`, scope: `/a/${id}`, display: "standalone" });
+    assert.deepEqual(r.body.icons.map((i) => [i.src, i.sizes, i.purpose]), [["/viewer/icons/doc-192.png", "192x192", "any"], ["/viewer/icons/doc-512.png", "512x512", "any"], ["/viewer/icons/doc-mask.png", "512x512", "maskable"]]);
+    for (const i of r.body.icons) assert.ok(fs.existsSync(path.join(ROOT, i.src)), i.src);
+    // Nothing more than a window: no notifications, files, sharing or shortcuts.
+    assert.deepEqual(Object.keys(r.body).filter((k) => /protocol|file_handlers|share_target|shortcuts|launch_handler|permissions/.test(k)), []);
+    for (const who of [b.ctx, { supabase: null, user: null }]) {
+      const x = await (h || w.host()).handle({ method: "GET", url: `/a/${id}/app.webmanifest`, headers: {}, body: null }, who);
+      assert.ok([401, 404].includes(x.status), `${x.status}`);
+      assert.doesNotMatch(String(x.body), /Bakery/);
+    }
+  }
+  const site = JSON.parse(fs.readFileSync(path.join(ROOT, "site/app/manifest.webmanifest"), "utf8"));
+  assert.deepEqual({ id: site.id, start_url: site.start_url, scope: site.scope, display: site.display }, { id: "/renders", start_url: "/renders", scope: "/", display: "standalone" });
+  for (const i of site.icons) assert.ok(fs.existsSync(path.join(ROOT, "site/public", i.src)), i.src);
+});
+
 test("asked again because no answer came, an import and a Turn into are there once, whichever instance is asked", async (t) => {
   const w = hosted(t), a = w.person("ann"), b = w.person("bob"), file = fs.readFileSync(path.join(ROOT, "test", "fixtures", "every-kind.pptx"));
   const into = (p, mid) => p.call("POST", `/api/artifacts/import?file=x.pptx&mid=${mid}`, file, w.newHost());
