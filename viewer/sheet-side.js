@@ -481,7 +481,7 @@ export function createSide(X) {
     grid.layout();
   }
   for (const t of ["resize", "scroll"]) window.visualViewport?.addEventListener(t, placeCard);      // a keyboard that comes or goes
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at, w) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${w ? "Waiting for the connection" : esc(shortTime(at))}</span>`;
   function renderCard() {
     if (!cardFor) return;
     if (cardFor.new) {
@@ -500,7 +500,7 @@ export function createSide(X) {
     if (!t) { closeCard(); return; }
     card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="more" aria-label="More">${icon("more", 15)}</button><button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
       <div class="mc-quote">${whereOf(t.anchor)}${t.anchor.sheetName && G.model.book.sheets.length > 1 ? ` on ${esc(t.anchor.sheetName)}` : ""}${!t.anchor.gone && t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 60))}` : ""}</div>
-      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at, m.waiting)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>`}`;
     card.hidden = false;
     keepTyping();
@@ -626,7 +626,7 @@ export function createSide(X) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
       it.innerHTML = `<div class="dp-where">${esc(G.model.book.sheets.length > 1 ? `${name(t.anchor.sheet)} · ` : "")}${whereOf(t.anchor)}${!t.anchor.gone && t.anchor.value ? ` · ${esc(String(t.anchor.value).slice(0, 40))}` : ""}</div>
-        <div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+        <div class="mc-head">${who(m?.author, m?.at, m?.waiting)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (t.resolved) { toast("This comment is resolved"); return; } if (innerWidth <= 640) closePanel(); openThread(t.id); });   // a phone's list covers the sheet
       box.append(it);
     }

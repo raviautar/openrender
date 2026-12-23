@@ -104,13 +104,14 @@ export function initChat(threads, { onPanel = () => {} } = {}) {
       const agent = m.author?.kind === "agent";
       html += `<div class="chat-msg ${agent ? "agent" : "person"}">
         <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
-          <span class="name">${esc(shown(m.author)?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${esc(shortTime(m.at))}</span></div>
+          <span class="name">${esc(shown(m.author)?.name || "")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}<span class="time">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}</span></div>
         <div class="bubble">${esc(m.text)}</div>
       </div>`;
     }
     // Nobody answered the last message yet: nothing reads it until the agent is asked to.
     const last = msgs.at(-1);
-    if (last && last.m.author?.kind !== "agent" && !last.t.resolved) html += `<p class="chat-empty waits">Waiting for your agent. It reads this when you ask it to: “Read the chat on this render.”</p>`;
+    if (last?.m.waiting) html += `<p class="chat-empty waits">No connection. This waits here and goes by itself when you're back.</p>`;
+    else if (last && last.m.author?.kind !== "agent" && !last.t.resolved) html += `<p class="chat-empty waits">Waiting for your agent. It reads this when you ask it to: “Read the chat on this render.”</p>`;
     log.innerHTML = html || `<p class="chat-empty">Write a change or a question about this render. Your agent reads the messages here when you ask it to, and answers in this panel.</p>`;
     if (atBottom || !html) log.scrollTop = log.scrollHeight;
   }

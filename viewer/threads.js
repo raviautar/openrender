@@ -2,6 +2,7 @@
 // /api/events. comments.js and chat.js draw them.
 
 import { draftStore } from "./comment-drafts.js";
+import { toast } from "./ui.js";
 
 const enc = encodeURIComponent;
 const newId = () => "m" + Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join("");
@@ -54,9 +55,11 @@ export function createThreads(artifactId) {
           const j = await req("GET", base);
           T.user = j.user || T.user;
           setMe(T.user);
-          T.threads = PLAIN ? [] : j.threads || [];
+          server = PLAIN ? [] : j.threads || [];
+          show();
           T.loaded = true;
           wentOn();
+          if (waiting().length) setTimeout(flush, 0);      // it answered: what waits can go
         } catch {}
       } while (again);
       loading = null;
@@ -65,17 +68,97 @@ export function createThreads(artifactId) {
     return loading;
   }
 
+  // The threads as the server last said, and as shown: with what waits for a connection (below) among them.
+  let server = [];
   // A thread the server sent back: in place at once, before its event arrives.
   function upsert(t) {
     if (!t?.id) return t;
-    if (t.deleted) T.threads = T.threads.filter((x) => x.id !== t.id);
+    if (t.deleted) server = server.filter((x) => x.id !== t.id);
     else {
-      const i = T.threads.findIndex((x) => x.id === t.id);
-      if (i >= 0) T.threads[i] = t; else T.threads.push(t);
+      const i = server.findIndex((x) => x.id === t.id);
+      if (i >= 0) server[i] = t; else server.push(t);
     }
+    show();
     notify();
-    return t;
+    return T.threads.find((x) => x.id === t.id) || t;
   }
+
+  // ---------- what waits for a connection
+  // A comment, a reply or a chat message posted with no connection (no answer at all; a server that answers with an
+  // error is said as before) waits in this browser and is shown at once, marked waiting. It goes by itself, in the order
+  // written: when the browser is online again, when the comments are read again, every 20 s, and when the page is
+  // opened again, closed meanwhile or not. It keeps the id it was given (mid), so sent by two tabs, or sent again after
+  // an answer that was lost, it is there once. A waiting thread's id is "w" and that id; a reply to it waits behind it.
+  const OUT = `oa-outbox:${artifactId}`, AGAIN_MS = 20000;
+  const waiting = () => { try { const v = JSON.parse(localStorage.getItem(OUT)); return Array.isArray(v) ? v.filter((e) => e && typeof e.mid === "string") : []; } catch { return []; } };
+  const setWaiting = (list) => { try { if (list.length) localStorage.setItem(OUT, JSON.stringify(list)); else localStorage.removeItem(OUT); } catch {} };
+  const isWaiting = (tid) => typeof tid === "string" && tid.startsWith("w");
+  // The thread a reply goes to: a waiting one's own id once it got there.
+  const realId = (tid) => (isWaiting(tid) ? server.find((t) => t.messages[0]?.id === tid.slice(1))?.id || tid : tid);
+  function show() {
+    const list = server.map((t) => ({ ...t }));
+    for (const e of waiting()) {
+      const m = { id: e.mid, author: T.user, text: e.body.text, at: e.at, waiting: true };
+      if (!e.tid) {
+        if (list.some((t) => t.messages[0]?.id === e.mid)) continue;          // there already: its answer was lost
+        list.push({ id: "w" + e.mid, kind: e.body.kind === "chat" ? "chat" : "comment", anchor: e.body.anchor ?? (e.body.kind === "chat" ? null : { x: 0, y: 0 }), page: e.body.page ?? null, createdAt: e.at, resolved: false, waiting: true, messages: [m] });
+      } else {
+        const t = list.find((x) => x.id === realId(e.tid) || x.id === e.tid);
+        if (t && !t.messages.some((x) => x.id === e.mid)) t.messages = [...t.messages, m];
+      }
+    }
+    T.threads = list;
+  }
+  let retry = null;
+  function wait(entry, what) {
+    const first = !waiting().length;
+    if (!waiting().some((e) => e.mid === entry.mid)) setWaiting([...waiting(), entry]);
+    show();
+    notify();
+    // Said once: what is written after it shows "Waiting for the connection" where it is.
+    if (first) toast(`No connection. Your ${what} waits here and goes by itself when you're back.`, { ms: 6000 });
+    later();
+    return T.threads.find((t) => t.id === (entry.tid ? realId(entry.tid) : "w" + entry.mid) || t.id === entry.tid) || null;
+  }
+  function later() { clearTimeout(retry); if (waiting().length) retry = setTimeout(flush, AGAIN_MS); }
+  let flushing = null;
+  function flush() {
+    if (flushing) return flushing;
+    flushing = (async () => {
+      let sent = 0;
+      for (;;) {
+        const e = waiting()[0];
+        if (!e) break;
+        const tid = e.tid ? realId(e.tid) : null;
+        // A reply to a waiting thread that never got there (it was refused, or deleted while waiting): it goes too.
+        if (tid && isWaiting(tid)) { drop(e.mid); continue; }
+        try {
+          const t = await req("POST", tid ? `${tUrl(tid)}/messages` : base, { ...e.body, mid: e.mid });
+          setWaiting(waiting().filter((x) => x.mid !== e.mid));        // (its replies waiting behind it go next)
+          if (e.words) forget(e.words);       // there: the same words again are new ones
+          if (t?.id) { const i = server.findIndex((x) => x.id === t.id); if (i >= 0) server[i] = t; else server.push(t); }
+          sent++;
+        } catch (er) {
+          if (er.status && er.status < 500) {
+            drop(e.mid);
+            toast(`Your ${e.tid ? "reply" : "comment"} “${String(e.body.text).slice(0, 60)}” couldn't go: ${er.message}`, { error: true, ms: 10000, action: { label: "Copy your words", onClick: () => { navigator.clipboard?.writeText(e.body.text).catch(() => {}); } } });
+            continue;
+          }
+          break;           // still no connection, or the server is unwell: later
+        }
+      }
+      show();
+      notify();
+      if (sent) toast(sent === 1 ? "Sent what you wrote without a connection" : `Sent the ${sent} things you wrote without a connection`);
+    })().finally(() => { flushing = null; later(); });
+    return flushing;
+  }
+  function drop(mid) {
+    const list = waiting();
+    // A waiting comment taken back takes the replies waiting on it along.
+    setWaiting(list.filter((e) => e.mid !== mid && e.tid !== "w" + mid));
+  }
+  if (typeof addEventListener === "function") addEventListener("online", () => { if (waiting().length) flush(); });
 
   // A message on its way, or that may have got there although no answer came, keeps its id, so the same words sent once
   // more are there once (lib/comments.mjs). Kept in this browser: the page may be closed or read again in between.
@@ -91,7 +174,7 @@ export function createThreads(artifactId) {
   function wentOn() {
     const chats = api.chats(), drafts = draftStore(artifactId);
     for (const [words, mid] of new Map([...Object.entries(stored()), ...mine])) {
-      const t = T.threads.find((x) => x.messages.some((m) => m.id === mid));
+      const t = server.find((x) => x.messages.some((m) => m.id === mid));
       if (!t) continue;
       let body = {};
       try { body = JSON.parse(words)[1] || {}; } catch {}
@@ -101,17 +184,34 @@ export function createThreads(artifactId) {
       if (t.resolved || t.messages.at(-1).id !== mid || (t.kind === "chat" && chats.some((c) => c !== t && c.createdAt > t.createdAt))) forget(words);
     }
   }
-  async function post(url, body) {
+  // tid: the thread a reply goes to (null: a new thread).
+  async function post(url, body, tid = null) {
     const words = asWords(url, body), mid = mine.get(words) ?? stored()[words] ?? newId();
+    const what = tid ? "reply" : body.kind === "chat" ? "message" : "comment";
+    const entry = { mid, body, words, at: new Date().toISOString(), ...(tid ? { tid } : {}) };
+    // Behind what waits already, or a reply to a thread still waiting: it waits too, so all go in the order written.
     remember(words, mid);
+    if (waiting().length || isWaiting(realId(tid))) { const t = wait(entry, what); flush(); return t; }
     let t;
     try { t = await req("POST", url, { ...body, mid }); } catch (e) {
-      if (e.status && e.status < 500) forget(words); else load();
+      if (!e.status) return wait(entry, what);       // no answer at all: no connection (the same words again are this one)
+      if (e.status < 500) forget(words); else load();
       throw e;
     }
     forget(words);
     return upsert(t);
   }
+  // A waiting message changed or taken back before it went.
+  function changeWaiting(mid, set) {
+    const list = waiting(), e = list.find((x) => x.mid === mid);
+    if (!e) return null;
+    Object.assign(e.body, set);
+    setWaiting(list);
+    show();
+    notify();
+    return T.threads.find((t) => t.messages.some((m) => m.id === mid)) || null;
+  }
+  const notYet = () => Promise.reject(new Error("This comment hasn't gone out yet: it can be resolved once it has."));
 
   let timer = null;
   function onEvent(evt) {
@@ -128,14 +228,24 @@ export function createThreads(artifactId) {
     subscribe(fn) { subs.add(fn); return () => subs.delete(fn); },
     comments: () => T.threads.filter((t) => t.kind !== "chat"),
     chats: () => T.threads.filter((t) => t.kind === "chat"),
-    thread: (tid) => T.threads.find((t) => t.id === tid) || null,
+    // (A waiting thread's id still finds it once it went.)
+    thread: (tid) => T.threads.find((t) => t.id === tid) || T.threads.find((t) => t.id === realId(tid)) || null,
     create: (body) => post(base, body),
-    reply: (tid, text) => post(`${tUrl(tid)}/messages`, { text }),
-    edit: (tid, mid, text) => req("PATCH", `${tUrl(tid)}/messages/${enc(mid)}`, { text }).then(upsert),
-    removeMessage: (tid, mid) => req("DELETE", `${tUrl(tid)}/messages/${enc(mid)}`).then((r) => upsert(r.deleted ? { id: tid, deleted: true } : r)),
-    removeThread: (tid) => req("DELETE", tUrl(tid)).then(() => upsert({ id: tid, deleted: true })),
-    resolve: (tid, resolved = true) => req("PATCH", tUrl(tid), { resolved }).then(upsert),
-    moveAnchor: (tid, anchor) => req("PATCH", tUrl(tid), { anchor }).then(upsert),
+    reply: (tid, text) => post(`${tUrl(realId(tid))}/messages`, { text }, tid),
+    // How many wait for a connection; flush(): send them now (they also go by themselves).
+    waitingCount: () => waiting().length,
+    flush,
+    edit: (tid, mid, text) => (waiting().some((e) => e.mid === mid) ? Promise.resolve(changeWaiting(mid, { text })) : req("PATCH", `${tUrl(realId(tid))}/messages/${enc(mid)}`, { text }).then(upsert)),
+    removeMessage: (tid, mid) => {
+      if (waiting().some((e) => e.mid === mid)) { drop(mid); show(); notify(); return Promise.resolve(T.threads.find((t) => t.id === tid) || { id: tid, deleted: true }); }
+      return req("DELETE", `${tUrl(realId(tid))}/messages/${enc(mid)}`).then((r) => upsert(r.deleted ? { id: tid, deleted: true } : r));
+    },
+    removeThread: (tid) => {
+      if (isWaiting(realId(tid))) { drop(tid.slice(1)); show(); notify(); return Promise.resolve(); }
+      return req("DELETE", tUrl(realId(tid))).then(() => upsert({ id: realId(tid), deleted: true }));
+    },
+    resolve: (tid, resolved = true) => (isWaiting(realId(tid)) ? notYet() : req("PATCH", tUrl(realId(tid)), { resolved }).then(upsert)),
+    moveAnchor: (tid, anchor) => (isWaiting(realId(tid)) ? Promise.resolve(changeWaiting(tid.slice(1), { anchor })) : req("PATCH", tUrl(realId(tid)), { anchor }).then(upsert)),
     resolveAll: () => req("POST", `${base}/resolve-all`).then((r) => { load(); return r; }),
   };
   return api;
