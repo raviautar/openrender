@@ -64,7 +64,8 @@ test("an agent turns a sticky into a shape and back in place: its comment and it
   assert.equal(n.kind, undefined);
   assert.equal(n.fill, "#cdb8ff");
   assert.equal(n.css, undefined);
-  await ok("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { kind: "title" } }] });
+  const said = await ok("design_ops", { id, ops: [{ op: "note.update", id: "card", set: { kind: "title" } }] });
   assert.equal((await canvas(id)).notes.card.kind, "title1");
+  assert.match(JSON.stringify(said.said), /card is a text now, and a text has no fill: its #cdb8ff went/, "the colour that goes is said");
   await assert.rejects(T.call("design_ops", { id, ops: [{ op: "note.update", id: Object.keys(c.notes).find((k) => c.notes[k].kind === "arrow"), set: { kind: "rect" } }] }), /only a sticky, a title, a rect and an oval turn into each other/);
 });

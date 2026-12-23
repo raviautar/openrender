@@ -165,6 +165,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           if (!Object.keys(set).length) fail("there is nothing to change in it");
           checkNote(kind, { ...n, ...set }, (m) => fail(m, false));
           placing("note", op.id, n, set, i);
+          if (kind === "title1" && kindOf(n) !== "title1" && n.fill && n.fill !== "yellow" && n.fill !== "transparent") said.push(`${op.id} is a text now, and a text has no fill: its ${n.fill} went (undo_change brings it back)`);
           return update({ op: name, id: op.id, set }, n, "note", op.id);
         }
         case "note.add": {

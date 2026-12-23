@@ -1704,7 +1704,9 @@ export function initEdit(D) {
     if (!notes.length || notes.length !== E.sel.size || !notes.every(([, n]) => BOX_KINDS.includes(kindOf(n)) && !n.locked)) return null;
     const turn = (to) => {
       const ops = notes.filter(([, n]) => kindOf(n) !== to).map(([id, n]) => ({ op: "note.update", id, set: retype(n, to, noteBox(n, D.noteEl(id))?.h) }));
-      if (ops.length) D.commit(ops, { label: "Turn into" });
+      // A text has no colour of its own: its colour goes, and is said (Undo brings it back).
+      if (ops.length && D.commit(ops, { label: "Turn into" }) && to === "title1" && notes.some(([, n]) => n.fill && n.fill !== "yellow" && n.fill !== "transparent"))
+        toast(`A text has no colour of its own, so the colour went. ${K("⌘Z")} brings it back.`, { ms: 6000 });
     };
     return { label: "Turn into", icon: "shape", items: [["Sticky", "sticky"], ["Text", "title1"], ["Rectangle", "rect"], ["Oval", "oval"]]
       .map(([label, to]) => ({ label, disabled: notes.every(([, n]) => kindOf(n) === to), onSelect: () => turn(to) })) };
