@@ -7,12 +7,15 @@ const MOST = 4.4 * 1024 * 1024;   // what one request to the site may hold (view
 
 // A PowerPoint file as a deck, or a design's .zip as that design: picked here, made by POST /api/artifacts/import, then its
 // page. What didn't come along is listed first.
+// How a file is made smaller, by what it is.
+const smaller = (name: string) => (/\.(xlsx|csv|tsv)$/i.test(name) ? "Save a smaller one first: fewer rows or tabs." : /\.(md|markdown)$/i.test(name) ? "Split it in two first." : "Make its pictures smaller first (in PowerPoint: File, Compress Pictures).");
+
 export function ImportFile({ className }: { className: string }) {
   const pick = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ busy?: string; error?: string; made?: Made }>({});
 
   async function send(file: File) {
-    if (file.size > MOST) return setState({ error: `That file is ${Math.ceil(file.size / 1048576)} MB and up to 4 MB fit here. Make its pictures smaller first (in PowerPoint: File, Compress Pictures).` });
+    if (file.size > MOST) return setState({ error: `That file is ${Math.ceil(file.size / 1048576)} MB and up to 4 MB fit here. ${smaller(file.name)}` });
     setState({ busy: file.name });
     try {
       const r = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
