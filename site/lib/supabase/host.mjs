@@ -276,7 +276,8 @@ export function ownBucket(supabase, owner) {
 }
 
 // A render, its files and then its row. false: it isn't there (or, trashedOnly, not in the trash; before: not trashed
-// before that time, so one restored a moment ago stays).
+// before that time, so one restored a moment ago, or restored and deleted again, stays). Once the row is marked going it
+// is out of the Trash for good, so a failure after that says so (gone: true): what's left is finished next time.
 export async function purgeRow(supabase, ownerId, id, { trashedOnly = false, before = null } = {}) {
   let q = supabase.from("renders").update({ deleted_at: GOING_AT }).eq("id", id).eq("owner_id", ownerId);
   if (before) q = q.lt("deleted_at", before);
@@ -289,10 +290,10 @@ export async function purgeRow(supabase, ownerId, id, { trashedOnly = false, bef
   const list = [...all];
   for (let i = 0; i < list.length; i += 500) {
     const { error: left } = await storage.remove(list.slice(i, i + 500));
-    if (left) throw new HostError(502, `its files are still there: ${left.message}`);
+    if (left) throw new HostError(502, `its files are still there: ${left.message}`, { gone: true });
   }
   const { error: stays } = await supabase.from("renders").delete().eq("id", id).eq("owner_id", ownerId).lt("deleted_at", GOING);
-  if (stays) throw new HostError(502, stays.message);
+  if (stays) throw new HostError(502, stays.message, { gone: true });
   return true;
 }
 
@@ -1047,8 +1048,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   }
 
   // For good: the row and its files.
-  async function purge(supabase, user, id, { trashedOnly = false } = {}) {
-    if (!(await purgeRow(supabase, user.id, id, { trashedOnly }))) throw new HostError(404, `no artifact ${id}`);
+  // before: only if it went in the Trash before then (the time the Trash page showed), so one put back in since stays.
+  async function purge(supabase, user, id, { trashedOnly = false, before = null } = {}) {
+    if (!(await purgeRow(supabase, user.id, id, { trashedOnly, before }))) throw new HostError(404, `no artifact ${id}`);
     forgetCopy(user.id, id);
   }
 

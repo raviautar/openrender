@@ -37,7 +37,7 @@ test("hosted batch: each render through its own route, a few at a time; one that
   assert.ok(r.failed.find((x) => x.item === "r3").error.gone, "a 404 says it was already gone");
   assert.ok(most <= 4, `at most 4 at once (${most})`);
   assert.ok(asked.every(([m, u, a]) => m === "POST" && /^\/api\/renders\/r\d\/purge$/.test(u) && a === "application/json"));
-  assert.equal(said("Deleted", r, " for good").text, "Deleted 4 of 6 for good. 2 weren't: it was restored or deleted somewhere else.");
+  assert.equal(said("Deleted", r, " for good").text, "Deleted 4 of 6 for good. 2 weren't: it was put back in the Trash or restored meanwhile.");
   assert.equal(said("Restored", { done: [{}, {}], failed: [] }).text, "Restored 2 renders.");
   assert.equal(many(1), "1 render");
 });

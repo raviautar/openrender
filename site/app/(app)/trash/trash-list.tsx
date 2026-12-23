@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePicks, PickBox, PickBar, SureButton } from "../renders/pick-bar";
-import { eachOf, postFor, said, many } from "../renders/picks.mjs";
+import { eachOf, postFor, said, many, afterGood } from "../renders/picks.mjs";
 import "../renders/list.css";
 
 export type Trashed = { id: string; type: string; title: string; deletedAt: string; goesAt: string };
@@ -18,25 +18,36 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   const [items, setItems] = useState(initial);
   const [local, setLocal] = useState(false);
   useEffect(() => setLocal(true), []);
-  const [sure, setSure] = useState<string | null>(null);
-  const armed = useRef(0);   // when "Sure?" showed up: the second click of a double-click isn't a yes
   const [busy, setBusy] = useState<string[]>([]);   // every row with an answer still to come
   const [note, setNote] = useState<{ text: string; href?: string; link?: string; error?: boolean; undo?: Trashed[] } | null>(null);
   const picks = usePicks(items.map((r) => r.id));
   const [batching, setBatching] = useState(false);
 
   // The Trash as it is now (after a batch, or an Undo that put renders back in).
-  async function again() {
+  // Answers the ids in it now, or null when it couldn't be read.
+  async function again(): Promise<string[] | null> {
     const fresh = await fetch("/api/trash").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (Array.isArray(fresh)) setItems(fresh.map((x: Trashed & { trashId?: string }) => ({ id: x.id, type: x.type, title: x.title, deletedAt: x.deletedAt, goesAt: x.goesAt })));
+    if (!Array.isArray(fresh)) return null;
+    setItems(fresh.map((x: Trashed & { trashId?: string }) => ({ id: x.id, type: x.type, title: x.title, deletedAt: x.deletedAt, goesAt: x.goesAt })));
+    return fresh.map((x: { id: string }) => x.id);
   }
 
   // Several at once (the picked ones, or all for Restore all and Empty trash): one at a time to the server, one note.
-  async function runAll(list: Trashed[], what: "restore" | "purge") {
+  // For good, each goes with the time the page showed it went in the Trash (one put back in since stays), and what's
+  // said after is read from the Trash again: exactly which are gone, which are still there, and what came in meanwhile.
+  async function runAll(list: Trashed[], what: "restore" | "purge", { all = false } = {}) {
     if (!list.length || batching) return;
     setBatching(true);
     picks.clear();
-    const r = await eachOf(list, (x) => postFor(x.id, what));
+    const r = await eachOf(list, (x) => postFor(x.id, what, fetch, what === "purge" ? { deletedAt: x.deletedAt } : null));
+    if (what === "purge") {
+      const now = await again();
+      if (!now) setItems((left) => left.filter((x) => !r.done.some((d) => d.item.id === x.id)));
+      const o = afterGood(list, now, r, { all });
+      setNote({ text: o.text, error: o.error });
+      setBatching(false);
+      return;
+    }
     // Gone already (restored or deleted somewhere else) counts as done here: it isn't in the Trash either way.
     const out = new Set([...r.done.map((x) => x.item.id), ...r.failed.filter((x) => (x.error as { gone?: boolean })?.gone).map((x) => x.item.id)]);
     setItems((all) => all.filter((x) => !out.has(x.id)));
@@ -63,9 +74,18 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   async function act(r: Trashed, what: "restore" | "purge") {
     if (busy.includes(r.id)) return;
     setBusy((ids) => [...ids, r.id]);
-    const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/${what}`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
+    const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/${what}`, what === "purge"
+      ? { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ deletedAt: r.deletedAt }) }
+      : { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     setBusy((ids) => ids.filter((x) => x !== r.id));
-    setSure((id) => (id === r.id ? null : id));
+    // For good: what is true now comes from the Trash read again (put back in since: it stays; an answer lost on the
+    // way: it may be gone all the same).
+    if (what === "purge" && (res?.status === 404 || !res?.ok)) {
+      const now = await again();
+      const o = afterGood([r], now, res?.ok ? { done: [{ item: r, value: null }], failed: [] } : { done: [], failed: [{ item: r, error: res?.status === 404 ? Object.assign(new Error("it was put back in the Trash or restored meanwhile"), { gone: true }) : new Error("the site couldn't do it just now") }] });
+      setNote({ text: o.text, error: o.error });
+      return;
+    }
     // Restored or deleted somewhere else meanwhile (another tab, its time was up): it isn't here any more.
     if (res?.status === 404) {
       setItems((list) => list.filter((x) => x.id !== r.id));
@@ -87,7 +107,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
       {items.length > 0 && (
         <div className="app-trash-tools">
           <button type="button" className="app-chip" disabled={batching} onClick={() => runAll([...items], "restore")}>Restore all</button>
-          <SureButton label="Empty trash" sure={`Sure? Delete all ${items.length} for good`} disabled={batching} onYes={() => runAll([...items], "purge")} />
+          <SureButton label="Empty trash" sure={`Sure? Delete all ${items.length} for good`} disabled={batching} onYes={() => runAll([...items], "purge", { all: true })} />
         </div>
       )}
       {note && (
@@ -120,9 +140,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
               </span>
               <span className="app-trash-acts">
                 <button type="button" className="app-chip" disabled={busy.includes(r.id)} onClick={() => act(r, "restore")}>Restore</button>
-                {sure === r.id
-                  ? <button type="button" className="app-chip app-chip-danger" disabled={busy.includes(r.id)} onClick={() => { if (Date.now() - armed.current > 500) act(r, "purge"); }} onMouseDown={(e) => e.preventDefault()} onBlur={() => setSure(null)} autoFocus>Sure? Delete for good</button>
-                  : <button type="button" className="app-link" disabled={busy.includes(r.id)} onClick={() => { armed.current = Date.now(); setSure(r.id); }}>Delete for good</button>}
+                <SureButton label="Delete for good" sure="Sure? Delete for good" className="app-link" disabled={busy.includes(r.id)} onYes={() => act(r, "purge")} />
               </span>
             </li>
           ))}

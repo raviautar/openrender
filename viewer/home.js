@@ -15,7 +15,7 @@ import { bindPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
 import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
-import { createPicks, eachOf, count, named, outcome } from "./home-select.js";
+import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -86,11 +86,12 @@ async function refresh() {
     S.loaded = true;
   } catch (e) {
     toast("Couldn't load your renders. Reload the page to try again.", { error: true });
-    return;
+    return false;
   }
-  if (S.renaming) { S.dirty = true; renderSidebar(); return; }
+  if (S.renaming) { S.dirty = true; renderSidebar(); return true; }
   render();
   if (S.query.trim()) look();       // what's inside may have changed too
+  return true;
 }
 
 // A render renamed on this page keeps the times it had, so the order (and the card under the pointer) doesn't change.
@@ -1003,8 +1004,8 @@ async function purgeMany(list, { all = false } = {}) {
     const r = await eachOf(list, (a) => api.purge(a.trashId));
     S.picks.clear();
     for (const x of r.done) if (!S.items.some((i) => i.id === x.item.id)) dropUnsaved(x.item.id);
-    tell(outcome("Deleted", r, " for good"));
-    await refresh();
+    // What is said comes from the Trash read again: exactly what went, what's still there, what came in meanwhile.
+    tell(await refresh() ? afterGood(list, S.trash, r, { all }) : outcome("Deleted", r, " for good"));
   });
 }
 

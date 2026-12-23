@@ -58,3 +58,28 @@ export function outcome(verb, r, tail = "") {
   if (!r.done.length) return { text: `Couldn't do it for ${all === 1 ? "that one" : `any of the ${all}`}: ${why}.`, error: true };
   return { text: `${verb} ${r.done.length} of ${all}${tail}. ${r.failed.length === 1 ? "One wasn't" : `${r.failed.length} weren't`}: ${why}.`, error: true };
 }
+
+// After deleting for good, what is true now, read from the Trash again (the list after refresh) rather than from the
+// answers alone: an answer lost on the way, or a failure after part of it went, would say the wrong thing. Each asked
+// about is gone (deleted; or restored elsewhere, when its answer said it wasn't there and it isn't back in the Trash), or
+// still there, by name. For Empty trash, how many came in meanwhile and stay (one restored and deleted again counts so).
+// now: the Trash's entries now; key: what tells an entry apart.
+export function afterGood(asked, now, answers, { all = false, key = (x) => x.trashId } = {}) {
+  const nowKeys = now.map(key), here = new Set(nowKeys), back = new Set(now.map((x) => x.id));
+  const failed = new Map(answers.failed.map((x) => [key(x.item), x.error]));
+  const notThere = (x) => /isn't here any more|isn't in the trash|not in the trash|no artifact/i.test(String(failed.get(key(x))?.message || ""));
+  const still = asked.filter((x) => here.has(key(x)));
+  const elsewhere = asked.filter((x) => !here.has(key(x)) && notThere(x) && !back.has(x.id));
+  const again = asked.filter((x) => !here.has(key(x)) && notThere(x) && back.has(x.id));
+  const gone = asked.length - still.length - elsewhere.length - again.length;
+  const came = nowKeys.filter((k) => !asked.some((x) => key(x) === k)).length;
+  const parts = [gone ? `Deleted ${count(gone)} for good.` : "Nothing was deleted."];
+  if (still.length) {
+    const why = still.map((x) => failed.get(key(x))).find(Boolean);
+    parts.push(`${still.length <= 3 ? still.map((x) => `“${x.title}”`).join(", ") : count(still.length)} ${still.length === 1 ? "is" : "are"} still in the Trash${why ? ` (${String(why.message || why).replace(/\.$/, "")})` : ""}.`);
+  }
+  if (elsewhere.length) parts.push(`${elsewhere.length === 1 ? `“${elsewhere[0].title}” was` : `${elsewhere.length} were`} restored somewhere else meanwhile.`);
+  if (all && came) parts.push(`${came === 1 ? "One render" : `${came} renders`} put in the Trash meanwhile ${came === 1 ? "stays" : "stay"}.`);
+  else if (again.length) parts.push(`${again.length === 1 ? `“${again[0].title}” was` : `${again.length} were`} put back in the Trash meanwhile and ${again.length === 1 ? "stays" : "stay"}.`);
+  return { text: parts.join(" "), error: still.length > 0 };
+}

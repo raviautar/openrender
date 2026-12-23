@@ -64,13 +64,24 @@ export function PickBar({ n, shown, onAll, onClear, children }: { n: number; sho
   );
 }
 
-// A button that deletes for good asks on its first press ("Sure? ..."), and a second press within reach does it; the
-// second click of a double-click isn't a yes, and leaving it takes the question back.
+// A button that deletes for good asks on its first press ("Sure? ..."), and a second, separate press does it: the second
+// click of a double-click isn't a yes, nor is a held Enter or Space (the key has to come up first), and leaving it takes
+// the question back. When what it would delete changes while it asks (⌘A, a render gone), it asks again.
 export function SureButton({ label, sure, disabled, onYes, className = "app-chip app-chip-danger-soft" }: { label: string; sure: string; disabled?: boolean; onYes: () => void; className?: string }) {
   const [asking, setAsking] = useState(false);
   const armed = useRef(0);
+  const fresh = useRef(false);   // a press that started on the question itself
+  useEffect(() => { setAsking(false); }, [sure]);
   return asking
-    ? <button type="button" className="app-chip app-chip-danger" disabled={disabled} autoFocus onMouseDown={(e) => e.preventDefault()} onBlur={() => setAsking(false)}
-        onClick={() => { if (Date.now() - armed.current > 500) { setAsking(false); onYes(); } }}>{sure}</button>
-    : <button type="button" className={className} disabled={disabled} onClick={() => { armed.current = Date.now(); setAsking(true); }}>{label}</button>;
+    ? <button type="button" className="app-chip app-chip-danger" disabled={disabled} autoFocus
+        onMouseDown={(e) => { e.preventDefault(); fresh.current = true; }}
+        onKeyDown={(e) => { if (e.repeat) { e.preventDefault(); return; } if (e.key === "Enter" || e.key === " ") { if (!fresh.current) e.preventDefault(); } }}
+        onKeyUp={() => { fresh.current = true; }}
+        onBlur={() => setAsking(false)}
+        onClick={(e) => {
+          // A key's click comes with detail 0; it counts only after that key came up once on the question.
+          if (Date.now() - armed.current <= 500 || (e.detail === 0 && !fresh.current)) return;
+          setAsking(false); onYes();
+        }}>{sure}</button>
+    : <button type="button" className={className} disabled={disabled} onClick={() => { armed.current = Date.now(); fresh.current = false; setAsking(true); }}>{label}</button>;
 }
