@@ -199,7 +199,17 @@ export function applyEdit(md, e) {
     const n = md.split(find).length - 1;
     if (!n) throw new EditError(`find text not found: ${JSON.stringify(short(find))}; read the tab again (get_doc) and copy the words exactly`);
     if (n > 1 && !e.all) throw new EditError(`find text is there ${n} times: ${JSON.stringify(short(find))}; give more words around it, or all: true`);
-    return e.all ? md.split(find).join(e.replace) : md.replace(find, () => e.replace);
+    const out = e.all ? md.split(find).join(e.replace) : md.replace(find, () => e.replace);
+    // A find that starts or ends inside **bold**, _italic_, ~~struck~~ or `code` leaves the other half of its marks as
+    // words on the page ("The **Q"): refused, so nothing is written broken.
+    const shown = (t) => { const n = {}; for (const b of parseDoc(t)) { const w = b.type === "code" ? "" : plainOf(b); for (const m of ["**", "__", "~~", "`"]) n[m] = (n[m] || 0) + w.split(m).length - 1; } return n; };
+    // (one change: only the lines around it are read again)
+    let a = md, b = out;
+    if (!e.all) { const at = md.indexOf(find), s0 = Math.max(0, md.lastIndexOf("\n\n", at) + 1), e0 = md.indexOf("\n\n", at + find.length), end = e0 < 0 ? md.length : e0; a = md.slice(s0, end); b = out.slice(s0, end + e.replace.length - find.length); }
+    const was = shown(a), now = shown(b), put = shown(e.replace);
+    const broke = ["**", "__", "~~", "`"].find((m) => now[m] > was[m] + put[m] * (e.all ? n : 1));
+    if (broke) throw new EditError(`find ${JSON.stringify(short(find))} starts or ends inside a ${broke === "**" ? "**bold**" : broke === "__" ? "__bold__" : broke === "~~" ? "~~struck~~" : "`code`"} mark, so the other ${broke} would show as words: include the whole mark in find and replace, or only words inside it`);
+    return out;
   }
   const blocks = parseDoc(md);
   if ("after_heading" in e) {

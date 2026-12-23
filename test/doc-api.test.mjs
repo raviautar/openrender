@@ -458,3 +458,13 @@ test("an earlier version without a tab: that tab's suggestions are away with it,
   await j("POST", `${base}/versions/${now.id}/restore`, {});
   assert.deepEqual([(await j("GET", base)).v.tabs.length, await open()], [2, ["here"]]);
 });
+
+test("an agent's find that starts or ends inside a bold mark is refused, and a find with the whole mark or inside it is fine", async () => {
+  const { applyEdit, EditError } = await import("../viewer/doc-edits.js");
+  const md = "# Team\n\nThe **Brindlewood Analytics** team and Brindlewood staff.\n";
+  assert.throws(() => applyEdit(md, { find: "Brindlewood Analytics** team", replace: "Q" }), (e) => e instanceof EditError && /inside a \*\*bold\*\* mark/.test(e.message));
+  assert.throws(() => applyEdit("Run `npm test` now.\n", { find: "test` now", replace: "it" }), /inside a `code` mark/);
+  assert.equal(applyEdit(md, { find: "**Brindlewood Analytics** team", replace: "**Q** team" }), "# Team\n\nThe **Q** team and Brindlewood staff.\n");
+  assert.equal(applyEdit(md, { find: "Analytics", replace: "Data" }), "# Team\n\nThe **Brindlewood Data** team and Brindlewood staff.\n");
+  assert.equal(applyEdit(md, { find: "Brindlewood", replace: "Q", all: true }), "# Team\n\nThe **Q Analytics** team and Q staff.\n");
+});
