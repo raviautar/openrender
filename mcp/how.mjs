@@ -25,5 +25,6 @@ fonts/<file> (it joins tokens.json), assets/<Group>/<file>
 tokens.css, manifest.json, api/ and the README's generated part are written for you.`,
 };
 
-// The kind of artifact a tool reads, for the first read of one on a connection.
-export const READS = { get_canvas: "design", get_deck: "slides", get_whiteboard: "whiteboard", get_dashboard: "data", get_design_system: "design-system" };
+// The kind of artifact a tool reads, for the first read of one on a connection. A design system is read far more often to
+// build with it than to write it: its files are said when one is made.
+export const READS = { get_canvas: "design", get_deck: "slides", get_whiteboard: "whiteboard", get_dashboard: "data" };

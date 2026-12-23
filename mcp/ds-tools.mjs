@@ -27,7 +27,7 @@ export const DS_TOOLS = [
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: with the first get_design_system. Fix what the answer says it refused.",
+    description: "Write a design system's files, all or none: {path: text | {\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: with create_artifact's answer, and the design-system skill. Fix what the answer says it refused.",
     inputSchema: obj({
       id, files: { type: "object" },
       note: str("What changed, in a line."),

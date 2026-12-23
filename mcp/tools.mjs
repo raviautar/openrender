@@ -991,7 +991,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
     // stands alone, when it makes one).
-    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : platform === "hosted" ? null : READS[name];
+    const kind = name === "create_artifact" ? (given.type === "dashboard" ? "data" : given.type) : platform === "hosted" || given.report || given.path != null ? null : READS[name];
     if (HOW[kind] && !told.has(kind)) {
       told.add(kind);
       // What create_artifact answers is JSON: the how goes in it.
