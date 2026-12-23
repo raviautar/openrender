@@ -168,6 +168,7 @@ function turnDone() { asked--; held.shift()?.(); }
 // render saves or deletes is kept here, over that, and never sent.
 function trialStorage(saved) {
   const kept = { personal: new Map(), shared: new Map() };       // key -> text, null when deleted
+  window.openRenderKept = kept;        // what lib/look.mjs says it saved, after steps
   const of = (v) => kept[v.shared === true ? "shared" : "personal"];
   const get = async (v, s) => {
     const key = String(v.key), m = of(v);

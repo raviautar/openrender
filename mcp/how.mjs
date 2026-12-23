@@ -23,7 +23,10 @@ await storage.set(key, text, shared?) writes over whatever is there: for what is
 await storage.update(key, (now) => next, shared?) changes it on top of what is saved now (now is null when nothing is); when someone else wrote in between it runs again, so two people adding at the same moment both stay. Everything shared (a list, bookings, votes) changes with update, never get then set
 storage.list(prefix?, shared?), storage.delete(key, shared?), storage.onChange(({shared}) => reload()) for another person's or an agent's change
 Asking Claude: await claude.complete(prompt). The render-runtime skill has files and tools too.
-In the user's style: use_design_system {id, system} puts the system's tokens first in the page, so var(--name) and its classes work and follow the system when it changes; don't copy its colours.`,
+In the user's style: use_design_system {id, system} puts the system's tokens first in the page, so var(--name) and its classes work and follow the system when it changes; don't copy its colours.
+alert, confirm and prompt do nothing in a page (it can't open dialogs): ask and confirm in the page itself.
+A page can't read a sheet: numbers that follow a sheet live are a dashboard's (create_artifact dashboard, a dataset with source {kind: "sheet", artifact}).
+Use it before you call it done: look_at steps [{click: "Book"} (its words, a CSS selector, or [x, y] in the page), {type: "Sam", into: "Name"} (a field's label, placeholder or selector; a list takes the option of those words), {press: "Enter"} (or ArrowLeft, Space, Escape, a letter...), {wait: 500 or "Booked"}], 20 at most, with a real mouse and keys, then the picture where they left it (width 390: a phone). It runs on a copy of what the page saves, so nothing reaches the user's data; the answer says what it saved, a step that found nothing, and errors in its console.`,
   "design-system": `How a design system's files are written (write_design_system, {path: text | {"base64": "..."} | null to remove it}):
 tokens.json: color (with themes), type (fonts, families, groups of styles), spacing, radius, shadow, any other {tokens: [...]}; the design-system skill has the grammar, and the answer lists every value it refused, with why: fix those
 README.md: the brand book, its rules naming tokens; other *.md files are sections
