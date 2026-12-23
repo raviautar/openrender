@@ -1020,11 +1020,13 @@ export function initEdit(D) {
               toast("It was deleted while you typed, so your words are in a new one");
             }
           }
-        } else if (!text.trim() && isBox(now)) {
-          D.commit([{ op: "note.update", id: ed.id, set: { text: null } }], { label: "Edit text" });
+        } else if (!text.trim() && (isBox(now) || isBox(ed.note))) {
+          // A shape without words is a shape. One an agent turned into a sticky or a text while its words were emptied
+          // stays too, without words: emptying wasn't deleting when it was done.
+          D.commit([{ op: "note.update", id: ed.id, set: { text: isBox(now) ? null : "" } }], { label: "Edit text" });
         } else if (!text.trim()) {
           if (now.locked) toast("Locked: unlock it to delete it");
-          else if ((now.text || "") !== was) toast("It was changed while you typed, so it stays");
+          else if ((now.text || "") !== was || (now.kind || "sticky") !== (ed.note.kind || "sticky")) toast("It was changed while you typed, so it stays");
           else D.commit([{ op: "note.remove", id: ed.id }], { label: "Delete" });
         } else if (text !== now.text) {
           const theirs = (now.text || "") !== was;
@@ -1702,7 +1704,9 @@ export function initEdit(D) {
     if (!notes.length || notes.length !== E.sel.size || !notes.every(([, n]) => BOX_KINDS.includes(kindOf(n)) && !n.locked)) return null;
     const turn = (to) => {
       const ops = notes.filter(([, n]) => kindOf(n) !== to).map(([id, n]) => ({ op: "note.update", id, set: retype(n, to, noteBox(n, D.noteEl(id))?.h) }));
-      if (ops.length) D.commit(ops, { label: "Turn into" });
+      // A text has no colour of its own: its colour goes, and is said (Undo brings it back).
+      if (ops.length && D.commit(ops, { label: "Turn into" }) && to === "title1" && notes.some(([, n]) => n.fill && n.fill !== "yellow" && n.fill !== "transparent"))
+        toast(`A text has no colour of its own, so the colour went. ${K("⌘Z")} brings it back.`, { ms: 6000 });
     };
     return { label: "Turn into", icon: "shape", items: [["Sticky", "sticky"], ["Text", "title1"], ["Rectangle", "rect"], ["Oval", "oval"]]
       .map(([label, to]) => ({ label, disabled: notes.every(([, n]) => kindOf(n) === to), onSelect: () => turn(to) })) };

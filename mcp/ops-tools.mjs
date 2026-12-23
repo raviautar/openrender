@@ -98,11 +98,13 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
     // A board or a note of a group given a new x or y: the rest of its group goes along, as on the page (moved: by group,
     // the first such move; placed: what the batch put somewhere itself, which stays where it was put).
     const moved = new Map(), placed = new Set();
+    // One sent to another page takes its group to that page, as Move to page does on the page.
     const placing = (what, key, item, set, i) => {
-      if (!("x" in set || "y" in set)) return;
+      const page = set.page != null && set.page !== pageOfItem(c, item) ? set.page : null;
+      if (!("x" in set || "y" in set || page)) return;
       placed.add(`${what}:${key}`);
       const dx = (set.x ?? item.x) - item.x, dy = (set.y ?? item.y) - item.y;
-      if (item.group && !("group" in set) && (dx || dy) && !moved.has(item.group)) moved.set(item.group, { dx, dy, i });
+      if (item.group && !("group" in set) && (dx || dy || page) && !moved.has(item.group)) moved.set(item.group, { dx, dy, page, i });
     };
     await walk(list, DESIGN, "design_ops", ToolError, async (op, name, fail, i) => {
       const put = (o) => { let r; try { r = applyInPlace(c, o, ctx); } catch (e) { if (e instanceof OpError) fail(e.message.replace(/^op 1 \([^)]*\): /, "")); throw e; } sent.push(o); from.push(i); return r; };
@@ -163,6 +165,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           if (!Object.keys(set).length) fail("there is nothing to change in it");
           checkNote(kind, { ...n, ...set }, (m) => fail(m, false));
           placing("note", op.id, n, set, i);
+          if (kind === "title1" && kindOf(n) !== "title1" && n.fill && n.fill !== "yellow" && n.fill !== "transparent") said.push(`${op.id} is a text now, and a text has no fill: its ${n.fill} went (undo_change brings it back)`);
           return update({ op: name, id: op.id, set }, n, "note", op.id);
         }
         case "note.add": {
@@ -172,7 +175,9 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           const n = ends(newNote(kind === "title" ? "title1" : kind, given, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
           if (n.page != null) n.page = pageIn(c.pages, n.page, (m) => fail(m, false));
           n.page ??= c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id;
-          return added.push(put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id);
+          const nid = put({ op: name, id: op.id ?? "n" + randomId(), note: n }).id;
+          if (n.group) placed.add(`note:${nid}`);       // put into a group where it was asked: it stays there
+          return added.push(nid);
         }
         case "note.remove": free(note(op.id), "note", op.id); return put({ op: name, id: op.id });
         case "board.remove": {
@@ -241,16 +246,16 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
         }
       }
     });
-    for (const [g, { dx, dy, i }] of moved) {
+    for (const [g, { dx, dy, page, i }] of moved) {
       const along = [], stuck = [];
       for (const [what, all] of [["board", c.boards], ["note", c.notes]]) for (const [key, it] of Object.entries(all)) {
         if (it.group !== g || placed.has(`${what}:${key}`)) continue;
         if (it.locked) { stuck.push(key); continue; }
-        const set = { x: it.x + dx, y: it.y + dy, ...(what === "note" && it.x2 != null ? { x2: it.x2 + dx, y2: it.y2 + dy } : {}) };
+        const set = { x: it.x + dx, y: it.y + dy, ...(what === "note" && it.x2 != null ? { x2: it.x2 + dx, y2: it.y2 + dy } : {}), ...(page && pageOfItem(c, it) !== page ? { page } : {}) };
         const o = what === "board" ? { op: "board.update", file: key, set } : { op: "note.update", id: key, set };
         applyInPlace(c, o, ctx); sent.push(o); from.push(i); along.push(key);
       }
-      if (along.length) said.push(`moved with its group: ${listed(along)}${stuck.length ? `; locked, so left where they were: ${listed(stuck)}` : ""}`);
+      if (along.length) said.push(`moved with its group${page ? `, to page ${JSON.stringify(c.pages.find((p) => p.id === page)?.name ?? page)}` : ""}: ${listed(along)}${stuck.length ? `; locked, so left where they were: ${listed(stuck)}` : ""}`);
     }
     // A line and what it is stuck to on different pages afterwards: that end lets go, as on the page.
     const away = (cv, n, end) => { const t = /^([nb]):(.+)$/.exec(n?.[end] || ""), it = t && (t[1] === "b" ? cv.boards : cv.notes)[t[2]]; return !!it && pageOfItem(cv, it) !== pageOfItem(cv, n); }, freed = [];
@@ -259,7 +264,12 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
       if (Object.keys(set).length) { sent.push({ op: "note.update", id: nid, set }); freed.push(nid); }
     }
     try { await sendCanvas(a.id, sent); } catch (e) {
-      if (isStale(e)) { const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1]; throw new ToolError(staleText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(dir + file)})`, "design_ops", ON_OP)); }
+      if (isStale(e)) {
+        const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1], how = `Read it with read_file (path: ${JSON.stringify(dir + file)})`;
+        // A board the user changed since the read goes only when they say it can still go (remove_board said so).
+        if (sent.some((o) => o.op === "board.remove" && o.file === file)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. ${how}, ask the user whether it can still go, and if so call design_ops again with the base that read prints.`);
+        throw new ToolError(staleText(`board ${file}`, how, "design_ops", ON_OP));
+      }
       throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;
     }
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));

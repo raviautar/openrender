@@ -59,5 +59,22 @@ test("a sticky turned into a rectangle by hand keeps its place, words and commen
     for (let i = 0; i < 40 && (n = await note()).kind; i++) await wait(100);
     assert.equal(n.kind, undefined, "one Undo: a sticky again");
     assert.equal(n.h, undefined);
+
+    // Its words emptied as a rectangle (a shape without words stays) while somebody else turns it into a sticky: it stays.
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "note.update", id: "card", set: { kind: "rect", w: 300, h: 80 } }] });
+    await until(`!!document.querySelector(".note-box")`, "a rectangle again");
+    const r = await run(`(() => { const r = document.querySelector(".note-box").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    for (const c of [1, 2]) { await mouse("mouseMoved", ...r); await b.send("Input.dispatchMouseEvent", { type: "mousePressed", x: r[0], y: r[1], button: "left", buttons: 1, clickCount: c }, S); await b.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: r[0], y: r[1], button: "left", buttons: 0, clickCount: c }, S); }
+    await until(`!!document.querySelector("textarea.note-edit")`, "its words open");
+    await run(`(() => { const ta = document.querySelector("textarea.note-edit"); ta.value = ""; ta.dispatchEvent(new Event("input")); return true; })()`);
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "note.update", id: "card", set: { kind: null, w: 300, h: null } }] });
+    await wait(1000);
+    await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, S);
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, S);
+    await wait(1500);
+    n = await note();
+    assert.ok(n, "not deleted");
+    assert.equal(n.kind, undefined, JSON.stringify(n));
+    assert.equal((await call(`/api/artifacts/${d.id}/comments`)).threads.find((x) => x.id === t.id).anchor.note, "card");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

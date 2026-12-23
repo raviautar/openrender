@@ -111,7 +111,7 @@ test("design_ops: a board's html and its removal go by what was read", async () 
   await fresh.call("read_file", { id, path: "project/Home.dc.html" });
   await person(id, "canvas", [{ op: "board.html", file: "Home.dc.html", html: "<p>By hand</p>" }]);
   await assert.rejects(html(fresh), /board Home\.dc\.html changed since you read it/);
-  await assert.rejects(fresh.call("design_ops", { id, ops: [{ op: "board.remove", file: "Home" }] }), /changed since you read it/);
+  await assert.rejects(fresh.call("design_ops", { id, ops: [{ op: "board.remove", file: "Home" }] }), /changed board Home\.dc\.html since you read it[\s\S]*ask the user whether it can still go/);
   assert.equal(await text(id, "project/Home.dc.html"), "<p>By hand</p>");
   const r = JSON.parse(await html(fresh, { base: contentHash("<p>By hand</p>") }));
   assert.equal(r.bases["Home.dc.html"], contentHash(await text(id, "project/Home.dc.html")));

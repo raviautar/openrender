@@ -46,6 +46,14 @@ test("lcs past its bound: two lists whose keys all differ take n + m steps, and 
   assert.deepEqual(lcs(x, y), was);
 });
 
+test("the version list: a doc of 100,000 one-word lines rewritten is counted line by line, in well under a second", () => {
+  const a = Array.from({ length: 100000 }, (_, i) => word("a", i)).join("\n") + "\n";
+  const b = a.split("\n").map((l, i) => (i % 3 ? l : l && word("b", i))).join("\n");
+  const [said, s] = timed(() => docChanges(v(a), v(b)));
+  assert.equal(said, "33334 lines added · 33334 lines removed");
+  assert.ok(s < 0.5, `${s.toFixed(2)} s`);
+});
+
 test("the version list: a doc of 2,000 lines all rewritten says what changed in well under a second; a small change still pairs", () => {
   const a = lines("a", 2000), b = lines("b", 2000);
   const [said, s] = timed(() => docChanges(v(a), v(b)));

@@ -66,3 +66,15 @@ test("one board as a PDF its own size, on the site, with the browser driven over
   assert.ok(Math.abs(box[2] - 420) < 1.5 && Math.abs(box[3] - 595.5) < 1.5, String(box));
   assert.match(pdf, /\/FontFile/);
 });
+
+test("a sheet as PDF on the site: made by the function with the browser (next.config.ts sends it there)", { skip: chrome ? false : "no Chrome here" }, async (t) => {
+  const was = process.env.OPENRENDER_BROWSER_CDP;
+  process.env.OPENRENDER_BROWSER_CDP = "1";
+  t.after(() => { if (was == null) delete process.env.OPENRENDER_BROWSER_CDP; else process.env.OPENRENDER_BROWSER_CDP = was; });
+  const w = hosted(t), bob = w.person("bob"), h = w.newHost({ browser: { path: chrome, ready: async () => chrome } });
+  const id = (await bob.call("POST", "/api/artifacts", { type: "sheet", title: "Stall costs" }, h)).body.id;
+  assert.equal((await bob.call("POST", `/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Item", "Cost"], ["Cakes", 12], ["Tea", 5]] }] }, h)).status, 200);
+  const r = await h.handle({ method: "GET", url: `/api/artifacts/${id}/sheet/export?format=pdf`, headers: {}, body: Buffer.alloc(0) }, bob.ctx);
+  assert.equal(r.status, 200, String(r.body).slice(0, 200));
+  assert.equal(Buffer.from(r.body).subarray(0, 5).toString(), "%PDF-");
+});

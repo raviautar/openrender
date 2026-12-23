@@ -40,6 +40,7 @@ const nextConfig: NextConfig = {
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "pdf" }], destination: "/api/browser/:id/doc/export" },
+        { source: "/api/artifacts/:id/sheet/export", has: [{ type: "query", key: "format", value: "pdf" }], destination: "/api/browser/:id/sheet/export" },
         // Word and HTML from a link alone: a doc's diagrams need drawing. A page that sent them drawn says here=1
         // (viewer/doc-send.js) and stays in the light function.
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "(?:docx|html)" }], missing: [{ type: "query", key: "here" }], destination: "/api/browser/:id/doc/export" },
