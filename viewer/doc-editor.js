@@ -23,6 +23,10 @@ import { isMedia } from "./doc-pictures.js";
 import { isArt, freshArt } from "./doc-art.js";
 import { drawArt } from "./doc-art-view.js";
 
+// Equations are drawn by doc-math.js, loaded the first time a doc shows one.
+let MATH = null, mathLoad = null;
+const loadMath = () => (mathLoad ||= import("./doc-math.js").then((m) => (MATH = m)));
+
 let seq = 1;
 export const newId = () => "b" + (seq++).toString(36);
 export function withIds(blocks) { for (const b of blocks) if (!b.id) b.id = newId(); return blocks; }
@@ -187,6 +191,17 @@ export function createEditor(root, opts = {}) {
   const tblRO = typeof ResizeObserver === "function" ? new ResizeObserver((es) => { for (const e of es) tblHint(e.target.closest?.(".tbl-wrap")); }) : null;
   root.addEventListener("scroll", (e) => tblHint(e.target), true);
 
+  // An equation as MathML, or a quiet line while doc-math.js loads (then every one is drawn).
+  function mathView(b) {
+    if (!MATH) { loadMath().then(drawMath); return `<span class="math-wait">${escHtml(b.text || "")}</span>`; }
+    if (!(b.text || "").trim()) return `<span class="math-empty">Type an equation in LaTeX, like E = mc^2</span>`;
+    const bad = MATH.problems(b.text);
+    return MATH.mathml(b.text, { display: true }) + (bad.length && !E.readOnly && !E.still ? `<span class="math-bad">Not understood: ${escHtml(bad.slice(0, 3).join(", "))}</span>` : "");
+  }
+  function drawMath() {
+    for (const b of E.blocks) if (b.type === "code" && b.lang === "math") { const v = E.els.get(b.id)?.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
+  }
+
   function renderBlock(b) {
     const el = document.createElement("div");
     el.className = "blk";
@@ -219,6 +234,13 @@ export function createEditor(root, opts = {}) {
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; el.setAttribute("role", "note"); el.setAttribute("aria-label", calloutName(b.kind)); break;
       case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
       case "code": {
+        if (b.lang === "math") {
+          // An equation: drawn, with its LaTeX under it while the caret is in it (doc.css; doc.js marks .math-on).
+          el.classList.add("math");
+          if (E.readOnly || E.still) el.classList.add("math-ro");
+          el.innerHTML = `<div class="code-head" ${ce}><span class="code-lang math-label">Equation · LaTeX</span><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy the LaTeX" title="Copy">${icon("copy", 14)}</button></div><div class="math-view" ${ce}>${mathView(b)}</div><pre class="tx" spellcheck="false" aria-label="The equation's LaTeX">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
+          break;
+        }
         // No language named reads as plain text (nothing in the doc colours code), not as "auto".
         const lang = b.lang || "Plain text";
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
@@ -245,7 +267,9 @@ export function createEditor(root, opts = {}) {
         const src = escHtml(assetUrl(b.src));
         // Set left or right, the picture floats and the words after it run beside it (doc.css).
         if (b.float && !b.video) { el.classList.add("float-" + b.float); el.style.setProperty("--w", (b.width || 50) + "%"); }
-        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}"${b.alt ? "" : ' aria-label="Picture without a description"'} draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
+        // A comment on the picture, or a suggestion: a mark at its corner, as on a chart (doc-art-view.js).
+        const marks = b.video ? "" : (deco?.marks || []).map((m) => `<button type="button" tabindex="-1" class="dm ${escHtml(m.cls || "")} art-mark" ${Object.entries(m.data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")} aria-label="${m.data?.thread ? "Open the comment" : "Open the suggestion"}">${icon(m.data?.thread ? "comment" : "edit", 13)}</button>`).join("");
+        el.innerHTML = `<figure${marks ? ` class="marked"${b.width && !b.float ? ` style="--pw:${b.width}%"` : ""}` : ""}>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}"${b.alt ? "" : ' aria-label="Picture without a description"'} draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}${marks ? `<div class="art-marks">${marks}</div>` : ""}</figure>`;
         // An image that can't load shows a quiet box in its place, with its description.
         el.querySelector("figure > img")?.addEventListener("error", (e) => {
           const fig = e.target.parentElement;
@@ -286,11 +310,12 @@ export function createEditor(root, opts = {}) {
   const fnSig = (b) => (b.type === "footnote" ? E.fnNum?.get(b.fid) : notesIn(b).map((r) => E.fnNum?.get(r.id)).join(","));
   const sigOf = (b) => `${blockKey(b)}|${isOpen(b) ? 1 : 0}|${JSON.stringify(E.decos.get(b.id) || null)}|${b.type === "toc" ? JSON.stringify(headings(E.blocks)) : ""}|${fnSig(b) || ""}|${E.folded.has(b.id) ? 1 : 0}`;
 
-  // Draw a block again; a caret inside it stays at the same offset.
-  function draw(b) {
+  // Draw a block again; a caret inside it stays at the same offset. own: the caller keeps the caret itself (reading the
+  // selection lays the page out, once per block when many are drawn).
+  function draw(b, { own = false } = {}) {
     const old = E.els.get(b.id);
-    const gs = getSelection();
-    const had = old && gs.rangeCount && old.contains(gs.anchorNode) ? getSel() : null;
+    const gs = own ? null : getSelection();
+    const had = !own && old && gs.rangeCount && old.contains(gs.anchorNode) ? getSel() : null;
     const el = renderBlock(b);
     if (old && old.parentNode === root) old.replaceWith(el);
     E.els.set(b.id, el);
@@ -1266,6 +1291,7 @@ export function createEditor(root, opts = {}) {
       nameCells(el, b, sel.a.cell);
     } else if (b.type === "code") {
       b.text = readRuns(el.querySelector(":scope > .tx")).map((r) => r.text || "").join("");
+      if (b.lang === "math") { const v = el.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
     } else if (isText(b)) {
       const tx = el.querySelector(":scope > .tx");
       b.inl = readRuns(tx);
@@ -1452,6 +1478,9 @@ export function createEditor(root, opts = {}) {
     fresh = null;
     const t = e.target;
     if (t.closest(".atom, .mk.ck, .mk.tg, .hfold, .hlink, .code-head button, .tbl-add, .toc a, .pd-x")) e.preventDefault();
+    // A press on a drawn equation: the caret goes to the end of its LaTeX, which then shows.
+    const mv = !E.readOnly && t.closest(".blk.math > .math-view");
+    if (mv) { e.preventDefault(); const mb = byId(mv.parentElement.dataset.bid); if (mb) caret(mb.id, (mb.text || "").length); }
   });
   root.addEventListener("click", (e) => {
     const t = e.target;
@@ -1849,7 +1878,9 @@ export function createEditor(root, opts = {}) {
     // Over a picked chart or diagram: below it, so a paste doesn't take it away.
     const onArt = isArt(byId(sel.a.bid)) && (sel.a.bid === sel.f.bid || (sel.f.off === 0 && !sel.f.cell && indexOf(sel.f.bid) === indexOf(sel.a.bid) + 1));
     if (!sel.collapsed && !onArt) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
-    const list = freshArt(parseDoc(md).map((x) => ({ ...x, raw: null, dirty: true })), E.blocks);
+    // Each block keeps its Markdown as it was written unless the paste changes it, so a README pasted in comes out
+    // of the doc line for line as it went in (bullets, emphasis, a table's rule row), not rewritten in our style.
+    const list = freshArt(parseDoc(md), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
@@ -1868,7 +1899,7 @@ export function createEditor(root, opts = {}) {
       const caretAt = isText(lastB) ? textOf(lastB).length : 0;
       let after = null;          // where typing goes on after a paste that ends in a code block, a table, a picture
       if (tail.length) {
-        if (isText(lastB)) lastB.inl = concatRuns(lastB.inl, tail);
+        if (isText(lastB)) { lastB.inl = concatRuns(lastB.inl, tail); dirty(lastB); }
         else rest.push(after = { type: "p", inl: tail, indent: 0, attrs: {} });
       }
       const empty = !textOf(b).length && b.type === "p";
@@ -1916,6 +1947,25 @@ export function createEditor(root, opts = {}) {
       }
       lastId = blk.id;
     }
+    // The last picture in is picked: what is typed next goes on a line of its own under it (doc-art-panel.js), not
+    // into the paragraph after it.
+    const last = lastId && byId(lastId);
+    if (last && !last.video && !E.readOnly) setSel({ bid: lastId, off: 0 });
+  }
+
+  // Another file in a picture's place: the same size and place, and the comments on it stay on it. A description that
+  // was only the old file's name becomes the new one's.
+  async function replaceMedia(id, file) {
+    if (!opts.uploadFile || !file || !byId(id)) return;
+    if (!/^image\//.test(file.type)) { opts.onToast?.("Only a picture can go in a picture's place"); return; }
+    let src;
+    try { src = await opts.uploadFile(file); } catch (err) { opts.onToast?.(`Couldn't add it: ${err.message}`, true); return; }
+    const b = byId(id);
+    if (!b || held("replace the picture")) return;
+    const slug = (s) => String(s || "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40);
+    const oldName = String(b.src || "").replace(/^.*\//, "").replace(/^[0-9a-z]+-/, "").replace(/\.[^.]+$/, "");
+    updateBlock(id, (x) => { x.src = src; if (!x.alt || slug(x.alt) === oldName) x.alt = file.name.replace(/\.[^.]+$/, ""); });
+    setSel({ bid: id, off: 0 });
   }
 
   root.addEventListener("drop", (e) => {
@@ -2063,12 +2113,13 @@ export function createEditor(root, opts = {}) {
     E.decos = map;
     const sel = getSel();
     const focused = sel && (root.contains(document.activeElement) || document.activeElement === root);
-    let touched = false;
+    let touched = false, hit = false;
     for (const b of E.blocks) {
       const el = E.els.get(b.id);
-      if (el && b.id !== here && el._sig !== sigOf(b)) { draw(b); touched = true; }
+      if (el && b.id !== here && el._sig !== sigOf(b)) { draw(b, { own: true }); touched = true; hit ||= !!sel && (b.id === sel.a.bid || b.id === sel.f.bid); }
     }
-    if (touched) { numberAll(); applyVisibility(); if (focused && !here) setSel(sel.a, sel.f); }
+    // The caret put back once, after all of them (as each draw did for its own block, and always when the doc has focus).
+    if (touched) { numberAll(); applyVisibility(); if (sel && !here && (focused || hit)) setSel(sel.a, sel.f); }
   }
   // A suggestion has its id from the server: its words on the page go by it at once, so the caret in them is found by it.
   function renameMark(old, id) {
@@ -2121,7 +2172,7 @@ export function createEditor(root, opts = {}) {
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
+    insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
@@ -2132,7 +2183,7 @@ export function createEditor(root, opts = {}) {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
     insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", removeBlock: "delete it",
-    insertMedia: "add pictures", insertMediaAll: "add pictures", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
+    insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }
 

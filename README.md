@@ -21,7 +21,7 @@
 
 ## Highlights
 
-- **Plain files.** Every artifact is a folder of JSON, HTML and Markdown under `data/`. Read it, back it up, put it in git.
+- **Plain files.** Every artifact is a folder of JSON, HTML and Markdown under `~/.openrender/data`. Read it, back it up, put it in git.
 - **Any agent.** An MCP server for Claude Code, Claude Desktop, Cursor, Codex or any other MCP client, plus a CLI and an HTTP API for scripts.
 - **Live.** Every write shows up on the open page at once. You and the agent edit at the same time, and neither overwrites the other.
 - **Comments reach the agent.** Pin a comment, ask your agent to read them, and it makes the change and answers in the thread.
@@ -31,22 +31,39 @@
 
 ## Quick start
 
-**As a Claude Code plugin**
+**Claude Code, the plugin.** In Claude Code:
 
 ```
 /plugin marketplace add raviautar/openrender
 /plugin install openrender@openrender
 ```
 
-Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The plugin's MCP server uses the OpenRender server on port 4321, and starts one when none is running.
+That adds OpenRender's MCP server and its skills. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running.
 
-**Standalone**
+**From a clone**
 
 ```sh
 git clone https://github.com/raviautar/openrender
 cd openrender
 node server.mjs          # http://localhost:4321  (or: node server.mjs 5000)
 ```
+
+For Claude Code, in another terminal in the same folder:
+
+```sh
+claude plugin marketplace add "$PWD"
+claude plugin install openrender@openrender
+```
+
+That is the same plugin, MCP server and skills, read straight from your clone: after a `git pull` the next Claude Code session runs the new code. To check, run `claude mcp list` in a folder you have opened Claude Code in. It shows:
+
+```
+plugin:openrender:openrender: node /…/openrender/mcp/server.mjs - ✔ Connected
+```
+
+In a folder Claude Code doesn't trust yet it says "Not checked" instead. For the MCP server alone, without the skills: `claude mcp add --scope user openrender -- node "$PWD/mcp/server.mjs"`.
+
+**Where your renders are.** In `~/.openrender/data`, however you installed it, so the plugin, a clone and the CLI all see the same renders. A clone that already kept renders in its own `data/` keeps using that; nothing is ever moved. `node server.mjs` prints the folder it uses and names any other folder that holds renders, and so does the home page. `OPENRENDER_DATA` picks a folder.
 
 **In any other MCP client** (Claude Desktop, Cursor, Codex and others that run local servers):
 
@@ -149,9 +166,9 @@ flowchart LR
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
-| `PORT` | `4321` | The server's port. |
-| `OPENRENDER_DATA` | `./data` in a clone, `~/.openrender/data` in the plugin | Where artifacts live. |
-| `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. |
+| `PORT` | `4321` | The server's port. The MCP server looks for OpenRender there too. |
+| `OPENRENDER_DATA` | `~/.openrender/data` (a clone whose `data/` already holds renders keeps that) | Where renders live. |
+| `OPENRENDER_URL` | `http://127.0.0.1:4321` | The server the CLI and the MCP server talk to. Set, the MCP server uses it whatever folder it keeps. Not set, it uses the one on 4321 only when that keeps the MCP server's own folder; another OpenRender there is left alone, and the agent is told which folder is which. |
 | `OPENRENDER_PUBLIC_URL` | | The base of every link handed out, when people open OpenRender through a proxy. |
 | `OPENRENDER_USER` | `You` | Your name on comments, chat and versions; its first letter is your avatar. |
 | `OPENRENDER_USER_AVATAR` | none | An `https` address of your photo, shown instead of the letter. |

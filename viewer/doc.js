@@ -89,12 +89,16 @@ export async function startDoc(A, ctx) {
   let sync = null;
   D = { A, info, get tab() { return sync?.tab ?? null; }, mode: "edit", tabCache: new Map(), version: null };
 
+  // A picture written over since the page opened (an agent, a restored version) gets a new address, else the browser
+  // goes on showing its own copy of the old one.
+  const assetV = new Map();
+  const fileUrl = (src) => `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}`;
   const E = createEditor(stage.querySelector(".doc-editor"), {
     readOnly: !!A.readOnly, art: true, onDrawn: () => art.drawn(),
-    assetUrl: (src) => (/^assets\//.test(src) ? `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}` : src),
+    assetUrl: (src) => (/^assets\//.test(src) ? fileUrl(src) + (assetV.has(src) ? `?v=${assetV.get(src)}` : "") : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
     onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
-    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); },
+    onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); markMath(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
     onKey: (e) => {
@@ -147,14 +151,14 @@ export async function startDoc(A, ctx) {
 
   // Charts and diagrams: picked, edited and resized in the page (doc-art-panel.js).
   const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
-  const comment = (bid = art.picked()) => side.startComment(bid);
+  const comment = (bid = art.picked(true)) => side.startComment(bid);
 
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
     goTab: (t) => openTab(t), onPanel: (w) => ctx.onPanel(w), onPanelClosed: () => syncCommentsBtn(),
     flush: () => flush(), own, ask: (text) => ctx.chat()?.open(text),
-    openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(),
+    openVersion: (o) => openVersion(o), closeVersion: () => closeVersion(), canName: () => !A.readOnly,
   });
 
   // "@" and ":" in the words (doc-at.js).
@@ -400,6 +404,16 @@ export async function startDoc(A, ctx) {
     if (t === "Saved") savedTimer = setTimeout(() => { saved.textContent = ""; }, 1500);
   }
 
+  // An equation shows its LaTeX while the caret is in it (doc-editor.js draws it, doc.css hides the LaTeX otherwise).
+  let mathOn = null;
+  function markMath(sel) {
+    const el = sel && !E.readOnly ? E.els.get(sel.a.bid) : null, on = el?.classList.contains("math") ? el : null;
+    if (on === mathOn && on?.classList.contains("math-on")) return;
+    mathOn?.classList.remove("math-on");
+    on?.classList.add("math-on");
+    mathOn = on;
+  }
+
   // Someone typing elsewhere is said once for a run of changes. What an agent changed is said by agent-live.js.
   let othersAt = 0;
   function sayOthers() {
@@ -409,6 +423,7 @@ export async function startDoc(A, ctx) {
 
   // A change made elsewhere: the agent, the CLI, a file written on disk, another window.
   async function onChange(path, evt = {}) {
+    freshPictures([path, ...(Array.isArray(evt.files) ? evt.files : [])].filter((f) => /^assets\//.test(f || "")));
     if (path === "doc.json") { await reloadInfo(); if (evt.version && side.panelKind === "history") side.loadHistory(); return; }
     if (path === "doc/suggestions.json") { side.loadSuggestions(); return; }
     if (/^assets\//.test(path)) { if (side.panelKind === "history") side.loadHistory(); return; }
@@ -426,6 +441,15 @@ export async function startDoc(A, ctx) {
   }
 
   // ---------- pictures and videos
+
+  // Pictures and videos written over elsewhere load again where they show (the doc, a comment, a suggestion).
+  function freshPictures(paths) {
+    for (const p of new Set(paths)) {
+      const v = Date.now(), url = fileUrl(p);
+      assetV.set(p, v);
+      for (const el of document.querySelectorAll("img[src], video[src], source[src]")) if (el.getAttribute("src").split("?")[0] === url) el.setAttribute("src", `${url}?v=${v}`);
+    }
+  }
 
   function pickFile(kind) {
     const input = document.createElement("input");
@@ -821,7 +845,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- versions shown read-only
 
-  function openVersion({ v, html, summary, restore, tab }) {
+  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null }) {
     D.version = v;
     E.readOnly = true;
     stage.querySelector(".doc-editor").hidden = true;
@@ -829,14 +853,18 @@ export async function startDoc(A, ctx) {
     const box = stage.querySelector(".doc-version");
     box.hidden = false;
     box.innerHTML = `<div class="doc-blocks">${html}</div>`;
-    for (const [cls, word] of [["v-add", "Added: "], ["v-del", "Removed: "]]) for (const el of box.querySelectorAll(`.${cls}`)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
+    for (const [sel, word] of [[".blk.v-add", "Added: "], [".blk.v-del", "Removed: "], [".blk.v-chg", "Changed: "], ["ins.v-w", "added "], ["del.v-w", "removed "]]) for (const el of box.querySelectorAll(sel)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
     const bar = stage.querySelector(".doc-version-bar");
     bar.hidden = false;
-    const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-key add"></span>added or changed <span class="v-key del"></span>removed · ${esc(summary)}</div></div>
-      <span class="grow"></span><button type="button" class="btn vb-back">Back to current</button><button type="button" class="btn primary vb-restore">Restore this version</button>`;
+    bar.classList.toggle("vb-two", !!(compare || name));
+    const when = label || new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const pick = compare ? `<label class="vb-cmp"><span>Compare</span><select>${[{ id: "", label: "The version before" }, ...compare.options].map((o) => `<option value="${esc(o.id)}"${o.id === compare.value ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>` : "";
+    bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-leg"><span class="v-key add"></span>added</span><span class="v-leg"><span class="v-key del"></span>removed</span><span class="v-said">${esc(summary)}</span></div></div>
+      <span class="grow"></span>${pick}${name ? `<button type="button" class="btn vb-name">${v.name ? "Rename" : "Name"}</button>` : ""}<button type="button" class="btn vb-back">Back to current</button>${restore ? `<button type="button" class="btn primary vb-restore">Restore this version</button>` : ""}`;
     bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
-    bar.querySelector(".vb-restore").addEventListener("click", () => { if (D.mode === "suggest") toast("Switch to Editing to restore a version"); else restore(); });
+    bar.querySelector(".vb-restore")?.addEventListener("click", () => { if (D.mode === "suggest") toast("Switch to Editing to restore a version"); else restore(); });
+    bar.querySelector(".vb-name")?.addEventListener("click", () => name());
+    bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compare.pick(e.target.value));
     document.body.classList.add("doc-viewing-version");
     stage.scrollTop = 0;
     say(`${when}. ${summary}`);
@@ -901,6 +929,7 @@ export async function startDoc(A, ctx) {
   return {
     E, side, bars,
     onChange,
+    onVersions: () => { if (side.panelKind === "history") side.loadHistory(); },
     flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
@@ -1032,7 +1061,7 @@ export async function startDoc(A, ctx) {
     await flush();
     const busy = toast("Exporting…", { ms: 60000 });
     try {
-      const res = await fetchExport(base, f, D.tab);
+      const res = await fetchExport(base, f, D.tab, { paper: side.paperOf?.() });
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
       const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
       const url = URL.createObjectURL(await res.blob());

@@ -121,3 +121,15 @@ test("page: from the + menu, by touch: the sign goes in and a tap picks", () => 
   fire(tab, "click");
   assert.ok(d.E.blocks[0].inl.some((r) => r.link === "#tab=t2" && r.text === "Two"));
 });
+
+test("rows: a name that starts with the words typed comes before a day that only starts with them, a day written out first", () => {
+  const src = { now: new Date(2026, 11, 22), people: [{ name: "Sam", kind: "person" }, { name: "Tom Ek", kind: "person" }], tabs: [], renders: [{ id: "s", type: "doc", title: "Saturday plans" }] };
+  const heads = (q) => rowsForAt(q, src).filter((r) => r.head).map((r) => r.head);
+  const first = (q) => rowsForAt(q, src).find((r) => !r.head).label;
+  assert.deepEqual([heads("Sa"), first("Sa")], [["People", "Renders", "Dates"], "Sam"]);
+  assert.equal(first("to"), "Tom Ek");
+  assert.equal(first("saturday"), "Saturday");
+  assert.equal(first("tomorrow"), "Tomorrow");
+  assert.equal(first("dec 24"), "Dec 24, 2026");
+  assert.deepEqual(heads(""), ["Dates", "People", "Renders"], "nothing typed: as before");
+});

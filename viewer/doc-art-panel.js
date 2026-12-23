@@ -38,6 +38,8 @@ export function initDocArt(ctx) {
   let tapped = null;           // the block picked by a finger (no selection: it would bring the keyboard up)
 
   const artEl = (t) => { const el = t?.closest?.(".blk"); return el && el.parentNode === root && isArt(E.byId(el.dataset.bid)) ? el : null; };
+  // A picture (not a video, whose own buttons take the clicks).
+  const picEl = (t) => { const el = t?.closest?.(".blk"); const b = el && el.parentNode === root && E.byId(el.dataset.bid); return b?.type === "image" && !b.video ? el : null; };
 
   // ---------- picking a block
 
@@ -75,13 +77,23 @@ export function initDocArt(ctx) {
 
   let finger = false;
   root.addEventListener("pointerdown", (e) => { finger = e.pointerType === "touch"; if (tapped && !e.target.closest(`.blk[data-bid="${CSS.escape(tapped)}"]`)) { tapped = null; mark(); } }, true);
+  // A click picks a chart, a diagram or a picture whole (a right click too, for its menu).
   root.addEventListener("mousedown", (e) => {
-    const el = artEl(e.target);
+    const el = artEl(e.target) || picEl(e.target);
     if (!el) return;
     e.preventDefault();
-    if (e.button || e.target.closest("[data-x], .art-mark, .art-grip")) return;
+    if (e.button > 2 || e.button === 1 || e.target.closest("[data-x], .art-mark, .art-grip")) return;
+    if (e.button === 2 && picked(true) === el.dataset.bid) return;
     pick(el.dataset.bid, { finger: finger || touch.matches });
   }, true);
+  // A right click on one: its menu, where the click was. (Suggesting or read only: what the selection's bar offers.)
+  root.addEventListener("contextmenu", (e) => {
+    const el = artEl(e.target) || picEl(e.target);
+    if (!el || E.readOnly || page.readOnly?.() || page.suggesting?.()) return;
+    e.preventDefault();
+    const x = e.clientX, y = e.clientY;
+    page.menu(el.dataset.bid, { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y - 4, width: 0, height: 0 }) });
+  });
   root.addEventListener("click", (e) => {
     const el = artEl(e.target), x = e.target.closest?.("[data-x]")?.dataset.x;
     if (!el || !x) return;
@@ -91,6 +103,8 @@ export function initDocArt(ctx) {
     if (x === "more") { tapped = touch.matches ? el.dataset.bid : tapped; page.menu(el.dataset.bid, e.target.closest("[data-x]")); }
   }, true);
   root.addEventListener("dblclick", (e) => {
+    const pic = picEl(e.target);
+    if (pic && !e.target.closest(".art-mark")) { e.preventDefault(); if (!E.readOnly && !page.readOnly?.()) enter(pic.dataset.bid); return; }
     const el = artEl(e.target);
     if (!el || e.target.closest("[data-x], .art-mark")) return;
     e.preventDefault();
@@ -119,8 +133,8 @@ export function initDocArt(ctx) {
       if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); E.removeBlock(id); return true; }
       if (!mod && !e.shiftKey && /^Arrow/.test(e.key)) { e.preventDefault(); step(id, /Up|Left/.test(e.key) ? -1 : 1); return true; }
       if (e.key === "Escape") { e.preventDefault(); if (!step(id, 1)) step(id, -1); return true; }
-      // A letter typed over a chart must not take it away.
-      if (!mod && e.key.length === 1) { e.preventDefault(); return true; }
+      // A letter typed over a chart must not take it away; on a picture it starts a line under it.
+      if (!mod && e.key.length === 1) { e.preventDefault(); if (isPic(E.byId(id))) typeUnder(id, e.key); return true; }
       return false;
     }
     if (mod || e.shiftKey || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return false;
@@ -141,6 +155,14 @@ export function initDocArt(ctx) {
     come(E.blocks[i]);
     return true;
   }
+  // What is typed on a picked picture goes on a line of its own under it: the empty one there, else a new one. (Not into
+  // the paragraph after it, where a caption typed would join the words that follow.)
+  function typeUnder(id, text) {
+    if (!text || E.readOnly || page.readOnly?.() || page.suggesting?.()) return;
+    const nx = E.blocks[E.indexOf(id) + 1];
+    if (nx && nx.type === "p" && !plainOf(nx).length && !nx.indent) { E.caret(nx.id, 0); E.insertInline([{ text }]); return; }
+    E.insertBlocks([{ type: "p", inl: [{ text }], indent: 0, attrs: {} }]);
+  }
   function enter(id) {
     const b = E.byId(id);
     if (isPic(b)) { if (!E.held("describe the picture")) page.describe?.(id); }
@@ -153,6 +175,7 @@ export function initDocArt(ctx) {
     if (!id || e.inputType === "historyUndo" || e.inputType === "historyRedo") return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (/^delete/.test(e.inputType)) E.removeBlock(id);
+    else if (e.inputType === "insertText" && isPic(E.byId(id))) typeUnder(id, e.data);
   }, true);
   for (const type of ["copy", "cut"]) {
     root.addEventListener(type, (e) => {
@@ -433,8 +456,17 @@ export function initDocArt(ctx) {
     }
     status(); place();
   }
-  // Called after the editor drew a block again.
-  function drawn() { mark(); sync(); if (P) place(); }
+  // Called after the editor drew a block again. The open panel follows at once; which block is picked is looked at once
+  // for a run of draws, when they are all done: reading the selection makes the browser lay the page out, and once per
+  // block that was a layout per block (opening a doc of 1,400 blocks with 200 comments took 2.5 s of it).
+  let soon = false;
+  function drawn() {
+    sync();
+    if (P) place();
+    if (soon) return;
+    soon = true;
+    queueMicrotask(() => { soon = false; mark(); });
+  }
 
   document.addEventListener("pointerdown", (e) => {
     if (!P || P.el.contains(e.target) || e.target.closest?.(".menu, .toast, dialog, .mcard, .doc-dock")) return;

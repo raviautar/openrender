@@ -10,7 +10,7 @@
 
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
-import { isArt, artName, artAsCode } from "./doc-art.js";
+import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
 import { anchorArt, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
@@ -287,7 +287,7 @@ export function anchorIn(blocks, bi, start, end) {
 // A space at a line's very end or start (what Return in the middle of a sentence leaves) isn't in the saved doc: the
 // anchor ends at the words, or they wouldn't be found after a reload.
 export function anchorSpan(blocks, bi, start, bi2, end) {
-  if (bi === bi2 && isArt(blocks[bi])) return anchorArt(blocks, bi);
+  if (bi === bi2 && isWhole(blocks[bi])) return anchorArt(blocks, bi);
   const p = (k) => plainOf(blocks[k]), has = (k, a, b) => isText(blocks[k]) && p(k).slice(a, b).trim();
   while (bi < bi2 && !has(bi, start)) { bi++; start = 0; }
   while (bi2 > bi && !has(bi2, 0, end)) { bi2--; end = p(bi2).length; }
@@ -453,7 +453,7 @@ export function carrySpot(spot, blocks, orig = 0) {
   const one = spot.bid === spot.bid2;
   if (one) {
     const bi = blocks.findIndex((b) => b.id === spot.bid);
-    if (isArt(blocks[bi])) return { bi, start: 0, bi2: bi, end: 0, moved: plainOf(blocks[bi]) !== spot.t1 };
+    if (isWhole(blocks[bi])) return { bi, start: 0, bi2: bi, end: 0, moved: plainOf(blocks[bi]) !== spot.t1 };
   }
   const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.lines), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.lines);
   if (!A || !B) return null;

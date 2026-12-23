@@ -57,6 +57,7 @@ CommonMark with GitHub task lists and tables, plus:
 | Table options | a line after the table: `{header=off borders=rows width=full}` |
 | Chart | a ` ```chart ` block, below |
 | Diagram | a ` ```mermaid ` block, below |
+| Equation | LaTeX between a line `$$` and the next line `$$` (or `$$ E = mc^2 $$` alone on a line): drawn as maths on the page and in the PDF, an equation in Word. Fractions, sub and superscripts, roots, Greek, sums and integrals with limits, `\left( \right)`, `\text{}`, accents, `pmatrix`, `cases` and `aligned`; get_doc's check names a command it doesn't know |
 | A person | `[@Sam Lee](#person=Sam%20Lee)`; nobody is told, it only names them |
 | Another tab, another render | `[Budget](#tab=t2)`, `[Launch deck](/a/<id>)` |
 

@@ -232,7 +232,9 @@ nav.toc a:hover { color: var(--accent); text-decoration: underline; }
 nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc .l4 { padding-left: 46px; } nav.toc .l5 { padding-left: 58px; } nav.toc .l6 { padding-left: 68px; }
 .toc-empty { color: var(--faint); font-size: 13.5px; }
 
-.blk[data-type="image"] figure { margin: 8px 0; }
+.blk[data-type="image"] figure { margin: 8px 0; position: relative; }
+/* A comment on the picture: its mark at the picture's corner (a smaller one sits in the middle of the page). */
+.blk[data-type="image"] figure > .art-marks { left: calc((100% - var(--pw, 100%)) / 2 + 8px); }
 .blk[data-type="image"] img, .blk[data-type="image"] video { display: block; max-width: 100%; border-radius: 6px; }
 .blk[data-type="image"] figure.broken img { display: none; }
 .tx img.pic-in, .cell img.pic-in, .tx video.pic-in { display: inline; max-width: 100%; vertical-align: middle; }
@@ -534,10 +536,23 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
   border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13.5px;
 }
 .doc-version-bar[hidden] { display: none; }
+/* Compare and Name beside Back and Restore: the words on a row of their own, the buttons under them. */
+.doc-version-bar.vb-two { flex-wrap: wrap; row-gap: 10px; }
+.doc-version-bar.vb-two > div:first-child { flex: 1 0 100%; }
+.doc-version-bar .btn { white-space: nowrap; }
 .vb-sum { color: var(--muted); font-size: 12px; margin-top: 2px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .v-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .v-key.add { background: var(--doc-add-bg); box-shadow: inset 3px 0 0 var(--doc-ins); }
-.v-key.del { background: var(--doc-rem-bg); box-shadow: inset 3px 0 0 var(--doc-del); margin-left: 6px; }
+.v-key.del { background: var(--doc-rem-bg); box-shadow: inset 3px 0 0 var(--doc-del); }
+.v-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; margin-right: 6px; }
+.v-said::before { content: "·"; margin-right: 5px; }
+.vb-cmp { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.vb-cmp select { max-width: 150px; font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+.ver-name { font-weight: 600; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-sub { padding: 0 14px 6px; font-size: 12.5px; }
+.doc-version .blk.v-chg { box-shadow: -8px 0 0 var(--surface), -11px 0 0 var(--doc-ins); }
+.doc-version ins.v-w { text-decoration: none; background: var(--doc-add-bg); box-shadow: inset 0 -2px 0 var(--doc-ins); border-radius: 2px; }
+.doc-version del.v-w { text-decoration: line-through; text-decoration-color: var(--doc-del); background: var(--doc-rem-bg); color: var(--doc-c-gray); border-radius: 2px; }
 .doc-version .blk.v-add { background: var(--doc-add-bg); box-shadow: -8px 0 0 var(--doc-add-bg), -11px 0 0 var(--doc-ins); border-radius: 2px; }
 .doc-version .blk.v-del { background: var(--doc-rem-bg); box-shadow: -8px 0 0 var(--doc-rem-bg), -11px 0 0 var(--doc-del); border-radius: 2px; }
 .doc-version .blk.v-del .tx { text-decoration: line-through; text-decoration-color: var(--doc-del); color: var(--doc-c-gray); }
@@ -566,6 +581,9 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .dx-txt { color: var(--ink); font-size: 13px; font-weight: 500; }
 .dx-label { flex: 1; display: flex; flex-direction: column; }
 .dx-note { color: var(--muted); font-size: 12px; }
+.dx-paper { display: flex; align-items: center; gap: 14px; margin: 10px 4px 0; color: var(--muted); font-size: 12.5px; }
+.dx-paper span { flex: 1; }
+.dx-paper label { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); cursor: pointer; }
 .dx-foot { margin: 10px 4px 0; color: var(--muted); font-size: 12.5px; }
 .dx-foot:empty { display: none; }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
@@ -694,3 +712,18 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 .mention-list .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .mention-list .faint { color: var(--faint); font-size: 12px; }
 @media (hover: none) { .mc-mmore { opacity: 1; width: 32px; height: 32px; } .mention-list button { height: 40px; } }
+
+/* Equations (doc-editor.js, doc-math.js): drawn in the middle; the LaTeX under it only while the caret is in it. */
+.blk[data-type="code"].math { background: none; padding: 2px 0; }
+.blk[data-type="code"].math.math-on { background: var(--doc-code); padding: 6px 12px 12px; }
+.blk.math > .math-view math { font-family: math; }
+.blk.math > .math-view { text-align: center; font-size: 1.3em; padding: 8px; border-radius: 8px; cursor: text; overflow-x: auto; }
+.blk.math:not(.math-ro):not(.math-on):hover > .math-view { background: var(--hover); }
+.blk.math > .code-head, .blk.math > pre.tx { display: none; }
+.blk.math.math-on > .code-head { display: flex; }
+.blk.math.math-on > pre.tx { display: block; }
+.blk.math:not(.math-on):not(.math-ro) > pre.tx { display: block; position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; margin: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+.math-label { cursor: default; color: var(--muted); font-size: 12px; }
+.math-wait, .math-empty { color: var(--muted); font-family: ui-monospace, Menlo, monospace; font-size: 0.7em; }
+.math-bad { display: block; margin-top: 4px; color: var(--doc-del); font-size: 12px; }
+.math-view merror { color: var(--doc-del); }

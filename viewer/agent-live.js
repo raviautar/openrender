@@ -45,7 +45,8 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     seen.set({ gone: few(v.gone), shown: few(v.shown) });
   };
   const byAgent = (c) => !c.undoes && c.agent?.kind === "agent";
-  const open = (c) => byAgent(c) && !c.undone;
+  // A render's first writing by the agent that made it (c.first) is how it began, not a change: no card.
+  const open = (c) => byAgent(c) && !c.undone && !c.first;
 
   function put(c) {
     const i = changes.findIndex((x) => x.id === c.id);
@@ -577,8 +578,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       const n = L.changes.length;
       const top = `<div class="al-h"><h2 id="al-look-t">${esc(`What ${nameOf(c.agent)} changed`)}</h2>${n > 1 ? `<span class="al-nav"><button type="button" class="icon-btn" data-step="-1" aria-label="Newer change" ${at ? "" : "disabled"}>${icon("left", 14)}</button><span>${at + 1} of ${n}</span><button type="button" class="icon-btn" data-step="1" aria-label="Older change" ${at < n - 1 ? "" : "disabled"}>${icon("right", 14)}</button></span>` : ""}</div>
         <p class="al-sub">${esc([relTime(c.at) === "now" ? "Just now" : relTime(c.at), c.summary].filter(Boolean).join(" · "))}</p>`;
-      const state = c.undone ? `Undone by ${c.undone.by?.name || "someone"}` : c.lost ? `Can't be undone on its own any more: ${c.lost}` : "";
-      const foot = `<div class="actions"><span class="al-state">${esc(state)}</span><button type="button" class="btn" data-do="close">Close</button>${undo && c.undone?.change ? `<button type="button" class="btn primary" data-do="back">Put back</button>` : undo && !c.undone && !c.lost ? `<button type="button" class="btn primary" data-do="undo">Undo this change</button>` : ""}</div>`;
+      const state = c.undone ? `Undone by ${c.undone.by?.name || "someone"}` : c.lost ? `Can't be undone on its own any more: ${c.lost}` : c.first ? `How ${nameOf(c.agent)} first wrote it` : "";
+      const foot = `<div class="actions"><span class="al-state">${esc(state)}</span><button type="button" class="btn" data-do="close">Close</button>${undo && c.undone?.change ? `<button type="button" class="btn primary" data-do="back">Put back</button>` : undo && !c.undone && !c.lost && !c.first ? `<button type="button" class="btn primary" data-do="undo">Undo this change</button>` : ""}</div>`;
       const body = (html) => { d.innerHTML = `${top}${html}${foot}`; };
       if (!d.childNodes.length) body(`<p class="al-wait">Loading…</p>`);
       let full = null;

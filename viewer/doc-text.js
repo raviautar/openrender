@@ -108,7 +108,9 @@ export function plainMarkdown(blocks, { origin = "", down = 0 } = {}) {
     if (x.rows) x.rows = x.rows.map((r) => r.map(words));
     if (down && /^h[1-6]$/.test(x.type)) x.type = "h" + Math.min(6, Number(x.type[1]) + down);
     const set = b.attrs?.align || b.attrs?.spacing || b.type === "callout" && !/^>\s*\[![A-Z]+\]\s*$/m.test(b.raw || "")
-      || b.type === "table" && (b.header === false || b.borders !== "all" || b.width) || b.indent && /\bindent=/.test(b.raw ?? "indent=");
+      || b.type === "table" && (b.header === false || b.borders !== "all" || b.width)
+      // (A line inside a toggle read from <details> is indented by it, not by a setting.)
+      || b.indent && !b.fromSrc && /\bindent=/.test(b.raw ?? "indent=");
     out.push(set || said(x) !== said(b) ? { ...x, attrs: {}, raw: null, dirty: true, bare: true } : b);
   }
   return out;

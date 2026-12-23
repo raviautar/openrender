@@ -32,6 +32,10 @@ import { chartSays, chartRows, sayShown } from "./chart-say.js";
 export const ART_LANG = { chart: "chart", diagram: "mermaid" };
 export const artType = (lang) => ({ chart: "chart", mermaid: "diagram" })[String(lang || "").toLowerCase()] || null;
 export const isArt = (b) => !!b && (b.type === "chart" || b.type === "diagram");
+// A picture (not a video): picked, commented on and given a caption as a whole, as a chart is.
+export const isPicture = (b) => !!b && b.type === "image" && !b.video;
+// A block a comment is on as a whole: a chart, a diagram or a picture.
+export const isWhole = (b) => isArt(b) || isPicture(b);
 
 export const CHART_KINDS = ["bar", "stacked", "column", "line", "area", "pie", "scatter"];
 export const KIND_LABELS = CHART_LABELS;

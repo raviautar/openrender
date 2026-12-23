@@ -60,8 +60,9 @@ export async function tabTexts(base, tab = null) {
 }
 
 const AS = { docx: "png", html: "svg" };
-export async function fetchExport(base, format, tab = null) {
-  let url = `${base}/export?format=${format}${tab ? `&tab=${encodeURIComponent(tab)}` : ""}`;
+// paper: "a4" or "letter", for Word and PDF.
+export async function fetchExport(base, format, tab = null, { paper = null } = {}) {
+  let url = `${base}/export?format=${format}${tab ? `&tab=${encodeURIComponent(tab)}` : ""}${paper && (format === "docx" || format === "pdf") ? `&paper=${paper}` : ""}`;
   if (AS[format]) {
     let pictures = [];
     // Pictures that can't be had are no reason for no file: the server says which diagrams went out as code. here: all of

@@ -8,7 +8,7 @@
 import { say } from "./say.mjs";
 import { pick as pickOne, listed as list } from "./parts.mjs";
 import { anchorSpan } from "../viewer/doc-edits.js";
-import { isArt, artName } from "../viewer/doc-art.js";
+import { isArt, isPicture, artName } from "../viewer/doc-art.js";
 import { parseDoc, plainOf, TEXT_TYPES } from "../viewer/doc-md.js";
 
 const enc = encodeURIComponent;
@@ -21,7 +21,7 @@ export const COMMENT_TOOLS = [
     description: "Comment on a thing for the user: a question, or something to check.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
+      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {picture}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
     }, ["id", "text"]),
   },
   {
@@ -36,7 +36,7 @@ export const COMMENT_TOOLS = [
 
 const KEYS = {
   design: ["board", "note", "page", "x", "y", "w", "h", "element"], whiteboard: ["item", "page", "x", "y", "w", "h"],
-  slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
+  slides: ["slide", "x", "y", "w", "h", "element"], doc: ["quote", "tab", "chart", "picture"], sheet: ["cell", "sheet"], code: ["line", "x", "y", "element"],
   data: ["element", "source", "field"], "design-system": ["section", "name"],
 };
 const SECTIONS = ["readme", "colors", "type", "spacing", "radius", "shadow", "components", "assets"];
@@ -89,15 +89,18 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
       return { anchor: { board: s.file, ...spot(on, { w: d.w || 1920, h: d.h || 1080 }, "the slide"), ...(on.element ? { element: String(on.element) } : {}) }, page: s.id };
     },
     async doc(a, on) {
-      if ((on.quote == null) === (on.chart == null)) fail("on is {quote: words from the doc} or {chart: a chart's or diagram's name}, and tab when it isn't the first");
+      if ([on.quote, on.chart, on.picture].filter((x) => x != null).length !== 1) fail("on is {quote: words from the doc}, {chart: a chart's or diagram's name} or {picture: its description or file name}, and tab when it isn't the first");
       const d = await client.call("GET", `${at(a.id)}/doc`), tabs = on.tab == null ? d.tabs : [pick(on.tab, d.tabs, "tab", (t) => [t.id, t.title])], found = [];
-      const want = on.quote != null ? wordsOf(String(on.quote)) : String(on.chart).trim().toLowerCase(), charts = [];
+      const want = on.quote != null ? wordsOf(String(on.quote)) : String(on.chart ?? on.picture).trim().toLowerCase(), charts = [], pics = [];
+      const file = (b) => String(b.src || "").replace(/^.*\//, "").toLowerCase();
       for (const t of tabs) {
         const blocks = parseDoc((await client.call("GET", `${at(a.id)}/doc/tabs/${enc(t.id)}`)).markdown);
         if (on.chart != null) blocks.forEach((b, i) => { if (isArt(b)) { charts.push(artName(b)); if (artName(b).toLowerCase() === want || anchorSpan(blocks, i, 0, i, 0).art?.id === on.chart) found.push([t, blocks, i, 0, i, 0]); } });
+        else if (on.picture != null) blocks.forEach((b, i) => { if (isPicture(b)) { pics.push(b.alt || file(b)); if ((b.alt || "").trim().toLowerCase() === want || file(b) === want || String(b.src).toLowerCase() === want) found.push([t, blocks, i, 0, i, 0]); } });
         else for (const f of placesOf(blocks, want)) found.push([t, blocks, ...f]);
       }
-      const named = JSON.stringify(on.quote ?? on.chart);
+      const named = JSON.stringify(on.quote ?? on.chart ?? on.picture);
+      if (!found.length && on.picture != null) fail(pics.length ? `no picture ${named}; there ${pics.length === 1 ? "is" : "are"} ${list(pics)}` : "the doc has no pictures");
       if (!found.length) fail(on.chart != null ? `no chart or diagram ${named}; there ${charts.length === 1 ? "is" : "are"} ${list(charts)}` : `${named.slice(0, 200)} isn't in the doc's words as they are now; copy them from get_doc, without the Markdown marks`);
       if (found.length > 1) fail(`${named.slice(0, 200)} is in the doc ${found.length} times; quote more of the words around it${on.tab == null && new Set(found.map((f) => f[0].id)).size > 1 ? ", or name the tab" : ""}`);
       const [t, ...f] = found[0];

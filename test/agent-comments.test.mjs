@@ -67,6 +67,14 @@ test("a comment on words of a doc, also over two blocks and through Markdown mar
   await refused("add_comment", { id, text: "x", on: { quote: "March" } }, /is in the doc 2 times; quote more/);
   await refused("add_comment", { id, text: "x", on: { quote: "April" } }, /isn't in the doc's words/);
   await refused("add_comment", { id, text: "x", on: { chart: "Costs" } }, /there is Sales/);
+  // A picture: by its description or its file name.
+  await ok("write_doc", { id, markdown: "# Plan\n\nWords.\n\n![The route](assets/route.png)\n" });
+  t = await sits(id, { picture: "the route" });
+  assert.equal(t.anchor.on, "picture");
+  assert.equal(t.anchor.quote, "The route");
+  assert.equal((await sits(id, { picture: "route.png" })).anchor.on, "picture");
+  await refused("add_comment", { id, text: "x", on: { picture: "The hill" } }, /no picture "The hill"; there is The route/);
+  await refused("add_comment", { id, text: "x", on: { picture: "x", quote: "Words" } }, /on is \{quote/);
 });
 
 test("a comment on a slide, a cell, a whiteboard item, a line of code, a dashboard's element and a colour", async () => {

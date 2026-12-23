@@ -17,7 +17,7 @@ import { merge3 } from "./doc-merge.js";
 // taken: drafts whose words are in it and not saved yet}, and while another is shown {blocks, history, text}.
 export function createSync({
   E, withIds, get, put, status = () => {}, failed = () => {}, merged = () => {}, gone = () => {},
-  drafts = { all: () => [], set() {}, drop() {} }, delay = 600, retries = [2000, 4000, 8000, 15000, 30000, 60000], tabsKept = 20,
+  drafts = { all: () => [], set() {}, drop() {} }, delay = 600, most = 2000, retries = [2000, 4000, 8000, 15000, 30000, 60000], tabsKept = 20,
 }) {
   const left = new Map();          // tabs opened before, the last one left last
   let cur = null, timer = null, tries = 0, error = "", waiting = null;
@@ -34,15 +34,23 @@ export function createSync({
 
   // ---------- saving
 
+  // A save goes `delay` ms after the last change, and at least every `most` ms while someone types on, so the server is
+  // never far behind. The bar says "Saving…" only while words are on their way and "Saved" only when every word typed
+  // is in: a change after "Saved" takes it away. (It said "Saving…" from the first key to the end of a paragraph, while
+  // nothing was being sent: it read as stuck.)
+  let since = 0;
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(save, delay);
-    if (!error) status("Saving…");
+    const now = Date.now();
+    since ||= now;
+    timer = setTimeout(save, Math.max(0, Math.min(delay, since + most - now)));
+    if (!error && !saving) status("");
   }
   let saving = null, again = false, held = false;
   // Saves every tab with unsaved words; true when none is left. Words typed while a save is under way go with the next.
   function save() {
     clearTimeout(timer);
+    since = 0;
     if (saving) { again = true; return saving; }
     return saving = turn(async () => {
       let ok = true;
@@ -56,6 +64,7 @@ export function createSync({
     // Words that couldn't be saved and were taken back since aren't waiting any more.
     for (const s of all()) if ((s.drafted || s.taken) && !unsaved(s)) draft(s, null);
     held = false;
+    if (list.length && !error) status("Saving…");
     for (const s of list) { const e = await saveOne(s); if (e) { ok = false; bad ||= e; } }
     if (bad) {
       status("Not saved");
@@ -63,7 +72,7 @@ export function createSync({
       error = bad.message || "error";
       clearTimeout(timer);
       timer = setTimeout(save, retries[Math.min(tries++, retries.length - 1)]);
-    } else { error = ""; tries = 0; status(held ? "Saving…" : list.length ? "Saved" : ""); }
+    } else { error = ""; tries = 0; status(held ? "Saving…" : all().some(unsaved) ? (again ? "Saving…" : "") : list.length ? "Saved" : ""); }
     return ok;
   }
   // This window's own draft holds what it took from others too, so those go (unless the browser has no room for it).
