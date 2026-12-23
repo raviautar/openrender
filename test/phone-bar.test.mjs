@@ -85,6 +85,20 @@ test("what left the bar is in ···, after its heading, and does what the butto
   closeMenu();
 });
 
+test("a row the menu has itself is in ··· once (a code render's Copy the code and Full screen)", () => {
+  bars();
+  initPhoneBar({});
+  menuButton($("#comments-more"), () => [{ label: "Show all comments", onSelect() {} }]);
+  const cv = document.createElement("button");
+  cv.id = "cv-copy";
+  document.querySelector(".subbar").append(cv);
+  openMenu($("#more-btn"), [{ head: "React component" }, { label: "Copy the code", onSelect() {} }, { label: "Full screen", onSelect() {} }]);
+  const rows = [...document.querySelectorAll(".menu button")].map((b) => b.textContent.trim()).filter(Boolean);
+  assert.equal(rows.filter((w) => /^Copy the code/.test(w)).length, 1, rows.join(" | "));
+  assert.ok(rows.some((w) => /Chat with your agent/.test(w)), rows.join(" | "));
+  closeMenu();
+});
+
 test("a tap on the name shows the pages where there are some, else it renames", () => {
   bars();
   initPhoneBar({});
