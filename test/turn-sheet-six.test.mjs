@@ -85,6 +85,21 @@ test("stock: a reorder level is never added up, and stands beside the stock it i
   assert.equal(p.charts[0], "Bar chart: In stock and Reorder at by Item. Paper A4: In stock 40 and Reorder at 20; Pens blue: In stock 8 and Reorder at 25; Stapler: In stock 12 and Reorder at 5; Toner: In stock 2 and Reorder at 3; Folders: In stock 150 and Reorder at 50; Tape: In stock 0 and Reorder at 10.");
 });
 
+test("stock of a shop by SKU: named by product, a price on a chart of its own, and one product of 40 said by its number", async () => {
+  const rows = [["SKU", "Product", "Supplier", "In stock", "Reorder at", "Sell price"]];
+  for (let i = 0; i < 40; i++) rows.push([`SKU-${String(i + 1).padStart(4, "0")}`, i === 7 ? "Peanut butter, pack of 4" : `Thing ${i + 1}, small`, i % 2 ? "Greenbox" : "Noordveld", i === 7 ? 90 : 30 + i, 16 + (i % 5), 1.5 + (i % 9)]);
+  const p = await read({ title: "Stock, corner shop", rows });
+  // by hand: In stock 90 + (30 + ... + 69 without 37) = 90 + 1980 - 37 = 2033; 90 of it is 4%, too little to say
+  assert.equal(p.lede, "In stock comes to 2,033 in all. The highest is Peanut butter, pack of 4, with 90.");
+  assert.equal(p.tiles[0], "In stock, total 2,033 Highest: “Peanut butter, pack of 4”, 90");
+  assert.match(p.charts[0], /^Bar chart[^:]*: In stock and Reorder at by Product\./);
+  // the price on an axis of its own, never with the pieces in stock
+  const titles = p.charts.map((c) => c.split(".")[0]);
+  assert.ok(titles.some((c) => /: Sell price by Product$/.test(c)), titles.join(" | "));
+  assert.ok(!titles.some((c) => /In stock/.test(c) && /price/.test(c)), titles.join(" | "));
+  assert.ok(!p.charts.join(" ").includes("SKU-"), p.charts.join(" | "));
+});
+
 test("grades: marks out of ten for each subject are averaged, never added up into a share", async () => {
   const p = await read({ title: "Class 3B grades", rows: [["Student", "Maths", "English", "Science"], ["Ava", 7.5, 8, 6.5], ["Noah", 5.5, 6, 7], ["Mila", 9, 7.5, 8.5], ["Liam", 4.5, 6.5, 5], ["Zoe", 8, 9, 7.5], ["Finn", 6, 5.5, 6]] });
   // by hand: Maths 40.5 / 6 = 6.75, English 42.5 / 6 = 7.08, Science 40.5 / 6 = 6.75
