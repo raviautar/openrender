@@ -240,6 +240,43 @@ body { overflow-x: hidden; }
 .row .more { margin-right: 4px; }
 .row .rename-input { flex: 1; }
 
+/* ---------- picking several: a box on each render, shown on hover or once one is picked, and the bar */
+
+.pick {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
+  background: none; cursor: pointer; opacity: 0; transition: opacity 0.1s;
+}
+.pick .box {
+  display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line-strong);
+  background: var(--surface); color: transparent; box-shadow: var(--shadow-card);
+}
+.pick:hover .box { border-color: var(--accent); }
+.pick:focus-visible { opacity: 1; box-shadow: none; }
+.pick:focus-visible .box { box-shadow: var(--focus); }
+.pick[aria-checked="true"] .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.card .pick { top: 4px; left: 4px; }
+/* In a row the box takes the place of the kind's mark, so nothing moves when it shows. */
+.row .pick { top: 50%; left: -4px; width: 30px; height: 30px; transform: translateY(-50%); }
+.trash-row .pick { left: 2px; }
+.row:hover .type-mark, .row:focus-within .type-mark, .picking .row .type-mark { visibility: hidden; }
+.card:hover .pick, .row:hover .pick, .picking .pick, .pick[aria-checked="true"] { opacity: 1; }
+.picking .card-link, .picking .row-link { cursor: default; }
+.card.picked .thumb { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--surface-2) 80%, var(--accent) 10%); }
+.row.picked, .found.picked > .row { background: var(--accent-soft); }
+
+.pick-bar {
+  position: fixed; z-index: 80; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px); padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow-menu); font-size: 13.5px; animation: pick-in 0.16s ease-out;
+}
+.pick-bar[hidden] { display: none; }
+.pick-n { font-weight: 600; white-space: nowrap; }
+.pick-acts { display: flex; gap: 6px; margin-left: 6px; }
+.pick-bar .btn { height: 30px; padding: 0 10px; gap: 6px; font-size: 13px; white-space: nowrap; }
+.pick-bar .link-btn { white-space: nowrap; }
+body.picking .toasts { bottom: 84px; }
+.main:has(.pick-bar:not([hidden])) .content { padding-bottom: 72px; }
+
 /* ---------- what a search found: the name, then the words inside that match */
 
 .found { padding: 2px 0 8px; }
@@ -373,5 +410,12 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
   .row { height: 48px; }
   .trash-row .restore span { display: none; }
   .trash-row .restore { padding: 0 8px; }
+  .pick-bar { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; max-width: none; flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 12px; }
+  .pick-acts { order: 3; flex: 1 0 100%; margin: 0; }
+  .pick-acts .btn { flex: 1; height: 40px; justify-content: center; }
+  .pick-bar [data-act="clear"] { margin-left: auto; width: 40px; height: 40px; }
+  .card .pick { top: 2px; left: 2px; width: 40px; height: 40px; }
+  body.picking .toasts { bottom: 128px; }
 }
 .found-rest { margin: 14px 8px 0; color: var(--muted); font-size: 13px; }
+@keyframes pick-in { from { opacity: 0; } }
