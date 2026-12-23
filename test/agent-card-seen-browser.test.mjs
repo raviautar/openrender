@@ -44,6 +44,9 @@ test("the agent's card: in the top bar over a place the page was opened at, gone
       await b.load(S, `${s.url}/a/${d.id}?find=End%20ride#artboard-s13-end-ride.dc.html`, { settle: 1000 });
       await until(`!!document.querySelector(".al-chip:not([hidden])")`, "opened at the board: the top bar says it");
       assert.equal(await card(), false, "no card over the board");
+      await wait(3500);
+      await b.load(S, `${s.url}/a/${d.id}#artboard-s13-end-ride.dc.html`, { settle: 1000 });
+      await until(`!!document.querySelector(".al-chip:not([hidden])")`, "the line in the bar is no card seen: still there");
       await tap(...(await chip()));
       assert.equal(await card(), true, "a tap on it shows the card");
 

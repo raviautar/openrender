@@ -525,7 +525,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     }
     card.hidden = !html;
     document.body.classList.toggle("al-carded", !!html);
-    watchSeen(v.card && !v.undone ? v.card.id : null);
+    watchSeen(v.card && !v.undone && !inBar ? v.card.id : null);      // (the line in the bar is no card seen)
     if (html === drawn) return;
     drawn = html;
     const had = card.contains(document.activeElement) ? document.activeElement.dataset.al : null;
