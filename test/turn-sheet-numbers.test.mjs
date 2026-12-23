@@ -148,11 +148,15 @@ test("an invoice adds up to its own total, with the tax as a row", async () => {
 });
 
 test("a name with a total word in it that adds nothing up stays a row", async () => {
-  assert.equal(await lede("Company|Sales / Shell|100 / BP|300 / Total|250 / Eni|200"), "Sales comes to 850 in all. The highest is BP, with 300.");
-  assert.equal(await lede("Company|Sales / Shell|100 / BP|300 / Eni|200 / Total|250"), "Sales comes to 850 in all. The highest is BP, with 300.");
+  // only the word, adding up nothing: a company called Total, or a total gone stale; no telling, so no figure, and said
+  for (const t of ["Company|Sales / Shell|100 / BP|300 / Total|250 / Eni|200", "Company|Sales / Shell|100 / BP|300 / Eni|200 / Total|250"]) {
+    const p = await turned(t);
+    assert.equal(p.all("#counted")[0].textContent, "Not sure whether “Total” is a total or a row, so no total is shown. 4 rows counted.");
+    assert.ok(p.all("#lede")[0].hidden);
+  }
   assert.equal(await lede("Company|Sales / Shell|100 / Total Energies|300 / Eni|200 / Total|600"), "Sales comes to 600 in all. The highest is Total Energies, with 300.");
   assert.equal(await lede("Band|Sales / Queen|10 / Muse|3 / Sum 41|12"), "Sales comes to 25 in all. The highest is Sum 41, with 12.");
-  assert.equal(await lede("Damage|Cars / Scratch|10 / Dent|5 / Total loss|5 / Glass|2"), "Cars comes to 22 in all. The highest is Scratch, with 10.");
+  assert.equal(await lede("Damage|Cars / Scratch|11 / Dent|5 / Total loss|5 / Glass|2"), "Cars comes to 23 in all. The highest is Scratch, with 11.");
 });
 
 test("the dashboard follows rows put in, taken out and totalled later", async () => {
@@ -404,8 +408,8 @@ test("small numbers keep their figures", async () => {
 });
 
 test("an error or a word among the numbers is said under the figure", async () => {
-  const p = await turned("Shop|Sales / a|100 / b|=1/0 / c|300 / d|200 / e|150 / f|50");
-  assert.equal(p.tiles[0], "Sales, total 800 Highest: c, 38% of it 1 of 6 rows has no number");
+  const p = await turned("Shop|Sales / a|100 / b|=1/0 / c|300 / d|200 / e|150 / f|60");
+  assert.equal(p.tiles[0], "Sales, total 810 Highest: c, 37% of it 1 of 6 rows has no number");
   // an empty cell is a row not filled in yet
   assert.equal((await turned("Shop|Sales / a|100 / b| / c|300 / d|200")).tiles[0], "Sales, total 600 Highest: c, 50% of it");
 });

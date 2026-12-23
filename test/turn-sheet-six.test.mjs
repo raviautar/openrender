@@ -124,7 +124,7 @@ test("a messy export: every month from the one names row, subtotals and the TOTA
   assert.deepEqual(p.tiles, ["Sales, total €1,072,860 Jun 2026, up to 6/28/2026: €178,000, 0.6% up on May 2026", "Target, total €1,116,000 Jun 2026, up to 6/28/2026: €186,000, the same as May 2026"]);
   assert.match(p.charts[0], /^Stacked bar chart: Sales by month, for each Region\. North, South, East and West by Calendar month, Jan 2026 to Jun 2026, 6 points\. Together: highest €182,700 \(Feb 2026\), lowest €176,860 \(May 2026\)/);
   assert.ok(!p.charts.join(" ").includes("No month"));
-  assert.match(p.notes.join(" "), /“Q1 subtotal”, “Q2 subtotal” and “TOTAL” add up the rows above them and are left out, so nothing is counted twice\./);
+  assert.match(p.notes.join(" "), /\d+ rows counted; left out as totals: “Q1 subtotal”, “Q2 subtotal” and “TOTAL”\./);
   // with a chart of the sheet that adds the rows up by month (Quick chart makes one): the same six months, not 24 points
   const q = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "chart.add", type: "line", range: "A4:A32,D4:D32", group: "month", title: "Sales by month" }] });
   assert.equal(q.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
@@ -135,7 +135,7 @@ test("the same export once the empty row is gone and the Q1 rows are a table, wh
   // a table the sheet made by itself (as the walker's): the Q2 rows of the same columns come along, as without it
   const made = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", auto: true }] });
   assert.equal(made.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
-  assert.match(made.notes.join(" "), /“Q1 subtotal”, “Q2 subtotal” and “TOTAL” add up the rows above them and are left out/);
+  assert.match(made.notes.join(" "), /rows counted; left out as totals: “Q1 subtotal”, “Q2 subtotal” and “TOTAL”\./);
   // one a person made and named counts as it is: the first quarter, and it says the rows under it are not in it
   const own = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16", name: "Q1" }] });
   assert.equal(own.lede, "Sales comes to €540,060 in all. The highest is Feb 2026, with €182,700.");

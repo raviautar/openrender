@@ -11,7 +11,7 @@
 //   textDay(v, locale, dmy) -> a date typed as text ("28-03-2026", "2026-03-28") as the day it is (a serial), or null
 //   sameName(t) -> one key for names that differ only in capitals and spaces ("north", " North ")
 //   spellings(values) -> Map(sameName -> the way to show it) for the names written in more than one way
-//   tidyColumn(values, dayFmt, locale, isDay) -> a column as a dashboard reads it (dayFmt: the format its dates show in,
+//   tidyColumn(values, dayFmt, locale, isDay) -> a column as a dashboard reads it, numbers kept as text read as numbers (dayFmt: the format its dates show in,
 //                                                or null; isDay(i): that cell is a date, shown as its text)
 
 import { TOTAL } from "./sheet-op-parts.js";
@@ -21,6 +21,8 @@ export { textDay };
 import { regionAround, totalsRow } from "./sheet-ops.js";
 import { headedBlock } from "./sheet-lines.js";
 
+// a number kept as text ("950"), read as one where the rows are numbers (tidyColumn); not one with a 0 in front (a code)
+const NUMERIC = /^[-+]?(\d{1,3}(,\d{3})+|0|[1-9]\d*)(\.\d+)?$/;
 export const sameName = (t) => String(t ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 // Of names written in more than one way, the one to show: the way most write it; on a tie "West" over "WEST" and "west".
 // -> Map(sameName -> that way), only for the names written in more than one way
@@ -38,7 +40,7 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
     const v = engine.value(sid, k, c);
     if (v == null || v === "") return null;
     if (typeof v === "number") return isPercentFormat(engine.show(sid, k, c).fmt) ? "%" : "n";
-    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null ? "n" : "w";
+    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null || NUMERIC.test(v.trim()) ? "n" : "w";
     return "?";
   };
   const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
@@ -78,7 +80,7 @@ export function carriesOn(engine, sid, g, r) {
     const v = engine.value(sid, k, c);
     if (v == null || v === "") return null;
     if (typeof v === "number") return isPercentFormat(engine.show(sid, k, c).fmt) ? "%" : "n";
-    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null ? "n" : "w";
+    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null || NUMERIC.test(v.trim()) ? "n" : "w";
     return "?";
   };
   const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
@@ -158,6 +160,13 @@ export function tidyColumn(values, dayFmt = null, locale = "en-US", isDay = () =
   // (isDay(i): the cell is a date already, shown as its text; only one typed as text is read)
   const dmy = /^\W*d/i.test(dayFmt || "") ? true : /^\W*m/i.test(dayFmt || "") ? false : null;
   if (dayFmt) out = out.map((v, i) => { const d = typeof v === "string" && !isDay(i) ? textDay(v, locale, dmy) : null; return d == null ? v : formatValue(d, dayFmt, locale).text; });
+  // numbers kept as text in a column of numbers ("950" typed as text, a file read as text): numbers, as a sheet's own
+  // SUM leaves them out but a person counts them; not with a 0 in front (a code)
+  else {
+    const num = (v) => (typeof v === "string" && NUMERIC.test(v.trim()) ? Number(v.trim().replace(/,/g, "")) : null);
+    const filled = out.filter((v) => v != null && v !== ""), texts = filled.filter((v) => num(v) != null).length, nums = filled.filter((v) => typeof v === "number").length;
+    if (texts && texts + nums >= 0.8 * filled.length) out = out.map((v) => num(v) ?? v);
+  }
   const one = spellings(out);
   return one.size ? out.map((v) => (typeof v === "string" && one.has(sameName(v)) ? one.get(sameName(v)) : v)) : out;
 }
