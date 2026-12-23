@@ -162,7 +162,7 @@ test("normalizeDeck fills defaults and drops slides without a usable file", () =
 // ---------- layouts and text styles
 
 test("layouts: ten of them, each a slide with the theme, the shim and its placeholders", () => {
-  assert.deepEqual(L.LAYOUT_IDS, ["blank", "title", "section", "title-body", "bullets", "two-columns", "table", "quote", "image-caption", "closing"]);
+  assert.deepEqual(L.LAYOUT_IDS, ["blank", "title", "section", "title-body", "bullets", "two-columns", "table", "numbers", "quote", "image-caption", "closing"]);
   for (const id of L.LAYOUT_IDS) {
     const html = L.layoutHtml(id);
     assert.match(html, /<script src="\.\/support\.js"><\/script>/, id);

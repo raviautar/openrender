@@ -1,4 +1,4 @@
-// OpenRender slides: the slide file, the deck's theme and the ten layouts. Plain JavaScript, no DOM: the page,
+// OpenRender slides: the slide file, the deck's theme and the eleven layouts. Plain JavaScript, no DOM: the page,
 // the server, the MCP tools and the tests share it.
 //
 // A deck is project/deck.json (viewer/deck-ops.js) and one HTML file per slide in project/, 1920 × 1080 (16:9),
@@ -175,11 +175,15 @@ html.oa-present [data-oa-placeholder]:empty::before { content: none; }
 `;
 }
 
-// ---------- the ten layouts
+// ---------- the eleven layouts
 //
 // A part: {tag, cls, ph (placeholder words), key (the name add_slide's text uses), text (real words)}; a list of
 // parts (bullets) has list: true and ph as a list; a table has table: true; a picture has image: true; a part with
 // kids holds other parts.
+
+// Big numbers: its look is on its parts, so it shows in a deck whose theme.css is older than the layout.
+const STATS = "flex: 1 1 auto; display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 88px 112px";
+const STAT = "display: flex; flex-direction: column; gap: 12px; padding-top: 32px; border-top: 3px solid var(--ink)";
 
 export const LAYOUTS = [
   { id: "blank", name: "Blank", parts: [] },
@@ -215,6 +219,27 @@ export const LAYOUTS = [
   { id: "table", name: "Table", parts: [
     { tag: "h2", cls: "t-h2", ph: "Numbers", key: "title" },
     { table: true, key: "table" },
+  ] },
+  { id: "numbers", name: "Big numbers", parts: [
+    { tag: "h2", cls: "t-h2", ph: "Heading", key: "title" },
+    { tag: "div", cls: "oa-stats", style: STATS, kids: [
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "42", key: "figure1" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label1" },
+      ] },
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "3×", key: "figure2" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label2" },
+      ] },
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "8:15", key: "figure3" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label3" },
+      ] },
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "90%", key: "figure4" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label4" },
+      ] },
+    ] },
   ] },
   { id: "quote", name: "Quote", parts: [
     { tag: "blockquote", cls: "t-h2 oa-quote", ph: "“A line worth remembering.”", key: "quote" },
@@ -291,7 +316,7 @@ export function textFor(layout, text) {
 
 function partHtml(p, text, ind) {
   const pad = "  ".repeat(ind);
-  if (p.kids) return `${pad}<${p.tag} class="${p.cls}">\n${p.kids.map((k) => partHtml(k, text, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
+  if (p.kids) return `${pad}<${p.tag} class="${p.cls}"${p.style ? ` style="${escAttr(p.style)}"` : ""}>\n${p.kids.map((k) => partHtml(k, text, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
   const v = given(text, p);
   if (p.list) {
     const items = v == null ? null : Array.isArray(v) ? v : String(v).split(/\r?\n/).filter((x) => x.trim());

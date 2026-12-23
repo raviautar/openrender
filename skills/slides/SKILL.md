@@ -21,6 +21,7 @@ Follow the loop in the openrender skill. Here you read with `get_deck` (each sli
 | `bullets` | Bullets | `title`, `points` (a list) |
 | `two-columns` | Two columns | `title`, `left_title`, `left`, `right_title`, `right` |
 | `table` | Table | `title`, `table` (rows of cells; the first row is the header) |
+| `numbers` | Big numbers | `title`, `figure1` to `figure4` (a big number: "6 min", "8:15"), `label1` to `label4` (what each counts) |
 | `quote` | Quote | `quote`, `by` |
 | `image-caption` | Image + caption | `image` (an image's path or URL), `title`, `caption` (a few words beside the picture) |
 | `closing` | Closing | `title`, `subtitle` |
