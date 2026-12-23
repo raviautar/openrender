@@ -172,6 +172,17 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .stage-empty p + p { margin-top: 8px; }
 .stage-empty.plain .card { background: none; box-shadow: none; }
 .stage-empty .card a { pointer-events: auto; color: var(--accent); }
+/* An empty design's first artboards (design.js updateEmpty): one click makes one and opens its heading for typing. */
+.stage-empty .first-boards { display: flex; gap: 8px; justify-content: center; margin: 14px 0 14px; }
+.stage-empty .first-boards button {
+  pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 88px; padding: 10px 6px 8px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: 500 12.5px/1.2 var(--sans); cursor: pointer;
+}
+.stage-empty .first-boards button:hover { border-color: var(--accent); background: var(--hover); }
+.stage-empty .first-boards button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.stage-empty .fb-shape { display: block; margin: 0 0 4px; border: 1.5px solid currentColor; border-radius: 2px; opacity: 0.55; }
+.stage-empty .first-boards button:hover .fb-shape { opacity: 0.9; }
+.stage-empty .fb-size { color: var(--faint); font-size: 11px; }
 
 /* ---------- boards, notes and labels on the design canvas */
 
