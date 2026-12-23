@@ -24,8 +24,8 @@ const SIGNS = [
   ["A \\longrightarrow B", ["⟶"]], ["\\therefore x", ["∴"]],
   // sets
   ["x \\in A", ["∈"]], ["x \\notin A", ["∉"]], ["A \\subset B \\subseteq C", ["⊂", "⊆"]], ["A \\cup B \\cap C", ["∪", "∩"]], ["A \\setminus B", ["∖"]],
-  ["\\emptyset", ["∅"]], ["\\mathbb{R}", ['mathvariant="double-struck"', "R"]], ["\\mathbb{N} \\mathbb{Z} \\mathbb{Q} \\mathbb{C}", ["N", "Z", "Q", "C"]],
-  ["\\{1, 2, 3\\}", ["{", "}"]], ["A^c", ["<msup>"]], ["\\mathcal{O}(n)", ['mathvariant="script"']],
+  ["\\emptyset", ["∅"]], ["\\mathbb{R}", ["ℝ"]], ["\\mathbb{N} \\mathbb{Z} \\mathbb{Q} \\mathbb{C}", ["ℕ", "ℤ", "ℚ", "ℂ"]],
+  ["\\{1, 2, 3\\}", ["{", "}"]], ["A^c", ["<msup>"]], ["\\mathcal{O}(n)", ["𝒪", '<mo stretchy="false">(</mo>']],
   // calculus
   ["\\infty", ["∞"]], ["\\partial f", ["∂"]], ["\\nabla f", ["∇"]], ["\\int_0^1 f(x)\\,dx", ["∫", "<msubsup>", "<mspace"]], ["\\iint_D", ["∬"]], ["\\oint_C", ["∮"]],
   ["\\sum_{i=1}^{n} i", ["∑", "<munderover>"]], ["\\prod_{k=1}^{n} k", ["∏", "<munderover>"]], ["\\lim_{x \\to 0} f(x)", ["lim", "<munder>"]],
@@ -41,8 +41,8 @@ const SIGNS = [
   ["\\begin{equation} E = mc^2 \\end{equation}", ["<msup>"]], ["\\begin{gather} a \\\\ b \\end{gather}", ["<mtr>"]],
   // accents and fonts
   ["\\vec{v}", ["<mover>", "→"]], ["\\hat{\\theta}", ["<mover>", "^"]], ["\\bar{x}", ["<mover>", "‾"]], ["\\overline{AB}", ["<mover>", "‾"]], ["\\tilde{x}", ["~"]],
-  ["\\underline{x}", ["<munder"]], ["\\mathbf{F} = m\\mathbf{a}", ['mathvariant="bold"']], ["\\text{if } x > 0", ["<mtext>if </mtext>"]], ["\\mathrm{d}x", ['mathvariant="normal"']],
-  ["\\overbrace{a+b}^{n}", ["⏞", "<mover>"]], ["\\underbrace{x+y}_{2}", ["⏟"]], ["\\xrightarrow{f}", ["⟶", "<mover>"]], ["\\overset{!}{=}", ["<mover>"]], ["\\boxed{x=1}", ["<menclose"]],
+  ["\\underline{x}", ["border-bottom"]], ["\\mathbf{F} = m\\mathbf{a}", ["𝐅", "𝐚"]], ["\\text{if } x > 0", ["<mtext>if\u00a0</mtext>"]], ["\\mathrm{d}x", ['mathvariant="normal"']],
+  ["\\overbrace{a+b}^{n}", ["⏞", "<mover>"]], ["\\underbrace{x+y}_{2}", ["⏟"]], ["\\xrightarrow{f}", ["⟶", "<mover>"]], ["\\overset{!}{=}", ["<mover>"]], ["\\boxed{x=1}", ["border:1px solid"]],
   // functions and the rest
   ["\\sin x + \\cos y", ["<mi>sin</mi>", "<mi>cos</mi>"]], ["\\tan\\theta", ["tan"]], ["\\log_2 n", ["log", "<msub>"]], ["\\ln x", ["ln"]], ["\\exp(x)", ["exp"]],
   ["\\max_{i} a_i", ["max", "<munder>"]], ["\\det A", ["det"]], ["\\operatorname{Var}(X)", ["Var"]], ["a \\equiv b \\pmod{n}", ["mod", "("]], ["\\gcd(a,b)", ["gcd"]],
@@ -81,4 +81,24 @@ test("a command the reader doesn't know shows as typed with what is in its brace
   assert.ok(m.includes("<merror><mtext>\\foo{x}[2]{y}</mtext></merror>"), m);
   assert.match(m, /<mfrac><mn>1<\/mn><mn>2<\/mn><\/mfrac>/);
   assert.match(omml(tex), /\\foo\{x\}/);
+});
+
+// As a browser draws them: it knows no mathvariant but "normal" and no menclose, and grows every bracket in a row to the
+// tallest thing in it.
+test("drawn in a browser as on paper: ℝ not R, brackets their own size, a space after sin, a box and an underline", () => {
+  assert.ok(!/mathvariant="(double-struck|bold|script|fraktur)"/.test(mathml("\\mathbb{R} + \\mathbf{v} + \\mathcal{L} + \\mathfrak{g}")));
+  assert.ok(mathml("\\mathfrak{g} \\mathscr{H} \\mathbb{1}").includes("𝔤") && mathml("\\mathscr{H}").includes("ℋ") && mathml("\\mathbb{1}").includes("𝟙"));
+  // the brackets of f(x) stay small next to an integral; \left( \right) grow
+  const integral = mathml("\\int_0^1 f(x)\\,dx");
+  assert.ok(integral.includes('<mo stretchy="false">(</mo>') && integral.includes('<mo stretchy="false">)</mo>'), integral);
+  assert.ok(!mathml("\\left( \\frac{a}{b} \\right)").includes('stretchy="false"'));
+  assert.ok(mathml("|x| = 1").includes('<mo stretchy="false" lspace="0" rspace="0">|</mo>'));
+  // sin x has a thin space, sin(x) none, and so do log_2 n and max_i a_i
+  assert.match(mathml("\\sin x"), /<mo>&#x2061;<\/mo><\/mrow><mspace width="0.1667em"\/><mi>x<\/mi>/);
+  assert.ok(!mathml("\\sin(x)").includes("<mspace"));
+  assert.ok(mathml("\\log_2 n").includes("<mspace") && mathml("\\max_{i} a_i").includes("<mspace"));
+  assert.match(mathml("\\boxed{x=1}"), /<mrow style="border:1px solid currentColor;padding:2px 4px">/);
+  assert.match(mathml("\\underline{x}"), /border-bottom:1px solid currentColor/);
+  assert.match(mathml("\\lambda_{\\min}"), /<msub><mi>λ<\/mi><mrow><mi>min<\/mi><mo>&#x2061;<\/mo><\/mrow><\/msub>/);
+  assert.ok(mathml("\\text{ if }").includes("<mtext>\u00a0if\u00a0</mtext>"));
 });

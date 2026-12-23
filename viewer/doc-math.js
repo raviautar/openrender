@@ -177,7 +177,7 @@ function read(tex) {
     if (name === "not") { const a = atom(); return a?.t === "o" && a.v.length === 1 ? { t: "o", v: a.v + "\u0338" } : { t: "row", k: [{ t: "o", v: "/" }, ...(a ? [a] : [])] }; }
     if (name === "substack") { ws(); if (s[i] !== "{") return { t: "row", k: [] }; i++; const rows = [[]]; let cell = []; for (;;) { ws(); if (i >= s.length) { bad.push("a { without its }"); shape = true; break; } if (s[i] === "}") { i++; break; } if (s.startsWith("\\\\", i)) { i += 2; rows[rows.length - 1].push({ t: "row", k: cell }); cell = []; rows.push([]); continue; } const a = atom(true); if (a) cell.push(a); else i++; } rows[rows.length - 1].push({ t: "row", k: cell }); return { t: "table", rows, open: "", close: "", align: "c" }; }
     if (name === "text" || name === "textrm" || name === "mbox" || name === "textit" || name === "textbf") return { t: "text", v: rawArg() };
-    if (name === "mathrm" || name === "mathbf" || name === "mathit" || name === "mathsf" || name === "mathtt" || name === "mathcal" || name === "mathbb" || name === "boldsymbol")
+    if (name === "mathrm" || name === "mathbf" || name === "mathit" || name === "mathsf" || name === "mathtt" || name === "mathcal" || name === "mathbb" || name === "boldsymbol" || name === "mathfrak" || name === "mathscr")
       return { t: "font", v: name, a: arg() };
     if (name === "left") { const open = fence() ?? ""; const a = row("\\right"); let close = ""; if (s.startsWith("\\right", i)) { i += 6; close = fence() ?? ""; } else { bad.push("\\left without \\right"); shape = true; } return { t: "fence", open, close, a }; }
     if (name === "right") { bad.push("\\right without \\left"); shape = true; fence(); return null; }
@@ -215,16 +215,45 @@ export const problems = (tex) => read(tex).bad;
 // ---------- MathML
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const VARIANT = { mathrm: "normal", mathbf: "bold", boldsymbol: "bold-italic", mathit: "italic", mathsf: "sans-serif", mathtt: "monospace", mathcal: "script", mathbb: "double-struck" };
+const VARIANT = { mathrm: "normal", mathbf: "bold", boldsymbol: "bold-italic", mathit: "italic", mathsf: "sans-serif", mathtt: "monospace", mathcal: "script", mathscr: "script", mathbb: "double-struck", mathfrak: "fraktur" };
+
+// Letters and digits in a math font as the Unicode letters of that font (ℝ, 𝐅, 𝒪): browsers draw mathvariant="normal"
+// alone, so \mathbb{R} would be an R. [capital A, small a, digit 0 or null, {letter: its own place}]
+const ALPHA = {
+  bold: [0x1d400, 0x1d41a, 0x1d7ce, {}], italic: [0x1d434, 0x1d44e, null, { h: 0x210e }], "bold-italic": [0x1d468, 0x1d482, null, {}],
+  script: [0x1d49c, 0x1d4b6, null, { B: 0x212c, E: 0x2130, F: 0x2131, H: 0x210b, I: 0x2110, L: 0x2112, M: 0x2133, R: 0x211b, e: 0x212f, g: 0x210a, o: 0x2134 }],
+  fraktur: [0x1d504, 0x1d51e, null, { C: 0x212d, H: 0x210c, I: 0x2111, R: 0x211c, Z: 0x2128 }],
+  "double-struck": [0x1d538, 0x1d552, 0x1d7d8, { C: 0x2102, H: 0x210d, N: 0x2115, P: 0x2119, Q: 0x211a, R: 0x211d, Z: 0x2124 }],
+  "sans-serif": [0x1d5a0, 0x1d5ba, 0x1d7e2, {}], monospace: [0x1d670, 0x1d68a, 0x1d7f6, {}],
+};
+export function inFont(text, font) {
+  const f = ALPHA[font];
+  if (!f) return text;
+  return [...String(text)].map((ch) => {
+    if (f[3][ch]) return String.fromCodePoint(f[3][ch]);
+    if (/[A-Z]/.test(ch)) return String.fromCodePoint(f[0] + ch.charCodeAt(0) - 65);
+    if (/[a-z]/.test(ch)) return String.fromCodePoint(f[1] + ch.charCodeAt(0) - 97);
+    if (/[0-9]/.test(ch) && f[2]) return String.fromCodePoint(f[2] + ch.charCodeAt(0) - 48);
+    return ch;
+  }).join("");
+}
+// Brackets as typed keep their size; \left and \right (fence) grow with what is between them.
+const BRACKET = new Set(["(", ")", "[", "]", "{", "}", "|", "‖", "⟨", "⟩", "⌊", "⌋", "⌈", "⌉", "/"]);
+const OPENING = new Set(["(", "[", "{", "|", "‖", "⟨", "⌊", "⌈"]);
+const isFn = (x) => (x?.t === "i" && x.fn) || (x?.t === "scr" && x.a?.t === "i" && x.a.fn);
+// a thin space between a function and what it works on (sin x), none before a bracket (sin(x)) or at the end
+const fnSpace = (next) => next && !(next.t === "o" && OPENING.has(next.v)) && next.t !== "fence" && !(next.t === "table" && next.open) && !(next.t === "space");
+const keepSpaces = (s) => esc(s).replace(/^ +| +$/g, (m) => "\u00a0".repeat(m.length));
 
 function ml(n, font = null) {
   const v = (x) => (font ? ` mathvariant="${font}"` : x);
+  const shown = (t) => (ALPHA[font] ? inFont(t, font) : t);
   switch (n.t) {
-    case "row": return n.k.length === 1 ? ml(n.k[0], font) : `<mrow>${n.k.map((x) => ml(x, font)).join("")}</mrow>`;
-    case "i": return n.fn ? `<mi>${esc(n.v)}</mi><mo>&#x2061;</mo>` : `<mi${v(n.greek ? ' mathvariant="normal"' : "")}>${esc(n.v)}</mi>`;
-    case "n": return `<mn${v("")}>${esc(n.v)}</mn>`;
-    case "o": return n.big ? `<mo largeop="true"${n.limits ? ' movablelimits="true"' : ""}>${esc(n.v)}</mo>` : `<mo>${esc(n.v)}</mo>`;
-    case "text": return `<mtext>${esc(n.v)}</mtext>`;
+    case "row": return n.k.length === 1 ? ml(n.k[0], font) : `<mrow>${n.k.map((x, j) => ml(x, font) + (isFn(x) && fnSpace(n.k[j + 1]) ? '<mspace width="0.1667em"/>' : "")).join("")}</mrow>`;
+    case "i": return n.fn ? `<mrow><mi>${esc(n.v)}</mi><mo>&#x2061;</mo></mrow>` : ALPHA[font] ? `<mi mathvariant="normal">${esc(shown(n.v))}</mi>` : `<mi${v(n.greek ? ' mathvariant="normal"' : "")}>${esc(n.v)}</mi>`;
+    case "n": return ALPHA[font] ? `<mn>${esc(shown(n.v))}</mn>` : `<mn${v("")}>${esc(n.v)}</mn>`;
+    case "o": return n.big ? `<mo largeop="true"${n.limits ? ' movablelimits="true"' : ""}>${esc(n.v)}</mo>` : `<mo${BRACKET.has(n.v) ? ' stretchy="false"' : ""}${n.v === "|" || n.v === "‖" ? ' lspace="0" rspace="0"' : ""}>${esc(n.v)}</mo>`;
+    case "text": return `<mtext>${keepSpaces(n.v)}</mtext>`;
     case "space": return `<mspace width="${n.em}em"/>`;
     case "bad": return `<merror><mtext>${esc(n.v)}</mtext></merror>`;
     case "font": return ml(n.a, VARIANT[n.v] || null);
@@ -233,10 +262,11 @@ function ml(n, font = null) {
       if (n.over && n.under) return `<munderover>${ml(n.a, font)}${ml(n.under, font)}${ml(n.over, font)}</munderover>`;
       return n.over ? `<mover>${ml(n.a, font)}${ml(n.over, font)}</mover>` : `<munder>${ml(n.a, font)}${ml(n.under, font)}</munder>`;
     }
-    case "box": return `<menclose notation="box">${ml(n.a, font)}</menclose>`;
+    // (a border: Chrome draws no menclose)
+    case "box": return `<mrow style="border:1px solid currentColor;padding:2px 4px">${ml(n.a, font)}</mrow>`;
     case "frac": return `<mfrac${n.line === false ? ' linethickness="0"' : ""}>${ml(n.a, font)}${ml(n.b, font)}</mfrac>`;
     case "sqrt": return n.n ? `<mroot>${ml(n.a, font)}${ml(n.n, font)}</mroot>` : `<msqrt>${ml(n.a, font)}</msqrt>`;
-    case "acc": return n.under ? `<munder accentunder="true">${ml(n.a, font)}<mo>${esc(n.c)}</mo></munder>` 
+    case "acc": return n.under ? `<mrow style="border-bottom:1px solid currentColor;padding-bottom:1px">${ml(n.a, font)}</mrow>` 
       // (as an accent Chrome draws a bar not at all with the system's math font, and the others crowded: over it, they read)
       : `<mover>${ml(n.a, font)}<mo>${esc(n.c)}</mo></mover>`;
     case "fence": return `<mrow>${n.open ? `<mo fence="true">${esc(n.open)}</mo>` : ""}${ml(n.a, font)}${n.close ? `<mo fence="true">${esc(n.close)}</mo>` : ""}</mrow>`;
@@ -248,9 +278,11 @@ function ml(n, font = null) {
     case "scr": {
       const a = n.a, under = (a.t === "o" && a.big && a.limits) || (a.t === "i" && a.fn && a.limits);
       const base = a.t === "i" && a.fn ? `<mi>${esc(a.v)}</mi>` : ml(a, font), after = a.t === "i" && a.fn ? "<mo>&#x2061;</mo>" : "";
-      if (n.sub && n.sup) return `<${under ? "munderover" : "msubsup"}>${base}${ml(n.sub, font)}${ml(n.sup, font)}</${under ? "munderover" : "msubsup"}>${after}`;
-      if (n.sub) return `<${under ? "munder" : "msub"}>${base}${ml(n.sub, font)}</${under ? "munder" : "msub"}>${after}`;
-      return `<${under ? "mover" : "msup"}>${base}${ml(n.sup, font)}</${under ? "mover" : "msup"}>${after}`;
+      // (one element, with the function sign: a script holds one element in each place)
+      const one = (x) => (after ? `<mrow>${x}${after}</mrow>` : x);
+      if (n.sub && n.sup) return one(`<${under ? "munderover" : "msubsup"}>${base}${ml(n.sub, font)}${ml(n.sup, font)}</${under ? "munderover" : "msubsup"}>`);
+      if (n.sub) return one(`<${under ? "munder" : "msub"}>${base}${ml(n.sub, font)}</${under ? "munder" : "msub"}>`);
+      return one(`<${under ? "mover" : "msup"}>${base}${ml(n.sup, font)}</${under ? "mover" : "msup"}>`);
     }
   }
   return "";

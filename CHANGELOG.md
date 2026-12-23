@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Equations look as on paper in a browser and the PDF: ℝ, ℕ, bold and script letters as such (not a plain R), brackets their own size next to an integral or a matrix (only \left and \right grow), a thin space in sin x and log₂ n, |x| without a gap, \boxed with its box, \underline under the letters, the spaces of \text{if } kept, λ_{\min} lowered, and no scrollbar next to each equation.
 - A doc's title menu has Hand off to an agent, as a deck's has (a prompt for a coding agent to work from the doc and answer its comments), and its Export is a list of files as a deck's and a sheet's is: Word, PDF, Markdown, HTML or plain text at once, and Paper… for the window with the paper and every tab. A tooltip that sits to one side of its button (Chat) stays there when the button has the keyboard's focus too, instead of running past the window's edge.
 - A sheet's chart in a doc stays a chart, not a picture: + then Chart from a sheet… (or /chart from a sheet) lists the charts in your sheets, and the one picked goes in with its numbers as the sheet shows them and where they came from. When the doc is opened and the sheet has other numbers since, the chart says so, and Update (also in its menu) takes them in, one Undo. The PDF, Word and Markdown use the numbers it has.
 - A doc's PDF with a table of contents says the page each heading is on, after a line of dots, as Word's does: the PDF is printed once to see where the headings fall, then with their pages (a little slower only for a doc with contents).
