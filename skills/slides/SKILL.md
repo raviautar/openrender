@@ -22,7 +22,7 @@ Follow the loop in the openrender skill. Here you read with `get_deck` (each sli
 | `two-columns` | Two columns | `title`, `left_title`, `left`, `right_title`, `right` |
 | `table` | Table | `title`, `table` (rows of cells; the first row is the header) |
 | `quote` | Quote | `quote`, `by` |
-| `image-caption` | Image + caption | `image` (an image's path or URL), `caption` |
+| `image-caption` | Image + caption | `image` (an image's path or URL), `title`, `caption` (a few words beside the picture) |
 | `closing` | Closing | `title`, `subtitle` |
 | `blank` | Blank | none |
 
