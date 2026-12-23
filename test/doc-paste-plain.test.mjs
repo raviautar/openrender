@@ -1,0 +1,39 @@
+// Text pasted with only text/plain (a terminal, a .txt, a plain email): Markdown when it is Markdown, else its words as
+// they are written, a paragraph a line, nothing read into its asterisks, backslashes or angle brackets.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openDoc, fire } from "./doc-dom.mjs";
+import { looksLikeMarkdown } from "../viewer/doc-md.js";
+
+const paste = (d, text) => fire(d.root, "paste", { clipboardData: { getData: (k) => (k === "text/plain" ? text : ""), files: [] } });
+const words = (d) => d.E.blocks.map((b, i) => `${b.type}:${d.words(i)}`);
+
+test("plain words keep their asterisks, backslashes and brackets, and say so the same after a save", () => {
+  const d = openDoc("Note: (end)\n");
+  d.caret(0, 6);
+  paste(d, "Total 2*3*4 = 24 and *not italic* here, C:\\Users\\dev and \\*, <https://x.example> ");
+  assert.deepEqual(words(d), ["p:Note: Total 2*3*4 = 24 and *not italic* here, C:\\Users\\dev and \\*, <https://x.example> (end)"]);
+  const again = openDoc(d.md());
+  assert.deepEqual(words(again), words(d));
+});
+
+test("plain lines stay lines: an address, Windows line ends, tabs; # and 1. at a line's start in plain words too", () => {
+  const d = openDoc("\n");
+  d.caret(0, 0);
+  paste(d, "Quillmoor Retail Ltd\r\n12 Canal Street\r\n3511 AB Utrecht\r\n");
+  assert.deepEqual(words(d), ["p:Quillmoor Retail Ltd", "p:12 Canal Street", "p:3511 AB Utrecht"]);
+  const t = openDoc("\n");
+  t.caret(0, 0);
+  paste(t, "a\tb\nc\td");
+  assert.deepEqual(words(t), ["p:a\tb", "p:c\td"]);
+  assert.deepEqual(words(openDoc(t.md())), words(t));
+});
+
+test("Markdown pasted as plain text is still read as Markdown", () => {
+  for (const md of ["# Title\n\nWords", "- one\n- two", "Some **bold** words", "See [the site](https://example.com)", "Run `npm test` first", "| a | b |\n|---|---|\n| 1 | 2 |", "```js\nx()\n```", "1) first\n2) second"]) assert.ok(looksLikeMarkdown(md), md);
+  for (const plain of ["Total 2*3*4 = 24", "C:\\Users\\dev", "Dear Ana,\nThanks for the call.\nBest, Ben", "x < y and y > z", "a_b_c snake_case"]) assert.ok(!looksLikeMarkdown(plain), plain);
+  const d = openDoc("\n");
+  d.caret(0, 0);
+  paste(d, "# Plan\n\n- one\n- **two**");
+  assert.deepEqual(words(d).slice(0, 3), ["h1:Plan", "bullet:one", "bullet:two"]);
+});

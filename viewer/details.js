@@ -55,6 +55,10 @@ const HANDOFF = {
     what: "deck",
     prompt: (link, id) => `Build this deck in this codebase: ${link}\n\nIt is an OpenRender deck (id ${id}). Read it with the OpenRender tools: get_deck {"id": "${id}"} lists its slides, notes and theme, and read_file {"id": "${id}", "path": "project/<slide>.html"} gives each slide's HTML (project/theme.css holds its fonts, colours and text styles). Keep the slides' words, order and look, using this codebase's own components and conventions.`,
   },
+  doc: {
+    what: "doc",
+    prompt: (link, id) => `Work from this doc in this codebase: ${link}\n\nIt is an OpenRender doc (id ${id}). Read it with the OpenRender tools: get_doc {"id": "${id}"} gives a tab as Markdown and the list of its tabs (with "tab" for each of the others), and list_comments {"id": "${id}"} what people said on it. Do what it asks of this codebase, following this codebase's own conventions, and answer its open comments when you are done.`,
+  },
   data: {
     what: "dashboard",
     prompt: (link, id) => `Build this dashboard in this codebase: ${link}\n\nIt is an OpenRender dashboard (id ${id}). Read it with the OpenRender tools: get_dashboard {"id": "${id}"} gives its datasets, their sources and the page's files, query_source gives a source's rows, and read_file {"id": "${id}", "path": "project/files/index.html"} the page itself. Keep every number drawn from its data, using this codebase's own components, data access and conventions.`,

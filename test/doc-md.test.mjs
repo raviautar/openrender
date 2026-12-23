@@ -266,3 +266,13 @@ test("a table's settings count right under it and after one empty line; other wo
   const back = parseDoc(serializeDoc(blocks));
   assert.deepEqual([back[0].header, plainOf(back[1])], [true, "{header=off}"], "typed under a table, they are words");
 });
+
+test("a | in code in a table's cell is escaped in the Markdown, so GitHub reads the same columns", () => {
+  const src = "| x \\| y | `p | q` |\n|---|---|\n| a | b |\n";
+  const out = serializeDoc(parseDoc(src));
+  assert.equal(out, "| x \\| y | `p \\| q` |\n|---|---|\n| a | b |\n");
+  assert.deepEqual(parseDoc(out)[0].rows, parseDoc(src)[0].rows);
+  // a table GitHub reads the same way stays as it was written
+  const plain = "| a | `b` |\n|:-|-:|\n| 1 | 2 |\n";
+  assert.equal(serializeDoc(parseDoc(plain)), plain);
+});

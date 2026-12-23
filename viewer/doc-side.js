@@ -1249,9 +1249,11 @@ export function initDocSide(ctx) {
     const keepTop = p.querySelector(".dp-list")?.scrollTop || 0;
     const refocus = keepFocus(p), focusId = p.contains(document.activeElement) ? document.activeElement.closest?.(".dp-item")?.dataset.tid : null;
     const all = threads.comments().filter((t) => typeof t.anchor?.quote === "string");
-    const counts = { open: all.filter((t) => !t.resolved).length, resolved: all.filter((t) => t.resolved).length, all: all.length };
     const list = all.filter((t) => (S.panel.filter === "resolved" ? t.resolved : S.panel.filter === "all" ? true : !t.resolved));
     const sgs = S.panel.filter === "resolved" ? [] : S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused);
+    // The suggestions waiting are open too, and listed under Open and All: counted there.
+    const waiting = S.items.filter((s) => !s.id.startsWith("tmp-") || s.refused).length;
+    const counts = { open: all.filter((t) => !t.resolved).length + waiting, resolved: all.filter((t) => t.resolved).length, all: all.length + waiting };
     const tabs = ctx.tabs();
     const tabName = (tid) => tabs.find((x) => x.id === tid)?.title || "A deleted tab";
     p.innerHTML = `<div class="dp-head"><span class="title">${icon("comment", 16)}Comments</span><span class="grow"></span>
@@ -1336,10 +1338,16 @@ export function initDocSide(ctx) {
     const p = document.createElement("aside");
     p.className = "doc-panel history";
     p.setAttribute("aria-label", "Version history");
-    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null, from: document.activeElement };
+    const from = document.activeElement;
+    let byKeys = false;
+    try { byKeys = !!from?.matches?.(":focus-visible") && from !== document.body; } catch {}
+    S.panel = { el: p, kind: "history", tab: tabName, versions: [], files: [], open: null, from };
     show(p);
     document.body.classList.add("doc-panel-open");
     await loadHistory();
+    // Opened from the keyboard (the title menu, Enter): the focus goes into the panel, to its tab, so Tab and the arrows
+    // go through the versions from there, not along the top bar into the doc's words.
+    if (byKeys && S.panel?.el === p && !p.contains(document.activeElement)) p.querySelector('[role="tab"][aria-selected="true"]')?.focus();
   }
   async function loadHistory() {
     if (!S.panel || S.panel.kind !== "history") return;
@@ -1481,6 +1489,33 @@ export function initDocSide(ctx) {
     return /^(en-US|en-CA|es-US|es-MX|fr-CA|en-PH)$/i.test(navigator.language || "") ? "letter" : "a4";
   }
 
+  // The file made and downloaded: this tab (all: every tab) on this paper. True once it is saved.
+  async function download(f, { all = false, paper = paperOf() } = {}) {
+    await ctx.flush?.();
+    const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
+    try {
+      const res = await fetchExport(base, f, all ? null : ctx.tab(), { paper });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+      const cd = res.headers.get("content-disposition") || "";
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `document.${f}`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      busy.remove();
+      if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}`);
+      return true;
+    } catch (er) { busy.remove(); toast(`Couldn't export it: ${er.message}`, { error: true }); return false; }
+  }
+  // Export in the title menu, as a deck's and a sheet's: each kind of file at once, and the window for the paper and tabs.
+  function exportItems(info) {
+    const one = (f, label, ok = true) => ({ label, disabled: !ok, ...(ok ? {} : { hint: "needs Chrome" }), onSelect: () => download(f) });
+    return [
+      one("docx", "Word (.docx)"), one("pdf", "PDF", !!info.export), one("md", "Markdown (.md)"), one("html", "HTML"), one("txt", "Plain text"),
+      "-", { label: ctx.tabs().length > 1 ? "Paper, every tab…" : "Paper…", onSelect: () => openExport(info) },
+    ];
+  }
   async function openExport(info) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
@@ -1504,23 +1539,7 @@ export function initDocSide(ctx) {
     d.querySelector(".dx-all")?.addEventListener("click", (e) => { all = !all; e.target.textContent = all ? "Export only this tab" : "Export every tab"; d.querySelector(".dx-foot").firstChild.textContent = all ? "Exports every tab. " : `Exports “${ctx.tabTitle()}”. `; });
     for (const b of d.querySelectorAll(".dx-row")) {
       b.addEventListener("click", async () => {
-        const f = b.dataset.f;
-        await ctx.flush?.();
-        const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
-        try {
-          const res = await fetchExport(base, f, all ? null : ctx.tab(), { paper: d.querySelector('input[name="dx-paper"]:checked')?.value || paperOf() });
-          if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
-          const cd = res.headers.get("content-disposition") || "";
-          const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
-          const name = m ? decodeURIComponent(m[1]) : `document.${f}`;
-          const url = URL.createObjectURL(await res.blob());
-          const a = document.createElement("a");
-          a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 4000);
-          busy.remove();
-          if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}`);
-          d.close();
-        } catch (er) { busy.remove(); toast(`Couldn't export it: ${er.message}`, { error: true }); }
+        if (await download(b.dataset.f, { all, paper: d.querySelector('input[name="dx-paper"]:checked')?.value || paperOf() })) d.close();
       });
     }
     d.showModal();
@@ -1534,7 +1553,7 @@ export function initDocSide(ctx) {
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
     flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
-    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, paperOf,
+    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, exportItems, paperOf,
     caretMoved, setHideMargin(v) { S.hideMargin = v; refresh(); },
     get panelKind() { return S.panel?.kind || null; },
   };

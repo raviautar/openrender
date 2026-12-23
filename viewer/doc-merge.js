@@ -225,9 +225,12 @@ const NEVER_GLUED = new RegExp(`[${SINGLE}]`, "u");
 // Two words that came from different sides never run together into one.
 const glues = (a, b) => isWord(a) && isWord(b) && !a.atom && !b.atom && !NEVER_GLUED.test(a.text) && !NEVER_GLUED.test(b.text);
 const space = () => ({ t: " ", text: " ", m: [{}] });
+// ...nor a word to the end of a sentence or a clause of the other's ("here." and "Delta": "here. Delta").
+const ENDS = /[.,;:!?)\]}”’»]$/u;
+const afterEnd = (x, y) => !!x && !x.sep && !x.atom && !isGap(x) && ENDS.test(x.text) && isWord(y) && !y.atom;
 function join(a, b) {
   const x = a[a.length - 1], y = b[0];
-  if (glues(x, y)) a.push(space());
+  if (glues(x, y) || afterEnd(x, y)) a.push(space());
   else if (isGap(x) && isGap(y)) b = b.slice(1);
   for (const k of b) a.push(k);
   return a;

@@ -785,6 +785,34 @@ function atomMd(r) {
 const firstCh = (runs, i) => { for (; i < runs.length; i++) { const r = runs[i]; if (r.atom) return "@"; if (r.text) return r.text[0]; } return ""; };
 const lastCh = (runs, i) => { for (; i >= 0; i--) { const r = runs[i]; if (r.atom) return r.atom === "date" ? r.value.slice(-1) : "]"; if (r.text) return r.text[r.text.length - 1]; } return ""; };
 
+// Superscript and subscript as the Unicode letters for them (mc², H₂O, 10⁻⁶): a doc has no raised or lowered words.
+// Text with a letter that has none stays as it is (1st, a footnote's *).
+const SUP = { 0: "⁰", 1: "¹", 2: "²", 3: "³", 4: "⁴", 5: "⁵", 6: "⁶", 7: "⁷", 8: "⁸", 9: "⁹", "+": "⁺", "-": "⁻", "−": "⁻", "=": "⁼", "(": "⁽", ")": "⁾", n: "ⁿ", i: "ⁱ", a: "ᵃ", b: "ᵇ", c: "ᶜ", d: "ᵈ", e: "ᵉ", f: "ᶠ", g: "ᵍ", h: "ʰ", j: "ʲ", k: "ᵏ", l: "ˡ", m: "ᵐ", o: "ᵒ", p: "ᵖ", r: "ʳ", s: "ˢ", t: "ᵗ", u: "ᵘ", v: "ᵛ", w: "ʷ", x: "ˣ", y: "ʸ", z: "ᶻ", " ": " " };
+const SUB = { 0: "₀", 1: "₁", 2: "₂", 3: "₃", 4: "₄", 5: "₅", 6: "₆", 7: "₇", 8: "₈", 9: "₉", "+": "₊", "-": "₋", "−": "₋", "=": "₌", "(": "₍", ")": "₎", a: "ₐ", e: "ₑ", h: "ₕ", i: "ᵢ", j: "ⱼ", k: "ₖ", l: "ₗ", m: "ₘ", n: "ₙ", o: "ₒ", p: "ₚ", r: "ᵣ", s: "ₛ", t: "ₜ", u: "ᵤ", v: "ᵥ", x: "ₓ", " ": " " };
+export function scriptText(text, kind) {
+  const t = String(text ?? "");
+  if (kind === "sup" && /^\s*TM\s*$/.test(t)) return "™";
+  const map = kind === "sub" ? SUB : SUP;
+  return t && [...t].every((ch) => map[ch]) ? [...t].map((ch) => map[ch]).join("") : t;
+}
+
+// Whether text pasted as plain text is Markdown: a heading, a list, a quote, a fence, a table, a rule, **bold**, a
+// link, `code` or an equation. Words with an asterisk or a backslash alone (2*3*4, C:\Users) are not, and go in as
+// they are written (plainBlocks).
+export function looksLikeMarkdown(text) {
+  const t = String(text ?? "").replace(/\r\n?/g, "\n");
+  const lines = t.split("\n");
+  const block = [/^ {0,3}#{1,6} \S/, /^ {0,3}(?:[-*+]|\d{1,9}[.)]) +\S/, /^ {0,3}> ?\S/, /^ {0,3}(?:```|~~~)/, /^ {0,3}\$\$\s*$/, /^ {0,3}\[\[[a-z]+(?::[^\]]*)?\]\]\s*$/];
+  if (lines.some((l) => block.some((re) => re.test(l)))) return true;
+  if (lines.some((l, i) => /^\s*\|.*\|\s*$/.test(l) && /^\s*\|?\s*:?-{3,}/.test(lines[i + 1] || ""))) return true;
+  if (lines.length > 1 && lines.some((l) => /^ {0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(l))) return true;
+  return /\*\*[^*\s][^*\n]*\*\*|__[^_\s][^_\n]*__|!?\[[^\]\n]+\]\((?:https?:|mailto:|\/|#|\.)[^)\s]*\)|(?:^|\s)`[^`\n]+`/.test(t);
+}
+// Plain text as it is written: a paragraph a line, its words as they are (no Markdown read in them); empty lines go.
+export function plainBlocks(text) {
+  return String(text ?? "").replace(/\r\n?/g, "\n").split("\n").filter((l) => l.trim()).map((l) => ({ type: "p", inl: [{ text: l.replace(/^[ \t]+/, "") }], indent: 0, attrs: {} }));
+}
+
 export function serializeInline(runs, opts = {}) {
   runs = settle(runs);
   const out = unguard(writeWords(runs, opts));
@@ -1126,6 +1154,8 @@ function parseLines(lines, from, to, base, top) {
   let above = null, aboveEnd = -1;       // the block before, and the line after it
   const add = (b, a, z) => {
     if (top && b.raw == null) b.raw = lines.slice(a, z).join("\n");
+    if (top && b.codePipes) b.raw = b.raw.split("\n").map(codePipes).join("\n");
+    delete b.codePipes;
     // (A toggle nobody closed runs to the file's end: its empty lines there would grow at every save.)
     if (top && b.type === "toggle") b.raw = b.raw.replace(/(?:\n[ \t]*)+$/, "");
     if (top && a === aboveEnd && above?.raw) b.snug = above.raw;
@@ -1301,7 +1331,10 @@ function parseLines(lines, from, to, base, top) {
       const n = Math.max(head.length, aligns.length);
       const rows = [head];
       let z = i + 2;
-      while (z < to && tableRow(get(z))) rows.push(rowCells(trimBlank(get(z++)), n));
+      // (a row read as its columns only by keeping a | in code: GitHub would split it there, so as written it gets \| there)
+      const loose = (row, got) => row.includes("`") && rowCells(row, n, true).length !== got.length;
+      let lenient = loose(t, head);
+      while (z < to && tableRow(get(z))) { const row = trimBlank(get(z++)), got = rowCells(row, n); lenient ||= loose(row, got); rows.push(got); }
       // Its settings: the line right under it, or after one empty line when they are settings it knows.
       let attrs = {};
       const gap = z + 1 < to && isBlank(get(z)) ? 1 : 0;
@@ -1314,6 +1347,7 @@ function parseLines(lines, from, to, base, top) {
       block({
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
+        ...(lenient ? { codePipes: true } : {}),
       }, z);
       continue;
     }
@@ -1386,7 +1420,7 @@ const trimBlank = (s) => trimTail(s.replace(/^[ \t]+/, ""));
 // exactly. A | inside inline code splits nothing either, as docs saved before wrote it, nor one inside a mark of ours
 // ([[select: To do | Done]]) or a link's words, address or title ([a | b](url "c | d")), unless the row only has the
 // columns it should (n) when it does: | don`t | won`t | is two cells, not one with code in it.
-function rowCells(t, n = 0) {
+function rowCells(t, n = 0, strict = false) {
   let s = t;
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
@@ -1432,10 +1466,26 @@ function rowCells(t, n = 0) {
     out.push(cur);
     return out.map(trimBlank);
   };
+  if (strict) return split(false);
   const cells = split(true);
   if (!n || cells.length === n || !/[`[]/.test(s)) return cells;
   const plain = split(false);
   return plain.length === n ? plain : cells;
+}
+// A table's line with each | inside `code` escaped (GitHub splits a row at every | that isn't).
+function codePipes(line) {
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "\\") { out += line[i] + (line[i + 1] ?? ""); i++; continue; }
+    if (line[i] !== "`") { out += line[i]; continue; }
+    let k = i; while (line[k] === "`") k++;
+    const e = codeEnd(line, i, k - i);
+    if (e < 0) { out += line.slice(i, k); i = k - 1; continue; }
+    const to = e + (k - i);
+    out += line.slice(i, to).replace(/(^|[^\\])\|/g, "$1\\|").replace(/(^|[^\\])\|/g, "$1\\|");
+    i = to - 1;
+  }
+  return out;
 }
 // A cell's Markdown as it stands in its row.
 const cellText = (md) => md.replace(/\|/g, "\\|");
@@ -1792,10 +1842,10 @@ const LONG_WORD = 28, MANY_COLUMNS = 8;
 const longIn = (runs) => (runs || []).some((r) => !r.atom && new RegExp(`\\S{${LONG_WORD}}`).test(r.text || ""));
 
 // math: (tex, {display}) => MathML, for equations (viewer/doc-math.js); without it an equation is its LaTeX as code.
-export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null } = {}) {
+export function docHtml(blocks, { assetUrl = (s) => s, art = {}, page = false, math = null, pages = null } = {}) {
   blocks = blocks.filter((b) => b.type !== "pending");
   const fnNum = noteNumbers(blocks);
-  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art, math });
+  return htmlRange(blocks, 0, blocks.length, 0, { opt: { footnotes: fnNum, assetUrl, refs: page ? new Set() : null }, hs: headings(blocks), assetUrl, fnNum, art, math, pages });
 }
 
 function htmlRange(blocks, from, to, base, ctx) {
@@ -1859,7 +1909,8 @@ function htmlRange(blocks, from, to, base, ctx) {
         out.push(`<pre><code${b.lang ? ` class="language-${escHtml(b.lang)}"` : ""}>${escHtml(b.text)}</code></pre>`); break;
       case "chart": case "diagram": out.push(artHtml(b, ctx.art)); break;
       case "divider": out.push(b.page ? '<hr class="pagebreak">' : "<hr>"); break;
-      case "toc": out.push(`<nav class="toc" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}">${escHtml(h.text)}</a></li>`).join("")}</ul></nav>`); break;
+      // On paper, the page each heading is on (pages: {slug: n}, from a first printing), after a line of dots.
+      case "toc": out.push(`<nav class="toc${ctx.pages ? " paged" : ""}" aria-label="Contents"><ul>${tocOf(hs, b).map((h) => `<li class="l${h.level}"><a href="#${escHtml(h.slug)}"><span>${escHtml(h.text)}</span>${ctx.pages?.[h.slug] ? `<span class="toc-pg">${ctx.pages[h.slug]}</span>` : ""}</a></li>`).join("")}</ul></nav>`); break;
       case "image": {
         // The line in italics under a picture is its caption: the two stay on one page.
         const cap = blocks[i + 1]?.type === "p" && isCaption(blocks[i + 1].inl) ? ' class="cap"' : "";
@@ -1905,7 +1956,7 @@ figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[s
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
 details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
-export const DOC_CSS = `.math{text-align:center;margin:14px 0;font-size:1.25em;overflow-x:auto}.math math{font-family:math}
+export const DOC_CSS = `.math{text-align:center;margin:6px 0;padding:.6em 0;font-size:1.25em;overflow-x:auto;overflow-y:hidden}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
 
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:640px;margin:48px auto;padding:0 24px;overflow-wrap:break-word}main.wide{max-width:1040px}
@@ -1926,7 +1977,7 @@ table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #
 hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
 ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done>span{color:#4f5666;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
-nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}
+nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}nav.toc.paged a{display:flex;align-items:baseline}nav.toc.paged a::after{content:"";flex:1;order:1;border-bottom:1px dotted #aab1bd;margin:0 6px}nav.toc .toc-pg{order:2;font-variant-numeric:tabular-nums}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a52c2}.back{text-decoration:none}details.nums{margin:6px 0 0;font-size:10pt}details.nums summary{color:#4a5468}details.nums table{width:auto;min-width:50%;margin:6px 0}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
 hr.pagebreak{border-top-style:dashed}
 @media print{main,main.wide{margin:0 auto}main.wide{max-width:none;padding:0 1px}${PRINT_BREAKS}}
@@ -1934,14 +1985,14 @@ hr.pagebreak{border-top-style:dashed}
 
 // (No language is named: nobody says which one a doc is in, and a wrong one is read in the wrong voice.)
 // paper: for print, "a4" or "letter": the page's size, and its number at the foot of each page.
-export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null } = {}) {
-  const pages = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:10mm 10mm 14mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
+export function docPage(title, blocks, { assetUrl, art = {}, wide = false, head = "", math = null, paper = null, pages = null } = {}) {
+  const sheet = paper ? `<style>@page{size:${paper === "a4" ? "A4" : "letter"};margin:10mm 10mm 14mm;@bottom-center{content:counter(page);font:9pt system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#6b7280}}</style>` : "";
   return `<!doctype html>
 <html><head><meta charset="utf-8"><title>${escHtml(title)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<style>${DOC_CSS}</style>${pages}${head}</head>
+<style>${DOC_CSS}</style>${sheet}${head}</head>
 <body><main${wide ? ' class="wide"' : ""}><h1 class="doc-title">${escHtml(title)}</h1>
-${docHtml(blocks, { assetUrl, page: true, math, art: { pageWidth: wide ? 1040 : 640, ...art } })}
+${docHtml(blocks, { assetUrl, page: true, math, pages, art: { pageWidth: wide ? 1040 : 640, ...art } })}
 </main></body></html>
 `;
 }

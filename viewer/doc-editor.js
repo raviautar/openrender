@@ -11,7 +11,7 @@
 
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
-  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName,
+  headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName, looksLikeMarkdown, plainBlocks, scriptText,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
 import { cloneBlock } from "./doc-merge.js";
@@ -82,7 +82,23 @@ export function createEditor(root, opts = {}) {
   const viewing = () => E.readOnly || !!opts.suggesting?.();
   const isOpen = (b) => here.get(b.id) ?? !!b.open;
   const UNDO = "undo (reject a suggestion to take it back)";
-  const changed = (what = "edit") => { if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
+  const changed = (what = "edit") => { dropUncited(what); if (what !== "type" && what !== "history" && !E.hist.typing) E.hist.settle(snapshot()); opts.onChange?.(what); };
+  // The footnotes cited in the text. A footnote whose last mark in the text was just deleted (here, by a person) goes with
+  // it, in the same step, so Undo brings both back and a new footnote doesn't come in as a second "1". One that was
+  // never cited (an agent's end note) stays.
+  const citedNow = () => new Set(E.blocks.flatMap((b) => notesIn(b).map((r) => r.id)));
+  function dropUncited(what) {
+    const now = citedNow(), was = E.fnCited;
+    E.fnCited = now;
+    if (!was || what === "history" || E.readOnly || opts.suggesting?.()) return;
+    const gone = new Set([...was].filter((f) => !now.has(f)));
+    if (!gone.size) return;
+    const drop = E.blocks.filter((b) => b.type === "footnote" && gone.has(b.fid));
+    if (!drop.length) return;
+    E.blocks = E.blocks.filter((b) => !drop.includes(b));
+    if (!E.blocks.length) E.blocks = withIds([{ type: "p", inl: [], indent: 0, attrs: {} }]);
+    reconcile();
+  }
 
   // ---------- drawing
 
@@ -196,7 +212,7 @@ export function createEditor(root, opts = {}) {
     if (!MATH) { loadMath().then(drawMath); return `<span class="math-wait">${escHtml(b.text || "")}</span>`; }
     if (!(b.text || "").trim()) return `<span class="math-empty">Type an equation in LaTeX, like E = mc^2</span>`;
     const bad = MATH.problems(b.text);
-    return MATH.mathml(b.text, { display: true }) + (bad.length && !E.readOnly && !E.still ? `<span class="math-bad">Not understood: ${escHtml(bad.slice(0, 3).join(", "))}</span>` : "");
+    return MATH.mathml(b.text, { display: true }) + (bad.length && !E.readOnly && !E.still ? `<span class="math-bad">Not understood: ${escHtml(bad.slice(0, 3).join(", "))}${bad.length > 3 ? ` and ${bad.length - 3} more` : ""}. Shown as typed, in red.</span>` : "");
   }
   function drawMath() {
     for (const b of E.blocks) if (b.type === "code" && b.lang === "math") { const v = E.els.get(b.id)?.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
@@ -232,7 +248,12 @@ export function createEditor(root, opts = {}) {
         if (isOpen(b)) el.classList.add("open");
         break;
       case "callout": el.innerHTML = `<span class="mk co" ${ce}>${CALLOUT_ICONS[b.kind] || INFO}</span>${tx()}`; el.dataset.kind = b.kind || "note"; el.setAttribute("role", "note"); el.setAttribute("aria-label", calloutName(b.kind)); break;
-      case "footnote": el.innerHTML = `<span class="mk fn" ${ce}>${escHtml(E.fnNum?.get(b.fid) ?? b.fid)}</span>${tx()}`; break;
+      case "footnote": {
+        // Its number takes you back to where it is cited; one cited nowhere has a dash, not a number another one has.
+        const n = E.fnNum?.get(b.fid);
+        el.innerHTML = `<span class="mk fn${n ? "" : " uncited"}" ${ce} role="link" tabindex="-1" title="${n ? "Back to where it is cited" : "Not cited in the text"}" aria-label="${n ? `Footnote ${n}: back to where it is cited` : "A footnote not cited in the text"}">${n ? escHtml(n) : "–"}</span>${tx()}`;
+        break;
+      }
       case "code": {
         if (b.lang === "math") {
           // An equation: drawn, with its LaTeX under it while the caret is in it (doc.css; doc.js marks .math-on).
@@ -993,6 +1014,9 @@ export function createEditor(root, opts = {}) {
   // The block a --- or ``` just made the caret land in. A writer types Return after them out of Markdown habit, and
   // that Return is already done: it doesn't add an empty line under the rule or start the code with one.
   let fresh = null;
+  // The code block ``` just made: a language's name typed as its first line, then Return, is its language (```ts).
+  let fenced = null;
+  const FENCE_LANGS = new Set("js ts jsx tsx javascript typescript mjs py python rb ruby go golang rust rs java c cpp c++ cs csharp php sh bash zsh shell console sql json jsonc yaml yml toml html css scss less md markdown xml svg swift kotlin kt r lua perl dart diff text txt plaintext mermaid math latex tex graphql dockerfile makefile ini csv vue svelte elixir haskell scala clojure powershell ps1 objc".split(" "));
   function shortcut(b, off) {
     if (!isText(b) || b.type === "footnote") return false;
     const before = textOf(b).slice(0, off);
@@ -1010,7 +1034,7 @@ export function createEditor(root, opts = {}) {
       } else if (type === "code") {
         Object.assign(b, { type: "code", text: readText(rest), lang: "" }); delete b.inl; dirty(b);
         draw(b); reconcile(); caret(b.id, 0);
-        if (!b.text) fresh = b.id;
+        if (!b.text) fresh = fenced = b.id;
       } else {
         b.inl = rest;
         setBlockType(b, type, extra || {});
@@ -1143,6 +1167,15 @@ export function createEditor(root, opts = {}) {
         e.preventDefault();
         if (fresh === b.id && sel.collapsed && sel.a.off === 0 && !(b.type === "code" ? b.text : textOf(b))) { fresh = null; return; }
         fresh = null;
+        if (fenced === b.id && b.type === "code" && !b.lang && sel.collapsed && sel.a.off === (b.text || "").length && FENCE_LANGS.has((b.text || "").trim().toLowerCase())) {
+          fenced = null;
+          remember(true);
+          b.lang = b.text.trim(); b.text = ""; dirty(b); draw(b); caret(b.id, 0);
+          changed();
+          say(`Code in ${b.lang}`);
+          return;
+        }
+        if (fenced !== b.id || (b.text || "").includes("\n")) fenced = null;
         if (sel.collapsed && !sel.a.cell && b.type !== "code") autoLink(b, sel.a.off, sel.a.off);
         remember(true);
         if (!sel.collapsed) deleteSelection(sel);
@@ -1868,11 +1901,13 @@ export function createEditor(root, opts = {}) {
     }
     let md = cd.getData("application/x-oa-doc");
     if (!md) { const html = cd.getData("text/html"); if (html && !/^\s*$/.test(html)) md = htmlToMarkdown(html); }
-    if (!md) md = plain;
-    if (!md) return;
+    // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
+    if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
+    if (!md?.length) return;
     pasteMarkdown(md, sel);
   });
 
+  // md: Markdown, or the blocks themselves.
   function pasteMarkdown(md, sel = getSel()) {
     remember(true);
     // Over a picked chart or diagram: below it, so a paste doesn't take it away.
@@ -1880,7 +1915,7 @@ export function createEditor(root, opts = {}) {
     if (!sel.collapsed && !onArt) { deleteSelection(trimSel(sel)?.sel || sel); sel = getSel(); }
     // Each block keeps its Markdown as it was written unless the paste changes it, so a README pasted in comes out
     // of the doc line for line as it went in (bullets, emphasis, a table's rule row), not rewritten in our style.
-    const list = freshArt(parseDoc(md), E.blocks);
+    const list = Array.isArray(md) ? md.map((b) => ({ ...b })) : freshArt(parseDoc(md), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
@@ -1967,6 +2002,22 @@ export function createEditor(root, opts = {}) {
     updateBlock(id, (x) => { x.src = src; if (!x.alt || slug(x.alt) === oldName) x.alt = file.name.replace(/\.[^.]+$/, ""); });
     setSel({ bid: id, off: 0 });
   }
+
+  // A footnote's number at the foot of the doc: back to where it is first cited, the caret right after the mark.
+  root.addEventListener("click", (e) => {
+    const mk = e.target.closest?.('.blk[data-type="footnote"] > .mk.fn');
+    if (!mk || mk.classList.contains("uncited")) return;
+    const fid = byId(mk.closest(".blk").dataset.bid)?.fid, n = E.fnNum?.get(fid);
+    const ref = n && [...root.querySelectorAll("sup.fnref")].find((x) => x.textContent.replace(/^Footnote\s*/, "").trim() === n);
+    if (!ref) return;
+    e.preventDefault();
+    ref.scrollIntoView?.({ block: "center", behavior: matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "auto" : "smooth" });
+    if (!E.readOnly) root.focus({ preventScroll: true });
+    // In a line: the caret right after the mark (in a table's cell the line is shown, and the mark lit).
+    const b = E.blocks.find((x) => (x.inl || []).some((r) => r.atom === "fn" && r.id === fid));
+    if (b) { let off = 0; for (const r of b.inl) { off += r.atom ? 1 : r.text.length; if (r.atom === "fn" && r.id === fid) break; } caret(b.id, off); }
+    ref.classList.add("flash"); setTimeout(() => ref.classList.remove("flash"), 1200);
+  });
 
   root.addEventListener("drop", (e) => {
     const all = [...(e.dataTransfer?.files || [])], files = all.filter(isMedia);
@@ -2057,6 +2108,7 @@ export function createEditor(root, opts = {}) {
     if (!keepHistory) E.hist = history || createHistory();
     if (history) history.absorb(snapshot(), snapshot()); else E.hist.settle(snapshot());
     reconcile();
+    E.fnCited = citedNow();
   }
   // Another tab is about to be shown: this one's words and its Undo, to put back with setBlocks(blocks, {history}).
   function leave() {
@@ -2079,6 +2131,7 @@ export function createEditor(root, opts = {}) {
     const rowsWere = sel?.a.cell && was.blocks.find((b) => b.id === sel.a.bid)?.rows;
     E.blocks = withIds(blocks.length ? blocks : [{ type: "p", inl: [], indent: 0, attrs: {} }]);
     reconcile();
+    E.fnCited = citedNow();
     if (own) E.hist.settle(snapshot()); else E.hist.absorb(was, snapshot());
     if (!sel) return;
     const move = (p) => {
@@ -2208,6 +2261,15 @@ export function createEditor(root, opts = {}) {
 export function htmlToMarkdown(html) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const blocks = [];
+  // Word's list marks (· o 1.) are words in spans it says to ignore: they go, and say what kind of list it is.
+  for (const x of doc.querySelectorAll("[style*='mso-list:Ignore'], [style*='mso-list: Ignore']")) {
+    const p = x.closest("p, li, h1, h2, h3, h4, h5, h6");
+    if (p && p.dataset.mark == null) p.dataset.mark = x.textContent.replace(/\s+/g, "");
+    x.remove();
+  }
+  // Word's footnotes: the mark in the text and the note at the end, as the doc's own.
+  const noteId = (href) => /^#_?ftn(\d+)$/i.exec(href || "")?.[1];
+  const BLOCKY = /^(P|DIV|LI|H[1-6]|BLOCKQUOTE|PRE|UL|OL|TR|DL|DT|DD|SECTION|ARTICLE)$/;
   const inline = (node, m = {}) => {
     const out = [];
     const walk = (n, mk) => {
@@ -2217,6 +2279,13 @@ export function htmlToMarkdown(html) {
         const k = { ...mk };
         const tag = c.nodeName;
         const st = c.getAttribute("style") || "";
+        if (tag === "A" && noteId(c.getAttribute("href")) && /_ftnref/i.test(c.getAttribute("name") || "")) { out.push({ atom: "fn", id: `w${noteId(c.getAttribute("href"))}` }); continue; }
+        if (tag === "A" && /^#_?ftnref\d+$/i.test(c.getAttribute("href") || "")) continue;
+        // Raised or lowered: as the letters for it (mc², H₂O)
+        const script = tag === "SUP" || /vertical-align:\s*super/.test(st) ? "sup" : tag === "SUB" || /vertical-align:\s*sub/.test(st) ? "sub" : null;
+        if (script && !c.querySelector("a, img, br")) { const t = c.textContent.replace(/\s+/g, " "); if (t) out.push({ ...k, text: scriptText(t, script) }); continue; }
+        // A paragraph, a line or an item after words (in a table's cell): a line of its own, not glued on.
+        if (BLOCKY.test(tag) && out.length && !/\n\s*$/.test(out[out.length - 1].text || "")) out.push({ ...mk, text: "\n" });
         // Google Docs wraps what it copies in <b style="font-weight:normal">, and marks plain words weight 400.
         if (/font-weight:\s*(normal|[1-5]00)\b/.test(st)) delete k.b;
         else if (tag === "B" || tag === "STRONG" || /font-weight:\s*(bold|[6-9]00)/.test(st)) k.b = true;
@@ -2233,6 +2302,7 @@ export function htmlToMarkdown(html) {
       }
     };
     walk(node, m);
+    for (const r of out) if (!r.atom) r.text = r.text.replace(/[ \t]*\n[ \t]*/g, "\n");
     const runs = normRuns(out);
     if (runs[0] && !runs[0].atom) runs[0].text = runs[0].text.replace(/^\s+/, "");
     const l = runs[runs.length - 1];
@@ -2245,7 +2315,17 @@ export function htmlToMarkdown(html) {
       if (c.nodeType !== 1) continue;
       const tag = c.nodeName;
       if (/^(STYLE|SCRIPT|META|TITLE|LINK|TEMPLATE)$/.test(tag)) continue;
-      if (/^H[1-6]$/.test(tag)) blocks.push({ type: tag.toLowerCase(), inl: inline(c), indent: 0, attrs: {} });
+      const word = (c.getAttribute("style") || "").match(/mso-list:\s*l\d+\s+level(\d+)/);
+      const fn = /mso-element:\s*footnote(?!-)/.test(c.getAttribute("style") || "") && /^_?ftn(\d+)$/i.exec(c.id || "")?.[1];
+      if (fn) { const inl = inline(c); if (inl[0] && !inl[0].atom) inl[0].text = inl[0].text.replace(/^\s+/, ""); blocks.push({ type: "footnote", fid: `w${fn}`, inl, indent: 0, attrs: {} }); }
+      else if (/mso-element:\s*footnote-list/.test(c.getAttribute("style") || "")) block(c, indent);
+      else if (tag === "HR" && c.closest("[style*='footnote-list']")) continue;
+      else if (word && (tag === "P" || /^H[1-6]$/.test(tag))) {
+        const mark = c.dataset.mark || "";
+        const type = /^[☐☒✓✔□■]/.test(mark) ? "check" : /^\(?([0-9]+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]/.test(mark) ? "number" : "bullet";
+        blocks.push({ type, ...(type === "check" ? { checked: /^[☒✓✔■]/.test(mark) } : {}), inl: inline(c), indent: indent + Number(word[1]) - 1, attrs: {} });
+      }
+      else if (/^H[1-6]$/.test(tag)) blocks.push({ type: tag.toLowerCase(), inl: inline(c), indent: 0, attrs: {} });
       else if (tag === "P") blocks.push({ type: "p", inl: inline(c), indent, attrs: {} });
       else if (tag === "BLOCKQUOTE") blocks.push({ type: "quote", inl: inline(c), indent, attrs: {} });
       else if (tag === "PRE") blocks.push({ type: "code", text: c.textContent.replace(/\n$/, ""), lang: "", indent });

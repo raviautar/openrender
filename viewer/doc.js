@@ -21,7 +21,7 @@ import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
-import { detailsItems } from "./details.js";
+import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 import { saveName, withName } from "./names.js";
 
@@ -573,15 +573,18 @@ export async function startDoc(A, ctx) {
       : [...box.querySelectorAll(row.matches(".ol-h") ? ".ol-h" : ".ol-name")].find((x) => x.closest("[data-tab]").dataset.tab === row.dataset.tab && x.dataset.slug === row.dataset.slug);
     (same || box.querySelector('[aria-selected="true"]'))?.focus({ preventScroll: true });
   }
-  // The outline marks the section being read: the last heading above the top of the page's view.
+  // The outline marks the section being read: the last heading above the top of the page's view. Scrolled to the end,
+  // where the last sections can't come up to the top, the last heading on screen.
   function markCurrent() {
     if (D.version) return;
-    const top = stage.getBoundingClientRect().top + 90;
+    const view = stage.getBoundingClientRect(), top = view.top + 90;
+    const atEnd = stage.scrollHeight - stage.scrollTop - stage.clientHeight < 4 && stage.scrollTop > 0;
     let slug = null;
     for (const h of headings(E.blocks)) {
       const el = E.els.get(E.blocks[h.index]?.id);
       if (!el || el.classList.contains("hidden")) continue;
-      if (el.getBoundingClientRect().top <= top) slug = h.slug; else break;
+      const y = el.getBoundingClientRect().top;
+      if (y <= top || (atEnd && y < view.bottom - 40)) slug = h.slug; else break;
     }
     for (const box of [pinned, outlineCard]) {
       if (!box) continue;
@@ -926,6 +929,9 @@ export async function startDoc(A, ctx) {
 
   // ---------- what the artifact page asks of a doc
 
+  async function refresh() { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); art.checkSheets(true); }
+  let refreshedAt = A.updatedAt ?? null;          // the doc was read at its opening
+
   return {
     E, side, bars,
     onChange,
@@ -933,7 +939,11 @@ export async function startDoc(A, ctx) {
     flush, unsaved: () => sync.dirty,
     tabCount: () => D.info.tabs.length,
     currentTab: () => D.tab,
-    refresh: async () => { await reloadInfo(); if (D.tab) await sync.pull(D.tab); await side.loadSuggestions(); },
+    refresh,
+    // The hosted site asks every few seconds whether anything changed: the doc, its tab and its suggestions are read
+    // again only once the render's updatedAt moved on from the one they were last read at (any change to them moves
+    // it). at: that updatedAt (artifact.js); without it, read.
+    refreshIfChanged: async (at) => { if (at != null && at === refreshedAt) return; await refresh(); refreshedAt = at ?? null; },
     history: { get canUndo() { return E.canUndo; }, get canRedo() { return E.canRedo; }, undo: () => E.undo(), redo: () => E.redo() },
     closePanels() { side.closePanel(); syncCommentsBtn(); },
     openExport: () => side.openExport(ctx.info || {}),
@@ -1084,7 +1094,8 @@ export async function startDoc(A, ctx) {
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
-      { label: "Export", icon: "download", onSelect: () => side.openExport(H.info || {}) },
+      { label: "Export", icon: "download", items: side.exportItems(H.info || {}) },
+      ...[handoffItem(A)].filter(Boolean),
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !E.canUndo, onSelect: () => E.undo() },

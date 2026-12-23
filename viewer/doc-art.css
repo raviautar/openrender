@@ -136,3 +136,7 @@ body.doc-viewing-version .art-panel { display: none; }
   .art-bar, .art-grip, .art-panel { display: none !important; }
   .blk:is([data-type="chart"], [data-type="diagram"]) { break-inside: avoid; }
 }
+/* A sheet's chart whose sheet has other numbers now (doc-sheet-chart.js). */
+.art-sheet { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 6px 8px 6px 12px; border-radius: 8px; background: var(--doc-callout-info, var(--doc-callout-warning)); color: var(--ink); font-size: 13px; }
+.art-sheet span { flex: 1; }
+.art-sheet button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid var(--line, rgba(0,0,0,.15)); border-radius: 6px; background: var(--paper, #fff); color: inherit; font: inherit; cursor: pointer; }

@@ -11,7 +11,7 @@ import { startServer } from "./helpers.mjs";
 import { capture } from "../lib/cdp.mjs";
 import { findBrowser, launchArgs, sweep } from "../lib/thumbs.mjs";
 import { downloaded } from "../mcp/file-tools.mjs";
-import { openDocs, pdfPages } from "../lib/docs.mjs";
+import { openDocs, pdfPages, pdfHeadingPages } from "../lib/docs.mjs";
 import { docx, unzipStored } from "../lib/docx.mjs";
 import { parseDoc, serializeDoc, docPage } from "../viewer/doc-md.js";
 import { applyEdits, suggestionsForEdits, changesSaid, acceptInto } from "../viewer/doc-edits.js";
@@ -90,6 +90,18 @@ test("the PDF: a heading keeps with what follows, a table's header with two rows
     assert.ok(pages[pageOf(pages, `F${n}xline0.`)].startsWith(`F${n}xline0.`) || n === 30, "a page break starts a page");
   }
   assert.ok(broke, "one of the tables went on over the page");
+});
+
+test("the PDF's contents say the page each heading is on, after a line of dots", { skip: !browser }, async () => {
+  const fill = "Words that fill the page and push the next heading along. ".repeat(45);
+  const id = await newDoc("Contents", `[[toc]]\n\n## Alpha\n\n${fill}\n\n## Beta\n\n${fill}\n\n${fill}\n\n### Beta two\n\n${fill}\n\n## Gamma\n\n${fill}\n`);
+  const pdf = await pdfOf(id), pages = wordsOnPages(pdf), at = pdfHeadingPages(pdf);
+  assert.deepEqual(Object.keys(at), ["alpha", "beta", "beta-two", "gamma"]);
+  for (const [slug, text] of [["alpha", "Alpha"], ["beta", "Beta"], ["beta-two", "Betatwo"], ["gamma", "Gamma"]]) {
+    assert.ok(pages[at[slug] - 1].includes(text), `${text} is on page ${at[slug]}`);
+    assert.ok(pages[0].includes(`${text}${at[slug]}`), `the contents say ${text} ${at[slug]}: ${pages[0].slice(0, 120)}`);
+  }
+  assert.ok(new Set(Object.values(at)).size > 1, "the headings are on more than one page");
 });
 
 test("the PDF: a picture under a heading stays whole with it and its caption, a callout isn't cut, long code and a tall row go on", { skip: !browser }, async () => {

@@ -24,7 +24,7 @@ test("LaTeX reads as MathML", () => {
   assert.match(inner("\\left( \\frac{a}{b} \\right)"), /<mo fence="true">\(<\/mo><mfrac>/);
   assert.match(inner("\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}"), /<mtable><mtr><mtd columnalign="center"><mi>a<\/mi><\/mtd><mtd columnalign="center"><mi>b<\/mi><\/mtd><\/mtr><mtr>/);
   assert.match(inner("\\bar{T}"), /<mover><mi>T<\/mi><mo>‾<\/mo><\/mover>/);
-  assert.match(inner("\\text{if } x > 0"), /<mtext>if <\/mtext>/);
+  assert.match(inner("\\text{if } x > 0"), /<mtext>if\u00a0<\/mtext>/);
   assert.match(mathml("a < b"), /<annotation encoding="application\/x-tex">a &lt; b<\/annotation>/);
   // What isn't understood is said, and drawn as an error, not dropped.
   assert.deepEqual(problems("\\foo + \\frac{a}{b"), ["\\foo", "a { without its }"]);

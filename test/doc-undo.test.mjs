@@ -163,6 +163,15 @@ test("undo: what I took out comes back; a step they wrote over has nothing left 
   assert.equal(revert(before, typed, deleted).changed, false, "my line is gone");
 });
 
+test("undo: a word of mine an agent changed stays theirs, with its space: never run into the sentence before", () => {
+  const before = doc("Alpha.\n\nEnd.\n"), typed = change(before, 0, say("Alpha. Beta gamma."));
+  assert.deepEqual(words(revert(before, typed, come(typed, "Alpha. Delta gamma.\n\nEnd.\n")).blocks), ["Alpha. Delta", "End."]);
+  const term = doc("The term ends here.\n"), more = change(term, 0, say("The term ends here. Notice by email counts."));
+  assert.deepEqual(words(revert(term, more, come(more, "The term ends here. Notice by registered post counts.\n")).blocks), ["The term ends here. registered post"]);
+  const q = doc("Is it so?\n"), asked = change(q, 0, say("Is it so? Yes it is."));
+  assert.deepEqual(words(revert(q, asked, come(asked, "Is it so? Yes it was.\n")).blocks), ["Is it so? was"]);
+});
+
 test("undo: my new block with their words in it keeps theirs; a rewritten block isn't picked apart", () => {
   const before = doc("One.\n"), after = [...before, ...doc("My new line about boats.\n")];
   const now = come(after, "One.\n\nMy new line about boats. They add this.\n");

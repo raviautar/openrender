@@ -98,7 +98,7 @@ test("a file LibreOffice made: its style names, a picture that floats, a link in
   assert.equal(md(buf), "# Choir notes\n\nSing softly, see [the score](https://example.org/score).\n\n> Music is the space between notes.\n\n```\ntempo: 72\nkey: G\n```\n\n<img src=\"assets/image1.png\" alt=\"Choir logo\" width=\"3%\" align=\"right\">\n\n| Alto | 4 |\n| --- | --- |\n| Bass | 3 |\n{header=off borders=rows}");
 });
 
-test("our own Word file back in: what the doc had, as it was", () => {
+test("our own Word file back in: what the doc had, as it was", async () => {
   const src = `## Goal
 
 Forty **cakes** by _Friday_, <u>under</u>, ~~gone~~, [a link](https://example.com) and \`code\` with a note[^1].
@@ -115,6 +115,8 @@ Centered words {align=center}
 
 - [x] done
 - [ ] todo
+  - [ ] nested todo
+  - [x] nested done
 
 > a quote
 
@@ -138,12 +140,51 @@ let b = 2;
 
 See [the goal](#goal).
 
+$$
+\\frac{1}{2} + \\sqrt{x}
+$$
+
+$$
+\\sum_{i=1}^{n} i^2
+$$
+
+$$
+\\hat{A} = D^{-1/2} A D^{-1/2}
+$$
+
+$$
+M = \\begin{pmatrix} 1-\\alpha & \\alpha \\\\ \\alpha & 1-\\alpha \\end{pmatrix}
+$$
+
+$$
+\\alpha(k) = \\begin{cases} \\frac{1}{2} & k < 10 \\\\ \\frac{1}{k} & k \\geq 10 \\end{cases}
+$$
+
 [^1]: The note text.`;
   const buf = docx("Bake sale", parseDoc(src), { image: (s) => (s === "assets/cake.png" ? { data: png, ext: "png", w: 40, h: 30 } : null) });
   const d = readDocx(buf);
   assert.equal(d.title, "Bake sale");
-  assert.equal(serializeDoc(d.blocks).trim(), src.replace("assets/cake.png", "assets/picture1.png"));
+  const back = serializeDoc(d.blocks).trim(), want = src.replace("assets/cake.png", "assets/picture1.png");
+  // the equations come back as LaTeX that draws the same, written Word's way round
+  const { mathml } = await import("../viewer/doc-math.js");
+  const eqs = (t) => [...t.matchAll(/\$\$\n([\s\S]*?)\n\$\$/g)].map((m) => m[1]);
+  const drawn = (t) => mathml(t).replace(/<annotation[\s\S]*<\/annotation>/, "").replace(/<\/?mrow>/g, "");
+  assert.deepEqual(eqs(back).map(drawn), eqs(want).map(drawn));
+  assert.equal(back.replace(/\$\$\n[\s\S]*?\n\$\$/g, "$$$$"), want.replace(/\$\$\n[\s\S]*?\n\$\$/g, "$$$$"));
   assert.deepEqual(d.notes, []);
+});
+
+test("Word's own: x² and H₂O raised and lowered, a Wingdings ✓, a Symbol α, capitals shown as capitals, an equation among words", () => {
+  const sym = (font, ch) => `<w:r><w:sym w:font="${font}" w:char="${ch}"/></w:r>`;
+  const buf = file({ body: [
+    p(r("E = mc") + '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>2</w:t></w:r>' + r(" and H") + '<w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>2</w:t></w:r>' + r("O")),
+    p(r("done ") + sym("Wingdings", "F0FC") + r(" and ") + sym("Symbol", "F061") + r(" and ") + sym("Wingdings", "F0F0")),
+    p('<w:r><w:rPr><w:caps/></w:rPr><w:t xml:space="preserve">small caps text</w:t></w:r>'),
+    p(r("Area ") + '<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r><m:t>π</m:t></m:r><m:sSup><m:e><m:r><m:t>r</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup></m:oMath>' + r(" here")),
+  ].join("") });
+  const d = readDocx(buf);
+  assert.deepEqual(serializeDoc(d.blocks).trim().split("\n\n"), ["E = mc² and H₂O", "done ✓ and α and ", "SMALL CAPS TEXT", "Area $\\\\pi {r}^{2}$ here"]);
+  assert.deepEqual(d.notes, ["A sign from a symbol font with no letter like it was left out."]);
 });
 
 test("what can't come along is said in a sentence each: header and footer, tracked changes, an equation, a chart, a picture browsers can't show", () => {
@@ -158,11 +199,10 @@ test("what can't come along is said in a sentence each: header and footer, track
     ].join(""),
   });
   const d = readDocx(buf);
-  assert.equal(serializeDoc(d.blocks).trim(), "Kept and added\n\n_a+b_");
+  assert.equal(serializeDoc(d.blocks).trim(), "Kept and added\n\n$a+b$");
   assert.deepEqual(d.notes, [
     "Its header and footer aren't in the doc: a doc has none.",
     "Its tracked changes came in as they stand: what was added is in, what was taken out isn't.",
-    "An equation came in as plain words: a doc can't hold one yet.",
     "A chart didn't come in: in Word, copy it as a picture first.",
     "Pictures in a format a browser can't show (EMF) didn't come in.",
   ]);

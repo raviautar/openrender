@@ -11,6 +11,7 @@
 import { icon, esc, toast, openMenu, glide, say } from "./ui.js";
 import { readArt, writeArt, csvOf, isArt, artAlt, columnNumbers, readChart, newArtId, setArt, freshArt, START, EXAMPLES, CHART_KINDS, KIND_LABELS, chartPicture, artName, artTable, tableHtml } from "./doc-art.js";
 import { onDiagram, diagramOf, drawLight } from "./doc-art-view.js";
+import { sheetCharts, sheetChartNow, sameRows } from "./doc-sheet-chart.js";
 import { docHtml, serializeDoc, TEXT_TYPES, plainOf } from "./doc-md.js";
 
 const svg = (d) => `<svg class="i" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -100,6 +101,7 @@ export function initDocArt(ctx) {
     e.preventDefault(); e.stopPropagation();
     if (x === "edit") open(el.dataset.bid);
     if (x === "numbers") numbers(el.dataset.bid, e.target.closest("[data-x]"));
+    if (x === "sheet") updateFromSheet(el.dataset.bid);
     if (x === "more") { tapped = touch.matches ? el.dataset.bid : tapped; page.menu(el.dataset.bid, e.target.closest("[data-x]")); }
   }, true);
   root.addEventListener("dblclick", (e) => {
@@ -462,6 +464,8 @@ export function initDocArt(ctx) {
   let soon = false;
   function drawn() {
     sync();
+    checkSheets();
+    sheetNotices();
     if (P) place();
     if (soon) return;
     soon = true;
@@ -518,6 +522,7 @@ export function initDocArt(ctx) {
     if (ro) return [...table, { label: "Copy as picture", icon: "image", onSelect: () => copyPicture(id) }];
     return [
       { label: b.type === "chart" ? "Edit data" : "Edit code", icon: "edit", onSelect: () => open(id) },
+      ...(b.type === "chart" && a.from ? [{ label: "Update from the sheet", icon: "refresh", onSelect: () => updateFromSheet(id) }] : []),
       ...(b.type === "chart" ? [{ label: "Kind of chart", iconHtml: KIND_ICONS[a.type], items: CHART_KINDS.map((k) => ({ label: kindName(k), iconHtml: KIND_ICONS[k], checked: !a.kind && a.type === k, onSelect: () => { if (edit((x) => setKind(x, k), { id, now: true }) && P) kinds(); } })) }] : []),
       { label: "Size", icon: "expand", items: SIZES.map(([w, label]) => ({ label, checked: a.width === w, onSelect: () => setWidth(id, w || 100) })) },
       { label: a.caption ? "Edit caption" : "Add a caption", icon: "text", onSelect: () => open(id, "caption") },
@@ -544,6 +549,70 @@ export function initDocArt(ctx) {
     try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]); toast("Picture copied"); }
     catch (e) { const why = await png.then(() => null, (x) => x.message); toast(`Couldn't copy it${why ? `: ${why}` : ". Try again."}`, { error: true }); }
   }
+  // ---------- a sheet's chart (doc-sheet-chart.js)
+
+  const sheetNow = new Map();    // from -> the chart as the sheet has it now: {rows, title, type} or {error}
+  const asked = new Set();       // the sheets' charts read since the doc opened
+  const editable = () => !E.readOnly && !page.readOnly?.();
+  // Each sheet's chart in the doc read once (again: once more, as when the doc comes back from elsewhere).
+  function checkSheets(again = false) {
+    if (!editable()) return;
+    for (const b of E.blocks) {
+      const from = b.type === "chart" && readChart(b.text).from;
+      if (!from || (!again && asked.has(from))) continue;
+      asked.add(from);
+      sheetChartNow(from).then((now) => sheetNow.set(from, now), (e) => sheetNow.set(from, { error: e.message })).then(sheetNotices);
+    }
+  }
+  // The numbers the sheet has now, when they are not the ones the chart shows.
+  function staleOf(b) {
+    const a = readChart(b.text), now = a.from && sheetNow.get(a.from);
+    if (!now || now.error) return null;
+    return sameRows(readChart(writeArt("chart", { ...a, rows: now.rows })).rows, a.rows) ? null : now;
+  }
+  function sheetNotices() {
+    for (const el of root.querySelectorAll(":scope > .blk")) {
+      const b = E.byId(el.dataset.bid), fig = el.querySelector("figure.art");
+      if (b?.type !== "chart" || !fig) continue;
+      const want = editable() && !page.suggesting?.() && staleOf(b), had = fig.querySelector(".art-sheet");
+      if (want && !had) fig.querySelector(".art-pic")?.insertAdjacentHTML("afterend", `<div class="art-sheet" role="status"><span>The sheet has changed since.</span><button type="button" data-x="sheet" tabindex="-1">${icon("refresh", 14)}Update</button></div>`);
+      if (!want && had) had.remove();
+    }
+  }
+  async function updateFromSheet(id) {
+    const b = E.byId(id), from = b && readChart(b.text).from;
+    if (!from || E.held("change the chart")) return;
+    let now;
+    try { now = await sheetChartNow(from); } catch (e) { toast(`Couldn't read the sheet: ${e.message}`, { error: true }); return; }
+    sheetNow.set(from, now);
+    if (edit((a) => { a.rows = now.rows; }, { id, now: true })) toast("Updated from the sheet");
+    else toast("It already has the sheet's numbers");
+    sheetNotices();
+  }
+  // A menu of the sheets' charts, at the button (or the caret); the one picked goes in with its numbers.
+  async function fromSheet(anchor = null) {
+    if (!editable() || E.held("add a chart")) return;
+    let list;
+    try { list = await sheetCharts(); } catch (e) { toast(`Couldn't list the sheets: ${e.message}`, { error: true }); return; }
+    if (!list.length) { toast("No sheet has a chart yet. Make one in a sheet, then pick it here."); return; }
+    const pick = (c) => ({ label: `${c.title || kindName(c.type)}${c.tab ? ` · ${c.tab}` : ""}`, iconHtml: KIND_ICONS[c.type] || KIND_ICONS.bar, onSelect: () => insertFromSheet(c) });
+    const names = [...new Set(list.map((c) => c.rid))];
+    const items = names.length === 1 ? list.map(pick) : names.map((rid) => ({ label: list.find((c) => c.rid === rid).name, icon: "grid", items: list.filter((c) => c.rid === rid).map(pick) }));
+    let at = anchor;
+    if (!at) { const r = getSelection().rangeCount ? getSelection().getRangeAt(0).getBoundingClientRect() : null; at = { getBoundingClientRect: () => r || { left: innerWidth / 2, right: innerWidth / 2, top: innerHeight / 3, bottom: innerHeight / 3, width: 0, height: 0 } }; }
+    openMenu(at, [{ head: "A chart from a sheet" }, ...items], { label: "Charts in your sheets" });
+  }
+  async function insertFromSheet(c) {
+    const from = `${c.rid}/${c.sid}/${c.cid}`;
+    let now;
+    try { now = await sheetChartNow(from); } catch (e) { toast(`Couldn't read the sheet: ${e.message}`, { error: true }); return; }
+    if (E.held("add a chart")) return;
+    const k = readChart(`type: ${now.type}`), type = k.problem ? "bar" : k.type;
+    sheetNow.set(from, now); asked.add(from);
+    E.insertBlocks([{ type: "chart", text: writeArt("chart", { ...readChart(""), type, title: now.title, id: newArtId(), from, rows: now.rows }), indent: 0, dirty: true }]);
+    toast(`Chart from ${c.name}: when the sheet changes, Update takes the new numbers`);
+  }
+
   // kind: chart, diagram or timeline. The new block's panel opens on it.
   function insert(kind) {
     if (E.held("add or change blocks")) return;
@@ -560,5 +629,5 @@ export function initDocArt(ctx) {
     E.changed("shape");
   }
 
-  return { key, picked, drawn, open, close, insert, duplicate, menuItems, get openId() { return P?.id || null; }, fresh: freshArt, name: (id) => artName(E.byId(id)) };
+  return { key, picked, drawn, open, close, insert, duplicate, menuItems, fromSheet, checkSheets, get openId() { return P?.id || null; }, fresh: freshArt, name: (id) => artName(E.byId(id)) };
 }
