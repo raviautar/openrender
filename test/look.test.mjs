@@ -385,3 +385,12 @@ test("a big page of a design is too small to read whole: it says so, and part 1,
   await ok("design_ops", { id: small, ops: [{ op: "board.add", name: "one", w: 390, h: 845, html: "<h1>One</h1>" }] });
   assert.doesNotMatch((await T.run("look_at", { id: small }))[1].text, /part|pieces/);
 });
+
+test("a dashboard's list in a box of its own: the picture shows part of it, and look says how many of its rows", { skip, timeout: 180000 }, async () => {
+  const id = await make("dashboard");
+  const rows = Array.from({ length: 19 }, (_, i) => `<tr><td>Order ${i + 1}</td><td>${(i + 1) * 10}</td></tr>`).join("");
+  await ok("edit_dashboard", { id, writes: [{ op: "set", path: "files/index.html", data: { text: `<div id="dash-root"><h1>Orders</h1><section class="card"><h3>Every row</h3><div style="overflow:auto;max-height:300px"><table><tbody>${rows}</tbody></table></div></section></div>` } }] });
+  const parts = await T.run("look_at", { id });
+  const words = parts.filter((p) => p.type === "text").map((p) => p.text).join("\n");
+  assert.match(words, /“Every row” shows \d+ of its 19 rows; the rest scroll inside its box on the page/);
+});

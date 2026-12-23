@@ -34,7 +34,7 @@ async function read({ title, rows, f = {}, ops = null, later = null }) {
   assert.equal(report()?.check.state, "passed", JSON.stringify(report()?.check.page));
   const said = (e) => e.textContent.replace(/\s+/g, " ").trim(), all = (s) => [...dom.document.querySelectorAll(s)];
   return {
-    todo: all("#todo").map(said)[0], lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
+    also: all("#also").map((e) => (e.hidden ? null : said(e)))[0], todo: all("#todo").map(said)[0], lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
     charts: all('[data-draw^="chart"]').map((e) => e.querySelector("svg")?.getAttribute("aria-label") || said(e)),
     first: all("tbody[data-draw]").map((b) => b.children[0]?.children.map((c) => c.textContent).join("|"))[0],
     notes: all(".note").map(said),
@@ -212,4 +212,14 @@ test("a whole amount in a column of cents keeps them: 41,799.00 beside 35,143.23
   // hours with one place stay as a sheet shows them: 9, not 9.0
   const g = await read({ title: "Hours", rows: [["Who", "Hours"], ["Ava", 7.5], ["Noah", 9], ["Mila", 6.5]] });
   assert.equal(g.lede, "Hours comes to 23 in all. The highest is Noah, with 9.");
+});
+
+test("cells listed under Also in the sheet, then taken into the table the page reads: no longer listed twice", async () => {
+  const ops = [{ op: "cells.set", at: "A1", values: [["Month", "North", "South"], ["Jan", 100, 50], ["Feb", 120, 60], ["Mar", 90, 40], ["Apr", 80, 70], ["May", 110, 65], ["Jun", 130, 75]] }, { op: "table.add", range: "A1:C4", name: "First" }];
+  const before = await read({ title: "Two regions", ops });
+  assert.match(String(before.also), /Apr/, String(before.also));
+  const wide = await read({ title: "Two regions", ops, later: [{ op: "table.update", table: "First", range: "A1:C7" }] });
+  // by hand: North 100 + 120 + 90 + 80 + 110 + 130 = 630
+  assert.match(wide.tiles[0], /^North, total 630 /);
+  assert.equal(wide.also, null, String(wide.also));
 });
