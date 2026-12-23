@@ -1575,6 +1575,9 @@ function pageList() {
     },
     commit: (ops, opts) => commit(ops, opts),
     go: (id) => go(id),
+    // On a phone the page's boards are in the list too, by name, in the order they stand.
+    boards: (pid) => boardsFor(pid).map(({ file, b }) => ({ id: file, name: b.title || file.replace(/\.dc\.html$/, "") })),
+    goBoard: (file) => { if (S.shown.boards[file]) { go(pageOf(S.shown.boards[file])); showBoard(file); } },
     // The copy's boards are copies of the files, read now.
     async duplicate(id) {
       const html = await boardHtmls(boardsFor(id).map(({ file }) => file));

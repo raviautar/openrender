@@ -561,7 +561,7 @@ export async function startDs(A, ctx = {}) {
   }
   const secTitle = (id) => navItems().find((s) => s.id === id)?.label || id;
   const quoteOf = (a) => [secTitle(a.ds), a.name, a.theme ? S.model.themes.find((t) => t.id === a.theme)?.name || a.theme : null].filter(Boolean).join(" · ");
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at, w) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${w ? "Waiting for the connection" : esc(shortTime(at))}</span>`;
   const cardEl = document.createElement("div");
   cardEl.className = "dx-card sx-card ds-tcard";
   cardEl.hidden = true;
@@ -601,7 +601,7 @@ export async function startDs(A, ctx = {}) {
     if (!t) { closeCard(); return; }
     cardEl.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
       <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
-      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at, m.waiting)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete comment" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
     keepCard();
@@ -693,7 +693,7 @@ export async function startDs(A, ctx = {}) {
       it.type = "button";
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       const m = t.messages[0];
-      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at, m?.waiting)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }

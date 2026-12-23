@@ -901,7 +901,7 @@ export async function startDash(A, ctx = {}) {
   const drafts = draftStore(A.id).map("dash:");
   const partKey = (a) => `new ${JSON.stringify([a.el, a.source, a.field, a.row, a.what, ...(a.area ? [a.area.x, a.area.y, a.area.w, a.area.h].map((n) => Math.round(n * 1000)) : [])])}`;
   const keepCard = () => keepTyping(card.querySelector("textarea"), drafts, cardFor.new ? partKey(cardFor.new) : cardFor.thread);
-  const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
+  const who = (a, at, w) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${w ? "Waiting for the connection" : esc(shortTime(at))}</span>`;
   const dashThreads = () => (threads ? threads.comments().filter((t) => t.anchor && typeof t.anchor.el === "string") : []);
   const quoteOf = (a) => a.what === "area" ? [`An area${a.el && a.el !== "page" ? ` of #${a.el}` : " of the page"}`, a.value].filter(Boolean).join(" · ") : [a.what && a.what !== "element" ? a.what : null, a.source ? titleOf(a.source) : null, a.field, a.row, a.value].filter(Boolean).join(" · ") || (a.el && a.el !== "page" ? `#${a.el}` : "The page");
   function placeCard(rect) {
@@ -943,7 +943,7 @@ export async function startDash(A, ctx = {}) {
     if (!t) { closeCard(); return; }
     card.innerHTML = `<div class="mc-head"><span class="grow"></span>${t.resolved ? "" : `<button type="button" class="icon-btn" data-k="resolve" aria-label="Resolve" data-tip="Resolve">${icon("check", 15)}</button>`}<button type="button" class="icon-btn" data-k="close" aria-label="Close">${icon("x", 15)}</button></div>
       <div class="mc-quote">${esc(quoteOf(t.anchor))}</div>
-      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
+      ${t.messages.map((m, i) => `<div class="mc-msg${i ? " reply" : ""}"><div class="mc-head">${who(m.author, m.at, m.waiting)}</div><div class="mc-text">${esc(m.text)}</div></div>`).join("")}
       ${t.resolved ? `<div class="mc-status">Resolved</div>` : `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="icon-btn" data-k="reply" aria-label="Reply">${icon("send", 15)}</button></div>
       <div class="mc-foot"><span class="grow"></span><button type="button" class="icon-btn" data-k="delete" aria-label="Delete comment" data-tip="Delete">${icon("trash", 15)}</button></div>`}`;
     keepCard();
@@ -1664,7 +1664,7 @@ export async function startDash(A, ctx = {}) {
       it.className = "dp-item" + (t.resolved ? " resolved" : "");
       it.dataset.id = t.id;
       const m = t.messages[0];
-      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
+      it.innerHTML = `<div class="dp-where">${esc(quoteOf(t.anchor))}</div><div class="mc-head">${who(m?.author, m?.at, m?.waiting)}</div><div class="mc-text">${esc((m?.text || "").slice(0, 200))}</div>${t.messages.length > 1 ? `<div class="dp-n">${t.messages.length - 1} repl${t.messages.length === 2 ? "y" : "ies"}</div>` : ""}`;
       it.addEventListener("click", () => { if (innerWidth <= 640) closePanel(); openThread(t.id); });      // a phone's list covers the page
       box.append(it);
     }

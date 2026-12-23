@@ -173,6 +173,18 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   const store = draftStore(threads.state.id);
   const replies = store.map("reply:"), edits = store.map("edit:"), replying = new Map();
   const btn = document.querySelector("#comments-btn"), more = document.querySelector("#comments-more");
+  // On a phone Comment is also in the bar at the bottom, where the thumb is (artifact.css shows it only there): it stays
+  // on for comment after comment, until it is tapped again.
+  const tb = document.querySelector("#toolbar"), thumb = document.createElement("button");
+  thumb.type = "button";
+  thumb.className = "icon-btn c-thumb";
+  thumb.setAttribute("aria-label", "Comment");
+  thumb.setAttribute("aria-pressed", "false");
+  thumb.innerHTML = icon("comment", 18);
+  thumb.addEventListener("click", () => setMode(!C.on));
+  // (The page may draw its bar again: the button goes back in after Add.)
+  const putThumb = () => { if (tb && !thumb.isConnected) tb.insertBefore(thumb, tb.querySelector(".tools-toggle")?.nextSibling || tb.firstChild); };
+  if (tb && btn) { putThumb(); if (typeof MutationObserver === "function") new MutationObserver(putThumb).observe(tb, { childList: true }); }
 
   // ---------- where a thread sits
 
@@ -288,14 +300,15 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       }
       const first = t.messages[0];
       const agentSpoke = t.messages.some((m) => m.author?.kind === "agent");
-      const sig = [shown(first?.author)?.name, shown(first?.author)?.avatar, agentSpoke, !!t.resolved, C.open === t.id].join("|");
+      const sig = [shown(first?.author)?.name, shown(first?.author)?.avatar, agentSpoke, !!t.resolved, C.open === t.id, !!t.waiting].join("|");
       if (el.dataset.sig !== sig) {
         el.dataset.sig = sig;
         el.style.setProperty("--pin", avatarColor(first?.author));
         el.innerHTML = `<span class="pin-face">${face(first?.author)}</span>${agentSpoke ? `<span class="pin-agent" title="An agent replied">${icon("sparkle", 10)}</span>` : ""}`;
         el.classList.toggle("open", C.open === t.id);
         el.classList.toggle("resolved", !!t.resolved);
-        el.setAttribute("aria-label", `Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
+        el.classList.toggle("waiting", !!t.waiting);
+        el.setAttribute("aria-label", `${t.waiting ? "Waiting for the connection. " : ""}Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
       }
     }
     for (const t of threads.comments()) pins.get(t.id)?.classList.toggle("gone", goneFrom(t));
@@ -504,11 +517,12 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     C.on = on;
     stage.classList.toggle("commenting", on);
     btn?.setAttribute("aria-pressed", String(on));
+    thumb.setAttribute("aria-pressed", String(on));
     if (!on) { setHover(null); keepDraft(); endArea?.(); }
     // A finger pans in comment mode, so how it draws an area is said once.
     else if (host.areas && matchMedia("(hover: none) and (pointer: coarse)").matches) {
       try { if (localStorage.getItem("oa-area-told")) return; localStorage.setItem("oa-area-told", "1"); } catch { return; }
-      toast("Tap to comment on a spot. Hold, then drag, to comment on an area.", { ms: 6000 });
+      toast("Tap to comment on a spot. Hold, then drag, to comment on an area. Comment stays on until you tap it again.", { ms: 7000 });
     }
   }
 
@@ -568,9 +582,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   function commentPress(e) { if (!closing(e)) startAt(e); }
   // True when the press only closed what was open.
   function closing(e) {
-    // On a phone a tap away from a new comment's box closes it (words stay as a draft) and puts the tool down: the next
-    // tap looks around again, where it used to start another comment.
-    if (e?.pointerType === "touch" && C.draft && !C.draft.kept) { setMode(false); return true; }
+    // On a phone a tap away from a new comment's box only closes it (words stay as a draft): the next tap comments.
+    if (e?.pointerType === "touch" && C.draft && !C.draft.kept) { if (C.draft.ta.value.trim()) keepDraft(); else cancelDraft(); return true; }
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return true; }
     // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
@@ -667,7 +680,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
         const more = rest(), wasOpen = C.draft?.pin === pin && !C.draft.kept;
         if (more.trim() && t?.id) replies.set(t.id, more);
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
-        if (C.draft?.pin === pin) { cancelDraft(); if (touchOnly()) setMode(false); }      // a phone: one comment, then the design again
+        if (C.draft?.pin === pin) cancelDraft();      // Comment stays on, also on a phone: the next tap is the next comment
         else { pin.remove(); card.remove(); }
         if (!more.trim() && t?.id) askOnce(t.id);
         if (more.trim() && t?.id) {
@@ -854,7 +867,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   const ASKED = `oa-asked-agent:${threads.state.id}`;
   const asked = () => { try { return localStorage.getItem(ASKED) === "1"; } catch { return true; } };
   async function askOnce(tid) {
-    if (asked() || host.readOnly || C.draft || C.pop) return;
+    if (asked() || host.readOnly || C.draft || C.pop || threads.thread(tid)?.waiting) return;
     if (await agentAround(threads.state.id, threads)) return;
     if (asked() || C.draft || C.pop || !threads.thread(tid)) return;
     try { localStorage.setItem(ASKED, "1"); } catch {}
@@ -900,7 +913,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     return `<div class="c-msg${agent ? " agent" : ""}" data-m="${esc(m.id)}">
       <div class="c-who"><span class="avatar" style="--av:${avatarColor(m.author)}">${agent ? icon("sparkle", 11) : face(m.author)}</span>
         <span class="name">${esc(m.author?.name || "Someone")}</span>${agent ? '<span class="agent-tag">agent</span>' : ""}
-        <span class="time" title="${esc(new Date(m.at).toLocaleString())}">${esc(shortTime(m.at))}${m.editedAt ? " · edited" : ""}</span>
+        <span class="time" title="${esc(new Date(m.at).toLocaleString())}">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}${m.editedAt ? " · edited" : ""}</span>
         <span class="acts">${actions}</span></div>
       ${editing ? `<textarea class="c-edit" aria-label="Edit comment">${esc(m.text)}</textarea>` : `<div class="c-text">${esc(m.text)}</div>`}
     </div>`;
@@ -929,7 +942,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     msgs.scrollTop = keepScroll;
     const status = card.querySelector(".c-status");
     const ask = C.ask === t.id && !t.resolved && !t.messages.some((m) => m.author?.kind === "agent");
-    const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
+    const waits = t.waiting || t.messages.some((m) => m.waiting);
+    const html = waits ? `<span class="c-note c-wait">No connection. ${t.waiting ? "This comment" : "Your reply"} waits here and goes by itself when you're back.</span>`
+      : t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
       : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
       : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
@@ -1219,6 +1234,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (!how?.moving) { renderPanel(); follow(); }      // the list doesn't change while something is dragged
   });
   threads.subscribe(() => {
+    // A comment that waited for the connection went out: its card and pin follow it to its id on the server.
+    if (C.pop && C.pop.tid.startsWith?.("w")) { const t = threads.thread(C.pop.tid); if (t && t.id !== C.pop.tid) { C.pop.tid = t.id; C.open = t.id; } }
     for (const [tid, an] of moved) { const t = threads.thread(tid); if (t) t.anchor = an; }
     renderPins(); renderPop(); renderPanel();
     agentSpoke();

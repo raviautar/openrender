@@ -1,5 +1,6 @@
-// A comment, a reply or a chat message whose answer never came: sent once more it is there once, and the words of a chat
-// message not sent yet stay when the panel or the page is closed.
+// A comment, a reply or a chat message whose answer never came waits in this browser and goes by itself: it is there
+// once, also sent by the page opened anew; and the words of a chat message not sent yet stay when the panel or the page
+// is closed.
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import { makeWindow } from "./fake-dom.mjs";
@@ -33,23 +34,32 @@ before(async () => {
 after(async () => { await S.stop(); });
 const there = async () => (await (await realFetch(`${S.url}/api/artifacts/${id}/comments`)).json()).threads;
 
-test("a comment and a reply sent again after their answer was lost are there once, also from the page opened anew", async () => {
+const waits = () => [...kept.keys()].some((k) => /outbox/.test(k));
+
+test("a comment and a reply whose answer was lost wait, and go by themselves once: also from the page opened anew", async () => {
   let T = createThreads(id);
   const body = { text: "Move this", anchor: { x: 5, y: 6 }, page: null };
   net = "lost";
-  await assert.rejects(T.create(body), /Your words are kept/);
+  const w = await T.create(body);
+  assert.ok(w.waiting && T.comments().some((t) => t.id === w.id), "shown at once, as waiting");
+  assert.ok(waits());
   T = createThreads(id);
   net = "ok";
-  const t = await T.create(body);
-  assert.equal((await there()).length, 1);
+  await T.load();
+  await T.flush();
+  assert.equal((await there()).length, 1, "it had got there: once");
+  assert.equal(waits(), false);
+  const t = T.comments()[0];
+  assert.ok(!t.waiting);
   net = "lost";
-  await assert.rejects(T.reply(t.id, "Yes"));
+  const r = await T.reply(t.id, "Yes");
+  assert.equal(r.messages.at(-1).waiting, true);
   net = "ok";
-  await T.reply(t.id, "Yes");
+  await T.flush();
   assert.deepEqual((await there())[0].messages.map((m) => m.text), ["Move this", "Yes"]);
   await T.reply(t.id, "Yes");                       // the same words on purpose
   assert.equal((await there())[0].messages.length, 3);
-  assert.equal([...kept.keys()].some((k) => /unanswered/.test(k)), false);
+  assert.equal(waits(), false);
 });
 
 test("the same short reply as one whose answer was lost, after someone went on in the thread, is a new one", async () => {
@@ -57,10 +67,11 @@ test("the same short reply as one whose answer was lost, after someone went on i
   net = "ok";
   const t = await T.create({ text: "Is this right?", anchor: { x: 1, y: 1 }, page: null });
   net = "lost";
-  await assert.rejects(T.reply(t.id, "Yes"));
+  await T.reply(t.id, "Yes");
   net = "ok";
   await realFetch(`${S.url}/api/artifacts/${id}/comments/${t.id}/messages`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Ready to ship?", as: "agent", name: "A" }) }).then(async (r) => assert.ok(r.ok, await r.text()));
   await T.load();
+  await T.flush();
   await T.reply(t.id, "Yes");
   assert.deepEqual((await there()).find((x) => x.id === t.id).messages.map((m) => m.text), ["Is this right?", "Yes", "Ready to ship?", "Yes"]);
 });
@@ -88,13 +99,15 @@ test("a page closed while a comment or a reply is on its way: the next visit fin
   drafts.set("new", null);
 });
 
-test("a comment on an area sent again is there once, also when the page has read meanwhile what is in the area", async () => {
+test("a comment on an area sent again while it waits is there once, also when the page has read meanwhile what is in the area", async () => {
   const T = createThreads(id), n = (await there()).length, anchor = { board: "Home.dc.html", x: 1, y: 2, w: 30, h: 40 };
   net = "lost";
-  await assert.rejects(T.create({ text: "Roomier", anchor, page: null }));
+  await T.create({ text: "Roomier", anchor, page: null });
   net = "ok";
   await T.create({ text: "Roomier", anchor: { ...anchor, inside: ["Heading"] }, page: null });
+  await T.flush();
   assert.equal((await there()).length, n + 1);
+  assert.equal(waits(), false);
 });
 
 test("a chat message not sent yet is in the box again after Escape and on the next visit", async () => {
@@ -113,13 +126,14 @@ test("a chat message not sent yet is in the box again after Escape and on the ne
   assert.equal(box().value, "Make the header");
   net = "down";
   document.querySelector("#chat-panel .c-send").dispatchEvent(ev("click"));
-  await new Promise((r) => realTimeout(r, 50));
-  assert.equal(box().value, "Make the header");
-  net = "ok";
-  document.querySelector("#chat-panel .c-send").dispatchEvent(ev("click"));
   for (let i = 0; i < 100 && box().value; i++) await new Promise((r) => realTimeout(r, 10));
-  assert.equal(box().value, "");
+  assert.equal(box().value, "", "with no connection it waits, shown in the chat, not in the box");
+  assert.match(document.querySelector("#chat-panel").textContent, /Waiting for the connection[\s\S]*Make the header[\s\S]*goes by itself/);
+  assert.equal((await there()).filter((t) => t.kind === "chat").length, 0);
+  net = "ok";
+  await createThreads(id).flush();
   assert.equal((await there()).filter((t) => t.kind === "chat").length, 1);
+  assert.equal(waits(), false);
   c.close(); c.open();
   assert.equal(box().value, "");
 });
