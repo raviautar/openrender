@@ -782,9 +782,11 @@ export function createSide(X) {
     const ids = opts.scope === "all" ? [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)] : [G.sid];
     return ids.filter((id) => G.model.sheets[id]).map((id) => ({ sheet: id, ...X.hiddenRows(id) }));
   }
+  // the cells selected when the find bar opened: going to a match selects that one, and "Selection" still means these
+  let openedOn = null;
+  function findOpened() { openedOn = { ranges: X.selRanges().map(X.clip), sid: G.sid }; }
   function findIn(q, opts = { scope: "all" }) {
-    // the selection stays the one it was when it was chosen: going to a match selects that one
-    if (opts.scope === "sel") { if (!opts.ranges) { opts.ranges = X.selRanges().map(X.clip); opts.sid = G.sid; } } else delete opts.ranges;
+    if (opts.scope === "sel") { if (!opts.ranges) { const o = openedOn?.sid === G.sid ? openedOn : { ranges: X.selRanges().map(X.clip), sid: G.sid }; opts.ranges = o.ranges; opts.sid = o.sid; } } else delete opts.ranges;
     const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
     const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
     const out = [];
@@ -855,6 +857,6 @@ export function createSide(X) {
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findAfter, replaceIn,
+    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

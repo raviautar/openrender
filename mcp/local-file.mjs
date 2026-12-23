@@ -31,3 +31,31 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   if (st.size > MAX) throw new ToolError(`${at} is ${Math.round(st.size / (1 << 20))} MB; at most ${MAX >> 20} MB`);
   return fs.readFileSync(real);
 }
+
+// A file an agent gives to an import: its path on this computer, or what is in it with its name (the only way on the
+// hosted site, which has no disk to read): content for a text file, base64 for any other. -> {buf, file: its name}
+export function sentFile({ path: from, name, content, base64 }, { hosted = false, ToolError = Error } = {}) {
+  const sent = content != null || base64 != null;
+  if (content != null && base64 != null) throw new ToolError("give content (a text file) or base64 (any other), not both");
+  if (sent && from) throw new ToolError("give path, or the file itself as content or base64 with name; not both");
+  if (!sent) {
+    if (hosted) throw new ToolError("a file can't be read from here: send it in the call, as content (the text of a .csv, .tsv or .md) or base64 (the bytes of an .xlsx, .pptx or .zip), with name (e.g. orders.csv)");
+    if (!from) throw new ToolError("path is needed: the file's path on this computer; or send the file as content or base64 with name");
+    return null;
+  }
+  if (typeof name !== "string" || !/\.[a-z0-9]+$/i.test(name.trim())) throw new ToolError("name is the file's name with its ending, e.g. orders.csv: the ending says what it is");
+  const file = path.basename(name.trim());
+  if (KEYS.test(file)) throw new ToolError(`${file} looks like it holds keys or passwords, so it isn't brought in; the user can import it on the page`);
+  let buf;
+  if (content != null) {
+    if (typeof content !== "string") throw new ToolError("content is the file's text");
+    buf = Buffer.from(content, "utf8");
+  } else {
+    const t = String(base64).replace(/^data:[^,]*;base64,/, "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+    if (!t || /[^A-Za-z0-9+/]/.test(t) || t.length % 4 === 1) throw new ToolError("base64 is not base64");
+    buf = Buffer.from(t, "base64");
+  }
+  if (!buf.length) throw new ToolError(`${file} is empty`);
+  if (buf.length > MAX) throw new ToolError(`${file} is ${Math.round(buf.length / (1 << 20))} MB; at most ${MAX >> 20} MB`);
+  return { buf, file };
+}

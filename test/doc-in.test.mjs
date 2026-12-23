@@ -89,7 +89,7 @@ test("for agents: import_doc, and openrender import goes by the file's name", as
   const client = { call: (m, p, b) => fetch(S.url + p, { method: m, body: b }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; }) };
   const make = (platform) => makeFileTools({ client, link: (u) => `http://or.test${u}`, agent: () => "Codex", platform, ToolError: Error }).handlers;
   assert.match(await make().import_doc({ path: file }), /^Made the doc "The plan" \(\w+\): \d+ words\nhttp:\/\/or\.test\/a\/\w+\nTell the user: A picture is named in the file but didn't come with it: map\.png/);
-  await assert.rejects(make("hosted").import_doc({ path: file }), /New, Import a Markdown file/);
+  await assert.rejects(make("hosted").import_doc({ path: file }), /can't be read from here: send it in the call/);
   const out = await new Promise((done, fail) => execFile(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), "import", file], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "" } }, (e, o) => (e ? fail(e) : done(o))));
   assert.match(out, /^Made the doc "The plan"/);
 });
