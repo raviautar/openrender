@@ -243,7 +243,19 @@ test("a field of dates goes by month, quarter or year, written into the formula"
   applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "year" }] }]);
   e = createEngine(m);
   assert.deepEqual(row(2, 2), ["2026", "25"]);
-  assert.throws(() => applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "week" }] }]), /group is month, quarter, year or none/);
+  assert.throws(() => applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "fortnight" }] }]), /group is week, month, quarter, year or none/);
+});
+
+test("by week, a row per week from its Monday, and a week over New Year stays one week", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  // Mon 29 Dec, Thu 1 Jan and Sun 4 Jan are one week; Mon 5 Jan and Tue 6 Jan in the afternoon the next
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Day", "Amount"], ["2026-01-05", 1], ["2025-12-29", 10], ["2026-01-01", 20], ["2026-01-04", 40], ["2026-01-06 14:30", 2]] }]);
+  applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:B6", rows: [{ field: "Day", group: "week" }], values: [{ field: "Amount", by: "sum" }] }]);
+  const sid = m.book.sheets.at(-1).id, f = m.sheets[sid].cells.A1.f;
+  assert.match(f, /"by","week"/);
+  assert.equal(pivotFormula(readPivot(f)), f);
+  const e = createEngine(m), rows = Array.from({ length: 4 }, (_, r) => [0, 1].map((c) => e.show(sid, r, c).text).join("|"));
+  assert.deepEqual(rows, ["Day|Sum of Amount", "Total|73", "Week of Dec 29, 2025|70", "Week of Jan 5, 2026|3"]);
 });
 
 test("grouped by month, a row with no date and a date kept as text say so, and still count in the total", () => {

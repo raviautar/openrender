@@ -7,7 +7,7 @@
 //
 //   spec = {sheet: "Sheet1" | null, r1, r2,                  the source's sheet and rows (the header is row r1)
 //           col: {c, order?, group?} | null,                  the column field
-//           rows: [{c, order?: "desc", heading?, group?}],    row fields, in order; group: "month" | "quarter" | "year"
+//           rows: [{c, order?: "desc", heading?, group?}],    row fields, in order; group: "week" | "month" | "quarter" | "year"
 //           values: [{c, by, sort?: "asc" | "desc", heading?}],   value fields and how each is summarized
 //           filters: [{c, keep?: [values], match?: "condition"}]}
 

@@ -370,16 +370,17 @@ def("FILTER", "range, condition, [if_empty]", "The rows where the condition hold
 //   =PIVOT(column field | empty, kind, range, kind, range, ...)
 // kind: "rows" (a row field), a summary of a value field ("sum", "count", "counta", "countunique", "average", "min",
 // "max", "percent"), "filter" (a field that only filters), "cols" (a column field, in place of the first argument).
-// After a field, its options as pairs too: "order" "asc" | "desc" (a row or column field), "by" "month" | "quarter" |
-// "year" (a row or column field of dates: one row or column per month, quarter or year), "sort" "asc" | "desc" (rows
+// After a field, its options as pairs too: "order" "asc" | "desc" (a row or column field), "by" "week" | "month" |
+// "quarter" | "year" (a row or column field of dates: one row or column per week, month, quarter or year), "sort" "asc" | "desc" (rows
 // by this value), "heading" "text" (the header's words), and on a filter "keep" {values} or "match" "condition".
 // Each range is one column of the data with its header in the first cell. The result: a header row, a bold Total row,
 // then one row per value of the row fields; with a column field, the total column then one column per value of it.
 
 export const PIVOT_VALUE_KINDS = ["sum", "count", "counta", "countunique", "average", "min", "max", "percent"];
 const PIVOT_OPTS = ["order", "sort", "heading", "keep", "match", "by"];
-export const PIVOT_GROUPS = ["month", "quarter", "year"];
-// a date's month (its first day, shown "Jan 2026"), quarter ("2026 Q1") or year; anything else stays as it is
+export const PIVOT_GROUPS = ["week", "month", "quarter", "year"];
+// a date's week (its Monday, shown "Week of Jan 5, 2026", so a week over New Year stays one week), month (its first
+// day, shown "Jan 2026"), quarter ("2026 Q1") or year; anything else stays as it is
 function grouped(f) {
   const by = f.group;
   f.data = f.data.map((v) => {
@@ -388,9 +389,10 @@ function grouped(f) {
     if (typeof v === "string") return `${v} (text)`;
     if (typeof v !== "number" || !Number.isFinite(v)) return v;
     const t = fromSerial(v);
+    if (by === "week") { const day = Math.floor(v); return day - ((new Date(Date.UTC(t.y, t.m - 1, t.d)).getUTCDay() + 6) % 7); }
     return by === "month" ? toSerial(t.y, t.m, 1) : by === "quarter" ? `${t.y} Q${Math.ceil(t.m / 3)}` : t.y;
   });
-  f.fmtBy = by === "month" ? "mmm yyyy" : by === "year" ? "0" : null;
+  f.fmtBy = by === "week" ? '"Week of "mmm d, yyyy' : by === "month" ? "mmm yyyy" : by === "year" ? "0" : null;
 }
 const PIVOT_LABEL = { sum: "Sum of", count: "Count of", counta: "Count of", countunique: "Distinct count of", average: "Average of", min: "Smallest of", max: "Largest of", percent: "% of total of" };
 export const pivotLabel = (by, name) => `${PIVOT_LABEL[by] || "Sum of"} ${name}`;

@@ -11,7 +11,7 @@ import { isDateFormat } from "./sheet-format.js";
 
 const ORDER = [["asc", "Ascending"], ["desc", "Descending"]];
 const SORT = [["", "Don't sort"], ["asc", "Ascending"], ["desc", "Descending"]];
-const DATES = [["", "Each date"], ["month", "By month"], ["quarter", "By quarter"], ["year", "By year"]];
+const DATES = [["", "Each date"], ["week", "By week"], ["month", "By month"], ["quarter", "By quarter"], ["year", "By year"]];
 const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(cur ?? "") === v ? "selected" : ""}>${esc(l)}</option>`).join("");
 
 export function createPivotPanel(X) {
@@ -122,7 +122,7 @@ export function createPivotPanel(X) {
     const minus = (k) => `<button type="button" class="icon-btn sm" data-del="${k}" aria-label="Remove" data-tip="Remove">${icon("minus", 15)}</button>`;
     const plus = (k, off = false) => `<button type="button" class="icon-btn sm" data-add="${k}" aria-label="Add" data-tip="Add" ${off || G.readOnly ? "disabled" : ""}>${icon("plus", 15)}</button>`;
     const src = p.source;
-    // a field of dates can go by month, quarter or year
+    // a field of dates can go by week, month, quarter or year
     const dated = (name) => { const { s, g } = src, c = g.c1 + p.names.indexOf(name); if (c < g.c1) return false; for (let r = g.r1 + 1; r <= Math.min(g.r2, g.r1 + 20); r++) { const sh = G.engine.show(s.id, r, c); if (sh.value != null && sh.value !== "") return typeof sh.value === "number" && isDateFormat(sh.fmt); } return false; };
     const datesSel = (k, f) => (f.group || dated(f.field) ? `<label>Dates<select data-k="${k}.group">${opt(DATES, f.group || "")}</select></label>` : "");
     const rowsHtml = S.rows.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`rows.${i}.field`, f.field)}${minus(`rows.${i}`)}</div>

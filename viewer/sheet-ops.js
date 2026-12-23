@@ -81,7 +81,7 @@
 //                                                  source.update {sheet, source, url?}, source.remove {sheet, source}: the cells stay
 //   name.set {name, ref} (cells, or a formula: "=LAMBDA(x,x*1.21)" is then =Name(5)), name.remove {name}; cf.add {sheet, range, rule, id?}, cf.remove {sheet, id}
 //   protect.range {sheet, range, on}; book.update {locale?, timeZone?}
-//   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?, group?: month | quarter | year}], cols?:
+//   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?, group?: week | month | quarter | year}], cols?:
 //                                                  [field | {field, order?, group?}], values: [{field, by,
 //                                                  sort?, heading?}], filters?: [{field, keep? | match?}], at?, after?,
 //                                                  name?, id?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
