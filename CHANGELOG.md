@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A design's .zip brought in beside the design it came from (or one of the same name) says it is the import: "Pedal bike app (imported)", then "(imported 2)". On the hosted site too.
 - A picture brought in is a design with it on a board of its own shape; several pictures of one folder are one design, a board each. A .txt comes in as a doc of its words as they are (a table saved as text, with a tab in every line, as a sheet). A PDF says plainly it can't be read yet, and what to do instead. A folder dropped where one of its name already is goes into that one.
 - A Word file (.docx) comes in as a doc, dropped, picked or from an agent: headings, lists with their levels and numbers, check lists, tables, bold, italic and the rest, colours, links (to a heading in it too), pictures, footnotes and endnotes, page breaks, and its comments on the words they were on, with their replies and the ones marked done. Files from Word, Google Docs and LibreOffice, and OpenRender's own Word export back as it was. What can't come along (the header and footer, an equation, a chart, tracked changes taken as they stand) is said in the quiet line on the doc.
 - Home takes many files and whole folders at once, dropped or picked: each one that can come in does, a folder stays a folder (and one inside it too), a line at the bottom says how far it is, and one dialog at the end names what came in and what didn't, with why. One Undo takes the lot back to the Trash. On the hosted site too, where folders aren't kept yet and it says so.

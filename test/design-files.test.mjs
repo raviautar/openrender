@@ -241,9 +241,10 @@ test("the source comes back as the same design, its design system with it", asyn
       const r = await res.json();
       assert.equal(res.status, 201, JSON.stringify(r));
       assert.deepEqual(r.skipped, []);
-      assert.equal(r.title, d.title);
+      // Beside the design it came from it says it is the import (test/design-import-named.test.mjs); on another computer it is the same.
+      assert.equal(r.title, at === s ? `${d.title} (imported)` : d.title);
       const was = (await s.call("GET", `/api/artifacts/${d.id}/canvas`)).body.canvas, now = (await at.call("GET", `/api/artifacts/${r.id}/canvas`)).body.canvas;
-      assert.deepEqual(now, was);
+      assert.deepEqual({ ...now, title: was.title }, was);
       for (const f of ["project/Home.dc.html", "assets/photo one.png"]) assert.deepEqual((await file(at, `/a/${r.id}/files/${f.split("/").map(encodeURIComponent).join("/")}`)).buf, parts[f]);
       const meta = (await at.call("GET", `/api/artifacts/${r.id}`)).body;
       if (at === s) assert.equal(meta.designSystem, sys.id, "the system that is here already");
@@ -433,7 +434,7 @@ test("MCP and the CLI: a design out to a file and back in; on the hosted site a 
     const T = makeTools({ client, link: (p) => `http://or.test${p}` });
     assert.match(await T.call("export_artifact", { id: d.id, path: `${dir}/` }), /Saved .*Round 2\.html \(\d+ KB\)\nWhat did not come along[\s\S]*gone\.example/);
     assert.match(await T.call("export_artifact", { id: d.id, format: "source", path: path.join(dir, "mine.zip") }), /mine\.zip/);
-    assert.match(await T.call("import_design", { path: path.join(dir, "mine.zip") }), /Made the design "Bill's "Shop" \/ Round 2" \(\w+\): 3 artboards on 2 pages\nhttp:\/\/or\.test\/a\//);
+    assert.match(await T.call("import_design", { path: path.join(dir, "mine.zip") }), /Made the design "Bill's "Shop" \/ Round 2 \(imported\)" \(\w+\): 3 artboards on 2 pages\nhttp:\/\/or\.test\/a\//);
     await assert.rejects(T.call("export_artifact", { id: d.id, format: "docx" }), /exports as html/);
     await assert.rejects(T.call("import_design", { path: path.join(dir, "nope.zip") }), /cannot read/);
     const note = JSON.parse(await T.call("add_note", { id: d.id, kind: "image", x: 1, y: 2, w: 30, h: 40, src: "assets/photo one.png", alt: "A photo" }));
