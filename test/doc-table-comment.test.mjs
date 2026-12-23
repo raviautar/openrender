@@ -91,3 +91,12 @@ test("words in a cell: kept by the server with their column, said to an agent as
   assert.match(files.get("word/comments.xml"), /Which parts\?/);
   assert.match(files.get("word/document.xml"), /Waiting for <\/w:t><\/w:r><w:commentRangeStart w:id="0"\/><w:r>.*?parts<\/w:t><\/w:r><w:commentRangeEnd w:id="0"\/>/s);
 });
+
+test("an agent's comment on words in a table's cell goes on them there; words in many cells are asked about", async () => {
+  const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Agent cells" });
+  await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: MD });
+  await T.call("add_comment", { id, on: { quote: "for parts" }, text: "Which parts?" });
+  const kept = (await j("GET", `/api/artifacts/${id}/comments`)).threads[0].anchor;
+  assert.deepEqual([kept.quote, kept.before, kept.art], ["for parts", "Waiting ", { type: "table", row: 2, col: 0 }]);
+  await assert.rejects(T.call("add_comment", { id, on: { quote: "Mechanic" }, text: "Who?" }), /is in 3 of the doc's table cells/);
+});
