@@ -439,7 +439,7 @@ function thumb(a) {
     if (b.kind === "board") {
       parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${Math.min(b.w, b.h) * 0.04}" fill="#fff" stroke="var(--line-strong)" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "sticky") {
-      parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${FILL[b.fill] || FILL.yellow}"/>`, written(b));
+      parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${esc(FILL[b.fill] || (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(b.fill || "")) ? b.fill : FILL.yellow))}"/>`, written(b));
     } else if (b.kind === "title") {
       parts.push(`<rect x="${b.x}" y="${b.y + b.h * 0.2}" width="${b.w}" height="${b.h * 0.6}" rx="${b.h * 0.1}" fill="var(--canvas-title)" opacity="0.7"/>`);
     } else if (b.kind === "rect" || b.kind === "oval") {

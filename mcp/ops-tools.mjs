@@ -11,7 +11,7 @@ import { randomId, applyInPlace, pageOfItem, OpError, BLANK_BOARD } from "../vie
 import { applyDeckOps, liftAside } from "../viewer/deck-ops.js";
 import { contentHash } from "../lib/base.mjs";
 import { isStale, staleText, unreadText } from "./seen.mjs";
-import { noteSet, newNote, checkNote, ends, kindOf, NOTE_KINDS } from "./notes.mjs";
+import { noteSet, newNote, checkNote, ends, kindOf, changeSet, NOTE_KINDS } from "./notes.mjs";
 import { boardIn, pageIn, pick, listed } from "./parts.mjs";
 import { say } from "./say.mjs";
 
@@ -148,7 +148,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           return update({ op: name, file, set }, c.boards[file], "board", file);
         }
         case "note.update": {
-          const n = note(op.id), kind = kindOf(n), set = ends(noteSet(kind, op.set, n, (m) => fail(m, false), also(kind)), c, (m) => fail(m, false));
+          const n = note(op.id), { kind, set: given } = changeSet(n, op.set, (m) => fail(m, false), also), set = ends(given, c, (m) => fail(m, false));
           if (set.page != null) set.page = pageIn(c.pages, set.page, (m) => fail(m, false));
           if (!Object.keys(set).length) fail("there is nothing to change in it");
           checkNote(kind, { ...n, ...set }, (m) => fail(m, false));

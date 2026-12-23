@@ -19,6 +19,8 @@ export const FILL = {
   teal: "#cce0dc", blue: "#c8daf4", purple: "#dcccf0", pink: "#f6c8de",
 };
 export const FILL_NAMES = Object.keys(FILL);
+// A sticky's colour: one of FILL by name, or its own as #rrggbb.
+export const stickyFill = (fill) => FILL[fill] || (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(fill || "")) ? fill : FILL.yellow);
 export const TITLE_SIZE = 75;          // a text without a size
 export const SHAPE_FILL = "#e4e7ee";   // a rect or oval without a fill
 export const PEN_STROKE = "var(--pen-ink)";   // a pen stroke without a colour: thin, in the ink colour
@@ -72,8 +74,8 @@ export function textStyle(n) {
     const size = num(n.size, 20);
     const [lh, px, py] = stickyBox(size);
     return {
-      fontSize: size + "px", lineHeight: String(lh), padding: `${py}px ${px}px`, background: FILL[n.fill] || FILL.yellow,
-      fontWeight: n.bold ? "600" : "400", fontStyle: n.italic ? "italic" : "normal", color: n.color || "",
+      fontSize: size + "px", lineHeight: String(lh), padding: `${py}px ${px}px`, background: stickyFill(n.fill),
+      fontWeight: n.bold ? "600" : "400", fontStyle: n.italic ? "italic" : "normal", color: n.color || (FILL[n.fill] ? "" : inkOn(stickyFill(n.fill))),
     };
   }
   if (isBox(n)) {

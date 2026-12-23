@@ -99,6 +99,51 @@ export function movePageIn(pages, id, at) {
 
 export const siblingIndex = (pages, id) => siblingsOf(pages, id).findIndex((q) => q.id === id);
 export const NOTE_KINDS = ["title1", "arrow", "line", "rect", "oval", "pen", "image"];   // a sticky has no kind
+
+// The notes that turn into each other in place (a sticky has no kind): same id, so its comments and the arrows stuck to
+// it stay; same place, words, size of words and colour.
+export const BOX_KINDS = ["sticky", "title1", "rect", "oval"];
+const OWN = {
+  sticky: ["text", "w", "size", "fill", "color", "bold", "italic"], title1: ["text", "size", "maxW", "color", "bold", "italic"],
+  rect: ["w", "h", "fill", "css", "radius", "text", "size", "ink", "bold", "italic"], oval: ["w", "h", "fill", "css", "text", "size", "ink", "bold", "italic"],
+};
+const EVERY = ["kind", "x", "y", "page", "group", "locked"];
+// The set of a note.update that turns n into kind to ("sticky", "title"/"title1", "rect", "oval"), or null when it can't.
+// h: how tall it is drawn, where the page knows (a sticky is as tall as its words); else it is reckoned from them.
+export function retype(n, to, h = null) {
+  const from = n?.kind || "sticky";
+  to = to === "title" ? "title1" : to || "sticky";
+  if (!BOX_KINDS.includes(from) || !BOX_KINDS.includes(to)) return null;
+  if (from === to) return {};
+  const set = { kind: to === "sticky" ? null : to };
+  for (const k of Object.keys(n)) if (!EVERY.includes(k) && !OWN[to].includes(k)) set[k] = null;
+  const box = (k) => k === "rect" || k === "oval", text = String(n.text || ""), lines = text.split("\n");
+  const size = Number(n.size) || (from === "title1" ? 75 : from === "sticky" ? 20 : 15);
+  const wide = Number(n.w) || Number(n.maxW) || Math.max(...lines.map((l) => l.length)) * size * 0.56 + 24;
+  if (box(to)) {
+    set.w = Math.round(wide);
+    if (!(n.h > 0)) {
+      const per = Math.max(1, Math.floor((wide - 24) / (size * 0.52)));
+      set.h = Math.round(h > 0 ? h : lines.reduce((t, l) => t + Math.max(1, Math.ceil(l.length / per)), 0) * size * 1.35 + 24);
+    }
+    if (!n.size && text) set.size = size;
+    // a sticky's or a text's words colour is color; a box's is ink (its color is its old fill)
+    if (n.color) { set.ink = n.color; set.color = null; }
+    if (from === "sticky" && !n.fill) set.fill = "yellow";
+  } else {
+    if (box(from)) {
+      const fill = n.fill ?? n.color;
+      set.color = n.ink || null;
+      if (to === "sticky") set.fill = fill && fill !== "transparent" && (STICKY_FILL_NAMES.includes(fill) || /^#[0-9a-f]{3,8}$/i.test(fill)) ? (fill === "yellow" ? null : fill) : null;
+    }
+    if (to === "sticky") set.w = Math.round(wide);
+    if (to === "title1" && n.w) set.maxW = Math.round(Number(n.w));
+    if (!n.size && from !== "title1" && to === "title1") set.size = size;
+  }
+  for (const k of Object.keys(set)) if (set[k] === undefined) delete set[k];
+  return set;
+}
+const STICKY_FILL_NAMES = ["yellow", "gray", "red", "orange", "green", "teal", "blue", "purple", "pink"];
 export const BOARD_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.dc\.html$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const MOVE_KEYS = ["x", "y", "w", "h", "x2", "y2", "d", "maxW", "page"];
@@ -273,7 +318,7 @@ function applyOne(c, op, i, ctx) {
       const n = c.notes[op.id];
       if (!n) fail(i, op, `no note ${JSON.stringify(op.id)}`);
       checkSet(i, op, op.set);
-      if ("kind" in op.set) fail(i, op, "a note's kind can't change");
+      if ("kind" in op.set && !(BOX_KINDS.includes(n.kind || "sticky") && BOX_KINDS.includes(op.set.kind || "sticky"))) fail(i, op, "only a sticky, a text, a rect and an oval turn into each other");
       if (lockRefuses(n, op.set)) fail(i, op, `note ${op.id} is locked`);
       const next = clone(n);
       merge(next, op.set);
