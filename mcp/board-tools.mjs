@@ -153,6 +153,16 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
   const clock = (ms) => `${Math.floor(Math.ceil(ms / 1000) / 60)}:${String(Math.ceil(ms / 1000) % 60).padStart(2, "0")}`;
   const timerSaid = (t) => ({ state: t.running ? "running" : t.remaining <= 0 ? "time is up" : t.remaining === t.duration ? "not started" : "paused", left: clock(t.remaining), of: clock(t.duration) });
   const send = (aid, ops) => client.call("POST", `/api/artifacts/${enc(aid)}/board/ops`, { ops, client: "mcp", as: "agent", name: agent() || "Agent" });
+  // Changes to many items, while a person moves some of them: the ones they changed since the agent looked are left as
+  // they left them, and the rest is written (all or nothing, a sort was refused again and again). -> {results, left}
+  async function sendKeeping(aid, ops) {
+    try { return { ...(await send(aid, ops)), left: null }; } catch (e) {
+      const skip = new Set((Array.isArray(e?.data?.boxes) ? e.data.boxes : []).filter((x) => x.startsWith("item ")).map((x) => x.slice(5)));
+      const rest = ops.filter((o) => !skip.has(o.id));
+      if (!skip.size || !rest.length || rest.length === ops.length) throw e;
+      return { ...(await send(aid, rest)), left: { ids: [...skip], now: (e.data.unseen || []).slice(0, 12).map((u) => `${u.part}${u.now == null ? ": taken out" : u.now ? `: ${u.now}` : ""}`) } };
+    }
+  }
 
   function pageFor(b, p) {
     if (p == null) return b.pages[0].id;
@@ -658,10 +668,11 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (rest.length) notes.push(`${k} is in a group with ${rest.slice(0, 12).join(", ")}${rest.length > 12 ? ` and ${rest.length - 12} more` : ""}, which stayed where ${rest.length === 1 ? "it is" : "they are"}: move ${rest.length === 1 ? "it" : "them"} as far to keep the group together`);
       }
       notes.push(...await lost([...given].map(([k, s]) => ({ id: k, it: s })), filesOf(a.id)));
-      const { results } = await send(a.id, ops);
-      notes.push(...results.map((r) => r.note).filter(Boolean), ...unfit(after, given.keys()));
-      const now = [...given.keys()].filter((k) => spots.some((o) => o.id === k) || sized.includes(k)).map((k) => { const bx = boxOf(after.items[k], k); return { id: k, page: pageOfItem(after, after.items[k]), x: bx.x, y: bx.y, w: Math.round(bx.w), h: Math.round(bx.h) }; });
-      return lines({ updated: [...given.keys()], ...(moved.size ? { movedWithSection: [...moved] } : {}), ...(now.length ? { now } : {}), ...(notes.length ? { notes: [...new Set(notes)] } : {}), url: artifactLink(a.id) });
+      const { results, left: kept } = await sendKeeping(a.id, ops);
+      const skipped = new Set(kept?.ids || []), done = [...given.keys()].filter((k) => !skipped.has(k));
+      notes.push(...results.map((r) => r.note).filter(Boolean), ...unfit(after, done));
+      const now = done.filter((k) => spots.some((o) => o.id === k) || sized.includes(k)).map((k) => { const bx = boxOf(after.items[k], k); return { id: k, page: pageOfItem(after, after.items[k]), x: bx.x, y: bx.y, w: Math.round(bx.w), h: Math.round(bx.h) }; });
+      return lines({ updated: done, ...(kept ? { notWritten: { ids: kept.ids, why: "somebody changed them since you looked: left as they left them; read the board and send yours again if it should still go", now: kept.now } } : {}), ...(moved.size ? { movedWithSection: [...moved] } : {}), ...(now.length ? { now } : {}), ...(notes.length ? { notes: [...new Set(notes)] } : {}), url: artifactLink(a.id) });
     },
 
     async remove_items({ id: aid, ids }) {

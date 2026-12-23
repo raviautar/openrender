@@ -180,3 +180,21 @@ test("an agent's row under the data that makes a person's total grow goes throug
   assert.match(said, /Row 6 is under the data, so these take it in now: Sheet1!E1/);
   assert.equal((await me.call("GET", `${me.at(id)}/sheet`)).sheets.s1.cells.E1.f, "=SUM(B2:B6)");
 });
+
+test("update_items on many while a person moves one of them: the rest is written, that one stays where the person left it and is named", async () => {
+  const P = people(S), { me } = P, A = P.agent();
+  const id = await me.make("whiteboard", "Sorting");
+  const sticky = (x, text) => ({ kind: "sticky", x, y: 0, w: 180, h: 180, text });
+  await me.board(id, { op: "item.add", id: "a", item: sticky(0, "Coffee") }, { op: "item.add", id: "b", item: sticky(300, "Plugs") }, { op: "item.add", id: "c", item: sticky(600, "Hours") });
+  await A.run("get_whiteboard", { id });
+  await me.board(id, { op: "item.update", id: "b", set: { x: 2000, y: 900 } });      // the colleague's move
+  const said = await A.run("update_items", { id, items: [{ id: "a", x: 0, y: 500 }, { id: "b", x: 300, y: 500 }, { id: "c", x: 600, y: 500 }] });
+  const out = JSON.parse(said), b = (await me.call("GET", `/api/artifacts/${id}/board`)).board;
+  assert.deepEqual(out.updated, ["a", "c"]);
+  assert.deepEqual(out.notWritten.ids, ["b"]);
+  assert.match(out.notWritten.now.join(" "), /Plugs.*place across: 2000/);
+  assert.deepEqual([b.items.a.y, b.items.b.x, b.items.b.y, b.items.c.y], [500, 2000, 900, 500], "hers kept, the rest moved");
+  // only one, and that one hers: refused as before, with confirm
+  await me.board(id, { op: "item.update", id: "c", set: { x: 50 } });
+  await assert.rejects(A.run("update_items", { id, items: [{ id: "c", x: 600 }] }), /somebody else put there/);
+});
