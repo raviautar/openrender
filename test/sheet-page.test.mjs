@@ -518,6 +518,20 @@ test("a column chart of picked columns whose labels come back (four regions a mo
   await done();
 });
 
+test("Escape in the chart panel's Type list leaves the list and keeps the panel; once more closes it", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["North", 10], ["South", 20]] }]);
+  hooks.X.side.addChart("bar", { r1: 0, c1: 0, r2: 2, c2: 1 });
+  await until(() => document.querySelector(".sx-chart"), 5000);
+  document.querySelector(".sx-chart")._listeners.get("dblclick").forEach((fn) => fn({ stopPropagation() {} }));
+  const panel = document.querySelector(".sx-chartset"), list = panel.querySelector('select[name="type"]');
+  const esc = (target) => panel._listeners.get("keydown").forEach((fn) => fn({ key: "Escape", target, stopPropagation() {}, preventDefault() {} }));
+  esc(list);
+  assert.ok(document.querySelector(".sx-chartset"), "the panel stays");
+  esc(panel);
+  assert.equal(document.querySelector(".sx-chartset"), null);
+  await done();
+});
+
 test("a chart's Copy on an address that isn't secure says why nothing was copied, and offers the picture as a download", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["North", 10], ["South", 20]] }]);
   const was = window.isSecureContext;
