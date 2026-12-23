@@ -132,7 +132,7 @@ const OWN = [
 // Markdown from elsewhere: a README, an agent. saved: what it is after the first edit, where that isn't the same.
 const FOREIGN = [
   ["Title\n===\n\nSub\n---\n\ntext\n", "# Title\n\n## Sub\n\ntext\n"], ["Two lines\nof title\n=====\n", "# Two lines of title\n"], ["A sentence that ends.\n---\nmore\n", "A sentence that ends.\n\n---\n\nmore\n"],
-  ["* a\n* b\n    * c\n+ d\n", "- a\n- b\n  - c\n- d\n"], ["3) three\n4) four\n", "3. three\n4. four\n"], ["~~~py\nx = 1\n~~~\n", "```py\nx = 1\n```\n"], ["~~~ a`b\nx\n~~~\n", "~~~a `b\nx\n~~~\n"],
+  ["* a\n* b\n    * c\n+ d\n", "- a\n- b\n  - c\n- d\n"], ["3) three\n4) four\n"], ["~~~py\nx = 1\n~~~\n", "```py\nx = 1\n```\n"], ["~~~ a`b\nx\n~~~\n", "~~~a `b\nx\n~~~\n"],
   ["See [the docs][d] and [d][], [d].\n\n[d]: https://e.com/docs (The docs)\n"], ["[a]: x\n[b]: y 'T'\nwords after\n", "[a]: x\n[b]: y 'T'\nwords after\n"],
   ["> a\n> > b\n> > > c\n>\n> back\n"], ["> - a\n>   - b\n>\n> ```js\n> x = '> y';\n>\n>   z\n> ```\n>\n> # Head\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n"], ["> **Note**\n> This is a note\n", "> **Note** This is a note\n"],
   ["> [!IMPORTANT]\n> 1. a\n> 2. b\n>\n> after\n", "> [!important]\n> 1. a\n> 2. b\n>\n> after\n"], ["> [!DANGER]\n> x\n", "> [!DANGER] x\n"],

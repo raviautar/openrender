@@ -140,7 +140,7 @@ export function createEditor(root, opts = {}) {
     if (r.font) { st.push(`font-family:${cssFont(r.font)}`); data.push(`data-font="${escHtml(r.font)}"`); }
     if (r.size) { st.push(`font-size:${Number(r.size)}pt`); data.push(`data-size="${Number(r.size)}"`); }
     if (data.length) h = `<span ${data.join(" ")} style="${escHtml(st.join(";"))}">${h}</span>`;
-    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}" data-lt="${escHtml(r.tip)}"` : ""}>${h}</a>`;
+    if (r.link && safeHref(r.link)) h = `<a href="${escHtml(r.link)}" data-href="${escHtml(r.link)}"${r.tip ? ` title="${escHtml(r.tip)}" data-lt="${escHtml(r.tip)}"` : ""}${r.ref ? ` data-ref="${escHtml(r.ref)}"` : ""}>${h}</a>`;
     else if (r.link) h = `<span data-off="${escHtml(r.link)}"${r.tip ? ` data-lt="${escHtml(r.tip)}"` : ""} title="${escHtml(r.link.slice(0, 200))}">${h}</span>`;   // kept, not a link here
     if (r.md) h = `<span data-md="1">${h}</span>`;     // words kept exactly as they were written (doc-md.js)
     return h;
@@ -354,7 +354,7 @@ export function createEditor(root, opts = {}) {
   function numberAll() {
     E.fnNum = noteNumbers(E.blocks);
     E.numLabels = new Map();          // a numbered item's label by block id, for blocks drawn outside the page too
-    const count = [], prevType = [];
+    const count = [], prevType = [], parens = [];      // parens: a list numbered 1) 2) (from a Markdown file)
     for (const b of E.blocks) {
       const lvl = b.indent || 0;
       // A paragraph under an item (indented) doesn't end the list above it; anything else does.
@@ -362,9 +362,9 @@ export function createEditor(root, opts = {}) {
       if (!LIST_TYPES.includes(b.type) && b.type !== "toggle") { count.length = 0; prevType.length = 0; continue; }
       count.length = lvl + 1; prevType.length = lvl + 1;
       if (b.type === "number") {
-        if (prevType[lvl] !== "number") count[lvl] = (b.start ?? 1) - 1;
+        if (prevType[lvl] !== "number") { count[lvl] = (b.start ?? 1) - 1; parens[lvl] = !!b.paren; }
         count[lvl] = (count[lvl] || 0) + 1;
-        const label = numLabel(count[lvl], lvl);
+        const label = parens[lvl] ? numLabel(count[lvl], lvl).replace(/\.$/, ")") : numLabel(count[lvl], lvl);
         E.numLabels.set(b.id, label);
         const mk = E.els.get(b.id)?.querySelector(":scope > .mk.num");
         if (mk && mk.textContent !== label) mk.textContent = label;
@@ -488,7 +488,7 @@ export function createEditor(root, opts = {}) {
           case "DEL": if (!c.classList.contains("sg")) k.s = true; break;
           case "CODE": k.code = true; break;
           // A bare address drawn as a link (data-bare) stays plain words in the saved doc.
-          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) { k.link = c.dataset.href || c.getAttribute("href"); if (c.dataset.lt) k.tip = c.dataset.lt; } break;
+          case "A": if (!c.dataset.bare && (c.dataset.href || c.getAttribute("href"))) { k.link = c.dataset.href || c.getAttribute("href"); if (c.dataset.lt) k.tip = c.dataset.lt; if (c.dataset.ref) k.ref = c.dataset.ref; } break;
           case "DIV": case "P": if (out.length && c.previousSibling) pushRun(out, { ...m, text: "\n" }); break;
         }
         if (c.dataset.off) { k.link = c.dataset.off; if (c.dataset.lt) k.tip = c.dataset.lt; }

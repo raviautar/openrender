@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A Markdown file's reference links ([text][ref], [ref][], [ref] with a [ref]: definition) are links in the doc, the HTML and the PDF, and are written back as the file wrote them; a list numbered 1) 2) stays numbered that way, also after an edit.
 - A comment can go on a table's row in a doc: select words in a cell and Comment; the row is marked like commented words, its card sits beside it, it follows the row when rows are put in above or a cell changes, and an agent is told it is on a table's row with the row's words. The Word file says it couldn't take such a comment.
 - A formula in a line of a doc ($B$, $E_{\text{yes}}$) is drawn in the page, the HTML and the PDF and is Word's own equation, both ways; a click on it opens its LaTeX to change; prices stay words ($5 and $10), a wrong one stays readable in red.
 - A Markdown file's &copy;, &mdash;, &euro; and the other named signs read as the signs; a sum with no limits comes back from Word as \sum, not ∑.

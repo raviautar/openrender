@@ -45,7 +45,13 @@ import { artType, isArt, ART_LANG, artWords, artHtml, PAPER_CAP } from "./doc-ar
 
 const MARKS = ["b", "i", "s", "u"];
 const SPAN = ["color", "bg", "font", "size"];
-const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "color", "bg", "font", "size", "md"];
+const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "ref", "color", "bg", "font", "size", "md"];
+// A reference link's definitions ([d]: https://…) while a doc is read: a [text][d], [text][] or [d] whose label has one
+// is a link. Its run keeps ref, how it was written ("][d]", "][]" or "]", a line, then the address it meant), so it is
+// written back the same while it goes where it went.
+let REFS = null;
+const refLabel = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
+const LINK_DEF = /^ {0,3}\[((?:[^\]\\]|\\.){1,200})\]:[ \t]*<?([^\s<>]+)>?(?:[ \t]+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?[ \t]*$/;
 const BLOCK_ATTRS = ["align", "spacing", "indent"];
 const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -629,6 +635,17 @@ function parseSeg(s, ctx, out) {
             continue;
           }
         }
+        if (REFS && inner && !s.startsWith("[[", i)) {
+          let close = null, label = inner;
+          if (s[e + 1] === "[") { const e2 = s.indexOf("]", e + 2); if (e2 > 0 && !s.slice(e + 2, e2).includes("[")) { close = s.slice(e, e2 + 1); label = s.slice(e + 2, e2) || inner; } }
+          else if (s[e + 1] !== "(" && s[e + 1] !== ":" && s[e + 1] !== "{") close = "]";
+          const def = close && REFS.get(refLabel(label));
+          if (def && !runsScript(def.url)) {
+            inside(inner, { link: def.url, ...(def.title ? { tip: def.title } : {}), ref: `${close}\n${def.url}` });
+            i = e + close.length;
+            continue;
+          }
+        }
         if (s[e + 1] === "{") {
           const ce = nextBrace(e + 2);
           const attrs = ce > 0 ? parseAttrs(s.slice(e + 2, ce), SPAN) : null;
@@ -680,7 +697,7 @@ const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
 const spanKey = (r) => SPAN.map((k) => (r[k] != null ? `${k}=${r[k]}` : "")).join("|").replace(/^\|+$/, "");
 function wraps(r) {
   const out = [];
-  if (r.link) out.push({ k: "link", id: `link ${r.link}\n${r.tip ?? ""}` });
+  if (r.link) out.push({ k: "link", id: `link ${r.link}\n${r.tip ?? ""}\n${r.ref ?? ""}` });
   const sp = spanKey(r);
   if (sp) out.push({ k: "span", id: "span " + sp });
   for (const m of MARKS) if (r[m]) out.push({ k: m, id: m });
@@ -782,6 +799,12 @@ function codeSpan(t) {
 }
 
 // An address inside the ( ) of a link or a picture, and the words it shows on hover.
+// A reference link as it was written, while it still goes where it went: "][d]", "][]" or "]".
+function refClose(r) {
+  if (typeof r.ref !== "string") return null;
+  const k = r.ref.indexOf("\n"), close = r.ref.slice(0, k), url = r.ref.slice(k + 1);
+  return k > 0 && url === r.link && /^\](?:\[[^\]\n]*\])?$/.test(close) ? close : null;
+}
 function targetMd(url, { title, dim } = {}) {
   const u = String(url).replace(/\\/g, "\\\\").replace(/\n/g, "%0A");
   return (/[\s()<>]/.test(u) ? `<${u.replace(/[<>]/g, "\\$&")}>` : u) + (title ? ` "${String(title).replace(/["\\]/g, "\\$&").replace(/\s*\n\s*/g, " ")}"` : "") + (dim ? ` ${dim}` : "");
@@ -890,7 +913,7 @@ function writeRuns(runs, opts) {
       if (w.bare) continue;
       // ([^1] would be a footnote, whatever comes after it.)
       if (w.k === "link" || w.k === "span") out = out.replace(/\[(?=\^[A-Za-z0-9_-]{1,32}$)/, "[\\");
-      out += w.k === "link" ? `](${targetMd(of.link, { title: of.tip })})` : w.k === "span" ? `]{${attrText(of, SPAN)}}` : w.html ? "</i>" : CLOSE[w.k];
+      out += w.k === "link" ? refClose(of) ?? `](${targetMd(of.link, { title: of.tip })})` : w.k === "span" ? `]{${attrText(of, SPAN)}}` : w.html ? "</i>" : CLOSE[w.k];
     }
     if (k === runs.length) break;
     const r = runs[k];
@@ -1050,7 +1073,11 @@ export function parseDoc(md) {
   }
   const blocks = [];
   const at = frontMatter(lines, blocks);
-  return blocks.concat(parseLines(lines, at, lines.length, 0, true));
+  const defs = new Map();
+  for (const l of lines) { const m = l.includes("]:") && LINK_DEF.exec(l); if (m && !defs.has(refLabel(m[1]))) defs.set(refLabel(m[1]), { url: m[2], title: m[3] ?? m[4] ?? m[5] ?? null }); }
+  const was = REFS;
+  REFS = defs.size ? defs : null;
+  try { return blocks.concat(parseLines(lines, at, lines.length, 0, true)); } finally { REFS = was; }
 }
 
 // Settings at the very top of a file (--- title: x ---, or +++ for TOML) are a code block that is written back between
@@ -1214,6 +1241,7 @@ function parseLines(lines, from, to, base, top) {
       const had = counts[depth];
       if (type === "number") {
         const n = parseInt(m[2], 10);
+        if (m[2].endsWith(")")) b.paren = true;
         if (had?.kind === "number") had.n++;
         else { counts[depth] = { kind: type, n }; if (n !== 1) b.start = n; }
       } else counts[depth] = { kind: type };
@@ -1542,8 +1570,8 @@ const inlineText = (runs) => serializeInline(runs || []);
 
 // One block on its own (lists start at 1), at an indent relative to base. Words kept as they were written are escaped
 // instead when they'd no longer read back as the same block (its words changed around them).
-export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
-  const text = writeBlock(b, { rel, number, lead });
+export function serializeBlock(b, { rel = 0, number = 1, lead = "", paren = false } = {}) {
+  const text = writeBlock(b, { rel, number, lead, paren });
   if (!b.inl?.some((r) => r.md)) return text;
   const alone = writeBlock(b, { rel: 0, number: 1, lead: "" });
   const back = parseDoc(b.type === "toggle" ? alone + "\n\n</details>" : alone);
@@ -1552,7 +1580,7 @@ export function serializeBlock(b, { rel = 0, number = 1, lead = "" } = {}) {
   return same ? text : writeBlock({ ...b, inl: plainly(b.inl) }, { rel, number, lead });
 }
 
-function writeBlock(b, { rel, number, lead }) {
+function writeBlock(b, { rel, number, lead, paren = false }) {
   // (bare: for a reader that knows only plain Markdown, so no settings: plainMarkdown in doc-text.js.)
   const tail = (extra) => (b.bare ? "" : attrTail(b, extra));
   switch (b.type) {
@@ -1567,7 +1595,7 @@ function writeBlock(b, { rel, number, lead }) {
       return t + tail(rel > 0 ? { indent: rel } : {});
     }
     case "bullet": case "number": case "check": {
-      const marker = b.type === "number" ? `${number}.` : "-";
+      const marker = b.type === "number" ? `${number}${paren || b.paren ? ")" : "."}` : "-";
       const pad = lead + " ".repeat(marker.length + 1);
       let t = guardEnd(guardStart(guarded(b.inl)));
       if (/^-[- ]*$/.test(t) && b.type === "bullet") t = "\\" + t;       // (- -- would be a line across the page)
@@ -1646,7 +1674,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
   let stack = [];       // the content columns of the list items above, by level
   let num = [];         // the next number per level
   let kinds = [];       // the list type last seen per level
-  let renum = [];       // per level: the list's first number changed, so its items write their numbers again
+  let renum = [], parens = [];       // per level: the list's first number changed, so its items write their numbers again
   for (let i = from; i < to; i++) {
     const b = blocks[i];
     const rel = Math.max(0, (b.indent || 0) - base);
@@ -1688,8 +1716,9 @@ function serBlocks(blocks, from, to, base, parts, top) {
       num = num.slice(0, lvl + 1);
       kinds = kinds.slice(0, lvl + 1);
       renum = renum.slice(0, lvl + 1);
+      parens = parens.slice(0, lvl + 1);
       const first = b.type === "number" && (kinds[lvl] !== "number" || num[lvl] == null);
-      if (first) num[lvl] = b.start ?? 1;
+      if (first) { num[lvl] = b.start ?? 1; parens[lvl] = !!b.paren; }
       // A list of another kind (bulleted, numbered, checklist) right after one starts after a blank line, so the
       // Markdown keeps them apart as the editor does.
       // (So does a list that starts at 1000 or more: right under words, 1986. is a year.)
@@ -1703,7 +1732,7 @@ function serBlocks(blocks, from, to, base, parts, top) {
       const reuse = top && b.raw && !b.dirty && lvl === rel && indentOf(b.raw) >= lead.length && !(indentOf(b.raw) >= under)
         && !(b.type === "number" && (first || renum[lvl]) && parseInt(b.raw.trimStart(), 10) !== n);
       if (first) renum[lvl] = !!b.raw && parseInt(b.raw.trimStart(), 10) !== n;
-      const text = reuse ? b.raw : serializeBlock(b, { rel, number: n, lead });
+      const text = reuse ? b.raw : serializeBlock(b, { rel, number: n, lead, paren: b.type === "number" && !!parens[lvl] });
       if (b.type === "number") num[lvl] = n + 1;
       const lm = LIST_RE.exec(text.split("\n")[0]);
       // The item's words start where the parser reads them: after the marker and its spaces (Pandoc writes "1.  a").
@@ -1896,7 +1925,7 @@ function htmlRange(blocks, from, to, base, ctx) {
         const at = lists.length - 1, from = tag === "ol" ? (counts[at]?.tag === "ol" ? counts[at].n + 1 : lists.length === lvl ? b.start ?? 1 : 1) : 1;
         // A level opened only to hold a deeper item keeps the count it had (a numbered list goes on after it).
         if (at === lvl - 1 || !counts[at]) counts[at] = { tag, n: from - 1 };
-        out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : ""}${dirOf(b.inl)}${from !== 1 ? ` start="${from}"` : ""}>`);
+        out.push(`<${tag.split(".")[0]}${b.type === "check" ? ' class="checks"' : tag === "ol" && b.paren ? ' class="paren"' : ""}${dirOf(b.inl)}${from !== 1 ? ` start="${from}"` : ""}>`);
       }
       counts.length = lvl; counts[lvl - 1].n++;
       closeItem(lvl);
@@ -1992,7 +2021,7 @@ code{font:0.92em ui-monospace,Menlo,Consolas,monospace;background:#f1f2f5;paddin
 table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #d8dde6;padding:6px 9px;text-align:start;vertical-align:top}
 .long{overflow-wrap:anywhere}th{background:#f3f5f8;font-weight:600}table.borders-rows th,table.borders-rows td{border-width:0 0 1px}table.borders-none th,table.borders-none td{border:0}
 hr{border:0;border-top:1px solid #d8dde6;margin:18px 0}img,video{max-width:100%;border-radius:6px}figure{margin:12px 0}figure.art{break-inside:avoid;margin:16px auto}figure.art>svg,figure.art>img{display:block;width:100%;height:auto;margin:0 auto;border-radius:0}figure.art.diagram>img{width:auto;max-width:100%}figure.art.diagram[style]>img{width:100%}figcaption{margin-top:6px;color:#5b6472;font-size:9.5pt;text-align:center}a>img,p img,li img,td img,th img{vertical-align:middle}h1,h2,h3,h4,h5,h6,table,pre,hr,blockquote,.callout{clear:both}
-ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done>span{color:#4f5666;text-decoration:line-through}
+ol.paren>li::marker{content:counter(list-item) ") "}ul.checks{list-style:none;padding-left:4px}ul.checks ul.checks{padding-left:24px}li.done>span{color:#4f5666;text-decoration:line-through}
 ol ol{list-style-type:lower-alpha}ol ol ol{list-style-type:lower-roman}ol ol ol ol{list-style-type:decimal}.footnote{font-size:9.5pt;color:#4a5468}
 nav.toc{margin:10px 0;padding:4px 0 4px 12px;border-left:2px solid #e3e7ee}nav.toc ul{list-style:none;padding:0;margin:0}nav.toc .l2{padding-left:16px}nav.toc .l3{padding-left:32px}nav.toc .l4,nav.toc .l5,nav.toc .l6{padding-left:48px}nav.toc a{color:#4a5468;text-decoration:none}nav.toc.paged a{display:flex;align-items:baseline}nav.toc.paged a::after{content:"";flex:1;order:1;border-bottom:1px dotted #aab1bd;margin:0 6px}nav.toc .toc-pg{order:2;font-variant-numeric:tabular-nums}
 details{margin:6px 0}summary{cursor:pointer}a{color:#2a52c2}.back{text-decoration:none}details.nums{margin:6px 0 0;font-size:10pt}details.nums summary{color:#4a5468}details.nums table{width:auto;min-width:50%;margin:6px 0}time,.select{background:#eef1f6;border-radius:4px;padding:0 4px}
