@@ -1046,7 +1046,8 @@ export async function startDoc(A, ctx) {
 
   // The title menu, as on Claude: when, Version history, Export, Edit and View, Pin, Rename, Duplicate, Refresh,
   // Details (with our Copy link and Open chat), Delete.
-  const touchScreen = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
+  // (A function, not a const: this part of startDoc comes after its return, and the outline asks it too.)
+  function touchScreen() { return matchMedia("(hover: none) and (pointer: coarse)").matches; }
   function moreMenu(anchor, H) {
     const n = E.words().words;
     const items = [

@@ -74,6 +74,7 @@ class Element0 extends Node0 {
     this.dataset = new Proxy({}, {
       get: (_, k) => el.getAttribute("data-" + String(k).replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())) ?? undefined,
       set: (_, k, v) => { el.setAttribute("data-" + String(k).replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()), v); return true; },
+      deleteProperty: (_, k) => { el.removeAttribute("data-" + String(k).replace(/[A-Z]/g, (m) => "-" + m.toLowerCase())); return true; },
     });
     this._listeners = new Map();
   }

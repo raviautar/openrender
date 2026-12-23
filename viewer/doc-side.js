@@ -221,7 +221,10 @@ export function initDocSide(ctx) {
       const at = near || findAgain(was, blocks, want);
       // (Gone: where it was is kept, so Undo brings it back and it doesn't take to the same words elsewhere.)
       if (!at) { places.push({ kind: "thread", id: t.id, bid: null }); continue; }
-      const quote = (near ? near.moved : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      // Followed here to lines that now stand higher or lower (lines put in or taken out above it): its saved place
+      // goes along too, or a reload takes the same words in the line where it used to be.
+      const shifted = near && (want.hint !== at.bi || (want.to && want.to.hint !== at.bi2));
+      const quote = (near ? near.moved || shifted : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
       const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
       lastAt.set(t.id, { ...spotOf(blocks, at, lines ||= linesOf(blocks)), quote, orig: near ? was.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);
@@ -562,6 +565,12 @@ export function initDocSide(ctx) {
   }
 
   // Back to writing: the caret right after a comment's words (or where it was), in the doc.
+  // After a wait for the server: the focus is nowhere the person put it (on the page itself, or still on the card that
+  // was acted on), so it may go back to the doc. Typing on in the doc or in another box is left alone.
+  function focusIsFree(from = null) {
+    const a = document.activeElement;
+    return !a || a === document.body || (from && a === from) || (!E.root.contains(a) && a !== E.root && margin.contains(a) && !a.matches?.("textarea, input"));
+  }
   function backToDoc(tid) {
     const t = tid && threads.thread(tid);
     const at = t && t.anchor?.tab === ctx.tab() && places.some((p) => p.id === tid && p.bid) ? locateSpan(E.blocks, t.anchor) : null;
@@ -611,11 +620,13 @@ export function initDocSide(ctx) {
     renderPanel();
   }
   function resolveThread(tid, { back = true } = {}) {
+    const from = document.activeElement;
     threads.resolve(tid, true).then(() => {
       if (S.active?.id === tid) S.active = null;
+      const free = focusIsFree(from);
       refresh();
       renderPanel();
-      if (back) backToDoc(tid);
+      if (back && free) backToDoc(tid);
       toast("Resolved", { ms: 6000, action: { label: "Undo", onClick: () => threads.resolve(tid, false).then(() => { refresh(); renderPanel(); }).catch((er) => toast(er.message, { error: true })) } });
     }).catch((er) => toast(er.message, { error: true }));
   }
@@ -670,16 +681,25 @@ export function initDocSide(ctx) {
       }
       store.set("posting", { anchor, tab, text });          // until it has arrived
       S.draft = null;
+      // The typing goes back to the doc at once, right after the words, not when the server answers: someone who
+      // clicked into the doc and typed on meanwhile would have the caret taken from under their fingers.
+      const at = tab === ctx.tab() ? locateSpan(E.blocks, anchor) : null;
+      if (touchOnly()) document.activeElement?.blur?.();
+      else { E.root.focus({ preventScroll: true }); if (at) E.caret(E.blocks[at.bi2].id, at.end); }
       try {
         const t = await threads.create({ text, anchor: { tab, ...anchor }, page: tab });
         store.set("posting", null);
         S.active = { kind: "thread", id: t.id };
         refresh();
-        // The card stays open to show it is posted; the typing goes back to the doc, right after the words.
-        backToDoc(t.id);
+        // The card stays open to show it is posted. The caret stays where the person has it now.
+        if (focusIsFree()) backToDoc(t.id);
         toast("Comment added");
         return;
-      } catch (er) { S.draft = d; store.set("posting", null); toast(er.message, { error: true }); }
+      } catch (er) {
+        // Not posted: its words stay, as a draft card that doesn't pull the typing out of the doc.
+        S.draft = { ...d, kept: true }; store.set("posting", null);
+        toast(`The comment wasn't posted (${er.message}). It is kept as a draft: click it to try again.`, { error: true });
+      }
       refresh();
     };
     ta.addEventListener("keydown", (e) => {
