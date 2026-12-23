@@ -350,6 +350,12 @@ test("open_url: a hash the page reads, for a part that is there", async () => {
 test("export_artifact: parts by their names, and nothing given is dropped", async () => {
   const { id } = await design(), path = out + "/";
   assert.match(await T.call("export_artifact", { id, format: "html", board: "Home", path }), /Saved /);
+  // A path that isn't there and has no extension is the file's name, and the answer says how to get a folder.
+  const named = await T.call("export_artifact", { id, format: "html", board: "Home", path: out + "/site" });
+  assert.match(named, new RegExp(`Saved "[^"]+" as ${out}/site\\.html`));
+  assert.match(named, /"site" was taken as the file's name; a path ending in \/ is made as a folder\./);
+  assert.match(await T.call("export_artifact", { id, format: "html", board: "Home", path: out + "/pages/" }), new RegExp(`as ${out}/pages/`));
+  assert.doesNotMatch(await T.call("export_artifact", { id, format: "html", board: "Home", path: out + "/pages" }), /taken as the file's name/);
   await refused("export_artifact", { id, format: "html", board: "Nope", path }, /no board "Nope".*There are Home/);
   await refused("export_artifact", { id, format: "png", boards: ["Home", "Nope"], path }, /no board "Nope"/);
   await refused("export_artifact", { id, format: "html", boards: ["Home"], path }, /boards goes with png, not html/);

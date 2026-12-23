@@ -57,7 +57,7 @@ export const FILE_TOOLS = [
       board: { type: "string" }, boards: { type: "array", items: { type: "string" }, description: "PNGs in a .zip." }, tab: { type: "string" }, page: { type: "string" }, slide: { type: "string" }, time: str("Seconds."),
       fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx." },
       source: str("csv: the dataset."), sheet: { type: "string" }, view: { type: "string" },
-      path: str("Else Downloads; nothing is written over."),
+      path: str("A folder, or a file name (a new folder ends in /); else Downloads. Nothing is written over."),
     }, ["id"]),
     reads: { format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())] } },
   },
@@ -204,7 +204,8 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         const r = await getExport(client.call, a, x, { ms: 600000 });
         let at;
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
-        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
+        const asName = to && !/[\/\\]$/.test(to) && !path.extname(String(to)) && path.dirname(at) !== path.resolve(String(to).replace(/^~(?=$|\/)/, os.homedir()));
+        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
       },
       async import_file({ path: from, title, name, content, base64, ...more }) {
         const file = { path: from, name, content, base64 };
