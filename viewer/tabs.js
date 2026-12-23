@@ -188,10 +188,12 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
     })().finally(() => { busy = null; if (again) { again = false; look(); } });
     return busy;
   }
+  const rowHere = () => document.body.classList.contains("has-tabs-page");
   function show(k, j) {
     const el = j.el ||= holder().appendChild(document.createElement("div"));
     el.className = "made-line";
-    const auto = autoOpen(), last = j.made.at(-1);
+    // put in tabs by themselves only where there is a row: on the home page they wait for Open
+    const auto = autoOpen() && rowHere(), last = j.made.at(-1);
     el.innerHTML = `<span class="type-ink" data-type="${esc(last.type)}">${icon(TYPES[last.type] ? last.type : "copy", 14)}</span>
       <span class="made-says" title="${esc(lineOf(j.made))}">${esc(lineOf(j.made))}${auto ? `<span class="made-where">, in a tab</span>` : ""}</span>
       ${auto ? "" : `<button type="button" class="made-open">Open</button>`}
@@ -199,16 +201,25 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
       <button type="button" class="made-x icon-btn" aria-label="Don't tell me about this job again">${icon("x", 12)}</button>`;
     el.querySelector(".made-open")?.addEventListener("click", (e) => {
       const list = j.made.filter((a) => a.url);
-      gone(k);
+      if (!(e.metaKey || e.ctrlKey) || rowHere()) gone(k);
       if (!list.length) return;
       save(beside(load(), list));
-      if (e.metaKey || e.ctrlKey) { draw(); return; }
+      if (e.metaKey || e.ctrlKey) {
+        if (rowHere()) draw();
+        else window.open(list.at(-1).url, "_blank");     // the home page has no row: a browser tab of its own
+        return;
+      }
       location.href = list.at(-1).url;
     });
     // Dismissed: not again for this job, as long as this browser tab is open
     el.querySelector(".made-x").addEventListener("click", () => { write(sessionStorage, QUIET, [...read(sessionStorage, QUIET, []), k].slice(-50)); gone(k); });
     el.querySelector(".made-more").addEventListener("click", (e) => openMenu(e.currentTarget, [
-      { label: "Open new ones by themselves", desc: "In a tab behind the page you're on", checked: autoOpen(), onSelect: () => { setAuto(!autoOpen()); for (const [kk, jj] of jobs) show(kk, jj); } },
+      { label: "Open new ones by themselves", desc: "In a tab behind the page you're on", checked: autoOpen(), onSelect: () => {
+        setAuto(!autoOpen());
+        // these too, not only the next ones
+        if (autoOpen() && rowHere()) { save(beside(load(), j.made.filter((a) => a.url))); draw(); }
+        for (const [kk, jj] of jobs) show(kk, jj);
+      } },
       ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: `<span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 16)}</span>`, hint: oneOf(a), onSelect: () => openRender(a) })),
     ], { align: "right" }));
     // it goes by itself a while after the job's last new one
@@ -314,7 +325,7 @@ function dragStart(e) {
 
 // "3 more from this job": the others its job made that aren't tabs (and on a phone, where there is no row, the other
 // tabs too), quietly beside the title; its list opens one (Cmd: beside), or all of them in tabs.
-let mates = [], moreBtn = null;
+let mates = [], moreBtn = null, saying = null;
 function drawMore() {
   const s = load(), open = new Set(s.list.map((t) => t.id));
   const job = mates.filter((t) => !open.has(t.id));
@@ -339,9 +350,13 @@ function drawMore() {
     });
     wrap.append(moreBtn);
   }
+  // with a row, at its end, out of the bar; else beside the title, on a phone under it
+  const inRow = !phone() && document.querySelector(".tabs-row");
+  if (inRow) inRow.append(moreBtn); else if (moreBtn.parentNode !== wrap) wrap.append(moreBtn);
+  moreBtn.classList.toggle("in-row", !!inRow);
   wrap.classList.toggle("has-more", phone());
   const fromJob = A?.session && others.every((t) => t.session === A.session);
-  moreBtn.textContent = `${others.length} more ${fromJob ? "from this job" : "open"}`;
+  moreBtn.textContent = saying && Date.now() < saying.until ? saying.text : `${others.length} more ${fromJob ? "from this job" : "open"}`;
 }
 
 export function initTabs(a) {
@@ -366,6 +381,8 @@ export function initTabs(a) {
       // the job of this page: counted in "N more from this job"; on a phone every job's
       const mine = list.filter((x) => phone() || (a.session && x.session === a.session));
       if (mine.length) { mates = [...mates, ...mine.filter((x) => !mates.some((m) => m.id === x.id))]; drawMore(); }
+      // a phone has no line: for a while the words under the title say what is being made
+      if (phone() && mine.length && moreBtn) { saying = { text: lineOf(mine), until: Date.now() + LINE_MS }; drawMore(); setTimeout(drawMore, LINE_MS + 50); }
     },
   });
   tidy = (open) => line.tidy(open);
