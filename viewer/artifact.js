@@ -57,6 +57,7 @@ fetch("/api/info").then((r) => r.json()).then((i) => {
   for (const a of document.querySelectorAll("[data-home]")) a.setAttribute("href", HOME);
 }).catch(() => {});
 let design = null;       // the design or whiteboard module, once loaded
+let storageSoon = 0;     // a fresh look at what the render saved, after it changed
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
@@ -749,7 +750,8 @@ function onEvent(evt) {
   }
   if (evt.type === "comments") { threads?.onEvent(evt); return; }
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
-  if (evt.type === "runtime") { design?.onRuntime?.(evt); return; }
+  // What it saved changed: Details, Storage says the size as it is now, not as it was when the page opened.
+  if (evt.type === "runtime") { design?.onRuntime?.(evt); clearTimeout(storageSoon); storageSoon = setTimeout(() => loadStorage(id), 400); return; }
   if (evt.type === "agent") { live?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
