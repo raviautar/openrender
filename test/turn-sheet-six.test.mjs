@@ -100,6 +100,14 @@ test("stock of a shop by SKU: named by product, a price on a chart of its own, a
   assert.ok(!p.charts.join(" ").includes("SKU-"), p.charts.join(" | "));
 });
 
+test("months across with a Total column: the headline leads with the Total, which no chart adds in again", async () => {
+  const p = await read({ title: "Region sales", rows: [["Region", "Jan", "Feb", "Mar", "Total"], ["North", 50, 60, 70, "=SUM(B2:D2)"], ["South", 40, 45, 50, "=SUM(B3:D3)"], ["East", 30, 35, 60, "=SUM(B4:D4)"]] });
+  // by hand: North 180, South 135, East 125, together 440; North is 41% of it
+  assert.equal(p.lede, "Total comes to 440 in all. The highest is North, with 180.");
+  assert.deepEqual(p.tiles, ["Total 440 Highest: North, 41% of it", "Jan, total 120 Highest: North, 42% of it", "Feb, total 140 17% up on Jan", "Mar, total 180 29% up on Feb"]);
+  assert.ok(!p.charts.join(" ").includes("Total"), p.charts.join(" | "));
+});
+
 test("grades: marks out of ten for each subject are averaged, never added up into a share", async () => {
   const p = await read({ title: "Class 3B grades", rows: [["Student", "Maths", "English", "Science"], ["Ava", 7.5, 8, 6.5], ["Noah", 5.5, 6, 7], ["Mila", 9, 7.5, 8.5], ["Liam", 4.5, 6.5, 5], ["Zoe", 8, 9, 7.5], ["Finn", 6, 5.5, 6]] });
   // by hand: Maths 40.5 / 6 = 6.75, English 42.5 / 6 = 7.08, Science 40.5 / 6 = 6.75

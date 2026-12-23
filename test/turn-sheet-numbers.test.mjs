@@ -136,7 +136,8 @@ test("a typed total is known by its word and its sum, in English, Dutch and Germ
 test("a total over its rows, quarters among the months, and a total column beside its parts", async () => {
   for (const total of [600, "=SUM(B3:B5)"]) assert.equal(await lede(`Region|Sales / Total|${total} / North|100 / South|300 / East|200`), "Sales comes to 600 in all. The highest is South, with 300.");
   assert.equal((await turned("Month|Sales / Jan|1 / Feb|2 / Mar|3 / Q1|=SUM(B2:B4) / Apr|4 / May|5 / Jun|6 / Q2|=SUM(B6:B8) / Year|=B5+B9")).tiles[0], "Sales, total 21 Jun: 6, 20% up on May");
-  assert.equal(await lede("Winkel|Q1|Q2|Totaal / A|1|2|3 / B|4|5|9 / C|7|8|15"), "Q2 comes to 15 in all. The highest is C, with 8.");
+  // the periods' own Total leads (LOG Sheets 3), and stays out of the charts
+  assert.equal(await lede("Winkel|Q1|Q2|Totaal / A|1|2|3 / B|4|5|9 / C|7|8|15"), "Totaal comes to 27 in all. The highest is C, with 15.");
   assert.equal((await turned("Artikel|Aantal|Totaal / Pen|2|20 / Pad|5|10 / Ink|1|30")).tiles[1], "Totaal, total 60 Highest: Ink, 50% of it");
 });
 
