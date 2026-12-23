@@ -77,7 +77,7 @@ export const DOC_TOOLS = [
   },
   {
     name: "list_versions",
-    description: "An artifact's versions, newest first: when, who, what changed.",
+    description: "Versions, newest first: when, who, what changed; get_sheet reads one.",
     inputSchema: obj({ id }, ["id"]),
   },
   {
