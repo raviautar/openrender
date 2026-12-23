@@ -10,6 +10,7 @@ body.slides-mode.strip-off { --strip-w: 0px; }
 body.slides-mode.notes-off { --notes-h: 0px; }
 body.slides-mode.side-open { --right-w: 300px; }
 body.slides-mode.chat-open { --right-w: 370px; }
+body.slides-mode.vh-open { --right-w: 360px; }   /* Version history: the grid and the slide end where it starts */
 body.slides-mode.slides-grid { --strip-w: 0px; --notes-h: 0px; }
 
 body.slides-mode #stage, body.slides-mode #pins {
@@ -353,3 +354,6 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .layout-pop .layout-card { width: auto; min-width: 0; }
   .first-layouts { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* a phone: Version history covers the page, which stays as wide as the window under it */
+@media (max-width: 640px) { body.slides-mode.vh-open { --right-w: 0px; } }

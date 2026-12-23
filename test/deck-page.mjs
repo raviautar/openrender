@@ -211,6 +211,7 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   document.createElement = (t) => {
     const e = create(t);
     if (t === "iframe") slideFrame(page, e);
+    if (t === "dialog") { e.showModal = () => e.setAttribute("open", ""); e.close = () => { e.removeAttribute("open"); e.dispatchEvent(ev("close", { bubbles: false })); }; }
     if (t === "canvas") e.getContext = () => ({ measureText: (s) => ({ width: String(s).length * 7 }), drawImage() {}, fillRect() {} });
     return e;
   };

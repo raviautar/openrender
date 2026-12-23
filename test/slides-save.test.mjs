@@ -722,3 +722,30 @@ test("undo.removed writes only a slide's own file: no path, no other file, no ba
     assert.equal((await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "undo.removed", slide: { id: "x1", file: "slide-x1.html" }, html: "<p>x</p>" }] })).status, 200);
   } finally { await s.stop(); }
 });
+
+test("undo of a change on another slide shows that slide, then takes it back; Move to… takes a slide far by its number", async () => {
+  const p = await deck();
+  const f = await p.type([0], "Words on the first");
+  p.in(() => f.blur());
+  await onServer(p, "slide-a.html", /Words on the first/);
+  await until(() => p.deck.history.canUndo, "the typing to undo");
+  p.click(p.all(".strip-item .thumb")[2]);
+  await until(() => p.cur.id === "c", "on the third slide");
+  await p.undo();
+  assert.equal(p.cur.id, "a", "the slide the undo changes comes up");
+  await until(async () => !/Words on the first/.test(await p.file("slide-a.html")), "the words taken back");
+  // moved far with Move to… and a number, then the deck looked at elsewhere: undo shows the slide going back
+  p.click(p.all(".strip-item .strip-more")[2]);
+  await menuItem(p, "Move");
+  await menuItem(p, "Move to…");
+  const d = await until(() => p.$("dialog.oa-dialog"), "it asks where to");
+  d.querySelector("input").value = "1";
+  p.click(d.querySelectorAll("button")[1]);
+  await until(() => p.order === "c a b", "moved to the first place");
+  p.click(p.all(".strip-item .thumb")[2]);
+  await until(() => p.cur.id === "b", "on the last");
+  await p.undo();
+  await until(() => p.order === "a b c", "moved back");
+  assert.equal(p.cur.id, "c");
+  done(p);
+});
