@@ -22,6 +22,9 @@ export function shownCells(S, sid, rows, c1, c2, { value, engine }) {
   }));
 }
 
+// A word for a total, in English, Dutch or German: "Total", "Grand total", "Subtotaal Noord", "Gesamt".
+export const TOTAL = /(^|[^\p{L}])(?:(?:grand|sub|eind|end|gesamt|zwischen)[ -]?)?(totals?|totaal|totalen|totale|summen?|sum|som|gesamt|insgesamt|samen|zusammen)(?![\p{L}])/iu;
+
 // Does the first row of a block name what is under it? "yes": all text, over a column of numbers or dates. "maybe": all
 // text, over text. "no" for the rest. value(r, c): what a cell gives.
 export function headed(g, value) {

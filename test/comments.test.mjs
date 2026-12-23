@@ -291,7 +291,7 @@ fs.writeFileSync(shot, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   const none = await startServer({ browser: null, watch: false });
   try {
     const r = await (await fetch(`${none.url}/api/artifacts/demo/thumbs?page=a`)).json();
-    assert.deepEqual(r, { available: false, thumbs: {}, pending: 0 });
+    assert.deepEqual(r, { available: false, thumbs: {}, pending: 0, missing: [], left: 0 });
   } finally { await none.stop(); }
 });
 

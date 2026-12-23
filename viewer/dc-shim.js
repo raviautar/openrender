@@ -79,6 +79,16 @@
       if (t.attrs[k] == null) root.removeAttribute("data-" + k);
       else root.setAttribute("data-" + k, String(t.attrs[k]));
     }
+    // A deck on a design system with a display or heading face: its titles in that face. :where() so any font the
+    // deck itself gives a title still wins; decks made before have no such rule in their theme.css, so it is here.
+    var head = root.style.getPropertyValue("--font-heading"), st = document.querySelector("style[data-oa-heading]");
+    if (head && !st) {
+      st = document.createElement("style");
+      st.setAttribute("data-oa-heading", "");
+      st.textContent = ":where(.t-display, .t-h1, .t-h2, .t-h3) { font-family: var(--font-heading); }";
+      var h = document.head || root;
+      h.insertBefore(st, h.firstChild);
+    } else if (!head && st) st.remove();
   }
   try { setTweaks(window.__OPENRENDER_TWEAKS); } catch (e) {}
 
@@ -300,13 +310,34 @@
       if (decls.length) inherited.push({ tag: tagOf(a), decls: decls });
     }
     var attrs = {};
-    ["href", "src", "alt", "aria-label", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
+    ["href", "src", "alt", "aria-label", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape", "data-oa-chart"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
     return {
       path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el),
       text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,
       parent: p && p !== document.body ? { tag: tagOf(p), display: pcs.display, dir: pcs.flexDirection } : null,
-      inherited: inherited, attrs: attrs, kids: kids(el).length,
+      inherited: inherited, attrs: attrs, kids: kids(el).length, near: wordBoxes(el),
     };
+  }
+
+  // Where the words around an element are, a box per line: its tool bar keeps off them (inspect.js). An empty
+  // placeholder's grey words are its first line.
+  function wordBoxes(el) {
+    var out = [], most = 400, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n, range = document.createRange(), i, r;
+    while ((n = w.nextNode()) && out.length < most) {
+      var pe = n.parentElement;
+      if (!/\S/.test(n.nodeValue) || el.contains(n) || !pe || /^(SCRIPT|STYLE|TEMPLATE)$/.test(pe.tagName)) continue;
+      range.selectNodeContents(n);
+      var rs = range.getClientRects();
+      for (i = 0; i < rs.length && out.length < most; i++) if (rs[i].width && rs[i].height) out.push({ x: rs[i].left + scrollX, y: rs[i].top + scrollY, w: rs[i].width, h: rs[i].height });
+    }
+    var ph = document.querySelectorAll("[data-oa-placeholder]:empty");
+    for (i = 0; i < ph.length && out.length < most; i++) {
+      if (ph[i] === el || el.contains(ph[i]) || ph[i].contains(el)) continue;
+      r = rectOf(ph[i]);
+      var cs = getComputedStyle(ph[i]), line = (parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 16) * 1.3) + (parseFloat(cs.paddingTop) || 0);
+      if (r.w && r.h) out.push({ x: r.x, y: r.y, w: r.w, h: Math.min(r.h, line) });
+    }
+    return out;
   }
 
   // ---------- changing it live
@@ -390,6 +421,17 @@
   // softKeys: a phone's keyboard is up for the page (its keys come here as "type"); taking the focus from it would
   // drop the keyboard, so the words are typed in without it, also in the next bullet or cell Enter or Tab moves to.
   var softKeys = false;
+  // A tap in the words being typed (a phone, whose keyboard is the page's): the caret goes there, the typing goes on.
+  function caretTo(x, y) {
+    if (!editing || !document.caretRangeFromPoint) return false;
+    var c = document.caretRangeFromPoint(x, y);
+    if (!c || !editing.el.contains(c.startContainer)) return false;
+    c.collapse(true);
+    var s = getSelection();
+    s.removeAllRanges();
+    s.addRange(c);
+    return true;
+  }
   function edit(path, initial, point, since, end) {
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
@@ -680,6 +722,34 @@
   }
 
   // The deepest element at a point, an svg as a whole.
+  // The element whose words are these (a comment on them follows them, viewer/comments.js): the same words, else the
+  // most like them (half their words or more in common), the one nearest x, y of those. {found: its rect or null}.
+  function findWords(want, x, y) {
+    var norm = function (s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); };
+    var toks = function (s) { return s.split(/[^\p{L}\p{N}]+/u).filter(Boolean); };
+    var w = norm(want).slice(0, 400), wt = toks(w);
+    if (!w) return { found: null };
+    var like = function (t) {
+      if (t === w) return 1;
+      var tt = toks(t), have = {}, n = 0, i;
+      for (i = 0; i < wt.length; i++) have[wt[i]] = (have[wt[i]] || 0) + 1;
+      for (i = 0; i < tt.length; i++) if (have[tt[i]] > 0) { have[tt[i]]--; n++; }
+      return tt.length + wt.length ? (2 * n) / (tt.length + wt.length) : 0;
+    };
+    var best = null, all = document.body.querySelectorAll("*"), most = Math.min(all.length, MAX_NODES);
+    for (var i = 0; i < most; i++) {
+      var el = all[i];
+      if (SKIP[el.tagName.toUpperCase()] || el.ownerSVGElement || !(isLeaf(el) || /^(P|LI|H[1-6]|TD|TH|BLOCKQUOTE|FIGCAPTION)$/.test(el.tagName))) continue;
+      var t = norm(words(el, 600)).slice(0, 400);
+      if (!t) continue;
+      var s = like(t);
+      if (s < 0.5) continue;
+      var r = rectOf(el), d = Math.hypot(r.x - x, r.y - y);
+      if (!best || s > best.s + 1e-9 || (Math.abs(s - best.s) <= 1e-9 && d < best.d)) best = { s: s, d: d, r: r };
+    }
+    return { found: best ? best.r : null, same: !!best && best.s === 1 };
+  }
+
   function hit(x, y) {
     var el = document.elementFromPoint(x, y);
     if (!el || el === document.body || el === document.documentElement) return null;
@@ -717,6 +787,7 @@
         case "drawn": out = drawn(m.x, m.y); break;
         case "tree": out = tree(); break;
         case "info": out = info(m.path); break;
+        case "find": out = findWords(m.words, m.x, m.y); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
         case "words": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? words(el, 48) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
@@ -735,6 +806,7 @@
         case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
+        case "caret": out = caretTo(m.x, m.y); break;
         case "struct": out = struct(m.edits || []); break;
         case "drop": out = drop(m.x, m.y); break;
         case "table": out = table(m.path); break;

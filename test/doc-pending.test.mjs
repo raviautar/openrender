@@ -354,7 +354,7 @@ test("write_doc and edit_doc say what is still to come, and take fill", async ()
   const last = await run("edit_doc", { edits: [{ fill: "Risks", markdown: "Time." }, { fill: "Dates", markdown: "" }] });
   assert.equal("stillToCome" in last, false);
   await assert.rejects(handlers.edit_doc({ id, edits: [{ fill: "Dates", markdown: "x" }] }), /any more/);
-  const props = DOC_TOOLS.find((t) => t.name === "edit_doc").inputSchema.properties.edits.items.properties;
+  const props = DOC_TOOLS.find((t) => t.name === "edit_doc").reads.edits.items.properties;
   assert.ok(props.fill && props.markdown);
   assert.match(DOC_TOOLS.find((t) => t.name === "write_doc").description, /\[\[pending: /);
 });

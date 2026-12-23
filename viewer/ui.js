@@ -9,7 +9,8 @@ import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
 // A single-key shortcut (C, K, ], ⇧A): not shown while single-key shortcuts are off (keys.js), as the key does nothing then.
 const SINGLE_KEY = /^(?:⇧|Shift\+)?[A-Za-z[\]]$/;
-const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off");
+// A phone has no keys to press: no key hints in its menus (R, O, ⌘0), only words.
+const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off") && !((KEY_HINT.test(h) || SINGLE_KEY.test(h) || /^F\d{1,2}$/.test(h)) && touchOnly());
 
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
@@ -151,6 +152,7 @@ const P = {
   split: '<path d="M12 4v16"/><path d="M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4"/>',
   fit: '<path d="M4 6v12M20 6v12M7.5 12h9M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
   left: '<path d="m14 7.5-4.5 4.5 4.5 4.5"/>',
+  chart: '<path d="M4 4v16h16"/><path d="M8 16v-5M12 16V8M16 16v-7" stroke-width="2.4"/>',
   table: '<rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M4 10h16M4 14.5h16M10 5v14"/>',
   roundRect: '<rect x="4.5" y="6" width="15" height="12" rx="4"/>',
   diamond: '<path d="M12 4 20 12 12 20 4 12z"/>',
@@ -249,6 +251,7 @@ export const api = {
   restore: (trashId) => req("POST", `/api/trash/${enc(trashId)}/restore`),
   purge: (trashId) => req("DELETE", `/api/trash/${enc(trashId)}`),
   together: (id) => req("GET", `/api/artifacts/${enc(id)}/together`),
+  related: (id) => req("GET", `/api/artifacts/${enc(id)}/related`),
   opened: (id) => req("POST", `/api/artifacts/${enc(id)}/opened`),
   turnInto: (id, to, more = {}) => req("POST", `/api/artifacts/${enc(id)}/turn-into`, { ...more, to }),
 };
@@ -314,7 +317,10 @@ export function onEvents(handler, onReconnect = () => {}, onState = () => {}) {
     if (document.visibilityState === "hidden") hideTimer = setTimeout(shut, HIDDEN_MS);
     else { look(); open(); }
   });
-  open();
+  // A page opened in a tab that isn't shown (a link opened in the background) listens from when it is, and reads again
+  // then: until somebody looks at it, it neither holds a connection nor asks the server every few seconds.
+  if (document.visibilityState === "hidden") lost = true;
+  else open();
   return () => { stopped = true; clearInterval(looking); leaving(); };
 }
 
@@ -498,14 +504,21 @@ if (typeof window !== "undefined" && typeof innerWidth !== "undefined") { keyboa
 
 if (typeof window !== "undefined" && typeof document !== "undefined") { composedKeys(window); longPress(window); menuTakesPress(window); }
 
+// Safari on an iPhone or an iPad (which says it is a Mac, with a touch screen), not an app's own browser.
+export const iosSafari = (nav) => {
+  const ua = String(nav?.userAgent || "");
+  return (/iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && Number(nav?.maxTouchPoints) > 1)) && /Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|GSA\//.test(ua);
+};
+
 // The page itself never scrolls (each view scrolls inside), but with a phone keyboard up iOS scrolls it anyway to keep
 // the caret clear, and the fixed bars (title, Share, Comment) go off the top with it. That scroll is handed to the
 // scroller the caret is in, so the words stay where iOS put them and the bars stay.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  // iPhone Safari zooms the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a name),
-  // and the bars go off screen. maximum-scale stops that; iOS still lets a person pinch the page bigger.
-  // Safari itself only: an app's own browser (Gmail, Slack) would honour the limit and lose pinch zoom.
-  if (/iPhone|iPod/.test(navigator.userAgent) && /Safari\//.test(navigator.userAgent) && !/CriOS|FxiOS|EdgiOS|GSA\//.test(navigator.userAgent)) {
+  // iPhone and iPad Safari zoom the whole page into any text box under 16 px it focuses (a sheet's formula bar, a cell, a
+  // name, a slide's words shown small), and the bars go off screen. maximum-scale stops that; iOS still lets a person
+  // pinch the page bigger. Safari itself only: an app's own browser (Gmail, Slack) would honour the limit and lose pinch
+  // zoom. An iPad's Safari says it is a Mac: one with a touch screen is an iPad.
+  if (iosSafari(navigator)) {
     const m = document.querySelector('meta[name="viewport"]');
     if (m && !/maximum-scale/.test(m.content)) m.content += ", maximum-scale=1";
   }
@@ -586,8 +599,11 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
-  const extra = menuExtras?.(anchor);
-  if (extra?.length) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
+  // A phone's rows from its folded buttons, less any the menu already has (Copy the code, Full screen on a code render)
+  const own = new Set(items.map((r) => r?.label).filter(Boolean));
+  const extra = (menuExtras?.(anchor) || []).filter((r) => typeof r === "string" || !own.has(r.label))
+    .filter((r, i, a) => r !== "-" || (i > 0 && a[i - 1] !== "-" && i < a.length - 1));
+  if (extra?.some((r) => typeof r !== "string")) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
   const before = document.activeElement;
   const el = menuPanel(items);
   if (label) el.setAttribute("aria-label", label);
@@ -659,19 +675,20 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
 
 // careful: the question comes from a render's code, at a moment it chose. Cancel has the focus and yes waits a moment, so a
 // key or a click meant for the render can't answer it.
-export function confirmDialog({ title, body = "", confirm = "OK", danger = false, careful = false }) {
+// other: the words of a third answer, which resolves "other".
+export function confirmDialog({ title, body = "", confirm = "OK", danger = false, careful = false, other = null }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
     d.className = "oa-dialog";
     d.setAttribute("aria-labelledby", "oa-dialog-title");
     d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2>${body ? `<p>${esc(body)}</p>` : ""}
-      <div class="actions"><button type="button" class="btn" value="no">Cancel</button>
+      <div class="actions"><button type="button" class="btn" value="no">Cancel</button>${other ? `<button type="button" class="btn" value="other">${esc(other)}</button>` : ""}
       <button type="button" class="btn ${danger ? "danger" : "primary"}" value="yes">${esc(confirm)}</button></div>`;
     document.body.append(d);
     let answer = false;
     d.addEventListener("click", (e) => {
       const b = e.target.closest("button");
-      if (b) { answer = b.value === "yes"; d.close(); }
+      if (b) { answer = b.value === "other" ? "other" : b.value === "yes"; d.close(); }
       else if (e.target === d) d.close();     // a click on the backdrop
     });
     d.addEventListener("close", () => { d.remove(); resolve(answer); });
@@ -691,7 +708,7 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
 export function promptDialog({ title, label = "", placeholder = "", confirm = "OK", value = "" }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
-    d.className = "oa-dialog";
+    d.className = "oa-dialog oa-prompt";
     d.setAttribute("aria-labelledby", "oa-dialog-title");
     d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2><label class="oa-field">${label ? `<span>${esc(label)}</span>` : ""}<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button>
@@ -704,7 +721,9 @@ export function promptDialog({ title, label = "", placeholder = "", confirm = "O
       if (b) { answer = b.value === "yes" ? input.value.trim() : null; d.close(); }
       else if (e.target === d) d.close();
     });
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { answer = input.value.trim(); d.close(); } });
+    // Enter answers, and goes no further: its key would otherwise reach the button the focus goes back to (New folder,
+    // say) and press it, which asked again.
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); answer = input.value.trim(); d.close(); } });
     d.addEventListener("close", () => { d.remove(); resolve(answer || null); });
     d.showModal();
     input.focus();

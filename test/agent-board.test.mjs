@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { BOARD_TOOLS } from "../mcp/board-tools.mjs";
+import { HOW } from "../mcp/how.mjs";
 import { applyBoardOps, invertBoardOps, emptyBoard, pasteOps, tableGrid, fitCols, FIELDS } from "../viewer/board-ops.js";
 import { route, layConnectors, midpoint, boxOf } from "../viewer/board-geom.js";
 import { boardSvg } from "../lib/board-svg.mjs";
@@ -84,7 +85,7 @@ test("update_items moves items to another page and into a section there", async 
   assert.equal(r.now[0].page, w.page);
   await no("update_items", { id: w.id, items: [{ id: w.a, section: w.t }] }, new RegExp(`section ${w.t} is on page ${w.page}.*give ${w.a} page: "${w.page}"`));
   await no("update_items", { id: w.id, items: [{ id: w.a, page: "nope" }] }, /no page "nope"; the pages are p1/);
-  assert.match(BOARD_TOOLS.find((t) => t.name === "update_items").description, /page moves an item to another page/);
+  assert.match(BOARD_TOOLS.find((t) => t.name === "update_items").description, /page moves one \(a section with what it holds\)/);
 });
 
 test("a field a kind doesn't have is refused, with what to use", async () => {
@@ -251,9 +252,11 @@ test("a new page never has the id of one that was removed", async () => {
 
 test("what the tools take in every chat is short, and says what works", () => {
   const size = (n) => { const t = BOARD_TOOLS.find((x) => x.name === n); return JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema }).length; };
-  assert.ok(size("add_items") < 3700, String(size("add_items")));
-  assert.ok(size("update_items") < 950, String(size("update_items")));
-  assert.match(BOARD_TOOLS[1].description, /any CSS name \(red\) or #hex/);
+  assert.ok(size("add_items") < 1100, String(size("add_items")));
+  assert.ok(size("update_items") < 600, String(size("update_items")));
+  // The colours and every kind's fields come once, with what create_artifact or the first get_whiteboard answers.
+  assert.match(HOW.whiteboard, /any CSS name \(red\) or #hex/);
+  assert.match(BOARD_TOOLS[1].description, /All fields: with the first get_whiteboard/);
 });
 
 test("a whiteboard into a doc keeps who a colour stands for, the flow under its heading, a card's link, and says what is lost", () => {

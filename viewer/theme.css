@@ -207,6 +207,8 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--surface-2); color
 .menu button .label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .menu button .hint { color: var(--faint); font-size: 12px; }
 .menu button .label.two { display: flex; flex-direction: column; gap: 1px; white-space: normal; }
+/* a row with a line under its name is as tall as both lines, so that line never runs into the next row */
+.menu button:has(> .label.two) { height: auto; min-height: 30px; padding-block: 5px; }
 .menu button .desc { color: var(--muted); font-size: 12px; max-width: 260px; }
 .menu button.danger { color: var(--danger); }
 .menu button[aria-checked="true"] .check { color: var(--accent); }
@@ -224,6 +226,9 @@ dialog.oa-dialog {
 }
 dialog.oa-dialog::backdrop { background: rgba(14, 20, 34, 0.38); }
 dialog.oa-dialog h2 { margin: 0 0 6px; font: 600 16px/1.35 var(--sans); }
+/* A box to type in, on a phone: near the top, so the keyboard leaves it where it is (centred, iOS scrolled the page to
+   show the box and the title went under the status bar). */
+@media (pointer: coarse) and (max-width: 640px) { dialog.oa-prompt { margin-top: calc(env(safe-area-inset-top, 0px) + 16px); } }
 dialog.oa-dialog p { margin: 0 0 18px; color: var(--muted); }
 dialog.oa-dialog .left-list { margin: -8px 0 18px; padding-left: 18px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 dialog.ds-choose { width: min(420px, calc(100vw - 32px)); }

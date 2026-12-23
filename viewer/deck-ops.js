@@ -4,13 +4,14 @@
 // other. Plain JavaScript, runs in Node and in browsers.
 //
 // deck.json: {v: 1, size: "16:9" | "4:3" | "1728x1080" (any, its short side 1080), background, sections: [{id, name}],
-//             slides: [{id, file, section?, notes, skip?, transition?, layout?}]}       slides in order
+//             slides: [{id, file, section?, notes, notesFrom?, skip?, transition?, layout?}]}       slides in order
+//             notesFrom: what the notes were made from (viewer/slide-said.js), so the notes panel sees a slide changed since
 //
-//   slide.add      {id?, layout?, text?, html?, file?, after? | before? | index?, notes?, skip?, transition?, section?}
+//   slide.add      {id?, layout?, text?, html?, file?, after? | before? | index?, notes?, notesFrom?, skip?, transition?, section?}
 //                  a slide of a layout (its placeholders filled from text: {key or placeholder words: words}), or
 //                  of html (a whole file, or markup for its body); after the slide named by after (the end when no
 //                  place is given). The result is {id, file}.
-//   slide.update   {slide, notes?, skip?, transition?, section?, layout?}       null clears one
+//   slide.update   {slide, notes?, notesFrom?, skip?, transition?, section?, layout?}       null clears one
 //   slide.html     {slide | file, html, base?}  the slide's whole file; with base (textHash of the text it was made
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
 //   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
@@ -26,8 +27,9 @@
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
+import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, decorOf, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
+import { checkNotesFrom } from "./slide-said.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
 import { OpError, randomId } from "./canvas-ops.js";
 
@@ -47,7 +49,7 @@ export function emptyDeck() {
   return { v: 1, size: "16:9", background: "#ffffff", sections: [], slides: [] };
 }
 
-const KNOWN = ["id", "file", "notes", "section", "skip", "transition", "layout", "__proto__", "constructor", "prototype"];
+const KNOWN = ["id", "file", "notes", "notesFrom", "section", "skip", "transition", "layout", "__proto__", "constructor", "prototype"];
 // The deck in its right shape: what is missing gets its default, slides without a usable file are dropped.
 export function normalizeDeck(raw) {
   const d = isObj(raw) ? clone(raw) : {};
@@ -67,6 +69,7 @@ export function normalizeDeck(raw) {
     files.add(file);
     const t = { id, file, notes: typeof s.notes === "string" ? s.notes : "" };
     if (s.section != null && secIds.has(String(s.section))) t.section = String(s.section);
+    if (s.notesFrom != null) { try { t.notesFrom = checkNotesFrom(s.notesFrom, MAX_NOTES); } catch {} }
     if (s.skip) t.skip = true;
     if (TRANSITIONS.includes(s.transition) && s.transition !== "none") t.transition = s.transition;
     if (typeof s.layout === "string" && LAYOUT_IDS.includes(s.layout)) t.layout = s.layout;
@@ -118,6 +121,7 @@ function checkFile(file) { if (typeof file !== "string" || !SLIDE_FILE.test(file
 
 function setFields(d, s, op) {
   if ("notes" in op) s.notes = notesOf(op.notes);
+  if ("notesFrom" in op) { const f = checkNotesFrom(op.notesFrom, MAX_NOTES); if (f) s.notesFrom = f; else delete s.notesFrom; }
   if ("skip" in op) { if (op.skip) s.skip = true; else delete s.skip; }
   if ("transition" in op) {
     if (op.transition == null || op.transition === "none") delete s.transition;
@@ -232,10 +236,10 @@ function applyOne(d, op, ctx, undo) {
         if (typeof op.html !== "string") throw new Error("html is the slide's file, or markup for its body");
         if (isObj(op.text) && Object.keys(op.text).length) throw new Error("text fills a layout's placeholders and html is the slide itself: give one of them");
         html = slideFromHtml(op.html);
-      } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null);
+      } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null, decorOf(d, layout ? layout.id : "blank"));
       const at = placeOf(d, op);
       const s = { id, file, notes: "" };
-      setFields(d, s, Object.fromEntries(["notes", "skip", "transition", "section"].filter((k) => k in op).map((k) => [k, op[k]])));
+      setFields(d, s, Object.fromEntries(["notes", "notesFrom", "skip", "transition", "section"].filter((k) => k in op).map((k) => [k, op[k]])));
       if (layout) s.layout = layout.id;
       else if (op.html == null) s.layout = "blank";
       d.slides.splice(at, 0, s);
@@ -261,9 +265,9 @@ function applyOne(d, op, ctx, undo) {
     case "slide.layout": {
       const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
       if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
-      if (!was || (html != null && !untouched(html, was))) throw new Error("the slide is not empty any more");
+      if (!was || (html != null && !untouched(html, was, decorOf(d, was)))) throw new Error("the slide is not empty any more");
       s.layout = l.id;
-      write.set(s.file, layoutHtml(l.id));
+      write.set(s.file, layoutHtml(l.id, null, decorOf(d, l.id)));
       return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was }] } : {}) };
     }
     case "slide.remove": {

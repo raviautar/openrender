@@ -15,10 +15,11 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, pa
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
+import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
-import { createGrid, REF_COLORS } from "./sheet-grid.js";
+import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
@@ -113,6 +114,13 @@ export async function startSheet(A, ctx) {
     url: `${base}/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`, together: true, again: [409],
     on: () => ({ seq: SY.base, run: SY.run, by: [CLIENT], ...(SY.also ? { also: SY.also } : {}) }),
     onSaved, onRefused, onState: (st, was) => { setSaving(st.state); notice(st, was); },
+    // A server of the release before doesn't know the growing step (it grows inside the write, or not at all): what
+    // was written is sent without it, and the sheet read again shows what that server made of it.
+    amend: async (message, b) => {
+      if (!/unknown op "ranges\.grow"/.test(message) || !b.ops.some((o) => o.op === "ranges.grow")) return null;
+      SY.stale = { all: true };
+      return b.ops.filter((o) => o.op !== "ranges.grow");
+    },
   });
   // What an earlier visit could not send goes first, so the sheet read now has it.
   const back = A.readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
@@ -144,7 +152,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, undo, undoToast, redo, undoTop: () => U.undo.at(-1), setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
@@ -168,6 +176,12 @@ export async function startSheet(A, ctx) {
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
+  // on a phone, the block at the top left whole when it only just misses the width
+  if (touchOnly() && G.sheet()) {
+    const reg = regionAround(G.sheet(), 0, 0), b = reg && grid.cellBox(reg.r1, reg.c2);
+    const z = b ? openingZoom(grid.viewSize().w, b.x + b.w) : 1;
+    if (z < 1) grid.zoomTo(z, 0, 0);
+  }
   const groups = createGroups(X);
   X.sources = createSources(X, { redraw: () => { seeRows({ sort: true }); grid.layout(); updateBars(); } });
   const menus = createMenus(X);
@@ -320,11 +334,14 @@ export async function startSheet(A, ctx) {
     });
   }
 
+  const GROWS = new Set(["cells.set", "cells.fill", "cells.copy"]);
   let lastStep = null;       // the step the last apply made, if it made one
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
   function apply(ops, { record = true, sel = null, refused = "" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
     ops = withIds(ops);
+    // what the cells written under the data make grow is a step of its own, after them (growStep)
+    if (record) ops = ops.map((o) => (GROWS.has(o.op) && o.grow === undefined && !(o.op === "cells.copy" && o.cut) ? { ...o, grow: false } : o));
     let out;
     try { out = applySheetOps(G.model, ops, { engine: G.engine }); } catch (e) { toast(refused + e.message, { error: true }); return null; }
     if (!changes(out)) return out;
@@ -335,7 +352,29 @@ export async function startSheet(A, ctx) {
     if (record && out.undo.length) { entry = { undo: out.undo, sid: G.sid, sel: sel || snapSel() }; U.undo.push(entry); if (U.undo.length > 200) U.undo.shift(); U.redo = []; }
     lastStep = entry;
     out.batch = send(sortedOps(ops, out.results), entry);
+    if (record) growStep(out.results);
     return out;
+  }
+  // Rows written right under the data: the sums, charts, colours, pivots, tables and names over all of it take them in,
+  // as a step of its own, said in a toast whose Undo (or the next ⌘Z) takes back only that and keeps what was written.
+  function growStep(results) {
+    const ops = results.flatMap((r) => (r?.grow ? [{ op: "ranges.grow", sheet: r.sheet, ...r.grow }] : []));
+    if (!ops.length) return;
+    const top = U.undo.at(-1), out = apply(ops);
+    if (U.undo.at(-1) !== top) U.undo.at(-1).grow = true;
+    const grew = (out?.results || []).filter((r) => r?.grew?.length);
+    if (grew.length) undoToast(grewText(grew));
+  }
+  function grewText(list) {
+    const rows = [...new Set(list.flatMap((r) => r.rows))].sort((a, b) => a - b), here = G.model.book.sheets.find((x) => x.id === G.sid)?.name;
+    const cells = [], what = [];
+    for (const g of list.flatMap((r) => r.grew)) {
+      if (g.kind === "formula") cells.push(g.sheet === here ? g.at : `${g.sheet}!${g.at}`);
+      else what.push(g.kind === "pivot" ? "the pivot table" : g.kind === "chart" ? "the chart" : g.kind === "table" ? "the table" : g.kind === "colours" ? "the colours" : `the name ${g.name}`);
+    }
+    const parts = [...(cells.length ? [cells.length > 3 ? `${cells.slice(0, 2).join(", ")} and ${cells.length - 2} more formulas` : cells.join(", ")] : []), ...new Set(what)];
+    const said = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    return `${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} count` : `Row ${rows[0] + 1} counts`} in ${said} now.`;
   }
   // more ops that belong to the undo step just made (a table made from what was just typed, say); one of their own when
   // none was
@@ -416,9 +455,32 @@ export async function startSheet(A, ctx) {
   }
   // Cells typed in while someone deleted their rows or columns.
   function sayGone(r, why = "Someone deleted the rows or columns they were in.") { if (r.gone?.length) toast(`Not saved: what you put in ${r.gone.slice(0, 5).join(", ")}${r.gone.length > 5 ? ` and ${r.gone.length - 5} more cells` : ""}. ${why}`, { error: true, ms: 15000 }); }
-  function onSaved(r) {
+  // What this page wrote over that an agent or another person had put there a moment before, unseen here: said, with
+  // their words, and put back on a click (a step of its own, to undo like any other).
+  function sayOver(over) {
+    if (!Array.isArray(over) || !over.length) return;
+    const by = [...new Set(over.map((o) => o.by))], cells = over.map((o) => (o.sheet && o.sid !== G.sid ? `${o.sheet}!${o.cell}` : o.cell));
+    const words = over.filter((o) => o.was).slice(0, 3).map((o) => `“${o.was.length > 40 ? o.was.slice(0, 39) + "…" : o.was}”`);
+    const where = cells.length > 4 ? `${cells.slice(0, 4).join(", ")} and ${cells.length - 4} more` : cells.length > 1 ? `${cells.slice(0, -1).join(", ")} and ${cells.at(-1)}` : cells[0];
+    const text = `${by.length > 1 ? `${by.slice(0, -1).join(", ")} and ${by.at(-1)}` : by[0]} had just put ${words.length ? words.join(", ") + (over.length > words.length ? " and more" : "") : "something"} in ${where}, and your edit wrote over it.`;
+    toast(text, { ms: 20000, action: { label: "Put it back", onClick: () => {
+      const per = new Map();
+      for (const o of over) { if (!per.has(o.sid)) per.set(o.sid, {}); per.get(o.sid)[o.cell] = o.put; }
+      apply([...per].map(([sid, cells]) => ({ op: "cells.put", sheet: sid, cells })));
+    } } });
+  }
+  function onSaved(r, batches = []) {
     if (r.run !== SY.run) newRun(r.run);
     sayGone(r);
+    sayOver(r.over);
+    // a growth this page showed ("Row 6 counts in E1 now") that the sheet there didn't make, as the rows changed first:
+    // said, not left to a total that quietly goes back
+    const ops = batches.flatMap((b) => b.ops || []);
+    if (Array.isArray(r.results) && r.results.length === ops.length) ops.forEach((o, i) => {
+      if (o.op !== "ranges.grow" || r.results[i]?.grew?.length || r.repeated) return;
+      const rows = (o.rows || []).map(([k]) => k + 1);
+      if (rows.length) toast(`${rows.length > 1 ? `Rows ${rows.join(", ")} aren't` : `Row ${rows[0]} isn't`} counted in the totals after all: the rows around ${rows.length > 1 ? "them" : "it"} changed before ${rows.length > 1 ? "they were" : "it was"} saved. Check the totals.`, { error: true, ms: 12000 });
+    });
     if (r.repeated) { SY.seq = r.seq; SY.stale = { all: true }; }
     else if (!r.unchanged) {
       // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.
@@ -472,13 +534,22 @@ export async function startSheet(A, ctx) {
       SY.stale = null;
       const later = () => { SY.stale = both(SY.stale, want); };
       let d;
-      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
+      try { d = await req("GET", `${base}?since=${SY.base}${want.all ? "" : `&sheets=${want.sheets.map(enc).join(",")}&cells=1`}`); } catch { later(); SY.retry = setTimeout(() => refetch(), 4000); return; }
       if (Q.size) { later(); return; }   // we wrote meanwhile: read again after
       if (d.run !== SY.run) { newRun(d.run); if (!want.all) continue; SY.stale = null; }
       if (d.seq < SY.seq) { later(); continue; }   // read before an edit of ours that is in by now
       const here = (G.viewing?.liveModel || G.model).sheets;
       if (!want.all && d.moves.some((m) => m.seq > SY.base && !want.sheets.includes(m.sheet))) { SY.stale = { all: true }; continue; }   // rows of a tab we haven't read moved
       if (!want.all && d.book.sheets.some((s) => !d.sheets[s.id] && !here[s.id])) { SY.stale = { all: true }; continue; }   // a tab whose own event is still to come
+      // Only the cells changed since our last read: they go into the tabs as we have them.
+      if (d.delta) {
+        if (Object.keys(d.cells).some((sid) => !here[sid])) { SY.stale = { all: true }; continue; }
+        for (const [sid, cells] of Object.entries(d.cells)) {
+          const S = { ...here[sid], cells: { ...here[sid].cells } };
+          for (const [a, cell] of Object.entries(cells)) { if (cell) S.cells[a] = cell; else delete S.cells[a]; }
+          d.sheets[sid] = S;
+        }
+      }
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all ? d.seq || 0 : want.seq);
@@ -604,7 +675,7 @@ export async function startSheet(A, ctx) {
       const set = new Set();
       // a value this person sorts by is another one now
       const keys = Object.entries(S.mine?.tables || {}).flatMap(([id, x]) => { const t = S.tables.find((y) => y.id === id), g = t && x.sort?.length && parseRange(t.range); return g ? [{ g, cols: new Set(x.sort.map((s) => colIndex(s.col))) }] : []; });
-      for (const a of new Set([...Object.keys(old.cells), ...Object.keys(S.cells)])) if (JSON.stringify(old.cells[a]) !== JSON.stringify(S.cells[a])) set.add(a);
+      for (const a of d.delta ? Object.keys(d.cells[sid]) : new Set([...Object.keys(old.cells), ...Object.keys(S.cells)])) if (JSON.stringify(old.cells[a]) !== JSON.stringify(S.cells[a])) set.add(a);
       if (set.size > 3000) rebuild = true;
       if (sid === G.sid && keys.length && [...set].some((a) => { const p = parseAddr(a); return keys.some((k) => p.r >= k.g.r1 && p.r <= k.g.r2 && k.cols.has(p.c)); })) sortLater = true;
       touched.set(sid, set);
@@ -836,8 +907,25 @@ export async function startSheet(A, ctx) {
   // screen, where the phone would push the whole page up.
   function aboveKeyboard(r, c) {
     const b = grid.cellBox(r, c), under = grid.canvas.getBoundingClientRect().top + b.y + b.h - innerHeight * 0.45;
-    if (under > 0) { sc.scrollTop += Math.min(under, Math.max(0, b.y - 60)); grid.layout(); }
+    // and all of the cell on the screen: one cut off at the right edge is opened where it can be seen whole
+    const right = b.x + b.w - grid.viewSize().w + 4;
+    if (under > 0) sc.scrollTop += Math.min(under, Math.max(0, b.y - 60));
+    if (right > 0) sc.scrollLeft += Math.min(right, Math.max(0, b.x - 50));
+    if (under > 0 || right > 0) grid.layout();
   }
+  // Held sideways, the keyboard and its bar leave a strip of the page too low for the grid: the formula bar, with the
+  // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes.
+  const subbar = $(".subbar");
+  function inKeyboardView() {
+    const E = G.editing, vv = window.visualViewport;
+    const on = !!(E && E.sid === G.sid && vv && touchOnly() && !ed.hidden && vv.height < 160 && vv.height < innerHeight * 0.8);
+    subbar.classList.toggle("sx-pinned", on);
+    subbar.style.top = on ? vv.offsetTop + "px" : "";
+  }
+  // iOS tells of the keyboard before its last numbers are in: looked at again once it has settled
+  let kbLater = null;
+  const keyboardMoved = () => { requestAnimationFrame(inKeyboardView); clearTimeout(kbLater); kbLater = setTimeout(inKeyboardView, 400); };
+  for (const t of ["resize", "scroll"]) { window.visualViewport?.addEventListener(t, keyboardMoved); addEventListener(t, keyboardMoved); }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
@@ -851,8 +939,11 @@ export async function startSheet(A, ctx) {
     ed.hidden = false;
     if (touchOnly()) aboveKeyboard(r, c);
     placeEditor();
+    inKeyboardView();
     const target = from === "bar" ? inputEl : edText;
-    target.focus();
+    // the layer the editor is on never scrolls: a browser bringing the focused box into view would move it off its cell
+    target.focus({ preventScroll: true });
+    if (ed.parentElement) ed.parentElement.scrollLeft = ed.parentElement.scrollTop = 0;
     const n = caretEnd ? start.length : 0;
     target.setSelectionRange(n, n);
     paintEdit();
@@ -872,7 +963,7 @@ export async function startSheet(A, ctx) {
     const st = cell?.s || {};
     ed.style.fontWeight = st.b ? "600" : "";
     ed.style.fontStyle = st.i ? "italic" : "";
-    ed.style.fontSize = ((Number(st.size) || 10) * 4 / 3) + "px";
+    ed.style.fontSize = ((Number(st.size) || 10) * 4 / 3) * grid.zoom() + "px";   // as big as the zoomed cell
     ed.style.textAlign = st.al || (!E.formula && typeof G.engine.value(G.sid, E.r, E.c) === "number" && edText.value === E.orig ? "right" : "left");
     // grow with the text
     edText.style.height = "0px";
@@ -933,6 +1024,12 @@ export async function startSheet(A, ctx) {
   }
   edText.addEventListener("input", () => onEditInput(edText));
   inputEl.addEventListener("input", () => onEditInput(inputEl));
+  // On a phone the keyboard's Done (or a tap outside) takes the focus away and the keyboard down: what was typed is
+  // saved then, as Enter would. Focus going to the cell or the formula bar, or a formula being written, keeps it open.
+  for (const el of [edText, inputEl]) el.addEventListener("blur", () => setTimeout(() => {
+    const E = G.editing, a = document.activeElement;
+    if (E && !E.formula && touchOnly() && a !== edText && a !== inputEl) commitEdit();
+  }, 250));
   inputEl.addEventListener("scroll", () => { hlEl.scrollLeft = inputEl.scrollLeft; });
   inputEl.addEventListener("focus", () => {
     if (G.editing) { G.editing.from = "bar"; return; }
@@ -1072,6 +1169,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
+    inKeyboardView();
     // a formula finished on the tab it pointed at: back to its own first
     if (E.sid !== G.sid && G.model.sheets[E.sid]) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     let ok = true;
@@ -1083,7 +1181,11 @@ export async function startSheet(A, ctx) {
     const put = () => {
       if (E.gone) { toast(`Not saved: the row or column you were typing in was deleted meanwhile. You had typed: ${text}`, { error: true, ms: 15000 }); return true; }
       const cell = G.model.sheets[E.sid]?.cells[addr(E.r, E.c)], val = cell?.fmt === "@" && !text.startsWith("=") ? { v: text } : text;
+      // someone else's words that arrived in this cell while it was open here: said, with a way back, not lost unseen
+      const now = cell ? editText(cell, G.model.book.locale) : "", theirs = now !== "" && now !== E.orig && now !== text && cell ? { ...cell } : null;
+      const shownWas = theirs && G.engine.show(E.sid, E.r, E.c).text;
       const done = !!apply([{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[val]] }], { sel: { sid: E.sid, sel: { r: E.r, c: E.c, ranges: [{ r1: E.r, c1: E.c, r2: E.r, c2: E.c }], end: { r: E.r, c: E.c } } } });
+      if (done && theirs) sayOver([{ by: "Someone", sid: E.sid, cell: addr(E.r, E.c), was: String(shownWas || now).slice(0, 200), put: theirs }]);
       if (done) afterTyped(E.sid, E.r, E.c);
       return done;
     };
@@ -1115,6 +1217,7 @@ export async function startSheet(A, ctx) {
     ed.hidden = true;
     sugg.hidden = true;
     $(".sx-field").classList.remove("formula");
+    inKeyboardView();
     if (E.sid !== G.sid) { switchSheet(E.sid, { keepSel: true }); setSel(E.r, E.c); }
     updateBars();
     grid.schedule();
@@ -1129,14 +1232,17 @@ export async function startSheet(A, ctx) {
     showLines(S, r, c);
     const t = tableAt(S, r, c);
     if (t && !g) return;
-    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2; });
+    const under = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && tg.r2 === r - 1 && c >= tg.c1 && c <= tg.c2 && !totalsRow(S, r, tg.c1, tg.c2); });
     if (under) { const tg = parseRange(under.range); applyMore([{ op: "table.update", table: under.id, grow: true, range: rangeText({ ...tg, r2: r }) }]); return; }
     // A header typed just right of a table's header row: a new column of that table, as in Excel.
     const beside = !g && (S.tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === r && tg.c2 === c - 1; });
     if (beside && !tableAt(S, r, c)) { const tg = parseRange(beside.range); applyMore([{ op: "table.update", table: beside.id, grow: true, range: rangeText({ ...tg, c2: c }) }]); return; }
     const region = g || regionAround(S, r, c);
     if ((S.tables || []).some((x) => { const tg = parseRange(x.range); return tg && tg.r2 >= region.r1 && tg.r1 <= region.r2 && tg.c2 >= region.c1 && tg.c1 <= region.c2; })) return;
-    if (looksLikeTable(S, region)) applyMore([{ op: "table.add", range: rangeText(region) }]);
+    const block = headedBlock(S, region, (rr, cc) => G.engine.value(G.sid, rr, cc));
+    // a row of totals under the rows stays out of the table: a sort or a filter would take it in among them
+    while (block && block.r2 > block.r1 + 1 && totalsRow(S, block.r2, block.c1, block.c2)) block.r2--;
+    if (looksLikeTable(S, block)) applyMore([{ op: "table.add", range: rangeText(block), auto: true }]);
   }
   X.afterTyped = afterTyped;
 
@@ -1197,7 +1303,9 @@ export async function startSheet(A, ctx) {
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
     return rangeText(g);
   }
-  nameEl.addEventListener("focus", () => nameEl.select());
+  // the name box takes the keys: a cell being written is finished first, as in any spreadsheet (left open, what is
+  // typed after going somewhere would land in neither)
+  nameEl.addEventListener("focus", () => { if (G.editing) commitEdit(); nameEl.select(); });
   nameEl.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
@@ -1498,8 +1606,13 @@ export async function startSheet(A, ctx) {
     const runs = G.order.rows(to.r1, to.r2).map(([r1, r2]) => ({ ...to, r1, r2 }));
     if (!(await guard(runs))) return;
     const rows = (a, b) => landing(a, b - a + 1, true).filter((r) => !G.hiddenRows.has(r));
-    let ops;
-    if (!G.order.on) ops = [{ op: "cells.fill", from: rangeText(from), to: rangeText(to), ...hiddenIn(to) }];
+    let ops, kept = [];
+    if (!G.order.on) {
+      // a total the fill goes over stays as it is: the formula filled down from an order isn't the total's
+      kept = totalsCrossed(from, to);
+      const skip = [...new Set([...(hiddenIn(to).skip || []), ...kept.map((r) => r + 1)])].sort((a, b) => a - b);
+      ops = [{ op: "cells.fill", from: rangeText(from), to: rangeText(to), ...(skip.length ? { skip } : {}) }];
+    }
     else if (from.r1 === to.r1 && from.r2 === to.r2) ops = runs.map((g) => ({ op: "cells.fill", from: rangeText({ ...from, r1: g.r1, r2: g.r2 }), to: rangeText(g), ...hiddenIn(g) }));
     else {
       const toRows = to.r2 > from.r2 ? rows(from.r2 + 1, to.r2) : rows(to.r1, from.r1 - 1).reverse(), fromRows = from.r1 === from.r2 ? [G.order.row(from.r1)] : rows(from.r1, from.r2);
@@ -1508,8 +1621,10 @@ export async function startSheet(A, ctx) {
     }
     if (!apply(ops)) return false;
     setSel(G.order.row(to.r1), to.c1, { ranges: runs });
+    if (kept.length) toast(`${kept.length > 1 ? "The totals in rows" : "The total in row"} ${kept.map((r) => r + 1).join(", ").replace(/, (\d+)$/, " and $1")} stayed as ${kept.length > 1 ? "they were" : "it was"}`, { ms: 6000 });
     return true;
   }
+  const totalsCrossed = (from, to) => fillCrosses(G.sheet(), from, to, (r, c) => G.engine.value(G.sid, r, c), regionAround(G.sheet(), from.r1, from.c1));
 
   // column and row edges: drag to resize, double-click to fit
   let lastEdge = { t: 0, k: "" };
@@ -1607,7 +1722,8 @@ export async function startSheet(A, ctx) {
   addEventListener("pointerdown", (e) => { lastDown = e.target; }, true);
   addEventListener("keydown", (e) => {
     if (document.activeElement !== document.body || G.editing || e.isComposing || e.key === "Tab" || e.key === "Process" || e.key === "Dead") return;
-    if (!lastDown || !(stage.contains(lastDown) || lastDown.closest?.(".sx-dock, .sx-tabs, .menu"))) return;
+    // a question closed by a click (Remove duplicates' Remove) hands the keys back to the sheet: Cmd+Z right after works
+    if (!lastDown || !(stage.contains(lastDown) || lastDown.closest?.(".sx-dock, .sx-tabs, .menu, dialog.oa-dialog"))) return;
     if (document.querySelector(".menu:not([hidden]), dialog[open]") || !getSelection()?.isCollapsed) return;
     focusSink();
     if (document.activeElement !== sink) return;
@@ -1942,7 +2058,7 @@ export async function startSheet(A, ctx) {
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
     closePanels() { side.closePanel(); },
     renamed: () => {},
-    findIn: (q, opts) => side.findIn(q, opts), replaceIn: side.replaceIn, findAfter: side.findAfter,
+    findIn: (q, opts) => side.findIn(q, opts), findOpened: () => side.findOpened(), replaceIn: side.replaceIn, findAfter: side.findAfter,
     exportItems: () => side.exportItems(),
     moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
     // What agent-live.js outlines an agent's cells with.

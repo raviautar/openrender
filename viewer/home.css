@@ -131,10 +131,35 @@ body { overflow-x: hidden; }
 .cover .runs { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(16, 22, 38, 0.72); color: #fff; font: 500 11px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
 .sheet.codesheet { padding: 12px 14px; overflow: hidden; display: block; }
 .codesheet pre { margin: 0; font: 6.5px/1.55 ui-monospace, Menlo, Consolas, monospace; color: #33405e; text-align: left; white-space: pre; overflow: hidden; }
+.codesheet { position: relative; } .codesheet .broke { position: absolute; left: 10px; bottom: 10px; padding: 2px 7px; border-radius: 6px; background: var(--danger-soft); color: var(--danger); font: 500 11px/16px var(--font, system-ui); }
 .codesheet i { font-style: normal; } .codesheet i.c { color: #626e8b; } .codesheet i.q { color: #14706a; }
 .tile.more { width: 64px; }
 .tile.more .face { background: var(--surface-2); color: var(--muted); }
 .tile.more .face::before { display: none; }
+.tiles.cut { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+
+/* Wider than a phone: one low row of small tiles, the kind's colour beside its name, so the renders start near the top.
+   A window too narrow for the row scrolls it sideways. */
+@media (min-width: 521px) {
+  .make { margin-top: 14px; }
+  .make-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .tiles { flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; margin: -2px -2px 0; scrollbar-width: none; }
+  .tiles::-webkit-scrollbar { display: none; }
+  .tile {
+    flex: none; grid-template-rows: none; grid-template-columns: 28px auto; align-items: center; gap: 8px; width: auto; height: 40px;
+    padding: 0 11px 0 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); transition: background 0.12s, border-color 0.12s;
+  }
+  .tile .face { width: 28px; height: 28px; border-radius: 7px; }
+  .tile .face::before { display: none; }
+  .tile .face svg { width: 17px; height: 17px; }
+  .tile .name { font-size: 13.5px; white-space: nowrap; padding: 0; }
+  .tile:hover:not([aria-disabled="true"]) { background: var(--hover); border-color: var(--line-strong); }
+  .tile:hover:not([aria-disabled="true"]) .face { transform: none; box-shadow: none; }
+  .tile.more { width: auto; padding: 0 5px; grid-template-columns: 28px; }
+  .tile.more .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .grid { margin-top: 28px; }
+  .list { margin-top: 22px; }
+}
 
 /* ---------- results: grid of cards */
 
@@ -144,6 +169,11 @@ body { overflow-x: hidden; }
 
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 40px; }
 .card { position: relative; min-width: 0; }
+/* With a thousand renders, a change to the list (a search cleared, one archived, Undo) lays out and styles only the cards
+   and rows in view: the others are skipped until they come near (1 s to 0.4 s with the processor 4x slower). The margin
+   keeps a focused link's ring, drawn just outside the card, from being cut off. */
+#results > .card { content-visibility: auto; contain-intrinsic-height: auto 260px; overflow-clip-margin: 8px; }
+#results > .row { content-visibility: auto; contain-intrinsic-height: auto 42px; overflow-clip-margin: 8px; }
 .card-link { display: block; text-decoration: none; color: inherit; border-radius: 12px; }
 .card-link:focus-visible { box-shadow: var(--focus); }
 .thumb {
@@ -240,6 +270,49 @@ body { overflow-x: hidden; }
 .row .more { margin-right: 4px; }
 .row .rename-input { flex: 1; }
 
+/* ---------- picking several: a box on each render, shown on hover or once one is picked, and the bar */
+
+.pick {
+  position: absolute; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0;
+  background: none; cursor: pointer; opacity: 0; transition: opacity 0.1s;
+}
+.pick .box {
+  display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line-strong);
+  background: var(--surface); color: transparent; box-shadow: var(--shadow-card);
+}
+.pick:hover .box { border-color: var(--accent); }
+.pick:focus-visible { opacity: 1; box-shadow: none; }
+.pick:focus-visible .box { box-shadow: var(--focus); }
+.pick[aria-checked="true"] .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.card .pick { top: 4px; left: 4px; }
+/* In a row the box takes the place of the kind's mark, so nothing moves when it shows. */
+.row .pick { top: 50%; left: -4px; width: 30px; height: 30px; transform: translateY(-50%); }
+.trash-row .pick { left: 2px; }
+.row:focus-within .type-mark, .picking .row .type-mark { visibility: hidden; }
+.picking .pick, .pick[aria-checked="true"] { opacity: 1; }
+/* Shown by a pointer that hovers only: on a touch screen a hover that shows something makes Safari keep the tap for
+   it, so the card's ··· or the card itself would need a second tap. */
+@media (hover: hover) {
+  .row:hover .type-mark { visibility: hidden; }
+  .card:hover .pick, .row:hover .pick { opacity: 1; }
+}
+.picking .card-link, .picking .row-link { cursor: default; }
+.card.picked .thumb { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--surface-2) 80%, var(--accent) 10%); }
+.row.picked, .found.picked > .row { background: var(--accent-soft); }
+
+.pick-bar {
+  position: fixed; z-index: 80; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px); padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow-menu); font-size: 13.5px; animation: pick-in 0.16s ease-out;
+}
+.pick-bar[hidden] { display: none; }
+.pick-n { font-weight: 600; white-space: nowrap; }
+.pick-acts { display: flex; gap: 6px; margin-left: 6px; }
+.pick-bar .btn { height: 30px; padding: 0 10px; gap: 6px; font-size: 13px; white-space: nowrap; }
+.pick-bar .link-btn { white-space: nowrap; }
+body.picking .toasts { bottom: 84px; }
+.main:has(.pick-bar:not([hidden])) .content { padding-bottom: 72px; }
+
 /* ---------- what a search found: the name, then the words inside that match */
 
 .found { padding: 2px 0 8px; }
@@ -291,6 +364,10 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
 .trash-note + .filter-note[hidden] + .list { margin-top: 14px; }
 .trash-row .row-link { cursor: default; padding-left: 6px; }
 .trash-row .restore { height: 28px; padding: 0 10px; font-size: 13px; flex: none; }
+#restore-all, #empty-trash { height: 30px; padding: 0 11px; font-size: 13px; white-space: nowrap; }
+#restore-all[hidden], #empty-trash[hidden] { display: none; }
+.empty-trash { color: var(--danger); }
+.empty-trash:hover:not(:disabled) { border-color: var(--danger); }
 .trash-row .restore .i { color: var(--muted); }
 
 /* ---------- empty states */
@@ -351,7 +428,7 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
   .tools:has(.search-box:not([hidden])) { flex: 1; margin-left: 0; }
   .make { margin: 12px -16px 0; }
   .make-head { display: none; }
-  .tiles { flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 2px 16px 6px; scroll-padding-inline: 16px; scrollbar-width: none; scroll-snap-type: x proximity; }
+  .tiles { flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 16px 6px; scroll-padding-inline: 16px; scrollbar-width: none; scroll-snap-type: x proximity; }
   .tiles::-webkit-scrollbar { display: none; }
   .tile { flex: none; width: 64px; grid-template-rows: 48px auto; gap: 4px; scroll-snap-align: start; }
   .tile .face { border-radius: 12px; }
@@ -373,5 +450,13 @@ dialog.pick-folder h2 { overflow: hidden; text-overflow: ellipsis; white-space: 
   .row { height: 48px; }
   .trash-row .restore span { display: none; }
   .trash-row .restore { padding: 0 8px; }
+  #restore-all, #empty-trash { height: 40px; padding: 0 10px; }
+  .pick-bar { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; max-width: none; flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 12px; }
+  .pick-acts { order: 3; flex: 1 0 100%; margin: 0; }
+  .pick-acts .btn { flex: 1; height: 40px; justify-content: center; }
+  .pick-bar [data-act="clear"] { margin-left: auto; width: 40px; height: 40px; }
+  .card .pick { top: 2px; left: 2px; width: 40px; height: 40px; }
+  body.picking .toasts { bottom: 128px; }
 }
 .found-rest { margin: 14px 8px 0; color: var(--muted); font-size: 13px; }
+@keyframes pick-in { from { opacity: 0; } }

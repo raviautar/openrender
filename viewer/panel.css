@@ -163,10 +163,15 @@ body.chat-open #find-bar { right: 372px; }
 #find-bar.with-replace { height: auto; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
 #find-bar .rrow { flex-basis: 100%; display: flex; align-items: center; gap: 4px; }
 #find-bar .rrow[hidden] { display: none; }
+/* a box to type in, not a label: "Replace with" has an edge of its own, as the options beside it do */
+#find-bar .rrow input { height: 26px; border: 1px solid var(--line-strong, var(--line)); border-radius: 7px; background: var(--surface); }
+#find-bar .rrow input:focus { border-color: var(--accent); }
 #find-bar .rbtn { height: 26px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 12px var(--sans); cursor: pointer; }
 #find-bar .rbtn:hover { background: var(--hover, rgba(0,0,0,0.05)); }
 
 #find-bar.with-options { height: auto; flex-wrap: wrap; padding-top: 4px; padding-bottom: 5px; max-width: 470px; }
+/* the first row whole on one line, close button and all ("1 of 4 · Members" fits) */
+#find-bar.with-options .count { width: 118px; }
 #find-bar .orow { order: 2; flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-left: 21px; }
 #find-bar .orow select, #find-bar .otog { height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: 12px var(--sans); cursor: pointer; }
 #find-bar .otog[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }

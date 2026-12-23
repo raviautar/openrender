@@ -110,6 +110,9 @@ body.doc-viewing-version .art-panel { display: none; }
   /* Every chart and diagram takes the page's width: a third of a phone can't be read. A wide diagram scrolls sideways. */
   .art.sized { width: 100%; }
   .art.diagram .art-pic img, .art.diagram.sized .art-pic img { max-width: none; width: min(var(--w, 100%), max(100%, 600px)); }
+  .art.diagram .art-pic.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+  .art.diagram .art-pic.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+  .art.diagram .art-pic.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
   .art-grip { display: none; }
   .art-panel {
     position: fixed; z-index: 60; left: 0 !important; right: 0; top: auto !important; bottom: var(--kb, 0px); width: auto !important; max-height: min(56vh, calc(100dvh - var(--kb, 0px) - 120px)); overflow: auto;

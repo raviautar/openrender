@@ -6,9 +6,13 @@
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, relTime, TYPES, openNewMenu, shownBottom, subSpot } from "./ui.js";
 import { K } from "./keys.js";
 import { detailsItems } from "./details.js";
-import { parseRange, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
-import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook } from "./sheet-ops.js";
+import { headedBlock } from "./sheet-lines.js";
+import { tableFrom } from "./sheet-table.js";
+import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
+import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
+import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, totalRowsIn } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -180,6 +184,7 @@ export function createMenus(X) {
   const B = (a, ic, tip, { caret = false, wide = false, text = null, pressed = null } = {}) =>
     `<button type="button" class="icon-btn${caret || text ? " wide" : ""}" data-a="${a}" aria-label="${esc(tip)}" data-tip="${esc(tip)}" data-tip-pos="top"${pressed != null ? ` aria-pressed="${pressed}"` : ""}>${text != null ? `<span class="tx">${esc(text)}</span>` : (SI[ic] ? si(ic) : icon(ic, 16))}${caret ? icon("down", 11) : ""}</button>`;
   let dockKind = "";
+  const dockRoom = () => innerWidth - (innerWidth > 640 && document.body.classList.contains("sx-panel-open") || innerWidth > 640 && document.body.classList.contains("chat-open") ? 360 : 0);
   function updateDock() {
     if (G.viewing || X.A.readOnly) { dock.hidden = true; return; }
     dock.hidden = false;
@@ -189,8 +194,9 @@ export function createMenus(X) {
     const kind = typeof v === "number" && !curCell()?.type ? "number" : many ? "range" : "cell";
     const st = curStyle();
     const align = st.al === "center" ? "alignCenter" : st.al === "right" ? "alignRight" : "alignLeft";
-    // A narrow window (a phone) keeps the bar on screen: borders, table, chart and the kind's own buttons go to ···.
-    const narrow = innerWidth <= 640;
+    // A narrow window (a phone), or the room left beside an open panel (an iPad upright), keeps the bar on screen:
+    // borders, table, chart and the kind's own buttons go to ···.
+    const narrow = dockRoom() <= 640;
     dock.classList.toggle("narrow", narrow);
     dock.dataset.kind = kind;
     let html = B("b", "bold", `Bold  ${K("⌘B")}`, { pressed: !!st.b }) + B("i", "italic", `Italic  ${K("⌘I")}`, { pressed: !!st.i }) + B("u", "underline", "Underline", { caret: true, pressed: !!(st.u || st.st) })
@@ -288,6 +294,8 @@ export function createMenus(X) {
     return [...items, "-"];
   }
   addEventListener("resize", () => updateDock());
+  // a side panel or the chat opening or closing changes the room the bar has (sheet.css: 360px beside it)
+  new MutationObserver(() => updateDock()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   function decimals(by) {
     const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
     const f = changeDecimals(curCell()?.fmt || G.engine.fmtOf(G.sid, G.sel.r, G.sel.c), by, typeof v === "number" ? v : null);
@@ -584,8 +592,8 @@ export function createMenus(X) {
   function insertRowItems() {
     const { at, n } = rowsSel();
     return [
-      { label: `Insert ${plural(n, "row")} above`, onSelect: () => apply([{ op: "rows.insert", at, count: n }]) },
-      { label: `Insert ${plural(n, "row")} below`, onSelect: () => apply([{ op: "rows.insert", at: at + n, count: n }]) },
+      { label: `Insert ${plural(n, "row")} above`, onSelect: () => apply([{ op: "rows.insert", at, count: n, widen: true }]) },
+      { label: `Insert ${plural(n, "row")} below`, onSelect: () => apply([{ op: "rows.insert", at: at + n, count: n, widen: true }]) },
     ];
   }
   function insertColItems() {
@@ -619,15 +627,79 @@ export function createMenus(X) {
       if (whole) { const fr = S.frozen?.rows || 0; return { range: rangeText({ ...x, r1: fr }), header: false }; }
       return { range: rangeText(x), header: false };
     }
-    const region = regionAround(S, G.sel.r, G.sel.c);
-    let header = true;
-    for (let c = region.c1; c <= region.c2; c++) { const v = G.engine.value(G.sid, region.r1, c); if (typeof v !== "string") header = false; }
-    return { range: rangeText(region), header };
+    return { rows: regionAround(S, G.sel.r, G.sel.c) };
+  }
+  // ---------- Remove duplicates and Split into columns: the selection, or the block around the cell; the change is
+  // tried first, and one that would change what a formula shows says so before it is made (sheet-sort.js valueChanges)
+  function cleanBlock() {
+    const g = sel();
+    if (g.r1 !== g.r2 || g.c1 !== g.c2) return { g: X.clip(g), rows: g.c1 === 0 && g.c2 >= FULL_C };
+    return { g: regionAround(G.sheet(), G.sel.r, G.sel.c), rows: false };
+  }
+  // " from € 584,220 to € 540,060": as the cells show them
+  const fromTo = (x) => (x.was != null && x.was !== "" ? ` from ${x.wasText || x.was} to ${x.nowText || x.now}` : "");
+  const changesSaid = (ops) => { const ch = valueChanges(G.model, ops); return ch.length ? ` ${sayChanges(ch)}: a formula reads them.` : ""; };
+  async function removeDuplicates() {
+    const { g, rows: whole } = cleanBlock(), value = (r, c) => G.engine.value(G.sid, r, c), S = G.sheet();
+    const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
+    const reps = repeatsIn(G.model, G.sid, g, value, cols);
+    if (!reps.length) { toast(`No row here repeats one above it${cols.length > 1 ? "" : ` in column ${colName(g.c1)}`}`); return; }
+    // the rows go whole: not when they hold more beside this block, unless whole rows were selected
+    const region = regionAround(S, g.r1, g.c1), c1 = Math.min(g.c1, region.c1), c2 = Math.max(g.c2, region.c2);
+    const beside = !whole && reps.find(({ r }) => Object.keys(S.cells).some((a) => { const m = /^([A-Z]+)(\d+)$/.exec(a); return m && Number(m[2]) - 1 === r && (colIndex(m[1]) < c1 || colIndex(m[1]) > c2) && S.cells[a] && (S.cells[a].f || (S.cells[a].v != null && S.cells[a].v !== "")); }));
+    if (beside) { toast(`Row ${beside.r + 1} has more beside this block, so nothing was removed. Select whole rows to remove them with all they hold`, { error: true, ms: 9000 }); return; }
+    const ops = deleteRows(G.sid, reps.map((x) => x.r)), still = X.still(), n = reps.length;
+    const list = reps.slice(0, 6).map((x) => x.r + 1).join(", ") + (n > 6 ? ` and ${n - 6} more` : "");
+    const ok = await confirmDialog({ title: `Remove ${n === 1 ? "1 repeated row" : `${n} repeated rows`}?`, body: `Row${n === 1 ? "" : "s"} ${list} ${n === 1 ? "has" : "have"} the same ${cols.length === g.c2 - g.c1 + 1 && cols.length > 1 ? "cells" : `value in ${colName(g.c1)}${g.c2 > g.c1 ? ` to ${colName(g.c2)}` : ""}`} as a row above, and ${n === 1 ? "goes" : "go"} whole; the first of each stays.${changesSaid(ops)}`, confirm: "Remove" });
+    if (!ok || !still()) return;
+    if (apply(ops)) X.undoToast(`Removed ${n === 1 ? "1 repeated row" : `${n} repeated rows`}`);
+  }
+  async function splitColumn(sep) {
+    const { g } = cleanBlock(), c = Math.min(Math.max(G.sel.c, g.c1), g.c2), value = (r, cc) => G.engine.value(G.sid, r, cc);
+    const p = splitPlan(G.model, G.sid, { r1: g.r1, r2: g.r2, c1: c, c2: c }, value, sep);
+    if (!p.ops.length) { toast(p.why); return; }
+    const said = changesSaid(p.ops), still = X.still();
+    if (said && !(await confirmDialog({ title: `Split column ${colName(c)} at ${p.name}?`, body: `It goes into ${p.cols} columns; the columns right of it move over.${said}`, confirm: "Split" }))) return;
+    if (!still()) return;
+    if (apply(p.ops)) X.undoToast(`Split column ${colName(c)} at ${p.name} into ${p.cols} columns`);
   }
   function sortBy(desc, col = colName(G.sel.c)) {
     const b = sortBlock();
     if (b.table) { X.mine.set(b.table, { sort: [{ col, desc }] }); return; }
-    apply([{ op: "sort", ...(b.table ? { table: b.table.id } : { range: b.range, header: b.header }), by: [{ col, desc }] }]);
+    if (b.rows) { sortRows(b.rows, [{ col, desc }]); return; }
+    sortRange(b.range, b.header, [{ col, desc }]);
+  }
+  // The rows of g sorted by `by`, so that nothing is damaged (viewer/sheet-sort.js): rows that formulas tell apart stay,
+  // no row goes into or out of a range a formula reads, and the sort is tried on a copy first: when a value anywhere
+  // would change, it isn't sorted. Rows that stay on a guess (the names, a total in words, a heading) are named, and one
+  // click sorts them too. One step that one undo takes back.
+  async function sortRows(g, by) {
+    const value = (r, cc) => G.engine.value(G.sid, r, cc);
+    let plan = planSort(G.model, G.sid, g, by, false, { value });
+    if (plan.unsure && !plan.danger) {
+      const still = X.still(), what = (r) => { const t = []; for (let cc = g.c1; cc <= g.c2 && t.length < 3; cc++) { const x = G.engine.show(G.sid, r, cc).text; if (x) t.push(x); } return `“${t.join(", ")}”`; };
+      const WHY = { names: "stays on top as the names", title: "stays on top as a title", total: "stays where it is as a total", heading: "stays on top of its group", note: "stays under the list as a note", formula: "stays: a formula in it reads other rows" };
+      const unsure = plan.stays.filter((x) => x.unsure), moving = plan.runs.reduce((n, [a, b]) => n + b - a + 1, 0);
+      const a = await confirmDialog({
+        title: moving ? `Sort ${moving} rows by ${by.map((x) => x.col).join(", ")}?` : "Sort these rows?",
+        body: unsure.map((x) => `Row ${x.r + 1}, ${what(x.r)}, ${WHY[x.why]}.`).join(" "),
+        confirm: moving ? "Sort" : "OK", other: unsure.length > 1 ? "Sort those rows too" : "Sort that row too",
+      });
+      if (a === false || !still()) return;
+      if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { value, include: true });
+      else if (!moving) return;
+    }
+    if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
+    if (!plan.ops.length) { toast("There is only one row here that can move: nothing to sort"); return; }
+    if (!apply(plan.ops)) return;
+    if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
+  }
+  // A range someone selected, sorted as it is: only when no formula would show another value after.
+  function sortRange(range, header, by) {
+    const g = parseRange(range), r1 = header ? g.r1 + 1 : g.r1, ops = [{ op: "sort", range, header, by }];
+    const danger = g.r2 > r1 ? dryRun(G.model, G.sid, g, [[r1, g.r2]], ops) : [];
+    if (danger.length) { toast(`Not sorted: it would change ${danger[0].at.replace(/^.*!/, "")}${fromTo(danger[0])}`, { error: true, ms: 12000 }); return; }
+    apply(ops);
   }
   function freezeItems() {
     const S = G.sheet();
@@ -687,6 +759,14 @@ export function createMenus(X) {
         { head: "Sort and filter" }, ...X.mine.whoItems(t),
       ] : [{ label: "Make a table to filter it", onSelect: () => makeTable() }] },
       { label: "Freeze", iconHtml: si("freeze"), items: freezeItems() },
+      { label: "Remove duplicates", disabled: G.readOnly, onSelect: () => removeDuplicates() },
+      { label: "Split into columns", disabled: G.readOnly, items: [
+        { label: "Where most cells split", onSelect: () => splitColumn(null) },
+        { label: "At commas", onSelect: () => splitColumn(",") },
+        { label: "At semicolons", onSelect: () => splitColumn(";") },
+        { label: "At spaces", onSelect: () => splitColumn(" ") },
+        { label: "At tabs", onSelect: () => splitColumn("\t") },
+      ] },
       "-",
       { label: prot ? "Unprotect cells" : "Protect cells", icon: prot ? "unlock" : "lock", onSelect: () => apply(X.selRanges().map((r) => ({ op: "protect.range", range: rangeText(X.clip(r)), on: !prot }))) },
       "-",
@@ -738,8 +818,8 @@ export function createMenus(X) {
       "-",
       { label: S.frozen?.cols === g.c2 + 1 ? "Unfreeze columns" : `Freeze up to column ${colName(g.c2)}`, iconHtml: si("freeze"), onSelect: () => apply([{ op: "freeze", cols: S.frozen?.cols === g.c2 + 1 ? 0 : g.c2 + 1 }]) },
     ] : [
-      { label: `Insert ${plural(n, "row")} above`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r1 + 1, count: n }]) },
-      { label: `Insert ${plural(n, "row")} below`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r2 + 2, count: n }]) },
+      { label: `Insert ${plural(n, "row")} above`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r1 + 1, count: n, widen: true }]) },
+      { label: `Insert ${plural(n, "row")} below`, iconHtml: si("insRow"), onSelect: () => apply([{ op: "rows.insert", at: g.r2 + 2, count: n, widen: true }]) },
       { label: `Delete ${name}`, icon: "trash", onSelect: async () => { if (await X.guard(X.blockRuns())) apply(goRows({ op: "rows.delete" })); } },
       { label: `Hide ${name}`, icon: "eyeOff", onSelect: () => apply(goRows({ op: "rows.hide", hidden: true })) },
       ...(hiddenNear ? [{ label: "Show hidden rows", iconHtml: si("eye"), onSelect: () => { const ops = []; for (let r = Math.max(0, g.r1 - 1); r <= g.r2 + 1; r++) if (S.rows?.[r + 1]?.hidden) ops.push({ op: "rows.hide", at: r + 1, hidden: false }); apply(ops); } }] : []),
@@ -751,12 +831,21 @@ export function createMenus(X) {
     ];
     openMenu(null, items, { x, y });
   }
+  // A column's own block is sorted: its table, or the columns filled beside it up to an empty one. What stands beside
+  // it across an empty column (a total, a note, the numbers of a chart) neither moves nor keeps a row of it in place.
   function sortSheet(c, desc) {
     const S = G.sheet();
     const b = G.engine.bounds(G.sid);
     const fr = S.frozen?.rows || 0;
     if (b.rows <= fr + 1) return;
-    apply([{ op: "sort", range: rangeText({ r1: fr, c1: 0, r2: b.rows - 1, c2: Math.max(0, b.cols - 1) }), by: [{ col: colName(c), desc }], header: false }]);
+    const t = (S.tables || []).map((x) => ({ x, g: parseRange(x.range) })).find(({ g }) => g && c >= g.c1 && c <= g.c2 && g.r2 >= fr);
+    if (t) { sortRows({ r1: Math.max(fr, t.g.r1 + (t.x.header === false ? 0 : 1)), c1: t.g.c1, r2: t.g.r2, c2: t.g.c2 }, [{ col: colName(c), desc }]); return; }
+    const filled = new Set();
+    for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (p && p.r >= Math.max(0, fr - 1) && S.cells[a] && (S.cells[a].f || (S.cells[a].v != null && S.cells[a].v !== ""))) filled.add(p.c); }
+    let c1 = c, c2 = c;
+    while (c1 > 0 && filled.has(c1 - 1)) c1--;
+    while (c2 < b.cols - 1 && filled.has(c2 + 1)) c2++;
+    sortRows({ r1: fr, c1, r2: b.rows - 1, c2 }, [{ col: colName(c), desc }]);
   }
 
   // ---------- tables
@@ -764,10 +853,10 @@ export function createMenus(X) {
   function makeTable() {
     const g = sel();
     const S = G.sheet();
-    let range = g.r1 === g.r2 && g.c1 === g.c2 ? regionAround(S, g.r1, g.c1) : X.clip(g);
+    let range = g.r1 === g.r2 && g.c1 === g.c2 ? headedBlock(S, regionAround(S, g.r1, g.c1), (r, c) => G.engine.value(G.sid, r, c)) : X.clip(g);
     if (range.r1 === range.r2 && range.c1 === range.c2 && !G.engine.value(G.sid, range.r1, range.c1)) range = { r1: g.r1, c1: g.c1, r2: g.r1 + 3, c2: g.c1 + 2 };
     if ((S.tables || []).some((t) => { const x = parseRange(t.range); return x && x.r2 >= range.r1 && x.r1 <= range.r2 && x.c2 >= range.c1 && x.c1 <= range.c2; })) { toast("These cells are in a table already"); return; }
-    apply([{ op: "table.add", range: rangeText(range) }]);
+    apply([{ op: "table.add", range: rangeText(range), own: true }]);
   }
   X.makeTable = makeTable;
   function tableButton(anchor) {
@@ -825,7 +914,9 @@ export function createMenus(X) {
     const c = g.c1 + k;
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const counts = new Map();
-    for (let r = r0, last = lastDataRow(G.sheet(), g, r0); r <= last; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
+    // a total row isn't one of the values (sheet-ops.js totalRowsIn)
+    const last = lastDataRow(G.sheet(), g, r0), totals = totalRowsIn(G.sheet(), G.sid, g, r0, last, (sid, r, cc) => G.engine.show(sid, r, cc));
+    for (let r = r0; r <= last; r++) { if (totals.has(r)) continue; const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
     const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const f = X.mine.seen(t).filters?.[colName(c)] || {};
     const shown = new Set(f.values || values);
@@ -875,9 +966,11 @@ export function createMenus(X) {
   // Sort by several columns.
   function customSort(t = tableAt(G.sheet(), G.sel.r, G.sel.c)) {
     const b = t ? { table: t } : sortBlock();
-    const g = parseRange(t ? t.range : b.range);
-    const header = t ? t.header !== false : b.header;
-    const name = (c) => (header ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
+    const g = t ? parseRange(t.range) : b.rows || parseRange(b.range);
+    // the names row: the table's, the one the sort keeps on top (under any title), or the selection's first
+    const top = t ? (t.header !== false ? g.r1 : null) : b.rows ? planSort(G.model, G.sid, g, g.c1, false, { value: (r, c) => G.engine.value(G.sid, r, c) }).stays.find((x) => x.why === "names")?.r ?? null : b.header ? g.r1 : null;
+    const header = top != null;
+    const name = (c) => (header ? G.engine.show(G.sid, top, c).text : "") || `Column ${colName(c)}`;
     const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
     const was = t ? (X.mine.seen(t).sort || []).map((s) => ({ col: colIndex(s.col), desc: !!s.desc })).filter((s) => s.col >= g.c1 && s.col <= g.c2) : [];
     let by = was.length ? was : [{ col: Math.max(g.c1, Math.min(g.c2, G.sel.c)), desc: false }], w = t ? X.mine.who(t) : "all";
@@ -902,7 +995,8 @@ export function createMenus(X) {
       read(); d.close();
       if (bt.value !== "yes" || !still()) return;
       if (t) X.mine.set(t, { sort: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }, w);
-      else apply([{ op: "sort", ...(t ? { table: t.id } : { range: b.range, header }), by: by.map((s) => ({ col: colName(s.col), desc: s.desc })) }]);
+      else if (b.rows) sortRows(b.rows, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
+      else sortRange(b.range, header, by.map((s) => ({ col: colName(s.col), desc: s.desc })));
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
     d.showModal();
@@ -931,8 +1025,10 @@ export function createMenus(X) {
     d.className = "oa-dialog sx-cf";
     d.setAttribute("aria-label", label.replace("…", ""));
     let fill = ruleLook({ kind }).fill;
-    d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.</p>
-      <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : "Number"}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
+    // a cell to compare with, as =B3: written for the first cell, so each cell compares with its own row's
+    const cell = kind === "contains" ? null : `=${colName(Math.max(0, g.c1 - 1))}${g.r1 + 1}`;
+    d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.${cell ? ` To compare each with a cell of its own row, type ${esc(cell)} for ${esc(addr(g.r1, g.c1))}.` : ""}</p>
+      <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : `Number or ${esc(cell)}`}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Add rule</button></div>`;
     document.body.append(d);
@@ -943,7 +1039,7 @@ export function createMenus(X) {
       const v1 = d.querySelector(".v1").value, v2 = d.querySelector(".v2")?.value;
       d.close();
       if (b.value !== "yes" || v1 === "" || !still()) return;
-      const num = (s) => (kind === "contains" ? s : Number(s));
+      const num = (s) => (kind === "contains" || s.trim().startsWith("=") ? s.trim() : Number(s));
       apply([{ op: "cf.add", range: rangeText(g), rule: { kind, value: num(v1), ...(two ? { value2: num(v2) } : {}), fill } }]);
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
@@ -984,12 +1080,15 @@ export function createMenus(X) {
 
   // ---------- charts: the chart button on a range
 
+  // From one cell, the whole table it is in, as the dashboard and sort read it (viewer/sheet-table.js): from its names row,
+  // past an empty row and a subtotal to the rows of the same kind under them. A table someone made stays as it is; one
+  // the sheet made by itself while they typed doesn't stop it.
   function chartRange() {
     const g = sel();
     if (g.r1 !== g.r2 || g.c1 !== g.c2) return X.clip(g);
     const t = tableAt(G.sheet(), g.r1, g.c1);
-    if (t) return parseRange(t.range);
-    return regionAround(G.sheet(), g.r1, g.c1);
+    if (t && !t.auto && (t.own || t.name || (t.filters && Object.keys(t.filters).length) || t.sort)) return parseRange(t.range);
+    return tableFrom(G.engine, G.sid, G.sheet(), g.r1, g.c1) || (t ? parseRange(t.range) : regionAround(G.sheet(), g.r1, g.c1));
   }
   function chartMenu(anchor) {
     const P = openPop(anchor, { cls: "sx-chartmenu", above: true, width: 260 });
@@ -1012,7 +1111,8 @@ export function createMenus(X) {
   function addChart(type) {
     const g = chartRange();
     if (!g || (g.r1 === g.r2 && g.c1 === g.c2 && G.engine.value(G.sid, g.r1, g.c1) == null)) { toast("Select the numbers to chart first"); return; }
-    X.side.addChart(type, g);
+    const s0 = sel();
+    X.side.addChart(type, g, { whole: s0.r1 === s0.r2 && s0.c1 === s0.c2 });      // whole: the table around a cell, not columns someone picked
   }
   function quickChart() { addChart(null); }
 
@@ -1064,13 +1164,13 @@ export function createMenus(X) {
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
       { label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() },
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
+      // at any time, not only while the sheet is empty: a CSV comes in as a new tab, an Excel file adds its tabs
+      { label: "Import Excel or CSV…", iconHtml: si("excel"), disabled: G.readOnly, onSelect: () => X.side.importFile("any") },
       ...(H.turnItems?.({ before: async () => { if (G.editing && !X.commitEdit()) return false; return X.settled(); } }) || []),
       { label: "Details", icon: "layers", items: detailsItems(A, { toolbar: true, extra: [
         // Copy link and Open chat sit here, as in a doc's, a dashboard's and a design system's ···
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${encodeURIComponent(A.id)}`).then(() => toast("Link copied")) },
         { label: "Open chat", icon: "chat", onSelect: () => X.ctx.chat()?.open("") },
-        { label: "Import CSV", iconHtml: si("csv"), disabled: G.readOnly, onSelect: () => X.side.importFile("csv") },
-        { label: "Import from Excel", iconHtml: si("excel"), disabled: G.readOnly, onSelect: () => X.side.importFile("xlsx") },
         { label: "Refresh", icon: "refresh", onSelect: () => H.refresh() },
       ] }) },
       "-",

@@ -34,6 +34,9 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
+        // A render's page asks for the viewer's files under the viewer's version (site/lib/supabase/host.mjs): the same
+        // files, kept for good (below).
+        { source: "/v/:version/viewer/:path*", destination: "/viewer/:path*" },
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "pdf" }], destination: "/api/browser/:id/doc/export" },
@@ -52,6 +55,8 @@ const nextConfig: NextConfig = {
       // A render's page: its frames inherit its policy, and a form in a dashboard may post elsewhere.
       { source: "/a/:id", headers: framed(FRAMES) },
       { source: "/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }] },
+      // Under its version a file never changes: any change to the viewer is another version (lib/viewer-version.mjs).
+      { source: "/v/:version/viewer/:path*", headers: [{ key: "access-control-allow-origin", value: "*" }, { key: "cache-control", value: "public, max-age=31536000, immutable" }] },
     ];
   },
   // Teams, Pricing, Lab and the demo are gone for good: their old addresses go home instead of a 404.

@@ -14,7 +14,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
 3. Write `files/index.html`, with the datasets, the filters' defaults and the title in the same batch.
-4. `get_dashboard_report {id}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
+4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
 5. `look_at {id}` (`params` too), and `width: 390` for a phone. A check says nothing of how it looks.
 
 New numbers next week: `upload_dashboard_file` the new file, then `update` `datasets/<id>` with `{"source": {"url": "<the new url>"}}`. Keep the columns' names.
@@ -131,7 +131,7 @@ To propose another form or a big change yourself: `edit_dashboard {id, new_draft
 - `get_dashboard {id}` lists the drafts; `get_dashboard {id, draft}` shows one with its files.
 - Write under its paths with `edit_dashboard`: `drafts/<draft>/files/index.html` (and other files), `drafts/<draft>/datasets/<id>` only for a new or changed source, and `drafts/<draft>/dash/params`. These writes make no version, and nobody else sees them.
 - Write the draft's page whole, from the published page and its datasets, marks kept. Save brings in what the draft changed; what changed on the dashboard meanwhile stays, and what changed in both is asked about. `get_dashboard {id, draft}` says when that is so: put those changes into the draft and write it with `merged`, the hash it gives.
-- After each write: `get_dashboard_report {id, draft}` runs the draft and says how it went, `look_at {id, draft}` shows it, also when nobody has it open.
+- After each write: `get_dashboard {id, draft, report: true}` runs the draft and says how it went, `look_at {id, draft}` shows it, also when nobody has it open.
 - Save and Discard are theirs. A write to a draft that was saved, discarded or replaced is refused; say so in chat.
 
 | Format | What it is |

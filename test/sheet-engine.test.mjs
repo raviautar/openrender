@@ -129,7 +129,8 @@ const CASES = [
   ["=ROUND(RATE(1,-110,100),4)", 0.1],
   ["=XOR(TRUE,FALSE)", true],
   ["=YEAR(DATE(2026,1,1))", 2026],
-  ["=INDEX(PIVOT(,\"rows\",D1:D5,\"sum\",B1:B5),2,2)", 10],
+  ["=INDEX(PIVOT(,\"rows\",D1:D5,\"sum\",B1:B5),2,2)", 5],
+  ["=INDEX(PIVOT(,\"rows\",D1:D5,\"sum\",B1:B5),5,2)", 10],
 ];
 
 test("every function gives the right value", () => {

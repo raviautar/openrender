@@ -9,7 +9,7 @@ A sheet is a workbook of tabs, each a grid of cells with formulas the server wor
 
 ## The loop
 
-Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells`, `format_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.
+Follow the openrender skill's loop; read with `get_sheet`, write with `set_cells` and `edit_sheet`. `get_sheet {id}` shows the used range as the user sees it, values worked out; add `formulas: true` for formulas and `formats: true` for formats and cell types. Pass the `base` it prints on to your next write: when someone moved or sorted rows in between, the write is refused and nothing lands in the wrong row; read again and write to where the cells are now.
 
 ## Writing cells
 
@@ -46,11 +46,11 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 
 ## Formatting
 
-`format_cells {id, range, ...}` on a range like `A1:D1`, `B:B` or `2:2`:
+`edit_sheet` with `{"op": "cells.format", range, ...}` on a range like `A1:D1`, `B:B` or `2:2`:
 
 - `fmt`: `0.00`, `#,##0`, `0%`, `0.0%`, `$#,##0.00`, `€#,##0`, `yyyy-mm-dd`, `mmm d, yyyy`, `h:mm AM/PM`, `@` (plain text) or `General`.
 - `bold`, `italic`, `underline`, `strike`, `color`, `fill`, `align` (left, center, right), `valign`, `wrap` (wrap, overflow, clip), `size` (points; 10 is the default).
-- `borders` (all, outer, inner, top, bottom, left, right, none) with `borderColor` and `borderStyle`.
+- Borders are their own op: `{"op": "cells.borders", range, kind}`, kind all, outer, inner, top, bottom, left, right or none, with `color` and `style`.
 - `type`: `checkbox`, `dropdown` (with `options`, as text or `{label, color}`), `date` or `person`; `null` takes the type off.
 
 ## Everything else: edit_sheet
@@ -76,8 +76,8 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`: true keeps the first row of a range on top (done by itself over numbers or dates; the answer says). Last rows that add up the rows above (a total) stay at the bottom. |
 | `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`; `query` shows rows holding a text |
 | `view.add`, `view.update`, `view.remove`, `view.apply` | `name`, `table?`, `filters?: [{col, values or test, value?}]`, `sort?: [{col, desc?}]`, `query?`; `view` (id or name) for the others |
-| `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`; `chart` for the others |
-| `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
+| `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`, `group?` (`"label"`: one bar per label, summed, for thousands of rows of a few regions; `"month"`: days summed by month), `auto?` (the title follows the data); `chart` for the others |
+| `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one; a field of dates can be `{field: "Day", group: "month"}`, or "quarter" or "year"), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
 | `pivot.update` | `sheet`, `at?` (A1), and any of `from`, `rows`, `cols`, `values`, `filters`; what is left out stays |
 | `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"`, or a formula |
 | `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale"}` or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?}`; `id` |
@@ -105,7 +105,7 @@ The user can filter and sort just for themselves too. You don't see that, and it
 
 ## Pivot tables
 
-`pivot.add` sums up data by one or two of its columns, on a sheet of its own; it finds fields by header text or column letter. Change it with `pivot.update`. It is one `=PIVOT(...)` formula that spills from its top-left cell and follows its data; `get_sheet` on its sheet lists it under "Pivot tables". With a column field only the first value shows. In Excel it goes out as its values.
+`pivot.add` sums up data by one or two of its columns, on a sheet of its own; it finds fields by header text or column letter. A row or column field of dates adds up by month, quarter or year with `group`. Change it with `pivot.update`. It is one `=PIVOT(...)` formula that spills from its top-left cell and follows its data; `get_sheet` on its sheet lists it under "Pivot tables". With a column field only the first value shows. In Excel it goes out as its values.
 
 ## Make it read well
 

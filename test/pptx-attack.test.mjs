@@ -61,7 +61,7 @@ const MP4 = Buffer.concat([Buffer.from("00000018667479706d703432000000006d703432
 // ---------- what may come out
 
 const TAGS = new Set("html head meta link script body div p h1 h2 h3 span a br img video svg path defs linearGradient radialGradient stop table colgroup col tbody tr td th text line rect circle title".split(" "));
-const ATTRS = new Set("lang charset rel href src class style alt target controls playsinline poster role aria-label colspan rowspan xmlns viewBox preserveAspectRatio d fill fill-rule stroke stroke-width stroke-linejoin stroke-linecap stroke-dasharray stroke-opacity vector-effect fill-opacity id cx cy r x y rx x1 y1 x2 y2 width height offset stop-color stop-opacity font-family font-size font-weight text-anchor data-oa-group data-oa-missing data-oa-placeholder data-oa-image data-oa-shape data-oa-ends data-oa-chart".split(" "));
+const ATTRS = new Set("lang charset rel href src class style alt target controls playsinline poster role aria-label colspan rowspan xmlns viewBox preserveAspectRatio d fill fill-rule stroke stroke-width stroke-linejoin stroke-linecap stroke-dasharray stroke-opacity vector-effect fill-opacity id cx cy r x y rx x1 y1 x2 y2 width height offset stop-color stop-opacity font-family font-size font-weight text-anchor data-oa-group data-oa-missing data-oa-placeholder data-oa-image data-oa-shape data-oa-ends data-oa-chart data-oa-master data-oa-locked".split(" "));
 const ASSET = /^\.\.\/assets\/[0-9a-f]{32}\.(png|jpg|gif|webp|bmp|mp4|webm)$/;
 const JUNK = /\bNaN\b|\bundefined\b|\bInfinity\b|\[object |\[native code/;
 const un = (s) => s.replace(/&(amp|lt|gt|quot);/g, (m, k) => ({ amp: "&", lt: "<", gt: ">", quot: '"' }[k]));
@@ -99,6 +99,9 @@ function htmlOk(html, media) {
 }
 function safe(d) {
   for (const s of d.slides) { assert.match(s.id, /^s\d+$/); htmlOk(s.html, d.media); }
+  // what new slides start with is held to the same: it becomes a slide's own
+  for (const [k, h] of Object.entries(d.decor || {})) { assert.match(k, /^[a-z-]+$/); htmlOk(`<!doctype html><html><head><script src="./support.js"></script></head><body>${h}</body></html>`, d.media); }
+  for (const h of [...d.slides.map((s) => s.html), ...Object.values(d.decor || {})]) for (const [, v] of h.matchAll(/data-oa-master="([^"]*)"/g)) assert.match(v, /^(master|layout)-\d{1,9}$/);
   const css = d.theme.replace(/\/\*[^]*?\*\//g, "");
   assert.ok((css.match(/@import/g) || []).length <= 1);
   for (const [, u] of css.matchAll(/url\(([^)]*)\)/g)) assert.match(u, /^"https:\/\/fonts\.googleapis\.com\/css2\?family=[\w+:,;@&=.]+"$/);

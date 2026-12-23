@@ -54,6 +54,12 @@
 .app-scrim { display: none; position: fixed; inset: 0; z-index: 29; }
 @media (hover: none) { .app-scrim { display: block; } }
 
+/* With a thousand renders, a change to the list (a search cleared, a filter) lays out only the cards near the view:
+   the others are skipped until they come near (1 s to 0.4 s with the processor 4x slower). The margin keeps a focused
+   link's ring (2 px, 2 px out) whole. */
+.app-renders > .app-row { content-visibility: auto; contain-intrinsic-height: auto 72px; overflow-clip-margin: 8px; }
+@media (min-width: 1100px) { .app-cards > .app-row { contain-intrinsic-height: auto 253px; } }
+
 /* Where the search words are inside a render: up to three places under its name. */
 .app-renders .app-row { flex-wrap: wrap; }
 .app-hits { flex: 0 0 100%; min-width: 0; list-style: none; margin: -6px 0 0; padding: 0 0 8px; display: grid; }
@@ -174,3 +180,62 @@
 /* Rename from the list: a field in place of the name. */
 .app-rename { width: 100%; min-width: 0; font: inherit; font-weight: 600; color: var(--ink); padding: 2px 6px; margin: -3px -7px; border: 1px solid var(--ink); border-radius: 6px; background: #fff; outline: none; box-shadow: 0 0 0 4px rgba(61, 109, 242, 0.22); }
 .app-trash-foot { margin: 18px 2px 0; font-size: 13px; color: var(--muted); }
+
+/* Picking several: a box on each render (under the pointer, or once one is picked), the bar at the bottom, and the
+   Trash's Restore all and Empty trash. */
+.app-pick {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin: 0 -10px 0 6px; padding: 0; border: 0; border-radius: 8px;
+  background: none; cursor: pointer; opacity: 0; transition: opacity 0.12s;
+}
+.app-pick svg {
+  box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border: 1.5px solid #c4cad6; border-radius: 6px; background: var(--paper);
+  fill: none; stroke: transparent; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.app-pick:hover svg { border-color: var(--blue); }
+.app-row:hover > .app-pick, .app-pick:focus-visible, .app-picking .app-pick { opacity: 1; }
+.app-pick[aria-checked="true"] svg { background: var(--blue); border-color: var(--blue); stroke: #fff; }
+.app-picking .app-open, .app-picking .app-trash-row { cursor: default; }
+.app-list .app-picked { background: #eef3ff; }
+/* On a card (the grid): over the picture's corner. */
+.app-grid .app-pick { position: absolute; z-index: 2; top: 18px; left: 18px; margin: 0; }
+.app-grid .app-pick svg { box-shadow: 0 1px 3px rgba(16, 24, 40, 0.16); }
+.app-grid .app-picked { border-color: var(--blue) !important; box-shadow: 0 0 0 1px var(--blue); }
+@media (min-width: 1100px) {
+  .app-cards .app-pick { position: absolute; z-index: 2; top: 18px; left: 18px; margin: 0; }
+  .app-cards .app-pick svg { box-shadow: 0 1px 3px rgba(16, 24, 40, 0.16); }
+  .app-cards .app-picked { border-color: var(--blue) !important; box-shadow: 0 0 0 1px var(--blue); }
+}
+.app-trash .app-pick { margin: 0 -6px 0 -6px; }
+.app-trash-row { cursor: default; }
+
+.app-pickbar {
+  position: fixed; z-index: 45; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+  max-width: calc(100vw - 24px); padding: 8px 8px 8px 18px; border: 1px solid var(--hair); border-radius: 14px; background: var(--paper);
+  box-shadow: 0 20px 25px -5px rgba(16, 24, 40, 0.18), 0 8px 10px -6px rgba(16, 24, 40, 0.14); font-size: 14px;
+}
+.app-pickbar-n { font-weight: 650; white-space: nowrap; }
+.app-pickbar .app-link { white-space: nowrap; }
+.app-pickbar-acts { display: flex; gap: 6px; }
+.app-pickbar .app-chip { height: 34px; white-space: nowrap; }
+.app-pickbar-x { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.app-pickbar-x:hover { background: var(--soft); color: var(--ink); }
+.app-pickbar-x svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.app-toast-wrap.app-toast-up { bottom: 88px; }
+.app-main:has(.app-pickbar) { padding-bottom: 96px; }
+.app-chip-danger-soft { color: #a32121; }
+.app-chip:disabled { opacity: 0.55; cursor: default; }
+.app-trash-tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin: 0 0 14px; }
+
+/* No hover on a phone's list: the boxes come with Select in a render's ··· menu, and stay while some are picked. */
+@media (hover: none), (max-width: 800px) {
+  .app-renders:not(.app-picking) .app-pick { display: none; }
+}
+@media (max-width: 800px) {
+  .app-pickbar { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); transform: none; max-width: none; flex-wrap: wrap; gap: 6px 8px; padding: 8px 6px 8px 14px; }
+  .app-pickbar-acts { order: 3; flex: 1 0 100%; }
+  .app-pickbar-acts .app-chip { flex: 1; height: 44px; font-size: 14px; }
+  .app-pickbar-x { margin-left: auto; width: 44px; height: 44px; }
+  .app-toast-wrap.app-toast-up { bottom: 132px; }
+  .app-renders:not(.app-grid) .app-pick { margin: 0 -12px 0 4px; width: 44px; height: 44px; }
+  .app-trash-tools .app-chip { height: 40px; }
+}

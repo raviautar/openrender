@@ -1,7 +1,7 @@
 // Motion: the file, its edits, what it looks like at a time, and one change put on top of another.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyOps, checkMotion, normalize, writeMotion, warnings, mergeMotion, undoMotion, changesIn, same, readCaptions, captionsText, emptyMotion, OPS } from "../viewer/motion-ops.js";
+import { applyOps, checkMotion, normalize, writeMotion, warnings, mergeMotion, undoMotion, changesIn, same, readCaptions, captionsText, emptyMotion, nameOf, OPS } from "../viewer/motion-ops.js";
 import { layoutOf, momentAt, stateOf, pieceOf, ease, EASES, keyed, mixColour, soundsOf, loudness, windows, spanOf, shownText, rgba } from "../viewer/motion-time.js";
 import { drawFrame, layoutText, measurer } from "../viewer/motion-draw.js";
 import { flatten, outline, cut, lengthOf } from "../viewer/motion-path.js";
@@ -237,6 +237,10 @@ test("warnings say what a person would see", () => {
   assert.match(says((m) => { m.scenes[0].elements.push({ id: "sub", type: "text", text: "Over it all", y: 500, size: 90 }); }), /sub: it is on top of the text headline/);
   assert.match(says((m) => { m.scenes[1].elements[1].keys.w[1][0] = 9; }), /bar: its w key at 9 is past the end/);
   assert.match(says((m) => { m.captions[0] = { id: "c1", from: 20, to: 21, text: "late" }; }), /c1: it starts at 20 s, after the end/);
+  // a scene where nothing moves for seconds on end: a slide, which single frames don't show
+  const still = says((m) => { delete m.scenes[0].camera; m.scenes[0].length = 10; });
+  assert.match(still, /^hook: nothing moves from [\d.]+ s to 10 s \([\d.]+ s\), so it looks like a slide: give it one slow thing, such as a camera that goes in, or make the scene shorter$/m);
+  assert.doesNotMatch(says((m) => { m.scenes[0].length = 10; }), /nothing moves/, "a camera that goes in all the while keeps it alive");
 });
 
 test("captions from an SRT or VTT file and back", () => {
@@ -315,4 +319,13 @@ test("words that come in blurred one by one are blurred too where the canvas has
   res.layer = () => { const c = layer(); delete c.filter; return c; };
   drawFrame(ctx, m, 0.2, { k: 1, res });
   assert.ok(log.some((l) => l[0] === "drawImage"));
+});
+
+test("a shape's row on the timeline is called by the id an agent gave it, the page's own ids by their kind", () => {
+  const names = [
+    { id: "wheel", type: "shape", shape: "ellipse" }, { id: "hub", type: "shape", shape: "ellipse" }, { id: "speed-bar", type: "shape" }, { id: "speedBar", type: "shape" },
+    { id: "circle-2", type: "shape", shape: "ellipse" }, { id: "box", type: "shape" }, { id: "p1", type: "group" }, { id: "logo", type: "image" },
+    { id: "wheel", type: "shape", name: "Front wheel" }, { id: "headline", type: "text", text: "Out today" },
+  ].map(nameOf);
+  assert.deepEqual(names, ["Wheel", "Hub", "Speed bar", "Speed bar", "Ellipse", "Rectangle", "Group", "Logo", "Front wheel", "Out today"]);
 });

@@ -20,18 +20,19 @@ const inputSchema = { type: "object", properties: { id: { type: "string" }, ops:
 export const OPS_TOOLS = [
   {
     name: "design_ops",
-    description: "Design ops in one batch, all or none: note.update {id, set}, note.remove {id}, note.add {note}, board.update {file, set} (set: the fields of add_note and add_board, html aside, also group and locked; null takes one off, a fill or an arrow's from), board.html {file, html, base?}, board.remove {file, base?}, page.add {page: {name}}, page.update {id, set: {name}}, page.move {id, at}, group {ids}, ungroup {ids} (board files, note ids), order.set {ids, to: \"front\" | \"back\"} (boards always sit behind notes). What is locked is refused; unlock it, set: {locked: false}, only when the user asks.",
+    description: "Design ops in one batch, all or none: board.add {name, html, w, h, x?, y?, title?, page?} or {name, copy_of}, board.update {file, set: {x, y, w, h, title, page, interactive}}, board.html {file, html}, board.remove {file}, note.add {note: {kind: sticky|title|arrow|line|rect|oval|pen|image, x, y, text?, fill?}}, note.update {id, set}, note.remove {id}, page.add {page: {name}}, page.update|move, group|ungroup {ids}, order.set {ids, to: front|back}. null in set takes a field off; unlock only if asked.",
     inputSchema,
   },
   {
     name: "deck_ops",
-    description: "Deck ops in one batch, all or none: slide.move {slide, after (a slide; 0: first) | to (a number from 1)}, slide.remove {slide, base?} (only when the user asks, or one you made), section.add {name, slides} (slides in a row), section.update {id, name}, section.remove {id} (its slides stay), slide.layout {slide, layout} (only a slide nobody has written on), and for many slides at once slide.update {slide, notes?, notes_base?, skip?, transition?, section?} (null clears one), slide.html {slide, html, base?}. A slide by its id or number before the batch, a section by its id or name.",
+    description: "Deck ops in one batch, all or none: slide.html {slide, html}, slide.update {slide, notes?, skip?, transition?, section?}, slide.layout {slide, layout}, slide.move {slide, after|to}, slide.remove {slide} (if asked, or yours), section.add {name, slides?}, section.update|remove {id}, deck.update {size?: 16:9|4:3, background?}. A slide by id or number.",
     inputSchema,
   },
 ];
 
 // op -> [what it takes as it is said, the keys it needs, the others]
 const DESIGN = {
+  "board.add": ["{name, html, w, h, x?, y?, title?, page?, interactive?, radius?}, or {name, copy_of, from?} for a copy", [], ["name", "file", "html", "w", "h", "x", "y", "title", "page", "interactive", "radius", "copy_of", "from"]],
   "board.update": ["{file, set: {x, y, w, h, title, page, interactive, radius, group, locked}}", ["file", "set"]],
   "board.html": ["{file, html, base?}", ["file", "html"], ["base"]],
   "board.remove": ["{file, base?}", ["file"], ["base"]],
@@ -54,8 +55,9 @@ const DECK = {
   "section.add": ["{name, slides?: [slides]}", ["name"], ["slides"]],
   "section.update": ["{id, name}", ["id", "name"]],
   "section.remove": ["{id}", ["id"]],
+  "deck.update": ["{size?: 16:9, 4:3 or like 1728x1080, background?: a CSS colour}", [], ["size", "background"]],
 };
-const OTHER = { "board.add": "add_board", "page.remove": "remove_page", "slide.add": "add_slide", "deck.update": "set_deck" };
+const OTHER = { "page.remove": "remove_page", "slide.add": "add_slide" };
 // Other names for an op's own, by the kind of thing it is about.
 const ALSO = { board: { name: "file", board: "file" }, note: { note: "id" }, page: { page: "id" }, slide: { id: "slide" }, section: { section: "id" } };
 // What a note takes here beside add_note's fields; ink is the colour of a label's words.
@@ -85,11 +87,11 @@ async function walk(list, all, tool, ToolError, each) {
 const ownNumber = (message, from) => message.replace(/^op (\d+) /, (all, n) => (from[n - 1] == null ? all : `op ${from[n - 1] + 1} `));
 
 export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
-  const { loadCanvas, ops: sendCanvas, readBytes, boardHtml } = canvas;
+  const { loadCanvas, ops: sendCanvas, readBytes, boardHtml, boards: made } = canvas;
 
   async function design_ops({ id: aid, ops: list }) {
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
-    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map();
+    const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
     await walk(list, DESIGN, "design_ops", ToolError, async (op, name, fail, i) => {
       const put = (o) => { let r; try { r = applyInPlace(c, o, ctx); } catch (e) { if (e instanceof OpError) fail(e.message.replace(/^op 1 \([^)]*\): /, "")); throw e; } sent.push(o); from.push(i); return r; };
       const note = (nid) => (typeof nid === "string" && Object.hasOwn(c.notes, nid) ? c.notes[nid] : fail(`no note ${JSON.stringify(nid)}; get_canvas shows them`, false));
@@ -113,6 +115,26 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
       const setOn = ({ what, key }, set) => put(what === "board" ? { op: "board.update", file: key, set } : { op: "note.update", id: key, set });
       if (op.set !== undefined && (!isObj(op.set) || !Object.keys(op.set).length)) fail("set is an object with the fields to change");
       switch (name) {
+        case "board.add": {
+          // As add_board: a new file next to the page's last board, or a copy of one.
+          const as = (f) => { try { return f(); } catch (e) { if (e instanceof ToolError) fail(e.message, false); throw e; } };
+          const file = as(() => made.file(op.name ?? op.file)), isCopy = op.copy_of != null || op.from != null;
+          if (isCopy ? op.html != null : typeof op.html !== "string" || !op.html.trim()) fail(isCopy ? "copy_of copies a board as it is: leave html out, and change the copy after with board.html" : "html is the board's markup; or give copy_of, a board to copy");
+          for (const k of ["w", "h"]) if (!(isCopy && op[k] == null) && !(typeof op[k] === "number" && op[k] > 0)) fail(`${k} is needed: a number of pixels`);
+          const same = Object.keys(c.boards).find((f) => f.toLowerCase() === file.toLowerCase());
+          if (same) fail(`board ${same} is already there: board.update or board.html changes it, or give yours another name`, false);
+          if ((await readBytes(a.id, dir + file))?.length) fail(`${dir + file} is already there, though not on the canvas; read it with read_file, or pick another name`, false);
+          const copy = isCopy ? await made.copier.board(a.id, op.copy_of, op.from, { a, c, dir }) : null;
+          const page = op.page == null && copy?.entry.page ? copy.entry.page : op.page == null ? (c.pages.some((p) => p.id === c.launch?.page) ? c.launch.page : c.pages[0].id) : pageIn(c.pages, op.page, (m) => fail(m, false));
+          const spot = made.spot(c, page), b = as(() => made.patch({ ...op, x: op.x ?? spot.x, y: op.y ?? spot.y }, { ...copy?.entry, page }));
+          if (b.title == null) b.title = file.replace(/\.dc\.html$/, "");
+          const html = copy ? await copy.html(file) : boardHtml(op.html, b.w, b.h);
+          if (copy?.notes.length) said.push(...copy.notes);
+          if (!html.includes("support.js")) said.push(`${file} does not load ./support.js, so <helmet> and links between boards will not work in it`);
+          htmls.set(file, html);
+          newBoards.push(file);
+          return put({ op: name, file, entry: b, html });
+        }
         case "board.update": {
           const file = board(op.file), set = {};
           for (const [k, v] of Object.entries(op.set)) {
@@ -216,7 +238,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
       throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;
     }
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));
-    return say({ done: list.length, ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), url: artifactLink(a.id) });
+    return say({ done: list.length, ...(newBoards.length ? { boards: newBoards } : {}), ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), ...(said.length ? { said } : {}), url: artifactLink(a.id, newBoards.length ? `#artboard-${encodeURIComponent(newBoards[0])}` : "") });
   }
 
   async function deck_ops({ id: aid, ops: list }) {
@@ -234,7 +256,12 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           if (op.notes !== undefined) { Object.assign(o, { notes: op.notes ?? "", notesBase: deck.notesBase(aid, s, op.notes_base, "deck_ops") }); touched.notes.add(s.id); }
           if (op.skip !== undefined) o.skip = op.skip === null ? false : typeof op.skip === "boolean" ? op.skip : fail("skip is true or false");
           if (op.transition !== undefined) o.transition = op.transition;
-          if (op.section !== undefined) o.section = op.section == null || op.section === "" ? null : section(op.section);
+          if (op.section !== undefined) {
+            // A section named here that isn't there yet is made, in the same write.
+            const known = op.section == null || op.section === "" || sections.some((x) => x.id === op.section || x.name.toLowerCase() === String(op.section).toLowerCase());
+            if (!known && typeof op.section === "string") { const sid = `sec-${randomId(6)}`; sections.push({ id: sid, name: op.section }); touched.sections = true; put({ op: "section.add", id: sid, name: op.section, slides: [] }); }
+            o.section = op.section == null || op.section === "" ? null : section(op.section);
+          }
           return put(o);
         }
         case "slide.html": {
@@ -280,6 +307,11 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           touched.sections = true;
           return put({ op: name, id });
         }
+        case "deck.update": {
+          if (op.size == null && op.background == null) fail("give size or background; the theme is project/theme.css, written with write_file or edit_file");
+          touched.deck = true;
+          return put({ op: name, ...(op.size != null ? { size: op.size } : {}), ...(op.background != null ? { background: op.background } : {}) });
+        }
       }
     });
     const refused = (e) => new ToolError(`Nothing was done: ${ownNumber(e.message, from).replace(/(the slide is not empty any more)$/, "$1: its words would be lost. Make a new slide with add_slide, or change its html")}`);
@@ -298,7 +330,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
       if (touched.html.has(s.id)) bases[s.id] = seen.wrote(aid, `project/${s.file}`, r.bases?.[s.file]);
       if (touched.notes.has(s.id)) notes_bases[s.id] = seen.wrote(aid, `notes/${s.id}`, contentHash(s.notes || ""));
     }
-    return say({ done: list.length, ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
+    return say({ done: list.length, ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
   }
 
   return { handlers: { design_ops, deck_ops } };

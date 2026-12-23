@@ -44,7 +44,24 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
   return { x, y: H - s.y > s.y - PIN ? clampY(below) : clampY(above) };
 }
 
-export function initComments(host, threads, { onPanel = () => {} } = {}) {
+// The words to give an agent so it reads the comments on a render (lib/comments.mjs is where it finds them: list_comments).
+export const askAgentWords = (title) => `Answer my comments on ‘${String(title || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’ in OpenRender.`;
+const AROUND_MS = 10 * 60 * 1000;
+// Whether an agent is at work on this render: writing now, or it changed something or answered a comment in the last
+// ten minutes. Not known (an old server, no answer): taken as around, so nothing is said that may be wrong.
+export async function agentAround(id, threads, now = Date.now()) {
+  const recent = (at) => now - Date.parse(at || 0) < AROUND_MS;
+  if ((threads.state?.threads || []).some((t) => (t.messages || []).some((m) => m.author?.kind === "agent" && recent(m.at)))) return true;
+  try {
+    const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/agent`);
+    if (!r.ok) return true;
+    const j = await r.json();
+    return !!(j.writing?.length || (j.changes || []).some((c) => recent(c.at)));
+  } catch { return true; }
+}
+
+// title(): the render's name, for the words an agent is given.
+export function initComments(host, threads, { onPanel = () => {}, title = () => "" } = {}) {
   const stage = host.stage;
   const layer = document.createElement("div");
   layer.id = "pins";
@@ -52,27 +69,48 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
   const pins = new Map();        // thread id -> pin element
   // A pin sits on top of what it's on. A still click opens its thread; a drag moves the comment, and only the comment:
   // where it is let go it sits on the board, note or item there, or on the canvas (a slide's stays on the slide).
+  // A finger moves it only after holding still on it for a moment (the pin lifts): one that moves at once pans, and a
+  // second finger makes it a pinch, so a pan or a pinch that happens to start on a pin never moves it.
   // Where pins can't move (code, an animation, a render that is read only) a drag goes to what is under the pin, as
   // a right press and the wheel always do.
-  let pinPress = null, handed = null;
+  const HOLD_MS = 350;
+  let pinPress = null;
+  const handed = new Set();      // presses given to the design: their end goes there too
   const movable = () => !host.readOnly && ["design", "whiteboard", "slides"].includes(host.kind);
+  // A press on a pin becomes the design's: a pan, a pinch with another finger, a right-drag.
+  function handOver(p, move = null) {
+    if (pinPress === p) pinPress = null;
+    clearTimeout(p.hold);
+    p.pin.classList.remove("lifted");
+    p.pin.dataset.dragged = "1";
+    handed.add(p.e.pointerId);
+    stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
+    if (move) stage.dispatchEvent(new PointerEvent("pointermove", move));
+  }
+  // A second finger anywhere while the first is on a pin: both are the design's (a pinch).
+  document.addEventListener("pointerdown", (e) => {
+    if (pinPress && e.pointerId !== pinPress.e.pointerId && e.pointerType === "touch") handOver(pinPress);
+  }, true);
   layer.addEventListener("pointerdown", (e) => {
     const pin = e.target.closest?.(".pin[data-thread]");
     if (pin) delete pin.dataset.dragged;
     // A right press (or Ctrl+press on a Mac) on a pin is the design's at once: a right-drag pans, a still one opens
-    // the design's menu, as anywhere else on it.
-    if (pin && (e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey))) {
+    // the design's menu, as anywhere else on it. So is a finger that joins one already given to it.
+    if (pin && (e.button === 2 || (isMac() && e.button === 0 && e.ctrlKey) || (e.pointerType === "touch" && handed.size))) {
       pinPress = null;
-      handed = e.pointerId;
+      handed.add(e.pointerId);
       stage.dispatchEvent(new PointerEvent("pointerdown", e));
       return;
     }
     if (C.moving) return;      // a second finger while one moves a pin
     pinPress = pin && e.button === 0 && (movable() || !C.on) ? { e, pin } : null;
+    const p = pinPress;
+    if (p && e.pointerType === "touch" && movable()) p.hold = setTimeout(() => { if (pinPress === p) { p.held = true; pin.classList.add("lifted"); } }, HOLD_MS);
   });
   layer.addEventListener("contextmenu", (e) => {
     if (!e.target.closest?.(".pin[data-thread]")) return;
     e.preventDefault();
+    if (pinPress?.held) return;      // a held finger: the pin is lifted, no menu
     stage.dispatchEvent(new MouseEvent("contextmenu", e));
   });
   document.addEventListener("pointermove", (e) => {
@@ -89,33 +127,30 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!p) return;
     const slop = p.e.pointerType === "touch" ? 10 : 4;
     if (e.pointerId !== p.e.pointerId || Math.hypot(e.clientX - p.e.clientX, e.clientY - p.e.clientY) < slop) return;
-    pinPress = null;
-    p.pin.dataset.dragged = "1";
     const t = movable() && threads.thread(p.pin.dataset.thread), at = t && pointOf(t);
-    if (at) {
-      // Where on the pin it was taken stays under the pointer.
-      const w0 = host.toWorld(p.e.clientX, p.e.clientY);
-      C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below") };
-      p.pin.classList.add("moving");
-      document.body.classList.add("pin-moving");
-      const w = host.toWorld(e.clientX, e.clientY);
-      C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
-      place();
-      return;
-    }
-    handed = e.pointerId;
-    stage.dispatchEvent(new PointerEvent("pointerdown", p.e));
-    stage.dispatchEvent(new PointerEvent("pointermove", e));
+    // A finger that didn't hold first pans; so does any drag where pins can't move.
+    if (!at || (p.e.pointerType === "touch" && !p.held)) { handOver(p, e); return; }
+    pinPress = null;
+    clearTimeout(p.hold);
+    p.pin.dataset.dragged = "1";
+    // Where on the pin it was taken stays under the pointer.
+    const w0 = host.toWorld(p.e.clientX, p.e.clientY);
+    C.moving = { tid: t.id, pointer: e.pointerId, pin: p.pin, off: { x: w0.x - at.x, y: w0.y - at.y }, w: at, below: p.pin.classList.contains("below") };
+    p.pin.classList.add("moving");
+    document.body.classList.add("pin-moving");
+    const w = host.toWorld(e.clientX, e.clientY);
+    C.moving.w = { x: w.x - C.moving.off.x, y: w.y - C.moving.off.y };
+    place();
   });
   // A press handed to the design ends there too: a finger's lift still lands on the pin (a touch keeps its first
   // target), and the design would wait for it for ever.
   const endPress = (e) => {
     if (C.moving && e.pointerId === C.moving.pointer) endMove(e.type === "pointerup");
-    if (handed != null && e.pointerId === handed) {
-      handed = null;
+    if (handed.has(e.pointerId)) {
+      handed.delete(e.pointerId);
       if (!stage.contains(e.target)) stage.dispatchEvent(new PointerEvent(e.type, e));
     }
-    pinPress = null;
+    if (pinPress && e.pointerId === pinPress.e.pointerId) { clearTimeout(pinPress.hold); pinPress.pin.classList.remove("lifted"); pinPress = null; }
     setTimeout(() => { for (const el of pins.values()) delete el.dataset.dragged; });
   };
   document.addEventListener("pointerup", endPress, true);
@@ -149,10 +184,36 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     return { kind: "canvas", it: null };
   }
 
+  // A comment on a slide's words follows them (host.findWords): where they are now, or that they're gone (its pin
+  // stays where it was, faded, and its card says so, as a doc's does). Looked for again whenever the page is drawn.
+  const followed = new Map();    // thread id -> {x, y, gone?, key: the anchor it was found for}
+  const keyOf = (a) => JSON.stringify([a.board, a.words, a.x, a.y, a.ex, a.ey]);
+  let following = 0;
+  async function follow() {
+    if (!host.findWords) return;
+    const run = ++following, cur = host.pageId();
+    const list = threads.comments().filter((t) => t.anchor?.board && t.anchor.words && !(t.anchor.w > 0) && pageOfThread(t) === cur && C.moving?.tid !== t.id);
+    let changed = false;
+    for (const t of list) {
+      const a = t.anchor, ex = Number(a.ex) || 0, ey = Number(a.ey) || 0;
+      const r = await host.findWords(a.board, a.words, a.x - ex, a.y - ey).catch(() => undefined);
+      if (run !== following) return;
+      if (r === undefined) continue;
+      const v = r ? { x: r.x + Math.max(0, Math.min(ex, r.w)), y: r.y + Math.max(0, Math.min(ey, r.h)) } : { x: a.x, y: a.y, gone: true };
+      v.key = keyOf(a);
+      const was = followed.get(t.id);
+      if (!was || was.key !== v.key || was.x !== v.x || was.y !== v.y || !!was.gone !== !!v.gone) { followed.set(t.id, v); changed = true; }
+    }
+    if (changed) { renderPins(); renderPop(); }
+  }
+  const goneFrom = (t) => { const f = followed.get(t.id); return !!f?.gone && f.key === keyOf(t.anchor || {}); };
+
   function pointOf(t) {
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
     const a = t.anchor || { x: 0, y: 0 };
     const { kind, it } = anchorTarget(t);
+    const f = it && followed.get(t.id);
+    if (f && f.key === keyOf(a)) return { x: it.x + f.x, y: it.y + f.y };
     if (it) return { x: it.x + a.x, y: it.y + a.y };
     if (kind !== "canvas") return a.cx != null ? { x: a.cx, y: a.cy } : null;
     return { x: a.x, y: a.y };
@@ -217,6 +278,11 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         // Its area shows while the mouse is on the pin.
         el.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") { C.peek = t.id; placeArea(); } });
         el.addEventListener("pointerleave", () => { if (C.peek === t.id) { C.peek = null; placeArea(); } });
+        // Got to by Tab while off the screen: the view goes there, so the ring and the pin are seen.
+        el.addEventListener("focus", () => {
+          const now = threads.thread(t.id), p = now && pointOf(now), s = p && host.toScreen(p.x, p.y);
+          if (s && host.kind !== "slides" && el.matches(":focus-visible") && !(s.x >= 0 && s.y >= PIN && s.x <= stage.clientWidth && s.y <= stage.clientHeight)) host.centerOn(p.x, p.y);
+        });
         layer.append(el);
         pins.set(t.id, el);
       }
@@ -232,6 +298,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         el.setAttribute("aria-label", `Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
       }
     }
+    for (const t of threads.comments()) pins.get(t.id)?.classList.toggle("gone", goneFrom(t));
     for (const [tid, el] of pins) if (!want.has(tid)) { el.remove(); pins.delete(tid); }
     place();
   }
@@ -368,7 +435,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const m = C.moving;
     if (!m) return;
     C.moving = null;
-    m.pin.classList.remove("moving");
+    m.pin.classList.remove("moving", "lifted");
     document.body.classList.remove("pin-moving");
     setHover(null);
     const t = threads.thread(m.tid);
@@ -392,7 +459,12 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (!an.board) return false;
     try {
       if (an.w > 0 && host.describeArea) { const list = await host.describeArea(an.board, an); if (list?.length) { an.inside = list; return true; } }
-      else if (!an.element && host.describeAt) { const el = await host.describeAt(an.board, an.x, an.y); if (el) { an.element = el; return true; } }
+      else {
+        let found = false;
+        if (!an.element && host.describeAt) { const el = await host.describeAt(an.board, an.x, an.y); if (el) { an.element = el; found = true; } }
+        if (!an.words && host.wordsAt) { const w = await host.wordsAt(an.board, an.x, an.y); if (w) { Object.assign(an, w); found = true; } }
+        return found;
+      }
     } catch {}
     return false;
   }
@@ -567,6 +639,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (anchor.board && !anchor.element && host.describeAt) {
       host.describeAt(anchor.board, anchor.x, anchor.y).then((el) => { if (el) { anchor.element = el; saveDraft(); } }).catch(() => {});
     }
+    // ...and the words it is on, so it follows them when they move or change (findWords).
+    if (anchor.board && !anchor.words && host.wordsAt) {
+      host.wordsAt(anchor.board, anchor.x, anchor.y).then((w) => { if (w) { Object.assign(anchor, w); saveDraft(); } }).catch(() => {});
+    }
   }
 
   // The new comment's pin and box; text and kept when it comes back from an earlier visit.
@@ -593,6 +669,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
         if (C.draft?.pin === pin) { cancelDraft(); if (touchOnly()) setMode(false); }      // a phone: one comment, then the design again
         else { pin.remove(); card.remove(); }
+        if (!more.trim() && t?.id) askOnce(t.id);
         if (more.trim() && t?.id) {
           if (wasOpen) { openThread(t.id); C.pop?.box.ta.focus({ preventScroll: true }); }
           else toast("Comment added. What you typed after it is kept as a reply.");
@@ -621,6 +698,7 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     C.draft.card.remove();
     C.draft = null;
     store.set("new", null);
+    placeArea();          // its outline goes with it
   }
 
   const hasWords = () => !!(C.draft && C.draft.ta.value.trim());
@@ -770,8 +848,23 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     renderPins();
   }
 
+  // The first comment on a render while no agent is at work on it: its card opens on one quiet line, the words to give
+  // the agent, with Copy. Once per render, in this browser; never when the agent answered it already. Nothing starts an
+  // agent by itself.
+  const ASKED = `oa-asked-agent:${threads.state.id}`;
+  const asked = () => { try { return localStorage.getItem(ASKED) === "1"; } catch { return true; } };
+  async function askOnce(tid) {
+    if (asked() || host.readOnly || C.draft || C.pop) return;
+    if (await agentAround(threads.state.id, threads)) return;
+    if (asked() || C.draft || C.pop || !threads.thread(tid)) return;
+    try { localStorage.setItem(ASKED, "1"); } catch {}
+    C.ask = tid;
+    openThread(tid);
+  }
+
   function closePop() {
     if (!C.pop) { C.open = null; return; }
+    if (C.ask === C.pop.tid) C.ask = null;
     const gone = !threads.thread(C.pop.tid);
     if (gone) {
       // Deleted, here or elsewhere: nothing to open again, so nothing is kept, but the words can be copied.
@@ -835,7 +928,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     } else msgs.innerHTML = html0;
     msgs.scrollTop = keepScroll;
     const status = card.querySelector(".c-status");
-    const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>` : "";
+    const ask = C.ask === t.id && !t.resolved && !t.messages.some((m) => m.author?.kind === "agent");
+    const html = t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
+      : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
+      : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
@@ -918,6 +1014,10 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     const b = e.target.closest("button");
     if (!b) return;
     if (b.classList.contains("c-close")) closePop();
+    else if (b.classList.contains("c-ask-copy")) {
+      const words = askAgentWords(title());
+      Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.textContent = "Copied"; }, () => toast(words, { ms: 10000 }));
+    }
     else if (b.classList.contains("c-resolve")) {
       const was = !!t.resolved;
       const tid = t.id, set = (on) => threads.resolve(tid, on).catch((er) => { toast(er.message, { error: true }); throw er; });
@@ -1116,12 +1216,39 @@ export function initComments(host, threads, { onPanel = () => {} } = {}) {
     if (C.draft && !C.draft.kept && dp != null && dp !== cur) keepDraft();
     if (cur !== lastPage) { lastPage = cur; if (C.hover) setHover(null); }
     renderPins();
-    if (!how?.moving) renderPanel();      // the list doesn't change while something is dragged
+    if (!how?.moving) { renderPanel(); follow(); }      // the list doesn't change while something is dragged
   });
   threads.subscribe(() => {
     for (const [tid, an] of moved) { const t = threads.thread(tid); if (t) t.anchor = an; }
     renderPins(); renderPop(); renderPanel();
+    agentSpoke();
+    follow();
   });
+
+  // What an agent says on a comment while the page is open is said here too, with its words, and Open goes to it:
+  // otherwise only a small mark on the pin tells. Not what was there when the page opened, nor the comment open on the
+  // screen (it shows there), nor one resolved.
+  const heard = new Set();
+  let heardFirst = false;
+  function agentSpoke() {
+    if (!threads.state.loaded) return;
+    const came = [];
+    for (const t of threads.comments()) for (const m of t.messages) {
+      if (m.author?.kind !== "agent" || heard.has(m.id)) continue;
+      heard.add(m.id);
+      if (heardFirst && !t.resolved && C.open !== t.id) came.push({ t, m });
+    }
+    heardFirst = true;
+    if (!came.length) return;
+    const who = came[0].m.author?.name || "Your agent";
+    if (came.length > 1) {
+      toast(`${who} said something on ${came.length} comments`, { ms: 10000, action: { label: "See them", onClick: () => togglePanel(true) } });
+      return;
+    }
+    const { t, m } = came[0], words = String(m.text || "").replace(/\s+/g, " ").trim();
+    const said = words.length > 90 ? words.slice(0, 89) + "…" : words;
+    toast(`${who} ${m === t.messages[0] ? "commented" : "answered"}: “${said}”`, { ms: 10000, action: { label: "Open", onClick: () => focusThread(t.id) } });
+  }
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);
 

@@ -1,4 +1,4 @@
-// OpenRender slides: the slide file, the deck's theme and the ten layouts. Plain JavaScript, no DOM: the page,
+// OpenRender slides: the slide file, the deck's theme and the eleven layouts. Plain JavaScript, no DOM: the page,
 // the server, the MCP tools and the tests share it.
 //
 // A deck is project/deck.json (viewer/deck-ops.js) and one HTML file per slide in project/, 1920 × 1080 (16:9),
@@ -146,6 +146,9 @@ body.layout-quote { justify-content: center; gap: 36px; }
 .oa-bullet { display: list-item; list-style: disc outside; margin-left: 1.2em; padding-left: 0.2em; }
 .oa-cols { display: flex; gap: 96px; }
 .oa-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+/* the picture on the left, its heading and words beside it, as PowerPoint's Picture with Caption */
+body.layout-image-caption { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 72px; row-gap: 24px; }
+body.layout-image-caption > .oa-image { grid-row: 1 / span 2; height: 100%; }
 .oa-image { flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 12px; background: var(--soft); object-fit: cover; display: block; }
 div.oa-image { display: grid; place-items: center; }
 .oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; font-variant-numeric: tabular-nums; }
@@ -172,11 +175,15 @@ html.oa-present [data-oa-placeholder]:empty::before { content: none; }
 `;
 }
 
-// ---------- the ten layouts
+// ---------- the eleven layouts
 //
 // A part: {tag, cls, ph (placeholder words), key (the name add_slide's text uses), text (real words)}; a list of
 // parts (bullets) has list: true and ph as a list; a table has table: true; a picture has image: true; a part with
 // kids holds other parts.
+
+// Big numbers: its look is on its parts, so it shows in a deck whose theme.css is older than the layout.
+const STATS = "flex: 1 1 auto; display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 88px 112px";
+const STAT = "display: flex; flex-direction: column; gap: 12px; padding-top: 32px; border-top: 3px solid var(--ink)";
 
 export const LAYOUTS = [
   { id: "blank", name: "Blank", parts: [] },
@@ -213,13 +220,35 @@ export const LAYOUTS = [
     { tag: "h2", cls: "t-h2", ph: "Numbers", key: "title" },
     { table: true, key: "table" },
   ] },
+  { id: "numbers", name: "Big numbers", parts: [
+    { tag: "h2", cls: "t-h2", ph: "Heading", key: "title" },
+    { tag: "div", cls: "oa-stats", style: STATS, kids: [
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "42", key: "figure1" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label1" },
+      ] },
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "3×", key: "figure2" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label2" },
+      ] },
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "8:15", key: "figure3" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label3" },
+      ] },
+      { tag: "div", cls: "oa-stat", style: STAT, kids: [
+        { tag: "p", cls: "t-h1", ph: "90%", key: "figure4" },
+        { tag: "p", cls: "t-body", ph: "What the number counts", key: "label4" },
+      ] },
+    ] },
+  ] },
   { id: "quote", name: "Quote", parts: [
     { tag: "blockquote", cls: "t-h2 oa-quote", ph: "“A line worth remembering.”", key: "quote" },
     { tag: "p", cls: "t-caption", ph: "Who said it", key: "by" },
   ] },
   { id: "image-caption", name: "Image + caption", parts: [
     { image: true, ph: "Image", key: "image" },
-    { tag: "p", cls: "t-caption", ph: "Caption for the image", key: "caption" },
+    { tag: "h2", cls: "t-h2", ph: "What it shows", key: "title" },
+    { tag: "p", cls: "t-body", ph: "A few words about the picture.", key: "caption" },
   ] },
   { id: "closing", name: "Closing", parts: [
     { tag: "h1", cls: "t-display", text: "Thank you", key: "title" },
@@ -287,7 +316,7 @@ export function textFor(layout, text) {
 
 function partHtml(p, text, ind) {
   const pad = "  ".repeat(ind);
-  if (p.kids) return `${pad}<${p.tag} class="${p.cls}">\n${p.kids.map((k) => partHtml(k, text, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
+  if (p.kids) return `${pad}<${p.tag} class="${p.cls}"${p.style ? ` style="${escAttr(p.style)}"` : ""}>\n${p.kids.map((k) => partHtml(k, text, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
   const v = given(text, p);
   if (p.list) {
     const items = v == null ? null : Array.isArray(v) ? v : String(v).split(/\r?\n/).filter((x) => x.trim());
@@ -334,13 +363,17 @@ ${inner ? inner + "\n" : ""}</body>
 `;
 }
 
-// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}).
-export function layoutHtml(id, text = null) {
+// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}). decor: what the deck's
+// layout of that kind puts on every slide (a deck from PowerPoint: its master's logo and band, deck.json's decor),
+// before the parts, so they sit over it.
+export function layoutHtml(id, text = null, decor = null) {
   const l = layoutOf(id);
   if (!l) throw new Error(`no layout ${JSON.stringify(id)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
   const t = text && typeof text === "object" ? textFor(l, text) : null;
-  return slideDoc(l.parts.map((p) => partHtml(p, t, 1)).join("\n"), { layout: l.id });
+  return slideDoc([...(typeof decor === "string" && decor.trim() ? ["  " + decor.trim()] : []), ...l.parts.map((p) => partHtml(p, t, 1))].join("\n"), { layout: l.id });
 }
+// A deck's decor for a layout of ours, or null.
+export const decorOf = (deck, layout) => (typeof deck?.decor?.[layout] === "string" ? deck.decor[layout] : null);
 
 // html given for a slide: a whole file is kept (support.js added when it has none); a fragment of markup is put in
 // a slide's body, which keeps the classes given (its layout's: those the slide had) when the markup has no <body> of its own.
@@ -360,9 +393,9 @@ export function slideFromHtml(html, classes = "") {
 }
 
 // Whether a slide's text is its layout as it was made (nobody has typed in it yet).
-export function untouched(text, layout) {
+export function untouched(text, layout, decor = null) {
   if (!layout || !layoutOf(layout)) return false;
-  return textHash(text) === textHash(layoutHtml(layout));
+  return textHash(text) === textHash(layoutHtml(layout, null, decor)) || (decor != null && textHash(text) === textHash(layoutHtml(layout)));
 }
 
 // ---------- reading a slide: its words in reading order, its placeholders

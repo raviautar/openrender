@@ -1,6 +1,7 @@
 // OpenRender sheet page: groups of rows and columns that fold, and rows and columns dragged somewhere else by their
 // headers. The brackets of the groups stand in a strip of their own left of the row numbers and above the column letters
-// (the grid makes room for them); the button of a group is on the line before it, or after one that starts the sheet.
+// (the grid makes room for them); the button of a group is on the nearest line shown before it, or after one that
+// starts the sheet (or has only hidden lines above it).
 // Who can't edit folds for themselves.
 //
 // createGroups(X) -> {place(), items(axis): the header menu's part, startMove(h, e): true when the drag is a move}
@@ -49,16 +50,21 @@ export function createGroups(X) {
       const strip = strips[axis], rows = axis === "rows";
       strip.hidden = !deep[axis];
       if (!deep[axis]) { strip.textContent = ""; continue; }
-      const off = rows ? deep.cols : deep.rows, head = rows ? HH : HW, edge = head + (rows ? L.frH : L.fcW);
+      // boxes are in screen pixels, the layout in the sheet's own: zoomed, these go by the zoom
+      const z = grid.zoom(), off = rows ? deep.cols : deep.rows, head = (rows ? HH : HW) * z, edge = head + (rows ? L.frH : L.fcW) * z;
       strip.style[rows ? "width" : "height"] = deep[axis] + "px";
       // where a line starts on the strip; one scrolled under the frozen ones stops at their edge
       const at = (i) => { const b = grid.placeBox(rows ? { r1: i, r2: i, c1: 0, c2: 0 } : { r1: 0, r2: 0, c1: i, c2: i }), v = rows ? b.y : b.x; return i >= (rows ? L.fr : L.fc) ? Math.max(edge, v) : v; };
-      const size = (i) => (rows ? L.rowY[Math.min(i + 1, L.nRows)] - L.rowY[Math.min(i, L.nRows)] : L.colX[Math.min(i + 1, L.nCols)] - L.colX[Math.min(i, L.nCols)]);
+      const size = (i) => z * (rows ? L.rowY[Math.min(i + 1, L.nRows)] - L.rowY[Math.min(i, L.nRows)] : L.colX[Math.min(i + 1, L.nCols)] - L.colX[Math.min(i, L.nCols)]);
       const last = rows ? L.nRows : L.nCols, view = rows ? grid.viewSize().h : grid.viewSize().w;
       strip.innerHTML = all[axis].map(({ g, a, b, level }) => {
         if (a >= last) return "";
-        const closed = closedNow(g), before = a > 0, line = before ? a - 1 : Math.min(b + 1, last - 1), x = level * step + 2;
-        if (!size(line) && !before) return "";
+        // the button: on the nearest line shown before the group (a filter may hide the one right above), else after it
+        let line = a - 1;
+        for (let n = 0; line >= 0 && !size(line) && n < 5000; n++) line--;
+        if (line < 0) { line = Math.min(b + 1, last - 1); while (line < last - 1 && !size(line)) line++; }
+        const closed = closedNow(g), x = level * step + 2;
+        if (!size(line)) return "";
         const c = at(line) + size(line) / 2, from = at(a), to = at(Math.min(b + 1, last - 1)), gone = !size(line) || c < (line >= (rows ? L.fr : L.fc) ? edge : head) - 2 || c > view;
         const name = `${rows ? (a === b ? `row ${a + 1}` : `rows ${a + 1} to ${b + 1}`) : a === b ? `column ${colName(a)}` : `columns ${colName(a)} to ${colName(b)}`}`;
         const css = (main, len, cross, w) => (rows ? `top:${Math.round(off + main)}px;height:${Math.round(len)}px;left:${cross}px;width:${w}px` : `left:${Math.round(off + main)}px;width:${Math.round(len)}px;top:${cross}px;height:${w}px`);
@@ -95,7 +101,7 @@ export function createGroups(X) {
     if (to >= at && to <= at + count) return;
     if (rows && G.order.on) { toast("You sorted these rows just for you. Go back to what everyone sees to move rows.", { error: true }); return; }
     if (!(await X.guard([rows ? { r1: at, r2: at + count - 1, c1: 0, c2: FULL_C } : { r1: 0, r2: FULL_R, c1: at, c2: at + count - 1 }]))) return;
-    const name = (i) => (rows ? i + 1 : colName(i)), out = X.apply([{ op: `${axis}.move`, at: name(at), count, to: name(to) }]);
+    const name = (i) => (rows ? i + 1 : colName(i)), out = X.apply([{ op: `${axis}.move`, at: name(at), count, to: name(to), ...(rows ? { widen: true } : {}) }]);
     if (!out) return;
     const now = to <= at ? to : to - count;
     X.setSel(rows ? now : 0, rows ? 0 : now, { range: rows ? { r1: now, r2: now + count - 1, c1: 0, c2: FULL_C } : { r1: 0, r2: FULL_R, c1: now, c2: now + count - 1 } });

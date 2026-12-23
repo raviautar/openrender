@@ -85,7 +85,9 @@ test("a comment on a slide, a cell, a whiteboard item, a line of code, a dashboa
   t = await sits(sheet.id, { cell: "$b$1" });
   assert.deepEqual([t.anchor.cell, String(t.anchor.value)], ["B1", "1200"]);
   await refused("add_comment", { id: sheet.id, text: "x", on: { cell: "B1", sheet: "Nope" } }, /no sheet "Nope"/);
-  await refused("add_comment", { id: sheet.id, text: "x", on: { cell: "B1:C3" } }, /on is \{cell: "B4"/);
+  t = await sits(sheet.id, { cell: "c3:b1" });
+  assert.deepEqual([t.anchor.cell, t.anchor.to, t.anchor.range], ["B1", "C3", "B1:C3"], "a range of cells, by its corners");
+  await refused("add_comment", { id: sheet.id, text: "x", on: { cell: "B1:" } }, /on is \{cell: "B4"/);
 
   const wb = await ok("create_artifact", { type: "whiteboard", title: "Ideas" });
   const made = await T.call("add_items", { id: wb.id, items: [{ kind: "sticky", text: "Boats", x: 10, y: 10 }] });

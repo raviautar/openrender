@@ -1,5 +1,5 @@
 // Pivot tables: the PIVOT function (every summary, a column field, filters by values and by a condition, order and
-// sort, blanks, the bold header and Total rows, a formula as Claude's sheets write it), the formula read and written
+// sort, blanks, the bold header and the bold Total row under the rows, a formula as Claude's sheets write it), the formula read and written
 // back, pivot.add and pivot.update (all or none, by header names), following the data, and the agent's tools.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -45,7 +45,7 @@ test("months and days of the week come in the order of the year and the week, te
     const m = { book: { ...emptyBook(), locale }, sheets: { s1: emptySheet() } };
     applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["k", "n"], ...labels.map((l) => [l, 1])] }]);
     applySheetOps(m, [{ op: "pivot.add", from: `Sheet1!A1:B${labels.length + 1}`, rows: [{ field: "k", ...x }], values: [{ field: "n", by: "sum" }], id: "p" }]);
-    return grid(createEngine(m), "p").slice(2).map((r) => r[0].replace("*", ""));
+    return grid(createEngine(m), "p").slice(1, -1).map((r) => r[0].replace("*", ""));
   };
   assert.deepEqual(order(["Mar", "Jan", "Feb", "Jan"], "en-US"), ["Jan", "Feb", "Mar"]);
   assert.deepEqual(order(["April", "JUNE", "may"], "en-US", { order: "desc" }), ["JUNE", "may", "April"]);
@@ -55,14 +55,14 @@ test("months and days of the week come in the order of the year and the week, te
   assert.deepEqual(order(["Mar", "Jan", "Amsterdam"], "en-US"), ["Amsterdam", "Jan", "Mar"]);
 });
 
-test("a pivot as Claude's sheets write it: header, a bold Total row first, then one row per value in order", () => {
+test("a pivot in Claude's sheets' formula: header, one row per value in order, then a bold Total row under them", () => {
   const { e } = withPivot('=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6)');
   assert.deepEqual(grid(e, "p"), [
     ["*Day", "*Sum of km"],
-    ["*Total", "*27.5"],
     ["Mon", "9.5"],
     ["Tue", "8"],
     ["Wed", "10"],
+    ["*Total", "*27.5"],
   ]);
 });
 
@@ -73,19 +73,19 @@ test("every summary: sum, count, counta, countunique, average, min, max, percent
   const g = grid(e, "p");
   assert.deepEqual(g[0], ["*Sport", "*Sum of Mins", "*Count of Mins", "*Count of Mins", "*Distinct count of Day", "*Average of Mins", "*Smallest of Mins", "*Largest of Mins", "*% of total of Mins"]);
   // Run: 45, (blank), 60; Swim: 50, 40
-  assert.deepEqual(g[1], ["*Total", "*195", "*4", "*4", "*3", "*48.75", "*40", "*60", "*100.00%"]);
-  assert.deepEqual(g[2], ["Run", "105", "2", "2", "3", "52.5", "45", "60", "53.85%"]);
-  assert.deepEqual(g[3], ["Swim", "90", "2", "2", "2", "45", "40", "50", "46.15%"]);
+  assert.deepEqual(g[1], ["Run", "105", "2", "2", "3", "52.5", "45", "60", "53.85%"]);
+  assert.deepEqual(g[2], ["Swim", "90", "2", "2", "2", "45", "40", "50", "46.15%"]);
+  assert.deepEqual(g[3], ["*Total", "*195", "*4", "*4", "*3", "*48.75", "*40", "*60", "*100.00%"]);
 });
 
 test("a column field: the total column, then one column per value; blanks where nothing falls", () => {
   const { e } = withPivot('=PIVOT(Sheet1!$B$1:$B$6,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6)');
   assert.deepEqual(grid(e, "p"), [
     ["*Day", "*Sum of km", "*Run", "*Swim"],
-    ["*Total", "*27.5", "*24", "*3.5"],
     ["Mon", "9.5", "8", "1.5"],
     ["Tue", "8", "6", "2"],
     ["Wed", "10", "10", ""],
+    ["*Total", "*27.5", "*24", "*3.5"],
   ]);
   // with a column field only the first value shows
   const two = withPivot('=PIVOT(Sheet1!$B$1:$B$6,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6,"max",Sheet1!$D$1:$D$6)');
@@ -94,14 +94,14 @@ test("a column field: the total column, then one column per value; blanks where 
 
 test("filters keep chosen values or values that match a condition; order and sort; headings", () => {
   let { e } = withPivot('=PIVOT(,"rows",Sheet1!$A$1:$A$6,"order","desc","heading","Weekday","sum",Sheet1!$C$1:$C$6,"filter",Sheet1!$B$1:$B$6,"keep",{"Run"})');
-  assert.deepEqual(grid(e, "p"), [["*Weekday", "*Sum of km"], ["*Total", "*24"], ["Wed", "10"], ["Tue", "6"], ["Mon", "8"]]);
+  assert.deepEqual(grid(e, "p"), [["*Weekday", "*Sum of km"], ["Wed", "10"], ["Tue", "6"], ["Mon", "8"], ["*Total", "*24"]]);
   ({ e } = withPivot('=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6,"sort","desc","heading","Distance","filter",Sheet1!$C$1:$C$6,"match",">=2")'));
-  assert.deepEqual(grid(e, "p"), [["*Day", "*Distance"], ["*Total", "*26"], ["Wed", "10"], ["Mon", "8"], ["Tue", "8"]]);
+  assert.deepEqual(grid(e, "p"), [["*Day", "*Distance"], ["Wed", "10"], ["Mon", "8"], ["Tue", "8"], ["*Total", "*26"]]);
   ({ e } = withPivot('=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6,"filter",Sheet1!$A$1:$A$6,"keep",{})'));
   assert.deepEqual(grid(e, "p"), [["*Day", "*Sum of km"], ["*Total", "*"]]);
 });
 
-test("blanks: a blank value of a row field is its own row, last; a group with no numbers sums to 0", () => {
+test("blanks: a blank value of a row field is its own row, last over the Total; a group with no numbers sums to 0", () => {
   const m = book();
   applySheetOps(m, [{ op: "cells.set", at: "A6", values: [[null, "Run", null, 5]] }]);
   m.book.sheets.push({ id: "p", name: "P" });
@@ -109,16 +109,16 @@ test("blanks: a blank value of a row field is its own row, last; a group with no
   m.sheets.p.cells.A1 = { f: '=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6,"sum",Sheet1!$D$1:$D$6)' };
   const e = createEngine(m);
   const g = grid(e, "p");
-  assert.deepEqual(g.at(-1), ["", "0", "5"]);
-  assert.deepEqual(g.map((r) => r[0]), ["*Day", "*Total", "Mon", "Tue", "Wed", ""]);
+  assert.deepEqual(g.at(-2), ["", "0", "5"]);
+  assert.deepEqual(g.map((r) => r[0]), ["*Day", "Mon", "Tue", "Wed", "", "*Total"]);
 });
 
 test("the pivot follows its data: a changed cell changes it", () => {
   const { m, e } = withPivot('=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6)');
   applySheetOps(m, [{ op: "cells.set", at: "C2", values: [[18]] }]);
   e.touch("s1", ["C2"]);
-  assert.deepEqual(grid(e, "p")[1], ["*Total", "*37.5"]);
-  assert.deepEqual(grid(e, "p")[2], ["Mon", "19.5"]);
+  assert.deepEqual(grid(e, "p")[1], ["Mon", "19.5"]);
+  assert.deepEqual(grid(e, "p")[4], ["*Total", "*37.5"]);
   // a value typed in its way shows #SPILL!
   applySheetOps(m, [{ op: "cells.set", sheet: "p", at: "B3", values: [["x"]] }]);
   e.touch("p", ["B3"]);
@@ -152,7 +152,7 @@ test("pivot.add finds fields by header, makes a sheet after the data's, and pivo
   applySheetOps(m, [{ op: "pivot.update", sheet: "pv", cols: ["Sport"], filters: [{ field: "Day", keep: ["Mon", "Wed"] }] }], opts);
   assert.equal(m.sheets.pv.cells.A1.f, '=PIVOT(Sheet1!$B$1:$B$6,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6,"filter",Sheet1!$A$1:$A$6,"keep",{"Mon","Wed"})');
   e.rebuild();
-  assert.deepEqual(grid(e, "pv"), [["*Day", "*Sum of km", "*Run", "*Swim"], ["*Total", "*19.5", "*18", "*1.5"], ["Mon", "9.5", "8", "1.5"], ["Wed", "10", "10", ""]]);
+  assert.deepEqual(grid(e, "pv"), [["*Day", "*Sum of km", "*Run", "*Swim"], ["Mon", "9.5", "8", "1.5"], ["Wed", "10", "10", ""], ["*Total", "*19.5", "*18", "*1.5"]]);
   // what get_sheet shows
   const [p] = pivotsOn(m, e, "pv");
   assert.equal(p.from, "Sheet1!A1:D6");
@@ -224,4 +224,46 @@ test("an agent adds a pivot with pivot.add, reads it back with get_sheet, and ch
   const got2 = await C.ok("get_sheet", { id: a.id, sheet: "Pivot table" });
   assert.match(got2, /Sport\s*\|\s*Longest/);
   assert.match(got2, /Run\s*\|\s*10/);
+});
+
+test("a field of dates goes by month, quarter or year, written into the formula", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", sheet: "s1", at: "A1", values: [["Day", "Region", "Amount"], ["2026-01-05", "North", 10], ["2026-01-20", "South", 5], ["2026-02-03", "North", 7], ["2026-03-15", "South", 2], ["2026-04-01", "North", 1]] }]);
+  applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:C6", rows: ["Region"], cols: [{ field: "Day", group: "month" }], values: [{ field: "Amount", by: "sum" }] }]);
+  const sid = m.book.sheets.at(-1).id, f = m.sheets[sid].cells.A1.f;
+  assert.equal(f, '=PIVOT(Sheet1!$A$1:$A$6,"by","month","rows",Sheet1!$B$1:$B$6,"sum",Sheet1!$C$1:$C$6)');
+  assert.equal(pivotFormula(readPivot(f)), f);
+  let e = createEngine(m);
+  const row = (r, n) => Array.from({ length: n }, (_, c) => e.show(sid, r, c).text);
+  assert.deepEqual(row(0, 6), ["Region", "Sum of Amount", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026"]);
+  assert.deepEqual(row(1, 6), ["North", "18", "10", "7", "", "1"]);
+  applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "quarter" }], cols: [] }]);
+  e = createEngine(m);
+  assert.deepEqual([row(1, 2), row(2, 2), row(3, 2)], [["2026 Q1", "24"], ["2026 Q2", "1"], ["Total", "25"]]);
+  applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "year" }] }]);
+  e = createEngine(m);
+  assert.deepEqual(row(1, 2), ["2026", "25"]);
+  assert.throws(() => applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "fortnight" }] }]), /group is week, month, quarter, year or none/);
+});
+
+test("by week, a row per week from its Monday, and a week over New Year stays one week", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  // Mon 29 Dec, Thu 1 Jan and Sun 4 Jan are one week; Mon 5 Jan and Tue 6 Jan in the afternoon the next
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Day", "Amount"], ["2026-01-05", 1], ["2025-12-29", 10], ["2026-01-01", 20], ["2026-01-04", 40], ["2026-01-06 14:30", 2]] }]);
+  applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:B6", rows: [{ field: "Day", group: "week" }], values: [{ field: "Amount", by: "sum" }] }]);
+  const sid = m.book.sheets.at(-1).id, f = m.sheets[sid].cells.A1.f;
+  assert.match(f, /"by","week"/);
+  assert.equal(pivotFormula(readPivot(f)), f);
+  const e = createEngine(m), rows = Array.from({ length: 4 }, (_, r) => [0, 1].map((c) => e.show(sid, r, c).text).join("|"));
+  assert.deepEqual(rows, ["Day|Sum of Amount", "Week of Dec 29, 2025|70", "Week of Jan 5, 2026|3", "Total|73"]);
+});
+
+test("grouped by month, a row with no date says so, a date typed as text counts in its month, and both in the total", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Day", "Amount"], ["2026-01-05", 10], [null, 3], ["2026-02-03", 7], ["2026-01-20", 5]] }, { op: "cells.set", at: "A6", values: [["'15-01-2026", 4]] }]);
+  applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:B6", rows: [{ field: "Day", group: "month" }], values: [{ field: "Amount", by: "sum" }] }]);
+  const sid = m.book.sheets.at(-1).id, e = createEngine(m);
+  const rows = Array.from({ length: 6 }, (_, r) => [0, 1].map((c) => e.show(sid, r, c).text).join("|"));
+  // by hand: Jan 10 + 5 + 4 (15-01-2026, typed as text), Feb 7, no date 3; 29 in all (as the chart and dashboard read it)
+  assert.deepEqual(rows.slice(0, 5), ["Day|Sum of Amount", "Jan 2026|19", "Feb 2026|7", "(no date)|3", "Total|29"]);
 });

@@ -33,9 +33,9 @@ const whoText = (v) => authorsOf(v).map(shown).map((a) => (a.name || "someone") 
 const COLORS = ["#3d6df2", "#7b61ff", "#d0405a", "#0e8a6a", "#c26a12", "#1d8fcf", "#a03fb5"];
 const avatarColor = (a) => (a?.kind === "agent" ? "var(--agent)" : COLORS[[...String(shown(a)?.name || "?")].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length]);
 
-// A: the artifact; onPanel(which): the page closes its other panels; where(): the hash the version opens at
-// (the page or slide shown now); readOnly: no Restore.
-export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
+// A: the artifact; onPanel(which): the page closes its other panels; where(): what the version's address ends with
+// (the page or slide shown now, and on a design where on it); onRestored(): after a restore; readOnly: no Restore.
+export function initVersions(A, { onPanel = () => {}, where = () => "", onRestored = () => {} } = {}) {
   const base = `/api/artifacts/${enc(A.id)}/versions`;
   const S = { el: null, list: [], open: null, view: null, timer: null };
 
@@ -144,6 +144,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "" } = {}) {
     try {
       await req("POST", `${base}/${enc(v.id)}/restore`, {});
       closeVersion();
+      onRestored();
       toast(`Restored. The ${NOUN[A.type] || "render"} as it was before is kept as a version too.`);
       await load();
     } catch (e) {

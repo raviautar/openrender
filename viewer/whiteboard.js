@@ -7,7 +7,7 @@
 // are drawn again only when they change. ?perf shows frames per second.
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
-import { wheelZoom } from "./view.js";
+import { wheelZoom, recentred } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
@@ -20,7 +20,7 @@ import { pinchGesture, noPageZoom } from "./pinch.js";
 import { initKeyboard } from "./keyboard.js";
 import { pressed } from "./keys.js";
 import { inRows } from "./walk.js";
-import { votesOn, voteItems, initTotals, totalText } from "./votes.js";
+import { votesOn, voteItems, initTotals, totalText, stickersOn } from "./votes.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world");
@@ -61,6 +61,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   if (user) S.user = user;
   stage.classList.add("whiteboard", "wb");
   document.body.classList.add("is-whiteboard");
+  stage.setAttribute("aria-label", "Whiteboard");      // (the page's own word is a design's)
   $("#zoom").hidden = false;
   $("#pages").hidden = false;
   $("#zoom-menu").innerHTML = `<button type="button" data-zoom="in" role="menuitem">Zoom in <kbd>⌘+</kbd></button>
@@ -98,7 +99,9 @@ function totals() {
   on("view", T.place);
 }
 
-// By keyboard (keyboard.js): Tab goes along the items in reading order, a group as one; Return goes into a group or the words.
+// By keyboard (keyboard.js): Tab goes along the items in reading order, a group as one and a section as one; Return goes
+// into a group or a section (Tab then goes along what it holds, and Escape comes back to it), or into the words. A sticker
+// on an item is no stop of its own: the item says its votes.
 let KB = null;
 function keyboard() {
   const WORDS = { sticky: "Sticky note", text: "Text", shape: "Shape", section: "Section", connector: "Connector", stroke: "Drawing", image: "Picture", video: "Video", table: "Table", sticker: "Sticker", pagecard: "Page card" };
@@ -111,12 +114,19 @@ function keyboard() {
   };
   const rows = (sets) => inRows(sets.map((ids) => ({ ids, b: around(ids) })).filter((u) => u.b), (u) => u.b);
   const oneIn = () => sel().length === 1 && groupOf(sel()[0]).length > 1;
+  const isSection = (id) => S.shown.items[id]?.kind === "section";
+  // The section an item is walked in: the one it belongs to, on this page.
+  const secOf = (id) => { const p = S.shown.items[id]?.parent; return p && isSection(p) && S.shown.items[p].page === S.shown.items[id].page ? p : null; };
+  const stops = (sec) => {
+    const riding = stickersOn(S.shown, S.pageId, (id) => itemBox(id));
+    return idsOnPage().filter((id) => !riding.has(id) && secOf(id) === sec);
+  };
+  const units = (ids) => { const seen = new Set(), sets = []; for (const id of ids) if (!seen.has(id)) { const g = groupOf(id).filter((k) => ids.includes(k)); for (const k of g) seen.add(k); sets.push(g.length ? g : [id]); } return sets; };
+  const inSec = () => { const ids = sel(); const s = ids.length && secOf(ids[0]); return s && ids.every((id) => secOf(id) === s) ? s : null; };
   function level() {
     if (oneIn()) { const items = rows(groupOf(sel()[0]).map((id) => [id])); return { items, at: items.findIndex((u) => u.ids[0] === sel()[0]), round: true }; }
-    const seen = new Set(), sets = [];
-    for (const id of idsOnPage()) if (!seen.has(id)) { const g = groupOf(id); for (const k of g) seen.add(k); sets.push(g); }
-    const items = rows(sets);
-    return { items, at: items.findIndex((u) => u.ids.some((id) => sel().includes(id))) };
+    const sec = inSec(), items = rows(units(stops(sec)));
+    return { items, at: items.findIndex((u) => u.ids.some((id) => sel().includes(id))), round: !!sec, sec };
   }
   const nameOf = (id) => {
     const it = S.shown.items[id], words = String(it.text || it.title || it.label || it.alt || "").replace(/\s+/g, " ").trim();
@@ -134,10 +144,11 @@ function keyboard() {
     into() {
       const ids = sel();
       if (!ids.length) { const u = level().items[0]; if (u) pick(u); return !!u; }
+      if (ids.length === 1 && isSection(ids[0])) { const u = rows(units(stops(ids[0])))[0]; if (u) { pick(u); return true; } }
       if (ids.length > 1) { if (groupOf(ids[0]).length !== ids.length) return false; pick(rows(ids.map((id) => [id]))[0]); return true; }
       return E.editWords(ids[0]);
     },
-    up() { if (!sel().length) return false; E.select(oneIn() ? groupOf(sel()[0]) : []); return true; },
+    up() { if (!sel().length) return false; const sec = !oneIn() && inSec(); E.select(oneIn() ? groupOf(sel()[0]) : sec ? [sec] : []); return true; },
     menu() {
       const b = around(sel()), r = stage.getBoundingClientRect(), p = b ? api.toScreen(b.x + b.w / 2, b.y + b.h / 2) : { x: stage.clientWidth / 2, y: stage.clientHeight / 2 };
       const at = (v, max) => Math.max(8, Math.min(max - 8, v));
@@ -149,8 +160,10 @@ function keyboard() {
       const ids = sel();
       if (!ids.length) return null;
       const l = level(), group = ids.length > 1 && groupOf(ids[0]).length === ids.length;
+      const holds = ids.length === 1 && isSection(ids[0]) ? stops(ids[0]).length : 0;
       return { key: ids.join(), box: around(ids), name: ids.length > 1 ? (group ? `Group of ${ids.length}` : `${ids.length} selected`) : nameOf(ids[0]),
-        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}`, more: [ids.every((id) => S.shown.items[id].locked) && "locked", ids.length === 1 && votedOn(ids[0])].filter(Boolean).join(", ") };
+        nth: ids.length > 1 && !group ? "" : `${l.at + 1} of ${l.items.length}${l.sec ? ` in ${nameOf(l.sec).replace(/^Section /, "")}` : ""}`,
+        more: [ids.every((id) => S.shown.items[id].locked) && "locked", ids.length === 1 && votedOn(ids[0]), holds && `holds ${holds}, Return to go in`].filter(Boolean).join(", ") };
     },
     quiet: () => E.busy() || E.typing(),
   });
@@ -422,15 +435,21 @@ export function onChange(path, evt = {}) {
 // The hosted site reconnects every few seconds to catch edits made elsewhere. Redraw only when the server's copy has
 // moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
 const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
-export async function refreshIfChanged() {
+// at: the render's updatedAt (artifact.js), when known: the board isn't read again while that is the one it was last
+// found up to date at. A check skipped because of an edit in progress is made at the next one.
+let seenAt = null;
+export async function refreshIfChanged(at) {
   if (!E) { missed = true; return; }
   sync.Q.kick();
   const busy = () => S.pending.length || S.previewOps || typing();
   if (busy()) return;
+  if (at != null && at === seenAt && !sync.stale) return;
   let j;
   try { j = await fetchBoard(); } catch { return; }
-  if ((j.rev === S.rev && !sync.stale) || busy()) return;
-  return refresh();
+  if (busy()) return;
+  if (j.rev === S.rev && !sync.stale) { seenAt = at ?? null; return; }
+  await refresh();
+  seenAt = at ?? null;
 }
 
 export async function refresh() {
@@ -566,7 +585,17 @@ function bindUi() {
     if (!e.target.closest?.("#page-list, .menu, dialog")) togglePages(false);
     if (!e.target.closest?.("#zoom-menu")) toggleZoomMenu(false);
   });
-  window.addEventListener("resize", () => frame());
+  // An iPad turned, or a window made wider or narrower: what was in the middle stays in the middle (as in a design).
+  let shownAt = null;
+  const keepCentre = () => {
+    const was = shownAt, now = shownAt = { w: stage.clientWidth, h: stage.clientHeight };
+    if (!was || !was.w || !now.w || was.w === now.w) return;      // (only the height: a phone's bars or keyboard)
+    const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now);
+    setView(v.z, v.tx, v.ty, true);
+  };
+  window.addEventListener("resize", () => { keepCentre(); frame(); });
+  if (typeof ResizeObserver === "function") new ResizeObserver(keepCentre).observe(stage);
+  keepCentre();
   // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js), also from the
   // words being typed: a lone finger there is the text's, as its press goes on to it.
   pinchGesture({

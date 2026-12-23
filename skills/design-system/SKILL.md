@@ -9,7 +9,7 @@ A design system is a folder of files the page shows as one long column: the Over
 
 ## The loop
 
-Follow the openrender skill's loop; read with `get_design_system` and `read_design_system_file`, write with `write_design_system`. On top of it:
+Follow the openrender skill's loop; read with `get_design_system` (with `path`, one file), write with `write_design_system`. On top of it:
 
 1. Gather the brand's real sources first (see below). Never invent a palette when one exists.
 2. `write_design_system {id, files, note}`: the whole first cut in one call, all or none. Fonts and logos go in one at a time with `upload_design_system_asset {id, path, from}`, `from` the file's path on this computer. A font or logo that is there already isn't replaced unless you read it or give its `base`: give yours another path, or ask the user which one to keep.
@@ -78,7 +78,7 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 ## How an agent reads one
 
-`get_design_system` gives the README first (the brand book, then how to consume the system and an index of the cards), then a summary. Read the README, then the cards you need with `read_design_system_file` (`api/tokens.md`, `api/components/<Comp>.md`). Use tokens by name, never their values.
+`get_design_system` gives the README first (the brand book, then how to consume the system and an index of the cards), then a summary. Read the README, then the cards you need with `get_design_system {id, path}` (`api/tokens.md`, `api/components/<Comp>.md`). Use tokens by name, never their values.
 
 ## Using one elsewhere
 

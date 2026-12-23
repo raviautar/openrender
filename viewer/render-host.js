@@ -284,10 +284,12 @@ export function attachRuntime(iframe, { id, hash, readOnly = false, version = nu
   const scopeOf = (v) => (v.shared === true ? "shared" : "personal");
   const handlers = {
     claude: (v, signal, onText) => claude(v, signal, onText),
-    "storage.get": async (v, s) => { const r = await callJson(id, "GET", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}`, undefined, s); return { key: r.key, value: r.value, shared: r.shared }; },
+    // hash: what the value was when read, for storage.update (render-bridge.js), which writes only on top of that.
+    "storage.get": async (v, s) => { const r = await callJson(id, "GET", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}`, undefined, s); return { key: r.key, value: r.value, shared: r.shared, hash: r.hash }; },
     "storage.set": async (v, s) => {
       if (typeof v.value !== "string") throw new Refusal("bad_value", "A storage value is text: use JSON.stringify for anything else.");
-      const r = await callJson(id, "PUT", "/storage", { scope: scopeOf(v), key: String(v.key), value: v.value, client: CLIENT }, s);
+      const base = typeof v.base === "string" && v.base.length <= 64 ? v.base : undefined;
+      const r = await callJson(id, "PUT", "/storage", { scope: scopeOf(v), key: String(v.key), value: v.value, client: CLIENT, ...(base ? { base } : {}) }, s);
       return { key: r.key, value: v.value, shared: r.shared };
     },
     "storage.delete": async (v, s) => { const r = await callJson(id, "DELETE", `/storage?scope=${scopeOf(v)}&key=${enc(String(v.key))}&client=${CLIENT}`, undefined, s); return { key: r.key, deleted: true, shared: r.shared }; },

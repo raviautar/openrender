@@ -335,8 +335,15 @@ test("a table the agent sorted: what the person writes in a row goes back with t
   assert.deepEqual([r.status, r.cells.A2.v, r.cells.B2.v, r.cells.A5.v, r.cells.B5.v, r.cells.C5.v], [200, "a", 1, "d", 44, "about d"]);
 });
 
-test("a person sorted cells the agent changed: not undone, and said", async () => {
+test("a person sorted cells the agent changed: undone where the sort put them, and nothing else", async () => {
   const r = await served(LIST, ["agent", set("B3", 4)], ["me", SORT]);
+  assert.equal(r.status, 200, JSON.stringify(r.v));
+  const rows = [2, 3, 4, 5].map((i) => `${r.cells[`A${i}`].v}${r.cells[`B${i}`].v}`);
+  assert.deepEqual(rows.slice().sort(), ["a1", "b2", "c3", "d4"], rows.join(" "));
+  assert.equal(rows[0], "b2", "b stays where the sort put it");
+});
+test("a person sorted a formula the agent wrote: not undone, and said", async () => {
+  const r = await served(LIST, ["agent", set("C3", "=B2+1")], ["me", SORT]);
   assert.equal(r.status, 409);
   assert.match(r.v.error, /sorted/);
 });

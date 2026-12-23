@@ -23,6 +23,22 @@ export function under(sticker, boxes, kindOf) {
   return on;
 }
 
+// Every sticker on one page that sits on an item, votes and remarks alike: Map(sticker id -> item id). The page moves them
+// with their item, so a vote goes where the note goes.
+export function stickersOn(board, pageId, boxFor = (id) => boxOf(board.items[id], id)) {
+  const I = board.items;
+  const ids = ordered(board).filter((id) => pageOfItem(board, I[id]) === pageId);
+  const out = new Map();
+  if (!ids.some((id) => I[id].kind === "sticker")) return out;
+  const boxes = ids.filter((id) => I[id].kind !== "connector").map((id) => [id, boxFor(id)]).filter(([, b]) => b);
+  const at = new Map(boxes);
+  for (const id of ids) {
+    const on = I[id].kind === "sticker" && at.has(id) && under(at.get(id), boxes, (k) => I[k].kind);
+    if (on) out.set(id, on);
+  }
+  return out;
+}
+
 // What was voted on, on one page, the most votes first: [{id, votes, against, by: {sticker: how many}}]. With as many votes,
 // the one with fewer against it comes first, then the one further back on the board.
 export function votesOn(board, pageId, boxFor = (id) => boxOf(board.items[id], id)) {

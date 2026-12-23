@@ -79,7 +79,7 @@ test("an agent adds from a path by the rules for paths, and is told who sees it"
   await no(add([{ from: put(".hidden.txt", "x") }]), /hidden/);
   for (const bad of [[{}], [{ path: "x" }], [{ from: "a.png", delete: "f1" }], [5], []]) await no(add(bad), /\{from: |files is|is needed/);
   await no(add([{ from: put("ok.txt", "ok") }, { from: put("none.txt", "") }]), /none\.txt is empty\. \(done before it: added ok\.txt/);
-  await no(tools.call("set_render_storage", { id }), /entries or files/);
+  await no(tools.call("set_render_storage", { id }), /set \(entries\) or files is needed/);
   assert.match(await tools.call("set_render_storage", { id, entries: { k: "v" }, files: [{ from: put("b.txt", "b") }] }), /Wrote 1 personal entry[\s\S]*Added b\.txt/);
   await no(open("hosted").call("set_render_storage", { id, files: [{ from: put("b.txt", "b") }] }), /can't be read from here/);
   await no(open("hosted").call("get_render_storage", { id, file: (await all()).files[0].id, to: "/tmp/x" }), /can't be saved from here/);
@@ -88,10 +88,10 @@ test("an agent adds from a path by the rules for paths, and is told who sees it"
 test("deleting takes a file that was read here, can be undone, and one call is one set; clearing says what stays", async (t) => {
   const { tools, id, add, all, open } = await setup(t);
   const [a, b, c] = [await add("a.txt", "a"), await add("b.txt", "b", { scope: "shared" }), await add("c.txt", "c")];
-  await no(tools.call("set_render_storage", { id, files: [{ delete: a.id }] }), /Read it first: get_render_storage \{id, file\}/);
+  await no(tools.call("set_render_storage", { id, files: [{ delete: a.id }] }), /Read it first: render_storage \{id, file\}/);
   assert.equal((await all()).files.length, 3);
   await tools.call("get_render_storage", { id });
-  assert.match(await tools.call("set_render_storage", { id, files: [{ delete: a.id }, { delete: b.id }] }), /Deleted a\.txt, b\.txt\. clear_render_storage \{id: ".*", undo: true\} brings them back, for 30 days/);
+  assert.match(await tools.call("set_render_storage", { id, files: [{ delete: a.id }, { delete: b.id }] }), /Deleted a\.txt, b\.txt\. render_storage \{id: ".*", undo: true\} brings them back, for 30 days/);
   assert.deepEqual((await all()).cleared.map((x) => [x.files, x.by]), [[2, "Claude"]]);
   await no(tools.call("set_render_storage", { id, files: [{ delete: a.id }] }), /isn't here any more/);
   const other = open();
@@ -101,7 +101,7 @@ test("deleting takes a file that was read here, can be undone, and one call is o
   assert.deepEqual((await all()).files.map((f) => f.id).sort(), [a.id, b.id].sort());
   // clearing
   await tools.call("set_render_storage", { id, entries: { k: "v" } });
-  assert.match(await tools.call("clear_render_storage", { id, scope: "all" }), /Cleared 1 saved entry .*The 2 files it keeps stay: files: true clears those\./);
+  assert.match(await tools.call("clear_render_storage", { id, scope: "all" }), /Cleared 1 saved entry .*The 2 files it keeps stay: clear: "files" clears those\./);
   assert.match(await tools.call("clear_render_storage", { id, scope: "shared", files: true }), /Cleared 1 file \(1 byte\)/);
   assert.deepEqual((await all()).files.map((f) => f.id), [a.id]);
   assert.match(await tools.call("clear_render_storage", { id, scope: "all", files: true }), /Cleared 1 file/);

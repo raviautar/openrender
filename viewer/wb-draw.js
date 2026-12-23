@@ -52,10 +52,32 @@ function textStyle(el, it, defSize, onFill = false) {
 // A sticky's words get smaller until they fit it, down to 10 px (its own size, when set, stays as it is). The
 // box must be on the page to be measured; a box not yet there is left as it is.
 export function fitText(t, max = 16, min = 10) {
-  if (!t.isConnected) return;
-  let size = max;
-  t.style.fontSize = size + "px";
-  while (size > min && t.scrollHeight > t.clientHeight + 1) { size -= 1; t.style.fontSize = size + "px"; }
+  fitAll([t], max, min);
+}
+
+// Many at once: their sizes are written together and read together, so the page is laid out once per step down (at
+// most seven times) instead of once per sticky, which took 7 s for a board of 1,800 stickies.
+export function fitAll(list, max = 16, min = 10) {
+  let left = list.filter((t) => t.isConnected);
+  for (const t of left) t.style.fontSize = max + "px";
+  for (let size = max; left.length && size > min;) {
+    left = left.filter((t) => t.scrollHeight > t.clientHeight + 1);
+    size -= 1;
+    for (const t of left) t.style.fontSize = size + "px";
+  }
+}
+
+// The stickies drawn before the next frame, fitted together on it.
+const toFit = new Set();
+let fitting = 0;
+function fitSoon(t) {
+  toFit.add(t);
+  fitting ||= requestAnimationFrame(() => {
+    fitting = 0;
+    const list = [...toFit];
+    toFit.clear();
+    fitAll(list);
+  });
 }
 
 // An icon of a shape for the picker and the bar (24 × 24, stroked).
@@ -183,7 +205,7 @@ export function drawItem(id, it, ctx) {
       const t = textDiv(it.text, it, ctx);
       textStyle(t, it, 16, true);
       el.append(t);
-      if (!it.size && !it.textSize && it.text) requestAnimationFrame(() => fitText(t));
+      if (!it.size && !it.textSize && it.text) fitSoon(t);
       if (it.author) {
         const a = document.createElement("div");
         a.className = "wb-author";

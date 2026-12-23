@@ -69,7 +69,7 @@ const HANDOFF = {
   },
   "design-system": {
     what: "design system",
-    prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and read_design_system_file {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,
+    prompt: (link, id) => `Use this design system in this codebase: ${link}\n\nIt is an OpenRender design system (id ${id}). Read it with the OpenRender tools: get_design_system {"id": "${id}"} gives its README, tokens, type, components and assets, and get_design_system {"id": "${id}", "path": "..."} any one file (tokens.css holds the compiled tokens). Bring its tokens, fonts and components into this codebase's own styles and components, following its usage notes.`,
   },
 };
 
@@ -254,8 +254,8 @@ export function detailsItems(A, opts = {}) {
   if (opts.extra?.length) items.push("-", ...opts.extra);
   const app = A.installItems?.() || [];
   if (app.length) items.push("-", ...app);
-  const others = A.together?.() || [];
-  if (others.length) items.push("-", { label: "Made together", icon: "sparkle", items: others });
+  const related = A.related?.() || [];
+  if (related.length) items.push("-", { label: "Related", icon: "link", hint: String(A.relatedCount?.() || ""), items: related });
   if (A.uses) items.push("-", { label: `Uses ${A.uses.title}`, icon: "palette", onSelect: () => { location.href = A.uses.url; } });
   if (A.synced) items.push("-", { label: `Synced from ${A.synced.name}`, icon: "refresh", disabled: true });
   if (A.basedOn) items.push("-", { label: `Based on ${A.basedOn.title}`, icon: "copy", disabled: !A.basedOn.url, onSelect: () => { location.href = A.basedOn.url; } });

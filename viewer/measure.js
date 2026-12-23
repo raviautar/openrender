@@ -11,6 +11,11 @@
 //                                                   video, a form field, a blurred or masked box, words with a gradient in
 //                                                   them. The server takes it from a picture of the page with only layer n on it
 //       {kind: "table", rows}
+//       {kind: "chart", chart, alt, fontPx}         a chart of ours PowerPoint has (data-oa-chart): it goes with its numbers
+//     a text that is a column of paragraphs (a list) has column: true, and each paragraph its own bullet, start,
+//     indent (from the box's left), before (room above it), align, lineHeight, size and style; a run in capitals by
+//     its style keeps its words and has caps: true.
+//     chartsAsPictures: the names of charts that go as pictures, as no PowerPoint chart of their kind is made.
 //     every one has x, y, w, h, and opacity and rotate when it has them; own, the same number on a box and the words in it;
 //     href on a thing, or on a run of words, inside a link.
 //   __OPENRENDER_MEASURE(layer)   shows only the things of that layer, on nothing, for that picture.
@@ -60,7 +65,9 @@
   }
   function runStyle(el, text) {
     var cs = css(el), d = decoOf(el);
-    return { text: cased(cs, text), font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic",
+    // Capitals that come from the style go as PowerPoint's own (caps), so the words stay as they were written.
+    var caps = cs.textTransform === "uppercase";
+    return { text: caps ? text : cased(cs, text), ...(caps ? { caps: true } : {}), font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic",
       ...hrefOf(el), underline: d.u, strike: d.s, color: cs.webkitTextFillColor || cs.color, spacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing) };
   }
   function hrefOf(el) { var a = el.closest("a[href]"), h = a && a.getAttribute("href"); return h && /^(https?:|mailto:|tel:|#slide-)/i.test(h) ? { href: h } : {}; }
@@ -185,6 +192,19 @@
     return out;
   }
 
+  // The chart an <svg> of ours draws (data-oa-chart, viewer/sheet-chart.js), when PowerPoint has the kind: its numbers.
+  var CHARTS = { bar: 1, column: 1, stacked: 1, line: 1, area: 1, pie: 1, scatter: 1 };
+  function chartOf(el) {
+    var raw = el.getAttribute("data-oa-chart"), c;
+    if (!raw || raw.length > 200000) return null;
+    try { c = JSON.parse(raw); } catch (e) { return null; }
+    if (!c || !CHARTS[c.type] || !Array.isArray(c.labels) || !Array.isArray(c.series) || !c.series.length) return null;
+    if (!c.series.every(function (s) { return s && Array.isArray(s.values) && s.values.every(function (v) { return v == null || typeof v === "number" && isFinite(v); }); })) return null;
+    // (a line over bars that are each other's shares: not made as a PowerPoint chart)
+    if (c.stacked === "percent" && c.series.some(function (s) { return s.line && !s.hidden; })) return null;
+    return c;
+  }
+
   // Words, or a whole element, that PowerPoint would not show as they are here.
   function odd(cs) {
     return /text/.test(cs.webkitBackgroundClip || cs.backgroundClip || "") || (cs.textShadow && cs.textShadow !== "none") || px(cs.webkitTextStrokeWidth) > 0 || (cs.writingMode && cs.writingMode !== "horizontal-tb");
@@ -216,7 +236,7 @@
   }
 
   function measure() {
-    var items = [], shots = [], n = 0;
+    var items = [], shots = [], n = 0, asPictures = [];
     var de = document.documentElement, W = de.clientWidth, H = de.clientHeight, page = { x: 0, y: 0, w: W, h: H };
     var order = function (el) {
       var z = 0, pos = 0;
@@ -236,6 +256,9 @@
         if (it.kind === "shape" && cut(r, vis)) { it.x = vis.x; it.y = vis.y; it.w = vis.w; it.h = vis.h; }
       } else { it.x = vis.x; it.y = vis.y; it.w = vis.w; it.h = vis.h; }
       if (it.kind !== "text" && it.kind !== "table") { var l = hrefOf(el); if (l.href) it.href = l.href; }
+      // a deck's master or layout shape (a logo, a band): PowerPoint out keeps it there once (lib/pptx.mjs)
+      var dm = el.closest ? el.closest("[data-oa-master]") : null;
+      if (dm) it.master = dm.getAttribute("data-oa-master");
       items.push(it);
       return it;
     };
@@ -285,6 +308,58 @@
       if (got) { rotated(el, got, t); if (whole && el === owner) got.own = owns; }
     };
     var owner = null, owns = 0;
+    // Paragraphs one under another in a box of no look of its own (a list, a body of text): one text box with a
+    // paragraph each, its own bullet, indent, size and the room above it, as PowerPoint keeps a list. False when they
+    // are not that simple. run: some of its kids only, bullets one after another (a slide's own list).
+    var column = function (el, cs, clip, run) {
+      if (!run && (!/^(block|flow-root|list-item)$/.test(cs.display) || cs.columnCount !== "auto" && cs.columnCount !== "1")) return false;
+      if (!run) for (var n0 = el.firstChild; n0; n0 = n0.nextSibling) if (n0.nodeType === 3 && /\S/.test(n0.nodeValue)) return false;
+      var ks = run || kids(el).filter(function (k) { return css(k).display !== "none"; });
+      if (ks.length < 2) return false;
+      var rows = [], rtl = null;
+      for (var i = 0; i < ks.length; i++) {
+        var k = ks[i], kc = css(k), kr = rectOf(k);
+        if (!/^(block|list-item)$/.test(kc.display) || kc.position !== "static" || kc.float !== "none" || kc.visibility !== "visible" || parseFloat(kc.opacity) < 1) return false;
+        if (!/\S/.test(k.textContent) || !inlineOnly(k) || REPLACED[k.tagName.toUpperCase()] || !boxOf(k, kc, kr).none || turn(kc) || strange(kc) || odd(kc) || cut(kr, meet(kr, clip))) return false;
+        if (kc.direction === "rtl") return false;      // (a right-to-left list stays a box a line, as before)
+        rtl = false;
+        var prev = rows[rows.length - 1];
+        // one under the other, wrapping at the same edge
+        if (prev && (kr.y < prev.r.y + prev.r.h - 1 || Math.abs((rtl ? kr.x : kr.x + kr.w) - (rtl ? prev.r.x : prev.r.x + prev.r.w)) > 2)) return false;
+        rows.push({ el: k, cs: kc, r: kr });
+      }
+      var x0 = Math.min.apply(null, rows.map(function (q) { return q.r.x; })), right = Math.max.apply(null, rows.map(function (q) { return q.r.x + q.r.w; }));
+      var paras = [], first = null;
+      rows.forEach(function (q, j) {
+        var p = paragraphs([].slice.call(q.el.childNodes), q.el), m = {};
+        marked(q.el, q.cs, m);
+        var styled = q.el.closest("[class*='t-']"), st = styled && /(?:^|\s)(t-[a-z0-9]+)(?:\s|$)/.exec(styled.getAttribute("class") || "");
+        p.paras.forEach(function (pp, n) {
+          pp.align = p.align; pp.lineHeight = p.lineHeight; pp.size = p.size;
+          pp.indent = rtl ? right - (q.r.x + q.r.w) : q.r.x - x0;
+          if (st) pp.style = st[1];
+          if (!n) { if (m.bullet) { pp.bullet = m.bullet; if (m.start != null) pp.start = m.start; } if (j) pp.before = Math.max(0, q.r.y - (rows[j - 1].r.y + rows[j - 1].r.h)); }
+          paras.push(pp);
+        });
+        if (!first) first = { p: p, st: st };
+      });
+      var last = rows[rows.length - 1].r, box0 = { x: x0, y: rows[0].r.y, w: right - x0, h: last.y + last.h - rows[0].r.y }, it = { kind: "text", paras: paras, column: true, align: first.p.align, lineHeight: first.p.lineHeight, size: first.p.size, bullet: null, pad: [0, 0, 0, 0], valign: "start" };
+      if (rtl) it.rtl = true;
+      if (first.st) it.style = first.st[1];
+      add(run ? run[0] : el, it, box0, clip);
+      return true;
+    };
+    // c and the bulleted paragraphs right after it, up to the first that is not one (or has no words)
+    var bullets = function (c) {
+      var run = [];
+      for (var e = c; e; e = e.nextSibling) {
+        if (e.nodeType === 8 || e.nodeType === 3 && !/\S/.test(e.nodeValue)) continue;
+        var ec = e.nodeType === 1 && css(e);
+        if (!ec || ec.display !== "list-item" || ec.listStyleType === "none" || !/\S/.test(e.textContent)) break;
+        run.push(e);
+      }
+      return run;
+    };
     var flows = function (c) { return !!c && (c.nodeType === 3 || c.nodeType === 1 && !SKIP[c.tagName.toUpperCase()] && /^inline$/.test(css(c).display) && !(c.tagName.toUpperCase() in REPLACED) && c.tagName !== "BR" && inlineOnly(c) && !strange(css(c)) && boxOf(c, css(c), rectOf(c)).none); };
     var walk = function (el, clip) {
       var ecs = css(el), runs = /^(block|list-item)$/.test(ecs.display), first = true;
@@ -304,6 +379,9 @@
         }
         if (c.nodeType !== 1 || SKIP[c.tagName.toUpperCase()]) continue;
         first = false;
+        // bullets one under another in a box with more in it (a title above them): one list all the same
+        var run = !turn(ecs) && ecs.visibility !== "hidden" && bullets(c);
+        if (run && run.length > 1 && column(el, ecs, clip, run)) { c = run[run.length - 1]; continue; }
         one(c, clip);
       }
     };
@@ -315,8 +393,17 @@
       if (T === "BR") return;
       var kind = c.getAttribute("data-oa-shape"), wide = parseFloat(cs.getPropertyValue("--line")), pts = corners(c, cs), flat = pts && kind !== null ? boxOf(c, cs, r) : null;
       if (pts && !(flat && flat.kind === "shape" && !flat.line && !flat.sides && !flat.shadow)) pts = null;
-      if (!hid && (strange(cs, pts) || (T in FIELDS) || odd(cs))) { if (r.w || r.h) shoot(c, true, clip); return; }
       var t = turn(cs);
+      // A chart of ours that PowerPoint draws itself: it goes as a chart with its numbers. Any other, a picture.
+      var spec = !hid && T === "SVG" && !t && !strange(cs, null) && see(c) >= 1 && !cut(r, meet(r, clip)) && chartOf(c);
+      if (spec) {
+        // its words as big as the drawing has them
+        var vb = c.viewBox && c.viewBox.baseVal, tx = c.querySelector("text"), fpx = tx && parseFloat(tx.getAttribute("font-size")) * (vb && vb.width ? r.w / vb.width : 1);
+        add(c, { kind: "chart", chart: spec, alt: c.getAttribute("aria-label") || "", fontPx: fpx > 0 ? Math.round(fpx * 10) / 10 : null }, r, clip);
+        return;
+      }
+      if (!hid && c.hasAttribute("data-oa-chart")) asPictures.push(c.getAttribute("aria-label") || "Chart");
+      if (!hid && (strange(cs, pts) || (T in FIELDS) || odd(cs))) { if (r.w || r.h) shoot(c, true, clip); return; }
       // A line with a head, or of dashes: a line there too.
       if (!hid && !(t && t.odd) && (kind === "arrow" && pts && wide > 0 && flat.fill || kind === "line" && /dashed|dotted/.test(cs.borderTopStyle) && px(cs.borderTopWidth) && !seen(cs.backgroundColor))) {
         var ln = kind === "arrow" ? { kind: "shape", geom: "line", fill: flat.fill, lineW: wide, ends: c.getAttribute("data-oa-ends") || "end" } : { kind: "shape", geom: "line", fill: cs.borderTopColor, dash: cs.borderTopStyle };
@@ -374,6 +461,7 @@
       }
       if (T === "HR") return;
       if (!hid && /\S/.test(c.textContent) && inlineOnly(c)) { words(c, [].slice.call(c.childNodes), r, inner, cs, t, true); return; }
+      if (!hid && !t && column(c, cs, inner)) return;
       walk(c, inner);
     };
 
@@ -415,7 +503,9 @@
     // the colours the slide calls by name
     var names = {}, root = css(document.documentElement);
     ["ink", "ink-2", "soft", "paper", "accent", "accent-2", "accent-3", "accent-4", "accent-5", "accent-6", "link"].forEach(function (n) { var v = root.getPropertyValue("--" + n).trim(); if (/^#[0-9a-f]{6}$/i.test(v)) names[n] = v; });
-    return { w: W, h: H, bg: bg, items: items, layers: layers.length, colours: names };
+    var out = { w: W, h: H, bg: bg, items: items, layers: layers.length, colours: names };
+    if (asPictures.length) out.chartsAsPictures = asPictures;
+    return out;
   }
 
   // Words drawn by ::before and ::after keep their colour where the element's own words are hidden.

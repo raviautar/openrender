@@ -6,10 +6,13 @@
 import { icon, esc, toast } from "./ui.js";
 import { parseAddr, addr, parseRange, rangeText, sheetRef } from "./sheet-formula.js";
 import { regionAround, lastDataRow, pivotsOn } from "./sheet-ops.js";
+import { tableFrom } from "./sheet-table.js";
 import { isPivotFormula, PIVOT_BY } from "./sheet-pivot.js";
+import { isDateFormat } from "./sheet-format.js";
 
 const ORDER = [["asc", "Ascending"], ["desc", "Descending"]];
 const SORT = [["", "Don't sort"], ["asc", "Ascending"], ["desc", "Descending"]];
+const DATES = [["", "Each date"], ["week", "By week"], ["month", "By month"], ["quarter", "By quarter"], ["year", "By year"]];
 const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(cur ?? "") === v ? "selected" : ""}>${esc(l)}</option>`).join("");
 
 export function createPivotPanel(X) {
@@ -29,7 +32,8 @@ export function createPivotPanel(X) {
   function make() {
     const S = G.sheet();
     const s = G.model.book.sheets.find((x) => x.id === G.sid);
-    let g = regionAround(S, G.sel.r, G.sel.c);
+    // the whole table the cell is in, from its names row, past an empty row and subtotals (viewer/sheet-table.js)
+    let g = tableFrom(G.engine, G.sid, S, G.sel.r, G.sel.c) || regionAround(S, G.sel.r, G.sel.c);
     if (g.r2 <= g.r1) { toast("Click a cell in a block of data with a header row to make a pivot table from it"); return; }
     g = { ...g, r2: lastDataRow(S, g, g.r1 + 1) };
     // the first column for rows; the first other column with numbers for values
@@ -89,7 +93,7 @@ export function createPivotPanel(X) {
   function write(next, extra = {}) {
     if (G.readOnly) return;
     const clean = (list, keys) => list.map((x) => { const o = { field: x.field }; for (const k of keys) if (x[k] != null && x[k] !== "") o[k] = x[k]; return o; });
-    const op = { op: "pivot.update", sheet: at.sid, at: at.a, rows: clean(next.rows, ["order", "heading"]), cols: clean(next.cols, ["order"]), values: clean(next.values, ["by", "sort", "heading"]), filters: clean(next.filters, ["keep", "match"]), ...extra };
+    const op = { op: "pivot.update", sheet: at.sid, at: at.a, rows: clean(next.rows, ["order", "heading", "group"]), cols: clean(next.cols, ["order", "group"]), values: clean(next.values, ["by", "sort", "heading"]), filters: clean(next.filters, ["keep", "match"]), ...extra };
     if (!op.rows.length && !op.values.length && !op.cols.length) { toast("A pivot table keeps at least one field in Rows or Values"); render(); return; }
     if (apply([op])) render();
     else render();
@@ -120,11 +124,14 @@ export function createPivotPanel(X) {
     const minus = (k) => `<button type="button" class="icon-btn sm" data-del="${k}" aria-label="Remove" data-tip="Remove">${icon("minus", 15)}</button>`;
     const plus = (k, off = false) => `<button type="button" class="icon-btn sm" data-add="${k}" aria-label="Add" data-tip="Add" ${off || G.readOnly ? "disabled" : ""}>${icon("plus", 15)}</button>`;
     const src = p.source;
+    // a field of dates can go by week, month, quarter or year
+    const dated = (name) => { const { s, g } = src, c = g.c1 + p.names.indexOf(name); if (c < g.c1) return false; for (let r = g.r1 + 1; r <= Math.min(g.r2, g.r1 + 20); r++) { const sh = G.engine.show(s.id, r, c); if (sh.value != null && sh.value !== "") return typeof sh.value === "number" && isDateFormat(sh.fmt); } return false; };
+    const datesSel = (k, f) => (f.group || dated(f.field) ? `<label>Dates<select data-k="${k}.group">${opt(DATES, f.group || "")}</select></label>` : "");
     const rowsHtml = S.rows.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`rows.${i}.field`, f.field)}${minus(`rows.${i}`)}</div>
-      <label>Order<select data-k="rows.${i}.order">${opt(ORDER, f.order || "asc")}</select></label>
+      ${datesSel(`rows.${i}`, f)}<label>Order<select data-k="rows.${i}.order">${opt(ORDER, f.order || "asc")}</select></label>
       <label>Heading<input type="text" data-k="rows.${i}.heading" value="${esc(f.heading || "")}" spellcheck="false"></label></div>`).join("");
     const colsHtml = S.cols.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`cols.${i}.field`, f.field)}${minus(`cols.${i}`)}</div>
-      <label>Order<select data-k="cols.${i}.order">${opt(ORDER, f.order || "asc")}</select></label></div>`).join("");
+      ${datesSel(`cols.${i}`, f)}<label>Order<select data-k="cols.${i}.order">${opt(ORDER, f.order || "asc")}</select></label></div>`).join("");
     const valsHtml = S.values.map((f, i) => `<div class="pv-field"><div class="pv-line">${fieldSel(`values.${i}.field`, f.field)}${minus(`values.${i}`)}</div>
       <label>Summarise by<select data-k="values.${i}.by">${opt(PIVOT_BY, f.by === "count" ? "counta" : f.by)}</select></label>
       <label>Sort rows by this<select data-k="values.${i}.sort">${opt(SORT, f.sort || "")}</select></label>
@@ -210,10 +217,11 @@ export function createPivotPanel(X) {
       const [list, i, field] = k.split(".");
       const f = next[list][Number(i)];
       const v = e.target.value;
-      if (field === "field") { f.field = v; if (list === "filters") { delete f.keep; delete f.match; } }
+      if (field === "field") { f.field = v; delete f.group; if (list === "filters") { delete f.keep; delete f.match; } }
       else if (field === "order") { if (v === "desc") f.order = "desc"; else delete f.order; }
       else if (field === "sort") { next.values.forEach((x) => delete x.sort); if (v) f.sort = v; }
       else if (field === "by") f.by = v;
+      else if (field === "group") { if (v) f.group = v; else delete f.group; }
       else if (field === "heading") f.heading = v.trim();
       else if (field === "mode") { if (v === "match") { delete f.keep; f.match = f.match || ""; } else { delete f.match; } }
       else if (field === "match") { f.match = v.trim(); delete f.keep; }

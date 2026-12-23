@@ -28,7 +28,11 @@
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
 //   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
-//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields
+//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields; rows written right
+//                                                  under the data grow the ranges over all of it (grow: false: says what
+//                                                  could grow, for a ranges.grow of its own; cells.fill down and
+//                                                  cells.copy too)
+//   ranges.grow {sheet, rows: [[row, [columns] | null]], written?: [rows]}   0-based: those ranges take in those rows
 //   cells.put {sheet, cells: {A1: cell | null}}    whole cells, as they are
 //   cells.clear {sheet, range, what?: all | contents | formats}
 //   cells.format {sheet, range, fmt?, style?: {b, i, ...: value | null}, type?, options?}
@@ -45,8 +49,8 @@
 //                                                  replace in what cells hold: typed values (as their editor shows them),
 //                                                  formulas, or both; whole: only cells that are all of find. What comes out
 //                                                  is read as typed. A formula that would not parse stays -> {count, cells, kept}
-//   rows.insert | rows.delete {sheet, at: 1-based row, count?}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
-//   rows.move {sheet, at, count?, to: the row they go in front of} | cols.move {sheet, at: "C", count?, to: "F"}
+//   rows.insert | rows.delete {sheet, at: 1-based row, count?, widen?: a total right under or a names row right over the new rows counts them}; cols.insert | cols.delete {sheet, at: "C" or 1-based, count?}
+//   rows.move {sheet, at, count?, to: the row they go in front of, widen?: as rows.insert's} | cols.move {sheet, at: "C", count?, to: "F"}
 //                                                  every formula, merge, chart, table, rule, size and frozen line goes along
 //   rows.resize | cols.resize {sheet, at, count?, size | null}; rows.hide | cols.hide {sheet, at, count?, hidden}
 //   cols.fit {sheet, ranges: ["A1:C9"]}            columns nobody sized, made as wide as the cells there need: a
@@ -58,7 +62,7 @@
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
-//   table.add {sheet, range, name?, id?}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
+//   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
 //                                                  (a total) stay at the bottom. opts.headed: without header, a range
 //                                                  whose first row names numbers under it keeps that row on top
@@ -81,7 +85,8 @@
 //                                                  source.update {sheet, source, url?}, source.remove {sheet, source}: the cells stay
 //   name.set {name, ref} (cells, or a formula: "=LAMBDA(x,x*1.21)" is then =Name(5)), name.remove {name}; cf.add {sheet, range, rule, id?}, cf.remove {sheet, id}
 //   protect.range {sheet, range, on}; book.update {locale?, timeZone?}
-//   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?}], cols?: [field], values: [{field, by,
+//   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?, group?: week | month | quarter | year}], cols?:
+//                                                  [field | {field, order?, group?}], values: [{field, by,
 //                                                  sort?, heading?}], filters?: [{field, keep? | match?}], at?, after?,
 //                                                  name?, id?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
 //                                                  sheet "Pivot table" after the data's (or at a cell); fields by header
@@ -97,14 +102,15 @@
 // changed and nothing else (sheet-undo.js); opts.undo === false leaves it out. opts.engine (sheet-engine.js, on the same
 // model) gives the values a sort or a pivot's headers go by; without it they are the cells' own.
 
-import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseAddr, parseRange, inRange, shiftIndex, moveSpan, addr, colName, colIndex, rangeText, parse, moveFormula, shiftFormula, shiftFormulaRun, runIndex, renameSheetIn, dropSheetIn, refsIn, rewriteRefs, refRange, refTokenText, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-format.js";
 import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
 import { fitColumns } from "./sheet-fit.js";
-import { rangesWithout, shownCells, headed } from "./sheet-op-parts.js";
-import { readPivot, pivotFormula, PIVOT_VALUE_KINDS } from "./sheet-pivot.js";
+import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
+import { linesOf } from "./sheet-lines.js";
+import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
 import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
@@ -122,6 +128,46 @@ const NONE = /^(none|transparent)$/i;
 export function ruleLook(rule) {
   const color = rule.color || null;
   return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+}
+// A rule may compare with a formula instead of a number: "=B3", written for its cell at (its range's first when it was
+// made), so each cell compares with its own row's B, as in Excel ("Spent is more than Budget").
+const BOUNDS = ["value", "value2"];
+const isFormula = (x) => typeof x === "string" && x.startsWith("=");
+export const ruleFormula = (rule) => !!rule?.at && BOUNDS.some((k) => isFormula(rule[k]));
+// What cell r, c compares with: the rule's value, or what its formula gives there. evalAt(text, r, c) works one out.
+export function ruleBound(rule, k, r, c, evalAt) {
+  const x = rule[k], a = isFormula(x) && rule.at && parseAddr(rule.at);
+  return a ? evalAt(moveFormula(x, r - a.r, c - a.c), r, c) : x;
+}
+// Whether a rule (not a scale) holds for v, the value of cell r, c. text(): what the cell shows (contains).
+export function ruleHolds(rule, v, r, c, { evalAt, text }) {
+  const n = (k) => { const x = ruleBound(rule, k, r, c, evalAt); return typeof x === "number" ? x : x == null || x === "" || typeof x === "object" ? NaN : Number(x); };
+  if (rule.kind === "gt") return typeof v === "number" && v > n("value");
+  if (rule.kind === "lt") return typeof v === "number" && v < n("value");
+  if (rule.kind === "between") { const a = n("value"), b = n("value2"); return typeof v === "number" && v >= Math.min(a, b) && v <= Math.max(a, b); }
+  if (rule.kind === "eq") { const x = ruleBound(rule, "value", r, c, evalAt); return typeof v === "number" ? v === n("value") : String(v ?? "").toLowerCase() === String(typeof x === "object" ? "" : x ?? "").toLowerCase(); }
+  if (rule.kind === "contains") return v != null && String(text()).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
+  return false;
+}
+// A rule with a formula after rows or columns of its sheet (name) were put in, taken out or moved: the formula and its
+// cell go along; when its cell goes, it is written for the first of the range's cells that stay.
+function shiftRule(f, name, axis, at, count, to) {
+  if (!ruleFormula(f.rule)) return f;
+  const key = axis === "rows" ? "r" : "c", g = parseRange(f.range);
+  let a = parseAddr(f.rule.at);
+  const rule = { ...f.rule };
+  if (!a || !g) return f;
+  if (to == null && count < 0 && a[key] >= at && a[key] < at - count) {
+    const lo = at - count, hi = key === "r" ? g.r2 : g.c2;
+    if (lo > hi) return f;
+    for (const k of BOUNDS) if (isFormula(rule[k])) rule[k] = moveFormula(rule[k], key === "r" ? lo - a.r : 0, key === "c" ? lo - a.c : 0);
+    a = { ...a, [key]: lo };
+  }
+  const i = shiftIndex(a[key], at, count, to);
+  if (i == null) return f;
+  for (const k of BOUNDS) if (isFormula(rule[k])) rule[k] = shiftFormula(rule[k], { sheet: name, axis, at, count, to, here: name });
+  rule.at = addr(key === "r" ? i : a.r, key === "c" ? i : a.c);
+  return { ...f, rule };
 }
 // The words format_cells has for a style, and how a cell keeps it.
 const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
@@ -297,6 +343,15 @@ export function applySheetOps(model, ops, opts = {}) {
     for (let i = 0; i < ops.length; i++) {
       const op = ops[i];
       if (!op || typeof op !== "object" || typeof op.op !== "string") fail("each op is an object with op, e.g. {op: \"cells.set\", at: \"A1\", values: [[1]]}");
+      const run = runOf(ops, i);
+      if (run > 1) {
+        close();
+        R = recorder(model, changed); steps.push(R); moving = true;
+        runAt(model, ops, i, run, R);
+        for (let x = 0; x < run; x++) results.push(null);
+        i += run - 1;
+        continue;
+      }
       const fn = Object.hasOwn(OPS, op.op) ? OPS[op.op] : null;
       if (!fn) fail(`unknown op ${JSON.stringify(op.op)}; the ops are ${Object.keys(OPS).filter((k) => !k.startsWith("undo.")).join(", ")}`);
       const moves = MOVES.test(op.op);
@@ -370,7 +425,10 @@ function undoOf(model, R) {
     now = { book: clone(model.book), sheets: {} };
     for (const [sid, S] of Object.entries(model.sheets)) now.sheets[sid] = { ...clone(restOf(S)), cells: { ...S.cells } };
     R2 = recorder(now, { cells: new Map(), sheets: new Set(), structure: new Set(), layout: new Set(), shifts: [], renames: [], sorts: [] });
-    for (const op of R.back) OPS[op.op](now, op, R2, {});
+    for (let i = 0; i < R.back.length; i++) {
+      const n = runOf(R.back, i);
+      if (n > 1) { runAt(now, R.back, i, n, R2); i += n - 1; } else OPS[R.back[i].op](now, R.back[i], R2, {});
+    }
   }
   const out = [...R.back];
   for (const sid of new Set([...R.snaps.keys(), ...R.cells.keys(), ...(R2 ? R2.cells.keys() : [])])) {
@@ -438,6 +496,178 @@ function withRead(c, p) {
   // the cell keeps its format, but $9.50 in $#,##0 has cents, and 25:30 in a cell for a clock's time is no 01:30
   if (p.fmt && (!c.fmt || c.fmt === "General" || finer(c.fmt, p.fmt) || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
   return c;
+}
+
+// The format a plain number typed into an empty cell takes from the column above, as in any spreadsheet: the last three
+// cells above all numbers in one format (€, %, two decimals), not a date. A cell with its own format keeps it.
+export function formatAbove(S, r, c) {
+  if (r < 3) return null;
+  const up = [1, 2, 3].map((k) => S.cells[addr(r - k, c)]);
+  const fmt = up[0]?.fmt;
+  if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
+  return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
+// ---------- a row written right under the data
+
+// What names a whole block of rows, from its top (or the row under its names) down to its last row, names a row
+// written right under it too, whoever writes it (typed, pasted, an agent, an import): a formula (a sum, a pivot), a
+// chart, a colour rule, a table, a named range. Not a row of totals (a formula in it, or a word for a total), and not
+// what names only some of the rows (SUM(C3:C5) under a filled C2).
+// under(S, cells): before a write of cells ([[r, c]]), the rows it may add: {r: columns that had something}, or null.
+function underData(S, cells) {
+  const has = (r, c) => hasContent(S.cells[addr(r, c)]);
+  const rows = new Map();
+  for (const [r, c] of cells) if (r >= 1 && has(r - 1, c) && !has(r + 1, c)) rows.set(r, null);
+  if (!rows.size) return null;
+  for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (rows.has(p.r) && hasContent(S.cells[a])) (rows.get(p.r) || rows.set(p.r, new Set()).get(p.r)).add(p.c); }
+  return rows;
+}
+// What grew: [{kind: "formula" | "pivot", sheet, at} | {kind: "chart", title} | {kind: "table", name} | {kind: "colours",
+// range} | {kind: "name", name}], and rows: the rows taken in.
+function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
+  const S = model.sheets[sid], name = model.book.sheets.find((x) => x.id === sid)?.name, grew = [], taken = new Set();
+  if (!S || !name) return { grew, rows: [] };
+  const has = (r, c) => hasContent(S.cells[addr(r, c)]);
+  const cols = (c1, c2) => Array.from({ length: Math.min(c2, c1 + 200) - c1 + 1 }, (_, i) => c1 + i);
+  const above = (r, c, n = 20) => Array.from({ length: Math.min(n, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]?.v).filter((x) => x != null && x !== "");
+  // a column of numbers above (dates are names of rows, not numbers)
+  const numeric = (r, c) => {
+    const up = Array.from({ length: Math.min(20, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]).filter((x) => hasContent(x) && x.v != null && x.v !== "");
+    return up.length > 0 && up.filter((x) => typeof x.v === "number" && !isDateFormat(x.fmt)).length * 2 >= up.length;
+  };
+  // a column of names or dates above: what says which row a number belongs to
+  const naming = (r, c) => {
+    const up = Array.from({ length: Math.min(20, r) }, (_, i) => S.cells[addr(r - 1 - i, c)]).filter((x) => hasContent(x) && x.v != null && x.v !== "");
+    return up.length > 0 && up.filter((x) => typeof x.v === "string" || (typeof x.v === "number" && isDateFormat(x.fmt))).length * 2 > up.length;
+  };
+  // a formula that sums up rows above it, and reads nothing of its own row: a total (=SUM(B2:B5)); =B6*C6 and
+  // =B6/SUM($B$2:$B$5) are the row's own
+  const totalFormula = (f, r) => {
+    let up = false, own = false;
+    rewriteRefs(f, (t) => {
+      if (t.sheet != null && String(t.sheet).toLowerCase() !== name.toLowerCase()) return undefined;
+      const g = refRange(t);
+      if (!g) return undefined;
+      if (g.r1 <= r && g.r2 >= r) own = true;
+      else if (g.r2 < r && g.r2 > g.r1) up = true;
+      return undefined;
+    });
+    return up && !own;
+  };
+  // the sum of a column above, from the top of its block
+  const sumAbove = (r, c) => { let t = 0; for (let k = r - 1; k >= 0 && has(k, c); k--) { const v = S.cells[addr(k, c)]?.v; if (typeof v === "number") t += v; } return t; };
+  // a row of totals (or an average, a count...) under the data, in the columns a to b: a formula that sums up the rows
+  // above, a word for one alone ("Total", "Average:"), or a word for a total with a number that is the column's sum
+  const summary = (r, a, b) => cols(a, b).some((c) => {
+    const x = S.cells[addr(r, c)];
+    if (!hasContent(x)) return false;
+    if (x.f) return totalFormula(x.f, r);
+    if (typeof x.v !== "string") return false;
+    if (SUMMARY.test(x.v)) return true;
+    if (!TOTAL.test(x.v)) return false;
+    const nums = cols(a, b).filter((k) => typeof S.cells[addr(r, k)]?.v === "number");
+    return !nums.length || nums.some((k) => Math.abs(S.cells[addr(r, k)].v - sumAbove(r, k)) <= Math.max(0.01, Math.abs(sumAbove(r, k)) * 0.005));
+  });
+  // data, not a note under it or the names row of a block under it: one cell that is like the ones above it, or more,
+  // and not only words where there are numbers above
+  const dataRow = (r, a, b) => {
+    const filled = cols(a, b).filter((c) => has(r, c));
+    if (!filled.length) return false;
+    const val = (c) => S.cells[addr(r, c)];
+    if (filled.length > 1) return !(filled.every((c) => typeof val(c).v === "string" && !val(c).f) && filled.some((c) => numeric(r, c)));
+    const c = filled[0], v = val(c).v, up = above(r, c);
+    if (val(c).f) return true;
+    if (!up.length) return false;
+    if (typeof v === "number") return up.filter((x) => typeof x === "number").length * 2 >= up.length;
+    const texts = up.filter((x) => typeof x === "string");
+    return texts.length * 2 >= up.length && String(v).length <= Math.max(12, 2 * Math.max(...texts.map((x) => x.length)));
+  };
+  for (const [r, before] of [...rows].sort((a, b) => a[0] - b[0])) {
+    const had = grew.length;
+    const top = (lo, c1, c2) => lo === 0 || !cols(c1, c2).some((c) => has(lo - 1, c));
+    // the columns of the block a range is in: the run of filled cells on its last row around it
+    const run = (g) => { const at = Math.min(g.r2, r - 1); let a = g.c1, b = g.c2; while (a > 0 && has(at, a - 1)) a--; while (b < g.c2 + 200 && has(at, b + 1)) b++; return [a, b]; };
+    // the rows written under it with it, down to a row of totals (a file filled again: all it filled)
+    const endOf = (a, b) => { if (reach != null) return reach; let end = r; while (written.has(end + 1) && !summary(end + 1, a, b)) end++; return end; };
+    // a range that ends on the row above (a file filled again: anywhere in what it filled), from the top of its block or
+    // the row under its names: the new row is data in that block, had nothing in it before, and isn't a row of totals
+    const grows = (g) => {
+      if (!g || g.r1 >= g.r2 || g.c2 - g.c1 >= 200 || !(g.r2 === r - 1 || (reach != null && g.r2 >= r - 1 && g.r2 < reach))) return false;
+      const [a, b] = run(g);
+      // in a block with columns of numbers the row counts once one of them has something and, when the block has a
+      // column of names or dates, that has something too: a name typed first waits for its number, a number typed alone
+      // for its name or date (a hand-typed total under the data is no row), and a names row of a block under it shows
+      // itself by the word in a number column. It grows when the row becomes one, not again after.
+      const nums = cols(a, b).filter((c) => numeric(r, c)), names = cols(a, b).filter((c) => !nums.includes(c) && naming(r, c));
+      const whole = (is) => (nums.length ? nums.some(is) && (!names.length || names.some(is)) : cols(a, b).some(is));
+      return whole((c) => has(r, c)) && !whole((c) => !!before?.has(c)) && !summary(r, a, b) && dataRow(r, a, b)
+        && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
+    };
+    const to = (g) => endOf(...run(g));
+    const text = (t) => { const g = parseRange(t); return grows(g) ? rangeText({ ...g, r2: to(g) }) : t; };
+    // own: the formula's cell on this sheet; a running total on the last row (=SUM($B$2:B5) in C5) stays
+    const formula = (f, here, own = null) => rewriteRefs(f, (t) => {
+      if (t.kind !== "range" || String(t.sheet ?? here).toLowerCase() !== name.toLowerCase()) return undefined;
+      const g = refRange(t);
+      if (!grows(g)) return undefined;
+      if (own && own.r === g.r2) { const [a, b] = run(g); if (own.c >= a && own.c <= b) return undefined; }
+      const parts = t.parts.map((x) => ({ ...x })), low = parts[0].r <= parts[1].r ? parts[1] : parts[0];
+      low.r = to(g);
+      return refTokenText({ ...t, parts });
+    });
+    const mark = reach != null ? null : String(r);
+    for (const x of model.book.sheets) {
+      const T = model.sheets[x.id];
+      if (!T) continue;
+      for (const [a, cell] of Object.entries(T.cells)) {
+        if (!cell.f || (mark && !cell.f.includes(mark))) continue;
+        const p = x.id === sid ? parseAddr(a) : null;
+        if (p && p.r >= r && p.r <= (reach ?? r)) continue;
+        const f = formula(cell.f, x.name, p);
+        if (f !== cell.f) { setCell(model, x.id, a, { ...cell, f }, R); grew.push({ kind: /^=\s*PIVOT\(/i.test(f) ? "pivot" : "formula", sheet: x.name, at: a }); }
+      }
+    }
+    const tables = (S.tables || []).map((t) => { const g = parseRange(t.range); return grows(g) ? { ...t, range: rangeText({ ...g, r2: to(g) }) } : t; });
+    const cf = (S.cf || []).map((f) => { const t = text(f.range); return t === f.range ? f : { ...f, range: t }; });
+    if (tables.some((t, i) => t !== S.tables[i]) || cf.some((f, i) => f !== S.cf[i])) {
+      R.meta(sid);
+      tables.forEach((t, i) => t !== S.tables[i] && grew.push({ kind: "table", name: t.name || "" }));
+      cf.forEach((f, i) => f !== S.cf[i] && grew.push({ kind: "colours", range: f.range }));
+      S.tables = tables; S.cf = cf;
+    }
+    eachChart(model, R, (ch, x) => { const n = shiftChart(ch, (k) => (k ?? x.name).toLowerCase() === name.toLowerCase(), "rows", r, 1, text); if (n !== ch) grew.push({ kind: "chart", title: ch.title || "" }); return n; });
+    const names = {};
+    for (const [n, ref] of Object.entries(model.book.names || {})) { names[n] = shiftName(ref, model, name, text, (f) => formula(f, model.book.sheets[0].name)) || ref; if (names[n] !== ref) grew.push({ kind: "name", name: n }); }
+    if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+    if (grew.length > had) for (let k = r; k <= (reach ?? endOf(0, 200)); k++) taken.add(k);
+  }
+  return { grew, rows: [...taken].sort((a, b) => a - b) };
+}
+// A row of totals at r in the columns c1 to c2, for what makes a table of a block: a word for a total or a summary in it, or
+// a formula that sums up the rows above it and reads nothing of its own row.
+export function totalsRow(S, r, c1, c2) {
+  for (let c = c1; c <= Math.min(c2, c1 + 200); c++) {
+    const x = S.cells[addr(r, c)];
+    if (!hasContent(x)) continue;
+    if (typeof x.v === "string" && !x.f && (SUMMARY.test(x.v) || TOTAL.test(x.v))) return true;
+    if (x.f) {
+      let up = false, own = false;
+      rewriteRefs(x.f, (t) => { const g = t.sheet == null ? refRange(t) : null; if (g) { if (g.r1 <= r && g.r2 >= r) own = true; else if (g.r2 < r && g.r2 > g.r1) up = true; } return undefined; });
+      if (up && !own) return true;
+    }
+  }
+  return false;
+}
+// a row of a summary under the data, by its word alone: "Total", "Grand total:", "Average", "Gemiddelde"
+const SUMMARY = /^\s*(?:(?:grand|sub|eind|end|gesamt|zwischen)[ -]?)?(?:totals?|totaal|totalen|totale|summen?|sum|som|gesamt|insgesamt|average|avg|mean|median|min|max|minimum|maximum|count|gemiddelde?|mediaan|durchschnitt|mittelwert|overall)\s*:?\s*$/iu;
+// After a write of cells under data: the ranges grow, or (grow: false, from a page that makes the growing a step of its
+// own) what could grow is said, for ranges.grow. rows: under(); written: the rows written.
+function growOrSay(model, sid, op, rows, written, R) {
+  if (!rows) return {};
+  if (op.grow === false) return { grow: { rows: [...rows].map(([r, cols]) => [r, cols ? [...cols] : null]), written: [...written] } };
+  const g = growUnder(model, sid, rows, R, written);
+  return g.grew.length ? g : {};
 }
 
 // ---------- shifting everything that names rows or columns
@@ -550,9 +780,33 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
     sizes[axis === "rows" ? String(j + 1) : colName(j)] = v;
   }
   S[key] = sizes;
+  shiftRest(model, sid, axis, at, count, to, R);
+  // formulas on other sheets that name this one
+  for (const s of model.book.sheets) {
+    if (s.id === sid || !model.sheets[s.id]) continue;
+    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
+      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
+      const f = shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: s.name });
+      if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    }
+  }
+  const kept = [];
+  for (const h of held) {
+    if (h.kind === "cells" && h.sheet === sid && (h.k = cellAfter(h.k, axis, at, count)) == null) continue;
+    const now = h.kind === "cells" ? model.sheets[h.sheet].cells[h.k]?.f : h.kind === "names" ? model.book.names[h.k] : h.kind === "charts" ? model.sheets[h.sheet].charts.find((x) => x.id === h.k)?.range : shiftRangeText(h.was, axis, at, count);
+    if (now != null && now !== h.was) kept.push({ ...h, now });
+  }
+  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count, ...mine, ...(kept.length ? { held: kept } : {}) });
+}
+
+// What else names rows or columns of the sheet, after one shift: frozen panes, merges, formats by rule, tables, views,
+// sources, groups, charts (their place, and what they plot on any sheet) and named ranges.
+function shiftRest(model, sid, axis, at, count, to, R) {
+  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name;
   const fk = axis === "rows" ? "rows" : "cols";
   if (S.frozen) S.frozen[fk] = shiftFrozen(S.frozen[fk] || 0, at, count, to);
   S.merges = S.merges.map((m) => shiftRangeText(m, axis, at, count, to)).filter((m) => m && parseRange(m) && (parseRange(m).r1 !== parseRange(m).r2 || parseRange(m).c1 !== parseRange(m).c2));
+  S.cf = (S.cf || []).map((f) => shiftRule(f, name, axis, at, count, to));
   if (to != null) {
     S.protectedRanges = [...new Set((S.protectedRanges || []).flatMap((m) => movedPieces(m, axis, at, count, to)))];
     const own = (S.cf || []).slice();
@@ -575,26 +829,72 @@ function shiftSheet(model, sid, axis, at, count, R, { to = null, back = false, i
   });
   // the cells each chart plots, on any sheet: a chart with none left says so ("#REF!") and stays
   eachChart(model, R, (ch, s) => shiftChart(ch, (x) => (x ?? s.name).toLowerCase() === name.toLowerCase(), axis, at, count, (t) => shiftRangeText(t, axis, at, count, to), to));
-  // formulas on other sheets that name this one
-  for (const s of model.book.sheets) {
-    if (s.id === sid || !model.sheets[s.id]) continue;
-    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
-      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
-      const f = shiftFormula(cell.f, { sheet: name, axis, at, count, to, here: s.name });
-      if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
-    }
-  }
   // named ranges
   const names = {};
   for (const [n, ref] of Object.entries(model.book.names || {})) { const r = shiftName(ref, model, name, (t) => shiftRangeText(t, axis, at, count, to), (f) => shiftFormula(f, { sheet: name, axis, at, count, to, here: "" })); if (r) names[n] = r; }
   if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
-  const kept = [];
-  for (const h of held) {
-    if (h.kind === "cells" && h.sheet === sid && (h.k = cellAfter(h.k, axis, at, count)) == null) continue;
-    const now = h.kind === "cells" ? model.sheets[h.sheet].cells[h.k]?.f : h.kind === "names" ? model.book.names[h.k] : h.kind === "charts" ? model.sheets[h.sheet].charts.find((x) => x.id === h.k)?.range : shiftRangeText(h.was, axis, at, count);
-    if (now != null && now !== h.was) kept.push({ ...h, now });
+}
+
+// A run of shifts of one kind on one sheet, taken out bottom first or put in top first (the ops a Remove duplicates makes
+// and their undo), in one pass over the cells instead of one per block. The same as one at a time, but its undo holds
+// no ranges as they were (undoOf's diff gives them back) and the batch is one step. steps: [{at, count, id?}].
+export function runOf(ops, i) {
+  const a = ops[i], shift = a?.op === "undo.shift" && a.axis === "rows" && Number.isInteger(a.at) && Number.isInteger(a.count) && a.count && !a.held;
+  if (!a || !(a.op === "rows.delete" || shift)) return 0;
+  const put = shift && a.count > 0, at0 = shift ? a.at : rowOfSafe(a.at);
+  if (at0 == null) return 0;
+  let j = i + 1, edge = put ? at0 + a.count : at0;      // put in: the next one at or below edge; taken out: ending at or above it
+  for (; j < ops.length; j++) {
+    const b = ops[j];
+    if (b?.op !== a.op || b.sheet !== a.sheet) break;
+    if (shift) {
+      if (b.axis !== "rows" || !Number.isInteger(b.at) || !Number.isInteger(b.count) || b.held || (b.count > 0) !== put || !b.count) break;
+      if (put ? b.at < edge : b.at - b.count > edge) break;
+      edge = put ? b.at + b.count : b.at;
+    } else { const at = rowOfSafe(b.at), n = Number(b.count ?? 1); if (at == null || !Number.isInteger(n) || n < 1 || at + n > edge) break; edge = at; }
   }
-  R.undoWith(to != null ? { op: "undo.move", sheet: sid, axis, ...moveBack(at, count, to) } : { op: "undo.shift", sheet: sid, axis, at, count: -count, ...mine, ...(kept.length ? { held: kept } : {}) });
+  return j - i;
+}
+const rowOfSafe = (at) => { try { return rowOf(at); } catch { return null; } };
+function runAt(model, ops, i, n, R) {
+  const list = ops.slice(i, i + n), shift = list[0].op === "undo.shift", sid = sheetOf(model, list[0].sheet).id;
+  if (shift && list.some((o) => o.at < 0 || Math.abs(o.count) > 100000)) fail("undo.shift has axis, at and count");
+  const steps = list.map((o) => (shift ? { at: o.at, count: o.count, id: o.id } : { at: rowOf(o.at), count: -posInt(o.count), id: o.id }));
+  if (shift && steps[0].count < 0) {
+    const out = new Set(steps.flatMap((st) => Array.from({ length: -st.count }, (_, x) => st.at + x)));
+    for (const [a, cell] of Object.entries(model.sheets[sid].cells)) if (hasContent(cell) && out.has(parseAddr(a).r)) fail("there is something in the added rows now");
+  }
+  shiftRun(model, sid, "rows", steps, R);
+}
+function shiftRun(model, sid, axis, steps, R) {
+  const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid).name, k = axis === "rows" ? "r" : "c";
+  const put = steps[0].count > 0, last = (axis === "rows" ? MAX_ROWS : MAX_COLS) - 1, marks = [];
+  for (const st of steps) for (let x = 0; x < Math.abs(st.count); x++) marks.push(st.at + x);
+  marks.sort((a, b) => a - b);
+  const index = runIndex(marks, put);
+  R.sheet(sid);
+  for (const st of steps) { if (!put && typeof st.id !== "string") st.id = rid("d"); R.shifted({ sheet: sid, axis, at: st.at, count: st.count, ...(typeof st.id === "string" ? { id: st.id.slice(0, 40) } : {}) }); }
+  const cells = {};
+  for (const [a, cell] of Object.entries(S.cells)) {
+    const p = parseAddr(a), i = index(p[k]);
+    if (put && i > last && hasContent(cell)) fail(`that would push ${a} off the sheet`);
+    if (i == null || i > last) continue;
+    cells[k === "r" ? addr(i, p.c) : addr(p.r, i)] = cell.f ? { ...cell, f: shiftFormulaRun(cell.f, { sheet: name, axis, here: name, marks, put, index }) } : cell;
+  }
+  S.cells = cells;
+  const key = axis === "rows" ? "rows" : "cols", sizes = {};
+  for (const [x, v] of Object.entries(S[key] || {})) { const i = index(axis === "rows" ? Number(x) - 1 : colIndex(x)); if (i != null && i >= 0) sizes[axis === "rows" ? String(i + 1) : colName(i)] = v; }
+  S[key] = sizes;
+  for (const st of steps) shiftRest(model, sid, axis, st.at, st.count, null, R);
+  for (const s of model.book.sheets) {
+    if (s.id === sid || !model.sheets[s.id]) continue;
+    for (const [a, cell] of Object.entries(model.sheets[s.id].cells)) {
+      if (!cell.f || !cell.f.toLowerCase().includes(name.toLowerCase().replace(/'/g, "''"))) continue;
+      const f = shiftFormulaRun(cell.f, { sheet: name, axis, here: s.name, marks, put, index });
+      if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    }
+  }
+  for (const st of steps) R.undoWith({ op: "undo.shift", sheet: sid, axis, at: st.at, count: -st.count, ...(typeof st.id === "string" ? { id: st.id.slice(0, 40) } : {}) });
 }
 
 // ---------- what reads into deleted rows or columns
@@ -755,6 +1055,10 @@ function chartFlags(ch, op, parts = null) {
   if (op.hidden !== undefined) { if (op.hidden) ch.hidden = true; else delete ch.hidden; }
   for (const k of ["head", "labels"]) if (op[k] !== undefined) { if (typeof op[k] === "boolean") ch[k] = op[k]; else delete ch[k]; }
   if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
+  // group: thousands of rows drawn as their sums, one per label ("label": a region) or per month ("month")
+  if (op.group !== undefined) { if (op.group === "label" || op.group === "month") ch.group = op.group; else if (op.group === null || op.group === false) delete ch.group; else fail('group is "label", "month" or null'); }
+  // auto: the title follows the data ("Amount by Region"); a title someone types ends that
+  if (op.auto !== undefined) { if (op.auto) ch.auto = true; else delete ch.auto; }
 }
 
 // Where a comment on a cell is once the sheet's rows or columns moved or were sorted (changed.moves): the anchor
@@ -1132,15 +1436,18 @@ const OPS = {
     if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
     const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
+    const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
-      const nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
-    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }) };
+    const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))), R);
+    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
   },
 
   "cells.put"(model, op, R) {
@@ -1253,6 +1560,9 @@ const OPS = {
     const skip = new Set(Array.isArray(op.skip) ? op.skip.map((r) => Number(r) - 1) : []);
     const fromRows = rowList(op.fromRows, "fromRows"), toRows = rowList(op.toRows, "toRows");
     const lines = vertical ? [f.c1, f.c2] : [f.r1, f.r2];
+    // filled down under the data: as if typed there
+    const downTo = dir === "down" ? (toRows || Array.from({ length: t.r2 - f.r2 }, (_, i) => f.r2 + 1 + i)).filter((r) => !skip.has(r)) : [];
+    const under = downTo.length && downTo.length <= 5000 ? underData(S, downTo.flatMap((r) => Array.from({ length: f.c2 - f.c1 + 1 }, (_, i) => [r, f.c1 + i]))) : null;
     for (let L = lines[0]; L <= lines[1]; L++) {
       const srcPos = [], rows = [];
       if (!vertical && skip.has(L)) continue;
@@ -1276,7 +1586,17 @@ const OPS = {
         setCell(model, s.id, addr(r, c), cell, R);
       });
     }
-    return { sheet: s.id, range: rangeText(t) };
+    return { sheet: s.id, range: rangeText(t), ...growOrSay(model, s.id, op, under, new Set(downTo), R) };
+  },
+
+  // The ranges over the data above these rows take them in (what cells.set with grow: false said could grow): rows
+  // [[row, [columns that had something before] | null]], written: the rows written with them. A step of its own.
+  "ranges.grow"(model, op, R) {
+    const s = sheetOf(model, op.sheet);
+    const ok = (n) => Number.isInteger(n) && n >= 0 && n < MAX_ROWS;
+    if (!Array.isArray(op.rows) || op.rows.length > 5000 || !op.rows.every((x) => Array.isArray(x) && ok(x[0]) && (x[1] == null || (Array.isArray(x[1]) && x[1].every((c) => Number.isInteger(c) && c >= 0 && c < MAX_COLS))))) fail("rows is a list of [row, [columns] | null], 0-based");
+    const written = Array.isArray(op.written) ? op.written.filter(ok).slice(0, 5000) : [];
+    return { sheet: s.id, ...growUnder(model, s.id, new Map(op.rows.map(([r, cols]) => [r, cols ? new Set(cols) : null])), R, new Set(written)) };
   },
 
   "cells.copy"(model, op, R, opts) {
@@ -1321,6 +1641,9 @@ const OPS = {
       eachChart(model, R, (ch, own) => moveInChart(ch, own.name, from.name, f, s.name, tg.r1 - f.r1, tg.c1 - f.c1));
     }
     const TH = Math.max(H, (tg.r2 - tg.r1 + 1) - ((tg.r2 - tg.r1 + 1) % H)), TW = Math.max(W, (tg.c2 - tg.c1 + 1) - ((tg.c2 - tg.c1 + 1) % W));
+    // copied (not cut) under the data: as if typed there
+    const toList = op.cut ? [] : toRows || Array.from({ length: TH }, (_, i) => tg.r1 + i);
+    const under = toList.length && toList.length * TW <= 50000 ? underData(model.sheets[s.id], toList.flatMap((r) => Array.from({ length: TW }, (_, i) => [r, tg.c1 + i]))) : null;
     for (let r = 0; r < (toRows ? toRows.length : TH); r++) for (let c = 0; c < TW; c++) {
       const tr = toRows ? toRows[r] : tg.r1 + r, tc = tg.c1 + c;
       if (tr >= MAX_ROWS || tc >= MAX_COLS) continue;
@@ -1330,8 +1653,9 @@ const OPS = {
       if (shown) { const own = model.sheets[s.id].cells[addr(tr, tc)]?.fmt; cell = shown[r % H][c % W]; if (cell && own) cell = { ...cell, fmt: own }; }
       setCell(model, s.id, addr(tr, tc), cell, R);
     }
-    if (toRows) return { sheet: s.id, range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }) };
-    return { sheet: s.id, range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }) };
+    const more = growOrSay(model, s.id, op, under, new Set(toList), R);
+    if (toRows) return { sheet: s.id, range: rangeText({ r1: Math.min(...toRows), c1: tg.c1, r2: Math.max(...toRows), c2: tg.c1 + TW - 1 }), ...more };
+    return { sheet: s.id, range: rangeText({ r1: tg.r1, c1: tg.c1, r2: tg.r1 + TH - 1, c2: tg.c1 + TW - 1 }), ...more };
   },
 
   "cells.replace"(model, op, R) {
@@ -1346,7 +1670,7 @@ const OPS = {
     return { count, cells: list.length, ...(kept.length ? { kept } : {}) };
   },
 
-  "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), posInt(op.count), R); },
+  "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet), at = rowOf(op.at), count = posInt(op.count); shiftSheet(model, s.id, "rows", at, count, R); if (op.widen) { widenTotals(model, s, at, count, R); formatsAbove(model, s, at, count, R); } },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
   "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
   "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R, { id: op.id }); },
@@ -1512,7 +1836,9 @@ const OPS = {
     const id = idOr(op.id, "t");
     if (S.tables.some((x) => x.id === id)) fail(`there is a table ${id} already`);
     R.meta(s.id);
-    const t = { id, range: rangeText(g), header: op.header !== false, ...(op.name ? { name: String(op.name).slice(0, 80) } : {}) };
+    // auto: the sheet made it by itself from what was typed or pasted; own: a person asked for it (Make table). A table
+    // with neither was made before 23 Dec, either way.
+    const t = { id, range: rangeText(g), header: op.header !== false, ...(op.name ? { name: String(op.name).slice(0, 80) } : {}), ...(op.auto ? { auto: true } : op.own ? { own: true } : {}) };
     S.tables.push(t);
     return { id };
   },
@@ -1524,6 +1850,7 @@ const OPS = {
       t.range = rangeText(was ? { r1: Math.min(g.r1, was.r1), c1: Math.min(g.c1, was.c1), r2: Math.max(g.r2, was.r2), c2: Math.max(g.c2, was.c2) } : g);
     }
     if (op.name !== undefined) { if (op.name) t.name = String(op.name).slice(0, 80); else delete t.name; }
+    if (op.name || op.header !== undefined) { if (t.auto) { delete t.auto; t.own = true; } }
     if (op.header !== undefined) t.header = !!op.header;
     return { id: t.id };
   },
@@ -1706,7 +2033,7 @@ const OPS = {
     for (const k of ["dx", "dy"]) if (op[k] != null) ch[k] = num(op[k], 0);
     if (op.w != null) ch.w = clamp(num(op.w, 400), 160, 2400);
     if (op.h != null) ch.h = clamp(num(op.h, 240), 120, 1600);
-    if (op.title !== undefined) { if (op.title === null || op.title === "") delete ch.title; else ch.title = String(op.title).slice(0, 200); }
+    if (op.title !== undefined) { if (op.title === null || op.title === "") delete ch.title; else ch.title = String(op.title).slice(0, 200); if (op.auto === undefined) delete ch.auto; }
     if (op.legend !== undefined) { if (op.legend === false) ch.legend = false; else delete ch.legend; }
     if (op.stacked !== undefined) { if (op.stacked) ch.stacked = op.stacked === "percent" ? "percent" : true; else delete ch.stacked; }
   },
@@ -1747,7 +2074,7 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
     const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}");
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
@@ -1756,8 +2083,14 @@ const OPS = {
     const clean = { kind: rule.kind };
     for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
     fitRule(clean, fail);
+    // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
+    if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
+      try { parse(rule[k]); } catch (e) { fail(`the rule's ${k} ${rule[k]} can't be read: ${e.message}`); }
+      clean[k] = rule[k]; clean.at = addr(g.r1, g.c1);
+    }
     // a number as typed: "10%", "$500", a date
     if (["gt", "lt", "between"].includes(rule.kind)) for (const k of rule.kind === "between" ? ["value", "value2"] : ["value"]) {
+      if (isFormula(rule[k])) continue;
       const n = typeof rule[k] === "string" ? parseInput(rule[k], model.book.locale).v : rule[k];
       if (typeof n !== "number" || !Number.isFinite(n)) fail(`${rule.kind} compares with a number, not ${JSON.stringify(rule[k])}`);
       clean[k] = n;
@@ -1993,8 +2326,8 @@ export function pivotFields(spec, names, g) {
   const nm = (c) => names[c - g.c1] ?? colName(c);
   const o = (f, keys) => { const x = { field: nm(f.c) }; for (const k of keys) if (f[k] != null) x[k] = f[k]; return x; };
   return {
-    rows: spec.rows.map((f) => o(f, ["order", "heading"])),
-    cols: spec.col ? [o(spec.col, ["order"])] : [],
+    rows: spec.rows.map((f) => o(f, ["order", "heading", "group"])),
+    cols: spec.col ? [o(spec.col, ["order", "group"])] : [],
     values: spec.values.map((f) => o(f, ["by", "sort", "heading"])),
     filters: spec.filters.map((f) => o(f, ["keep", "match"])),
   };
@@ -2037,10 +2370,11 @@ function pivotSpecFromFields(op, names, src, before) {
   };
   const desc = (v) => { if (v == null || v === "" || v === "asc") return false; if (v === "desc") return true; fail("order is asc or desc"); };
   const pick = (k) => (op[k] !== undefined ? op[k] : before[k]);
-  const rows = list(pick("rows"), "rows").map((x) => ({ c: colFor(x, "each row"), ...(desc(x.order) ? { order: "desc" } : {}), ...(x.heading ? { heading: String(x.heading) } : {}) }));
+  const group = (x) => { if (x.group == null || x.group === "" || x.group === "none") return {}; const v = String(x.group).toLowerCase(); if (!PIVOT_GROUPS.includes(v)) fail(`group is ${PIVOT_GROUPS.join(", ")} or none`); return { group: v }; };
+  const rows = list(pick("rows"), "rows").map((x) => ({ c: colFor(x, "each row"), ...(desc(x.order) ? { order: "desc" } : {}), ...(x.heading ? { heading: String(x.heading) } : {}), ...group(x) }));
   const colsIn = list(op.cols !== undefined ? op.cols : op.columns !== undefined ? op.columns : before.cols, "cols");
   if (colsIn.length > 1) fail("a pivot table has one field in cols");
-  const col = colsIn.length ? { c: colFor(colsIn[0], "cols"), ...(desc(colsIn[0].order) ? { order: "desc" } : {}) } : null;
+  const col = colsIn.length ? { c: colFor(colsIn[0], "cols"), ...(desc(colsIn[0].order) ? { order: "desc" } : {}), ...group(colsIn[0]) } : null;
   const values = list(pick("values"), "values").map((x) => {
     const by = String(x.by || x.summarize || "sum").toLowerCase();
     if (!PIVOT_VALUE_KINDS.includes(by)) fail(`by is one of ${PIVOT_VALUE_KINDS.join(", ")}`);
@@ -2126,6 +2460,8 @@ function fillOp(model, s, op, x, R, was = null) {
     if (JSON.stringify(nc) !== JSON.stringify(old)) setCell(model, s.id, a, nc, R);
   });
   if (was) forRange(g, (r, c, a) => { const old = S.cells[a]; if (inRange(to, r, c) || !hasContent(old)) return; const { v, f, ...rest } = old; setCell(model, s.id, a, rest, R); });
+  // filled again with more rows: what named all of them names the new ones too
+  if (was && to.r2 > g.r2) growUnder(model, s.id, new Map([[g.r2 + 1, null]]), R, new Set(Array.from({ length: to.r2 - g.r2 }, (_, i) => g.r2 + 1 + i)), to.r2);
   R.meta(s.id);
   const range = rangeText(to), next = { ...x, range, at: op.time ? new Date(op.time).toISOString() : new Date().toISOString(), rows: values.length - 1, cols: to.c2 - to.c1 + 1 };
   if (was) for (const t of S.tables) if (t.range === was.range && to.r2 > to.r1 && !S.tables.some((y) => { const h = y !== t && parseRange(y.range); return h && h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; })) t.range = range;
@@ -2258,6 +2594,7 @@ function moveOp(model, op, R, axis) {
   if (to >= at && to <= at + count) return { sheet: s.id, at: op.at };
   shiftSheet(model, s.id, axis, at, count, R, { to });
   const now = shiftIndex(at, at, count, to);
+  if (op.widen && rows) widenTotals(model, s, now, count, R);      // dragged right above a total: it counts them
   return { sheet: s.id, at: rows ? now + 1 : colName(now) };
 }
 
@@ -2333,6 +2670,50 @@ export function lastDataRow(sheet, g, r1 = g.r1) {
     r2--;
   }
   return r2;
+}
+
+// Rows put in with widen (a person's Insert row) right above a total, or right under the names over the rows it adds up,
+// are counted by it: a SUM(B2:B4)
+// under them becomes SUM(B2:B5), as someone who adds an order above the Total line means (a sheet program leaves it out
+// without a word). Only a range of two or more rows in the formula's own column that ends right above the new rows, with
+// nothing but empty cells between them and the formula, or that starts right under them below a row without a number.
+function widenTotals(model, s, at, count, R) {
+  const S = model.sheets[s.id];
+  const filled = (r, c) => { const x = S.cells[addr(r, c)]; return !!x && (x.f != null || (x.v != null && x.v !== "")); };
+  for (const [a, cell] of Object.entries(S.cells)) {
+    const p = cell.f && parseAddr(a);
+    if (!p || p.r < at + count) continue;
+    const f = rewriteRefs(cell.f, (t) => {
+      if ((t.sheet != null && t.sheet !== s.name) || t.kind !== "range" || t.parts.length !== 2) return;
+      const [x, y] = t.parts;
+      if (x.c == null || y.c == null || x.r == null || y.r == null || Math.min(x.c, y.c) > p.c || Math.max(x.c, y.c) < p.c) return;
+      const lo = x.r <= y.r ? x : y, hi = lo === x ? y : x;
+      if (hi.r - lo.r < 1) return;
+      const widen = (q, r) => refTokenText({ ...t, parts: t.parts.map((z) => (z === q ? { ...z, r } : z)) });
+      if (hi.r === at - 1) { for (let r = at + count; r < p.r; r++) if (filled(r, p.c)) return; return widen(hi, hi.r + count); }
+      const above = S.cells[addr(at - 1, p.c)];
+      if (lo.r === at + count && at > 0 && typeof above?.v !== "number" && above?.f == null) return widen(lo, at);
+    });
+    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+  }
+}
+
+// Rows a person put in take the number formats of the row above, as in any spreadsheet: a number typed in a row put in
+// above a total shows € like the rest of its column. Only where that cell holds a number (so names over the rows give
+// nothing); the row under them when the one above has none.
+function formatsAbove(model, s, at, count, R) {
+  const S = model.sheets[s.id];
+  const from = (r) => { const out = []; for (const [a, cell] of Object.entries(S.cells)) { const p = parseAddr(a); if (p.r === r && cell.fmt && (typeof cell.v === "number" || cell.f != null)) out.push([p.c, cell.fmt]); } return out; };
+  let src = at > 0 ? from(at - 1) : [];
+  if (!src.length) src = from(at + count);
+  for (const [c, fmt] of src) for (let r = at; r < at + count; r++) { const a = addr(r, c), was = S.cells[a]; if (!was?.fmt) setCell(model, s.id, a, { ...(was || {}), fmt }, R); }
+}
+
+// How to sort the rows of g without moving what isn't data: the runs of data rows that sortLines finds (sheet-lines.js).
+//   -> {head: the names row or null, runs: [[r1, r2], ...], ask?: the row that may or may not name the columns}
+export function sortPlan(sheet, g, value, names) {
+  const { head, runs, ask } = linesOf(sheet, g, value, names);
+  return { head, runs, ...(ask != null ? { ask } : {}) };
 }
 
 // The block of data around a cell: grown while a row or column next to it holds something.
@@ -2415,6 +2796,25 @@ export function sharedView(t) {
 // show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide: rows at the bottom of a table
 // that add up the ones above stay. view: {tables}, what is seen of
 // the tables it names instead of what everyone sees; by default the page's own (sheet.mine), null for everyone's.
+// The total rows of a table's rows r0..last: one with a formula that adds up two or more of those rows in its own column,
+// or one whose label is a total ("Total", "Grand total", "North total"; not "Total Wine") with a number in it. A filter
+// neither offers them as values nor hides them, as a spreadsheet's own total row. show(sid, r, c).
+const TOTAL_LABEL = /^(?:grand |sub)?totals?:?$|\btotals?:?$|^(?:totaal|eindtotaal|subtotaal|gesamt|summe)$/i;
+export function totalRowsIn(sheet, sid, g, r0, last, show) {
+  const out = new Set();
+  for (let r = r0; r <= last; r++) {
+    let label = null, number = false, adds = false;
+    for (let c = g.c1; c <= g.c2; c++) {
+      const cell = sheet.cells[addr(r, c)];
+      if (cell?.f && !adds) { try { for (const x of refsIn(cell.f)) { const q = x.range; if (x.sheet == null && q && q.c1 <= c && q.c2 >= c && q.r2 > q.r1 && q.r1 >= r0 && q.r2 <= last && (q.r2 < r || q.r1 > r)) adds = true; } } catch {} }
+      const v = show(sid, r, c).value;
+      if (typeof v === "string" && v.trim() && label == null) label = v.trim();
+      else if (typeof v === "number") number = true;
+    }
+    if (adds || (number && label != null && TOTAL_LABEL.test(label))) out.add(r);
+  }
+  return out;
+}
 export function filteredRows(sheet, sid, show, view = sheet.mine) {
   const hidden = new Set();
   for (const t of sheet.tables || []) {
@@ -2425,8 +2825,9 @@ export function filteredRows(sheet, sid, show, view = sheet.mine) {
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const tests = filters.map(([c, f]) => [c, filterTest(f)]);
     const q = query ? String(query).toLowerCase() : null;
-    const last = lastDataRow(sheet, g, r0);
+    const last = lastDataRow(sheet, g, r0), totals = totalRowsIn(sheet, sid, g, r0, last, show);
     for (let r = r0; r <= last; r++) {
+      if (totals.has(r)) continue;
       let ok = true;
       for (const [c, test] of tests) { const s = show(sid, r, c); if (!test(s.value, s.text)) { ok = false; break; } }
       if (ok && q) { ok = false; for (let c = g.c1; c <= g.c2; c++) if (String(show(sid, r, c).text || "").toLowerCase().includes(q)) { ok = true; break; } }

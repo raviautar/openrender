@@ -1,0 +1,61 @@
+// An agent's answer to a comment, come in while the page is open, is said with its words, and Open goes to the comment;
+// what was there when the page opened isn't said again, nor is an answer to the comment open on the screen. In a real
+// Chrome. Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0 skips it too.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startServer } from "./helpers.mjs";
+import { findBrowser, launchArgs } from "../lib/thumbs.mjs";
+import { openCdp } from "../lib/cdp.mjs";
+import { makeTools } from "../mcp/tools.mjs";
+
+const chrome = findBrowser();
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
+
+test("an agent's answer that comes in while the page is open is said, with Open", { skip, timeout: 90000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-agent-answer-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const client = {
+    async call(method, p, body, { raw = false, type } = {}) {
+      const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || String(r.status));
+      return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
+    },
+  };
+  const T = makeTools({ client, link: (p) => p, agent: () => "Builder" });
+  const ok = async (name, args) => { const r = await T.call(name, args); try { return JSON.parse(r); } catch { return r; } };
+  const person = async (id, body) => (await fetch(`${s.url}/api/artifacts/${id}/comments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  try {
+    const { id } = await ok("create_artifact", { type: "design", title: "Bakery" });
+    await ok("design_ops", { id, ops: [{ op: "board.add", name: "Home", html: "<h1>Crumb</h1>", w: 800, h: 500 }] });
+    const one = await person(id, { text: "Bigger button, please.", anchor: { board: "Home.dc.html", x: 100, y: 100 } });
+    const two = await person(id, { text: "Warmer colours?", anchor: { board: "Home.dc.html", x: 400, y: 300 } });
+    await ok("reply_to_comment", { id, thread: one.id, text: "Answered before the page opened." });
+    const { sessionId } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    const toasts = () => run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`);
+    await b.load(sessionId, `${s.url}/a/${id}`, { settle: 500 });
+    for (let i = 0; i < 100 && !(await run("document.querySelectorAll('.pin').length === 2")); i++) await wait(100);
+    await wait(800);
+    assert.equal(await toasts(), "", "what was there when the page opened isn't said");
+    await ok("reply_to_comment", { id, thread: two.id, text: "Done: the oranges are warmer now." });
+    let said = "";
+    for (let i = 0; i < 100 && !/warmer now/.test(said); i++) { said = await toasts(); await wait(100); }
+    assert.match(said, /^Builder answered: “Done: the oranges are warmer now\.”Open$/);
+    await run(`[...document.querySelectorAll(".toast .toast-action")].find((x) => x.textContent === "Open").click()`);
+    let card = "";
+    for (let i = 0; i < 50 && !/warmer now/.test(card); i++) { card = await run(`document.querySelector(".c-thread")?.innerText || ""`); await wait(100); }
+    assert.match(card, /Warmer colours\?[\s\S]*warmer now/, "Open shows the comment with the answer");
+    // An answer to the comment open on the screen shows there: nothing more is said.
+    await run(`document.querySelectorAll(".toast").forEach((t) => t.remove())`);
+    await ok("reply_to_comment", { id, thread: two.id, text: "And the button is rounder." });
+    for (let i = 0; i < 50 && !/rounder/.test(card); i++) { card = await run(`document.querySelector(".c-thread")?.innerText || ""`); await wait(100); }
+    assert.match(card, /rounder/);
+    await wait(300);
+    assert.equal(await toasts(), "", "an answer to the open comment isn't said again");
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});

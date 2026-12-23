@@ -663,11 +663,23 @@ export function initPanel(host, hooks = {}) {
 
   // ---------- tweaks
 
+  // One ask at a time: the panel is drawn again while it waits. A change heard meanwhile is asked for after it.
+  let tweaksAsking = false, tweaksAgain = false, tweaksFailed = 0;
   async function loadTweaks() {
+    if (tweaksAsking) { tweaksAgain = true; return; }
+    tweaksAsking = true;
+    tweaksAgain = false;
+    let later = 0;
     try {
       const res = await fetch(`/api/artifacts/${encodeURIComponent(D.id)}/tweaks`);
-      P.tweaks = res.ok ? await res.json() : { tweaks: [], values: {} };
+      // The site couldn't answer just now (a 502 or 503 says so): asked again a little later, so the panel never says
+      // a design has no tweaks for that.
+      if (res.status >= 500 && tweaksFailed < 4) later = 2000 * 2 ** tweaksFailed++;
+      else { tweaksFailed = 0; P.tweaks = res.ok ? await res.json() : { tweaks: [], values: {} }; }
     } catch { P.tweaks = { tweaks: [], values: {} }; }
+    if (later) { setTimeout(() => { tweaksAsking = false; loadTweaks(); }, later); return; }
+    tweaksAsking = false;
+    if (tweaksAgain) { loadTweaks(); return; }
     inside.setTweaks(cssOf(P.tweaks.tweaks, P.tweaks.values));
     if (P.tab === "tweaks") soon();
   }

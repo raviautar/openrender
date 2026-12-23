@@ -357,3 +357,27 @@ test("ours runs before anything in the page, the frame gets the text it asked fo
     assert.equal((await s.j("GET", `${url}/download`)).status, 200);
   } finally { await s.stop(); }
 });
+
+test("a component that doesn't compile shows its first lines on home and says it doesn't run, not a blank picture", async () => {
+  const s = await open();
+  try {
+    const a = await s.make("react");
+    const c = (await s.j("GET", `/api/artifacts/${a.id}/code`)).data;
+    const w = (await s.j("PUT", `/api/artifacts/${a.id}/code`, { text: "export default function A() { return <h1>Hi</div>; }\n", base: c.hash })).data;
+    const card = async () => (await s.j("GET", "/api/artifacts")).data.find((x) => x.id === a.id);
+    assert.notEqual((await card()).broken, true, "nobody has run it yet");
+    // The page that ran it says it stopped at compiling.
+    await s.j("POST", `/api/artifacts/${a.id}/code/report`, { hash: w.hash, errors: [{ kind: "compile", message: "Expected corresponding JSX closing tag for <h1>", line: 1 }] });
+    const broke = await card();
+    assert.equal(broke.broken, true);
+    assert.equal(broke.thumbnail?.url, undefined, "no picture of nothing");
+    assert.ok(broke.preview?.code?.lines?.length, "its first lines are there to show");
+    // Mended, it is a picture again (or waits for one), and no longer marked.
+    const m = (await s.j("PUT", `/api/artifacts/${a.id}/code`, { text: "export default function A() { return <h1>Hi</h1>; }\n", base: w.hash })).data;
+    await s.j("POST", `/api/artifacts/${a.id}/code/report`, { hash: m.hash, errors: [] });
+    assert.notEqual((await card()).broken, true);
+    // A run of an older text says nothing about this one.
+    await s.j("POST", `/api/artifacts/${a.id}/code/report`, { hash: w.hash, errors: [{ kind: "compile", message: "old" }] });
+    assert.notEqual((await card()).broken, true);
+  } finally { await s.stop(); }
+});

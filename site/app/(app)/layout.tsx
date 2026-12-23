@@ -5,6 +5,7 @@ import { Account } from "./account";
 import { SideLink } from "./side-link";
 import { NewRender } from "./new-render";
 import { FreshOnBack } from "./fresh-on-back";
+import { PaletteKey } from "./palette-key";
 import "./app.css";
 import "./wide.css";
 
@@ -52,6 +53,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
       </aside>
       <div className="app-sheet">{children}</div>
       <FreshOnBack />
+      <PaletteKey />
     </div>
   );
 }

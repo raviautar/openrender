@@ -4,6 +4,10 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { HW, HH } from "../viewer/sheet-grid.js";
 import { openSheet, $, net, type, shown, sleep, until, fire, click, button, buttons, key } from "./sheet-page.mjs";
+import { MESSY_OPS } from "./messy-sales.mjs";
+import { hooks } from "../viewer/sheet.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { chartData } from "../viewer/sheet-chart.js";
 const { setMe } = await import("../viewer/threads.js");
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
@@ -103,6 +107,84 @@ test("a copy of a tab that an agent changed just before shows what was saved", a
   await done();
 });
 
+test("a row typed under the data still counts in the total when someone sorted something on the tab meanwhile", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30], ["Figs", 40]] }, { op: "cells.set", at: "E1", values: [["=SUM(B2:B5)"]] }, { op: "cells.set", at: "G1", values: [[3], [1], [2]] }]);
+  await p.agent([{ op: "sort", range: "G1:G3", by: [{ col: "G" }] }]);      // the page hasn't heard of it yet
+  type("A6", "Kiwi");
+  type("B6", "50");
+  await until(async () => (await p.model()).sheets.s1.cells.E1?.f === "=SUM(B2:B6)", 5000).catch(() => {});
+  assert.equal((await p.model()).sheets.s1.cells.E1?.f, "=SUM(B2:B6)");
+  // and after a sort the page did hear of, the next row too
+  const two = await p.agent([{ op: "sort", range: "G1:G3", by: [{ col: "G", desc: true }] }]);
+  two.hear();
+  await sleep(100);
+  type("A7", "Lime");
+  type("B7", "60");
+  await until(async () => (await p.model()).sheets.s1.cells.E1?.f === "=SUM(B2:B7)", 5000).catch(() => {});
+  assert.equal((await p.model()).sheets.s1.cells.E1?.f, "=SUM(B2:B7)");
+  await done();
+});
+
+test("a growth the page showed that the sheet there doesn't make, as an agent changed the total first, is said", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30], ["Figs", 40]] }, { op: "cells.set", at: "E1", values: [["=SUM(B2:B5)"]] }]);
+  type("A6", "Kiwi");
+  await until(async () => (await p.cells()).A6 === "Kiwi");
+  let release = null;
+  net.gate = async (url, o, go) => { if (isPost(o)) await new Promise((f) => { release = f; }); return go(); };
+  type("B6", "50");
+  await until(() => release);
+  await p.agent([{ op: "cells.set", at: "E1", values: [["=SUM(B2:B4)"]] }]);
+  net.gate = null;
+  release();
+  await until(() => document.querySelectorAll(".toast").some((t) => /Row 6 isn't counted in the totals after all/.test(t.textContent)), 5000).catch(() => {});
+  assert.ok(document.querySelectorAll(".toast").some((t) => /Row 6 isn't counted in the totals after all/.test(t.textContent)), [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+  await done();
+});
+
+test("writing over a row an agent put in a moment before, unseen here, says so with its words and puts them back on a click", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20]] }]);
+  await p.agent([{ op: "cells.set", at: "A4", values: [["Plums from the agent", 30]] }]);      // the page hasn't heard of it
+  type("A4", "Figs");
+  const said = () => [...document.querySelectorAll(".toast")].find((t) => /had just put/.test(t.textContent));
+  await until(() => said(), 5000).catch(() => {});
+  assert.match(said()?.textContent || "", /A had just put “Plums from the agent” in A4, and your edit wrote over it\./, [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+  assert.equal((await p.cells()).A4, "Figs");
+  click([...said().querySelectorAll("button")].find((b) => /Put it back/.test(b.textContent)));
+  await until(async () => (await p.cells()).A4 === "Plums from the agent", 5000).catch(() => {});
+  assert.equal((await p.cells()).A4, "Plums from the agent");
+  assert.equal((await p.cells()).B4, 30);
+  // what the page wrote over that it had seen (the agent's write heard first) is no news
+  const heard = await p.agent([{ op: "cells.set", at: "A5", values: [["Lime from the agent"]] }]);
+  heard.hear();
+  await until(() => shown("A5") === "Lime from the agent", 5000).catch(() => {});
+  for (const t of document.querySelectorAll(".toast")) t.remove?.();
+  type("A5", "Kiwi");
+  await until(async () => (await p.cells()).A5 === "Kiwi");
+  await sleep(200);
+  assert.ok(![...document.querySelectorAll(".toast")].some((t) => /“Lime from the agent”/.test(t.textContent)));
+  await done();
+});
+
+test("words an agent put in a cell while it was open here are said when what's typed there goes over them, and come back on a click", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item"], ["Apples"], ["Pears"]] }]);
+  const name = $(".sx-name"), sink = $(".sx-sink"), ta = $(".sx-editor textarea");
+  name.value = "A4"; key(name, "Enter");
+  key(sink, "Enter");
+  assert.equal($(".sx-editor").hidden, false);
+  const heard = await p.agent([{ op: "cells.set", at: "A4", values: [["Note from the agent"]] }]);
+  heard.hear();
+  await sleep(300);                                        // heard; reading the cell by the name box would close the editor
+  assert.equal($(".sx-editor").hidden, false);
+  ta.value = "Mine"; key(ta, "Enter");
+  await until(async () => (await p.cells()).A4 === "Mine", 5000).catch(() => {});
+  const said = () => [...document.querySelectorAll(".toast")].find((t) => /had just put/.test(t.textContent));
+  assert.match(said()?.textContent || "", /Someone had just put “Note from the agent” in A4, and your edit wrote over it\./);
+  click([...said().querySelectorAll("button")].find((b) => /Put it back/.test(b.textContent)));
+  await until(async () => (await p.cells()).A4 === "Note from the agent", 5000).catch(() => {});
+  assert.equal((await p.cells()).A4, "Note from the agent");
+  await done();
+});
+
 test("what is typed, and undone, on rows an agent sorted meanwhile stays with its row", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["b"], ["c"], ["a"]] }]);
   const one = await p.agent([{ op: "sort", range: "A1:C3", by: [{ col: "A" }] }]);
@@ -186,6 +268,48 @@ test("on a phone a cell low on the screen goes up before its keyboard comes", as
     edit();
     assert.ok(sc.scrollTop > before, `${before} -> ${sc.scrollTop}`);
   } finally { globalThis.matchMedia = mm; globalThis.innerHeight = high; }
+  await done();
+});
+
+test("held sideways while typing, the formula bar sits in the strip the keyboard leaves, and goes back after", async () => {
+  const size = { innerWidth, innerHeight }, mm = globalThis.matchMedia, heard = [];
+  Object.assign(globalThis, { innerWidth: 844, innerHeight: 390, visualViewport: { height: 390, offsetTop: 0, addEventListener: (t, fn) => heard.push(fn) } });
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+    const bar = $(".subbar");
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    $(".sx-name").value = "A8"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "n");
+    // the keyboard and its bar leave a 49 px strip, 136 px down the page
+    Object.assign(visualViewport, { height: 49, offsetTop: 136 });
+    for (const fn of heard) fn();
+    await sleep(450);
+    assert.ok(bar.classList.contains("sx-pinned"));
+    assert.equal(bar.style.top, "136px");
+    key($(".sx-editor textarea"), "Enter");
+    assert.ok(!bar.classList.contains("sx-pinned"));
+    assert.equal(bar.style.top, "");
+  } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
+});
+
+test("on a phone the keyboard's Done saves what was typed in a cell; a formula being written stays open", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  const mm = globalThis.matchMedia, ta = $(".sx-editor textarea");
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+  try {
+    $(".sx-name").value = "B2"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "h");
+    ta.value = "hello";
+    for (const f of ta._listeners.get("input") || []) f({ target: ta });
+    document.activeElement = document.body;
+    for (const f of ta._listeners.get("blur") || []) f({ target: ta });
+    await until(async () => (await p.cells()).B2 === "hello");
+    $(".sx-name").value = "B3"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "=");
+    ta.value = "=A1";
+    for (const f of ta._listeners.get("input") || []) f({ target: ta });
+    document.activeElement = document.body;
+    for (const f of ta._listeners.get("blur") || []) f({ target: ta });
+    await sleep(400);
+    assert.equal($(".sx-editor").hidden, false);
+  } finally { globalThis.matchMedia = mm; }
   await done();
 });
 
@@ -348,6 +472,117 @@ test("a screen reader hears the cell you are on and what it shows, or how many a
   await until(() => heard() === "B3, empty");
   arrow("ArrowUp", { shiftKey: true });
   await until(() => heard() === "B2:B3, 2 cells");
+  await done();
+});
+
+test("Quick chart from a cell over the empty row or under it: the whole table, from its names, added up by month", async () => {
+  await open(MESSY_OPS);
+  const name = $(".sx-name");
+  for (const cell of ["D10", "D21"]) {
+    name.value = cell; key(name, "Enter");
+    click('[data-a="chart"]');
+    const quick = [...document.querySelectorAll(".sx-chartmenu .sx-list > *")].find((el) => el.textContent.includes("Quick chart"));
+    assert.ok(quick, "the chart menu has Quick chart");
+    click(quick);
+  }
+  let charts = [];
+  await until(async () => (charts = (await p.model()).sheets.s1.charts || []).length === 2, 5000).catch(() => {});
+  assert.equal(charts.length, 2);
+  for (const ch of charts) {
+    assert.equal(ch.range, "A4:A32,D4:D32", JSON.stringify(ch));
+    assert.equal(ch.group, "month");
+    assert.equal(ch.title, "Sales by month");
+  }
+  await done();
+});
+
+test("a column chart of picked columns whose labels come back (four regions a month) is summed by label, subtotal left out", async () => {
+  await open(MESSY_OPS);
+  const name = $(".sx-name");
+  for (const range of ["B4:E29", "B4:E16"]) {
+    name.value = range; key(name, "Enter");
+    click('[data-a="chart"]');
+    const column = [...document.querySelectorAll(".sx-chartmenu .sx-list > *")].find((el) => el.textContent.trim() === "Column chart");
+    assert.ok(column, [...document.querySelectorAll(".sx-chartmenu .sx-list > *")].map((el) => el.textContent.trim()).join(" | "));
+    click(column);
+  }
+  let charts = [];
+  await until(async () => (charts = (await p.model()).sheets.s1.charts || []).length === 2, 5000).catch(() => {});
+  assert.equal(charts.length, 2);
+  const m = await p.model(), e = createEngine(m);
+  for (const ch of charts) {
+    assert.equal(ch.group, "label", JSON.stringify(ch));
+    const d = chartData(e, "s1", ch, null, m.sheets.s1);
+    assert.deepEqual(d.labels, ["North", "South", "East", "West"], JSON.stringify(ch));
+  }
+  await done();
+});
+
+test("a chart's Copy on an address that isn't secure says why nothing was copied, and offers the picture as a download", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["North", 10], ["South", 20]] }]);
+  const was = window.isSecureContext;
+  window.isSecureContext = false;
+  try {
+    hooks.X.side.addChart("bar", { r1: 0, c1: 0, r2: 2, c2: 1 });
+    await until(async () => ((await p.model()).sheets.s1.charts || []).length === 1, 5000);
+    for (const t of document.querySelectorAll(".toast")) t.remove?.();
+    assert.equal(hooks.X.side.copySelected(), true);
+    const said = [...document.querySelectorAll(".toast")].find((t) => /Copy needs a secure address/.test(t.textContent));
+    assert.ok(said, [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+    assert.match(said.textContent, /\(https, or localhost on this computer\): the browser keeps the clipboard shut on this one\. Download the chart as a picture instead, or open this sheet on its https address\./);
+    assert.ok([...said.querySelectorAll("button")].some((b) => b.textContent.trim() === "Download picture"));
+  } finally { window.isSecureContext = was; }
+  await done();
+});
+
+test("a drag with Cmd held adds a second range and keeps the first, as in Google Sheets", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Name", "Type", "Fee"], ["Ada", "Adult", 60], ["Ben", "Junior", 30], ["Cas", "Adult", 60]] }]);
+  const sc = $(".sg-scroll"), mouse = (c, r, more = {}) => ({ pointerType: "mouse", pointerId: 1, button: 0, clientX: HW + c * 92 + 46, clientY: HH + r * 23 + 11, target: sc, preventDefault() {}, stopPropagation() {}, ...more });
+  sc.scrollLeft = sc.scrollTop = 0;
+  const drag = (from, to, more) => { sc.dispatchEvent({ type: "pointerdown", ...mouse(...from, more) }); sc.dispatchEvent({ type: "pointermove", ...mouse(...to, more) }); fire("pointerup", mouse(...to, more)); };
+  drag([0, 1], [1, 3]);
+  drag([3, 5], [4, 7], { metaKey: true });
+  assert.deepEqual(hooks.X.G.sel.ranges.map((g) => [g.r1, g.c1, g.r2, g.c2]), [[1, 0, 3, 1], [5, 3, 7, 4]]);
+  // and without Cmd, a drag starts again
+  drag([2, 2], [2, 3]);
+  assert.deepEqual(hooks.X.G.sel.ranges.map((g) => [g.r1, g.c1, g.r2, g.c2]), [[2, 2, 3, 2]]);
+  await done();
+});
+
+test("a cell opened with Enter and left for the name box is finished, and what is typed next lands where the name box went", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Club budget"]] }]);
+  const name = $(".sx-name"), sink = $(".sx-sink");
+  name.value = "A2"; key(name, "Enter");
+  key(sink, "Enter");                                    // Enter on a cell opens it, as in Google Sheets
+  assert.equal($(".sx-editor").hidden, false);
+  name.dispatchEvent({ type: "focus" });
+  name.value = "A3"; key(name, "Enter");
+  sink.value = "Fees paid"; sink.dispatchEvent({ type: "input" });
+  assert.equal($(".sx-editor textarea").value, "Fees paid");
+  key($(".sx-editor textarea"), "Enter");
+  await until(async () => (await p.cells()).A3 === "Fees paid", 5000).catch(() => {});
+  assert.equal((await p.cells()).A3, "Fees paid");
+  await done();
+});
+
+test("a row scrolled half under the frozen row shows no number over the frozen row's", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Date", "Amount"], ...Array.from({ length: 30 }, (_, i) => [`d${i}`, i])] }, { op: "freeze", rows: 1, cols: 0 }]);
+  const pen = document.createElement("canvas").getContext("2d"), seen = [], stack = [];
+  let clip = null, path = null;
+  const cut = (a, b) => { const x = Math.max(a[0], b[0]), y = Math.max(a[1], b[1]); return [x, y, Math.min(a[0] + a[2], b[0] + b[2]) - x, Math.min(a[1] + a[3], b[1] + b[3]) - y]; };
+  Object.assign(pen, {
+    save: () => stack.push(clip), restore: () => { clip = stack.pop() ?? null; }, beginPath: () => { path = null; },
+    rect: (...b) => { path = b; }, clip: () => { if (path) clip = clip ? cut(clip, path) : path; },
+    fillText: (t, x, y) => { if (x === HW / 2 && /^\d+$/.test(t) && (!clip || (y >= clip[1] && y <= clip[1] + clip[3] && clip[2] > 0))) seen.push([t, y]); },
+  });
+  Object.assign($(".sg-scroll"), { scrollLeft: 0, scrollTop: 15 });
+  $(".sg-scroll").dispatchEvent({ type: "scroll" });
+  await until(() => seen.some(([t]) => t === "1"), 5000).catch(() => {});
+  await sleep(50);
+  for (const k of ["save", "restore", "beginPath", "rect", "clip", "fillText"]) delete pen[k];
+  const band = seen.filter(([, y]) => y >= HH && y <= HH + 23).map(([t]) => t);
+  assert.ok(band.includes("1"), JSON.stringify(seen));
+  assert.deepEqual([...new Set(band)], ["1"], "only the frozen row's number in its band");
   await done();
 });
 

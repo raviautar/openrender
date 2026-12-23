@@ -7,8 +7,11 @@ import { siteUrl } from "@/lib/supabase/env";
 useBrowserHere();
 
 // The hosted OpenRender MCP: Streamable HTTP, stateless, JSON answers. Authorization: Bearer <agent token> (made on
-// /connect); every tool acts for that token's person only.
+// /connect); every tool acts for that token's person only. initialize gives the client an Mcp-Session-Id, which it sends
+// back on every later call: nothing is kept under it here, it only tells which renders one conversation made
+// (agent.mjs madeIn), so any id is taken and none is ever refused.
 let mcp: ReturnType<typeof createMcp> | null = null;
+const MAX_CALL = 4.4 * 1024 * 1024;
 
 export async function POST(request: Request) {
   let ctx;
@@ -22,14 +25,23 @@ export async function POST(request: Request) {
       { status: 401 },
     );
   }
+  // More than the platform lets through in one request (4.5 MB on Vercel; next dev takes more): said, not "parse error".
+  const text = await request.text();
+  if (text.length > MAX_CALL) {
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: `This call is ${(text.length / 1048576).toFixed(1)} MB; the hosted site takes at most 4 MB in one call. A file of more than 3 MB is imported on the page: New, Import.` } }, { status: 413 });
+  }
   let body: unknown;
-  try { body = await request.json(); } catch {
-    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, { status: 400 });
+  try { body = JSON.parse(text); } catch {
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error: the body is not JSON" } }, { status: 400 });
   }
   mcp ||= createMcp({ host: theHost(), repoRoot: repoRoot(), siteUrl: siteUrl(request) });
-  const r = await mcp.handle(body, ctx);
-  if (r.json == null) return new Response(null, { status: 202 });
-  return Response.json(r.json, { status: r.status, headers: { "cache-control": "no-store" } });
+  const sent = request.headers.get("mcp-session-id");
+  const starts = !sent && (Array.isArray(body) ? body : [body]).some((m) => !!m && typeof m === "object" && (m as { method?: unknown }).method === "initialize");
+  const given = starts ? crypto.randomUUID() : null;
+  const r = await mcp.handle(body, { ...ctx, mcpSession: sent || given });
+  const session: Record<string, string> = given ? { "mcp-session-id": given } : {};
+  if (r.json == null) return new Response(null, { status: 202, headers: session });
+  return Response.json(r.json, { status: r.status, headers: { "cache-control": "no-store", ...session } });
 }
 
 // No server-to-client stream: every answer comes back on its POST.

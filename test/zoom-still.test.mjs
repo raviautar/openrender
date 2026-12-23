@@ -62,3 +62,36 @@ test("a pan keeps the live frames", async () => {
   window.openRender.setView(v.z, v.tx + 400, v.ty - 100);
   assert.deepEqual(still(), []);
 });
+
+test("a board changed since its picture was taken stays live while zooming, until its new picture is in", async () => {
+  const it = D.item("b2.dc.html");
+  D.S.thumbs["b2.dc.html"] = "/thumbs/old-390x844.jpg";
+  page.onChange(`${D.S.boardDir}b2.dc.html`, {});            // an agent wrote it
+  const v = view();
+  window.openRender.setView(v.z * 1.1, v.tx, v.ty);
+  assert.deepEqual(still(), [1, 3], "the changed board keeps its live frame: its picture is old");
+  await until(() => still().length === 0, 2000);
+  page.onThumb({ id: a.id, file: "b2.dc.html", url: "/thumbs/new-390x844.jpg" });
+  it.img.complete = true; it.img.naturalWidth = 390;
+  for (const n of [1, 2, 3]) { const x = D.item(`b${n}.dc.html`); x.frame ||= doc.createElement("iframe"); }   // (the page here has no size: its rest drops them)
+  window.openRender.setView(view().z * 1.1, v.tx, v.ty);
+  assert.deepEqual(still(), [1, 2, 3], "with its new picture it shows that while zooming");
+  await until(() => still().length === 0, 2000);
+});
+
+test("once the zoom rests the frames come back one per frame, the board nearest the middle first", async () => {
+  for (const n of [1, 2, 3]) { const x = D.item(`b${n}.dc.html`); x.frame ||= doc.createElement("iframe"); x.img.complete = true; x.img.naturalWidth = 390; }
+  const frames = [], real = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
+  try {
+    const v = view();
+    window.openRender.setView(v.z * 1.1, v.tx, v.ty);
+    assert.deepEqual(still(), [1, 2, 3]);
+    await wait(260);                                   // rested
+    const S = D.S, mid = (n) => { const b = D.item(`b${n}.dc.html`).b; return Math.hypot(b.x + b.w / 2 - (300 - S.tx) / S.z, b.y + b.h / 2 - (100 - S.ty) / S.z); };
+    const first = [1, 2, 3].sort((p, q) => mid(p) - mid(q))[0];
+    assert.equal(still().length, 2, "one frame back at once");
+    assert.ok(!still().includes(first), "the one nearest the middle");
+    for (let k = 1; still().length; k++) { frames.shift()?.(); assert.equal(still().length, Math.max(0, 2 - k), "one more each frame"); }
+  } finally { globalThis.requestAnimationFrame = real; }
+});

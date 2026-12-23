@@ -5,7 +5,7 @@
 // made where the op is applied, from the deck as it was right then, and are sent like any other op. Each is refused,
 // or leaves a part out, where the deck no longer has what the op left there:
 //
-//   undo.slide    {slide, was, now}        was and now: {notes?, skip?, transition?, section?, layout?}. A field goes
+//   undo.slide    {slide, was, now}        was and now: {notes?, notesFrom?, skip?, transition?, section?, layout?}. A field goes
 //                                          back to was where it still is now
 //   undo.added    {slide, hash, notes}     an added slide goes; refused when its file (textHash) or notes changed
 //   undo.removed  {slide: {id, file, ...}, html, near, size}   a removed slide comes back as it was
@@ -21,8 +21,8 @@ import { rescaleSlide } from "./slide-layouts.js";
 import { dict } from "./own.js";
 
 const SINCE = "it was changed since";
-const FIELDS = ["notes", "skip", "transition", "section", "layout"];
-export const fieldsOf = (s) => ({ notes: s.notes || "", skip: !!s.skip, transition: s.transition ?? null, section: s.section ?? null, layout: s.layout ?? null });
+const FIELDS = ["notes", "notesFrom", "skip", "transition", "section", "layout"];
+export const fieldsOf = (s) => ({ notes: s.notes || "", notesFrom: s.notesFrom ?? null, skip: !!s.skip, transition: s.transition ?? null, section: s.section ?? null, layout: s.layout ?? null });
 
 export function placeNear(d, s) {
   const i = d.slides.indexOf(s);
@@ -58,7 +58,7 @@ export function undoSections(before, d) {
 // The fields of slide s that are not what they were in before (fieldsOf).
 export function undoFields(s, before) {
   const after = fieldsOf(s), was = {}, now = {};
-  for (const k of FIELDS) if (before[k] !== after[k]) { was[k] = before[k]; now[k] = after[k]; }
+  for (const k of FIELDS) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) { was[k] = before[k]; now[k] = after[k]; }
   return Object.keys(was).length ? [{ op: "undo.slide", slide: s.id, was, now }] : [];
 }
 export const undoAdded = (s, html) => [{ op: "undo.added", slide: s.id, hash: textHash(html), notes: s.notes }];
@@ -74,7 +74,7 @@ export function applyUndoOp(d, op, { write, gone, text, used, makeId, slideOf, c
     case "undo.slide": {
       const s = slideOf(d, op.slide), cur = fieldsOf(s), set = {};
       for (const k of FIELDS) {
-        if (!(k in (op.was || {})) || cur[k] !== op.now?.[k]) continue;
+        if (!(k in (op.was || {})) || JSON.stringify(cur[k]) !== JSON.stringify(op.now?.[k] ?? null)) continue;
         if (k === "section" && op.was[k] != null && !d.sections.some((x) => x.id === op.was[k])) continue;
         set[k] = op.was[k];
       }

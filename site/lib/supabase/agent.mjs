@@ -66,6 +66,14 @@ export async function personForToken(url, anonKey, token, { service = null } = {
   };
 }
 
+// The conversation a render is made in, for its Related list (lib/store.mjs related): the MCP session id the client
+// sends back (route.ts gives one out on initialize), made unguessable from this token's. A client that sends none has
+// each call on its own, so nothing it makes is called made together.
+export function madeIn(ctx) {
+  const sid = typeof ctx?.mcpSession === "string" && /^[\x21-\x7e]{1,128}$/.test(ctx.mcpSession) ? ctx.mcpSession : null;
+  return "m" + hashToken(sid ? `made ${ctx.agent?.session || ""} ${sid}` : `call ${crypto.randomUUID()}`).slice(0, 15);
+}
+
 // ---------- the hosted MCP: MCP over Streamable HTTP, one JSON-RPC message (or a batch) per POST, answered as JSON.
 // The tools are OpenRender's own (mcp/tools.mjs); each one's API call is answered in-process by the host for the
 // token's person.
@@ -75,7 +83,7 @@ const KNOWN = [PROTOCOL, "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other renders on the hosted OpenRender site and shows them in their browser. "
   + "Make or find a render, give the user its link (create_artifact returns it), then build; they see it when they open or reload the page. "
   + "The user edits too, so read (get_canvas and read_file for a design, get_doc for a doc) before you change something. "
-  + "A doc is Markdown in tabs: edit_doc changes part of a tab, suggest_doc proposes changes the user accepts or rejects. "
+  + "A doc is Markdown in tabs: edit_doc changes part of a tab, and with suggest: true proposes changes the user accepts or rejects. "
   + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused. "
   + "undo_change takes back your own last write and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
   + "export_artifact gives a link the user opens, signed in, to download a render as a file, PNG, PDF, PowerPoint, Word and more; not a dashboard. "
@@ -83,13 +91,26 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, docs and other ren
 
 // Tools the hosted site has nothing behind.
 const NOT_HERE = new Set(["open_url", "list_folders", "edit_folder",
-  // a file or a folder on the person's own computer
-  "import_file", "import_design", "import_deck", "import_doc", "import_sheet", "sync_design_system",
+  // a folder on the person's own computer (a file comes in with the call: import_file {content | base64, name})
+  "sync_design_system",
   // a design system new renders start from: the site keeps none
   "set_default_design_system",
   // animations, code renders and what a render keeps: on the person's own computer only
   "get_motion", "edit_motion", "write_motion",
-  "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "get_render_storage", "set_render_storage", "clear_render_storage"]);
+  "create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code", "render_storage", "get_render_storage", "set_render_storage", "clear_render_storage"]);
+
+// Why one of those isn't here, in a sentence an agent can pass on: it may know the tool from OpenRender on a computer.
+const NO_FOLDERS = "Folders and the archive aren't on the hosted site yet.";
+export function notHere(name) {
+  if (/folder/.test(name)) return NO_FOLDERS;
+  if (/code/.test(name)) return "Code renders work in OpenRender on your own computer. The hosted site doesn't keep them yet.";
+  if (/motion/.test(name)) return "Animations work in OpenRender on your own computer. The hosted site doesn't keep them yet.";
+  if (name === "sync_design_system") return "Reading a folder on a computer works in OpenRender on your own computer. The hosted site can't reach one.";
+  if (name === "open_url") return "Opening a page on the person's screen works in OpenRender on their own computer. Give them the link instead.";
+  if (/render_storage/.test(name)) return "What a render keeps for itself works in OpenRender on your own computer. The hosted site doesn't keep it yet.";
+  if (name === "set_default_design_system") return "A default design system works in OpenRender on your own computer. The hosted site keeps none yet.";
+  return "That works in OpenRender on your own computer. The hosted site doesn't have it yet.";
+}
 
 // A batch is answered a few calls at a time (an export runs a browser the instance shares), and only so long a one.
 export const MAX_BATCH = 20;
@@ -103,7 +124,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
     const { makeTools, ToolError } = await loadTools();
     const client = {
       async call(method, p, body, { raw = false, type } = {}) {
-        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) };
+        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), "x-openrender-made-in": madeIn(ctx), ...(body == null ? {} : { "content-type": type || "application/json" }) };
         const payload = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(type ? body : JSON.stringify(body));
         const r = await host.handle({ method, url: `${siteUrl}${p}`, headers, body: payload }, ctx);
         if (r.status >= 400) {
@@ -144,9 +165,12 @@ export function createMcp({ host, repoRoot, siteUrl }) {
       case "tools/call": {
         const { tools, ToolError } = await toolsFor(ctx, params?._meta?.agent);
         const name = params?.name;
-        if (!tools.has(name) || NOT_HERE.has(name)) return error(id, -32602, `unknown tool: ${name}`);
+        if (NOT_HERE.has(name)) return result(id, { content: [{ type: "text", text: notHere(name) }], isError: true });
+        if (!tools.has(name)) return error(id, -32602, `unknown tool: ${name}`);
+        const args = params.arguments ?? {};
+        if (args && typeof args === "object" && "archived" in args) return result(id, { content: [{ type: "text", text: NO_FOLDERS }], isError: true });
         try {
-          const content = await tools.run(name, params.arguments ?? {});
+          const content = await tools.run(name, args);
           return result(id, { content, isError: false });
         } catch (e) {
           if (!(e instanceof ToolError)) console.error(e);

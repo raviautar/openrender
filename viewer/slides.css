@@ -10,6 +10,7 @@ body.slides-mode.strip-off { --strip-w: 0px; }
 body.slides-mode.notes-off { --notes-h: 0px; }
 body.slides-mode.side-open { --right-w: 300px; }
 body.slides-mode.chat-open { --right-w: 370px; }
+body.slides-mode.vh-open { --right-w: 360px; }   /* Version history: the grid and the slide end where it starts */
 body.slides-mode.slides-grid { --strip-w: 0px; --notes-h: 0px; }
 
 body.slides-mode #stage, body.slides-mode #pins {
@@ -36,6 +37,7 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 .slide-box iframe { position: absolute; left: 0; top: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: transparent; }
 .slide-box iframe.on { visibility: visible; }
 .slide-box.inspect-editing iframe.on { pointer-events: auto; }
+.slide-box.inspect-editing.inspect-softkeys iframe.on { pointer-events: none; }
 /* Added while the server can't be reached: its file isn't there to show yet. */
 .slide-box.unsent iframe { visibility: hidden; }
 .slide-box.unsent::after { content: "This slide shows here once OpenRender is back."; position: absolute; inset: 0; display: grid; place-items: center; padding: 8%; text-align: center; font-size: 28px; color: #5b6475; background: #fff; }
@@ -53,6 +55,22 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
   background: var(--surface); box-shadow: var(--shadow-pill);
 }
 #layout-bar[hidden] { display: none; }
+
+/* What differs from the PowerPoint file the deck came from (slides-imported.js), or what changed in the doc it was made
+   from (deck-follow.js): one quiet line at the top of the stage. */
+.deck-imported, .deck-from-doc {
+  position: absolute; left: 50%; top: 10px; z-index: 7; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+  max-width: min(760px, calc(100% - 24px)); padding: 5px 6px 5px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
+  font-size: 13px; color: var(--ink-2, var(--ink));
+}
+.deck-imported[hidden], .deck-from-doc[hidden] { display: none; }
+.deck-imported .lead, .deck-from-doc .lead { color: var(--muted); }
+.deck-imported .it, .deck-from-doc .it { min-width: 0; }
+.deck-imported .text-btn, .deck-from-doc .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
+.deck-imported .more, .deck-from-doc .more { color: var(--muted); }
+.deck-imported-x { flex: none; width: 26px; height: 26px; margin-left: auto; }
+.deck-imported .rest, .deck-from-doc .rest { flex-basis: 100%; margin: 4px 0 2px; padding: 0; list-style: none; display: grid; gap: 4px; }
+.deck-imported .rest li, .deck-from-doc .rest li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 
 /* ---------- layout cards: a small drawing of each layout's parts */
 
@@ -83,6 +101,9 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 .mini .cols { display: flex; gap: 10%; }
 .mini .cols > span { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .mini .cols .b { width: 100%; }
+.mini-numbers { justify-content: flex-start; }
+.mini .cols.stats > span { gap: 3px; padding-top: 3px; border-top: 1.5px solid #8d97ac; }
+.mini .cols.stats .b.l { width: 55%; }
 .mini .tbl {
   flex: 1; border-radius: 2px;
   background: linear-gradient(#e3e7f0 0 22%, transparent 22%) top / 100% 100% no-repeat,
@@ -90,6 +111,10 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
   box-shadow: inset 0 0 0 1px #d6dbe6;
 }
 .mini .img { flex: 1; border-radius: 3px; background: #e9edf5; }
+.mini .pic-side { flex: 1; display: flex; gap: 8%; min-height: 0; }
+.mini .pic-side > .img { flex: 1.75; }
+.mini .pic-side > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.mini .pic-side .b { width: 100%; }
 .mini-blank { background: #fff; }
 
 /* The Add slide grid. */
@@ -113,6 +138,8 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 body.strip-off #slide-strip { display: none; }
 .strip-list { list-style: none; margin: 0; padding: 12px 10px 24px 4px; display: flex; flex-direction: column; gap: 10px; }
 .strip-item { position: relative; display: flex; align-items: flex-start; gap: 4px; }
+.strip-item { flex-wrap: wrap; }
+.strip-sec { flex-basis: 100%; padding: 6px 2px 0 26px; font-size: 11.5px; font-weight: 600; color: var(--ink-2, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip-item .num { width: 22px; padding-top: 3px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .strip-item .thumb {
   position: relative; flex: 1; aspect-ratio: var(--slide-ratio); border-radius: 6px; overflow: hidden; background: #fff; cursor: pointer;
@@ -151,7 +178,13 @@ body.strip-off #slide-strip { display: none; }
   padding: 10px 16px 12px; background: var(--surface); border-top: 1px solid var(--line);
 }
 body.notes-off #slide-notes { display: none; }
+#slide-notes { display: flex; flex-direction: column; gap: 4px; }
+#slide-notes .notes-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0 6px; font: 13px/1.4 var(--sans); color: var(--muted); }
+#slide-notes .notes-changed[hidden] { display: none; }
+#slide-notes .notes-changed .text-btn { height: 26px; padding: 0 8px; font-size: 13px; color: var(--muted); }
+#slide-notes .notes-changed .text-btn[data-do="take"] { color: var(--accent); font-weight: 600; }
 #slide-notes textarea {
+  flex: 1 1 auto; min-height: 0;
   width: 100%; height: 100%; box-sizing: border-box; resize: none; border: 0; outline: 0; padding: 4px 6px; border-radius: 8px;
   background: none; color: var(--ink); font: 14px/1.55 var(--sans);
 }
@@ -296,13 +329,26 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .pr-notes { flex: none; overflow: visible; }
 }
 
+/* A phone held sideways (wide but short): the strip narrows and the notes take one line, so the slide keeps the height. */
+@media (max-height: 500px) and (min-width: 721px) {
+  body.slides-mode { --strip-w: 112px; --notes-h: 48px; }
+  #slide-notes { padding-top: 8px; }
+  .strip-item .num { display: none; }
+  /* a section starts where a line stands in the row, its name in the line's tip */
+  .strip-sec { display: none; }
+  .strip-item.sec-start { margin-left: 6px; }
+  .strip-item.sec-start::before { content: ""; position: absolute; left: -8px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--line-strong, var(--line)); }
+  .strip-list { padding: 6px 6px 16px; gap: 6px; }
+}
+
 /* A phone: the slide thumbnails run in a row under the slide (tap one to go there; the current one shows its
    actions button, since a phone has no hover or right-click), and the speaker notes take less room. */
 @media (max-width: 720px) {
   body.slides-mode { --strip-w: 0px; --strip-h: 72px; --notes-h: 88px; }
   body.slides-mode.strip-off, body.slides-mode.slides-grid { --strip-h: 0px; }
-  body.slides-mode:not(.notes-off):not(.slides-grid):has(#slide-notes textarea:placeholder-shown:not(:focus)) { --notes-h: 44px; }   /* no notes yet: one line to tap into */
-  body.slides-mode:has(#slide-notes textarea:placeholder-shown:not(:focus)) #slide-notes { padding-block: 6px; }
+  /* no notes in the whole deck yet: one line to tap into (a slide without notes in a deck with some keeps the room) */
+  body.slides-mode.no-notes:not(.notes-off):not(.slides-grid):has(#slide-notes textarea:placeholder-shown:not(:focus)) { --notes-h: 44px; }
+  body.slides-mode.no-notes:has(#slide-notes textarea:placeholder-shown:not(:focus)) #slide-notes { padding-block: 6px; }
   body.slides-mode #stage, body.slides-mode #pins { bottom: calc(var(--notes-h) + var(--strip-h)); }
   body.slides-mode .toolbar { bottom: calc(var(--notes-h) + var(--strip-h) + 12px); }
   #slide-strip { top: auto; bottom: var(--notes-h); right: var(--right-w); width: auto; height: var(--strip-h);
@@ -311,6 +357,10 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .strip-item { flex: none; }
   .strip-item .num { display: none; }
   .strip-item .thumb { flex: none; height: 54px; }
+  /* a section starts where a line stands in the row (its name would push the thumbnails out of the row) */
+  .strip-sec { display: none; }
+  .strip-item.sec-start { margin-left: 6px; }
+  .strip-item.sec-start::before { content: ""; position: absolute; left: -8px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--line-strong, var(--line)); }
   .strip-item.on .strip-more { opacity: 1; }
   .strip-add { padding-left: 0; }
   .strip-add .icon-btn { width: 44px; height: 54px; }
@@ -322,3 +372,27 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .layout-pop .layout-card { width: auto; min-width: 0; }
   .first-layouts { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* a phone: Version history covers the page, which stays as wide as the window under it */
+@media (max-width: 640px) { body.slides-mode.vh-open { --right-w: 0px; } }
+
+/* A chart's editor (slide-chart.js): its kind, title and numbers, with the chart drawn beside them. */
+dialog.chart-edit { width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; }
+dialog.chart-edit h2 { margin: 0 0 12px; font-size: 16px; }
+.chart-edit .ce-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.chart-edit .ce-kinds button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.chart-edit .ce-kinds button[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.chart-edit .ce-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--ink-2); }
+.chart-edit .ce-title input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.chart-edit .ce-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.chart-edit .ce-grid { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 330px; }
+.chart-edit .ce-grid input { min-width: 0; padding: 5px 7px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart-edit .ce-grid input.head { background: var(--surface-2); font-weight: 600; }
+.chart-edit .ce-grid input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-edit .ce-look { border: 1px solid var(--line); border-radius: 6px; background: #fff; min-height: 120px; }
+.chart-edit .ce-look svg { display: block; }
+.chart-edit .ce-hint { margin: 8px 0 6px; color: var(--muted); font-size: 12px; }
+.chart-edit .ce-more { display: flex; align-items: center; gap: 8px; }
+.chart-edit .ce-say { color: var(--muted); font-size: 13px; }
+.chart-edit .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+@media (max-width: 640px) { .chart-edit .ce-body { grid-template-columns: 1fr; } }

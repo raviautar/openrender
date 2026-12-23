@@ -124,7 +124,11 @@ export async function startCode(A, ctx = {}) {
     const el = $(".cv-state", left);
     if (!el) return;
     if (text != null) S.said = text;
-    el.textContent = version ? "" : S.conflict ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
+    const t = version ? "" : S.conflict ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
+    el.textContent = t;
+    // On a phone it is a dot (code.css): grey while saving, red when not saved; the words stay for a screen reader.
+    el.title = t;
+    el.dataset.s = !t ? "" : t === "Saving…" ? "busy" : /^Not saved/.test(t) ? "bad" : "ok";
   }
 
   // ---------- views
@@ -141,7 +145,7 @@ export async function startCode(A, ctx = {}) {
     bar();
     if (v === "preview") {
       if (S.dirty) await flush();
-      if (S.ran !== S.c.hash && !S.stopped) run();
+      if (S.ran !== S.c.hash && !S.stopped) (S.outside ? runWhenFree() : run());
     }
     if (v === "code") { await editor(); if (focus && S.view === "code" && !matchMedia("(pointer: coarse)").matches) S.ed.focus(); }
     if (v === "changes") showChanges();
@@ -195,11 +199,11 @@ export async function startCode(A, ctx = {}) {
   }
   // What a write answers, as the fields read() gives.
   const clean = (r) => ({ hash: r.hash, version: r.version, kind: r.kind, language: r.language, file: r.file, problem: r.problem, external: r.external, refused: r.refused, untouched: false });
-  function took(c) {
+  function took(c, { outside = false } = {}) {
     const was = S.c;
     S.c = c;
     if (was.kind !== c.kind || was.language !== c.language) { A.kind = c.kind; A.language = c.language; S.ed?.setLanguage(editorLanguage(c.kind, c.language)); }
-    if (was.hash !== c.hash || was.kind !== c.kind) { S.errors = []; S.stopped = false; S.hidden.clear(); if (S.view === "preview") run(); }
+    if (was.hash !== c.hash || was.kind !== c.kind) { S.errors = []; S.stopped = false; S.hidden.clear(); S.outside = outside; if (S.view === "preview") (outside ? runWhenFree() : run()); }
     bar();
     showProblem();
   }
@@ -212,14 +216,14 @@ export async function startCode(A, ctx = {}) {
     if (S.ed && (S.dirty || S.saving) && mine !== S.c.text) {
       const m = merge3(S.c.text, mine, theirs.text);
       if (m.conflict) { conflict(theirs); return; }
-      took(theirs);
+      took(theirs, { outside: true });
       S.ed.setText(m.text, { external: true });
       S.dirty = m.text !== theirs.text;
       if (S.dirty) { clearTimeout(S.timer); S.timer = setTimeout(flush, SAVE_MS); }
       toast(`${who(theirs.author)} changed this too. Both changes are in.`);
       return;
     }
-    took(theirs);
+    took(theirs, { outside: true });
     S.ed?.setText(theirs.text, { external: true });
     S.dirty = false;
     fire("render");
@@ -236,7 +240,7 @@ export async function startCode(A, ctx = {}) {
     if (!k) return;
     const theirs = S.conflict;
     note.hidden = true;
-    if (!theirs) { if (k === "run") { S.stopped = false; run({ again: true }); } if (k === "stop") stop(); return; }
+    if (!theirs) { if (k === "run") { S.stopped = false; run({ again: true }); } if (k === "stop") stop(); if (k === "take") run(); return; }
     S.conflict = null;
     if (k === "theirs") { S.dirty = false; took(theirs); S.ed.setText(theirs.text, { external: true }); state(); toast("Theirs is in. Undo brings yours back.", { ms: 4000 }); return; }
     // Their text stays in the version history; mine becomes the newest.
@@ -278,7 +282,23 @@ export async function startCode(A, ctx = {}) {
   }
   function paused(text) { note.hidden = false; note.innerHTML = `<span>${esc(text)}</span><button type="button" class="btn small primary" data-k="run">Run it</button>`; }
 
+  // A change made elsewhere (an agent, another tab) while the person has words typed in the page and not sent: the new
+  // version waits, so those words aren't swept away with the old page, and comes in once they're sent or cleared, or
+  // when the person asks for it. A frame that doesn't answer in time has nothing to keep.
+  let free = 0;
+  async function runWhenFree() {
+    const f = S.frame, mine = ++free;
+    clearTimeout(S.wait);
+    if (!f || !f.ready || bare || version || S.stopped || S.view !== "preview" || kind() === "code") return run();
+    const r = await ask("typed", {}, 600);
+    if (mine !== free || S.frame !== f || S.ran === S.c.hash || S.view !== "preview") return;
+    if (r?.on !== true) return run();
+    if (!S.conflict) { note.hidden = false; note.innerHTML = `<span>The page changed while you were typing in it, so it waits. Showing the new version clears what you typed.</span><button type="button" class="btn small primary" data-k="take">Show the new version</button>`; }
+    S.wait = setTimeout(() => { if (mine === free) runWhenFree(); }, 1500);
+  }
+
   function run({ again = false } = {}) {
+    free++; clearTimeout(S.wait); S.outside = false;
     if (kind() === "code") return;
     if (S.stopped) return paused("This render didn't finish starting the last time, so it waits for you.");
     if (!S.conflict) note.hidden = true;
@@ -318,10 +338,12 @@ export async function startCode(A, ctx = {}) {
   // The runtime bridge (viewer/render-host.js): Claude, storage, files and connectors for the render, listening before
   // its first line runs. Without it, or when it fails, the render runs on its own.
   let hostModule = null;
+  // A page in a frame gets none, except an older version in its own history: that one reads what is saved, so its
+  // data doesn't look lost, and can't write or ask (render-host.js refuses both there).
   async function bridge(f) {
-    if (window.top !== window && !bare) return;
+    if (window.top !== window && !bare && !version) return;
     try {
-      const { attachRuntime } = await (hostModule ||= import("/viewer/render-host.js"));
+      const { attachRuntime } = await (hostModule ||= import("./render-host.js"));
       if (S.next === f) f.rt = attachRuntime(f.el, { id: A.id, hash: f.hash, readOnly: ro(), version, title: () => A.title, oneLoad: true, save: saveKept, trial: bare ? (own.get("saved") === "1" ? "saved" : "empty") : null });
     } catch {}
   }
@@ -355,6 +377,7 @@ export async function startCode(A, ctx = {}) {
         if (f.ready) return;
         f.ready = true;
         f.since = Date.now();
+        f.loadedAt = Number.isFinite(m.at) ? m.at : null;
         clearTimeout(f.slow);
         if (!S.conflict && !S.stopped) note.hidden = true;
         mem.set(null);
@@ -366,7 +389,7 @@ export async function startCode(A, ctx = {}) {
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
         if (S.frame !== f) show(f);
-        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col) });
+        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
       }
       case "scroll": {
         const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
@@ -375,7 +398,7 @@ export async function startCode(A, ctx = {}) {
         return fire("view");
       }
       case "view": if (typeof m.z === "number" && m.z > 0 && m.z < 100) $(".cv-zval", stage).textContent = `${Math.round(m.z * 100)}%`; return;
-      case "at": case "exported": case "part": {
+      case "at": case "exported": case "part": case "typed": {
         const a = typeof m.id === "string" ? S.asks.get(m.id) : null;
         if (a) { S.asks.delete(m.id); clearTimeout(a.t); a.resolve(m); }
         return;
@@ -474,7 +497,10 @@ export async function startCode(A, ctx = {}) {
     };
     reportTimer = setTimeout(() => {
       if (S.ran !== S.c.hash) return;
-      const errors = (S.c.problem ? [S.c.problem] : [...S.errors].sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
+      // A check that watches for some seconds counts them on the render's own clock, from when it loaded: an error past
+      // them stays out, however late this page heard that it loaded or got round to saying so.
+      const f = S.frame, end = bare && watch && f?.loadedAt != null ? f.loadedAt + watch * 1000 : Infinity;
+      const errors = (S.c.problem ? [S.c.problem] : S.errors.filter((e) => e.frame !== f || e.at == null || e.at <= end).sort((a, b) => (a.kind === "blocked") - (b.kind === "blocked"))).map(({ kind: k, message, line, col }) => ({ kind: k, message, line, col }));
       const watched = S.frame?.since ? Math.floor((Date.now() - S.frame.since) / 1000) : 0;
       send({ hash: S.c.hash, errors, watched, ...(bare ? { by: "server" } : {}) });
       if (bare && watch && watched >= watch) window.openRenderWatched = true;
