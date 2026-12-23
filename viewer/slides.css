@@ -107,6 +107,10 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
   box-shadow: inset 0 0 0 1px #d6dbe6;
 }
 .mini .img { flex: 1; border-radius: 3px; background: #e9edf5; }
+.mini .pic-side { flex: 1; display: flex; gap: 8%; min-height: 0; }
+.mini .pic-side > .img { flex: 1.75; }
+.mini .pic-side > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.mini .pic-side .b { width: 100%; }
 .mini-blank { background: #fff; }
 
 /* The Add slide grid. */

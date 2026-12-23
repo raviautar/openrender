@@ -146,6 +146,9 @@ body.layout-quote { justify-content: center; gap: 36px; }
 .oa-bullet { display: list-item; list-style: disc outside; margin-left: 1.2em; padding-left: 0.2em; }
 .oa-cols { display: flex; gap: 96px; }
 .oa-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+/* the picture on the left, its heading and words beside it, as PowerPoint's Picture with Caption */
+body.layout-image-caption { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 72px; row-gap: 24px; }
+body.layout-image-caption > .oa-image { grid-row: 1 / span 2; height: 100%; }
 .oa-image { flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 12px; background: var(--soft); object-fit: cover; display: block; }
 div.oa-image { display: grid; place-items: center; }
 .oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; font-variant-numeric: tabular-nums; }
@@ -219,7 +222,8 @@ export const LAYOUTS = [
   ] },
   { id: "image-caption", name: "Image + caption", parts: [
     { image: true, ph: "Image", key: "image" },
-    { tag: "p", cls: "t-caption", ph: "Caption for the image", key: "caption" },
+    { tag: "h2", cls: "t-h2", ph: "What it shows", key: "title" },
+    { tag: "p", cls: "t-body", ph: "A few words about the picture.", key: "caption" },
   ] },
   { id: "closing", name: "Closing", parts: [
     { tag: "h1", cls: "t-display", text: "Thank you", key: "title" },

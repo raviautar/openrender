@@ -568,7 +568,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       "two-columns": '<i class="b m top"></i><span class="cols"><span><i class="b s"></i><i class="b s w8"></i></span><span><i class="b s"></i><i class="b s w8"></i></span></span>',
       table: '<i class="b m top"></i><span class="tbl"></span>',
       quote: '<i class="b l c q"></i><i class="b xs"></i>',
-      "image-caption": '<span class="img"></span><i class="b xs"></i>',
+      "image-caption": '<span class="pic-side"><span class="img"></span><span><i class="b s"></i><i class="b xs"></i><i class="b xs w8"></i></span></span>',
       closing: '<i class="b xl c"></i><i class="b s c"></i>',
     }[l.id];
     return `<button type="button" class="layout-card${small ? " small" : ""}" data-layout="${l.id}"><span class="mini mini-${l.id}">${bars}</span><span class="name">${esc(l.name)}</span></button>`;

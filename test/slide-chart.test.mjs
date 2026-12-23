@@ -61,3 +61,12 @@ test("the chart takes the deck's colours and font, and light words on a dark sli
   assert.equal(lookOf(css, "#1d2433").ink, "#f4f6fb");
   assert.equal(lookOf("", null).ink, "#152038");
 });
+
+test("Image + caption: the picture on the left, a heading and a few words beside it, the caption key kept for agents", async () => {
+  const L = await import("../viewer/slide-layouts.js");
+  const html = L.layoutHtml("image-caption", { title: "One roof, six bikes", caption: "A covered shed keeps bikes dry." });
+  assert.match(html, /<div class="oa-image" data-oa-image[^>]*><\/div>\s*<h2 class="t-h2"[^>]*>One roof, six bikes<\/h2>\s*<p class="t-body"[^>]*>A covered shed keeps bikes dry\.<\/p>/);
+  assert.ok(L.untouched(L.layoutHtml("image-caption"), "image-caption"));
+  assert.match(L.themeCss(), /body\.layout-image-caption \{ display: grid; grid-template-columns: minmax\(0, 1\.75fr\) minmax\(0, 1fr\)/);
+  assert.match(L.themeCss(), /body\.layout-image-caption > \.oa-image \{ grid-row: 1 \/ span 2/);
+});
