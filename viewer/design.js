@@ -822,10 +822,13 @@ async function reloadData() {
       try { j = await fetchCanvas(); } catch { return; }   // half written: the next change event reads it again
       // Older than an edit of ours the server has answered: read again.
       if (j.seq < S.ackSeq && tries++ < 5) { reloadAgain = true; continue; }
+      // An empty page someone else fills (an agent's first board) opens on what came, unless the view was moved.
+      const waiting = emptyAndUntouched();
       S.server = normalize(j.canvas);
       S.rev = j.rev;
       rebuildData();
       afterData();
+      if (waiting && (S.boardsOnPage.length || S.notes.size) && !S.pending.length && !S.previewOps) openView();
       if (Object.keys(S.shown.boards).some((f) => !(f in S.bg))) loadBackgrounds();
       if (S.boardsOnPage.some((it) => !S.thumbs[it.file])) thumbsSoon();
     } while (reloadAgain);
@@ -878,6 +881,7 @@ export async function refreshIfChanged() {
 }
 
 export async function refresh() {
+  const waiting = emptyAndUntouched();   // as in reloadData: an empty page someone else fills opens on what came
   S.ackSeq = 0;
   S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
   S.thumbsFor = null;
@@ -887,6 +891,7 @@ export async function refresh() {
   S.pageId = null;
   S.views = { ...S.views, [id]: view };
   go(id, false);
+  if (waiting && S.pageId === id && (S.boardsOnPage.length || S.notes.size)) openView();
 }
 
 // ---------- edits: shown at once, sent in order, undone by their inverse
@@ -1391,6 +1396,11 @@ function openView() {
   setView(z, vw / 2 - (b.x + b.w / 2) * z, top - b.y * z, true);
 }
 
+// Nothing on the page, and the view still where fit() put it for that: not moved by hand.
+function emptyAndUntouched() {
+  return !!S.pageId && !S.boardsOnPage.length && !S.notes.size && !S.pending.length && !S.previewOps
+    && S.z === 1 && S.tx === stage.clientWidth / 2 && S.ty === stage.clientHeight / 2;
+}
 function fit() {
   if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
   const { x0, y0, x1, y1 } = pageBounds();
