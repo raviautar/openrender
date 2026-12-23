@@ -245,3 +245,13 @@ test("a field of dates goes by month, quarter or year, written into the formula"
   assert.deepEqual(row(2, 2), ["2026", "25"]);
   assert.throws(() => applySheetOps(m, [{ op: "pivot.update", sheet: sid, at: "A1", rows: [{ field: "Day", group: "week" }] }]), /group is month, quarter, year or none/);
 });
+
+test("grouped by month, a row with no date and a date kept as text say so, and still count in the total", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Day", "Amount"], ["2026-01-05", 10], [null, 3], ["2026-02-03", 7], ["2026-01-20", 5]] }, { op: "cells.set", at: "A6", values: [["'15-01-2026", 4]] }]);
+  applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:B6", rows: [{ field: "Day", group: "month" }], values: [{ field: "Amount", by: "sum" }] }]);
+  const sid = m.book.sheets.at(-1).id, e = createEngine(m);
+  const rows = Array.from({ length: 6 }, (_, r) => [0, 1].map((c) => e.show(sid, r, c).text).join("|"));
+  // by hand: Jan 10 + 5, Feb 7, no date 3, text 4; 29 in all
+  assert.deepEqual(rows, ["Day|Sum of Amount", "Total|29", "Jan 2026|15", "Feb 2026|7", "(no date)|3", "15-01-2026 (text)|4"]);
+});

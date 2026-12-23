@@ -98,8 +98,9 @@ const oneLine = (s) => String(s ?? "").replace(/\s*\n\s*/g, " ⏎ ");
 // A table of shown values with column letters and row numbers. full: whole texts, else cut to a readable width.
 export function sheetTable(v, { full = false } = {}) {
   if (!v.rows.length) return "(empty)";
-  const m = /^([A-Z]+)(\d+)/.exec(v.range);
-  const c0 = colIdx(m[1]), r0 = Number(m[2]);
+  // A1:C9, or a whole row (1:1) or column (A:C) as a range can be written
+  const m = /^([A-Z]+)?(\d+)?/.exec(v.range);
+  const c0 = m[1] ? colIdx(m[1]) : 0, r0 = m[2] ? Number(m[2]) : 1;
   const cut = (s) => { s = oneLine(s); return s.length > CUT && !full ? s.slice(0, CUT - 1) + "…" : s; };
   const cols = v.rows[0].length;
   const w = [];

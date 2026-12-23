@@ -12,6 +12,8 @@ const KEYS = /(^|[^a-z])(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|
 const KINDS = { media: [MEDIA, "a picture, a font, sound, video or a PDF"], data: [DATA, "a CSV, TSV, JSON or text file"], sheet: [/\.(xlsx|csv|tsv|txt)$/i, "an Excel (.xlsx), CSV or TSV file"],
   keep: [new RegExp([MEDIA, DATA, OFFICE].map((r) => r.source).join("|"), "i"), "a picture, a PDF, text, data, an Office file, a .zip, sound or video"] };
 const MAX = 100 << 20;
+// What fits in one call to the hosted site (its server takes 4.5 MB a request, and base64 is a third more).
+export const SENT_HOSTED = 3 << 20;
 
 // kind: "media", "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
 export function localFile(from, { hosted = false, kind = "media", arg = "from", ToolError = Error } = {}) {
@@ -43,8 +45,9 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
     if (!from) throw new ToolError("path is needed: the file's path on this computer; or send the file as content or base64 with name");
     return null;
   }
-  if (typeof name !== "string" || !/\.[a-z0-9]+$/i.test(name.trim())) throw new ToolError("name is the file's name with its ending, e.g. orders.csv: the ending says what it is");
-  const file = path.basename(name.trim());
+  // its own name only: a folder before it (either slash) and characters nobody types are left out
+  const file = typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f]/g, "").trim().split(/[\\/]/).pop().trim() : "";
+  if (!/^.+\.[a-z0-9]+$/i.test(file)) throw new ToolError("name is the file's name with its ending, e.g. orders.csv: the ending says what it is");
   if (KEYS.test(file)) throw new ToolError(`${file} looks like it holds keys or passwords, so it isn't brought in; the user can import it on the page`);
   let buf;
   if (content != null) {
@@ -56,6 +59,7 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
     buf = Buffer.from(t, "base64");
   }
   if (!buf.length) throw new ToolError(`${file} is empty`);
+  if (hosted && buf.length > SENT_HOSTED) throw new ToolError(`${file} is ${(buf.length / (1 << 20)).toFixed(1)} MB; in one call the hosted site takes a file of at most ${SENT_HOSTED >> 20} MB. The user imports a bigger one on the page: New, Import`);
   if (buf.length > MAX) throw new ToolError(`${file} is ${Math.round(buf.length / (1 << 20))} MB; at most ${MAX >> 20} MB`);
   return { buf, file };
 }

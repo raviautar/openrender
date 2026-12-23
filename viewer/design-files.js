@@ -77,7 +77,7 @@ function report(r) {
 
 // The hosted site's server takes no more than this in one request, and says so in no words of its own.
 const MOST_HOSTED = 4.4 * 1024 * 1024;
-const tooBig = (file) => `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. Make its pictures smaller first (in PowerPoint: File, Compress Pictures), or import it in OpenRender on your own computer`;
+const tooBig = (file) => `the hosted site takes files of up to 4 MB, and this one is ${Math.ceil(file.size / (1 << 20))} MB. ${/\.(xlsx|csv|tsv)$/i.test(file.name) ? "Save a smaller one first (fewer rows or tabs)" : /\.(md|markdown)$/i.test(file.name) ? "Split it in two first" : "Make its pictures smaller first (in PowerPoint: File, Compress Pictures)"}, or import it in OpenRender on your own computer`;
 
 let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in.

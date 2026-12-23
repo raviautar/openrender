@@ -266,6 +266,12 @@ test("the palette: recent ones and what to make, then names and the words inside
   // Making one, and a folder by its name.
   const rows = rowsFor("new she", { news: [{ kind: "new", label: "Sheet" }, { kind: "new", label: "Doc" }], found: { results: [] } });
   assert.deepEqual(rows.map((r) => r.head || r.label), ["New", "Sheet"]);
+  // A command typed from its start comes above the renders whose words match, so Return makes it; other words keep
+  // the renders first.
+  const news = [{ kind: "new", label: "Import a design…" }, { kind: "new", label: "Design" }], found = { results: [{ id: "x", title: "Design ideas", url: "/a/x", hits: [{ url: "/a/x#n1" }] }] };
+  assert.deepEqual(rowsFor("import a design", { news, found }).map((r) => r.head || r.label || r.kind), ["New", "Import a design…", "Renders", "render", "hit"]);
+  assert.deepEqual(rowsFor("Import a des", { news, found }).slice(0, 2).map((r) => r.head || r.label), ["New", "Import a design…"]);
+  assert.deepEqual(rowsFor("design", { news, found }).map((r) => r.head || r.label || r.kind), ["Renders", "render", "hit", "New", "Import a design…", "Design"]);
   assert.equal(rowsFor("wor", { folders: [{ id: "f1", name: "Work" }], found: { results: [] } })[1].url, "/?folder=f1");
   assert.deepEqual(rowsFor("", { items: [{ id: "a", title: "A", url: "/a/a", archivedAt: "x" }, { id: "b", title: "B", url: "/a/b" }], here: "b" }).map((r) => r.head), ["New"], "not this one, not archived ones");
 });

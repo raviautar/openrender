@@ -42,7 +42,7 @@ test("a paste is of a picture only when the words beside it aren't what was copi
   assert.equal(P.pastedPictures(data("", "", [{ type: "text/plain" }])).length, 0);
 });
 
-test("dropped on an artboard it goes inside it, beside them onto the design; each is one step to undo", async () => {
+test("dropped on an artboard it goes inside it (and what else was selected is let go), beside them onto the design; each is one step to undo", async () => {
   const s = await startServer({ watch: false, browser: null });
   try {
     const call = async (m, p, b) => (await fetch(s.url + p, { method: m, headers: { "content-type": "application/json" }, body: b && JSON.stringify(b) })).json();
@@ -53,7 +53,7 @@ test("dropped on an artboard it goes inside it, beside them onto the design; eac
     const stage = document.createElement("div");
     stage.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800 });
     const D = { id: a.id, stage, z: 1, pageId: "p1", canvas, readOnly: false, toWorld: (x, y) => ({ x, y }), toScreen: (x, y) => ({ x, y }), undo() {},
-      E: { selection: () => [] }, commit: async (ops, o) => { commits.push([ops, o.label]); },
+      E: { selection: () => D.sel, select: (k) => { D.sel = k; } }, sel: ["n:other"], commit: async (ops, o) => { commits.push([ops, o.label]); },
       inside: { active: false, commitEdits: async (file, build, label) => { const r = build(text); text = applyEdits(text, r.edits).text; edits.push([file, label]); return r; } } };
     const real = globalThis.fetch;
     globalThis.fetch = (u, o) => real(String(u).startsWith("/") ? s.url + u : u, o);
@@ -62,6 +62,7 @@ test("dropped on an artboard it goes inside it, beside them onto the design; eac
       const file = (name, buf = PNG) => new File([buf], name, { type: "image/png" });
       await pics.add([file('A "good" <cat>.png')], { x: 390, y: 400 });
       assert.deepEqual(edits, [["A.dc.html", "Add picture"]]);
+      assert.deepEqual(D.sel, ["b:A.dc.html"], "a picture selected elsewhere on the design is let go: Delete is about the new one");
       const m = /<img src="\.\.\/(assets\/[0-9a-f]{32}\.png)" alt="([^"]*)" style="position: absolute; left: (\d+)px; top: (\d+)px; width: 320px; height: 160px/.exec(text);
       assert.ok(m, text);
       assert.equal(m[2], "A &quot;good&quot; &lt;cat>");
