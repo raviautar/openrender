@@ -30,7 +30,7 @@ export const CODE_TOOLS = [
   {
     name: "get_code",
     description: "A code render: kind, hash (its base), problems, then its text after ---. from, to: a diff of versions. run: how it runs now, errors with their lines; after every write.",
-    inputSchema: obj({ id, version: { type: "string" }, from: { type: "string" }, to: str("Else as it is now."), run: { type: "boolean" }, wait: { type: "number", minimum: 0, maximum: 60, description: "run: seconds (3)." } }, ["id"]),
+    inputSchema: obj({ id, version: { type: "string" }, from: { type: "string" }, to: str("Else as it is now."), run: { type: "boolean" }, wait: { description: "run: seconds (3, up to 60)." } }, ["id"]),
   },
   {
     name: "write_code", also: "edit_code",

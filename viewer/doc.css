@@ -49,6 +49,7 @@ body.chat-open #doc-stage, body.doc-panel-open #doc-stage { right: 360px; }
 body.doc-panel-open .subbar { right: 360px; }
 .doc-saved { color: var(--faint); font-size: 12px; margin-right: 6px; white-space: nowrap; }
 #doc-mode-btn { gap: 6px; }
+#doc-mode-btn .mode-ic { display: inline-flex; font-style: normal; }
 #doc-outline-btn.with-tab { width: auto; max-width: min(260px, 45vw); gap: 6px; padding: 0 8px 0 6px; display: inline-flex; align-items: center; color: var(--ink-2); font-size: 13.5px; }
 #doc-outline-btn .ob-tab { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.oa-full > #doc-outline-btn { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 8px); left: calc(env(safe-area-inset-left, 0px) + 8px); z-index: 40; background: var(--surface); box-shadow: var(--shadow-pill, var(--shadow-menu)); }
@@ -409,6 +410,11 @@ body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: calc(50% - 180px
 .doc-dock .icon-btn.wide { width: auto; padding: 0 4px 0 6px; display: inline-flex; align-items: center; }
 .doc-dock .text-btn { height: 30px; gap: 6px; padding: 0 10px; border-radius: 8px; font-size: 13.5px; color: var(--ink); }
 body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { display: none; }
+/* Viewing: nothing on the bar puts anything in; Edit is the way to change it */
+.doc-dock .dock-edit { display: none; }
+body.doc-reading .doc-dock .dock-edit { display: inline-flex; align-items: center; }
+body.doc-reading .doc-dock :is([data-d="table"], [data-d="media"], [data-d="list"], [data-d="plus"]) { display: none; }
+body.doc-reading .doc-handle { display: none; }
 
 .menu.doc-slash { position: fixed; z-index: 40; width: 240px; max-height: min(360px, 60vh); overflow: auto; }
 .menu.doc-slash button.key { background: var(--hover); }
@@ -699,9 +705,9 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 :root[data-theme="dark"] ::highlight(or-find) { background: #8a6d1a; }
 
 /* A phone with no mouse: the doc reads first. The insert dock shows while you're writing in the doc, not over the
-   text you're reading. */
+   text you're reading. Viewing, it shows Edit and Ask agent: nothing to type in, and the way to change it. */
 @media (max-width: 640px) and (hover: none) and (pointer: coarse) {
-  body.is-doc:not(:has(.doc-blocks:focus-within)) .doc-dock:not(:focus-within) { display: none; }
+  body.is-doc:not(.doc-reading):not(:has(.doc-blocks:focus-within)) .doc-dock:not(:focus-within) { display: none; }
   /* with words selected their bar has the tools: one bar over the text, not two */
   body.is-doc:has(.doc-textbar:not([hidden])) .doc-dock { display: none; }
   /* the block's handle fits the edge of the page, clear of its first letters */
@@ -775,6 +781,7 @@ body.doc-beside-on .doc-margin { visibility: hidden; }
   .db-scroll { padding: 0 16px; }
   .db-page.doc-page { padding: 20px 0 160px; }
   .db-take { position: static; display: inline-block; opacity: 1; margin: 0 0 6px; }
-  body.doc-beside-on:not(.beside-that) .db-show:not([hidden]) { display: inline-flex; position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; z-index: 30; align-items: center; gap: 6px; max-width: 60vw; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-menu); font: inherit; font-size: 13.5px; color: var(--ink); }
+  body.doc-beside-on:not(.beside-that) .db-show:not([hidden]) { display: inline-flex; position: fixed; bottom: calc(68px + var(--kb, 0px) + env(safe-area-inset-bottom, 0px)); right: 12px; z-index: 30; align-items: center; gap: 6px; max-width: 60vw; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-menu); font: inherit; font-size: 13.5px; color: var(--ink); }
+  /* above the doc's bottom bar (its ··· and Ask agent), not over it */
   .db-show span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

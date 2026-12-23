@@ -182,7 +182,11 @@ export async function startDash(A, ctx = {}) {
   // With &params=<filters as JSON> it opens with those filters, and what it reports is put on this page: it is no report
   // on the dashboard as it opens. &draft=<id>: that draft in the page's place, the same way.
   const drafted = running ? H.get("draft") : null;
-  const asked = running && (H.has("params") || !!drafted);
+  // &steps=1: the page is used first (look_at steps): what it reports stays on this page too, and a row it saves is kept
+  // here only (window.openRenderKept, which lib/look.mjs reads out), never sent.
+  const stepping = running && H.has("steps");
+  const asked = running && (H.has("params") || !!drafted || stepping);
+  const kept = stepping ? (window.openRenderKept = { rows: new Map() }).rows : null;
   if (H.has("params") && asked) { try { const v = JSON.parse(H.get("params")); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {} }
   if (taking) {
     try { const v = JSON.parse(H.get("take") || "{}"); if (v && typeof v === "object" && !Array.isArray(v)) S.setVals = v; } catch {}
@@ -569,7 +573,14 @@ export async function startDash(A, ctx = {}) {
       case "refresh": for (const id of m.ids || []) deliver(f, id, { force: true }); break;
       case "link": if (!bare) history.replaceState(null, "", m.name ? `#${enc(m.name)}` : location.pathname + location.search); break;
       case "taken": if (taking && !document.getElementById("oa-taken")) document.body.append(Object.assign(document.createElement("script"), { type: "application/json", id: "oa-taken", textContent: safeJson({ page: m.page || null, error: m.error || null }) })); break;
-      case "rpc": if (taking || running) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
+      case "rpc":
+        if (stepping && m.kind === "db") {
+          const b = m.body || {}, path = b.op === "add" ? `${b.path}/look-${kept.size + 1}` : b.path;
+          kept.set(`${b.op} ${path}`, b.op === "delete" ? null : JSON.stringify(b.data ?? null));
+          post(f, { t: "rpc", id: m.id, ok: true, result: { id: path.split("/").pop(), path } });
+        } else if (taking || running) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" });
+        else rpc(f, m);
+        break;
       case "key": onFrameKey(m); break;
       case "openthread": openThread(m.id, !!m.key); break;
       case "area": if (f === S.frame) newComment({ ...m.info, kind: "area" }); break;

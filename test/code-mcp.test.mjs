@@ -305,3 +305,12 @@ test("an agent's first web page says how a page keeps data, with update for what
     assert.doesNotMatch(await said({ kind: "react", title: "Counter", code: APP }), /storage\.update/, "said once on a connection");
   } finally { await D.end(); }
 });
+
+test("before its first call an agent knows what a web page can use: storage's calls, update for what is shared, Claude, a design system, no dialogs, a sheet through a dashboard, storage no other render reaches, and steps to try it", async () => {
+  const D = mcp({ OPENRENDER_URL: S.url, OPENRENDER_DATA: S.dataDir, OPENRENDER_AGENT: "Test agent" });
+  try {
+    const { instructions } = (await D.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } })).result;
+    for (const re of [/storage\.get\(key, shared\) gives \{value\} and throws when nothing is saved/, /storage\.update\(key, \(now\) => next, shared\)/, /how anything shared changes \(a list, bookings, scores\), never get then set/,
+      /storage\.onChange\(fn\)/, /claude\.complete\(prompt\)/, /use_design_system/, /can't open alert, confirm or prompt/, /numbers that follow a sheet live go in a dashboard/, /look_at with steps/, /no other render reads or writes it, so pages that share data[^.]* are one page with views/]) assert.match(instructions, re);
+  } finally { await D.end(); }
+});

@@ -36,16 +36,17 @@ const LENIENT = new Set(["board", "page", "slide", "fonts"]);
 export const FILE_TOOLS = [
   {
     name: "look_at",
-    description: "See an artifact as the user does, as a picture, before you call it done; on boards and slides also words cut off or overlapping, and dead links.",
+    description: "See an artifact as the user does, before calling it done; on boards and slides also words cut off or overlapping, and dead links.",
     inputSchema: obj({
       id: { type: "string" }, board: str("Else the whole page."),
       slide: str("Else the first; \"all\": every slide, with what is wrong on each."), page: { type: "string" }, sheet: { type: "string" },
       tweaks: { type: "object", description: "With board: at other values." },
-      part: { type: "integer", description: "Of a big one, from 1." }, width: { type: "integer", description: "1280; a phone 390." },
+      part: { description: "Of a big one, from 1." }, width: { description: "1280; a phone 390." },
       params: { type: "object" },
       draft: { type: "string" },
       times: { type: "array", items: {}, description: "Animation frames, in seconds; 12 at most." },
       dark: { type: "boolean" },
+      steps: { type: "array", description: "First: {click}, {type, into}, {press}, {wait}" },
     }, ["id"]),
   },
   {
@@ -180,7 +181,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
   }
   return {
     handlers: {
-      async look_at({ id, board, slide, page, sheet, part, width, dark, tweaks, params, times, draft }) {
+      async look_at({ id, board, slide, page, sheet, part, width, dark, tweaks, params, times, draft, steps }) {
         if (!id) throw new ToolError("id is needed");
         if (times?.length) {
           const { type } = await client.call("GET", `/api/artifacts/${enc(id)}`);
@@ -188,7 +189,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
           if (times.length > 12) throw new ToolError("at most 12 times in one picture");
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
-        const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
+        const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
         const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`);
         const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.aside ? [r.aside] : []), ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
         return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };

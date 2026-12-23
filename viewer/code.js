@@ -450,6 +450,7 @@ export async function startCode(A, ctx = {}) {
     try { u = new URL(words(v, 2000)); } catch { return; }
     if (!["http:", "https:", "mailto:"].includes(u.protocol) || u.username || u.password) return;
     if (ourOwn(u)) return addError({ kind: "blocked", message: "The render tried to open an address of OpenRender itself. That's blocked." });
+    if (SAID) SAID.push(`It opens ${u.href.slice(0, 200)} in a new tab, once the person says yes.`);
     if (await permit({ title: "Open this link?", body: u.href.length > 300 ? `${u.href.slice(0, 300)}…` : u.href, confirm: "Open" })) window.open(u.href, "_blank", "noopener,noreferrer");
   }
   async function saveFile(m) {
@@ -468,7 +469,10 @@ export async function startCode(A, ctx = {}) {
 
   // ---------- errors
 
+  // In OpenRender's own browser: what came of a link the page opened, for lib/look.mjs to say after a step.
+  const SAID = bare ? (window.openRenderSaid = []) : null;
   function addError(e) {
+    if (SAID && e.kind === "blocked") SAID.push(e.message);
     if (S.errors.length >= 20 || S.errors.some((x) => x.message === e.message && x.line === e.line)) return;
     S.errors.push(e);
     showProblem();

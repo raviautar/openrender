@@ -672,6 +672,7 @@ export function initDocBars(ctx) {
     <button type="button" class="icon-btn wide" data-d="list" aria-label="Lists" aria-haspopup="menu" data-tip="Lists" data-tip-pos="top">${icon("bullets", 16)}${icon("down", 12)}</button>
     <button type="button" class="icon-btn wide" data-d="plus" aria-label="Insert" aria-haspopup="menu" data-tip="Insert" data-tip-pos="top">${icon("plus", 16)}${icon("down", 12)}</button>
     <button type="button" class="icon-btn" data-d="more" aria-label="Words and fonts" aria-haspopup="dialog" data-tip="Words and fonts" data-tip-pos="top">${icon("more", 16)}</button>
+    <button type="button" class="text-btn dock-edit" data-d="edit" data-tip="Change this doc: Editing" data-tip-pos="top">${icon("edit", 15)}Edit</button>
     <span class="sep"></span>
     <button type="button" class="text-btn" data-d="ask" data-tip="Ask your agent about this doc" data-tip-pos="top">${icon("sparkle", 15)}Ask agent</button>`;
   document.body.append(dock);
@@ -691,7 +692,8 @@ export function initDocBars(ctx) {
     if (!b) return;
     const d = b.dataset.d;
     if (d === "ask") { page.ask(); return; }
-    if (ro() && d !== "more") { toast("Read-only. Duplicate to edit."); return; }
+    if (d === "edit") { page.edit?.(); return; }
+    if (ro() && d !== "more") { toast(page.reading?.() ? "Viewing. Choose Edit to change the doc" : "Read-only. Duplicate to edit."); return; }
     if (d === "table") run("table");
     if (d === "media") openMenu(b, [
       { label: "Picture…", iconHtml: DI.media, onSelect: () => run("image") },

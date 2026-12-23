@@ -32,12 +32,15 @@ test("Word out: comments and their replies are Word's own comments on the same w
   const buf = Buffer.from(await res.arrayBuffer());
   const files = unzipStored(buf), get = (n) => files[n]?.toString("utf8") || "";
   assert.match(get("word/document.xml"), /<w:commentRangeStart w:id="0"\/><w:commentRangeStart w:id="1"\/>.*99\.5%.*<w:commentRangeEnd w:id="0"\/>/s);
-  assert.doesNotMatch(get("word/comments.xml"), /Resolved one|Gone words/);
+  assert.doesNotMatch(get("word/comments.xml"), /Gone words/);
+  // A resolved one goes too, marked done as Word marks it, so its talk isn't lost on the way.
+  assert.match(get("word/comments.xml"), /Resolved one/);
 
   const d = readDocx(buf);
-  const said = d.comments.map((c) => ({ quote: c.quote, text: c.text, replies: c.replies.map((r) => r.text) }));
+  const said = d.comments.map((c) => ({ quote: c.quote, text: c.text, replies: c.replies.map((r) => r.text), done: c.resolved }));
   assert.deepEqual(said, [
-    { quote: "99.5%", text: "Should this be 99.9%?", replies: ["Legal says 99.5% stays."] },
-    { quote: "one day", text: "Which hours?\nWeekdays only?", replies: [] },
+    { quote: "99.5%", text: "Should this be 99.9%?", replies: ["Legal says 99.5% stays."], done: false },
+    { quote: "Support", text: "Resolved one", replies: [], done: true },
+    { quote: "one day", text: "Which hours?\nWeekdays only?", replies: [], done: false },
   ]);
 });
