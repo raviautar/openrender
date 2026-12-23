@@ -1638,7 +1638,8 @@ export async function startSheet(A, ctx) {
   addEventListener("pointerdown", (e) => { lastDown = e.target; }, true);
   addEventListener("keydown", (e) => {
     if (document.activeElement !== document.body || G.editing || e.isComposing || e.key === "Tab" || e.key === "Process" || e.key === "Dead") return;
-    if (!lastDown || !(stage.contains(lastDown) || lastDown.closest?.(".sx-dock, .sx-tabs, .menu"))) return;
+    // a question closed by a click (Remove duplicates' Remove) hands the keys back to the sheet: Cmd+Z right after works
+    if (!lastDown || !(stage.contains(lastDown) || lastDown.closest?.(".sx-dock, .sx-tabs, .menu, dialog.oa-dialog"))) return;
     if (document.querySelector(".menu:not([hidden]), dialog[open]") || !getSelection()?.isCollapsed) return;
     focusSink();
     if (document.activeElement !== sink) return;

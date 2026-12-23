@@ -2,6 +2,7 @@
 // server. No server imports.
 //
 //   readColumns(rows, locale, {order}) -> {rows, said, unsure}
+//   proof(figures), bare(text), NUMBER: what a cell's figures prove about its decimal mark (for viewer/sheet-tidy.js too)
 //
 // rows     lists of texts in (numbers, TRUE and null go through as they are); each text a cell can be read for comes back
 //          as {v, fmt?}, every other one as it was, for the cell to read by itself.
@@ -20,10 +21,10 @@ import { colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
 // The figures of a cell without what stands around them: $, %, brackets and a sign.
-const bare = (t) => t.replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
-const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
+export const bare = (t) => t.replace(/^[($€£¥\s+\u2212-]+|[)%$€£¥\s]+$/g, "").replace(/(\d)\s(?=\d{3}(\D|$))/g, "$1");
+export const NUMBER = /^(?:\d+[.,]?\d*|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;       // in one way of writing or the other: no 10.0.0.1
 // what a cell's figures prove about the mark before the decimals: "," or ".", "" when either could be, null when neither
-function proof(b) {
+export function proof(b) {
   const comma = /^\d+,\d*$/.test(b) ? (/^(?:[1-9]\d{0,2}),\d{3}$/.test(b) ? "" : ",") : /^[1-9]\d{0,2}(?:\.\d{3})+,\d+$/.test(b) || /^[1-9]\d{0,2}(?:\.\d{3}){2,}$/.test(b) ? "," : null;
   if (comma != null) return comma;
   return /^\d+\.\d*$/.test(b) ? (/^(?:[1-9]\d{0,2})\.\d{3}$/.test(b) ? "" : ".") : /^[1-9]\d{0,2}(?:,\d{3})+\.\d+$/.test(b) || /^[1-9]\d{0,2}(?:,\d{3}){2,}$/.test(b) ? "." : null;
@@ -55,6 +56,16 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
     return !t ? null : DAY.test(t) || NUMBER.test(bare(t)) ? 0 : t;
   }, true);
   const head = lines.head, top = head != null ? head + 1 : Math.min(lines.from, 1);      // no names: the first row may still be them
+  // A column that proves nothing about its decimal mark (1.234 and 12 only) is read the way the file's other columns
+  // prove, when they all agree: a semicolon file with 12,50 in its prices has 1.234 items, not one and a bit.
+  const marks = new Set();
+  for (let c = 0; c < width; c++) for (let r = top; r < rows.length; r++) {
+    const v = rows[r][c];
+    if (typeof v !== "string" || DAY.test(v.trim())) continue;
+    const b = bare(v.trim());
+    if (NUMBER.test(b)) { const p = proof(b); if (p) marks.add(p); }
+  }
+  const fileMark = marks.size === 1 ? [...marks][0] : null;
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
@@ -82,9 +93,10 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
 
     // the numbers
-    const both = dec[","] && dec["."], mark = !mostly(figures) ? null : both ? "both" : dec[","] ? "," : dec["."] ? "." : "";
+    const both = dec[","] && dec["."], mark = !mostly(figures) ? null : both ? "both" : dec[","] ? "," : dec["."] ? "." : dec[""] && fileMark ? fileMark : "";
     const other = mark && mark !== "both" && mark !== L.dec ? [locale, ...Object.keys(LOCALES)].find((l) => loc(l).dec === mark) : null;
-    if (mark === "both" && dec[""]) said.push(`${name} has both 1,5 and 1.5, so ${dec[""]} could be read two ways and stays text`);
+    if (!dec[","] && !dec["."] && dec[""] && fileMark && mostly(figures)) said.push(`${name}: ${dec[""]} was read the way the file's other columns write numbers, with a decimal ${fileMark === "," ? "comma" : "point"}`);
+    else if (mark === "both" && dec[""]) said.push(`${name} has both 1,5 and 1.5, so ${dec[""]} could be read two ways and stays text`);
     else if (mark === "" && dec[""]) { const p = parseInput(dec[""], locale); if (typeof p.v === "number") said.push(`${name}: the ${dec[""].includes(",") ? "comma" : "point"} in ${dec[""]} was read as the ${dec[""].includes(L.dec) ? "decimal" : "thousands"} mark. Nothing in the column says which it is`); }
     if (minus) said.push(`${name}: ${minus} stays text, with its minus sign at the end`);
 

@@ -3,6 +3,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { openHome, until, button } from "./home-harness.mjs";
 import { createPicks, eachOf, outcome } from "../viewer/home-select.js";
 
@@ -124,4 +125,28 @@ test("the plain rules: a range either way, what's gone stops being picked, a bat
   const items = (n) => Array.from({ length: n }, (_, i) => ({ item: { title: "R" + i } }));
   assert.equal(outcome("Moved", { done: items(4), failed: [{ item: {}, error: new Error("no room.") }] }, " to the Trash").text, "Moved 4 of 5 to the Trash. One wasn't: no room.");
   assert.equal(outcome("Moved", { done: items(1), failed: [] }).text, "Moved “R0”");
+});
+
+test("on a touch screen nothing shows on hover that would keep the first tap: the pick boxes come with a hovering pointer only", () => {
+  const css = fs.readFileSync(new URL("../viewer/home.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  // What is inside @media (hover: hover) { ... } is a mouse's; the rest applies to a finger too.
+  let rest = css, at;
+  while ((at = rest.search(/@media\s*\(hover:\s*hover\)\s*\{/)) >= 0) {
+    let i = rest.indexOf("{", at) + 1, depth = 1;
+    for (; depth && i < rest.length; i++) depth += rest[i] === "{" ? 1 : rest[i] === "}" ? -1 : 0;
+    rest = rest.slice(0, at) + rest.slice(i);
+  }
+  for (const m of rest.matchAll(/([^{}]*:hover[^{}]*)\{([^}]*)\}/g)) {
+    if (!/\b(opacity|visibility|display)\s*:/.test(m[2])) continue;          // a colour on hover keeps no tap
+    const sel = m[1].split(",").filter((s) => /:hover/.test(s) && /\.pick\b|\.type-mark/.test(s));
+    assert.deepEqual(sel, [], `shown or hidden on hover for a finger too: ${m[1].trim()}`);
+  }
+});
+
+test("on a phone a box to type a name in sits near the top, so the keyboard doesn't push its title off the screen", () => {
+  const ui = fs.readFileSync(new URL("../viewer/ui.js", import.meta.url), "utf8"), theme = fs.readFileSync(new URL("../viewer/theme.css", import.meta.url), "utf8");
+  assert.match(/export function promptDialog[\s\S]*?className = "([^"]+)"/.exec(ui)[1], /\boa-prompt\b/);
+  const rule = /@media \(pointer: coarse\) and \(max-width: 640px\) \{ dialog\.oa-prompt \{ ([^}]*) \} \}/.exec(theme);
+  assert.ok(rule, "the phone's rule is there");
+  assert.match(rule[1], /margin-top: calc\(env\(safe-area-inset-top/);
 });

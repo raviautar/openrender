@@ -120,6 +120,46 @@ test("what only looks like a number is never offered as one: phones, postcodes, 
   ]);
   const said = findIssues(m, "s1", value);
   assert.deepEqual(said.filter((x) => x.kind === "text"), [], JSON.stringify(said.map((x) => x.text)));
+  // 1.234 and 1,234 with nothing in the column to say which mark is the decimal one: a question, both ways, on those two only
+  const two = said.find((x) => x.kind === "twoways");
+  assert.deepEqual(two.cells, ["E4", "E5"]);
+  assert.deepEqual(two.choices.map((c) => c.label), ["Read as thousands", "Read as decimals"]);
+  const as = (k) => { const b = asTextBook([["Name", "Amount"], ["Ann", 4], ["Bo", 5], ["Cy", "1.234"], ["Di", "1,234"]]); applySheetOps(b.m, findIssues(b.m, "s1", b.value).find((x) => x.kind === "twoways").choices[k].ops); return [b.m.sheets.s1.cells.B4.v, b.m.sheets.s1.cells.B5.v]; };
+  assert.deepEqual(as(0), [1234, 1234]);
+  assert.deepEqual(as(1), [1.234, 1.234]);
+});
+
+test("numbers kept as text are read the way their column writes them, so no column is left half numbers", () => {
+  // an Excel file holding prices as text: an English column, a Dutch column and percentages written both ways
+  const { m, value } = asTextBook([
+    ["Item", "Price", "Prijs", "Korting"],
+    ["Pen", "19.95", "1.234,56", "12.5%"],
+    ["Ink", "5.00", "0,99", "5%"],
+    ["Pad", "1,234.50", "2.000", "12,5%"],
+    ["Box", "1.234", "1.234", "0,5%"],
+  ]);
+  const said = findIssues(m, "s1", value);
+  assert.equal(said.find((x) => x.kind === "twoways"), undefined, "every column says which mark is the decimal one");
+  applySheetOps(m, said.find((x) => x.kind === "text").ops);
+  const c = m.sheets.s1.cells, col = (k) => [2, 3, 4, 5].map((r) => c[k + r].v);
+  assert.deepEqual(col("B"), [19.95, 5, 1234.5, 1.234]);
+  assert.deepEqual(col("C"), [1234.56, 0.99, 2000, 1234]);
+  assert.deepEqual(col("D"), [0.125, 0.05, 0.125, 0.005]);
+});
+
+test("a typed total that a fix changes, or leaves wrong, is asked about first, in the cells' own format", () => {
+  // a typed total that's off: Make it a sum changes what it says
+  const wrong = book([["Shop", "Month", "Sales"], ["a", "Jan", 1200], ["b", "Feb", 1350], ["c", "Mar", 980], ["Total", "", 3500]]);
+  const t = findIssues(wrong.m, "s1", wrong.value).find((x) => x.kind === "total");
+  assert.equal(t.warn, "“Total” (C5) goes from 3500 to 3530");
+  const right = book([["Shop", "Month", "Sales"], ["a", "Jan", 1200], ["b", "Feb", 1350], ["c", "Mar", 980], ["Total", "", 3530]]);
+  assert.equal(findIssues(right.m, "s1", right.value).find((x) => x.kind === "total").warn, undefined);
+  // a repeated row the typed total counts: removing it leaves the total saying the old sum
+  const rep = book([["Shop", "Month", "Sales"], ["North", "Jan", 800], ["South", "Jan", 400], ["North", "Jan", 800], ["Total", "", 2000]]);
+  assert.match(findIssues(rep.m, "s1", rep.value).find((x) => x.kind === "repeats").warn, /“Total” \(C5\) is typed, so it will still say 2000 while the rows above add up to 1200/);
+  // percentages say so
+  const pct = book([["Part", "Kind", "Share"], ["A", "x", 0.2], ["B", "y", 0.17], ["Total", "", 1]], [{ op: "cells.format", range: "C2:C4", fmt: "0%" }]);
+  assert.match(findIssues(pct.m, "s1", pct.value).find((x) => x.kind === "total").text, /add up to 37%, it says 100%/);
 });
 
 test("a column of numbers all kept as text is offered, unless it is named as codes", () => {
@@ -152,4 +192,16 @@ test("taking spaces off never makes a number, a date or a formula of words", () 
   applySheetOps(m, t.ops);
   const c = m.sheets.s1.cells;
   assert.deepEqual([c.A2.v, c.B2.v, c.C2.v, c.B3.v, c.C3.v, c.C2.f], ["Ann", "0612345678", "=1+1", "12.5", "03-04-2026", undefined]);
+});
+
+test("Split at spaces keeps a postcode's figures as words, also where no part has a leading zero", () => {
+  const { m, value } = asTextBook([["Ann Damstraat 1012 AB"], ["Bo Kade 3511 CD"], ["Cy Plein 9711 EF"], ["Di Laan 01234 GH"]]);
+  const p = splitPlan(m, "s1", { r1: 0, c1: 0, r2: 3, c2: 0 }, value, " ");
+  applySheetOps(m, p.ops);
+  const c = m.sheets.s1.cells;
+  assert.deepEqual([c.C1.v, c.C2.v, c.C3.v, c.C4.v], ["1012", "3511", "9711", "01234"]);
+  // a column of plain counts still becomes numbers
+  const n = asTextBook([["Pens 12"], ["Ink 3"]]);
+  applySheetOps(n.m, splitPlan(n.m, "s1", { r1: 0, c1: 0, r2: 1, c2: 0 }, n.value, " ").ops);
+  assert.deepEqual([n.m.sheets.s1.cells.B1.v, n.m.sheets.s1.cells.B2.v], [12, 3]);
 });

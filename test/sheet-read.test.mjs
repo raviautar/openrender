@@ -148,3 +148,19 @@ test("dates no cell of their column tells the order of are asked about, and kept
     assert.match(a.note, /Spaces before or after the words in 1 cell were taken off/);
   } finally { await S.stop(); }
 });
+
+test("a column that proves nothing is read the way the file's other columns write numbers", () => {
+  // a Dutch file: prices with a decimal comma, and a count column where 1.234 means one thousand two hundred and thirty-four
+  const rows = [["Product", "Aantal", "Prijs", "Totaal"], ["Lamp", "1.234", "12,50", "15.425,00"], ["Stoel", "3", "45,00", "135,00"], ["Tafel", "12", "2.000", "24.000"]];
+  const read = readColumns(rows, "en-US");
+  assert.deepEqual(read.rows.slice(1).map((r) => r[1]?.v ?? r[1]), [1234, 3, 12]);
+  assert.deepEqual(read.rows.slice(1).map((r) => r[2]?.v ?? r[2]), [12.5, 45, 2000]);
+  assert.match(read.said.join(" "), /Aantal.*1\.234.*decimal comma/);
+  // an English file reads the same column the other way
+  const en = readColumns([["Item", "Weight", "Price"], ["Box", "1.234", "12.50"], ["Bag", "3", "1,045.00"]], "nl-NL");
+  assert.deepEqual(en.rows.slice(1).map((r) => r[1]?.v ?? r[1]), [1.234, 3]);
+  // a file whose columns disagree proves nothing: the sheet's own language reads it, and says so
+  const mixed = readColumns([["A", "B", "C"], ["x", "1.234", "12,50"], ["y", "3", "1.5"]], "en-US");
+  assert.equal(mixed.rows[1][1], "1.234");          // left for the cell to read, as the sheet's language does
+  assert.match(mixed.said.join(" "), /nothing in the column says which/i);
+});
