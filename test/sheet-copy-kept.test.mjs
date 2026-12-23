@@ -41,11 +41,24 @@ test("copied in an older version, pasted after Back to current: the old numbers 
   X.undo();
   await settle();
   assert.equal(G.model.sheets.s1.cells.H1, undefined);
+  // pasted over the same cells in today's sheet: the old numbers there, on the page, the server and after a reload
+  X.setSel(0, 3);
+  fire("paste");
+  await settle();
+  const D = () => [1, 2, 3, 4, 5].map((r) => G.model.sheets.s1.cells["D" + r].v);
+  assert.deepEqual(D(), [59, 36, 4, 41, 66]);
+  assert.equal(G.engine.value("s1", 2, 4), 8);
+  const d = await p.cells();
+  assert.deepEqual([d.D1, d.D2, d.D3, d.D4, d.D5, d.E3], [59, 36, 4, 41, 66, "=D3*2"]);
+  await X.refetch();
+  assert.deepEqual(D(), [59, 36, 4, 41, 66]);
 });
 
 test("copied, then the tab lost a row of it: the paste is what was copied (from the clipboard, as the copy here went with the row); in another window the same", async () => {
   const { X } = hooks, G = X.G;
-  X.setSel(0, 3); X.setSel(4, 4, { extend: true });       // D1:E5 now holds 1 to 5
+  X.apply([{ op: "cells.set", sheet: "s1", at: "D1", values: [[1], [2], [3], [4], [5]] }]);
+  await settle();
+  X.setSel(0, 3); X.setSel(4, 4, { extend: true });       // D1:E5 holds 1 to 5
   fire("copy");
   X.apply([{ op: "rows.delete", sheet: "s1", at: 1, count: 1 }]);
   await settle();
