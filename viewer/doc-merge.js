@@ -68,11 +68,19 @@ export function lcs(a, b, weigh = null) {
   const n = A.length, m = B.length;
   if (n && m) {
     if (n * m > 4e6) {
-      // Too big to compare every pair: match equal keys in order.
+      // Too big to compare every pair: match equal keys in order (each key's next place in B looked up, not searched for,
+      // so a list whose keys all changed takes n + m steps and not n x m).
+      const at = new Map();
+      for (let k = 0; k < m; k++) { const l = at.get(B[k]); if (l) l.push(k); else at.set(B[k], [k]); }
+      const next = new Map();
       let j = 0;
       for (let i = 0; i < n && j < m; i++) {
-        const k = B.indexOf(A[i], j);
-        if (k >= 0) { pairs.push([s + i, s + k]); j = k + 1; }
+        const l = at.get(A[i]);
+        if (!l) continue;
+        let c = next.get(A[i]) || 0;
+        while (c < l.length && l[c] < j) c++;
+        next.set(A[i], c);
+        if (c < l.length) { pairs.push([s + i, s + l[c]]); j = l[c] + 1; }
       }
     } else {
       const W = m + 1;

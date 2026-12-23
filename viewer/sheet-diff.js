@@ -32,10 +32,12 @@ export function spans(addrs) {
     for (let i = 0; i < rows.length;) { let j = i; while (j + 1 < rows.length && rows[j + 1] === rows[j] + 1) j++; runs.push({ r1: rows[i], r2: rows[j], c1: c, c2: c }); i = j + 1; }
   }
   runs.sort((x, y) => x.r1 - y.r1 || x.r2 - y.r2 || x.c1 - y.c1);
-  const blocks = [];
+  // the block a run joins is found by its rows and right edge, so scattered cells (every other one) stay quick
+  const blocks = [], ends = new Map();
   for (const g of runs) {
-    const left = blocks.find((x) => x.r1 === g.r1 && x.r2 === g.r2 && x.c2 === g.c1 - 1);
-    if (left) left.c2 = g.c2; else blocks.push({ ...g });
+    const left = ends.get(`${g.r1} ${g.r2} ${g.c1 - 1}`);
+    if (left) { ends.delete(`${g.r1} ${g.r2} ${left.c2}`); left.c2 = g.c2; ends.set(`${g.r1} ${g.r2} ${g.c2}`, left); }
+    else { const x = { ...g }; blocks.push(x); ends.set(`${g.r1} ${g.r2} ${g.c2}`, x); }
   }
   return blocks.sort((x, y) => x.r1 - y.r1 || x.c1 - y.c1).map((g) => (g.r1 === g.r2 && g.c1 === g.c2 ? addr(g.r1, g.c1) : rangeText(g)));
 }

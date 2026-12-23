@@ -261,6 +261,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         sheetTable(v, { full }),
       ];
       if (!full && v.rows.some((r) => r.some((x) => oneLine(x).length > CUT))) out.push("(… marks a text cut short: full: true gives it whole)");
+      if (v.heavy) out.push(v.heavy);
       if (v.formulas && Object.keys(v.formulas).length) out.push("", "Formulas:", ...Object.entries(v.formulas).map(([k, f]) => `${k} ${f}`));
       if (v.formats && Object.keys(v.formats).length) out.push("", "Formats:", ...formatLines(v.formats));
       if (v.tables?.length) out.push("", "Tables: " + v.tables.map((t) => `${t.id}${t.name ? ` “${t.name}”` : ""} ${t.range}${t.filters ? ` filters ${JSON.stringify(t.filters)}` : ""}${t.query ? ` showing rows with “${t.query}”` : ""}`).join("; "));

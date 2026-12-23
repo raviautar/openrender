@@ -4,7 +4,7 @@
 // browser meanwhile is kept, and the whole batch lands or none of it does.
 
 import crypto from "node:crypto";
-import { KINDS, SHAPES, SIDES, FIELDS, fieldOf, noField, ordered, pageOfItem, pageTree, normalize, heldBy, applyBoardOps, OpError, tableGrid, fitCols, textWidth, TABLE_COL } from "../viewer/board-ops.js";
+import { KINDS, TURNS, SHAPES, SIDES, FIELDS, fieldOf, noField, ordered, pageOfItem, pageTree, normalize, heldBy, applyBoardOps, OpError, tableGrid, fitCols, textWidth, TABLE_COL } from "../viewer/board-ops.js";
 import { describeRefs, storeRefs, mapItemWords, cleanName, DELETED } from "../viewer/page-refs.js";
 import { boxOf, defaultSize, freeSpot, arrange, flow, sectionAt, titleRoom, union, contains, strokeBox, TITLE_SIZE } from "../viewer/board-geom.js";
 import { votesOn, itemName, byText } from "../viewer/votes.js";
@@ -56,7 +56,7 @@ sticker: name (thumbs-up, heart, star, check, question, idea, warning, fire, me.
 image, video: src (assets/... from write_file, or http), alt, poster
 stroke: d (SVG path from x, y), tool (pen, marker, highlighter), color, width
 pagecard: target, the page id it opens
-Stickies, texts and shapes also take bold, italic, underline, align (left, center, right), list (bullet, number) and link (an address). Words can mention a page: @Page name (page <id>).
+Stickies, texts and shapes also take bold, italic, underline, align (left, center, right), list (bullet, number) and link (an address). update_items with kind turns one into another in place, its arrows and comments kept. Words can mention a page: @Page name (page <id>).
 Colours: yellow, orange, pink, green, blue, purple, grey, white for fill (transparent too); ink, terracotta, blue, green, purple for color; any CSS name (red) or #hex for both.
 Without x, y an item is placed clear of what is there; with section (an id or a ref) inside that section. ref names an item within this call, for connectors and section.`;
 
@@ -196,7 +196,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
     for (const [k, v] of Object.entries(src)) {
       if (["ref", "id", "kind", "section", "from", "to", "page"].includes(k) || v === undefined) continue;
       const f = k === "type" && kind !== "shape" ? "kind" : fieldOf(kind, k);
-      if (f === "kind") { if (v !== kind) throw new ToolError(`${where}: it is a ${kind}, and type says ${JSON.stringify(v)}; ${src.id ? "an item's kind can't change" : "give kind alone"}`); continue; }
+      if (f === "kind") { if (v !== kind) throw new ToolError(`${where}: it is a ${kind}, and type says ${JSON.stringify(v)}; ${src.id ? "kind turns a sticky, shape or text into another" : "give kind alone"}`); continue; }
       if (!f || ["author", "parent"].includes(k)) throw new ToolError(`${where}: ${k === "parent" ? "use section" : noField(kind, k)}`);
       it[f] = f === "rows" && Array.isArray(v) ? v.map((r) => (Array.isArray(r) ? r.map((c) => (c == null ? "" : String(c))) : r)) : v;
     }
@@ -574,8 +574,10 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (!src || typeof src.id !== "string") throw new ToolError("each item needs its id");
         const it = b.items[src.id];
         if (!it) throw new ToolError(`no item ${JSON.stringify(src.id)}`);
-        if (src.kind != null && src.kind !== it.kind) throw new ToolError(`${src.id} is a ${it.kind}; an item's kind can't change: remove it and add a ${src.kind}`);
-        const set = fieldsOf(src, it.kind, b, src.id);
+        const kind = src.kind ?? it.kind;
+        if (kind !== it.kind && !(TURNS.includes(kind) && TURNS.includes(it.kind))) throw new ToolError(`${src.id} is a ${it.kind}; only a ${TURNS.join(", a ")} turn into each other: remove it and add a ${kind}`);
+        const set = fieldsOf(src, kind, b, src.id);
+        if (kind !== it.kind) set.kind = kind;
         if (src.page !== undefined) set.page = pageFor(b, src.page ?? "none");
         if (src.section !== undefined) set.parent = src.section;
         for (const k of ["from", "to"]) if (src[k] !== undefined) { if (it.kind !== "connector") throw new ToolError(`${src.id}: ${noField(it.kind, k)}`); set[k] = endOf(src[k], new Map(), b, k); }

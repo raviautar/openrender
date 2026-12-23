@@ -11,6 +11,7 @@ import { applyBoardOps, invertBoardOps, emptyBoard, pasteOps, tableGrid, fitCols
 import { route, layConnectors, midpoint, boxOf } from "../viewer/board-geom.js";
 import { boardSvg } from "../lib/board-svg.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { undoOf } from "../viewer/board-undo.js";
 
 let S, T;
 before(async () => {
@@ -98,7 +99,7 @@ test("a field a kind doesn't have is refused, with what to use", async () => {
   await no("add_items", { id, items: [{ kind: "sticky", text: "ok" }, { kind: "sticky", words: "x" }] }, /item 2: a sticky has no field "words"\. It has .*text/);
   await no("whiteboard_ops", { id, ops: [{ op: "item.update", id: k, set: { rows: [["a"]] } }] }, /op 1 \(item\.update\): a sticky has no field "rows"/);
   await no("whiteboard_ops", { id, ops: [{ op: "item.add", item: { kind: "sticky", x: 0, y: 0, w: 9, h: 9, text: "", zindex: 3 } }] }, /no field "zindex"/);
-  await no("update_items", { id, items: [{ id: k, kind: "shape" }] }, /kind can't change/);
+  await no("update_items", { id, items: [{ id: s, kind: "sticky" }] }, /is a section; only a sticky, a shape, a text turn into each other/);
   assert.equal(Object.keys(raw(id).items).length, 3, "nothing of it landed");
   // The other size name is taken as meant.
   await ok("update_items", { id, items: [{ id: s, textSize: 24 }, { id: t, textSize: 18 }] });
@@ -306,4 +307,24 @@ test("turn_into tells an agent that what was left out is only in its answer, and
   assert.match(r.tell, /the new one doesn't say it/);
   assert.doesNotMatch(S.app.docs.readTab(r.id, null).markdown, /Not in this doc|star/);
   assert.match((await ok("turn_into", { id, to: "slides" })).tell, /also on a skipped slide at the end/);
+});
+
+test("a sticky, a shape and a text turn into each other in place: the id, its arrows, its words and colour stay; undo takes it back whole", async () => {
+  const id = await board();
+  const r = await ok("add_items", { id, items: [{ kind: "sticky", text: "Drop off", fill: "blue", size: 20, rot: 3, ref: "a" }, { kind: "text", text: "Fix\nTest", ref: "b" }, { kind: "connector", from: "a", to: "b" }] });
+  const [a, b2, k] = r.added.map((x) => x.id);
+  await ok("update_items", { id, items: [{ id: a, kind: "shape", shape: "diamond" }, { id: b2, kind: "sticky" }] });
+  const its = raw(id).items;
+  assert.deepEqual({ ...its[a], x: 0, y: 0 }, { kind: "shape", shape: "diamond", x: 0, y: 0, w: 180, h: 180, text: "Drop off", fill: "blue", textSize: 20, author: its[a].author, page: its[a].page });
+  assert.equal(its[b2].kind, "sticky");
+  assert.ok(its[b2].w === 180 && its[b2].h >= 180, "a text turns into a square sticky: " + JSON.stringify(its[b2]));
+  assert.deepEqual([its[k].from.item, its[k].to.item], [a, b2], "the arrow still joins them");
+  // A section doesn't turn, and nor does a locked sticky.
+  await ok("update_items", { id, items: [{ id: b2, locked: true }] });
+  await no("update_items", { id, items: [{ id: b2, kind: "text" }] }, /locked/);
+  // Undo, as the page does it: the shape is the sticky it was, rot and all.
+  const before = { ...emptyBoard(), items: { a: { kind: "sticky", page: "p1", x: 0, y: 0, w: 180, h: 180, text: "x", rot: 3, size: 20 } }, order: ["a"] };
+  const after = applyBoardOps(before, [{ op: "item.update", id: "a", set: { kind: "shape" } }]).board;
+  assert.deepEqual(after.items.a, { kind: "shape", page: "p1", x: 0, y: 0, w: 180, h: 180, text: "x", textSize: 20, shape: "rect" });
+  assert.deepEqual(applyBoardOps(after, [undoOf(before, after)]).board.items.a, before.items.a);
 });
