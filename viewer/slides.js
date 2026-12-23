@@ -24,6 +24,7 @@ import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
+import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -188,7 +189,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   strip.append(stripList);
   const notesBox = el("div", { id: "slide-notes" });
   const notesTa = el("textarea", { "aria-label": "Speaker notes", placeholder: "Speaker notes. Never shown on the slide.", spellcheck: "true", maxlength: MAX_NOTES });
-  notesBox.append(notesTa);
+  // A quiet line over the notes when the slide's words changed since they were made (viewer/slide-said.js).
+  const notesSaid = el("div", { class: "notes-changed", role: "status", hidden: "" });
+  notesBox.append(notesSaid, notesTa);
   const grid = el("div", { id: "slide-grid", hidden: "" });
   const layoutBar = el("div", { id: "layout-bar", hidden: "" });
   // In the page as it reads: the strip, the slide, its notes.
@@ -796,7 +799,40 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (document.activeElement === notesTa && notesFor === s?.id) return;
     notesFor = s?.id ?? null;
     notesTa.value = s?.notes || "";
+    sayChanged(s);
   }
+  // Notes made from a doc that no longer say what the slide says: told, quietly, with one click to take the new words
+  // in. Notes somebody typed in are never written over: the new words go at their end.
+  let saidFor = null;
+  async function sayChanged(s) {
+    const ask = saidFor = {};
+    const html = s?.notesFrom && !readOnly ? await textOf(s.file).catch(() => null) : null;
+    if (ask !== saidFor) return;
+    const c = s && html != null && current()?.id === s.id ? notesChanged(s, html) : null;
+    notesSaid.hidden = !c;
+    if (!c) { notesSaid.replaceChildren(); return; }
+    const q = (t) => `“${t.length > 60 ? t.slice(0, 59).trimEnd() + "…" : t}”`;
+    const more = (n) => (n > 1 ? ` and ${n - 1} more` : "");
+    const line = !c.typed ? "The slide changed since these notes were made."
+      : c.added.length ? `New on the slide since these notes: ${q(c.added[0])}${more(c.added.length)}.`
+      : `${q(c.gone[0])}${more(c.gone.length)} ${c.gone.length > 1 ? "aren't" : "isn't"} on the slide any more.`;
+    const take = !c.typed ? "Take the new words in" : c.added.length ? "Add to the notes" : null;
+    notesSaid.innerHTML = `<span>${esc(line)}</span>${take ? `<button type="button" class="text-btn" data-do="take">${esc(take)}</button>` : ""}<button type="button" class="text-btn" data-do="keep">Keep the notes</button>`;
+    notesSaid.dataset.slide = s.id;
+  }
+  notesSaid.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-do]");
+    const s = b && slides().find((x) => x.id === notesSaid.dataset.slide);
+    if (!s) return;
+    const take = b.dataset.do === "take";
+    await run(async () => {
+      const html = await textOf(s.file, { fresh: true });
+      if (!notesChanged(s, html)) return [];
+      return [{ op: "slide.update", slide: s.id, ...(take ? takeNewWords(s, html) : keepNotes(s, html)) }];
+    }, take ? "Take the new words in" : "Keep the notes");
+    notesFor = null;
+    renderNotes();
+  });
   notesTa.addEventListener("input", () => {
     const s = current();
     if (!s || readOnly) return;
@@ -1151,7 +1187,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const s = slides()[indexOf(from)];
       if (!s) return null;
       const html = await textNow(s.file);
-      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
+      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.notesFrom ? { notesFrom: s.notesFrom } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
     }, "Duplicate slide", { refused: "Couldn't duplicate the slide" });
     if (j) go(indexOf(id));
   }

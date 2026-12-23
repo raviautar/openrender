@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides from a doc: the speaker notes are written as sentences to read aloud (no Markdown dashes or numbers before them; a numbered list says First, Second...). When a slide's words change afterwards, by hand or by an agent, the notes panel says so in one quiet line with one click to take the new words in; notes somebody typed are never written over, the new words go at their end, and Keep the notes leaves them as they are.
 - A doc's numbered list made into slides goes to PowerPoint as one text box with a real numbered list (and comes back in as one); before, each number and each line was a box of its own, nine on a slide of four steps. Enter on a numbered item in the deck counts on from it.
 - Decks: a PowerPoint file dropped on an open deck becomes a deck of its own, as it says; the drop did nothing at all before (an error on the page).
 - A text file renamed to .pptx is refused with one plain line, "The file list.pptx isn't a PowerPoint file. It may be another kind of file given a PowerPoint name.", instead of "this isn't a .zip file".
