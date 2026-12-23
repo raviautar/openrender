@@ -13,10 +13,11 @@ import { avatarColor, initial, face, shown, shortTime, statusOf } from "./thread
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
-import { editText } from "./sheet-format.js";
+import { editText, dateKind } from "./sheet-format.js";
 import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
+import { leadScore } from "./sheet-lead.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -200,13 +201,15 @@ export function createSide(X) {
       toast("Chart copied as a picture");
     } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
   }
-  function addChart(type, g) {
+  function addChart(type, g, { whole = false } = {}) {
     let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
     // Rows of a table picked without its header: the header comes along, for the series' names.
     if (!d.head) {
       const t = (G.sheet().tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === g.r1 - 1 && g.c1 >= tg.c1 && g.c2 <= tg.c2; });
       if (t) { g = { ...g, r1: g.r1 - 1 }; d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet()); }
     }
+    let range = rangeText(g), group;
+    ({ range, group, d } = chartPick(g, d, { lead: whole }));
     if (!type) {
       // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
       const n = d.labels.length;
@@ -214,13 +217,36 @@ export function createSide(X) {
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
     const title = autoTitle(d);
-    const out = apply([{ op: "chart.add", type, range: rangeText(g), title }]);
+    const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
     X.undoToast("Chart added");
+  }
+  // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
+  // axis (quantity, price a piece and amount); and, also of columns someone picked, thousands of rows as their sums, by the label when few labels come back
+  // again and again (a region), by month when the labels are days over more than two months.
+  function chartPick(g, d, { lead = true } = {}) {
+    let range = rangeText(g), group;
+    if (lead && d.labelCol && d.series.length > 1) {
+      const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit }));
+      const best = Math.max(...scores), keep = d.series.filter((_, i) => scores[i] === best);
+      if (keep.length < d.series.length) {
+        const first = d.vecs[0], cols = [first.k, ...keep.map((s) => s.col)];
+        range = cols.map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(",");
+      }
+    }
+    if (d.labelCol && d.labels.length > 40) {
+      const first = d.vecs[0], days = [];
+      for (let r = g.r1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, first.k); if (typeof sh.value === "number" && dateKind(sh.fmt) === "date") days.push(sh.value); }
+      const distinct = new Set(d.labels).size;
+      if (days.length > d.labels.length / 2 && Math.max(...days) - Math.min(...days) > 62) group = "month";
+      else if (distinct <= 30 && distinct * 3 <= d.labels.length) group = "label";
+    }
+    const d2 = range !== rangeText(g) || group ? chartData(G.engine, G.sid, { range, ...(group ? { group } : {}) }, null, G.sheet()) : d;
+    return { range, group, d: d2.series.length ? d2 : d };
   }
   // the chart's settings: type, range, title, legend, stacked, hidden rows
   const STACKS = ["bar", "column", "stacked", "area"];
@@ -234,6 +260,7 @@ export function createSide(X) {
       <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${{ bar: "Column", stacked: "Stacked column", column: "Bar" }[t] || CHART_LABELS[t]}</option>`).join("")}</select></label>
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
+      <label>Rows<select name="group"><option value="" ${!ch.group ? "selected" : ""}>Each row</option><option value="label" ${ch.group === "label" ? "selected" : ""}>Summed by label</option><option value="month" ${ch.group === "month" ? "selected" : ""}>Summed by month</option></select></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
       <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
       <label class="ck"><input type="checkbox" name="hidden" ${ch.hidden ? "checked" : ""}>Show hidden rows and columns</label>`;
@@ -244,6 +271,7 @@ export function createSide(X) {
       if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
+      if (n === "group") set({ group: e.target.value || null });
       if (n === "legend") set({ legend: e.target.checked });
       if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
       if (n === "hidden") set({ hidden: e.target.checked });
