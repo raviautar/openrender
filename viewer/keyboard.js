@@ -37,6 +37,9 @@ const inText = (t) => !!t?.closest?.("input:not([type=checkbox]):not([type=radio
 export function initKeyboard(host) {
   const { stage, kind } = host;
   stage.setAttribute("role", "application");
+  // What a screen reader says after the stage's name, so landing on it with Tab says how to get about in it.
+  const HOW = { design: "artboard or note", whiteboard: "section or item" };
+  if (HOW[kind] && !stage.hasAttribute("aria-description")) stage.setAttribute("aria-description", `Tab goes from one ${HOW[kind]} to the next, Return goes into it, Shift+Return comes back out. Question mark lists every key.`);
   const all = (root, s) => [...root.querySelectorAll(s)];
 
   // ---------- areas
