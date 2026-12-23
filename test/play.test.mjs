@@ -444,3 +444,86 @@ test("the presenter window is offered on a computer and a tablet, not on a phone
   globalThis.screen = { width: 1440, height: 500 };
   assert.equal(P.canPresenterView(), true);
 });
+
+test("the presenter window's Rehearse: off until pressed; then each slide's time against its aim and the total, kept for next time", async () => {
+  const w = show({ drawMs: 1 });
+  const room = play({ mode: "presenter" });
+  await until(() => w.count() === "1 / 5");
+  const main = w.doc.createElement("div");
+  main.id = "presenter";
+  w.doc.body.append(main);
+  globalThis.location = { search: "?id=x&slide=a" };
+  const kept = new Map();
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const was = { fetch: globalThis.fetch, setInterval: globalThis.setInterval, now: Date.now };
+  let t = 1e12;
+  Date.now = () => t;
+  const aims = deckSlides.map((s, i) => ({ ...s, notes: i === 0 ? "[About 1 minute]\nHello." : s.notes }));
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ deck: { slides: aims }, w: 1920, h: 1080 }) });
+  globalThis.setInterval = () => 0;
+  try {
+    await P.startPresenter();
+    await until(() => w.$(".pr-count").textContent === "Slide 1 of 5");
+    const strip = w.$(".pr-rh"), btn = w.$('#presenter [data-a="rehearse"]');
+    assert.equal(strip.hidden, true, "off until asked for");
+    w.click(btn);
+    assert.equal(btn.getAttribute("aria-pressed"), "true");
+    assert.equal(strip.hidden, false);
+    t += 80000;
+    w.click(w.$('#presenter [data-a="next"]'));
+    t += 30000;
+    w.click(w.$('#presenter [data-a="times"]'));
+    assert.match(strip.textContent, /This slide 0:30/);
+    assert.match(strip.textContent, /Total 1:50/);
+    assert.match(w.$(".pr-rh-times").textContent, /1\s*1:00\s*1:20/, "slide 1: aimed at 1:00, took 1:20");
+    assert.ok(w.$(".pr-rh-times td.over"), "slide 1 ran over");
+    w.click(btn);
+    assert.equal(strip.hidden, true);
+    const runs = JSON.parse(kept.get("oa-rehearse-x")).runs;
+    assert.deepEqual(Object.values(runs[0].slides), [80000, 30000]);
+    // The next run shows the last one's time on each slide.
+    w.click(btn);
+    t += 5000;
+    w.click(w.$('#presenter [data-a="prev"]'));
+    assert.match(strip.textContent, /last time 1:20/);
+  } finally { Object.assign(globalThis, { fetch: was.fetch, setInterval: was.setInterval }); Date.now = was.now; delete globalThis.localStorage; room.close(); }
+});
+
+test("a reload of the room's window: the tab knows it was presenting and where, rejoins the presenter window (no new one), and the presenter window says when the room stops answering", async () => {
+  const w = show({ drawMs: 1 });
+  const kept = new Map();
+  globalThis.sessionStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  try {
+    const room = play({ mode: "presenter" });
+    await until(() => w.count() === "1 / 5");
+    assert.equal(w.opened.length, 1);
+    const main = w.doc.createElement("div");
+    main.id = "presenter";
+    w.doc.body.append(main);
+    globalThis.location = { search: "?id=x&slide=a" };
+    const was = { fetch: globalThis.fetch, setInterval: globalThis.setInterval };
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ deck: { slides: deckSlides }, w: 1920, h: 1080 }) });
+    globalThis.setInterval = () => 0;
+    await P.startPresenter();
+    Object.assign(globalThis, was);
+    w.click(w.$('#presenter [data-a="next"]'));
+    w.click(w.$('#presenter [data-a="next"]'));
+    await until(() => room.index === 2);
+    assert.deepEqual(P.presentingAfterReload("x"), { mode: "presenter", slide: "c", notes: false });
+    // The room's window is gone without a word (a reload): the next move isn't answered, and that is said.
+    const lost = w.$(".pr-lost");
+    assert.equal(lost.hidden, true);
+    for (const c of [...channels]) if (c.said.some((m) => m.type === "at")) channels.delete(c);
+    w.click(w.$('#presenter [data-a="next"]'));
+    await until(() => !lost.hidden, 6000);
+    assert.match(lost.textContent, /isn't following/);
+    // Back after the reload: no second presenter window; it goes where the presenter window is, and the warning goes.
+    const back = play({ mode: "presenter", start: "c", rejoin: true });
+    assert.equal(w.opened.length, 1, "no new presenter window");
+    await until(() => back.index === 3);
+    await until(() => lost.hidden);
+    // Ended from the room: nothing is kept, a reload opens the editor.
+    back.close();
+    assert.equal(P.presentingAfterReload("x"), null);
+  } finally { delete globalThis.sessionStorage; }
+});

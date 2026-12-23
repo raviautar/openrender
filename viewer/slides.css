@@ -309,6 +309,25 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
 }
 .pr-btn:hover { background: #1f2330; }
 .pr-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pr-btn.quiet { color: #aeb4c2; }
+.pr-lost { margin: 0; padding: 8px 16px; background: #4a2a12; color: #ffd9b8; font-size: 13.5px; }
+.pr-lost[hidden] { display: none; }
+.pr-btn[aria-pressed="true"], .pr-btn[aria-expanded="true"] { background: #262b38; color: #e8eaf0; }
+/* rehearsing: one small line under the bar, the times of each slide under it when asked */
+.pr-rh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 6px 16px; border-bottom: 1px solid #23262f; font-size: 13px; color: #aeb4c2; font-variant-numeric: tabular-nums; }
+.pr-rh[hidden] { display: none; }
+.pr-rh b { color: #e8eaf0; font-weight: 600; }
+.pr-rh em { font-style: normal; color: #f3a26b; margin-left: 4px; }
+.pr-rh .grow { flex: 1; }
+.pr-rh .pr-btn { height: 26px; padding: 0 8px; font-size: 12.5px; }
+.pr-rh input { width: 46px; height: 24px; padding: 0 4px; border: 1px solid #343846; border-radius: 6px; background: #151821; color: #e8eaf0; font: inherit; text-align: right; }
+.pr-rh-times { flex-basis: 100%; max-height: 30vh; overflow: auto; }
+.pr-rh-times table { border-collapse: collapse; font-size: 12.5px; }
+.pr-rh-times th, .pr-rh-times td { padding: 2px 14px 2px 0; text-align: right; font-weight: 400; }
+.pr-rh-times th { color: #7d8496; }
+.pr-rh-times tr.at td { color: #e8eaf0; }
+.pr-rh-times tr.sum td { border-top: 1px solid #343846; color: #e8eaf0; }
+.pr-rh-times td.over { color: #f3a26b; }
 .pr-main { flex: 1; display: grid; grid-template-columns: 1.6fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 20px; padding: 18px; min-height: 0; }
 .pr-cur, .pr-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .pr-label { color: #9aa1b2; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }

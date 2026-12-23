@@ -17,7 +17,7 @@ import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
 import { cutTo } from "./comment-area.js";
-import { openPlayer, composing, canFullScreen, canPresenterView } from "./present.js";
+import { openPlayer, composing, canFullScreen, canPresenterView, presentingAfterReload } from "./present.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
@@ -42,6 +42,9 @@ const READ_AGAIN_MS = 2500;      // the same, when this page knows the text from
 export const hooks = {};
 
 export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
+  // Reloaded while it presented: black over the page until the slides are back, so the room never sees the editor.
+  const cover = presentingAfterReload(A.id) ? document.body.appendChild(Object.assign(document.createElement("div"), { className: "player pl-cover" })) : null;
+  if (cover) setTimeout(() => cover.remove(), 8000);
   noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   const stage = $("#stage"), world = $("#world"), overlay = $("#overlay");
   document.body.classList.add("slides-mode");
@@ -1780,7 +1783,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   // ---------- presenting
 
-  function present({ mode = "full", from = S.cur } = {}) {
+  function present({ mode = "full", from = S.cur, rejoin = false } = {}) {
     if (!slides().length) { toast("Add a slide first"); return; }
     // The words just typed on a slide are written first; the show opens at once (full screen needs the click).
     const saved = finishTyping();
@@ -1790,7 +1793,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     openPlayer({
       saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
-      notes: pref("oa-present-notes", "off") === "on",
+      notes: pref("oa-present-notes", "off") === "on", rejoin,
       onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
     });
   }
@@ -1919,6 +1922,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const i = m ? indexOf(m[1]) : -1;
     if (i >= 0) S.cur = i;
     if (back.saved) toast("Saved what was left from your last visit");
+    // This tab was presenting when it reloaded: back to the slides, not the editor (full screen needs a press: the pill has it).
+    const was = presentingAfterReload(A.id);
+    if (was && indexOf(was.slide) >= 0) setTimeout(() => { present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter" }); cover?.remove(); }, 0);
+    else cover?.remove();
     lose(refusedOps);
     const other = back.refused.length - htmlOps(refusedOps).length;
     if (other > 0) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused.at(-1))}`, { error: true, ms: 8000 });

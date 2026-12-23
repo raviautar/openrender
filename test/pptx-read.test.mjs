@@ -91,10 +91,12 @@ test("a deck's section slides make its sections, and what differs is told with t
   const d = readPptx(deck([on(1, "Opening"), on(2, "Where we stand"), on(1, "Highlights"), on(2, "The new depot"), on(1, "Layout")], files));
   assert.deepEqual(d.sections, [{ id: "sec-1", name: "Where we stand" }, { id: "sec-2", name: "The new depot" }]);
   assert.deepEqual(d.slides.map((s) => s.section || null), [null, "sec-1", "sec-1", "sec-2", "sec-2"], "before the first section slide: in none");
+  assert.deepEqual(d.sectionsMade, d.sections, "said to be made here, not the file's (a PowerPoint made of it again leaves them out)");
   assert.deepEqual(d.report, [{ text: "It uses Calibri; a computer without it shows a similar font", slides: ["s1"] }]);
   // a file with sections of its own keeps those
   const own = `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p14:section name="All of it" id="{1}"><p14:sldIdLst><p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst>`;
   assert.deepEqual(readPptx(deck([on(1, "Opening"), on(2, "Where we stand")], files, { pres: own })).sections.map((x) => x.name), ["All of it"]);
+  assert.equal(readPptx(deck([on(1, "Opening"), on(2, "Where we stand")], files, { pres: own })).sectionsMade, undefined, "the file's own are not made here");
   // what is left out says the slide it is on, by its id
   assert.deepEqual(readPptx(every).report[0], { text: "A radar chart isn't drawn: OpenRender has no radar chart", slides: ["s6"] }, "left out comes first");
 });

@@ -7,6 +7,7 @@
 // in a window of its own and drives this one, over a BroadcastChannel named for the deck.
 
 import { icon, esc } from "./ui.js";
+import { rehearsal, plan, fmt, overBy, keep, lastRuns, savedLength, overruns } from "./rehearse.js";
 
 const enc = encodeURIComponent;
 const MS = 520;
@@ -126,7 +127,14 @@ const shownOf = (deck) => deck.slides.filter((s) => !s.skip);
 // The audience view. mode: "full" (full screen), "window" (this window), "presenter" (this window, driven by a
 // presenter window opened for it). saved: a promise that the words just typed on a slide are written; the slides load
 // after it, or after 2 s.
-export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {} }) {
+// While the room's window presents, this tab keeps that (sessionStorage): a reload of it, by mistake or a hiccup, goes back
+// to the slides (presentingAfterReload), not to the editor and its notes in front of the room. rejoin: such a return, in
+// "presenter" mode: no new presenter window, the one that is there is told and drives this one again.
+export const PRESENTING = (id) => `oa-presenting-${id}`;
+export function presentingAfterReload(id) {
+  try { const v = JSON.parse(sessionStorage.getItem(PRESENTING(id)) || "null"); return v && typeof v.slide === "string" ? v : null; } catch { return null; }
+}
+export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {}, rejoin = false }) {
   const after = saved && Promise.race([saved.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const list = shownOf(deck).length ? shownOf(deck) : deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === start));
@@ -244,6 +252,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     size();
     // Where the show is, for the presenter window: not while it is still on its way somewhere else.
     if (walk.settled) chan?.postMessage({ type: "at", slide: list[at]?.id, n: heard });
+    try { sessionStorage.setItem(PRESENTING(id), JSON.stringify({ mode, slide: list[at]?.id, notes: root.classList.contains("with-notes") })); } catch {}
   }
 
   const walk = walker({ count: list.length, at, show });
@@ -352,13 +361,15 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     chan?.postMessage({ type: "closed" });
     chan?.close();
+    try { sessionStorage.removeItem(PRESENTING(id)); } catch {}
     root.remove();
     document.body.classList.remove("presenting");
     onExit(list[at]?.id);
   }
 
   if (mode === "full" && canFullScreen()) root.requestFullscreen().catch(() => {});
-  if (mode === "presenter") {
+  if (mode === "presenter" && rejoin) chan?.postMessage({ type: "back" });
+  else if (mode === "presenter") {
     const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
     if (!win || win.closed) {
       showNotes(true);
@@ -390,8 +401,10 @@ export async function startPresenter() {
   const t0 = Date.now();
   document.title = "Presenter view";
   app.innerHTML = `<header class="pr-bar"><span class="pr-time" aria-label="Time presenting">0:00</span><span class="pr-count"></span><span class="grow"></span>
+      <button type="button" class="pr-btn quiet" data-a="rehearse" aria-pressed="false" title="Time each slide and the whole talk, and keep the run">Rehearse</button>
       <button type="button" class="pr-btn" data-a="prev">${icon("left", 16)}Previous</button><button type="button" class="pr-btn primary" data-a="next">Next${icon("right", 16)}</button>
       <button type="button" class="pr-btn" data-a="end">End</button></header>
+    <div class="pr-rh" hidden></div>
     <main class="pr-main"><section class="pr-cur"><div class="pr-label">This slide</div><div class="pr-frame" data-k="cur"></div></section>
       <aside class="pr-side"><div class="pr-label">Next</div><div class="pr-frame small" data-k="next"></div><div class="pr-label">Notes</div><div class="pr-notes"></div></aside></main>`;
   const chan = new BroadcastChannel(`oa-present-${id}`);
@@ -424,11 +437,76 @@ export async function startPresenter() {
     app.querySelector(".pr-notes").innerHTML = n ? esc(n).replace(/\n/g, "<br>") : '<span class="faint">No notes for this slide.</span>';
   }
   addEventListener("resize", () => { for (const b of Object.values(boxes)) { const f = b.querySelector("iframe"); if (f) fitFrame(b, f); } });
-  let sent = 0;
-  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); };
+  let sent = 0, heardAt = 0, lost = null;
+  // The room's window answers every move; when it doesn't, it is said here (it was closed, or reloaded and not back).
+  const lostLine = document.createElement("p");
+  lostLine.className = "pr-lost";
+  lostLine.setAttribute("role", "alert");
+  lostLine.hidden = true;
+  lostLine.textContent = "The room's window isn't following. Look at it: if it shows the editor, press Present there again.";
+  app.querySelector(".pr-bar").after(lostLine);
+  const watch = () => { clearTimeout(lost); const n = sent; lost = setTimeout(() => { if (heardAt < n) lostLine.hidden = false; }, 3000); };
+  const go = (i) => { at = Math.max(0, Math.min(list.length - 1, i)); render(); rh?.at(list[at]?.id); paintRh(); chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); watch(); };
+
+  // ---------- rehearsing (viewer/rehearse.js): off until asked for; each run kept in this browser
+  const store = (() => { try { return localStorage; } catch { return { getItem: () => null, setItem() {} }; } })();
+  const strip = app.querySelector(".pr-rh"), rhBtn = app.querySelector('[data-a="rehearse"]');
+  let rh = null, rhTimer = null, saved = 0, showTimes = false;
+  const lengthNow = () => savedLength(store, id) ?? plan(list).total;
+  const last = () => lastRuns(store, id).find((r) => r.at !== rh?.run().at && r.total > 10000) || null;
+  const save = () => { if (rh) { const r = rh.run(); if (r.total > 10000) keep(store, id, r); saved = Date.now(); } };
+  function startRh() {
+    rh = rehearsal({ length: lengthNow() });
+    rh.at(list[at]?.id);
+    rhBtn.setAttribute("aria-pressed", "true");
+    const len = lengthNow();
+    strip.innerHTML = `<span class="pr-rh-slide">This slide <b data-k="slide">0:00</b><span data-k="aim"></span><em data-k="sover"></em><span class="faint" data-k="last"></span></span>
+      <span class="pr-rh-total">Total <b data-k="total">0:00</b> of <input type="number" min="1" max="240" step="1" value="${len ? Math.round(len / 60000) : ""}" placeholder="?" aria-label="How long the talk should be, in minutes"> min<em data-k="tover"></em></span>
+      <span class="grow"></span><button type="button" class="pr-btn quiet" data-a="times" aria-expanded="false">Times</button><button type="button" class="pr-btn quiet" data-a="again">Start over</button>
+      <div class="pr-rh-times" hidden></div>`;
+    strip.querySelector("input").addEventListener("change", (e) => { const m = Number(e.target.value); rh.setLength(m > 0 ? Math.round(m * 60000) : null); save(); paintRh(); });
+    strip.querySelector("input").addEventListener("keydown", (e) => e.stopPropagation());
+    strip.hidden = false;
+    rhTimer = setInterval(() => { paintRh(); if (Date.now() - saved > 5000) save(); }, 1000);
+    paintRh();
+    fitAll();
+  }
+  function stopRh() {
+    save();
+    clearInterval(rhTimer);
+    rh = null;
+    rhBtn.setAttribute("aria-pressed", "false");
+    strip.hidden = true;
+    strip.innerHTML = "";
+    fitAll();
+  }
+  function paintRh() {
+    if (!rh || strip.hidden) return;
+    const r = rh.run(), length = r.length, { aims } = plan(list, length), sid = list[at]?.id, prev = last();
+    const q = (k) => strip.querySelector(`[data-k="${k}"]`);
+    q("slide").textContent = fmt(rh.spent(sid));
+    q("aim").textContent = aims[sid] != null ? ` of ${fmt(aims[sid])}` : "";
+    q("sover").textContent = overBy(rh.spent(sid), aims[sid]) ? ` ${overBy(rh.spent(sid), aims[sid])}` : "";
+    q("last").textContent = prev?.slides?.[sid] ? ` · last time ${fmt(prev.slides[sid])}` : "";
+    q("total").textContent = fmt(rh.total());
+    q("tover").textContent = overBy(rh.total(), length) ? ` ${overBy(rh.total(), length)}` : "";
+    const t = strip.querySelector(".pr-rh-times");
+    t.hidden = !showTimes;
+    if (showTimes) {
+      const over = new Set(overruns(r, aims, list.map((s) => s.id)).map((x) => x.id)), wasOver = new Set(prev ? overruns(prev, aims, list.map((s) => s.id)).map((x) => x.id) : []);
+      t.innerHTML = `<table><tr><th>Slide</th><th>Aim</th><th>Now</th>${prev ? "<th>Last time</th>" : ""}</tr>${list.map((s, i) => `<tr${i === at ? ' class="at"' : ""}><td>${i + 1}</td><td>${aims[s.id] != null ? fmt(aims[s.id]) : "–"}</td><td${over.has(s.id) ? ' class="over"' : ""}>${r.slides[s.id] || (i === at) ? fmt(i === at ? rh.spent(s.id) : r.slides[s.id]) : "–"}</td>${prev ? `<td${wasOver.has(s.id) ? ' class="over"' : ""}>${prev.slides[s.id] ? fmt(prev.slides[s.id]) : "–"}</td>` : ""}</tr>`).join("")}
+        <tr class="sum"><td>All</td><td>${length != null ? fmt(length) : "–"}</td><td>${fmt(rh.total())}</td>${prev ? `<td>${fmt(prev.total)}</td>` : ""}</tr></table>`;
+    }
+  }
+  const fitAll = () => { for (const b of Object.values(boxes)) { const f = b.querySelector("iframe"); if (f) fitFrame(b, f); } };
+  addEventListener("pagehide", save);
+
   app.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
-    if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { chan.postMessage({ type: "end" }); window.close(); }
+    if (a === "prev") go(at - 1); else if (a === "next") go(at + 1); else if (a === "end") { save(); chan.postMessage({ type: "end" }); window.close(); }
+    else if (a === "rehearse") (rh ? stopRh() : startRh());
+    else if (a === "again") { save(); stopRh(); startRh(); }
+    else if (a === "times") { showTimes = !showTimes; e.target.closest("[data-a]").setAttribute("aria-expanded", String(showTimes)); paintRh(); }
   });
   addEventListener("keydown", (e) => {
     if (composing(e)) return;
@@ -440,6 +518,9 @@ export async function startPresenter() {
     const m = ev.data || {};
     // The slides the room goes through, its notes too: the deck may have changed since it began.
     if (m.type === "slides" && m.slides?.length) { const id = list[at]?.id; list = m.slides; at = Math.max(0, list.findIndex((s) => s.id === id)); render(); }
+    if (m.type === "at") { heardAt = Math.max(heardAt, m.n || 0); if (m.n >= sent) lostLine.hidden = true; }
+    // The room's window came back after a reload: it goes where this one is.
+    if (m.type === "back") { lostLine.hidden = true; chan.postMessage({ type: "go", slide: list[at]?.id, n: ++sent }); watch(); }
     // Said before it heard the last press here: not where it is going.
     const i = m.type === "at" && m.n >= sent ? list.findIndex((s) => s.id === m.slide) : -1;
     if (i >= 0 && i !== at) { at = i; render(); }
