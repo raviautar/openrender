@@ -14,7 +14,7 @@ import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText } from "./sheet-format.js";
-import { toDelimited } from "./sheet-io.js";
+import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
 
@@ -690,7 +690,7 @@ export function createSide(X) {
     const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
     // the file goes without the page's words, so its totals count the rows in it
     const E = X.whose.list().length ? createEngine(asViewed(G.model, G.sid, G.sheet().mine)) : G.engine;
-    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => E.show(G.sid, r, c).text)));
+    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => { const sh = E.show(G.sid, r, c); return csvDay(sh) ?? sh.text; })));
     const clean = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_"), name = `${clean(X.A.title || "Spreadsheet").slice(0, 120)} - ${clean(X.sheetName())} - ${clean(seen.name)}.csv`, a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" })); a.download = name;
     document.body.append(a); a.click(); a.remove();
