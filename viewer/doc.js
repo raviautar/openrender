@@ -21,7 +21,7 @@ import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
-import { detailsItems } from "./details.js";
+import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
 import { saveName, withName } from "./names.js";
 
@@ -1094,7 +1094,8 @@ export async function startDoc(A, ctx) {
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
-      { label: "Export", icon: "download", onSelect: () => side.openExport(H.info || {}) },
+      { label: "Export", icon: "download", items: side.exportItems(H.info || {}) },
+      ...[handoffItem(A)].filter(Boolean),
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), disabled: !E.canUndo, onSelect: () => E.undo() },

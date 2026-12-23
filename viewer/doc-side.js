@@ -1488,6 +1488,33 @@ export function initDocSide(ctx) {
     return /^(en-US|en-CA|es-US|es-MX|fr-CA|en-PH)$/i.test(navigator.language || "") ? "letter" : "a4";
   }
 
+  // The file made and downloaded: this tab (all: every tab) on this paper. True once it is saved.
+  async function download(f, { all = false, paper = paperOf() } = {}) {
+    await ctx.flush?.();
+    const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
+    try {
+      const res = await fetchExport(base, f, all ? null : ctx.tab(), { paper });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
+      const cd = res.headers.get("content-disposition") || "";
+      const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+      const name = m ? decodeURIComponent(m[1]) : `document.${f}`;
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      busy.remove();
+      if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}`);
+      return true;
+    } catch (er) { busy.remove(); toast(`Couldn't export it: ${er.message}`, { error: true }); return false; }
+  }
+  // Export in the title menu, as a deck's and a sheet's: each kind of file at once, and the window for the paper and tabs.
+  function exportItems(info) {
+    const one = (f, label, ok = true) => ({ label, disabled: !ok, ...(ok ? {} : { hint: "needs Chrome" }), onSelect: () => download(f) });
+    return [
+      one("docx", "Word (.docx)"), one("pdf", "PDF", !!info.export), one("md", "Markdown (.md)"), one("html", "HTML"), one("txt", "Plain text"),
+      "-", { label: ctx.tabs().length > 1 ? "Paper, every tab…" : "Paper…", onSelect: () => openExport(info) },
+    ];
+  }
   async function openExport(info) {
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
@@ -1511,23 +1538,7 @@ export function initDocSide(ctx) {
     d.querySelector(".dx-all")?.addEventListener("click", (e) => { all = !all; e.target.textContent = all ? "Export only this tab" : "Export every tab"; d.querySelector(".dx-foot").firstChild.textContent = all ? "Exports every tab. " : `Exports “${ctx.tabTitle()}”. `; });
     for (const b of d.querySelectorAll(".dx-row")) {
       b.addEventListener("click", async () => {
-        const f = b.dataset.f;
-        await ctx.flush?.();
-        const busy = toast(f === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
-        try {
-          const res = await fetchExport(base, f, all ? null : ctx.tab(), { paper: d.querySelector('input[name="dx-paper"]:checked')?.value || paperOf() });
-          if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
-          const cd = res.headers.get("content-disposition") || "";
-          const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
-          const name = m ? decodeURIComponent(m[1]) : `document.${f}`;
-          const url = URL.createObjectURL(await res.blob());
-          const a = document.createElement("a");
-          a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 4000);
-          busy.remove();
-          if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:")) toast(`Exported ${name}`);
-          d.close();
-        } catch (er) { busy.remove(); toast(`Couldn't export it: ${er.message}`, { error: true }); }
+        if (await download(b.dataset.f, { all, paper: d.querySelector('input[name="dx-paper"]:checked')?.value || paperOf() })) d.close();
       });
     }
     d.showModal();
@@ -1541,7 +1552,7 @@ export function initDocSide(ctx) {
     onSuggestTyped() { decorate(); },
     onSuggestCompose(sel, text) { onSuggestInput({ inputType: "insertText", data: text, preventDefault() {} }, sel); },
     flushSuggestions, keep, get unsent() { return S.sync.size + sending.size + S.gone.size > 0 || S.items.some((s) => s.refused); },
-    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, paperOf,
+    retry() { if (S.sync.size || S.gone.size) later(0); }, people, suggestReplace, openPanel, closePanel, openHistory, loadHistory, openExport, exportItems, paperOf,
     caretMoved, setHideMargin(v) { S.hideMargin = v; refresh(); },
     get panelKind() { return S.panel?.kind || null; },
   };
