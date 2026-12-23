@@ -147,3 +147,8 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
   .al-mark { outline-color: var(--agent); animation: none !important; }
   .al-box { animation: none; }
 }
+
+/* an animation: above its tool bar and timeline, whose names are at the left; played full size, above the tool bar */
+body.is-motion .al-card { bottom: calc(clamp(150px, 32vh, 300px) + 44px + 12px); }
+body.is-motion.mo-filled .al-card { bottom: 60px; }
+@media (max-width: 640px) { body.is-motion .al-card { bottom: calc(136px + 56px + 10px + env(safe-area-inset-bottom)); } }
