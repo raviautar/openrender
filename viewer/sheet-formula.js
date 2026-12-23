@@ -442,6 +442,40 @@ export function shiftFormula(text, { sheet, axis, at, count, to = null, here }) 
   });
 }
 
+// A run of shifts of one kind at once (viewer/sheet-ops.js shiftRun), the same as one block at a time: marks, sorted, are
+// the rows (or columns) taken out, or with put where the new ones are after. index(i): where i goes; null when it went.
+export function runIndex(marks, put = false) {
+  const count = (list, x, orEqual) => { let lo = 0, hi = list.length; while (lo < hi) { const m = (lo + hi) >> 1; if (orEqual ? list[m] <= x : list[m] < x) lo = m + 1; else hi = m; } return lo; };
+  if (!put) { const gone = new Set(marks); return (i) => (gone.has(i) ? null : i - count(marks, i, false)); }
+  const before = marks.map((p, k) => p - k);          // a new one goes in front of what was at p - k
+  return (i) => i + count(before, i, true);
+}
+export function shiftFormulaRun(text, { sheet, axis, here, marks, put = false, index = runIndex(marks, put) }) {
+  const gone = put ? null : new Set(marks), key = axis === "rows" ? "r" : "c", max = key === "r" ? MAX_ROWS : MAX_COLS;
+  const kept = (i, step) => { while (gone.has(i)) i += step; return i; };
+  return rewriteRefs(text, (t) => {
+    const target = t.sheet != null ? t.sheet : here;
+    if (String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
+    if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;
+    const parts = t.parts.map((p) => ({ ...p }));
+    const prefix = t.sheet != null ? sheetRef(t.sheet) + "!" : "";
+    let changed = false;
+    const set = (p, i) => { if (i !== p[key]) { p[key] = i; changed = true; } };
+    if (put) {
+      for (const p of parts.length === 1 || t.kind === "cell" ? [parts[0]] : parts) if (p[key] != null) set(p, index(p[key]));
+      if (!changed) return undefined;
+      return parts.some((p) => p[key] != null && p[key] >= max) ? prefix + "#REF!" : refTokenText({ ...t, parts });
+    }
+    if (t.kind === "cell") { const i = index(parts[0][key]); if (i == null) return prefix + "#REF!"; set(parts[0], i); return changed ? refTokenText({ ...t, parts }) : undefined; }
+    const [a, b] = parts;
+    if (!b || a[key] == null || b[key] == null) return undefined;
+    const first = a[key] <= b[key] ? a : b, second = first === a ? b : a, lo = kept(first[key], 1), hi = kept(second[key], -1);
+    if (lo > hi) return prefix + "#REF!";
+    set(first, index(lo)); set(second, index(hi));
+    return changed ? refTokenText({ ...t, parts }) : undefined;
+  });
+}
+
 // A sheet renamed: formulas that name it follow.
 export function renameSheetIn(text, from, to) {
   return rewriteRefs(text, (t) => {

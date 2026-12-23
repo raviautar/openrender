@@ -25,6 +25,8 @@ const clip = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return
 const listOf = (names) => (names.length < 2 ? names[0] || "" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 // Where an agent is, from the last thing it wrote: the section of a doc, else the thing itself.
 export const whereOf = (places) => { const p = places?.at(-1); return p ? clip(p.section || p.label, 48) : ""; };
+// "is writing in the Plan section", "is writing on slide 20"
+export const writingIn = (where) => (!where ? "" : /^Slide \d+$/.test(where) ? ` on ${where.toLowerCase()}` : ` in ${where}`);
 
 // ---------- what is shown when
 
@@ -419,8 +421,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     if (v.writing) {
       const who = listOf(v.writing.names);
       sign.querySelector(".al-who").textContent = who;
-      sign.querySelector(".al-where").textContent = `${v.writing.names.length > 1 ? "are" : "is"} writing${v.writing.where ? ` in ${v.writing.where}` : ""}`;
-      sign.setAttribute("aria-label", `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing${v.writing.where ? ` in ${v.writing.where}` : ""}. Show where`);
+      sign.querySelector(".al-where").textContent = `${v.writing.names.length > 1 ? "are" : "is"} writing${writingIn(v.writing.where)}`;
+      sign.setAttribute("aria-label", `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing${writingIn(v.writing.where)}. Show where`);
       if (said.dataset.who !== who) { said.dataset.who = who; said.textContent = `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing`; }
     } else if (said.dataset.who) { said.dataset.who = ""; said.textContent = v.card ? `${nameOf(v.card.agent)} changed this: ${v.card.summary}` : ""; }
     renderCard(v);

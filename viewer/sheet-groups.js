@@ -1,6 +1,7 @@
 // OpenRender sheet page: groups of rows and columns that fold, and rows and columns dragged somewhere else by their
 // headers. The brackets of the groups stand in a strip of their own left of the row numbers and above the column letters
-// (the grid makes room for them); the button of a group is on the line before it, or after one that starts the sheet.
+// (the grid makes room for them); the button of a group is on the nearest line shown before it, or after one that
+// starts the sheet (or has only hidden lines above it).
 // Who can't edit folds for themselves.
 //
 // createGroups(X) -> {place(), items(axis): the header menu's part, startMove(h, e): true when the drag is a move}
@@ -57,8 +58,12 @@ export function createGroups(X) {
       const last = rows ? L.nRows : L.nCols, view = rows ? grid.viewSize().h : grid.viewSize().w;
       strip.innerHTML = all[axis].map(({ g, a, b, level }) => {
         if (a >= last) return "";
-        const closed = closedNow(g), before = a > 0, line = before ? a - 1 : Math.min(b + 1, last - 1), x = level * step + 2;
-        if (!size(line) && !before) return "";
+        // the button: on the nearest line shown before the group (a filter may hide the one right above), else after it
+        let line = a - 1;
+        for (let n = 0; line >= 0 && !size(line) && n < 5000; n++) line--;
+        if (line < 0) { line = Math.min(b + 1, last - 1); while (line < last - 1 && !size(line)) line++; }
+        const closed = closedNow(g), x = level * step + 2;
+        if (!size(line)) return "";
         const c = at(line) + size(line) / 2, from = at(a), to = at(Math.min(b + 1, last - 1)), gone = !size(line) || c < (line >= (rows ? L.fr : L.fc) ? edge : head) - 2 || c > view;
         const name = `${rows ? (a === b ? `row ${a + 1}` : `rows ${a + 1} to ${b + 1}`) : a === b ? `column ${colName(a)}` : `columns ${colName(a)} to ${colName(b)}`}`;
         const css = (main, len, cross, w) => (rows ? `top:${Math.round(off + main)}px;height:${Math.round(len)}px;left:${cross}px;width:${w}px` : `left:${Math.round(off + main)}px;width:${Math.round(len)}px;top:${cross}px;height:${w}px`);

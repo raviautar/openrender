@@ -13,10 +13,12 @@ import { avatarColor, initial, face, shown, shortTime, statusOf } from "./thread
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
-import { editText } from "./sheet-format.js";
-import { toDelimited } from "./sheet-io.js";
+import { editText, dateKind } from "./sheet-format.js";
+import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
+import { leadScore } from "./sheet-lead.js";
+import { paneClip } from "./sheet-grid.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -74,7 +76,9 @@ export function createSide(X) {
       if (!o) continue;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
       const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });        // a chart stays put when someone sorts for themselves
-      o.el.style.transform = `translate(${b.x + (ch.dx || 0)}px, ${b.y + (ch.dy || 0)}px)`;
+      const x = b.x + (ch.dx || 0), y = b.y + (ch.dy || 0), cut = paneClip(grid.L, p.r, p.c, x, y);
+      o.el.style.transform = `translate(${x}px, ${y}px)`;
+      o.el.style.clipPath = cut.top || cut.left ? `inset(${cut.top}px 0 0 ${cut.left}px)` : "";
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
     }
@@ -200,13 +204,15 @@ export function createSide(X) {
       toast("Chart copied as a picture");
     } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
   }
-  function addChart(type, g) {
+  function addChart(type, g, { whole = false } = {}) {
     let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
     // Rows of a table picked without its header: the header comes along, for the series' names.
     if (!d.head) {
       const t = (G.sheet().tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === g.r1 - 1 && g.c1 >= tg.c1 && g.c2 <= tg.c2; });
       if (t) { g = { ...g, r1: g.r1 - 1 }; d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet()); }
     }
+    let range = rangeText(g), group;
+    ({ range, group, d } = chartPick(g, d, { lead: whole }));
     if (!type) {
       // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
       const n = d.labels.length;
@@ -214,13 +220,36 @@ export function createSide(X) {
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
     const title = autoTitle(d);
-    const out = apply([{ op: "chart.add", type, range: rangeText(g), title }]);
+    const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
     X.undoToast("Chart added");
+  }
+  // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
+  // axis (quantity, price a piece and amount); and, also of columns someone picked, thousands of rows as their sums, by the label when few labels come back
+  // again and again (a region), by month when the labels are days over more than two months.
+  function chartPick(g, d, { lead = true } = {}) {
+    let range = rangeText(g), group;
+    if (lead && d.labelCol && d.series.length > 1) {
+      const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit }));
+      const best = Math.max(...scores), keep = d.series.filter((_, i) => scores[i] === best);
+      if (keep.length < d.series.length) {
+        const first = d.vecs[0], cols = [first.k, ...keep.map((s) => s.col)];
+        range = cols.map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(",");
+      }
+    }
+    if (d.labelCol && d.labels.length > 40) {
+      const first = d.vecs[0], days = [];
+      for (let r = g.r1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, first.k); if (typeof sh.value === "number" && dateKind(sh.fmt) === "date") days.push(sh.value); }
+      const distinct = new Set(d.labels).size;
+      if (days.length > d.labels.length / 2 && Math.max(...days) - Math.min(...days) > 62) group = "month";
+      else if (distinct <= 30 && distinct * 3 <= d.labels.length) group = "label";
+    }
+    const d2 = range !== rangeText(g) || group ? chartData(G.engine, G.sid, { range, ...(group ? { group } : {}) }, null, G.sheet()) : d;
+    return { range, group, d: d2.series.length ? d2 : d };
   }
   // the chart's settings: type, range, title, legend, stacked, hidden rows
   const STACKS = ["bar", "column", "stacked", "area"];
@@ -234,6 +263,7 @@ export function createSide(X) {
       <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${{ bar: "Column", stacked: "Stacked column", column: "Bar" }[t] || CHART_LABELS[t]}</option>`).join("")}</select></label>
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
+      <label>Rows<select name="group"><option value="" ${!ch.group ? "selected" : ""}>Each row</option><option value="label" ${ch.group === "label" ? "selected" : ""}>Summed by label</option><option value="month" ${ch.group === "month" ? "selected" : ""}>Summed by month</option></select></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
       <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
       <label class="ck"><input type="checkbox" name="hidden" ${ch.hidden ? "checked" : ""}>Show hidden rows and columns</label>`;
@@ -244,6 +274,7 @@ export function createSide(X) {
       if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
+      if (n === "group") set({ group: e.target.value || null });
       if (n === "legend") set({ legend: e.target.checked });
       if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
       if (n === "hidden") set({ hidden: e.target.checked });
@@ -604,7 +635,7 @@ export function createSide(X) {
 
   // what's off in a file just imported (here, or on home: design-files.js leaves a note for this page)
   const tidy = createTidyLine(X);
-  try { if (sessionStorage.getItem(`oa-tidy:${X.A.id}`)) { sessionStorage.removeItem(`oa-tidy:${X.A.id}`); setTimeout(() => tidy.show(G.sid), 0); } } catch {}
+  try { if (sessionStorage.getItem(`oa-tidy:${X.A.id}`)) { sessionStorage.removeItem(`oa-tidy:${X.A.id}`); setTimeout(() => tidy.show(G.model.book.sheets.map((s) => s.id)), 0); } } catch {}
   function importFile(kind) {
     const input = document.createElement("input");
     input.type = "file";
@@ -637,7 +668,7 @@ export function createSide(X) {
       await X.settled();      // the sheet is read once our own edits are in
       await X.refetch();
       const target = r.sheet || r.sheets?.[0]?.id;
-      if (target && G.model.sheets[target]) { X.switchSheet(target); tidy.show(target); }
+      if (target && G.model.sheets[target]) { X.switchSheet(target); tidy.show(r.sheets?.length ? r.sheets.map((s) => s.id ?? s) : [target]); }
       const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
       if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
       else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
@@ -690,7 +721,7 @@ export function createSide(X) {
     const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
     // the file goes without the page's words, so its totals count the rows in it
     const E = X.whose.list().length ? createEngine(asViewed(G.model, G.sid, G.sheet().mine)) : G.engine;
-    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => E.show(G.sid, r, c).text)));
+    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => { const sh = E.show(G.sid, r, c); return csvDay(sh) ?? sh.text; })));
     const clean = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_"), name = `${clean(X.A.title || "Spreadsheet").slice(0, 120)} - ${clean(X.sheetName())} - ${clean(seen.name)}.csv`, a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" })); a.download = name;
     document.body.append(a); a.click(); a.remove();
@@ -751,9 +782,11 @@ export function createSide(X) {
     const ids = opts.scope === "all" ? [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)] : [G.sid];
     return ids.filter((id) => G.model.sheets[id]).map((id) => ({ sheet: id, ...X.hiddenRows(id) }));
   }
+  // the cells selected when the find bar opened: going to a match selects that one, and "Selection" still means these
+  let openedOn = null;
+  function findOpened() { openedOn = { ranges: X.selRanges().map(X.clip), sid: G.sid }; }
   function findIn(q, opts = { scope: "all" }) {
-    // the selection stays the one it was when it was chosen: going to a match selects that one
-    if (opts.scope === "sel") { if (!opts.ranges) { opts.ranges = X.selRanges().map(X.clip); opts.sid = G.sid; } } else delete opts.ranges;
+    if (opts.scope === "sel") { if (!opts.ranges) { const o = openedOn?.sid === G.sid ? openedOn : { ranges: X.selRanges().map(X.clip), sid: G.sid }; opts.ranges = o.ranges; opts.sid = o.sid; } } else delete opts.ranges;
     const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
     const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
     const out = [];
@@ -824,6 +857,6 @@ export function createSide(X) {
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findAfter, replaceIn,
+    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

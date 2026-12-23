@@ -5,16 +5,26 @@
 //     repeats  rows that are there twice (every cell the same as an earlier row): Remove the repeats
 //     spaces   words with spaces before or after them ("Utrecht "): Take them off
 //     text     numbers kept as text in a column of numbers ("120" written as words): Make them numbers
+//     twoways  1.234 or 1,234 kept as text where nothing in the column says which mark is the decimal one: a choice,
+//              read as thousands or as decimals (choices: [{label, ops}] in place of label and ops)
 //     total    a total typed as a number under a column of numbers, which won't follow when a number above changes:
 //              Make it a sum
+//   An issue whose fix changes a typed total, or what one should say, has warn: the words to ask with first.
 //   repeatsIn(model, sid, g, value, cols)  the rows of g that repeat an earlier one in the columns cols: Remove duplicates
 //   splitPlan(model, sid, g, value, sep)   Split into columns: the column of g cut at sep (or the one most cells have)
 // The page asks before a fix that would change a formula's value (sheet-sort.js valueChanges says which).
-import { parseInput, isDateFormat } from "./sheet-format.js";
+import { parseInput, isDateFormat, formatValue, LOCALES, loc } from "./sheet-format.js";
+import { proof, bare, NUMBER } from "./sheet-read.js";
 import { addr, rangeText, colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
 const empty = (v) => v == null || v === "";
+// Words that only look like a number, and stay words: a leading zero or a + (0612345678, 000123, 01234, +31 6...), digits
+// apart with spaces, 1.234 or 1,234 (a thousand, or one and a bit), a date that could be day or month first (03-04-2026).
+const either = (t) => { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}$/.exec(t); return !!m && +m[1] <= 12 && +m[2] <= 12 && m[1] !== m[2]; };
+// words written back as the words they are: with ' when typing them would make a number, a date or a formula of them
+const asWords = (t, locale) => { const p = parseInput(t, locale); return p.v === t && !p.f ? t : `'${t}`; };
+export const keepsText = (t) => either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t) || /^[+-]?\d{1,3}[.,]\d{3}$/.test(t);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // The used block of a tab: from A1 to the last row and column with something in them.
@@ -65,26 +75,11 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
 
   const spaced = [];
   for (const [a, cell] of Object.entries(S.cells)) if (!cell.f && typeof cell.v === "string" && cell.v.trim() && cell.v !== cell.v.trim()) spaced.push([a, cell]);
-  if (spaced.length) out.push({ kind: "spaces", text: `Spaces around the words in ${plural(spaced.length, "cell")} (“${spaced[0][1].v}”)`, label: "Take them off", cells: spaced.map(([a]) => a), ops: spaced.map(([a, cell]) => ({ op: "cells.set", sheet: sid, at: a, values: [[cell.v.trim()]] })) });
+  if (spaced.length) out.push({ kind: "spaces", text: `Spaces around the words in ${plural(spaced.length, "cell")} (“${spaced[0][1].v}”)`, label: "Take them off", cells: spaced.map(([a]) => a), ops: spaced.map(([a, cell]) => ({ op: "cells.set", sheet: sid, at: a, values: [[asWords(cell.v.trim(), locale)]] })) });
 
-  // a column whose data are mostly numbers, with some written as text
-  const asText = [];
-  for (let c = g.c1; c <= g.c2; c++) {
-    let numbers = 0, dates = 0; const words = [];
-    for (let r = from; r <= g.r2; r++) {
-      const cell = S.cells[addr(r, c)];
-      if (!cell || cell.f || empty(cell.v)) continue;
-      if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
-      if (typeof cell.v !== "string" || L.totals?.includes(r)) continue;
-      const p = parseInput(cell.v.trim(), locale);
-      if (typeof p.v === "number" && !p.text && (!isDateFormat(p.fmt) || dates * 2 > numbers)) words.push({ a: addr(r, c), p, was: cell.v });
-    }
-    if (words.length && numbers + words.length >= 2 && words.length < numbers + words.length && (numbers >= words.length || words.length >= 2)) asText.push(...words);
-    else if (words.length >= 2 && !numbers) asText.push(...words);
-  }
-  if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${asText[0].was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: asText.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(asText.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt }))) });
-
-  // a total typed as a number: a row that says total, with a plain number under a column of numbers
+  // a typed total: a row that says total, with a plain number under a column of numbers (what it reads and adds up to)
+  const show = (v, fmt) => formatValue(v, fmt, locale).text;
+  const typed = [];
   for (const r of L.totals || []) {
     if (r <= from) continue;
     for (let c = g.c1; c <= g.c2; c++) {
@@ -92,10 +87,66 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
       if (!cell || cell.f || typeof cell.v !== "number") continue;
       let top = r - 1, n = 0, sum = 0;
       while (top >= from && !L.totals.includes(top)) { const v = value(top, c); if (typeof v === "number") { n++; sum += v; } top--; }
-      if (n < 2) continue;
-      const range = rangeText({ r1: top + 1, c1: c, r2: r - 1, c2: c }), same = Math.abs(sum - cell.v) < 1e-9 * Math.max(1, Math.abs(sum));
-      out.push({ kind: "total", text: `The total in ${addr(r, c)} is typed, so it won't follow a change above it${same ? "" : `; the rows above add up to ${Math.round(sum * 100) / 100}, it says ${cell.v}`}`, label: "Make it a sum", cells: [addr(r, c)], ops: [{ op: "cells.set", sheet: sid, at: addr(r, c), values: [[`=SUM(${range})`]] }] });
+      if (n >= 2) typed.push({ r, c, a: addr(r, c), says: cell.v, sum, top: top + 1, fmt: cell.fmt, label: String(value(r, g.c1) ?? "").trim() || "Total" });
     }
+  }
+  const near = (a, b) => Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a));
+  // what removing these rows does to a typed total that counts them: it still says what it said
+  const totalsAfter = (rows) => typed.flatMap((t) => {
+    const out = rows.filter((r) => r >= t.top && r < t.r).reduce((x, r) => { const v = value(r, t.c); return typeof v === "number" ? x + v : x; }, 0);
+    return out ? [`“${t.label}” (${t.a}) is typed, so it will still say ${show(t.says, t.fmt)} while the rows above add up to ${show(t.sum - out, t.fmt)}`] : [];
+  });
+  if (out[0]?.kind === "repeats") { const w = totalsAfter(out[0].cells); if (w.length) out[0].warn = w.join("; "); }
+
+  // a column whose data are mostly numbers, with some written as text. Never what only looks like a number: a leading
+  // zero (0612345678, 000123, 01234) or a + is a phone number, an id or a postcode; digits apart with spaces are one too;
+  // nor a column named as codes. Each is read the way its column writes numbers (12,50 proves a decimal comma, 1,234.50
+  // a decimal point): 1.234 in a column of 12,50 is 1234. Where nothing proves it, 1.234 and 1,234 are a question.
+  const asText = [], twoWays = [], CODES = /phone|tel|mobile|gsm|postcode|post code|zip|code|\bid\b|\bnr\b|number|nummer|sku|iban|account|rekening|kvk|btw|vat/i;
+  const byMark = (mark) => (mark === loc(locale).dec ? locale : Object.keys(LOCALES).find((l) => loc(l).dec === mark));
+  for (let c = g.c1; c <= g.c2; c++) {
+    if (L.head != null && CODES.test(String(value(L.head, c) ?? ""))) continue;
+    let numbers = 0, dates = 0, ids = false; const seen = [], dec = { ",": 0, ".": 0 };
+    for (let r = from; r <= g.r2; r++) {
+      const cell = S.cells[addr(r, c)];
+      if (!cell || cell.f || empty(cell.v)) continue;
+      if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
+      if (typeof cell.v !== "string" || L.totals?.includes(r)) continue;
+      const t = cell.v.trim();
+      if (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t)) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: the column is ids
+      const b = bare(t), p = NUMBER.test(b) ? proof(b) : null;
+      if (p) dec[p]++;
+      seen.push({ a: addr(r, c), t, p, shaped: NUMBER.test(b), was: cell.v });
+    }
+    if (ids) continue;
+    const mark = dec[","] && dec["."] ? null : dec[","] ? "," : dec["."] ? "." : null;
+    const words = [], unsure = [];
+    for (const x of seen) {
+      if (x.shaped && x.p === "" && !mark) { unsure.push(x); continue; }
+      const by = !x.shaped ? locale : x.p === "" ? byMark(mark) : x.p ? byMark(x.p) : locale;
+      const p = parseInput(x.t, by);
+      if (typeof p.v === "number" && !p.text && (!isDateFormat(p.fmt) || dates * 2 > numbers)) words.push({ ...x, p });
+    }
+    const all = numbers + words.length + unsure.length;
+    if (words.length && all >= 2 && words.length < all && (numbers >= words.length || words.length >= 2)) asText.push(...words);
+    else if (words.length >= 2 && !numbers) asText.push(...words);
+    if (unsure.length && all >= 2) twoWays.push(...unsure);
+  }
+  const put = (list) => list.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(list.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt })));
+  if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${asText[0].was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
+  if (twoWays.length) {
+    // the mark in 1.234 as what stands between thousands, or as the decimal one
+    const read = (x, thousands) => ({ ...x, p: parseInput(x.t, byMark(thousands ? (x.t.includes(".") ? "," : ".") : x.t.includes(".") ? "." : ",")) });
+    const n = twoWays.length;
+    out.push({ kind: "twoways", text: `${n === 1 ? "A number" : `${n} numbers`} can be read two ways (“${twoWays[0].was}”): a thousand and more, or one and a bit`, cells: twoWays.map((x) => x.a),
+      choices: [{ label: "Read as thousands", ops: put(twoWays.map((x) => read(x, true))) }, { label: "Read as decimals", ops: put(twoWays.map((x) => read(x, false))) }] });
+  }
+
+  // a total typed as a number, which won't follow a change above it; when the rows add up to something else, the sum
+  // changes what it says, and that is asked first
+  for (const t of typed) {
+    const same = near(t.sum, t.says), range = rangeText({ r1: t.top, c1: t.c, r2: t.r - 1, c2: t.c });
+    out.push({ kind: "total", text: `The total in ${t.a} is typed, so it won't follow a change above it${same ? "" : `; the rows above add up to ${show(t.sum, t.fmt)}, it says ${show(t.says, t.fmt)}`}`, label: "Make it a sum", cells: [t.a], ops: [{ op: "cells.set", sheet: sid, at: t.a, values: [[`=SUM(${range})`]] }], ...(same ? {} : { warn: `“${t.label}” (${t.a}) goes from ${show(t.says, t.fmt)} to ${show(t.sum, t.fmt)}` }) });
   }
   return out;
 }
@@ -116,8 +167,13 @@ export function splitPlan(model, sid, g, value, sep = null, { locale = model.boo
   const parts = texts.map(([r, t]) => [r, cut(t)]), cols = Math.max(...parts.map(([, p]) => p.length));
   if (cols < 2) return { sep, ops: [], cols: 1, why: "No cell here has more than one part" };
   const ops = [{ op: "cols.insert", sheet: sid, at: colName(c + 1), count: cols - 1 }];
+  // a new column with one part that only looks like a number (01234) is codes all the way down: 1012 there stays words
+  // too, as does the 1012 of a Dutch postcode cut at its space (1012 AB)
+  const codes = new Set();
+  for (const [, p] of parts) p.forEach((x, i) => { if (/^0\d+$/.test(x) || (/^[1-9]\d{3}$/.test(x) && /^[A-Z]{2}$/.test(p[i + 1] || ""))) codes.add(i); });
   for (const [r, p] of parts) {
-    const row = p.map((x) => { const v = parseInput(x, locale); return typeof v.v === "number" && !v.fmt ? v.v : x; });
+    // a part that only looks like a number stays the words it is, written with ' as one types it so
+    const row = p.map((x, i) => { if (keepsText(x) || (codes.has(i) && /^\d+$/.test(x))) return `'${x}`; const v = parseInput(x, locale); return typeof v.v === "number" && !v.fmt ? v.v : x; });
     while (row.length < cols) row.push("");
     ops.push({ op: "cells.set", sheet: sid, at: addr(r, c), values: [row] });
   }

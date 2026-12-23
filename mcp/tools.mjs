@@ -891,7 +891,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
   Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml }, deck: slides.deck }).handlers);
-  Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
+  // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
+  const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
+  Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
   const sheets = makeSheetTools({ client, artifactLink, agent, platform, ToolError });
   Object.assign(handlers, sheets.handlers);
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
@@ -944,6 +946,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const a of [...new Set(list.map((t) => t.artifact?.id ?? t.artifact).filter(Boolean))].slice(0, 6)) {
         const c = (await client.call("GET", `/api/artifacts/${enc(a)}/agent`).catch(() => null))?.changes?.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && Date.now() - Date.parse(x.at) < 3 * 60000);
         if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${Math.max(1, Math.round((Date.now() - Date.parse(c.at)) / 1000))} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
+      }
+      // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
+      if (!list.length && status === "open") {
+        q.set("status", "all");
+        const all = await client.call("GET", `/api/comments?${q}`), done = all.filter((t) => t.status === "resolved").length, answered = all.length - done;
+        const where = aid ? "on it" : "anywhere";
+        busy.push(all.length ? `Nothing open ${where}: ${[answered ? `${answered} answered (yours was the last word)` : "", done ? `${done} resolved` : ""].filter(Boolean).join(" and ")}. status "all" shows them.` : `No comments or chat messages ${where} yet.`);
       }
       return busy.length ? { text: pretty(list.map(withLink)), note: busy.join("\n") } : pretty(list.map(withLink));
     },
@@ -1009,13 +1018,14 @@ const LIST = JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").replaceA
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
 const NOT_HOSTED = [", motion (an animation made of scenes). A web page, React component, SVG, Mermaid diagram or code file: create_code.", ", motion: its id. The user's default when left out; null for none.", " Code: file (its own text), a diagram also svg and png, an SVG png. An animation: html (plays by itself), json, srt, vtt, png (one frame); MP4 and GIF the user makes with Export on its page.",
-  " (a .zip for import_file)", ", a deck or an animation use", " Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks."];
-const FOR_HOSTED = [".", ": its id; null for none.", "", " (a .zip)", " or a deck use", ""];
+ " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one every new design and deck starts on (without system too, which it is now); change that only when the user asks."];
+const FOR_HOSTED = [".", ": its id; null for none.", "", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", ""];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
   if (t.name === "create_artifact") { delete p.motion; p.type.enum = p.type.enum.filter((x) => !["code", "html", "react", "svg", "mermaid", "motion"].includes(x)); }
   if (t.name === "look_at") delete p.times;
+  if (t.name === "import_file") delete p.path;
   if (t.name === "export_artifact") delete p.time;
   if (t.name === "use_design_system") t.inputSchema.required = ["id", "system"];
   delete p.confirm;

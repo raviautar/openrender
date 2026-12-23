@@ -104,7 +104,7 @@ test("write_design_system writes a small complete system and lists what it skipp
   assert.match(sum, /^Design system “Harbor”/);
   assert.match(sum, /Harbor is a calm, plain system/);
   assert.ok(sum.indexOf("Harbor is a calm") < sum.indexOf("Themes:"), "README first");
-  assert.match(sum, /Type: 2 styles in 1 group \(body, label\)/);
+  assert.match(sum, /Type: 2 styles in 1 group, classes \.body, \.label; families var\(--font-/);
   assert.match(sum, /- Button \[Actions\]: A button starts one action; use one primary button per screen\./);
   assert.match(sum, /Asset groups: Logos \(1\)/);
   const card = await C.ok("read_design_system_file", { id, path: "api/components/Button.md" });

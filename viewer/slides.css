@@ -10,6 +10,7 @@ body.slides-mode.strip-off { --strip-w: 0px; }
 body.slides-mode.notes-off { --notes-h: 0px; }
 body.slides-mode.side-open { --right-w: 300px; }
 body.slides-mode.chat-open { --right-w: 370px; }
+body.slides-mode.vh-open { --right-w: 360px; }   /* Version history: the grid and the slide end where it starts */
 body.slides-mode.slides-grid { --strip-w: 0px; --notes-h: 0px; }
 
 body.slides-mode #stage, body.slides-mode #pins {
@@ -36,6 +37,7 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 .slide-box iframe { position: absolute; left: 0; top: 0; border: 0; display: block; visibility: hidden; pointer-events: none; background: transparent; }
 .slide-box iframe.on { visibility: visible; }
 .slide-box.inspect-editing iframe.on { pointer-events: auto; }
+.slide-box.inspect-editing.inspect-softkeys iframe.on { pointer-events: none; }
 /* Added while the server can't be reached: its file isn't there to show yet. */
 .slide-box.unsent iframe { visibility: hidden; }
 .slide-box.unsent::after { content: "This slide shows here once OpenRender is back."; position: absolute; inset: 0; display: grid; place-items: center; padding: 8%; text-align: center; font-size: 28px; color: #5b6475; background: #fff; }
@@ -53,6 +55,21 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
   background: var(--surface); box-shadow: var(--shadow-pill);
 }
 #layout-bar[hidden] { display: none; }
+
+/* What differs from the PowerPoint file the deck came from: one quiet line at the top of the stage (slides-imported.js). */
+.deck-imported {
+  position: absolute; left: 50%; top: 10px; z-index: 7; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
+  max-width: min(760px, calc(100% - 24px)); padding: 5px 6px 5px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
+  font-size: 13px; color: var(--ink-2, var(--ink));
+}
+.deck-imported[hidden] { display: none; }
+.deck-imported .lead { color: var(--muted); }
+.deck-imported .it { min-width: 0; }
+.deck-imported .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
+.deck-imported .more { color: var(--muted); }
+.deck-imported-x { flex: none; width: 26px; height: 26px; margin-left: auto; }
+.deck-imported .rest { flex-basis: 100%; margin: 4px 0 2px; padding: 0; list-style: none; display: grid; gap: 4px; }
+.deck-imported .rest li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 
 /* ---------- layout cards: a small drawing of each layout's parts */
 
@@ -113,6 +130,8 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 body.strip-off #slide-strip { display: none; }
 .strip-list { list-style: none; margin: 0; padding: 12px 10px 24px 4px; display: flex; flex-direction: column; gap: 10px; }
 .strip-item { position: relative; display: flex; align-items: flex-start; gap: 4px; }
+.strip-item { flex-wrap: wrap; }
+.strip-sec { flex-basis: 100%; padding: 6px 2px 0 26px; font-size: 11.5px; font-weight: 600; color: var(--ink-2, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .strip-item .num { width: 22px; padding-top: 3px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
 .strip-item .thumb {
   position: relative; flex: 1; aspect-ratio: var(--slide-ratio); border-radius: 6px; overflow: hidden; background: #fff; cursor: pointer;
@@ -301,6 +320,10 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   body.slides-mode { --strip-w: 112px; --notes-h: 48px; }
   #slide-notes { padding-top: 8px; }
   .strip-item .num { display: none; }
+  /* a section starts where a line stands in the row, its name in the line's tip */
+  .strip-sec { display: none; }
+  .strip-item.sec-start { margin-left: 6px; }
+  .strip-item.sec-start::before { content: ""; position: absolute; left: -8px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--line-strong, var(--line)); }
   .strip-list { padding: 6px 6px 16px; gap: 6px; }
 }
 
@@ -320,6 +343,10 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .strip-item { flex: none; }
   .strip-item .num { display: none; }
   .strip-item .thumb { flex: none; height: 54px; }
+  /* a section starts where a line stands in the row (its name would push the thumbnails out of the row) */
+  .strip-sec { display: none; }
+  .strip-item.sec-start { margin-left: 6px; }
+  .strip-item.sec-start::before { content: ""; position: absolute; left: -8px; top: 4px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--line-strong, var(--line)); }
   .strip-item.on .strip-more { opacity: 1; }
   .strip-add { padding-left: 0; }
   .strip-add .icon-btn { width: 44px; height: 54px; }
@@ -331,3 +358,6 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   .layout-pop .layout-card { width: auto; min-width: 0; }
   .first-layouts { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* a phone: Version history covers the page, which stays as wide as the window under it */
+@media (max-width: 640px) { body.slides-mode.vh-open { --right-w: 0px; } }

@@ -10,6 +10,7 @@
 // Paths: a live board's elements are named by their path in the frame ("run"), the file's by their path in the
 // file ("src"). They are the same unless a script made elements; those have no src and can't be changed by hand.
 
+import { barTop as placeBar } from "./bar-place.js";
 import { icon, esc, toast, placeUnder, barLeft, onPanels } from "./ui.js";
 import * as B from "./board-source.js";
 import { htmlHref } from "./links.js";
@@ -242,7 +243,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (I.editing && touchKeyboard.holding()) {
       ask(I.file, "stop-edit", { keep: true });
       I.editing = false;
-      D.item(I.file)?.el.classList.remove("inspect-editing");
+      D.item(I.file)?.el.classList.remove("inspect-editing", "inspect-softkeys");
       touchKeyboard.drop();
     }
     if (!(await frameReady(file))) { toast("That didn't load. Try again in a moment."); return; }
@@ -316,7 +317,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     const file = I.file;
     more?.left();
     Object.assign(I, { active: false, file: null, run: null, src: null, info: null, node: null, editing: false });
-    D.item(file)?.el.classList.remove("inspect-editing");
+    D.item(file)?.el.classList.remove("inspect-editing", "inspect-softkeys");
     D.pinFrame(null, false);
     closePop();
     marks.replaceChildren();
@@ -511,14 +512,18 @@ export function initInspect(D, { readOnly = false } = {}) {
       I.bar = el;
     }
     const el = I.bar, w = el.offsetWidth, h = el.offsetHeight;
-    const stage = D.stage;
-    let x = r.x + r.w / 2 - w / 2, y = r.y - h - 10;
-    // A slide: the bar keeps to the slide's top margin, so it never covers the line above the text.
-    if (D.barY) y = D.barY(y, r, h);
-    if (y < 8) y = r.y + r.h + 10;
-    x = barLeft(x, w, stage);
-    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    const stage = D.stage, x = barLeft(r.x + r.w / 2 - w / 2, w, stage);
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(barTop(r, x, w, h, stage))}px)`;
     if (I.pop) placePop();
+  }
+
+  // The words around it and the comment pins, in the stage's pixels, for the bar to keep off (bar-place.js).
+  function barTop(r, x, w, h, stage) {
+    const b = D.canvas.boards[I.file], z = D.z, sr = stage.getBoundingClientRect();
+    const near = b ? (I.info?.near || []).map((q) => { const p = D.toScreen(b.x + q.x, b.y + q.y); return { x: p.x, y: p.y, w: q.w * z, h: q.h * z }; }) : [];
+    // the page's own boxes on the stage (a deck's line about its import, its layout choice) count as pins do
+    for (const pin of [...document.querySelectorAll("#pins .pin"), ...(D.barAvoid ? D.barAvoid() : [])]) { const q = pin.getBoundingClientRect(); if (q.width) near.push({ x: q.left - sr.left, y: q.top - sr.top, w: q.width, h: q.height, pin: true }); }
+    return placeBar({ r, x, w, h, near, more: D.barSpots ? D.barSpots(h) : [], H: stage.clientHeight || innerHeight });
   }
 
   const alignIcon = (a) => ({ center: "alignCenter", right: "alignRight", end: "alignRight", justify: "alignJustify" }[a] || "alignLeft");
@@ -912,6 +917,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     // take the focus: focusing the frame itself first would drop it.
     const touch = touchKeyboard.holding();
     if (!touch) try { it.frame.focus(); } catch {}
+    // (typed by a phone's keyboard, which is the page's: a tap in the words goes to the page, which moves the caret)
+    else it.el.classList.add("inspect-softkeys");
     draw();
     emit();      // (the page can make room for it: a phone's deck brings the words up close)
     const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
@@ -919,7 +926,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     // was being made.
     const file = I.file;
     ask(file, "edit", { path: I.run, ...how, ...(touch ? { keepFocus: true } : {}), since: since === false ? null : since || performance.timeOrigin + performance.now() }).then((ok) => {
-      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing"); draw(); D.editWritten?.(file); touchKeyboard.drop(); return; }
+      if (!ok) { I.editing = false; it.el.classList.remove("inspect-editing", "inspect-softkeys"); draw(); D.editWritten?.(file); touchKeyboard.drop(); return; }
       // The phone's keyboard stays with the page's catcher: what is typed there goes on into the words, and the
       // keyboard's Done ends the typing.
       if (touch && touchKeyboard.holding()) {
@@ -971,7 +978,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   function typingEnded(m) {
     if (!Array.isArray(m.path) || !(I.active && I.editing && I.file === m.board && pathKey(I.run) === pathKey(m.path))) return false;
     I.editing = false;
-    D.item(m.board)?.el.classList.remove("inspect-editing");
+    D.item(m.board)?.el.classList.remove("inspect-editing", "inspect-softkeys");
     // Tab in a cell: the board keeps the keyboard, typing on in the next cell.
     if (!m.nav) D.stage.focus({ preventScroll: true });
     return true;
@@ -1097,6 +1104,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     screenRect: () => (I.active ? screenRect() : null),
     // Type in the selected element with the caret at w (world), as a double-click does.
     typeAt(w) { const b = I.active && D.canvas.boards[I.file]; if (b) editText({ at: { x: w.x - b.x, y: w.y - b.y } }); },
+    // The caret to that point of the words being typed (w: world). False when it isn't in them.
+    caretAt(w) { const b = I.editing && D.canvas.boards[I.file]; return b ? ask(I.file, "caret", { x: w.x - b.x, y: w.y - b.y }).catch(() => false) : Promise.resolve(false); },
     align: (which) => more?.align(which),
     addPicture: D.addPicture ? () => D.addPicture() : null,
     level, enterFirst, into, levelUp, tell, comment,

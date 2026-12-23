@@ -5,6 +5,9 @@
 //   fitColumns({S, g, engine, sid, max}) -> Map(column -> width): the columns that show too little of the cells in g
 //   cutTexts({S, g, engine, sid, hidden}) -> [{cell, text, why: next | frozen | number | cell}]: the cells in g that don't
 //                                   show whole; hidden: rows a filter hides
+//   fitNumber(text, value, avail, measure, {locale, date}) -> {text, scale}: how the page draws a number wider than its cell,
+//                                   never as ###: a little smaller (to three quarters), else short ("€ 1.2M"), smaller
+//                                   still if need be; measure(text) is its width at full size. The cell keeps its value.
 //
 // A column is too narrow when a number or a date in it shows ###, or a text is cut off by what is in the next cells (text
 // runs on over empty ones). Only columns nobody gave a width are looked at (cols[X].w, but for one this set: fit), and
@@ -79,4 +82,24 @@ export function cutTexts({ S, g, engine, sid, hidden = new Set() }) {
     }
   }
   return out;
+}
+
+export function fitNumber(text, value, avail, measure, { locale = "en-US", date = false } = {}) {
+  const w = measure(text);
+  if (w <= avail) return { text, scale: 1 };
+  if (w * 0.75 <= avail) return { text, scale: avail / w };
+  // a day is never a short number: without its time, then smaller
+  if (date) {
+    const day = /\d.*\s\d{1,2}:\d{2}/.test(text) ? text.replace(/\s+\d{1,2}:\d{2}(:\d{2})?(\s?[AP]M)?$/i, "") : text, d = measure(day);
+    return { text: day, scale: Math.max(0.5, Math.min(1, avail / d)) };
+  }
+  const money = /[€$£¥]/.exec(text)?.[0], pct = /%\s*$/.test(text), n = pct ? value * 100 : value;
+  let short = "";
+  for (const digits of [1, 0]) {
+    let core;
+    try { core = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: digits }).format(n); } catch { core = String(Math.round(n)); }
+    short = `${money && text.trim().startsWith(money) ? `${money} ` : ""}${core}${pct ? "%" : ""}${money && !text.trim().startsWith(money) ? ` ${money}` : ""}`;
+    if (measure(short) <= avail) return { text: short, scale: 1 };
+  }
+  return { text: short, scale: Math.max(0.5, Math.min(1, avail / measure(short))) };
 }

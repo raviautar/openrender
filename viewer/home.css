@@ -282,8 +282,14 @@ body { overflow-x: hidden; }
 /* In a row the box takes the place of the kind's mark, so nothing moves when it shows. */
 .row .pick { top: 50%; left: -4px; width: 30px; height: 30px; transform: translateY(-50%); }
 .trash-row .pick { left: 2px; }
-.row:hover .type-mark, .row:focus-within .type-mark, .picking .row .type-mark { visibility: hidden; }
-.card:hover .pick, .row:hover .pick, .picking .pick, .pick[aria-checked="true"] { opacity: 1; }
+.row:focus-within .type-mark, .picking .row .type-mark { visibility: hidden; }
+.picking .pick, .pick[aria-checked="true"] { opacity: 1; }
+/* Shown by a pointer that hovers only: on a touch screen a hover that shows something makes Safari keep the tap for
+   it, so the card's ··· or the card itself would need a second tap. */
+@media (hover: hover) {
+  .row:hover .type-mark { visibility: hidden; }
+  .card:hover .pick, .row:hover .pick { opacity: 1; }
+}
 .picking .card-link, .picking .row-link { cursor: default; }
 .card.picked .thumb { box-shadow: inset 0 0 0 2px var(--accent); background: color-mix(in srgb, var(--surface-2) 80%, var(--accent) 10%); }
 .row.picked, .found.picked > .row { background: var(--accent-soft); }

@@ -9,7 +9,8 @@ import { composedKeys, longPress, menuTakesPress } from "./touch-press.js";
 const KEY_HINT = /^(?:[⌘⇧⌥⌃⌫⌦↵⏎⇥]|Ctrl\+|Alt\+|Shift\+|[A-Z0-9]$|Esc$|Del)/;
 // A single-key shortcut (C, K, ], ⇧A): not shown while single-key shortcuts are off (keys.js), as the key does nothing then.
 const SINGLE_KEY = /^(?:⇧|Shift\+)?[A-Za-z[\]]$/;
-const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off");
+// A phone has no keys to press: no key hints in its menus (R, O, ⌘0), only words.
+const hintShown = (h) => h && !(SINGLE_KEY.test(h) && store("oa-single-keys") === "off") && !((KEY_HINT.test(h) || SINGLE_KEY.test(h) || /^F\d{1,2}$/.test(h)) && touchOnly());
 
 const P = {
   home: '<path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/>',
@@ -586,8 +587,11 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
-  const extra = menuExtras?.(anchor);
-  if (extra?.length) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
+  // A phone's rows from its folded buttons, less any the menu already has (Copy the code, Full screen on a code render)
+  const own = new Set(items.map((r) => r?.label).filter(Boolean));
+  const extra = (menuExtras?.(anchor) || []).filter((r) => typeof r === "string" || !own.has(r.label))
+    .filter((r, i, a) => r !== "-" || (i > 0 && a[i - 1] !== "-" && i < a.length - 1));
+  if (extra?.some((r) => typeof r !== "string")) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
   const before = document.activeElement;
   const el = menuPanel(items);
   if (label) el.setAttribute("aria-label", label);
@@ -692,7 +696,7 @@ export function confirmDialog({ title, body = "", confirm = "OK", danger = false
 export function promptDialog({ title, label = "", placeholder = "", confirm = "OK", value = "" }) {
   return new Promise((resolve) => {
     const d = document.createElement("dialog");
-    d.className = "oa-dialog";
+    d.className = "oa-dialog oa-prompt";
     d.setAttribute("aria-labelledby", "oa-dialog-title");
     d.innerHTML = `<h2 id="oa-dialog-title">${esc(title)}</h2><label class="oa-field">${label ? `<span>${esc(label)}</span>` : ""}<input type="text" placeholder="${esc(placeholder)}" value="${esc(value)}"></label>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button>

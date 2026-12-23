@@ -78,3 +78,15 @@ test("palette on a page that isn't the app's: theme.css kept to the palette and 
   assert.match(css, /:scope:not\(\[data-theme="light"\]\)/, "dark only without data-theme light, which the palette gets there");
   assert.match(fs.readFileSync(new URL("../viewer/palette.js", import.meta.url), "utf8"), /if \(alone\) d\.dataset\.theme = "light"/);
 });
+
+test("palette on the hosted site: words for what it doesn't have get a sentence, not \"Nothing matches\"", async () => {
+  const { notHereSay } = await import("../viewer/palette.js");
+  const site = { hosted: true, not: ["code", "motion"] };
+  assert.equal(notHereSay("folder", site), "Folders and the archive aren't on the hosted site yet.");
+  assert.equal(notHereSay("Archive", site), "Folders and the archive aren't on the hosted site yet.");
+  assert.equal(notHereSay("new code", site), "Code renders work in OpenRender on your own computer. The hosted site doesn't keep them yet.");
+  assert.equal(notHereSay("animations", site), "Animations work in OpenRender on your own computer. The hosted site doesn't keep them yet.");
+  for (const q of ["plan", "arc", "co", ""]) assert.equal(notHereSay(q, site), "", q);
+  assert.equal(notHereSay("folder", { hosted: false }), "", "on a computer they are there");
+  assert.equal(notHereSay("code", { hosted: true, not: [] }), "", "only what /api/info says isn't kept");
+});

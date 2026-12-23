@@ -61,7 +61,8 @@ const META_FROM_ROW = (row) => ({
 // What a file brought in may unpack to (lib/zip.mjs, lib/xlsx.mjs): far less than on a laptop, as one instance has 2 GB for
 // everybody on it and every file of a design is stored by itself.
 export const UPLOADS = {
-  zip: { max: 40 << 20, one: 20 << 20, files: 500, times: 40 },
+  // files: a design of 500 pictures with its artboards and its own files, as a PowerPoint file may have 500 pictures.
+  zip: { max: 40 << 20, one: 20 << 20, files: 600, times: 40 },
   xlsx: { max: 64 << 20, one: 64 << 20, files: 2000, cells: 500000, tags: 4e6 },
   // A PowerPoint file (lib/deck-in.mjs). Its parts aren't stored, only its pictures are, so it may have more of them; its
   // slides are text in the row. While one is read nobody else on the instance is answered.

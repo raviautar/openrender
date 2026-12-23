@@ -346,3 +346,19 @@ test("a Mermaid diagram may start with an init line", { skip, timeout: 60000 }, 
   assert.doesNotMatch(d.next, /open page/);
   assert.equal((await ok("check_code", { id: d.id })).ok, true);
 });
+
+test("a whole deck in one picture: every slide small, with what is wrong on each by its number, in parts of 12", { skip, timeout: 180000 }, async () => {
+  const s = await make("slides");
+  for (let i = 1; i <= 14; i++) await ok("add_slide", { id: s, layout: "title-body", text: { title: `Slide ${i}`, body: i === 3 ? "" : "Words." } });
+  await ok("add_slide", { id: s, html: `<h2>Wide</h2><table style="width:1750px"><tr>${"<td>Cell</td>".repeat(4)}</tr></table>` });
+  const [pic, said] = await T.run("look_at", { id: s, slide: "all" });
+  assert.equal(pic.type, "image");
+  const size = jpeg(pic.data);
+  assert.ok(size.w <= 1568 && size.w > 1400, JSON.stringify(size));
+  assert.match(said.text, /^Slides 1 to 12 of 15, part 1 of 2, 1568 × \d+/);
+  assert.match(said.text, /- slide 1: nothing is on the lower \d+%/);
+  const [, rest] = await T.run("look_at", { id: s, slide: "all", part: 2 });
+  assert.match(rest.text, /^Slides 13 to 15 of 15, part 2 of 2/);
+  assert.match(rest.text, /- slide 15: the table from “Cell” runs \d+ px past the slide's right margin/);
+  assert.doesNotMatch(rest.text, /slide [1-9]:/);
+});

@@ -270,7 +270,7 @@ test("the palette: recent ones and what to make, then names and the words inside
   assert.deepEqual(rowsFor("", { items: [{ id: "a", title: "A", url: "/a/a", archivedAt: "x" }, { id: "b", title: "B", url: "/a/b" }], here: "b" }).map((r) => r.head), ["New"], "not this one, not archived ones");
 });
 
-test("a PowerPoint file dropped on the page is a deck, with what differs said first; other files are refused; it is in the palette too", async () => {
+test("a PowerPoint file dropped on the page is a deck, opened straight away; other files are refused; it is in the palette too", async () => {
   const file = new File([fs.readFileSync(path.join(ROOT, "test", "fixtures", "every-kind.pptx"))], "Review.pptx");
   const drop = (f) => document.body.dispatchEvent(ev("drop", { dataTransfer: { types: ["Files"], files: [f] } }));
   const over = ev("dragover", { dataTransfer: { types: ["Files"] } });
@@ -279,14 +279,11 @@ test("a PowerPoint file dropped on the page is a deck, with what differs said fi
   gone.length = 0;
   drop(file);
   assert.ok($(".import-drop").hidden);
-  await until(() => $("dialog.oa-dialog"), "the report");
-  const d = $("dialog.oa-dialog");
-  assert.match(d.textContent, /7 slides came in/);
-  assert.match(d.querySelector("li").textContent, /^Slide 6: a radar chart/);
-  click(button(d, "Open the deck"));
+  // the deck opens straight away: what differs is said on its own page (test/slides-imported.test.mjs)
+  await until(() => gone.length, "its page opens");
+  assert.equal($("dialog.oa-dialog"), null, "no report before it");
   const at = /\/a\/(\w+)/.exec(gone[0]);
   assert.ok(at, "its page opens");
-  d.close();
   const made = await call("GET", `/api/artifacts/${at[1]}`);
   assert.deepEqual([made.type, made.title], ["slides", "Review"]);
   for (const [name, says] of [["old.ppt", /Save it as a PowerPoint file/], ["old.xls", /Save it as an Excel workbook/], ["notes.txt", /Only an Excel file \(\.xlsx\), a CSV, a PowerPoint file/]]) {

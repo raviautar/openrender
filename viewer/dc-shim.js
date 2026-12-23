@@ -305,8 +305,29 @@
       path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el),
       text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,
       parent: p && p !== document.body ? { tag: tagOf(p), display: pcs.display, dir: pcs.flexDirection } : null,
-      inherited: inherited, attrs: attrs, kids: kids(el).length,
+      inherited: inherited, attrs: attrs, kids: kids(el).length, near: wordBoxes(el),
     };
+  }
+
+  // Where the words around an element are, a box per line: its tool bar keeps off them (inspect.js). An empty
+  // placeholder's grey words are its first line.
+  function wordBoxes(el) {
+    var out = [], most = 400, w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), n, range = document.createRange(), i, r;
+    while ((n = w.nextNode()) && out.length < most) {
+      var pe = n.parentElement;
+      if (!/\S/.test(n.nodeValue) || el.contains(n) || !pe || /^(SCRIPT|STYLE|TEMPLATE)$/.test(pe.tagName)) continue;
+      range.selectNodeContents(n);
+      var rs = range.getClientRects();
+      for (i = 0; i < rs.length && out.length < most; i++) if (rs[i].width && rs[i].height) out.push({ x: rs[i].left + scrollX, y: rs[i].top + scrollY, w: rs[i].width, h: rs[i].height });
+    }
+    var ph = document.querySelectorAll("[data-oa-placeholder]:empty");
+    for (i = 0; i < ph.length && out.length < most; i++) {
+      if (ph[i] === el || el.contains(ph[i]) || ph[i].contains(el)) continue;
+      r = rectOf(ph[i]);
+      var cs = getComputedStyle(ph[i]), line = (parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 16) * 1.3) + (parseFloat(cs.paddingTop) || 0);
+      if (r.w && r.h) out.push({ x: r.x, y: r.y, w: r.w, h: Math.min(r.h, line) });
+    }
+    return out;
   }
 
   // ---------- changing it live
@@ -390,6 +411,17 @@
   // softKeys: a phone's keyboard is up for the page (its keys come here as "type"); taking the focus from it would
   // drop the keyboard, so the words are typed in without it, also in the next bullet or cell Enter or Tab moves to.
   var softKeys = false;
+  // A tap in the words being typed (a phone, whose keyboard is the page's): the caret goes there, the typing goes on.
+  function caretTo(x, y) {
+    if (!editing || !document.caretRangeFromPoint) return false;
+    var c = document.caretRangeFromPoint(x, y);
+    if (!c || !editing.el.contains(c.startContainer)) return false;
+    c.collapse(true);
+    var s = getSelection();
+    s.removeAllRanges();
+    s.addRange(c);
+    return true;
+  }
   function edit(path, initial, point, since, end) {
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
@@ -735,6 +767,7 @@
         case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
+        case "caret": out = caretTo(m.x, m.y); break;
         case "struct": out = struct(m.edits || []); break;
         case "drop": out = drop(m.x, m.y); break;
         case "table": out = table(m.path); break;
