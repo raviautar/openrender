@@ -7,15 +7,16 @@ import { startServer } from "./helpers.mjs";
 import { makeWindow } from "./fake-dom.mjs";
 import { loadFrame } from "./dash-ears.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { MESSY_OPS } from "./messy-sales.mjs";
 
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 let srv, T, app;
 before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
 after(async () => { await srv?.stop(); });
 
-async function read({ title, rows, f = {} }) {
+async function read({ title, rows, f = {}, ops = null }) {
   const id = app.store.create({ type: "sheet", title }).id;
-  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: rows }, ...Object.entries(f).map(([range, fmt]) => ({ op: "cells.format", range, fmt }))]);
+  app.sheets.ops(id, ops || [{ op: "cells.set", at: "A1", values: rows }, ...Object.entries(f).map(([range, fmt]) => ({ op: "cells.format", range, fmt }))]);
   const made = T.turnInto(id, "data"), d = app.dash.read(made.id), html = d.files["index.html"];
   const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params: {}, user: "you", theme: "light", mode: "select", scripts: [] } });
   loadFrame(dom);
@@ -34,6 +35,7 @@ async function read({ title, rows, f = {} }) {
     lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
     charts: all('[data-draw^="chart"]').map((e) => e.querySelector("svg")?.getAttribute("aria-label") || said(e)),
     first: all("tbody[data-draw]").map((b) => b.children[0]?.children.map((c) => c.textContent).join("|"))[0],
+    notes: all(".note").map(said),
   };
 }
 const day = (s) => { const [y, m, d] = s.split("-").map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5; };
@@ -88,4 +90,14 @@ test("grades: marks out of ten for each subject are averaged, never added up int
   // by hand: Maths 40.5 / 6 = 6.75, English 42.5 / 6 = 7.08, Science 40.5 / 6 = 6.75
   assert.equal(p.lede, "Maths is 6.75 on average. The highest is Mila, with 9.");
   assert.deepEqual(p.tiles, ["Maths, average 6.75 Highest: Mila, 9", "English, average 7.08 Highest: Zoe, 9", "Science, average 6.75 Highest: Mila, 8.5"]);
+});
+
+test("a messy export: every month from the one names row, subtotals and the TOTAL left out and said, \"north\" in North, a day typed as text in its month", async () => {
+  const p = await read({ title: "regional-sales-H1", ops: MESSY_OPS });
+  // by hand: Jan 179,600, Feb 182,700, Mar 177,760 (with 28-03-2026), Apr 177,940, May 176,860, Jun 178,000
+  assert.equal(p.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
+  assert.deepEqual(p.tiles, ["Sales, total €1,072,860 Jun 2026, up to 6/28/2026: €178,000, 0.6% up on May 2026", "Target, total €1,116,000 Jun 2026, up to 6/28/2026: €186,000, the same as May 2026"]);
+  assert.match(p.charts[0], /^Stacked bar chart: Sales by Calendar month, for each Region\. North, South, East and West by Calendar month, Jan 2026 to Jun 2026, 6 points\. Together: highest €182,700 \(Feb 2026\), lowest €176,860 \(May 2026\)/);
+  assert.ok(!p.charts.join(" ").includes("No month"));
+  assert.match(p.notes.join(" "), /“Q1 subtotal”, “Q2 subtotal” and “TOTAL” add up the rows above them and are left out, so nothing is counted twice\./);
 });
