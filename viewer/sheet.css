@@ -353,6 +353,9 @@ body.sx-moving .sg-scroll { cursor: grabbing !important; }
   .sx-views { min-height: 36px; max-width: 130px; }
 }
 
+/* Held sideways while typing, the formula bar sits in the strip the keyboard leaves (top set from the page). */
+body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+
 /* a file held over the sheet: the sign that dropping imports it (as home's .import-drop) */
 .sx-drop { position: fixed; inset: 10px; z-index: 60; display: grid; place-items: center; border-radius: 16px; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent-soft) 70%, transparent); pointer-events: none; }
 .sx-drop[hidden] { display: none; }

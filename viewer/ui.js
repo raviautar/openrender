@@ -586,8 +586,11 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
   const again = openMenuEl && anchor && openMenuEl.anchor === anchor;
   closeMenu();
   if (again) return;
-  const extra = menuExtras?.(anchor);
-  if (extra?.length) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
+  // A phone's rows from its folded buttons, less any the menu already has (Copy the code, Full screen on a code render)
+  const own = new Set(items.map((r) => r?.label).filter(Boolean));
+  const extra = (menuExtras?.(anchor) || []).filter((r) => typeof r === "string" || !own.has(r.label))
+    .filter((r, i, a) => r !== "-" || (i > 0 && a[i - 1] !== "-" && i < a.length - 1));
+  if (extra?.some((r) => typeof r !== "string")) { const at = items[0]?.head ? 1 : 0; items = [...items.slice(0, at), ...extra, "-", ...items.slice(at)]; }
   const before = document.activeElement;
   const el = menuPanel(items);
   if (label) el.setAttribute("aria-label", label);

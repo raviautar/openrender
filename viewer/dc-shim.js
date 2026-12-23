@@ -390,6 +390,17 @@
   // softKeys: a phone's keyboard is up for the page (its keys come here as "type"); taking the focus from it would
   // drop the keyboard, so the words are typed in without it, also in the next bullet or cell Enter or Tab moves to.
   var softKeys = false;
+  // A tap in the words being typed (a phone, whose keyboard is the page's): the caret goes there, the typing goes on.
+  function caretTo(x, y) {
+    if (!editing || !document.caretRangeFromPoint) return false;
+    var c = document.caretRangeFromPoint(x, y);
+    if (!c || !editing.el.contains(c.startContainer)) return false;
+    c.collapse(true);
+    var s = getSelection();
+    s.removeAllRanges();
+    s.addRange(c);
+    return true;
+  }
   function edit(path, initial, point, since, end) {
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
@@ -735,6 +746,7 @@
         case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
         case "present": document.documentElement.classList.toggle("oa-present", !!m.on); out = true; break;
         case "stop-edit": stopEdit(m.keep !== false); out = true; break;
+        case "caret": out = caretTo(m.x, m.y); break;
         case "struct": out = struct(m.edits || []); break;
         case "drop": out = drop(m.x, m.y); break;
         case "table": out = table(m.path); break;

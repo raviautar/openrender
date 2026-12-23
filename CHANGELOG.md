@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. While you type, a tap elsewhere in the words puts the cursor there and you go on typing, instead of the typing ending. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
+- Sheets on a phone: the keyboard's Done saves what you typed in a cell right away; before, it stayed unsaved on the phone until you tapped another cell or came back to the page. Held sideways, the keyboard leaves only a thin strip of the page, so the formula bar moves up into it while you type, with the cell's name and your words.
+- Opening a search hit on a phone shows the match with the keyboard down, instead of raising the keyboard over it.
+- On a phone, the ··· menu of a web page or component lists Copy the code and Full screen once, not twice.
 - After an import, one quiet line says what's off in the file, only when something is: a row that's there twice, spaces around words, numbers kept as text, a total typed as a number that won't follow. Each has one click to fix it and one Undo; nothing changes by itself (a person's CSV now keeps its spaces until you take them off). A fix that would change what a formula shows says so first ("Total goes from 137.5 to 107.5").
 - Remove duplicates and Split into columns are in a cell's menu, for any selection or the block around the cell; both say before they change what a formula shows.
 - An Excel or CSV file comes in from everywhere: New and Cmd+K on home have "Import Excel or CSV…", and a file dropped on home or on an open folder becomes a sheet (in that folder). Dropped on an open sheet it goes straight in when the sheet is empty, else you're asked: a new tab here, or a sheet of its own. The sheet takes the file's name, and Import sits at the top of a sheet's menu at any time.
