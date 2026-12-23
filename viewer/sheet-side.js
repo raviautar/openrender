@@ -717,7 +717,7 @@ export function createSide(X) {
     let list;
     try { list = await X.req("GET", `${X.base}/history?sheet=${enc(G.sid)}&cell=${enc(a)}`); } catch (e) { toast(e.message, { error: true }); return; }
     const b = grid.cellBox(r, c), rect = grid.canvas.getBoundingClientRect();
-    const items = list.length ? list.slice(0, 20).map((h) => ({
+    const items = list.length ? list.slice(0, 20).map((h) => h.more ? { label: h.text, disabled: true } : ({
       label: h.empty ? "(empty)" : (h.text || "(empty)") + (h.formula ? `   ${h.formula}` : ""), desc: `${day(h.at)} · ${shown(h.author)?.name || ""}${h.author?.kind === "agent" ? " (agent)" : ""}`,
       onSelect: () => {},
     })) : [{ label: "No history for this cell yet", disabled: true }];

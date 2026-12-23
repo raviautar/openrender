@@ -11,7 +11,7 @@
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
-import { randomId, FILLS, INKS, SHAPES, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
+import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
@@ -1686,6 +1686,25 @@ export function initBoardEdit(D) {
 
   // ---------- menus
 
+  // A sticky, a text, a rectangle or an oval turned into another in place: its comments and arrows stay on it.
+  function turnItem(ids, locked) {
+    const its = ids.map((k) => [k, item(k)]);
+    if (locked || !its.every(([, it]) => TURNS.includes(it?.kind) && !it.locked)) return [];
+    const is = (it, to) => (to === "rect" || to === "ellipse" ? it.kind === "shape" && it.shape === to : it.kind === to);
+    const turn = (to) => {
+      const ops = its.filter(([, it]) => !is(it, to)).map(([k, it]) => {
+        const kind = to === "rect" || to === "ellipse" ? "shape" : to, set = { kind };
+        if (kind === "shape") set.shape = to;
+        const h = Math.round(boxOf(k)?.h || 0);
+        if (it.kind === "text" && kind !== "text" && h > (kind === "sticky" ? it.w || STICKY_SIZE : 100)) set.h = h + 24;
+        return { op: "item.update", id: k, set };
+      });
+      if (ops.length) D.commit(ops, { label: "Turn into" });
+    };
+    return [{ label: "Turn into", icon: "shape", items: [["Sticky", "sticky"], ["Text", "text"], ["Rectangle", "rect"], ["Oval", "ellipse"]]
+      .map(([label, to]) => ({ label, disabled: its.every(([, it]) => is(it, to)), onSelect: () => turn(to) })) }];
+  }
+
   function menuItems(id) {
     if (!id) {
       return [
@@ -1714,6 +1733,7 @@ export function initBoardEdit(D) {
       { label: "Tidy up", icon: "tidy", disabled: ids.length < 2, onSelect: tidy },
       { label: "Put in a section", icon: "hash", hint: K("⌥⌘G"), disabled: !wrappable().length, onSelect: wrapInSection },
       { label: "Connect to…", icon: "connector", disabled: !ids.some((k) => joinable(item(k))), onSelect: connectTo },
+      ...turnItem(ids, locked),
       "-",
       { label: "Delete", icon: "trash", hint: K("⌫"), danger: true, disabled: locked, onSelect: del },
     );

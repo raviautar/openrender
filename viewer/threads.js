@@ -56,6 +56,7 @@ export function createThreads(artifactId) {
           T.user = j.user || T.user;
           setMe(T.user);
           server = PLAIN ? [] : j.threads || [];
+          seen.clear();
           show();
           T.loaded = true;
           wentOn();
@@ -95,17 +96,22 @@ export function createThreads(artifactId) {
   const isWaiting = (tid) => typeof tid === "string" && tid.startsWith("w");
   // The thread a reply goes to: a waiting one's own id once it got there.
   const realId = (tid) => (isWaiting(tid) ? server.find((t) => t.messages[0]?.id === tid.slice(1))?.id || tid : tid);
+  // A comment that waited here, as last shown: another tab of this render may send it (one outbox), and until this tab
+  // reads the server's list again it is still shown here, so a reply can be written on it.
+  const seen = new Map();
   function show() {
-    const list = server.map((t) => ({ ...t }));
-    for (const e of waiting()) {
-      const m = { id: e.mid, author: T.user, text: e.body.text, at: e.at, waiting: true };
-      if (!e.tid) {
-        if (list.some((t) => t.messages[0]?.id === e.mid)) continue;          // there already: its answer was lost
-        list.push({ id: "w" + e.mid, kind: e.body.kind === "chat" ? "chat" : "comment", anchor: e.body.anchor ?? (e.body.kind === "chat" ? null : { x: 0, y: 0 }), page: e.body.page ?? null, createdAt: e.at, resolved: false, waiting: true, messages: [m] });
-      } else {
-        const t = list.find((x) => x.id === realId(e.tid) || x.id === e.tid);
-        if (t && !t.messages.some((x) => x.id === e.mid)) t.messages = [...t.messages, m];
-      }
+    const list = server.map((t) => ({ ...t })), out = waiting(), msg = (e) => ({ id: e.mid, author: T.user, text: e.body.text, at: e.at, waiting: true });
+    for (const e of out) {
+      if (e.tid || list.some((t) => t.messages[0]?.id === e.mid)) continue;          // there already: its answer was lost
+      const t = { id: "w" + e.mid, kind: e.body.kind === "chat" ? "chat" : "comment", anchor: e.body.anchor ?? (e.body.kind === "chat" ? null : { x: 0, y: 0 }), page: e.body.page ?? null, createdAt: e.at, resolved: false, waiting: true, messages: [msg(e)] };
+      seen.set(t.id, t);
+      list.push({ ...t });
+    }
+    for (const [id, t] of seen) if (!list.some((x) => x.id === id || x.messages[0]?.id === id.slice(1))) list.push({ ...t });
+    for (const e of out) {
+      if (!e.tid) continue;
+      const t = list.find((x) => x.id === realId(e.tid) || x.id === e.tid);
+      if (t && !t.messages.some((x) => x.id === e.mid)) t.messages = [...t.messages, msg(e)];
     }
     T.threads = list;
   }
@@ -130,8 +136,18 @@ export function createThreads(artifactId) {
         const e = waiting()[0];
         if (!e) break;
         const tid = e.tid ? realId(e.tid) : null;
-        // A reply to a waiting thread that never got there (it was refused, or deleted while waiting): it goes too.
-        if (tid && isWaiting(tid)) { drop(e.mid); continue; }
+        // A reply to a comment that waited and isn't waiting here any more: another tab of this render sent it (its
+        // replies go to the comment that tab made), or it went and was deleted since. Only the server's own list says
+        // which; until it can be read the reply waits. (One refused, or taken back while waiting, took its replies along.)
+        if (tid && isWaiting(tid)) {
+          let j;
+          try { j = await req("GET", base); } catch (er) { if (!er.status || er.status >= 500) break; }
+          if (j) { server = PLAIN ? [] : j.threads || []; seen.clear(); }
+          if (!isWaiting(realId(e.tid))) continue;
+          drop(e.mid);
+          toast(`Your reply “${String(e.body.text).slice(0, 60)}” couldn't go: the comment it answers was deleted.`, { error: true, ms: 30000, action: { label: "Copy your words", onClick: () => { navigator.clipboard?.writeText(e.body.text).catch(() => {}); } } });
+          continue;
+        }
         try {
           const t = await req("POST", tid ? `${tUrl(tid)}/messages` : base, { ...e.body, mid: e.mid });
           setWaiting(waiting().filter((x) => x.mid !== e.mid));        // (its replies waiting behind it go next)
@@ -154,6 +170,7 @@ export function createThreads(artifactId) {
     return flushing;
   }
   function drop(mid) {
+    seen.delete("w" + mid);
     const list = waiting();
     // A waiting comment taken back takes the replies waiting on it along.
     setWaiting(list.filter((e) => e.mid !== mid && e.tid !== "w" + mid));
@@ -191,6 +208,11 @@ export function createThreads(artifactId) {
     const entry = { mid, body, words, at: new Date().toISOString(), ...(tid ? { tid } : {}) };
     // Behind what waits already, or a reply to a thread still waiting: it waits too, so all go in the order written.
     remember(words, mid);
+    // A reply to a comment that waited, which another tab sent meanwhile: the server's list says where it went.
+    if (isWaiting(realId(tid)) && !waiting().some((e) => "w" + e.mid === tid) && navigator.onLine !== false) {
+      await load();
+      if (!isWaiting(realId(tid))) url = `${tUrl(realId(tid))}/messages`;
+    }
     if (waiting().length || isWaiting(realId(tid))) { const t = wait(entry, what); flush(); return t; }
     let t;
     try { t = await req("POST", url, { ...body, mid }); } catch (e) {

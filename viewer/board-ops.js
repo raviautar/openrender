@@ -33,7 +33,8 @@
 // Ops:
 //   item.add     {id?, item, at?}       an id is made when none is given; at = place in order (a section goes to
 //                                       the bottom and everything else to the top when left out)
-//   item.update  {id, set}              shallow merge; a null value removes the key; the kind can't change. set.page
+//   item.update  {id, set}              shallow merge; a null value removes the key; set.kind turns a sticky, a shape
+//                                       or a text into another of the three (turned() below). set.page
 //                                       takes an item to another page, a section with what it holds
 //   item.copy    {ids, page?, dx?, dy?}  copies of items, a section with what it holds, with the connectors between them;
 //                                       clear of what the page holds when dx and dy are left out. Gives {ids: {old: new}}
@@ -390,6 +391,24 @@ function checkItem(i, op, b, it, selfId) {
   if ("border" in it && it.border < 0) fail(i, op, "border must be 0 or more");
 }
 
+// A sticky, a shape and a text turn into each other in place, so what is joined to them and their comments stay: the
+// item as the other kind, with what that kind has of it: a shape is a rect, and a text's box is a sticky's square or
+// a shape's 100 high, or as high as its words when they need more (the page sends that h along).
+export const TURNS = ["sticky", "shape", "text"];
+function turned(it, kind) {
+  const out = { kind };
+  for (const [k, v] of Object.entries(it)) {
+    const f = k === "kind" ? null : hasField(kind, k) ? k : ALSO[k] && hasField(kind, ALSO[k]) && k !== "text" && k !== "title" ? ALSO[k] : null;
+    if (f && out[f] === undefined) out[f] = clone(v);
+  }
+  if (kind === "shape") out.shape = "rect";
+  if (kind !== "text" && !(out.w > 0)) out.w = kind === "sticky" ? STICKY_SIZE : 200;
+  if (kind !== "text" && it.kind === "text") out.h = Math.max(kind === "sticky" ? out.w || STICKY_SIZE : 100, it.h > 0 ? it.h : Math.round((it.size || 16) * 1.5 * String(it.text || "").split("\n").length + 40));
+  if (kind === "text") delete out.h;
+  if (kind === "sticky" && typeof out.text !== "string") out.text = "";
+  return out;
+}
+
 // The fields given, under the names the kind has them by; one it doesn't have is refused. A null takes a field off,
 // whatever its name.
 function named(i, op, kind, given) {
@@ -488,10 +507,12 @@ function applyOne(b, op, i, ctx) {
       if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
       if (!isObj(op.set)) fail(i, op, "set is an object");
       checkKeys(i, op, op.set, "set");
-      if ("kind" in op.set && op.set.kind !== it.kind) fail(i, op, "an item's kind can't change");
-      const set = named(i, op, it.kind, op.set);
-      if (lockRefuses(it, set)) fail(i, op, `item ${op.id} is locked`);
-      const next = clone(it);
+      const turn = "kind" in op.set && op.set.kind !== it.kind;
+      if (turn && !(TURNS.includes(it.kind) && TURNS.includes(op.set.kind))) fail(i, op, `only a ${TURNS.join(", a ")} turn into each other; this is a ${it.kind}`);
+      const { kind: _k, ...given } = op.set;
+      const set = named(i, op, turn ? op.set.kind : it.kind, given);
+      if ((turn && it.locked) || lockRefuses(it, set)) fail(i, op, `item ${op.id} is locked`);
+      const next = turn ? turned(it, op.set.kind) : clone(it);
       merge(next, set);
       if (it.kind === "table" && "rows" in set && !("cols" in set)) keepCols(next, it);
       fitTable(next);
