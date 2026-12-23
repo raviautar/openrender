@@ -21,7 +21,7 @@ export const COMMENT_TOOLS = [
     description: "Put a comment on a thing for the user: a question, or something to check. To answer one of theirs: reply_to_comment.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "A design: {board, x, y} in the board's pixels, {note} or {page, x, y}. Whiteboard: {item} or {page, x, y}. Slides: {slide, x, y}. With w and h it's an area. Doc: {quote, tab}, words as they read, or {chart: its name}. Sheet: {cell, sheet}. Code: {line} or {x, y} in the preview. Dashboard: {element: its id}. Design system: {section, name}. Left out: a message in its chat." },
+      on: { type: "object", description: "A design: {board, x, y} in the board's pixels, {note} or {page, x, y}. Whiteboard: {item} or {page, x, y}. Slides: {slide, x, y}. With w and h it's an area. Doc: {quote, tab}, words as they read, or {chart: its name}. Sheet: {cell, sheet}; cell may be a range, B4:D9. Code: {line} or {x, y} in the preview. Dashboard: {element: its id}. Design system: {section, name}. Left out: a message in its chat." },
     }, ["id", "text"]),
   },
   {
@@ -104,9 +104,11 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
       return { anchor: { tab: t.id, ...anchorSpan(...f) }, page: t.id };
     },
     async sheet(a, on) {
-      if (typeof on.cell !== "string" || !/^\$?[A-Za-z]{1,3}\$?\d{1,7}$/.test(on.cell.trim())) fail("on is {cell: \"B4\", sheet: a tab's name}");
+      const m = typeof on.cell === "string" && /^\s*(\$?[A-Za-z]{1,3}\$?\d{1,7})(?:\s*:\s*(\$?[A-Za-z]{1,3}\$?\d{1,7}))?\s*$/.exec(on.cell);
+      if (!m) fail("on is {cell: \"B4\", sheet: a tab's name}, or a range of cells: {cell: \"B4:D9\"}");
       const v = await client.call("GET", `${at(a.id)}/sheet/values?range=A1`), s = on.sheet == null ? v.sheets[0] : pick(on.sheet, v.sheets, "sheet");
-      return { anchor: { sheet: s.id, cell: on.cell.trim().toUpperCase().replace(/\$/g, "") }, page: s.id };
+      const plain = (x) => x.toUpperCase().replace(/\$/g, "");
+      return { anchor: { sheet: s.id, cell: plain(m[1]), ...(m[2] && plain(m[2]) !== plain(m[1]) ? { to: plain(m[2]) } : {}) }, page: s.id };
     },
     async code(a, on) {
       if (on.line != null) {

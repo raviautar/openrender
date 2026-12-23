@@ -374,3 +374,5 @@ body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); 
 .sx-tidy .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
 .sx-tidy-x { flex: none; width: 26px; height: 26px; }
 @media (max-width: 700px) { .sx-tidy .it { white-space: normal; } }
+.sx-tidy-done { color: var(--muted); }
+.sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }

@@ -70,3 +70,17 @@ test("Image + caption: the picture on the left, a heading and a few words beside
   assert.match(L.themeCss(), /body\.layout-image-caption \{ display: grid; grid-template-columns: minmax\(0, 1\.75fr\) minmax\(0, 1fr\)/);
   assert.match(L.themeCss(), /body\.layout-image-caption > \.oa-image \{ grid-row: 1 \/ span 2/);
 });
+
+test("Big numbers: a heading and four figures, each with a rule over it and its label, drawn by the slide itself", async () => {
+  const L = await import("../viewer/slide-layouts.js");
+  const html = L.layoutHtml("numbers", { title: "Behind the gym: far, full and dark", figure1: "6 min", label1: "walk to the train", figure2: "8:15", label2: "full by then" });
+  assert.match(html, /<body class="slide layout-numbers">/);
+  assert.match(html, /<div class="oa-stats" style="[^"]*display: grid; grid-template-columns: 1fr 1fr;/, "its look is on the slide, for a deck whose theme is older");
+  assert.equal((html.match(/<div class="oa-stat" style="[^"]*border-top: 3px solid var\(--ink\)"/g) || []).length, 4);
+  assert.match(html, /<p class="t-h1"[^>]*>6 min<\/p>\s*<p class="t-body"[^>]*>walk to the train<\/p>/);
+  assert.match(html, /<p class="t-h1" data-oa-placeholder="8:15">8:15<\/p>|<p class="t-h1" data-oa-placeholder="3×">8:15<\/p>/);
+  assert.ok(L.untouched(L.layoutHtml("numbers"), "numbers"));
+  const parts = L.slideParts(html);
+  assert.deepEqual(parts.filter((p) => !p.empty).map((p) => p.words), ["Behind the gym: far, full and dark", "6 min", "walk to the train", "8:15", "full by then"]);
+  assert.deepEqual(L.layoutKeys(L.layoutOf("numbers")).map((k) => k.key), ["title", "figure1", "label1", "figure2", "label2", "figure3", "label3", "figure4", "label4"]);
+});
