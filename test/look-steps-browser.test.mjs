@@ -15,6 +15,7 @@ const PAGE = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
 <select id="size"><option>Small</option><option>Large</option></select>
 <button id="add">Add me</button> <button id="clear">Clear all</button>
 <label>Day <input type="date" id="day"></label>
+<a href="https://example.com/menu">Menu</a> <a href="OURS/a/other">Other render</a>
 <ul id="list"></ul><p id="keys"></p>
 <script>
 const S = window.storage, list = document.getElementById("list");
@@ -45,7 +46,7 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
   const client = { async call(method, p, body) { const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) }); if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new ToolError(j?.error || String(r.status)), { status: r.status }); } return r.json(); } };
   const T = makeTools({ client, link: (p) => p, agent: () => "Tester" });
   try {
-    const { id } = JSON.parse(await T.call("create_code", { kind: "html", title: "Sign-up", code: PAGE }));
+    const { id } = JSON.parse(await T.call("create_code", { kind: "html", title: "Sign-up", code: PAGE.replace("OURS", s.url) }));
     await T.call("render_storage", { id, scope: "shared", set: { people: JSON.stringify(["Bo (Small)"]) } });
     const r = await T.run("look_at", { id, width: 390, steps: [
       { type: "Ann", into: "Your name" }, { type: "Large", into: "#size" }, { click: "Add me" }, { wait: "Ann (Large)" },
@@ -61,11 +62,14 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
     assert.doesNotMatch(text, /Step 4|Content-Security-Policy/, "the wait saw its words; our own policy's words aren't the page's fault");
     // The keys went to the page.
     const keys = await T.run("look_at", { id, steps: [{ press: "ArrowLeft" }, { press: "a" }, { wait: "ArrowLeft a" },
-      { type: "2027-01-02", into: "Day" }, { wait: "day 2027-01-02" }, { type: "Sat 2 Jan", into: "Day" }, { type: "Huge", into: "#size" }] });
+      { type: "2027-01-02", into: "Day" }, { wait: "day 2027-01-02" }, { type: "Sat 2 Jan", into: "Day" }, { type: "Huge", into: "#size" }, { click: "Menu" }, { click: "Other render" }] });
     assert.doesNotMatch(keys[1].text, /Step [1-5]:/, keys[1].text);
     // A date field takes its value set (typing reaches none); words it can't take, and a list's missing option, are said.
     assert.match(keys[1].text, /Step 6: nothing was set: a date field takes words like "2027-01-02"/);
     assert.match(keys[1].text, /Step 7: the list has no "Huge"; it has "Small", "Large"/);
+    // A link: where it goes, and that one to another render is refused.
+    assert.match(keys[1].text, /Step 8: It opens https:\/\/example\.com\/menu in a new tab, once the person says yes/);
+    assert.match(keys[1].text, /Step 9: The render tried to open an address of OpenRender itself/);
     // What the person keeps: as it was.
     assert.deepEqual(JSON.parse(await T.call("render_storage", { id, scope: "shared", key: "people" })), ["Bo (Small)"]);
     // Steps that can't be: refused before anything runs.
