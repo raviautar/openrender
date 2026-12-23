@@ -34,7 +34,9 @@ test("links, mentions and code with a | stay in their cell", () => {
   assert.equal(readText(t.rows[1][0]).includes("Sam | Lee"), true);
   assert.equal(cell(t.rows[1][1]), '<the site → https://example.test "plans | dates">');
   assert.equal(cell(t.rows[1][2]), "<code a|b>");
-  assert.equal(serializeDoc(parseDoc(md)), md);
+  // as written, but for the | in code, which GitHub would split at: escaped there
+  assert.equal(serializeDoc(parseDoc(md)), md.replace("`a|b`", "`a\\|b`"));
+  assert.deepEqual(parseDoc(serializeDoc(parseDoc(md)))[0].rows, t.rows);
 });
 
 test("a [ that is only words still splits at its pipes", () => {

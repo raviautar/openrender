@@ -1016,7 +1016,7 @@ export function createEditor(root, opts = {}) {
   let fresh = null;
   // The code block ``` just made: a language's name typed as its first line, then Return, is its language (```ts).
   let fenced = null;
-  const LANGS = new Set("js ts jsx tsx javascript typescript mjs py python rb ruby go golang rust rs java c cpp c++ cs csharp php sh bash zsh shell console sql json jsonc yaml yml toml html css scss less md markdown xml svg swift kotlin kt r lua perl dart diff text txt plaintext mermaid math latex tex graphql dockerfile makefile ini csv vue svelte elixir haskell scala clojure powershell ps1 objc".split(" "));
+  const FENCE_LANGS = new Set("js ts jsx tsx javascript typescript mjs py python rb ruby go golang rust rs java c cpp c++ cs csharp php sh bash zsh shell console sql json jsonc yaml yml toml html css scss less md markdown xml svg swift kotlin kt r lua perl dart diff text txt plaintext mermaid math latex tex graphql dockerfile makefile ini csv vue svelte elixir haskell scala clojure powershell ps1 objc".split(" "));
   function shortcut(b, off) {
     if (!isText(b) || b.type === "footnote") return false;
     const before = textOf(b).slice(0, off);
@@ -1167,7 +1167,7 @@ export function createEditor(root, opts = {}) {
         e.preventDefault();
         if (fresh === b.id && sel.collapsed && sel.a.off === 0 && !(b.type === "code" ? b.text : textOf(b))) { fresh = null; return; }
         fresh = null;
-        if (fenced === b.id && b.type === "code" && !b.lang && sel.collapsed && sel.a.off === (b.text || "").length && LANGS.has((b.text || "").trim().toLowerCase())) {
+        if (fenced === b.id && b.type === "code" && !b.lang && sel.collapsed && sel.a.off === (b.text || "").length && FENCE_LANGS.has((b.text || "").trim().toLowerCase())) {
           fenced = null;
           remember(true);
           b.lang = b.text.trim(); b.text = ""; dirty(b); draw(b); caret(b.id, 0);

@@ -1153,8 +1153,9 @@ function parseLines(lines, from, to, base, top) {
   let counts = [];                  // per level: {kind, n} of the list there, as the editor counts it
   let above = null, aboveEnd = -1;       // the block before, and the line after it
   const add = (b, a, z) => {
-    if (top && b.raw == null && !b.noRaw) b.raw = lines.slice(a, z).join("\n");
-    delete b.noRaw;
+    if (top && b.raw == null) b.raw = lines.slice(a, z).join("\n");
+    if (top && b.codePipes) b.raw = b.raw.split("\n").map(codePipes).join("\n");
+    delete b.codePipes;
     // (A toggle nobody closed runs to the file's end: its empty lines there would grow at every save.)
     if (top && b.type === "toggle") b.raw = b.raw.replace(/(?:\n[ \t]*)+$/, "");
     if (top && a === aboveEnd && above?.raw) b.snug = above.raw;
@@ -1330,9 +1331,10 @@ function parseLines(lines, from, to, base, top) {
       const n = Math.max(head.length, aligns.length);
       const rows = [head];
       let z = i + 2;
-      // (a row read as its columns only by keeping a | in code or a link: GitHub would split it, so it is written anew)
-      let lenient = rowCells(t, aligns.length, true).length !== head.length;
-      while (z < to && tableRow(get(z))) { const row = trimBlank(get(z++)), got = rowCells(row, n); lenient ||= rowCells(row, n, true).length !== got.length; rows.push(got); }
+      // (a row read as its columns only by keeping a | in code: GitHub would split it there, so as written it gets \| there)
+      const loose = (row, got) => row.includes("`") && rowCells(row, n, true).length !== got.length;
+      let lenient = loose(t, head);
+      while (z < to && tableRow(get(z))) { const row = trimBlank(get(z++)), got = rowCells(row, n); lenient ||= loose(row, got); rows.push(got); }
       // Its settings: the line right under it, or after one empty line when they are settings it knows.
       let attrs = {};
       const gap = z + 1 < to && isBlank(get(z)) ? 1 : 0;
@@ -1345,7 +1347,7 @@ function parseLines(lines, from, to, base, top) {
       block({
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
-        ...(lenient ? { noRaw: true } : {}),
+        ...(lenient ? { codePipes: true } : {}),
       }, z);
       continue;
     }
@@ -1469,6 +1471,21 @@ function rowCells(t, n = 0, strict = false) {
   if (!n || cells.length === n || !/[`[]/.test(s)) return cells;
   const plain = split(false);
   return plain.length === n ? plain : cells;
+}
+// A table's line with each | inside `code` escaped (GitHub splits a row at every | that isn't).
+function codePipes(line) {
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "\\") { out += line[i] + (line[i + 1] ?? ""); i++; continue; }
+    if (line[i] !== "`") { out += line[i]; continue; }
+    let k = i; while (line[k] === "`") k++;
+    const e = codeEnd(line, i, k - i);
+    if (e < 0) { out += line.slice(i, k); i = k - 1; continue; }
+    const to = e + (k - i);
+    out += line.slice(i, to).replace(/(^|[^\\])\|/g, "$1\\|").replace(/(^|[^\\])\|/g, "$1\\|");
+    i = to - 1;
+  }
+  return out;
 }
 // A cell's Markdown as it stands in its row.
 const cellText = (md) => md.replace(/\|/g, "\\|");

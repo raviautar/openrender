@@ -42,5 +42,5 @@ test("Word's lists, footnotes, raised numbers, and a cell's paragraphs come in a
     assert.deepEqual(cells.rows.map((r) => r.map((c) => c.map((x) => x.text ?? "").join(""))), [["H1", "H2"], ["First para\nSecond para", "One\nTwo"], ["x", "item a\nitem b"]]);
 
     assert.equal(blocks(await md(SCRIPTS))[0], "p:E = mc² and H₂O and 10⁻⁶, the 1ˢᵗ, Acme™ and xⁿ⁺¹");
-  } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
