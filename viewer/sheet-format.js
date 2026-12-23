@@ -403,8 +403,10 @@ export function calendarOrder(labels, locale = "en-US") {
 
 // ---------- what a typed value means
 
-const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
-const mon = (s) => ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(s.slice(0, 3).toLowerCase()) + 1;
+// English, and the Dutch and German names that start otherwise: 3 maart, 2 mei, 9 oktober, 1 Mai, 24 Dez
+const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|maa|mrt|mei|okt|m\u00e4r|mai|dez)[a-z]*";
+const OTHER = { maa: 3, mrt: 3, "m\u00e4r": 3, mei: 5, mai: 5, okt: 10, dez: 12 };
+const mon = (s) => { const k = s.slice(0, 3).toLowerCase(); return OTHER[k] || ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(k) + 1; };
 const okDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() && y >= 1900 && y <= 9999;
 
 export function parseNumber(s, locale = "en-US") {
