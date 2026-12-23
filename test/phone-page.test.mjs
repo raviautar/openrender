@@ -117,6 +117,29 @@ test("renaming a page: the composed Enter leaves the half-made name, the next on
   assert.equal(commits[0][0].set.name, "計画");
 });
 
+test("a phone's Pages menu lists the open page's boards by name, and a tap goes to one; a laptop's lists pages only", () => {
+  const was = globalThis.matchMedia;
+  try {
+    for (const onPhone of [true, false]) {
+      globalThis.matchMedia = (q) => ({ matches: onPhone && /max-width: 640px/.test(q) });
+      document.body.innerHTML = '<button id="page-button"></button><span id="page-count"></span><ul id="page-list" hidden></ul>';
+      const went = [], pages = [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }];
+      const boards = { p1: Array.from({ length: 40 }, (_, i) => ({ id: `s${i + 1}.dc.html`, name: `${i + 1} Board` })), p2: [{ id: "x.dc.html", name: "Elsewhere" }] };
+      const L = initPageList({ kind: "design", id: "x", nested: false, pages: () => pages, current: () => "p1", readOnly: () => false, counts: () => ({}), held: () => ({}), commit: () => true, go() {}, boards: (pid) => boards[pid], goBoard: (id) => went.push(id) });
+      L.toggle(true);
+      const rows = [...document.querySelectorAll("#page-list li.board-row")];
+      if (!onPhone) { assert.equal(rows.length, 0); continue; }
+      assert.equal(rows.length, 40, "the open page's, not the other page's");
+      assert.equal(rows[26].textContent.trim(), "27 Board");
+      const li = [...document.querySelectorAll("#page-list li")];
+      assert.equal(li.indexOf(rows[0]), li.findIndex((x) => x.dataset.page === "p1") + 1, "right under its page");
+      rows[26].dispatchEvent(Object.assign(new (globalThis.Event)("click", { bubbles: true }), { stopPropagation() {}, target: rows[26] }));
+      assert.deepEqual(went, ["s27.dc.html"]);
+      assert.equal(document.querySelector("#page-list").hidden, true, "the list closes");
+    }
+  } finally { globalThis.matchMedia = was; }
+});
+
 test("a submenu with no room beside its row goes under it or over it, not on top", () => {
   const size = { w: 200, h: 120 }, screen = { W: 390, H: 800 };
   const r = { left: 60, right: 330, top: 100, bottom: 144 };

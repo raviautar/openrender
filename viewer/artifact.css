@@ -118,6 +118,8 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #page-list li:focus-within .pmore, #page-list li:focus-within .padd { visibility: visible; }
 #page-list li:focus-visible { background: var(--hover); outline: none; box-shadow: inset 0 0 0 2px var(--accent); }
 #page-list li .pname { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+/* a phone: the open page's boards under it (page-list.js), a tap goes there */
+#page-list li.board-row { padding-left: 33px; color: var(--muted); min-height: 40px; box-sizing: border-box; }
 #page-list li .pfold {
   flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -6px 0 -4px; padding: 0; border: 0; border-radius: 4px;
   background: none; color: var(--muted); cursor: pointer;

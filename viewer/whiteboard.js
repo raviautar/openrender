@@ -554,6 +554,10 @@ function pageList() {
     },
     commit: (ops, opts) => sync.commit(ops, opts),
     go: (id) => go(id),
+    // On a phone the page's named sections are in the list too, top to bottom, a tap centres one.
+    boards: (pid) => Object.entries(S.shown.items).filter(([, it]) => it.kind === "section" && it.title?.trim() && pageOf(it) === pid)
+      .sort(([, a], [, b]) => (a.y - b.y) || (a.x - b.x)).map(([id, it]) => ({ id, name: it.title.trim() })),
+    goBoard: (id) => showItem(id),
     duplicate: async (id) => duplicatePageOps(S.data, id),
   });
   return PL;

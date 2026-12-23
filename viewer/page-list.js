@@ -7,13 +7,16 @@
 //
 // host: {kind: "design" | "whiteboard", id, nested, pages(), current(), readOnly(), counts() -> {pageId: label},
 //   commit(ops, opts) -> truthy, go(id), duplicate(pageId) -> Promise<{ops, page, opts?}>,
-//   removeOpts(pageIds) -> Promise<opts> (for undo), held(pageIds) -> {items, boards?, notes?}}
+//   removeOpts(pageIds) -> Promise<opts> (for undo), held(pageIds) -> {items, boards?, notes?},
+//   boards?(pageId) -> [{id, name}], goBoard?(id)}
+// On a phone the open page's boards are listed under it, a tap centres one: among 40 boards the list finds one by its name.
 
 import { icon, esc, toast, confirmDialog, openMenu, store } from "./ui.js";
 import { pageTree, subtreeIds, siblingsOf, randomId } from "./canvas-ops.js";
 import { K } from "./keys.js";
 
 const $ = (s) => document.querySelector(s);
+const phone = () => !!globalThis.matchMedia?.("(max-width: 640px) and (hover: none) and (pointer: coarse)").matches;
 
 let infoP = null;
 const publicBase = () => {
@@ -91,6 +94,7 @@ export function initPageList(host) {
       if (!host.readOnly()) li.querySelector(".pname").addEventListener("dblclick", (e) => { e.stopPropagation(); clearTimeout(pageClick); rename(p.id); });
       if (!host.readOnly()) li.addEventListener("pointerdown", (e) => dragRow(e, li, p));
       ul.append(li);
+      if (p.id === cur && host.boards && phone()) for (const bd of host.boards(p.id)) ul.append(boardRow(bd));
     }
     if (!host.readOnly()) {
       const add = document.createElement("li");
@@ -103,6 +107,18 @@ export function initPageList(host) {
       ul.append(add);
     }
     if (had) (had === "+" ? ul.querySelector(".new-page") : [...ul.children].find((li) => li.dataset.page === had))?.focus({ preventScroll: true });
+  }
+
+  function boardRow(bd) {
+    const li = document.createElement("li");
+    li.className = "board-row";
+    li.setAttribute("role", "option");
+    li.setAttribute("aria-selected", "false");
+    li.dataset.board = bd.id;
+    li.tabIndex = -1;
+    li.innerHTML = `<span class="tick"></span><span class="pname">${esc(bd.name)}</span>`;
+    li.addEventListener("click", (e) => { e.stopPropagation(); toggle(false); host.goBoard(bd.id); });
+    return li;
   }
 
   // A row dragged up or down among its sibling pages: a line shows where it goes, and it moves there on release
@@ -328,6 +344,7 @@ export function initPageList(host) {
       e.preventDefault();
       if (li.classList.contains("new-page")) { addPage(null); return; }
       toggle(false);
+      if (li.dataset.board) { host.goBoard(li.dataset.board); return; }
       host.go(li.dataset.page);
       $("#page-button").focus();
     } else if (e.key === "F2" && li.dataset.page && !host.readOnly()) { e.preventDefault(); rename(li.dataset.page); }
