@@ -39,7 +39,7 @@ export const FILE_TOOLS = [
     description: "See an artifact as the user sees it, as a picture, to check your work before you call it done. For a board or a slide it also names words that are cut off, run past the edge or lie on others, and links between boards that lead nowhere.",
     inputSchema: obj({
       id: { type: "string" }, board: str("One board; else the whole page."),
-      slide: str("Its number or id; else the first."), page: str("A design's or a whiteboard's."), sheet: str("Its name or id."),
+      slide: str("Its number or id; else the first. \"all\": every slide small in one picture, with what is wrong on each."), page: str("A design's or a whiteboard's."), sheet: str("Its name or id."),
       tweaks: { type: "object", description: "With board: tweaks at other values, for this picture only." },
       part: { type: "integer", description: "Of something too big for one picture, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's (1280; a phone 390)." },
       params: { type: "object", description: "A dashboard's filters, e.g. {\"region\": \"EMEA\"}." },
