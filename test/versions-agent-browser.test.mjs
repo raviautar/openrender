@@ -19,8 +19,8 @@ const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROW
 
 test("what in an artboard's look changed: whole declarations around the difference", () => {
   assert.deepEqual(lookOf("a{padding:4px;background:var(--coral);color:var(--foam);margin:0}", "a{padding:4px;background:var(--sand);color:var(--ink);margin:0}"),
-    { before: "background:var(--coral);color:var(--foam)", after: "background:var(--sand);color:var(--ink)" });
-  assert.deepEqual(lookOf('<p style="color:red">x</p>', '<p style="color:blue">x</p>'), { before: "color:red", after: "color:blue" });
+    { before: "background:var(--coral);color:var(--foam)", after: "background:var(--sand);color:var(--ink)", at: "a" });
+  assert.deepEqual(lookOf('<p style="color:red">x</p>', '<p style="color:blue">x</p>'), { before: "color:red", after: "color:blue", at: "p" });
   assert.equal(lookOf("same", "same"), null);
 });
 
@@ -53,9 +53,10 @@ test("versions and an agent's change: in place, said, and gone once an earlier v
     // What the agent changed: the words are the same, its look not.
     await until(`!!document.querySelector(".al-card")?.textContent.includes("changed this")`);
     await menu("What agents changed");
-    const said = await until(`document.querySelector("dialog.al-look .al-code")?.innerText`);
-    assert.match(said, /background:#f2545b/);
-    assert.match(said, /background:#e8d8b0/);
+    // In words: what it is on, which property, the colours by name (the CSS itself in its tooltip).
+    const said = await until(`document.querySelector("dialog.al-look .al-looks")?.innerText`);
+    assert.match(said, /A link's background: red\s+light yellow/);
+    assert.match(await run(`document.querySelector("dialog.al-look .al-looks").title`), /background:#f2545b → background:#e8d8b0/);
     assert.match(await run(`document.querySelector("dialog.al-look").innerText`), /words are the same/);
     await run(`document.querySelector("dialog.al-look").close()`);
 

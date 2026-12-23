@@ -12,6 +12,19 @@
 .al-sign .al-who { flex: none; max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 600; }
 .al-sign .al-where { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .al-dot { flex: none; width: 7px; height: 7px; margin-right: 2px; border-radius: 50%; background: var(--agent); animation: al-pulse 1.4s ease-in-out infinite; }
+/* the card's one line in the top bar, while it would cover where the page was opened (agent-live.js) */
+.al-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(240px, 34vw); height: 28px; margin-right: 4px; padding: 0 9px;
+  border: 0; border-radius: 7px; background: color-mix(in srgb, var(--agent) 12%, transparent); color: var(--ink-2); font: inherit; font-size: 12.5px;
+  white-space: nowrap; cursor: pointer; animation: al-in 0.2s ease-out;
+}
+.al-chip[hidden] { display: none; }
+.al-chip:hover { background: color-mix(in srgb, var(--agent) 20%, transparent); }
+.al-chip:focus-visible { outline: 0; box-shadow: var(--focus); }
+.al-chip-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.al-dot.still { animation: none; }
+.al-chip-s { display: none; }
+@media (max-width: 640px) { .al-chip-t { display: none; } .al-chip-s { display: inline; } }
 @keyframes al-pulse { 50% { opacity: 0.35; transform: scale(0.75); } }
 @keyframes al-in { from { opacity: 0; } }
 .al-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -61,7 +74,7 @@ body.slides-mode .al-card { left: calc(var(--strip-w, 0px) + 14px); bottom: calc
 }
 /* a narrow doc: a comment being read or written is a sheet at the bottom, and it has that place */
 @media (max-width: 900px) { body:is(.doc-card-open, .doc-draft-kept) .al-card { display: none; } }
-body.exporting :is(.al-sign, .al-card, .al-layer), body.version-view .al-card, body.oa-embed .al-card,
+body.exporting :is(.al-sign, .al-chip, .al-card, .al-layer), body.version-view .al-card, body.oa-embed .al-card,
 body:is(.sx-viewing, .doc-viewing-version, .play-open) .al-card, body:has(dialog[open]) .al-card { display: none; }
 @media print { .al-sign, .al-card, .al-layer, .al-box { display: none !important; } .al-mark { outline: 0 !important; background: none !important; animation: none !important; } }
 
@@ -83,8 +96,11 @@ dialog.al-dialog .al-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 
 .al-p .text-btn { margin-left: auto; height: 26px; color: var(--accent); font-size: 13px; }
 .al-what { flex: none; padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 500; }
 dialog.al-dialog .al-text { max-height: 168px; margin: 6px 0 0; overflow: auto; color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.al-text ins { text-decoration: none; background: color-mix(in srgb, var(--agent) 16%, transparent); border-radius: 2px; }
-.al-text del { color: var(--muted); text-decoration-color: var(--danger); }
+.al-text ins, .al-looks ins { text-decoration: none; background: color-mix(in srgb, var(--agent) 16%, transparent); border-radius: 2px; }
+.al-text del, .al-looks del { color: var(--muted); text-decoration-color: var(--danger); }
+/* a look said in words: one line a property */
+.al-looks { margin: 4px 0 0; padding-left: 18px; font-size: 13px; }
+.al-looks li { margin: 2px 0; }
 dialog.al-dialog .al-text.al-code { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
 dialog.al-dialog .al-wait { margin: 12px 0; color: var(--muted); }
 dialog.al-dialog .actions { flex: none; align-items: center; padding-top: 14px; border-top: 1px solid var(--line); }

@@ -1,0 +1,70 @@
+// The card that says what an agent changed: it waits in the top bar where it would cover the place the page was opened
+// at (a search's hit), goes once it has been seen and the person goes on, and doesn't come back on the next open.
+// What changed says a board by its title and a colour in words. In a real Chrome, a phone with touch and a laptop.
+// Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0 skips it too.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startServer } from "./helpers.mjs";
+import { findBrowser, launchArgs } from "../lib/thumbs.mjs";
+import { openCdp } from "../lib/cdp.mjs";
+
+const chrome = findBrowser();
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
+const page = (bg, fg) => `<!doctype html><html><body><header style="background:${bg};color:${fg}"><h1>End ride</h1></header></body></html>`;
+
+test("the agent's card: in the top bar over a place the page was opened at, gone once seen, not again on the next open", { skip, timeout: 150000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-card-seen-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  try {
+    for (const phone of [true, false]) {
+      const [w, h] = phone ? [390, 844] : [1440, 900];
+      const d = await post("/api/artifacts", { type: "design", title: "Bike share" });
+      await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "s13-end-ride.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "13 End ride" }, html: page("#cf222e", "#fff") }] });
+      await wait(1100);
+      await post(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Walker", ops: [{ op: "board.html", file: "s13-end-ride.dc.html", html: page("#eaeef2", "#24292f") }] });
+      await wait(6500);       // the card shows once the agent has stopped writing
+      const { sessionId: S } = await b.page(w, h);
+      await b.send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone }, S);
+      if (phone) await b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, S);
+      const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
+      const until = async (expr, what) => { for (let i = 0; i < 60; i++) { if (await run(expr)) return; await wait(100); } assert.fail(what); };
+      const tap = async (x, y) => {
+        if (phone) { await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, S); await wait(30); await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, S); }
+        else for (const t of ["mouseMoved", "mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type: t, x, y, button: "left", clickCount: 1 }, S);
+      };
+      const card = () => run(`!document.querySelector(".al-card").hidden`);
+      const chip = () => run(`(() => { const c = document.querySelector(".al-chip"); if (!c || c.hidden) return null; const r = c.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+
+      await b.load(S, `${s.url}/a/${d.id}?find=End%20ride#artboard-s13-end-ride.dc.html`, { settle: 1000 });
+      await until(`!!document.querySelector(".al-chip:not([hidden])")`, "opened at the board: the top bar says it");
+      assert.equal(await card(), false, "no card over the board");
+      await tap(...(await chip()));
+      assert.equal(await card(), true, "a tap on it shows the card");
+
+      await b.load(S, `${s.url}/a/${d.id}`, { settle: 1000 });
+      await until(`!document.querySelector(".al-card").hidden`, "opened plainly: the card");
+      await tap(w / 2, h / 2);
+      assert.equal(await card(), true, "not seen yet: a tap elsewhere leaves it");
+      await wait(3300);
+      await tap(w / 2, h / 2 + 30);
+      assert.equal(await card(), false, "seen: the next tap elsewhere and it goes");
+      await b.load(S, `${s.url}/a/${d.id}`, { settle: 1500 });
+      assert.equal(await card(), false, "and the next open doesn't bring it back");
+
+      const look = await (await fetch(`${s.url}/api/artifacts/${d.id}/agent`)).json();
+      const full = await (await fetch(`${s.url}/api/artifacts/${d.id}/agent/changes/${look.changes[0].id}`)).json();
+      assert.equal(full.parts[0].label, "13 End ride", "a board by its title, not its file");
+      await run(`document.querySelector("#more-btn").click()`);
+      await until(`!![...document.querySelectorAll(".menu button")].find((e) => e.textContent.trim().startsWith("What agents changed"))`, "the menu");
+      await run(`[...document.querySelectorAll(".menu button")].find((e) => e.textContent.trim().startsWith("What agents changed")).click()`);
+      await until(`!!document.querySelector("dialog.al-look .al-looks")`, "what changed");
+      assert.match(await run(`document.querySelector("dialog.al-look .al-looks").innerText`), /The header's background: red\s+light grey\s+The header's text colour: white\s+dark grey/);
+    }
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});

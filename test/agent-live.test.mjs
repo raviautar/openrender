@@ -89,13 +89,19 @@ test("a closed card stays away after a reload, and comes back when that change g
   assert.equal(L3.view().card, null);
 });
 
-test("a card shown before comes again after a reload only while the change is fresh", () => {
-  const X = live(), list = () => ({ now: at(X.t), writing: [], changes: [change("c1", 0)] });
-  X.L.load(list()); X.L.shown(["c1"]);
-  const again = X.make(); X.go(60000); again.load(list());
-  assert.equal(again.view().card?.id, "c1");
-  const later = X.make(); X.go(3600000); later.load(list());
-  assert.equal(later.view().card, null);
+test("a card that was seen doesn't come again on the next open; one never seen does, and a change that grew is new", () => {
+  const X = live(), list = (ms = 0) => ({ now: at(X.t), writing: [], changes: [change("c1", ms)] });
+  X.L.load(list());
+  const unseen = X.make(); X.go(60000); unseen.load(list());
+  assert.equal(unseen.view().card?.id, "c1", "not seen yet: it comes again");
+  X.L.shown(["c1"]);
+  assert.equal(X.L.view().card?.id, "c1", "seen, it stays for this visit");
+  X.L.load(list());
+  assert.equal(X.L.view().card?.id, "c1", "also when this page reads again");
+  const again = X.make(); X.go(1000); again.load(list());
+  assert.equal(again.view().card, null, "opened again a moment later: gone");
+  const grew = X.make(); X.go(1000); grew.load(list(5000));
+  assert.equal(grew.view().card?.id, "c1", "the agent changed more since: new");
 });
 
 test("a page that hears no events learns from what it reads: who writes now, and what to outline", () => {

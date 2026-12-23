@@ -15,7 +15,8 @@ import { esc, icon, relTime, toast, touchOnly, keyboardUp } from "./ui.js";
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
 const MARK_MS = 2600;                 // how long an outline stays
 const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
-const ANEW_MS = 10 * 60 * 1000;       // one this recent gets its card again after a reload
+const SEEN_MS = 3000;                 // a card this long on the screen has been seen: it doesn't come again on the next open
+const AWAY_MS = 20000;                // and it goes this long after, or at the first touch, key or scroll elsewhere
 const enc = encodeURIComponent;
 
 // ---------- words
@@ -66,7 +67,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     const { gone, shown } = kept();
     for (const c of changes) {
       const age = t + ahead - Date.parse(c.at);
-      if (!open(c) || gone[c.id] === c.at || age > FRESH_MS || (shown[c.id] === c.at && age > ANEW_MS && !fresh.has(c.id))) { if (!open(c) || gone[c.id] === c.at) fresh.delete(c.id); continue; }
+      if (!open(c) || gone[c.id] === c.at || age > FRESH_MS || (shown[c.id] === c.at && !fresh.has(c.id))) { if (!open(c) || gone[c.id] === c.at) fresh.delete(c.id); continue; }
       fresh.add(c.id);
     }
     for (const id of [...fresh]) if (!changes.some((c) => c.id === id)) fresh.delete(id);
@@ -111,6 +112,45 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     // The card was closed: it and the ones waiting behind it stay away until they grow.
     dismiss() { const ids = [...fresh]; if (ids.length) keep("gone", ids); fresh.clear(); undone = null; },
   };
+}
+
+// A colour in words ("red", "light grey", a token's own name), or null when it isn't one colour.
+const HUES = [[15, "red"], [40, "orange"], [65, "yellow"], [160, "green"], [195, "teal"], [250, "blue"], [290, "purple"], [345, "pink"], [360, "red"]];
+export function colourWords(v) {
+  v = String(v || "").trim().toLowerCase().replace(/\s*!important$/, "");
+  const tok = /^var\(--([\w-]+)\)$/.exec(v);
+  if (tok) return tok[1].replace(/[-_]+/g, " ");
+  if (v === "transparent" || v === "none") return "none";
+  let rgb = null;
+  const hex = /^#([0-9a-f]{3,8})$/.exec(v)?.[1];
+  if (hex && (hex.length === 3 || hex.length === 4)) rgb = [...hex.slice(0, 3)].map((c) => parseInt(c + c, 16));
+  else if (hex && (hex.length === 6 || hex.length === 8)) rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  else { const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/.exec(v); if (m) rgb = m.slice(1, 4).map(Number); }
+  if (!rgb) return /^[a-z]+$/.test(v) && !/^(inherit|initial|unset|currentcolor|auto)$/.test(v) ? v : null;
+  const [r, g, b] = rgb.map((x) => x / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+  if (d < 0.08) return l >= 0.96 ? "white" : l >= 0.78 ? "light grey" : l >= 0.45 ? "grey" : l >= 0.1 ? "dark grey" : "black";
+  const h = (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+  const hue = HUES.find(([to]) => h < to)[1];
+  return `${l > 0.72 ? "light " : l < 0.25 ? "dark " : ""}${hue}`;
+}
+const PROPS = { background: "background", "background-color": "background", color: "text colour", "border-color": "border colour", border: "border", fill: "fill", stroke: "line", "font-size": "text size", "font-weight": "weight", "font-family": "font", opacity: "opacity", "border-radius": "corners" };
+const TAGS = { header: "the header", footer: "the footer", nav: "the menu", h1: "the heading", h2: "a heading", h3: "a heading", h4: "a heading", p: "a paragraph", a: "a link", button: "a button", body: "the page", img: "a picture", li: "a list item", input: "a field", section: "a section", main: "the main part", table: "the table" };
+// A look that changed ({before, after, at}, lib/undo-files.mjs lookOf) in words: ["The header's background: red to
+// light grey", ...]; null when its declarations can't be read as such.
+export function lookWords(look) {
+  const decls = (t) => { const out = new Map(); for (const d of String(t || "").split(";")) { if (!d.trim()) continue; const i = d.indexOf(":"); if (i < 1) return null; out.set(d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).trim()); } return out; };
+  const A = decls(look?.before), B = decls(look?.after);
+  if (!A || !B || (!A.size && !B.size)) return null;
+  const tag = String(look.at || "").match(/(?:^|[\s>+~])([a-z][a-z0-9]*)(?=[.#:[]|[^\s>+~]*$)/g)?.at(-1)?.trim().match(/^[a-z][a-z0-9]*/)?.[0];
+  const whose = TAGS[tag] ? `${TAGS[tag][0].toUpperCase()}${TAGS[tag].slice(1)}'s ` : "";
+  const say = (k, v) => (v == null ? "none" : /colou?r|background|fill|stroke|^border$/.test(k) ? colourWords(v) || v : k === "font-weight" ? ({ 400: "regular", normal: "regular", 700: "bold", bold: "bold", 600: "semibold", 300: "light" }[v] || v) : v.replace(/px$/, " px"));
+  const lines = [];
+  for (const k of new Set([...A.keys(), ...B.keys()])) {
+    if (A.get(k) === B.get(k)) continue;
+    const name = PROPS[k] || k;
+    lines.push({ what: whose ? `${whose}${name}` : `${name[0].toUpperCase()}${name.slice(1)}`, before: say(k, A.get(k)), after: say(k, B.get(k)) });
+  }
+  return lines.length ? lines : null;
 }
 
 // What differs between two texts, with the same start and end around it: [start, before, after, end].
@@ -411,6 +451,39 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   card.hidden = true;
   card.setAttribute("aria-label", "What an agent changed");
   document.body.append(said, card);
+  // Opened at a place (a search's hit, a comment, a board's link) or taken to one: the card would sit over it, so it
+  // waits in the top bar as one small line; a tap on it shows the card.
+  const chip = document.createElement("button");
+  chip.type = "button";
+  chip.className = "al-chip";
+  chip.hidden = true;
+  (sign.isConnected ? sign : document.querySelector(".topbar .spacer"))?.after(chip);
+  chip.addEventListener("click", () => { placed = false; seenFor = null; render(); card.querySelector("[data-al]")?.focus({ preventScroll: true }); });
+  const takenTo = () => /[?&]find=/.test(location.search) || /^#(?!page-|tab=|chat$)./.test(location.hash);
+  let placed = takenTo();
+  globalThis.addEventListener?.("hashchange", () => { if (takenTo() && !card.hidden) { placed = true; render(); } });
+  // Seen (SEEN_MS on the screen, the page in view): it goes at the next touch, key or scroll elsewhere, or AWAY_MS on.
+  let seenFor = null, seenAt = 0, seenTimer = null;
+  function watchSeen(id) {
+    if (id === seenFor) return;
+    clearTimeout(seenTimer);
+    seenFor = id; seenAt = 0;
+    if (id) seenTimer = setTimeout(function look() {
+      if (document.visibilityState === "hidden") { seenTimer = setTimeout(look, SEEN_MS); return; }
+      L.shown([id]);
+      seenAt = Date.now();
+      seenTimer = setTimeout(function away() {
+        if (card.matches(":hover, :focus-within")) { seenTimer = setTimeout(away, 5000); return; }
+        if (!card.hidden) { L.dismiss(); render(); }
+      }, AWAY_MS);
+    }, SEEN_MS);
+  }
+  const elsewhere = (e) => {
+    if (!seenAt || card.hidden || e.target?.closest?.(".al-card, .al-chip, dialog, .menu")) return;
+    if (e.type === "keydown" && /^(Shift|Control|Alt|Meta|Tab)$/.test(e.key)) return;
+    L.dismiss(); render();
+  };
+  for (const t of ["pointerdown", "keydown", "wheel"]) document.addEventListener(t, elsewhere, { capture: true, passive: true });
 
   function render() {
     const v = L.view();
@@ -443,14 +516,21 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span></div>${close}
         <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${BTN("look", "See what changed", "text-btn")}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
     }
+    const inBar = !!(placed && v.card && !v.undone);
+    chip.hidden = !inBar;
+    if (inBar) {
+      const t = `${nameOf(v.card.agent)} changed this`;
+      if (chip.dataset.t !== t) { chip.dataset.t = t; chip.innerHTML = `<span class="al-dot still" aria-hidden="true"></span><span class="al-chip-t">${esc(t)}</span><span class="al-chip-s" aria-hidden="true">Changed</span>`; chip.setAttribute("aria-label", `${t}. Show what`); }
+      html = "";
+    }
     card.hidden = !html;
     document.body.classList.toggle("al-carded", !!html);
+    watchSeen(v.card && !v.undone ? v.card.id : null);
     if (html === drawn) return;
     drawn = html;
     const had = card.contains(document.activeElement) ? document.activeElement.dataset.al : null;
     card.innerHTML = html;
     if (had && html) (card.querySelector(`[data-al="${had}"]`) || card.querySelector("[data-al]"))?.focus();
-    if (v.card && !v.undone) L.shown([v.card.id]);
     clearTimeout(undoneTimer);
     if (v.undone) undoneTimer = setTimeout(() => { if (!card.matches(":hover, :focus-within")) { L.dismiss(); render(); } }, 12000);
   }
@@ -566,7 +646,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (before == null && after == null) return "";
       if (before == null) return `<p class="al-text"><ins>${esc(after)}</ins></p>`;
       if (after == null) return `<p class="al-text"><del>${esc(before)}</del></p>`;
-      if (before === after && p.look) return `<p class="al-sub">The words are the same; how it looks changed:</p><p class="al-text al-code"><del>${esc(p.look.before)}</del> <ins>${esc(p.look.after)}</ins></p>`;
+      if (before === after && p.look) {
+        const said = lookWords(p.look);
+        return said ? `<p class="al-sub">The words are the same; how it looks changed:</p><ul class="al-looks" title="${esc(`${p.look.before} → ${p.look.after}`)}">${said.map((l) => `<li>${esc(l.what)}: <del>${esc(l.before)}</del> <ins>${esc(l.after)}</ins></li>`).join("")}</ul>`
+          : `<p class="al-sub">The words are the same; how it looks changed:</p><p class="al-text al-code"><del>${esc(p.look.before)}</del> <ins>${esc(p.look.after)}</ins></p>`;
+      }
       if (before === after && p.before !== p.after) return `<p class="al-text">${esc(after.length > 320 ? after.slice(0, 300) + "…" : after)}</p><p class="al-sub">Only how it looks changed.</p>`;
       const [s, was, now, end] = middle(before, after);
       const head = s.length > 160 ? "…" + s.slice(-150) : s, tail = end.length > 160 ? end.slice(0, 150) + "…" : end;
