@@ -535,6 +535,20 @@ test("a chart's Copy on an address that isn't secure says why nothing was copied
   await done();
 });
 
+test("a drag with Cmd held adds a second range and keeps the first, as in Google Sheets", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Name", "Type", "Fee"], ["Ada", "Adult", 60], ["Ben", "Junior", 30], ["Cas", "Adult", 60]] }]);
+  const sc = $(".sg-scroll"), mouse = (c, r, more = {}) => ({ pointerType: "mouse", pointerId: 1, button: 0, clientX: HW + c * 92 + 46, clientY: HH + r * 23 + 11, target: sc, preventDefault() {}, stopPropagation() {}, ...more });
+  sc.scrollLeft = sc.scrollTop = 0;
+  const drag = (from, to, more) => { sc.dispatchEvent({ type: "pointerdown", ...mouse(...from, more) }); sc.dispatchEvent({ type: "pointermove", ...mouse(...to, more) }); fire("pointerup", mouse(...to, more)); };
+  drag([0, 1], [1, 3]);
+  drag([3, 5], [4, 7], { metaKey: true });
+  assert.deepEqual(hooks.X.G.sel.ranges.map((g) => [g.r1, g.c1, g.r2, g.c2]), [[1, 0, 3, 1], [5, 3, 7, 4]]);
+  // and without Cmd, a drag starts again
+  drag([2, 2], [2, 3]);
+  assert.deepEqual(hooks.X.G.sel.ranges.map((g) => [g.r1, g.c1, g.r2, g.c2]), [[2, 2, 3, 2]]);
+  await done();
+});
+
 test("a cell opened with Enter and left for the name box is finished, and what is typed next lands where the name box went", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Club budget"]] }]);
   const name = $(".sx-name"), sink = $(".sx-sink");
