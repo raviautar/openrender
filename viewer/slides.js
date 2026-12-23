@@ -12,7 +12,7 @@ import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
-import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched } from "./slide-layouts.js";
+import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
@@ -826,7 +826,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (s?.id !== S.padFor) S.padFor = null; if (S.toolbarPad !== 56 && !S.padFor) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
     const t = await textOf(s.file).catch(() => null);
     if (current()?.id !== s.id) return;
-    const show = t != null && !typing.has(s.file) && untouched(t, current().layout);
+    const show = t != null && !typing.has(s.file) && untouched(t, current().layout, decorOf(S.deck, current().layout));
     layoutBar.hidden = !show;
     // Room under the slide for the layouts and the toolbar. Once typing starts the layouts go, but the slide keeps
     // its size while it is being typed in, so it doesn't jump under the pointer; when the typing ends it fills the stage.
@@ -1715,7 +1715,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A show of slides nobody wrote on yet is blank: said once it is over.
   async function sayBlank() {
     const shown = slides().filter((s) => !s.skip), texts = await Promise.all(shown.map((s) => textOf(s.file).catch(() => null)));
-    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
+    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout, decorOf(S.deck, shown[i].layout)))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
   }
 
   // ---------- thumbnails from the server
