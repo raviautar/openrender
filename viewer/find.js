@@ -171,6 +171,9 @@ export function initFind(source) {
     count();
     try { F.hits[F.i].go(); } catch (e) { console.error(e); }
     if (!quiet()) F.el?.querySelector("input")?.focus({ preventScroll: true });
+    // On a phone, showing the match (words selected in a doc) mustn't leave the focus there: that raises the keyboard
+    // over the match. It stays marked.
+    else { const a = document.activeElement; if (a && a !== document.body && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName))) a.blur(); }
   }
 
   function count(text) {
