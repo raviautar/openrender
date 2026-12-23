@@ -227,3 +227,16 @@ test("a dashboard's picture is named by the design system its look follows too, 
     assert.ok(name(), "the system is gone: a new one");
   } finally { th.close(); fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+test("thumbnails: the few more taken while a page is left alone come from the pages next to it, the next one first", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-thumbs-near-"));
+  fs.mkdirSync(path.join(base, "project"));
+  const boards = {};
+  for (const p of [1, 2, 3, 4, 5]) for (const k of [0, 1]) { const f = `p${p}b${k}.dc.html`; boards[f] = { page: `p${p}`, x: k * 400, y: 0, w: 390, h: 844 }; fs.writeFileSync(path.join(base, "project", f), `<p>${f}</p>`); }
+  const store = { get: () => ({ type: "design", index: "project/index.html" }), readCanvas: () => ({ canvas: { pages: [1, 2, 3, 4, 5].map((p) => ({ id: `p${p}` })), boards } }), boardFile: (id, file) => path.join(base, "project", file) };
+  const th = openThumbs({ store, dataDir: path.join(base, "data"), emit: () => {}, origin: () => "http://127.0.0.1:1", browser: "/no/such/browser" });
+  try {
+    const { missing } = th.forPage("d", "p3", { queue: false, more: 6 });
+    assert.deepEqual(missing, ["p3b0.dc.html", "p3b1.dc.html", "p4b0.dc.html", "p4b1.dc.html", "p2b0.dc.html", "p2b1.dc.html", "p5b0.dc.html", "p5b1.dc.html"]);
+  } finally { th.close(); fs.rmSync(base, { recursive: true, force: true }); }
+});
