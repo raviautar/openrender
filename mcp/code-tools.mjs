@@ -135,7 +135,8 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       if (run || wait != null) { if (version != null || from != null || to != null) throw new ToolError("run goes with the render as it is now"); return handlers.check_code({ id: aid, ...(wait != null ? { wait } : {}) }); }
       if (from != null || to != null) { if (version != null) throw new ToolError("version reads one; from and to compare two"); return handlers.diff_code({ id: aid, from, to }); }
       const a = await codeOf(aid);
-      const c = await client.call("GET", `${base(aid)}${version ? `?version=${enc(version)}` : ""}`);
+      // ?read=1: the agent is shown it (its title too, lib/unseen.mjs), so a rename after it is no surprise.
+      const c = await client.call("GET", `${base(aid)}${version ? `?version=${enc(version)}` : "?read=1"}`);
       const by = c.author ? `${c.author.name}${c.author.kind === "agent" ? " (agent)" : ""}` : null;
       const said = c.problem || c.run?.errors?.length;
       const ran = !c.run ? null : c.run.errors?.length

@@ -11,7 +11,7 @@ import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
 import { makeCopier } from "./copy.mjs";
-import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
+import { makeSeen, baseArg, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
 import { say } from "./say.mjs";
 
 const enc = encodeURIComponent;
@@ -275,8 +275,11 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const s = find(d, ref), from = given ?? seen.get(aid, slidePath(s.file));
       let r;
       try { r = await ops(aid, [{ op: "slide.remove", slide: s.id, ...(from != null ? { base: from } : {}) }]); } catch (e) {
-        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed slide ${s.id} since you read it. Read it with get_deck (slide, html: true), ask whether it can still go, then call remove_slide (or deck_ops, slide.remove) with the base that read prints.`);
-        throw e;
+        if (!isStale(e)) throw e;
+        // Changed since by this agent alone (another chat of its, a second connection): its own, so it goes.
+        const w = await whoChanged(client, aid, seen.when(aid, slidePath(s.file)), agent() || "Agent");
+        if (!w.own) throw new ToolError(`Nothing was removed: ${w.by ? `${w.by} changed slide ${s.id}` : `slide ${s.id} changed`} since you read it. Read it with get_deck (slide, html: true), ask whether it can still go, then call remove_slide (or deck_ops, slide.remove) with the base that read prints.`);
+        r = await ops(aid, [{ op: "slide.remove", slide: s.id }]);
       }
       return pretty({ removed: s.id, left: r.deck.slides.length });
     },

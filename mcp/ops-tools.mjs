@@ -89,7 +89,7 @@ async function walk(list, all, tool, ToolError, each) {
 // A server's refusal names an op by its place in what was sent: the one the agent gave, then.
 const ownNumber = (message, from) => message.replace(/^op (\d+) /, (all, n) => (from[n - 1] == null ? all : `op ${from[n - 1] + 1} `));
 
-export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
+export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }) }) {
   const { loadCanvas, ops: sendCanvas, readBytes, boardHtml, boards: made } = canvas;
 
   async function design_ops({ id: aid, ops: list }) {
@@ -266,8 +266,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
     try { await sendCanvas(a.id, sent); } catch (e) {
       if (isStale(e)) {
         const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1], how = `Read it with read_file (path: ${JSON.stringify(dir + file)})`;
-        // A board the user changed since the read goes only when they say it can still go (remove_board said so).
-        if (sent.some((o) => o.op === "board.remove" && o.file === file)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. ${how}, ask the user whether it can still go, and if so call design_ops again with the base that read prints.`);
+        // A board somebody else changed since the read goes only when the user says it can still go (remove_board said so).
+        if (sent.some((o) => o.op === "board.remove" && o.file === file)) { const w = await who(a.id, dir + file); throw new ToolError(`Nothing was removed: ${w.by ? `${w.by} changed board ${file}` : `board ${file} changed`} since you read it. ${how}, ${w.own ? "and if it can still go call design_ops again with the base that read prints" : "ask the user whether it can still go, and if so call design_ops again with the base that read prints"}.`); }
         throw new ToolError(staleText(`board ${file}`, how, "design_ops", ON_OP));
       }
       throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;

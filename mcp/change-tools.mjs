@@ -2,6 +2,7 @@
 // touching anything done since (lib/agent-changes.mjs). Every type has them, at /api/artifacts/<id>/agent.
 
 import { say } from "./say.mjs";
+import { sameAgent } from "./seen.mjs";
 
 const enc = encodeURIComponent;
 const id = { type: "string" };
@@ -75,10 +76,11 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
         // Another agent's change is taken back only when the user asks (the words alone said it, and were trimmed from the
         // list): without asked: true it is refused with that rule. Said in the call, so it holds where each call is new
-        // (the hosted connector, other instances).
+        // (the hosted connector, other instances). One by this agent's name is its own, also from an earlier chat or a
+        // second connection.
         if (change && change !== "latest" && asked !== true) {
           const c = (await client.call("GET", base(aid)).catch(() => null))?.changes?.find((x) => x.id === change), me = agent() || "Agent";
-          if (c && (c.agent?.name !== me || c.mine === false)) throw new ToolError(`Nothing was undone: that change is ${c.agent?.name === me ? "yours from another chat" : `${c.agent?.name || "another agent"}'s`}. Take back another agent's change only when the user asks you to; if they did, call undo_change again with asked: true.`);
+          if (c && !sameAgent(c.agent?.name, me)) throw new ToolError(`Nothing was undone: that change is ${c.agent?.name || "another agent"}'s. Take back another agent's change only when the user asks you to; if they did, call undo_change again with asked: true.`);
         }
         try {
           const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only != null ? { only } : {}) });

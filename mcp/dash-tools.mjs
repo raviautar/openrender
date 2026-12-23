@@ -133,7 +133,7 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
 
   async function based(aid, writes) {
     const { writes: out, unread } = await basedWrites(writes, { known: (p) => seen.get(aid, p), read: () => client.call("GET", base(aid)) });
-    if (unread.length) throw new ToolError(`Nothing was written: ${unread.join(", ")} ${unread.length > 1 ? "are" : "is"} there already and you haven't read ${unread.length > 1 ? "them" : "it"} on this connection, so the user's own changes could be lost. Call ${readCall(aid, unread[0])}, make your change in what it shows, and write again with the base it lists for ${unread.length > 1 ? "each" : "it"}: {"op": "set", "path": "${unread[0]}", "base": "…", "data": …}`);
+    if (unread.length) throw new ToolError(`Nothing was written: ${unread.join(", ")} ${unread.length > 1 ? "are" : "is"} there already and you haven't read ${unread.length > 1 ? "them" : "it"} on this connection, so a change made there since (the user's, another agent's, or yours in another chat) could be lost. Call ${readCall(aid, unread[0])}, make your change in what it shows, and write again with the base it lists for ${unread.length > 1 ? "each" : "it"}: {"op": "set", "path": "${unread[0]}", "base": "…", "data": …}`);
     return out;
   }
 
