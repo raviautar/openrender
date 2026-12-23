@@ -477,7 +477,7 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 
 /* ---------- outline */
 
-.outline-card { width: 280px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
+.outline-card { width: min(280px, calc(100vw - 16px)); max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
 /* To the eye each tab has its headings under it, though they are lists of their own (order: doc.js). */
 .ol-list { display: flex; flex-direction: column; }
 .ol-list > [role="tablist"] { display: contents; }

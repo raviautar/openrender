@@ -77,3 +77,13 @@ test("copied, then the tab lost a row of it: the paste is what was copied (from 
   const c = await p.cells();
   assert.deepEqual([c.A10, c.B14, c.A24, c.B20], [1, "=A14*2", 5, "=A20*2"]);
 });
+
+test("a table copied from a doc (no marks of a sheet's copy) is pasted as its words, row by row", async () => {
+  const { X } = hooks, G = X.G;
+  const html = "<p>Above</p><table><tbody><tr><td>Job</td><td>Price</td></tr><tr><td>Puncture</td><td>6</td></tr><tr><td>Brake pads</td><td>12</td></tr></tbody></table><p>Below</p>";
+  X.setSel(29, 0);
+  fire("paste", { "text/html": html, "text/plain": "Above\n| Job | Price |\n| --- | --- |\n| Puncture | 6 |\n| Brake pads | 12 |\nBelow" });
+  await settle();
+  const S = G.model.sheets.s1;
+  assert.deepEqual([S.cells.A30.v, S.cells.B30.v, S.cells.A31.v, S.cells.B31.v, S.cells.A32.v, S.cells.B32.v], ["Job", "Price", "Puncture", 6, "Brake pads", 12]);
+});

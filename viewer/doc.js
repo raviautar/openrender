@@ -645,7 +645,8 @@ export async function startDoc(A, ctx) {
     markCurrent();
     wireOutline(outlineCard);
     const r = outlineBtn.getBoundingClientRect();
-    outlineCard.style.left = Math.max(8, r.left) + "px";
+    // Inside the window: on a phone the button sits far right, and the card would run off its edge.
+    outlineCard.style.left = Math.max(8, Math.min(r.left, innerWidth - Math.min(280, innerWidth - 16) - 8)) + "px";
     outlineCard.style.top = r.bottom + 6 + "px";
     outlineCard.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
     document.addEventListener("keydown", outlineKeys, true);
@@ -1073,6 +1074,13 @@ export async function startDoc(A, ctx) {
                   const x = E.blocks[bi];
                   if (x && E.els.get(x.id)?.classList.contains("hidden")) E.caret(x.id, x.type === "code" ? at : 0);
                   E.els.get(x?.id)?.scrollIntoView({ block: "center" });
+                  // In a table: the words marked in their cell, as in a paragraph (its words are its cells', a tab
+                  // between cells and a line between rows).
+                  if (x?.type === "table" && window.Highlight && CSS.highlights) {
+                    const before = plainOf(x).slice(0, at), r = before.split("\n").length - 1, line = before.split("\n").pop(), c = line.split("\t").length - 1, off = line.split("\t").pop().length;
+                    const range = textRange(E.els.get(x.id)?.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`), off, off + len);
+                    if (range) { CSS.highlights.set("or-find", new Highlight(range)); range.startContainer.parentElement?.scrollIntoView({ block: "center" }); }
+                  }
                   return;
                 }
                 E.selectText(bi, at, at + len);
@@ -1123,6 +1131,8 @@ export async function startDoc(A, ctx) {
     const n = E.words().words;
     const items = [
       { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)} · ${n.toLocaleString("en-US")} word${n === 1 ? "" : "s"}` },
+      // On a phone Find is here at the top (no ⌘F; the bar's magnifier searches every render).
+      ...(touchScreen() ? [{ label: "Find in this doc", icon: "search", onSelect: () => H.find?.() }] : []),
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
@@ -1167,6 +1177,19 @@ export async function startDoc(A, ctx) {
 }
 
 const TEXT_OK = (b) => b && b.inl;
+// A range over the letters start..end of an element's words, or null.
+function textRange(el, start, end) {
+  if (!el) return null;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+  let pos = 0, a = null;
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    const n = t.data.length;
+    if (!a && start <= pos + n) { r.setStart(t, start - pos); a = t; }
+    if (a && end <= pos + n) { r.setEnd(t, end - pos); return r; }
+    pos += n;
+  }
+  return null;
+}
 // Where q is in p, any case: [start, length] in p itself (lower-casing first can change a string's length: İ, ẞ).
 function matchesIn(p, q) {
   const out = [];

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A table copied from a doc (or any page) pastes into a sheet as its words, row by row; it was refused with "fromRows names a row twice", taken for a copy from a sheet. Find marks its match in a doc table's cell. On a phone the doc's outline stays inside the screen, and Find in this doc is at the top of the ⋯ menu.
 - Two docs side by side: the doc's menu has Side by side with another doc (its related docs first): the other one on the right, marked against this one as Version history marks two versions, the two scrolling together; Take this puts one of its paragraphs into this doc (one Undo), Take out takes one of this doc's out, and Switch sides opens the other with this one beside it. On a phone the two take turns, with a button to show the other.
 - A Word file into the open doc: the doc's menu has Bring in a Word file, here where the cursor is, at the end, or as a new doc; its words, tables and pictures go in as one change that one Undo takes out, and a picture of the doc by the same name is not written over.
 - A comment on words in a doc table's cell sits on those words, not on the whole row; an agent's add_comment on words in a cell puts it there too; the table's menu has Comment on this row for one on the row. Comments on a table (on a cell's words or on a row) go into the Word file as Word's own comments.

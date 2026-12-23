@@ -1982,10 +1982,13 @@ export async function startSheet(A, ctx) {
   // The cells a sheet here put on the clipboard with what it shows (copySelection): {c1, rows, cells}, or null for a
   // table from anywhere else, or one with merged cells.
   function keptCells(t) {
+    // (only a table this page wrote: one from anywhere else, a doc's say, has no marks, and no mark isn't row or column 0)
+    if (!t.hasAttribute("data-or-c")) return null;
     const c1 = Number(t.getAttribute("data-or-c"));
     if (!Number.isInteger(c1) || c1 < 0) return null;
     const rows = [], cells = [];
     for (const tr of t.rows) {
+      if (!tr.hasAttribute("data-or-r")) return null;
       const r = Number(tr.getAttribute("data-or-r"));
       if (!Number.isInteger(r) || r < 0) return null;
       const row = [];
