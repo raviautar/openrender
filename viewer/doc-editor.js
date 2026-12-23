@@ -196,7 +196,7 @@ export function createEditor(root, opts = {}) {
     if (!MATH) { loadMath().then(drawMath); return `<span class="math-wait">${escHtml(b.text || "")}</span>`; }
     if (!(b.text || "").trim()) return `<span class="math-empty">Type an equation in LaTeX, like E = mc^2</span>`;
     const bad = MATH.problems(b.text);
-    return MATH.mathml(b.text, { display: true }) + (bad.length && !E.readOnly && !E.still ? `<span class="math-bad">Not understood: ${escHtml(bad.slice(0, 3).join(", "))}</span>` : "");
+    return MATH.mathml(b.text, { display: true }) + (bad.length && !E.readOnly && !E.still ? `<span class="math-bad">Not understood: ${escHtml(bad.slice(0, 3).join(", "))}${bad.length > 3 ? ` and ${bad.length - 3} more` : ""}. Shown as typed, in red.</span>` : "");
   }
   function drawMath() {
     for (const b of E.blocks) if (b.type === "code" && b.lang === "math") { const v = E.els.get(b.id)?.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }

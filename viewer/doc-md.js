@@ -1905,7 +1905,7 @@ figure.art.diagram>img{max-height:${100 * PAPER_CAP.most}vh}figure.art.diagram[s
 table.many{font-size:8pt}table.lots{font-size:6.5pt}table.many th,table.many td{padding:3px}
 details.nums,.back{display:none}pre{overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
 hr.pagebreak{visibility:hidden;height:0;margin:0;border:0;break-after:page}`;
-export const DOC_CSS = `.math{text-align:center;margin:14px 0;font-size:1.25em;overflow-x:auto}.math math{font-family:math}
+export const DOC_CSS = `.math{text-align:center;margin:14px 0;font-size:1.25em;overflow-x:auto}.math math{font-family:math}.math merror{color:#b42318}.math merror mtext{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8em}
 
 body{margin:0;background:#fff;color:#1d2433;font:11pt/1.6 "Public Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 main{max-width:640px;margin:48px auto;padding:0 24px;overflow-wrap:break-word}main.wide{max-width:1040px}
