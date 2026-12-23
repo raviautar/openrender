@@ -76,8 +76,9 @@ export function createSide(X) {
       if (!o) continue;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
       const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });        // a chart stays put when someone sorts for themselves
-      const x = b.x + (ch.dx || 0), y = b.y + (ch.dy || 0), cut = paneClip(grid.L, p.r, p.c, x, y);
-      o.el.style.transform = `translate(${x}px, ${y}px)`;
+      // zoomed (two fingers): drawn as big as the cells around it, its own size and offset in the sheet's pixels
+      const z = grid.zoom(), x = b.x + (ch.dx || 0) * z, y = b.y + (ch.dy || 0) * z, cut = paneClip(grid.L, p.r, p.c, x / z, y / z);
+      o.el.style.transform = `translate(${x}px, ${y}px)` + (z !== 1 ? ` scale(${z})` : "");
       o.el.style.clipPath = cut.top || cut.left ? `inset(${cut.top}px 0 0 ${cut.left}px)` : "";
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
@@ -89,7 +90,8 @@ export function createSide(X) {
     const h = grid.hit(rect.left + Math.max(47, x), rect.top + Math.max(25, y));
     const r = Math.max(0, h.place ?? h.r ?? 0), c = Math.max(0, h.c ?? 0);
     const b = grid.placeBox({ r1: r, c1: c, r2: r, c2: c });
-    return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
+    const z = grid.zoom();
+    return { at: addr(r, c), dx: Math.round((x - b.x) / z), dy: Math.round((y - b.y) / z) };
   }
   function scrollOrPick(e, id) {
     let x = e.clientX, y = e.clientY, moved = false;
@@ -127,7 +129,7 @@ export function createSide(X) {
       const hnd = e.target.closest("[data-h]")?.dataset.h;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
       const b0 = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });
-      const x0 = b0.x + (ch.dx || 0), y0 = b0.y + (ch.dy || 0);
+      const z = grid.zoom(), x0 = b0.x + (ch.dx || 0) * z, y0 = b0.y + (ch.dy || 0) * z;
       const sx = e.clientX, sy = e.clientY;
       let box = { x: x0, y: y0, w: ch.w, h: ch.h }, moved = false;
       const mv = (ev) => {
@@ -137,12 +139,12 @@ export function createSide(X) {
         if (!hnd) box = { ...box, x: x0 + dx, y: y0 + dy };
         else {
           let { x, y, w, h } = { x: x0, y: y0, w: ch.w, h: ch.h };
-          if (hnd.includes("e")) w = ch.w + dx; if (hnd.includes("s")) h = ch.h + dy;
-          if (hnd.includes("w")) { w = ch.w - dx; x = x0 + dx; } if (hnd.includes("n")) { h = ch.h - dy; y = y0 + dy; }
+          if (hnd.includes("e")) w = ch.w + dx / z; if (hnd.includes("s")) h = ch.h + dy / z;
+          if (hnd.includes("w")) { w = ch.w - dx / z; x = x0 + dx; } if (hnd.includes("n")) { h = ch.h - dy / z; y = y0 + dy; }
           w = Math.max(160, w); h = Math.max(120, h);
           box = { x, y, w, h };
         }
-        el.style.transform = `translate(${box.x}px, ${box.y}px)`;
+        el.style.transform = `translate(${box.x}px, ${box.y}px)` + (z !== 1 ? ` scale(${z})` : "");
         el.style.width = box.w + "px"; el.style.height = box.h + "px";
       };
       const up = () => {

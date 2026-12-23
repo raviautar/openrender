@@ -28,7 +28,10 @@
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
 //   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
-//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields
+//                                                  "2026-12-10") unless raw, null clears, an object sets the cell's fields; rows written right
+//                                                  under the data grow the ranges over all of it (grow: false: says what
+//                                                  could grow, for a ranges.grow of its own; cells.fill down too)
+//   ranges.grow {sheet, rows: [[row, [columns] | null]], written?: [rows]}   0-based: those ranges take in those rows
 //   cells.put {sheet, cells: {A1: cell | null}}    whole cells, as they are
 //   cells.clear {sheet, range, what?: all | contents | formats}
 //   cells.format {sheet, range, fmt?, style?: {b, i, ...: value | null}, type?, options?}
@@ -469,9 +472,11 @@ function underData(S, cells) {
   for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (rows.has(p.r) && hasContent(S.cells[a])) (rows.get(p.r) || rows.set(p.r, new Set()).get(p.r)).add(p.c); }
   return rows;
 }
+// What grew: [{kind: "formula" | "pivot", sheet, at} | {kind: "chart", title} | {kind: "table", name} | {kind: "colours",
+// range} | {kind: "name", name}], and rows: the rows taken in.
 function growUnder(model, sid, rows, R, written = new Set()) {
-  const S = model.sheets[sid], name = model.book.sheets.find((x) => x.id === sid)?.name;
-  if (!S || !name) return;
+  const S = model.sheets[sid], name = model.book.sheets.find((x) => x.id === sid)?.name, grew = [], taken = new Set();
+  if (!S || !name) return { grew, rows: [] };
   const has = (r, c) => hasContent(S.cells[addr(r, c)]);
   const cols = (c1, c2) => Array.from({ length: Math.min(c2, c1 + 200) - c1 + 1 }, (_, i) => c1 + i);
   // a row of totals stays under the data
@@ -488,6 +493,7 @@ function growUnder(model, sid, rows, R, written = new Set()) {
   };
   for (const [r, before] of [...rows].sort((a, b) => a[0] - b[0])) {
     if (totals(r) || !like(r)) continue;
+    const had = grew.length;
     // the rows written under it with it, down to a row of totals
     let end = r;
     while (written.has(end + 1) && !totals(end + 1)) end++;
@@ -515,17 +521,32 @@ function growUnder(model, sid, rows, R, written = new Set()) {
       for (const [a, cell] of Object.entries(T.cells)) {
         if (!cell.f || !cell.f.includes(mark) || (x.id === sid && parseAddr(a).r >= r && parseAddr(a).r <= end)) continue;
         const f = formula(cell.f, x.name);
-        if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
+        if (f !== cell.f) { setCell(model, x.id, a, { ...cell, f }, R); grew.push({ kind: /^=\s*PIVOT\(/i.test(f) ? "pivot" : "formula", sheet: x.name, at: a }); }
       }
     }
     const tables = (S.tables || []).map((t) => { const g = parseRange(t.range); return grows(g) ? { ...t, range: rangeText({ ...g, r2: end }) } : t; });
     const cf = (S.cf || []).map((f) => { const t = text(f.range); return t === f.range ? f : { ...f, range: t }; });
-    if (tables.some((t, i) => t !== S.tables[i]) || cf.some((f, i) => f !== S.cf[i])) { R.meta(sid); S.tables = tables; S.cf = cf; }
-    eachChart(model, R, (ch, x) => shiftChart(ch, (n) => (n ?? x.name).toLowerCase() === name.toLowerCase(), "rows", r, 1, text));
+    if (tables.some((t, i) => t !== S.tables[i]) || cf.some((f, i) => f !== S.cf[i])) {
+      R.meta(sid);
+      tables.forEach((t, i) => t !== S.tables[i] && grew.push({ kind: "table", name: t.name || "" }));
+      cf.forEach((f, i) => f !== S.cf[i] && grew.push({ kind: "colours", range: f.range }));
+      S.tables = tables; S.cf = cf;
+    }
+    eachChart(model, R, (ch, x) => { const n = shiftChart(ch, (k) => (k ?? x.name).toLowerCase() === name.toLowerCase(), "rows", r, 1, text); if (n !== ch) grew.push({ kind: "chart", title: ch.title || "" }); return n; });
     const names = {};
-    for (const [n, ref] of Object.entries(model.book.names || {})) names[n] = shiftName(ref, model, name, text, (f) => formula(f, model.book.sheets[0].name)) || ref;
+    for (const [n, ref] of Object.entries(model.book.names || {})) { names[n] = shiftName(ref, model, name, text, (f) => formula(f, model.book.sheets[0].name)) || ref; if (names[n] !== ref) grew.push({ kind: "name", name: n }); }
     if (JSON.stringify(names) !== JSON.stringify(model.book.names || {})) { R.book(); model.book.names = names; }
+    if (grew.length > had) for (let k = r; k <= end; k++) taken.add(k);
   }
+  return { grew, rows: [...taken].sort((a, b) => a - b) };
+}
+// After a write of cells under data: the ranges grow, or (grow: false, from a page that makes the growing a step of its
+// own) what could grow is said, for ranges.grow. rows: under(); written: the rows written.
+function growOrSay(model, sid, op, rows, written, R) {
+  if (!rows) return {};
+  if (op.grow === false) return { grow: { rows: [...rows].map(([r, cols]) => [r, cols ? [...cols] : null]), written: [...written] } };
+  const g = growUnder(model, sid, rows, R, written);
+  return g.grew.length ? g : {};
 }
 
 // ---------- shifting everything that names rows or columns
@@ -1302,8 +1323,8 @@ const OPS = {
       const nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
-    if (under) growUnder(model, s.id, under, R, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))));
-    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }) };
+    const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))), R);
+    return { sheet: s.id, range: rangeText({ r1: p.r, c1: p.c, r2: p.r + op.values.length - 1, c2: p.c + Math.max(1, widthOf(op.values)) - 1 }), ...more };
   },
 
   "cells.put"(model, op, R) {
@@ -1416,6 +1437,9 @@ const OPS = {
     const skip = new Set(Array.isArray(op.skip) ? op.skip.map((r) => Number(r) - 1) : []);
     const fromRows = rowList(op.fromRows, "fromRows"), toRows = rowList(op.toRows, "toRows");
     const lines = vertical ? [f.c1, f.c2] : [f.r1, f.r2];
+    // filled down under the data: as if typed there
+    const downTo = dir === "down" ? (toRows || Array.from({ length: t.r2 - f.r2 }, (_, i) => f.r2 + 1 + i)).filter((r) => !skip.has(r)) : [];
+    const under = downTo.length && downTo.length <= 5000 ? underData(S, downTo.flatMap((r) => Array.from({ length: f.c2 - f.c1 + 1 }, (_, i) => [r, f.c1 + i]))) : null;
     for (let L = lines[0]; L <= lines[1]; L++) {
       const srcPos = [], rows = [];
       if (!vertical && skip.has(L)) continue;
@@ -1439,7 +1463,17 @@ const OPS = {
         setCell(model, s.id, addr(r, c), cell, R);
       });
     }
-    return { sheet: s.id, range: rangeText(t) };
+    return { sheet: s.id, range: rangeText(t), ...growOrSay(model, s.id, op, under, new Set(downTo), R) };
+  },
+
+  // The ranges over the data above these rows take them in (what cells.set with grow: false said could grow): rows
+  // [[row, [columns that had something before] | null]], written: the rows written with them. A step of its own.
+  "ranges.grow"(model, op, R) {
+    const s = sheetOf(model, op.sheet);
+    const ok = (n) => Number.isInteger(n) && n >= 0 && n < MAX_ROWS;
+    if (!Array.isArray(op.rows) || op.rows.length > 5000 || !op.rows.every((x) => Array.isArray(x) && ok(x[0]) && (x[1] == null || (Array.isArray(x[1]) && x[1].every((c) => Number.isInteger(c) && c >= 0 && c < MAX_COLS))))) fail("rows is a list of [row, [columns] | null], 0-based");
+    const written = Array.isArray(op.written) ? op.written.filter(ok).slice(0, 5000) : [];
+    return { sheet: s.id, ...growUnder(model, s.id, new Map(op.rows.map(([r, cols]) => [r, cols ? new Set(cols) : null])), R, new Set(written)) };
   },
 
   "cells.copy"(model, op, R, opts) {
