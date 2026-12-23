@@ -1,6 +1,6 @@
 // A press just off a pin is the pin's (viewer/comments.js nearPin): with the mouse or a pen, in a ring around it (every
 // 45 degrees at 2, 5 and 8 px from its box, and in its round corners), at 10%, 30%, 100% and 400%, a drag moves only
-// the comment, never the board under it. 14 px away a drag does what it always did (moves the board). Two pins close
+// the comment, never the board under it. 14 px away a drag is the board's: it moves it once the board is selected (a press-drag on one that isn't never moves it). Two pins close
 // together: the nearer one. A board's name next to a pin stays the name's, a small sticky at a low zoom can still be
 // taken, a still press opens the thread, and before a press the pin is lit and the cursor a hand. On a whiteboard and
 // a slide too. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
@@ -74,7 +74,18 @@ test("a press within 8 px of a pin takes the pin, on a design, a whiteboard and 
         an = await moved(design.id, t.id, an, `${z * 100}%, ${what}`);
         assert.deepEqual(await boardAt(), board, `${z * 100}%, ${what}: the board stays`);
       }
-      // 14 px away: the board's, as before (it moves, the comment on it with it), and back again
+      // 14 px away: the board's. Not selected, a drag there doesn't move it (it draws a box); a click selects it, and
+      // then a drag there moves it, the comment on it with it, and back again.
+      {
+        const r = await pinThere(t.id), board = await boardAt();
+        await run(`document.querySelector("#stage").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+        await drag(ring(r, 200, 14), [30, 20]);
+        await wait(300);
+        assert.deepEqual(await boardAt(), board, `${z * 100}%: 14 px away, the board not selected, it stays`);
+        const [cx, cy] = ring(r, 200, 14);
+        for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await mouse(type, cx, cy, false, type === "mouseMoved" ? 0 : 1);
+        await wait(150);
+      }
       for (const dir of [1, -1]) {
         const r = await pinThere(t.id), board = await boardAt();
         await drag(ring(r, 200, 14), [30 * dir, 20 * dir]);

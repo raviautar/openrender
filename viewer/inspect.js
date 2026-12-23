@@ -1129,6 +1129,16 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (!b || !D.frameReady(file)) return Promise.resolve(null);
       return ask(file, "drawn", { x: w.x - b.x, y: w.y - b.y }, 400);
     },
+    // A layer of the board at w, to pick on a press-drag inside a board that isn't selected (edit.js boardPress): the
+    // element there, or null on a blank spot (nothing there smaller than most of the board) and on a board not live.
+    async layerAt(file, w) {
+      const b = D.canvas.boards[file];
+      if (!b || !D.frameReady(file)) return null;
+      const run = await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y }, 400);
+      if (!run) return null;
+      const [r] = (await ask(file, "rects", { paths: [run] }, 400)) || [];
+      return r && r.w * r.h < b.w * b.h * 0.6 ? run : null;
+    },
     // What most of which is inside an area of the board ({x, y, w, h} from its top left), in words (comment-area.js).
     async inArea(file, area) {
       if (!(await frameReady(file))) return null;

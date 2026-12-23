@@ -243,6 +243,9 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
   user-select: none;
 }
 .board-label .name { flex: 0 1 auto; overflow: hidden; white-space: nowrap; min-width: 0; }
+/* The name moves its board (a press inside one that isn't selected doesn't): it says so on hover. */
+.board-label .name { cursor: move; }
+.board-label:hover .name { color: var(--canvas-title); }
 .board-label .icon { flex: none; margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .board-label button {
   display: flex; align-items: center; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 4px;
