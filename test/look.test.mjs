@@ -362,3 +362,26 @@ test("a whole deck in one picture: every slide small, with what is wrong on each
   assert.match(rest.text, /- slide 15: the table from “Cell” runs \d+ px past the slide's right margin/);
   assert.doesNotMatch(rest.text, /slide [1-9]:/);
 });
+
+test("a big page of a design is too small to read whole: it says so, and part 1, 2... are pieces of it at a size that reads", { skip, timeout: 180000 }, async () => {
+  const d = await make("design");
+  const ops = [];
+  for (let r = 0; r < 2; r++) for (let i = 0; i < 9; i++) ops.push({ op: "board.add", name: `s${r}-${i}`, w: 390, h: 845, x: i * 700, y: r * 1500, html: `<h1>Screen ${r}.${i}</h1>` });
+  ops.push({ op: "note.add", note: { x: 0, y: 900, text: "Prices show before any details", fill: "yellow" } });
+  await ok("design_ops", { id: d, ops });
+  const whole = await T.run("look_at", { id: d });
+  const n = Number(/part 1 to (\d+) shows it in (\d+) × (\d+) pieces/.exec(whole[1].text)?.[1]);
+  assert.ok(n >= 4, whole[1].text);
+  assert.ok(Math.max(...Object.values(jpeg(whole[0].data))) <= 1568);
+  const two = await T.run("look_at", { id: d, part: 2 });
+  assert.match(two[1].text, new RegExp(`part 2 of ${n}`));
+  const [, x0, x1, y0] = /This part is the canvas from x (-?\d+) to (-?\d+), y (-?\d+) to (-?\d+), at (\d+)%/.exec(two[1].text).map(Number);
+  assert.ok(x0 > 1000 && x1 > x0 && y0 < 100, two[1].text);
+  assert.ok(Number(/at (\d+)%\.$/m.exec(two[1].text)[1]) >= 55, "it reads at 55% or more");
+  const size = jpeg(two[0].data);
+  assert.ok(size.w <= 1568 && size.h <= 1568 && size.w > 1000, JSON.stringify(size));
+  // a page that reads whole has no parts
+  const small = await make("design");
+  await ok("design_ops", { id: small, ops: [{ op: "board.add", name: "one", w: 390, h: 845, html: "<h1>One</h1>" }] });
+  assert.doesNotMatch((await T.run("look_at", { id: small }))[1].text, /part|pieces/);
+});
