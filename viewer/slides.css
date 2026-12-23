@@ -107,6 +107,10 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
   box-shadow: inset 0 0 0 1px #d6dbe6;
 }
 .mini .img { flex: 1; border-radius: 3px; background: #e9edf5; }
+.mini .pic-side { flex: 1; display: flex; gap: 8%; min-height: 0; }
+.mini .pic-side > .img { flex: 1.75; }
+.mini .pic-side > span:last-child { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.mini .pic-side .b { width: 100%; }
 .mini-blank { background: #fff; }
 
 /* The Add slide grid. */
@@ -361,3 +365,24 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
 
 /* a phone: Version history covers the page, which stays as wide as the window under it */
 @media (max-width: 640px) { body.slides-mode.vh-open { --right-w: 0px; } }
+
+/* A chart's editor (slide-chart.js): its kind, title and numbers, with the chart drawn beside them. */
+dialog.chart-edit { width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; }
+dialog.chart-edit h2 { margin: 0 0 12px; font-size: 16px; }
+.chart-edit .ce-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.chart-edit .ce-kinds button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.chart-edit .ce-kinds button[aria-checked="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.chart-edit .ce-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; color: var(--ink-2); }
+.chart-edit .ce-title input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; }
+.chart-edit .ce-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.chart-edit .ce-grid { display: grid; gap: 0; border: 1px solid var(--line); border-radius: 6px; overflow: auto; max-height: 330px; }
+.chart-edit .ce-grid input { min-width: 0; padding: 5px 7px; border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; }
+.chart-edit .ce-grid input.head { background: var(--surface-2); font-weight: 600; }
+.chart-edit .ce-grid input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-edit .ce-look { border: 1px solid var(--line); border-radius: 6px; background: #fff; min-height: 120px; }
+.chart-edit .ce-look svg { display: block; }
+.chart-edit .ce-hint { margin: 8px 0 6px; color: var(--muted); font-size: 12px; }
+.chart-edit .ce-more { display: flex; align-items: center; gap: 8px; }
+.chart-edit .ce-say { color: var(--muted); font-size: 13px; }
+.chart-edit .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+@media (max-width: 640px) { .chart-edit .ce-body { grid-template-columns: 1fr; } }

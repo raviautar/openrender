@@ -12,7 +12,7 @@ import { wheelZoom } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
-import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched } from "./slide-layouts.js";
+import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
@@ -22,6 +22,7 @@ import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
+import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -207,6 +208,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     <button type="button" class="icon-btn" data-tool="text" aria-label="Text" data-tip="Text  T">${icon("text", 17)}</button>
     <span class="shape-group"><button type="button" class="icon-btn" data-act="media" aria-label="Picture or video" data-tip="Picture, video or a video link">${icon("image", 17)}</button><button type="button" class="icon-btn shape-more" data-act="media" aria-label="Media options" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <button type="button" class="icon-btn" data-tool="table" aria-label="Table" data-tip="Table">${icon("table", 17)}</button>
+    <button type="button" class="icon-btn" data-tool="chart" aria-label="Chart" data-tip="Chart">${icon("chart", 17)}</button>
     <span class="shape-group"><button type="button" class="icon-btn shape-btn" data-tool="rect" aria-label="Rectangle" data-tip="Shapes  R">${icon("rect", 17)}</button><button type="button" class="icon-btn shape-more" data-act="shapes" aria-label="Shapes" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <span class="sep"></span>
     <button type="button" class="text-btn ask" data-act="ask">${icon("sparkle", 15)}Ask agent</button>`;
@@ -255,6 +257,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrameNow(f); },
     addPicture: () => pickFile("image", { replace: true }),
+    editChart: () => editChart(),
     // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
     barSpots: (h) => [S.ty - h - 6, S.ty + S.h * S.z + 6],
     barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
@@ -565,7 +568,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       "two-columns": '<i class="b m top"></i><span class="cols"><span><i class="b s"></i><i class="b s w8"></i></span><span><i class="b s"></i><i class="b s w8"></i></span></span>',
       table: '<i class="b m top"></i><span class="tbl"></span>',
       quote: '<i class="b l c q"></i><i class="b xs"></i>',
-      "image-caption": '<span class="img"></span><i class="b xs"></i>',
+      "image-caption": '<span class="pic-side"><span class="img"></span><span><i class="b s"></i><i class="b xs"></i><i class="b xs w8"></i></span></span>',
       closing: '<i class="b xl c"></i><i class="b s c"></i>',
     }[l.id];
     return `<button type="button" class="layout-card${small ? " small" : ""}" data-layout="${l.id}"><span class="mini mini-${l.id}">${bars}</span><span class="name">${esc(l.name)}</span></button>`;
@@ -826,7 +829,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (s?.id !== S.padFor) S.padFor = null; if (S.toolbarPad !== 56 && !S.padFor) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
     const t = await textOf(s.file).catch(() => null);
     if (current()?.id !== s.id) return;
-    const show = t != null && !typing.has(s.file) && untouched(t, current().layout);
+    const show = t != null && !typing.has(s.file) && untouched(t, current().layout, decorOf(S.deck, current().layout));
     layoutBar.hidden = !show;
     // Room under the slide for the layouts and the toolbar. Once typing starts the layouts go, but the slide keeps
     // its size while it is being typed in, so it doesn't jump under the pointer; when the typing ends it fills the stage.
@@ -1280,6 +1283,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // A layout's empty picture: pick one from the computer to fill it.
     const st = inside.state;
     if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-image"] != null) pickFile("image");
+    else if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-chart"] != null) editChart();
   });
   stage.addEventListener("pointercancel", () => { touchAt = null; });
   stage.addEventListener("contextmenu", (e) => {
@@ -1354,6 +1358,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       return { x, y, w: R.w, h: R.h, css: `position: absolute; left: ${px(x)}; top: ${px(y)}; width: ${px(R.w)}` };
     };
     let html, edit = false, label = "Add";
+    if (tool === "chart") {
+      // The numbers first: Cancel leaves nothing on the slide.
+      const w = Math.min(1200, Math.max(480, r?.w || 1100)), h = Math.min(S.h - 40, Math.max(300, r?.h || Math.round(w * 0.55)));
+      const p = pos(w, h, true);
+      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, done: (spec) => addToSlide(file, chartHtml(spec, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart") }));
+      return;
+    }
     if (tool === "text") {
       const p = pos(Math.min(720, S.w - at.x - 40), 60, true);
       html = `<p class="t-body" data-oa-placeholder="Text" style="${p.css}; margin: 0"></p>`;
@@ -1371,6 +1382,25 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       label = "Add shape";
     }
     addToSlide(file, html, label, { edit: edit || tool === "table", cell: tool === "table" });
+  }
+  // The deck's colours and font for a chart (theme.css), on this deck's background.
+  async function chartLook() {
+    let css = "";
+    try { const r = await fetch(fileUrl("theme.css")); if (r.ok) css = await r.text(); } catch {}
+    return { ...lookOf(css, S.deck.background), slideW: S.w };
+  }
+  // The selected chart, in the editor; Done draws it again in its place, the same size.
+  async function editChart() {
+    const st = inside.state, file = st.file, at = st.src, attrs = st.info?.attrs || {};
+    if (readOnly || !file || !at || attrs["data-oa-chart"] == null) return;
+    const now = specOf(attrs["data-oa-chart"]);
+    if (!now) { toast("This chart's numbers can't be read here; ask your agent to change it."); return; }
+    const style = String(attrs.style || st.info?.style || ""), num = (k) => Number(new RegExp(`(?:^|;)\\s*${k}\\s*:\\s*(-?[\\d.]+)px`).exec(style)?.[1]);
+    const r = st.info?.rect, z = S.z || 1;
+    const box = { x: num("left") || 0, y: num("top") || 0, w: num("width") || (r ? r.w / z : 960), h: num("height") || (r ? r.h / z : 540) };
+    const look = await chartLook();
+    const was = attrs["data-oa-chart"];
+    openChartEditor({ type: now.type, title: now.title, rows: now.rows, look, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }) });
   }
   // As the slide's last element: on top of the others. replace: {path, is(node)}, in the place of that element while it
   // is still the one there (the picture took a while to arrive, and the slide may have changed).
@@ -1715,7 +1745,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A show of slides nobody wrote on yet is blank: said once it is over.
   async function sayBlank() {
     const shown = slides().filter((s) => !s.skip), texts = await Promise.all(shown.map((s) => textOf(s.file).catch(() => null)));
-    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
+    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout, decorOf(S.deck, shown[i].layout)))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
   }
 
   // ---------- thumbnails from the server

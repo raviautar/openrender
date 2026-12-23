@@ -146,6 +146,9 @@ body.layout-quote { justify-content: center; gap: 36px; }
 .oa-bullet { display: list-item; list-style: disc outside; margin-left: 1.2em; padding-left: 0.2em; }
 .oa-cols { display: flex; gap: 96px; }
 .oa-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+/* the picture on the left, its heading and words beside it, as PowerPoint's Picture with Caption */
+body.layout-image-caption { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 72px; row-gap: 24px; }
+body.layout-image-caption > .oa-image { grid-row: 1 / span 2; height: 100%; }
 .oa-image { flex: 1 1 auto; min-height: 0; width: 100%; border-radius: 12px; background: var(--soft); object-fit: cover; display: block; }
 div.oa-image { display: grid; place-items: center; }
 .oa-table { border-collapse: collapse; width: 100%; font-size: 32px; line-height: 1.35; font-variant-numeric: tabular-nums; }
@@ -219,7 +222,8 @@ export const LAYOUTS = [
   ] },
   { id: "image-caption", name: "Image + caption", parts: [
     { image: true, ph: "Image", key: "image" },
-    { tag: "p", cls: "t-caption", ph: "Caption for the image", key: "caption" },
+    { tag: "h2", cls: "t-h2", ph: "What it shows", key: "title" },
+    { tag: "p", cls: "t-body", ph: "A few words about the picture.", key: "caption" },
   ] },
   { id: "closing", name: "Closing", parts: [
     { tag: "h1", cls: "t-display", text: "Thank you", key: "title" },
@@ -334,13 +338,17 @@ ${inner ? inner + "\n" : ""}</body>
 `;
 }
 
-// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}).
-export function layoutHtml(id, text = null) {
+// A slide of a layout, its placeholders filled from text ({key or placeholder words: words}). decor: what the deck's
+// layout of that kind puts on every slide (a deck from PowerPoint: its master's logo and band, deck.json's decor),
+// before the parts, so they sit over it.
+export function layoutHtml(id, text = null, decor = null) {
   const l = layoutOf(id);
   if (!l) throw new Error(`no layout ${JSON.stringify(id)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
   const t = text && typeof text === "object" ? textFor(l, text) : null;
-  return slideDoc(l.parts.map((p) => partHtml(p, t, 1)).join("\n"), { layout: l.id });
+  return slideDoc([...(typeof decor === "string" && decor.trim() ? ["  " + decor.trim()] : []), ...l.parts.map((p) => partHtml(p, t, 1))].join("\n"), { layout: l.id });
 }
+// A deck's decor for a layout of ours, or null.
+export const decorOf = (deck, layout) => (typeof deck?.decor?.[layout] === "string" ? deck.decor[layout] : null);
 
 // html given for a slide: a whole file is kept (support.js added when it has none); a fragment of markup is put in
 // a slide's body, which keeps the classes given (its layout's: those the slide had) when the markup has no <body> of its own.
@@ -360,9 +368,9 @@ export function slideFromHtml(html, classes = "") {
 }
 
 // Whether a slide's text is its layout as it was made (nobody has typed in it yet).
-export function untouched(text, layout) {
+export function untouched(text, layout, decor = null) {
   if (!layout || !layoutOf(layout)) return false;
-  return textHash(text) === textHash(layoutHtml(layout));
+  return textHash(text) === textHash(layoutHtml(layout, null, decor)) || (decor != null && textHash(text) === textHash(layoutHtml(layout)));
 }
 
 // ---------- reading a slide: its words in reading order, its placeholders

@@ -300,7 +300,7 @@
       if (decls.length) inherited.push({ tag: tagOf(a), decls: decls });
     }
     var attrs = {};
-    ["href", "src", "alt", "aria-label", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
+    ["href", "src", "alt", "aria-label", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape", "data-oa-chart"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
     return {
       path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el),
       text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,

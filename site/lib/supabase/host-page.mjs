@@ -7,18 +7,27 @@ import { pathToFileURL } from "node:url";
 // it is before its scripts run. Only for a row read as its owner's; the site sends nothing of a render to anybody else,
 // so there is no picture or text in it for a link's preview.
 export function openPageHead({ repoRoot }) {
-  let mod = null;
+  let mod = null, app = null;
   return async function titled(r, row, url) {
     if (r.status !== 200 || !r.body?.length || typeof row?.title !== "string") return r;
     try {
       mod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "page-head.mjs")).href);
+      app ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "app-manifest.mjs")).href);
       const at = new URL(url, "http://localhost");
-      const body = Buffer.from(mod.pageHead(r.body.toString("utf8"), { type: row.kind, title: row.title, words: [], url: `${at.origin}/a/${encodeURIComponent(row.id)}`, picture: null }));
+      // Installable as an app of its own, in its own window, as on a computer (appManifest below answers its manifest).
+      const body = Buffer.from(mod.pageHead(r.body.toString("utf8"), { type: row.kind, title: row.title, words: [], url: `${at.origin}/a/${encodeURIComponent(row.id)}`, picture: null, app: { manifest: app.manifestUrl(row.id), icon: app.appIcon(row.kind) } }));
       const headers = { ...r.headers, "content-length": body.length };
       delete headers.etag;
       return { ...r, headers, body };
     } catch (e) { console.error("renders: page title", e.message); return r; }
   };
+}
+
+// The web app manifest of one render, from its row (lib/app-manifest.mjs): a window of its own that opens on it, its name
+// and the icon of its kind, and nothing more. Only for a row read as its owner's.
+export async function appManifestOf(repoRoot, row) {
+  const { appManifest } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "app-manifest.mjs")).href);
+  return appManifest({ id: row.id, type: row.kind, title: row.title });
 }
 
 // Why the site doesn't turn this kind into another, or null when it does (or the app itself says why not). A dashboard

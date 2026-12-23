@@ -26,7 +26,7 @@
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
+import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, decorOf, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
 import { OpError, randomId } from "./canvas-ops.js";
@@ -232,7 +232,7 @@ function applyOne(d, op, ctx, undo) {
         if (typeof op.html !== "string") throw new Error("html is the slide's file, or markup for its body");
         if (isObj(op.text) && Object.keys(op.text).length) throw new Error("text fills a layout's placeholders and html is the slide itself: give one of them");
         html = slideFromHtml(op.html);
-      } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null);
+      } else html = layoutHtml(layout ? layout.id : "blank", isObj(op.text) ? op.text : null, decorOf(d, layout ? layout.id : "blank"));
       const at = placeOf(d, op);
       const s = { id, file, notes: "" };
       setFields(d, s, Object.fromEntries(["notes", "skip", "transition", "section"].filter((k) => k in op).map((k) => [k, op[k]])));
@@ -261,9 +261,9 @@ function applyOne(d, op, ctx, undo) {
     case "slide.layout": {
       const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
       if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
-      if (!was || (html != null && !untouched(html, was))) throw new Error("the slide is not empty any more");
+      if (!was || (html != null && !untouched(html, was, decorOf(d, was)))) throw new Error("the slide is not empty any more");
       s.layout = l.id;
-      write.set(s.file, layoutHtml(l.id));
+      write.set(s.file, layoutHtml(l.id, null, decorOf(d, l.id)));
       return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was }] } : {}) };
     }
     case "slide.remove": {
