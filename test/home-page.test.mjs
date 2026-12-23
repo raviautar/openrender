@@ -251,6 +251,18 @@ test("the palette: recent ones and what to make, then names and the words inside
   assert.equal(gone.length, 0);
   await until(() => gone.length, "the answer");
   assert.equal(gone[0], `${S.url}/a/${W.made.app.id}`);
+  // Arrows pressed before the answer is in aren't lost: they move once it is.
+  open({});
+  const d3 = $("dialog.palette"), box3 = d3.querySelector("input");
+  type(box3, "lighthouse");
+  assert.equal(d3.querySelectorAll(".pal-row").length, 0, "the list is empty until the answer");
+  d3.dispatchEvent(key("ArrowDown", { target: box3 }));
+  await until(() => d3.querySelector('[aria-selected="true"]'), "the answer");
+  const opts = d3.querySelectorAll(".pal-row");
+  assert.ok(opts.length > 1, "more than one row to move over");
+  assert.equal(d3.querySelector('[aria-selected="true"]'), opts[1]);
+  d3.dispatchEvent(key("Escape", { target: box3 }));
+  d3.close();
   // Making one, and a folder by its name.
   const rows = rowsFor("new she", { news: [{ kind: "new", label: "Sheet" }, { kind: "new", label: "Doc" }], found: { results: [] } });
   assert.deepEqual(rows.map((r) => r.head || r.label), ["New", "Sheet"]);

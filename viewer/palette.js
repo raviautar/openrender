@@ -124,7 +124,8 @@ export function open(ctx = {}) {
   }
   function move(by) {
     const can = S.rows.map((r, i) => (r.head ? -1 : i)).filter((i) => i >= 0);
-    if (!can.length) return;
+    // Pressed while the list is still empty: kept, and done once the answer is in, like Return.
+    if (!can.length) { if (!settled()) S.ahead = (S.ahead || 0) + by; return; }
     S.at = can[(can.indexOf(S.at) + by + can.length) % can.length];
     point();
   }
@@ -132,13 +133,17 @@ export function open(ctx = {}) {
     S.q = input.value;
     S.found = null;
     S.enter = false;
+    S.ahead = 0;
     draw();
     list.scrollTop = 0;
     if (!S.q.trim()) { asker.stop(); return; }
     const r = await asker.ask(S.q, 20);
     if (!r || D !== d) return;
     S.found = r;
+    const ahead = S.ahead;
+    S.ahead = 0;
     draw({ keep: S.moved });
+    if (ahead) move(ahead);
     if (S.enter && S.rows[S.at]) pick(S.rows[S.at]);
   }
 
