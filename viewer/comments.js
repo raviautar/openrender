@@ -274,6 +274,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (changed) { renderPins(); renderPop(); }
   }
   const goneFrom = (t) => { const f = followed.get(t.id); return !!f?.gone && f.key === keyOf(t.anchor || {}); };
+  // On an artboard, a note or an item that isn't there (deleted, or an earlier version restored without it): its pin stays
+  // where it was, faded, and its card says so. -> what it was on, or null
+  const lostFrom = (t) => { const { kind, it } = anchorTarget(t); return kind !== "canvas" && !it ? ({ board: host.kind === "slides" ? "slide" : "artboard", note: "note", item: "item" })[kind] : null; };
 
   function pointOf(t) {
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
@@ -366,7 +369,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
         el.setAttribute("aria-label", `${t.waiting ? "Waiting for the connection. " : ""}Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
       }
     }
-    for (const t of threads.comments()) pins.get(t.id)?.classList.toggle("gone", goneFrom(t));
+    for (const t of threads.comments()) pins.get(t.id)?.classList.toggle("gone", goneFrom(t) || !!lostFrom(t));
     for (const [tid, el] of pins) if (!want.has(tid)) { el.remove(); pins.delete(tid); }
     place();
   }
@@ -1001,6 +1004,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const html = waits ? `<span class="c-note c-wait">No connection. ${t.waiting ? "This comment" : "Your reply"} waits here and goes by itself when you're back.</span>`
       : t.resolved ? `<span class="c-note">${icon("check", 13)}Resolved${t.resolvedBy ? ` by ${esc(t.resolvedBy.name)}` : ""}</span>`
       : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
+      : lostFrom(t) && host.kind !== "code" ? `<span class="c-note c-gone">The ${lostFrom(t)} this comment was on is no longer there.</span>`
       : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
     status.hidden = !html;
