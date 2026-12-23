@@ -96,7 +96,9 @@ function blankLike(text, path, header) {
 export function bulletAfter(text, at) {
   const o = cellOpen(text, at);
   if (/position\s*:\s*(absolute|fixed)/i.test(o.style)) return { edits: [], select: at };
-  const attrs = o.attrs.replace(/\s(id|data-oa-placeholder|data-oa-locked|contenteditable)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?/gi, "").replace(/\s*\/$/, "");
+  const attrs = o.attrs.replace(/\s(id|data-oa-placeholder|data-oa-locked|contenteditable)(\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?/gi, "").replace(/\s*\/$/, "")
+    // (a numbered item's next counts on from it: where the list starts stays with the first)
+    .replace(/(\sstyle\s*=\s*")([^"]*)"/i, (m, a, st) => `${a}${st.replace(/\s*counter-(set|reset)\s*:[^;"]*;?/gi, "").trim()}"`);
   const idx = at[at.length - 1] + 1;
   const parent = at.slice(0, -1);
   return { edits: [{ op: "insert", parent, index: idx, html: `<${o.tag}${attrs} data-oa-placeholder="Point"></${o.tag}>` }], select: parent.concat(idx) };

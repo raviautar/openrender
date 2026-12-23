@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A doc's numbered list made into slides goes to PowerPoint as one text box with a real numbered list (and comes back in as one); before, each number and each line was a box of its own, nine on a slide of four steps. Enter on a numbered item in the deck counts on from it.
 - Decks: a PowerPoint file dropped on an open deck becomes a deck of its own, as it says; the drop did nothing at all before (an error on the page).
 - A text file renamed to .pptx is refused with one plain line, "The file list.pptx isn't a PowerPoint file. It may be another kind of file given a PowerPoint name.", instead of "this isn't a .zip file".
 - PowerPoint out keeps a deck's skipped slides as hidden slides, as PowerPoint does, so a deck out and in again is the same deck; they were left out before. PDF and pictures still leave them out.
