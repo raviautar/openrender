@@ -10,7 +10,7 @@
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
 import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, foldedLines } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, foldedLines, totalsRow } from "./sheet-ops.js";
 import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
@@ -406,8 +406,13 @@ export function createGrid(G, stage) {
       const item = { g, rule };
       if (rule.kind === "scale") {
         let lo = Infinity, hi = -Infinity;
-        const b = G.engine.bounds(G.sid);
+        const b = G.engine.bounds(G.sid), S = G.sheet();
+        // a row that adds up the others (Q1 subtotal, TOTAL: its word may stand left of the coloured column) neither sets
+        // the scale nor gets a colour, or the total alone would be dark and every row of data the same pale
+        item.sums = new Set();
+        if (S && g.r2 - g.r1 >= 2) for (let r = g.r1; r <= Math.min(g.r2, b.rows - 1); r++) if (totalsRow(S, r, 0, g.c2)) item.sums.add(r);
         for (let r = g.r1; r <= Math.min(g.r2, b.rows - 1); r++) for (let c = g.c1; c <= Math.min(g.c2, b.cols - 1); c++) {
+          if (item.sums.has(r)) continue;
           const v = G.engine.value(G.sid, r, c);
           if (typeof v === "number") { if (v < lo) lo = v; if (v > hi) hi = v; }
         }
@@ -425,6 +430,7 @@ export function createGrid(G, stage) {
       const rule = f.rule;
       const n = (x) => Number(x);
       if (rule.kind === "scale") {
+        if (f.sums?.has(r)) continue;
         if (typeof v !== "number" || !(f.hi > f.lo)) { if (typeof v === "number") out = { fill: mix(0.5) }; continue; }
         out = { fill: mix((v - f.lo) / (f.hi - f.lo)) };
         continue;

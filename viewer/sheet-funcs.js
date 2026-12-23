@@ -3,7 +3,7 @@
 //
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
-import { formatValue, toSerial, fromSerial, roundTo, calendarOrder } from "./sheet-format.js";
+import { formatValue, toSerial, fromSerial, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
 import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
@@ -406,6 +406,9 @@ export function pivotCompute(a, X) {
     if (!isRef(arg)) return E.VALUE;
     const t = X.read(arg);
     const f = { kind, ref: arg, head: t[0]?.[0] ?? null, data: t.slice(1).map((r) => r[0] ?? null) };
+    // a column of dates: one typed as text among them ("28-03-2026") is that day, in its row and its month
+    const fmt = (kind === "rows" || kind === "cols" || kind === "filter") && X.fmtAt?.(arg);
+    if (fmt && isDateFormat(fmt)) { const dmy = /^\W*d/i.test(fmt) ? true : /^\W*m/i.test(fmt) ? false : null; f.data = f.data.map((v) => (typeof v === "string" ? textDay(v, X.locale, dmy) ?? v : v)); }
     return f;
   };
   if (a[0] != null) { col = field("cols", a[0]); if (isErr(col)) return col; last = col; }
@@ -440,8 +443,11 @@ export function pivotCompute(a, X) {
     return () => true;
   });
   const rowsIn = [];
+  // a row of its source that adds up the others (Q1 subtotal, TOTAL) is not counted again
+  const sums = X.totalsIn?.(all.map((f) => f.ref).filter(isRef)) || null;
   for (let i = 0; i < n; i++) {
     if (all.every((f) => f.data[i] == null || f.data[i] === "")) continue;
+    if (sums?.has(i)) continue;
     if (filters.some((f, k) => !tests[k](f.data[i] ?? null))) continue;
     rowsIn.push(i);
   }

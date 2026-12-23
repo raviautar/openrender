@@ -85,6 +85,7 @@ dialog.al-dialog .al-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 
 dialog.al-dialog .al-text { max-height: 168px; margin: 6px 0 0; overflow: auto; color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .al-text ins { text-decoration: none; background: color-mix(in srgb, var(--agent) 16%, transparent); border-radius: 2px; }
 .al-text del { color: var(--muted); text-decoration-color: var(--danger); }
+dialog.al-dialog .al-text.al-code { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; }
 dialog.al-dialog .al-wait { margin: 12px 0; color: var(--muted); }
 dialog.al-dialog .actions { flex: none; align-items: center; padding-top: 14px; border-top: 1px solid var(--line); }
 .al-state { flex: 1; min-width: 0; color: var(--muted); font-size: 12.5px; }

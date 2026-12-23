@@ -129,6 +129,22 @@ const lightRead = (method, url) => {
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|mp4|webm|mov|m4v|mp3|wav|ogg|m4a|woff2?|ttf|otf)$/i;
 const waits = (rel) => MEDIA.test(rel) && !rel.split("/").some((x) => x.startsWith("."));
 // The file a light read names: /a/<id>/files/<rel> or /api/artifacts/<id>/files/<rel>.
+// The pictures a request of the host's own brings down first, the rest waiting as on a light read: the small pictures of
+// some boards need only what those boards show. A symbol, so no request from outside can say it.
+const PICTURES = Symbol("pictures");
+// Of the pictures still in the bucket (later), those the boards named show: their names are in the board's file, or in
+// a style sheet or script of the design's own that it links. -> [rel]
+function picturesOf(files, later) {
+  const names = [...later];
+  if (!names.length || !files.length) return [];
+  const texts = [];
+  const read = (f) => { try { const t = fs.readFileSync(f, "utf8"); texts.push(t); return t; } catch { return ""; } };
+  for (const f of files) {
+    const t = read(f);
+    for (const m of t.matchAll(/(?:href|src)\s*=\s*["']([^"'#?]+\.(?:css|js|mjs))["']/gi)) if (!/^[a-z]+:|^\/\//i.test(m[1])) read(path.resolve(path.dirname(f), m[1]));
+  }
+  return names.filter((rel) => { const base = rel.split("/").pop(); return texts.some((t) => t.includes(base)); });
+}
 const fileOf = (url) => { const m = /^\/(?:api\/artifacts|a)\/[^/]+\/files\/([^?#]+)/.exec(url); try { return m ? decodeURIComponent(m[1]) : null; } catch { return null; } };
 
 // Search (the words themselves are lib/search.mjs's, as on the laptop): how much of the database one search reads.
@@ -466,7 +482,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       try {
         await loadCopied(supabase, user, d.id, d.path, "/thumbs");
         await browser.ready();
-        await forRender(supabase, user, d.id, "GET", d.url, d.headers, null);
+        // Only the pictures the boards to take show come down for them (a big design has hundreds, 73 MB): which
+        // boards, asked first without queueing any.
+        const q = new URL(d.url, "http://localhost");
+        q.searchParams.set("peek", "1");
+        let files = [];
+        try { files = JSON.parse((await forRender(supabase, user, d.id, "GET", q.pathname + q.search, d.headers, null)).body.toString()).missing || []; } catch {}
+        const later = p.loaded.get(d.id)?.later || new Set();
+        const pictures = picturesOf(files.map((f) => { try { return p.app.store.boardFile(d.id, f); } catch { return null; } }).filter(Boolean), later);
+        await forRender(supabase, user, d.id, "GET", d.url, { ...d.headers, [PICTURES]: pictures }, null);
       } catch (e) { console.error("renders: pictures", e.message); }
     }
     // Each picture goes up as soon as it's taken: its address is already out.
@@ -602,12 +626,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (buf && info?.hash && sha(buf) !== info.hash) buf = null;
     buf ||= await fetchBlob(supabase, user, id, rel, info);
     if (!buf) return;   // it shows as missing; a request that isn't light asks for it again
+    // (read again after the wait: another picture may have come in meanwhile, or the render been read again)
+    const now = p.loaded.get(id);
+    if (!now?.later?.has(rel) || now.skipped.get(rel)?.hash !== info?.hash) return;
     const f = path.join(p.dataDir, "artifacts", id, rel);
     fs.mkdirSync(path.dirname(f), { recursive: true });
     fs.writeFileSync(f, buf);
-    const skipped = new Map(have.skipped), later = new Set(have.later);
+    const skipped = new Map(now.skipped), later = new Set(now.later);
     skipped.delete(rel); later.delete(rel);
-    p.loaded.set(id, { ...have, snap: snapshot(p, id), skipped, later });
+    p.loaded.set(id, { ...now, snap: snapshot(p, id), skipped, later });
+  }
+
+  // Some of the pictures waiting in the bucket, side by side (BLOB_PARALLEL at once), each put in as it comes.
+  async function fetchSome(supabase, user, p, id, rels) {
+    const have = p.loaded.get(id), todo = rels.filter((rel) => have?.later?.has(rel));
+    let next = 0;
+    const worker = async () => {
+      while (next < todo.length) {
+        const rel = todo[next++], info = p.loaded.get(id)?.skipped.get(rel);
+        if (info) await fetchLater(supabase, user, p, id, rel, { rel, info, buf: fetchBlob(supabase, user, id, rel, info) });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(BLOB_PARALLEL, todo.length) }, worker));
   }
 
   async function hydrate(supabase, user, p, row, { full = true, light = false } = {}) {
@@ -1315,7 +1355,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (one && (here(one) || (!/^\/v\//.test(rest) && later?.has(`assets/${one}`)))) return;
     // for one picture the design only has to be here, so many asked for at once don't each read it again
     const known = () => one && p.loaded.has(id);
-    if (!known() && ID_RE.test(id)) await serial(`${user.id}/${id}`, async () => { if (!known()) await ensureLoaded(supabase, user, p, id, { full: false }); });
+    // (light: only to read the names of the pictures it shows; its own pictures come in its turn, those of the boards
+    // to take for small pictures only, an export's all)
+    if (!known() && ID_RE.test(id)) await serial(`${user.id}/${id}`, async () => { if (!known()) await ensureLoaded(supabase, user, p, id, { full: false, light: true }); });
     if (!p.loaded.has(id)) return;             // not this person's, or gone: the answer is a 404
     if (one) { if (!here(one)) await loadNamed(supabase, user, p, [one.split(".")[0]]); return; }
     const names = new Set(), at = p.app.store.sharedBlobs();
@@ -1357,10 +1399,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // An export (a POST that only reads) doesn't need them either.
         const reads = method === "GET" || method === "HEAD" || /\/export(\/measured)?(\?|$)/.test(url);
         // Without a browser here a page's pictures are only looked up, never taken: that needs no picture either.
-        const full = !reads || READS_ASIDE.test(url), light = !full && (lightRead(method, url) || (!browser && method === "GET" && /^\/api\/artifacts\/[^/]+\/thumbs(\?|$)/.test(url)));
+        const pictures = headers?.[PICTURES];
+        const full = !reads || READS_ASIDE.test(url), light = !full && (!!pictures || lightRead(method, url) || (!browser && method === "GET" && /^\/api\/artifacts\/[^/]+\/thumbs(\?|$)/.test(url)));
         const row = await ensureLoaded(supabase, user, p, id, { full, light });
         if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
+        if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
         const r = later(await runApp(p.app, method, url, headers, body));
         let ok;

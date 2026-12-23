@@ -6,6 +6,7 @@
 import { icon, esc, toast } from "./ui.js";
 import { parseAddr, addr, parseRange, rangeText, sheetRef } from "./sheet-formula.js";
 import { regionAround, lastDataRow, pivotsOn } from "./sheet-ops.js";
+import { tableFrom } from "./sheet-table.js";
 import { isPivotFormula, PIVOT_BY } from "./sheet-pivot.js";
 import { isDateFormat } from "./sheet-format.js";
 
@@ -31,7 +32,8 @@ export function createPivotPanel(X) {
   function make() {
     const S = G.sheet();
     const s = G.model.book.sheets.find((x) => x.id === G.sid);
-    let g = regionAround(S, G.sel.r, G.sel.c);
+    // the whole table the cell is in, from its names row, past an empty row and subtotals (viewer/sheet-table.js)
+    let g = tableFrom(G.engine, G.sid, S, G.sel.r, G.sel.c) || regionAround(S, G.sel.r, G.sel.c);
     if (g.r2 <= g.r1) { toast("Click a cell in a block of data with a header row to make a pivot table from it"); return; }
     g = { ...g, r2: lastDataRow(S, g, g.r1 + 1) };
     // the first column for rows; the first other column with numbers for values

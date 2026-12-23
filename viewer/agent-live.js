@@ -565,6 +565,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (before == null && after == null) return "";
       if (before == null) return `<p class="al-text"><ins>${esc(after)}</ins></p>`;
       if (after == null) return `<p class="al-text"><del>${esc(before)}</del></p>`;
+      if (before === after && p.look) return `<p class="al-sub">The words are the same; how it looks changed:</p><p class="al-text al-code"><del>${esc(p.look.before)}</del> <ins>${esc(p.look.after)}</ins></p>`;
       if (before === after && p.before !== p.after) return `<p class="al-text">${esc(after.length > 320 ? after.slice(0, 300) + "…" : after)}</p><p class="al-sub">Only how it looks changed.</p>`;
       const [s, was, now, end] = middle(before, after);
       const head = s.length > 160 ? "…" + s.slice(-150) : s, tail = end.length > 160 ? end.slice(0, 150) + "…" : end;
@@ -625,5 +626,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   vv?.addEventListener("resize", () => card.classList.toggle("al-kb", innerWidth <= 640 && keyboardUp()));
 
   load();
-  return { onEvent, load, openChanges, get has() { return L.changes.length > 0; }, _live: L };
+  // An earlier version was restored: the agents' changes on the card were made to what isn't there any more, so the card
+  // and its Undo go (their versions stay in the history).
+  function restored() { L.dismiss(); render(); }
+  return { onEvent, load, openChanges, restored, get has() { return L.changes.length > 0; }, _live: L };
 }

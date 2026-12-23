@@ -4,6 +4,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { HW, HH } from "../viewer/sheet-grid.js";
 import { openSheet, $, net, type, shown, sleep, until, fire, click, button, buttons, key } from "./sheet-page.mjs";
+import { MESSY_OPS } from "./messy-sales.mjs";
 const { setMe } = await import("../viewer/threads.js");
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
@@ -390,6 +391,43 @@ test("a screen reader hears the cell you are on and what it shows, or how many a
   await until(() => heard() === "B3, empty");
   arrow("ArrowUp", { shiftKey: true });
   await until(() => heard() === "B2:B3, 2 cells");
+  await done();
+});
+
+test("Quick chart from a cell over the empty row or under it: the whole table, from its names, added up by month", async () => {
+  await open(MESSY_OPS);
+  const name = $(".sx-name");
+  for (const cell of ["D10", "D21"]) {
+    name.value = cell; key(name, "Enter");
+    click('[data-a="chart"]');
+    const quick = [...document.querySelectorAll(".sx-chartmenu .sx-list > *")].find((el) => el.textContent.includes("Quick chart"));
+    assert.ok(quick, "the chart menu has Quick chart");
+    click(quick);
+  }
+  let charts = [];
+  await until(async () => (charts = (await p.model()).sheets.s1.charts || []).length === 2, 5000).catch(() => {});
+  assert.equal(charts.length, 2);
+  for (const ch of charts) {
+    assert.equal(ch.range, "A4:A32,D4:D32", JSON.stringify(ch));
+    assert.equal(ch.group, "month");
+    assert.equal(ch.title, "Sales by month");
+  }
+  await done();
+});
+
+test("a cell opened with Enter and left for the name box is finished, and what is typed next lands where the name box went", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Club budget"]] }]);
+  const name = $(".sx-name"), sink = $(".sx-sink");
+  name.value = "A2"; key(name, "Enter");
+  key(sink, "Enter");                                    // Enter on a cell opens it, as in Google Sheets
+  assert.equal($(".sx-editor").hidden, false);
+  name.dispatchEvent({ type: "focus" });
+  name.value = "A3"; key(name, "Enter");
+  sink.value = "Fees paid"; sink.dispatchEvent({ type: "input" });
+  assert.equal($(".sx-editor textarea").value, "Fees paid");
+  key($(".sx-editor textarea"), "Enter");
+  await until(async () => (await p.cells()).A3 === "Fees paid", 5000).catch(() => {});
+  assert.equal((await p.cells()).A3, "Fees paid");
   await done();
 });
 

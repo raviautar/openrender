@@ -258,12 +258,12 @@ test("by week, a row per week from its Monday, and a week over New Year stays on
   assert.deepEqual(rows, ["Day|Sum of Amount", "Week of Dec 29, 2025|70", "Week of Jan 5, 2026|3", "Total|73"]);
 });
 
-test("grouped by month, a row with no date and a date kept as text say so, and still count in the total", () => {
+test("grouped by month, a row with no date says so, a date typed as text counts in its month, and both in the total", () => {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Day", "Amount"], ["2026-01-05", 10], [null, 3], ["2026-02-03", 7], ["2026-01-20", 5]] }, { op: "cells.set", at: "A6", values: [["'15-01-2026", 4]] }]);
   applySheetOps(m, [{ op: "pivot.add", from: "Sheet1!A1:B6", rows: [{ field: "Day", group: "month" }], values: [{ field: "Amount", by: "sum" }] }]);
   const sid = m.book.sheets.at(-1).id, e = createEngine(m);
   const rows = Array.from({ length: 6 }, (_, r) => [0, 1].map((c) => e.show(sid, r, c).text).join("|"));
-  // by hand: Jan 10 + 5, Feb 7, no date 3, text 4; 29 in all
-  assert.deepEqual(rows, ["Day|Sum of Amount", "Jan 2026|15", "Feb 2026|7", "(no date)|3", "15-01-2026 (text)|4", "Total|29"]);
+  // by hand: Jan 10 + 5 + 4 (15-01-2026, typed as text), Feb 7, no date 3; 29 in all (as the chart and dashboard read it)
+  assert.deepEqual(rows.slice(0, 5), ["Day|Sum of Amount", "Jan 2026|19", "Feb 2026|7", "(no date)|3", "Total|29"]);
 });
