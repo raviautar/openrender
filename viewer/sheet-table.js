@@ -4,6 +4,8 @@
 //
 //   goesOn(engine, sid, g, r, {again}) -> the last row of more of the same rows under g (names row first) past the empty
 //                                         row r, or -1. again: g already carries on past an empty row once
+//   carriesOn(engine, sid, g, r) -> the last row of more of the same rows right under g from row r on, past rows that
+//                                   add up ("Q1 subtotal"), with no empty row between; -1 when what stands there is other
 //   tableFrom(engine, sid, sheet, r, c) -> the whole table around the cell, from its names row: {r1, c1, r2, c2}
 //   dataRows(engine, sid, sheet, g, from) -> the rows of g from `from` on that are data: no empty row, no row of totals
 //   textDay(v, locale, dmy) -> a date typed as text ("28-03-2026", "2026-03-28") as the day it is (a serial), or null
@@ -65,6 +67,41 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
   if (!rows) return e === r + 1 ? e : -1;          // a total alone under the table, past an empty row
   if (e > r + 1) return e;
   return TOTAL.test(said(r + 1)) || (again && filled.every((f, i) => !f || kind(r + 1, g.c1 + i))) ? e : -1;
+}
+
+// A table that stops at a row of totals while the same columns go on under it (a table made of the Q1 rows, then "Q1
+// subtotal" and the Q2 rows): those rows, down to the last of them. Each row under it is like the rows of g column by
+// column, or adds up ("Q2 subtotal", "TOTAL"); at least one is data.
+export function carriesOn(engine, sid, g, r) {
+  const b = engine.bounds(sid), locale = (typeof engine.locale === "string" && engine.locale) || "en-US";
+  const kind = (k, c) => {
+    const v = engine.value(sid, k, c);
+    if (v == null || v === "") return null;
+    if (typeof v === "number") return isPercentFormat(engine.show(sid, k, c).fmt) ? "%" : "n";
+    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null ? "n" : "w";
+    return "?";
+  };
+  const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
+  if (r >= b.rows || r - g.r1 < 3 || empty(r)) return -1;
+  const said = (k) => { const w = []; for (let c = g.c1; c <= g.c2; c++) if (kind(k, c) === "w") w.push(engine.value(sid, k, c)); return w.join(" "); };
+  const sums = (k) => TOTAL.test(said(k));
+  const kinds = [];
+  for (let c = g.c1; c <= g.c2; c++) {
+    const n = {};
+    for (let k = g.r1 + 1; k < r; k++) { const x = sums(k) ? null : kind(k, c); if (x) n[x] = (n[x] || 0) + 1; }
+    kinds.push(Object.entries(n).sort((p, q) => q[1] - p[1])[0]?.[0] || null);
+  }
+  let e = r - 1, rows = 0;
+  for (let k = r; k < b.rows && !empty(k); k++) {
+    if (!sums(k)) {
+      let numbers = 0;
+      for (let c = g.c1; c <= g.c2; c++) { const x = kind(k, c); if (!x) continue; if (x !== kinds[c - g.c1]) return rows ? e : -1; if (x !== "w") numbers++; }
+      if (!numbers) return rows ? e : -1;
+      rows++;
+    }
+    e = k;
+  }
+  return rows ? e : -1;
 }
 
 // The block around a cell, from the names row of the table it is in down to its last row: blocks over and under it past

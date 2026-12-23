@@ -4,6 +4,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
+import { placeRows } from "../lib/sheet-place.mjs";
+import { MESSY_OPS } from "./messy-sales.mjs";
 
 let srv, turn, app;
 before(async () => { srv = await startServer({ watch: false }); app = srv.app; turn = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
@@ -225,4 +227,18 @@ test("a block read until its gap and made a table since: the table's rows, also 
   assert.deepEqual(cells(await read()), want);
   then({ op: "rows.delete", at: 9, count: 1 });
   assert.deepEqual(cells(await read()), want);
+});
+
+test("the walker's half year: read until its gap, its Q1 rows made a table since and the empty row under them taken out: the Q2 rows of the same columns come along", () => {
+  const id = app.store.create({ type: "sheet", title: "regional-sales-H1" }).id;
+  app.sheets.ops(id, MESSY_OPS);
+  const read = () => placeRows(app.sheets.live(id), (g) => app.sheets.rows(id, g), { sheet: "s1", range: "A4:F17", columns: ["Month", "Region", "Sales rep", "Sales", "Target", "Notes"], until: "gap" }).rows.map((r) => r.Month);
+  // as it was made: the first quarter, down to the empty row
+  assert.ok(!read().includes("4/28/2026"));
+  // the empty row taken out and the Q1 rows made a table (the table stops at "Q1 subtotal"): all of it, the subtotals and
+  // the TOTAL with it, which the dashboard leaves out of its sums and says so
+  app.sheets.ops(id, [{ op: "rows.delete", at: 18, count: 1 }, { op: "table.add", range: "A4:F16" }]);
+  const all = read();
+  assert.equal(all.length, 27);
+  assert.deepEqual([all[0], all[12], all[13], all.at(-1)], ["1/28/2026", "Q1 subtotal", "4/28/2026", "TOTAL"]);
 });
