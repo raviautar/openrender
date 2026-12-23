@@ -310,6 +310,8 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
 .pr-btn:hover { background: #1f2330; }
 .pr-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .pr-btn.quiet { color: #aeb4c2; }
+.pr-lost { margin: 0; padding: 8px 16px; background: #4a2a12; color: #ffd9b8; font-size: 13.5px; }
+.pr-lost[hidden] { display: none; }
 .pr-btn[aria-pressed="true"], .pr-btn[aria-expanded="true"] { background: #262b38; color: #e8eaf0; }
 /* rehearsing: one small line under the bar, the times of each slide under it when asked */
 .pr-rh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 6px 16px; border-bottom: 1px solid #23262f; font-size: 13px; color: #aeb4c2; font-variant-numeric: tabular-nums; }
