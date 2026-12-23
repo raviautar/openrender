@@ -1069,9 +1069,15 @@ const otherType = (m) => m.replace(/^(\S+) is an? (data|code|motion|slides|desig
 
 // ---------- board files
 
-// A whole board file is kept as it is; a fragment of markup is put in the skeleton the board shim runs.
+// A whole board file is kept as it is, the board shim added when it has none (as a slide's is), so the board can be
+// edited on the page and goes to PowerPoint as text and boxes, not one picture; a fragment of markup is put in the
+// skeleton the board shim runs.
 export function boardHtml(html, w, h) {
-  if (/<!doctype\s|<html[\s>]/i.test(html)) return html;
+  if (/<!doctype\s|<html[\s>]/i.test(html)) {
+    if (/support\.js/.test(html)) return html;
+    if (/<head[\s>]/i.test(html)) return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}<script src="./support.js"></script>`);
+    return html.replace(/<html[^>]*>/i, (m) => `${m}<head><script src="./support.js"></script></head>`);
+  }
   const inner = /<x-dc[\s>]/i.test(html) ? html.trim()
     : `<x-dc>\n<helmet><style>html,body{margin:0}body{background:#fff}</style></helmet>\n${html.trim()}\n</x-dc>`;
   const props = JSON.stringify({ $preview: { width: w, height: h } }).replace(/'/g, "&#39;");

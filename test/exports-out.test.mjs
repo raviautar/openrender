@@ -368,10 +368,30 @@ test("PowerPoint: an item with a list in it keeps its number and its styled word
   for (const [n, t] of [["1", "One"], ["2", "Two bold words"], ["3", "Three too"]]) assert.ok(said.some(([a, b]) => a === n && b === t), `${n}. ${t} in ${JSON.stringify(said)}`);
 });
 
-test("PowerPoint: linked words keep their own colour", chrome, async () => {
-  const id = await deckOf([{ html: '<p style="font-size:30px"><a href="https://example.com/" style="color:#ffffff">Read it</a></p>', bg: "#123" }]);
+test("PowerPoint: linked words in a sentence keep their own colour", chrome, async () => {
+  const id = await deckOf([{ html: '<p style="font-size:30px">Or <a href="https://example.com/" style="color:#ffffff">read it</a> later</p>', bg: "#123" }]);
   const z = await bytes(`/api/artifacts/${id}/export?format=pptx`), s = part(z, parts(z).find((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)));
-  assert.match(s, /<a:hlinkClick r:id="\w+"><a:extLst><a:ext uri="\{A12FA001-AC4F-418D-AE19-62706E023703\}"><ahyp:hlinkClr [^>]*val="tx"\/><\/a:ext><\/a:extLst><\/a:hlinkClick><\/a:rPr><a:t>Read it/);
+  assert.match(s, /<a:hlinkClick r:id="\w+"><a:extLst><a:ext uri="\{A12FA001-AC4F-418D-AE19-62706E023703\}"><ahyp:hlinkClr [^>]*val="tx"\/><\/a:ext><\/a:extLst><\/a:hlinkClick><\/a:rPr><a:t>read it/);
+});
+
+// The shapes of a slide as [words, link on the box, link on words, wrap].
+const shapesOf = (s) => [...s.matchAll(/<p:sp>.*?<\/p:sp>/gs)].map(([sp]) => ({ t: [...sp.matchAll(/<a:t>(.*?)<\/a:t>/gs)].map((m) => m[1]).join(""), box: /<p:cNvPr[^>]*>\s*<a:hlinkClick/.test(sp), words: /<a:rPr[^>]*>(?:(?!<\/a:rPr>).)*<a:hlinkClick/s.test(sp), wrap: (/wrap="(\w+)"/.exec(sp) || [])[1], sp }));
+const slideXml = async (id) => { const z = await bytes(`/api/artifacts/${id}/export?format=pptx`); return part(z, parts(z).find((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))); };
+
+test("PowerPoint: words beside words keep the room between them, and a button's words its look", chrome, async () => {
+  const id = await deckOf([{ html: '<div style="font-size:30px;padding:40px"><p><span><a href="https://example.com/m" style="margin-left:32px;text-decoration:none">Menu</a><a href="https://example.com/v" style="margin-left:32px;text-decoration:none">Visit</a></span></p>'
+    + '<p style="margin-top:40px">Pay €19<sup>.99</sup><small style="margin-left:6px">per month</small> with <code style="background:#eeeeee;padding:2px 4px">RYE10</code> today</p>'
+    + '<p style="margin-top:40px"><a href="https://example.com/o" style="display:inline-block;background:#123456;color:#fff;padding:16px 32px;text-decoration:none">Order your bread</a></p></div>' }]);
+  const all = shapesOf(await slideXml(id)), said = all.map((x) => x.t);
+  assert.ok(!said.some((t) => /MenuVisit/.test(t)), `links spaced by their margins stay apart: ${JSON.stringify(said)}`);
+  for (const w of ["Menu", "Visit"]) assert.ok(all.some((x) => x.t === w && x.box && !x.words), `${w}: its own box, the link on it (no underline)`);
+  const price = all.find((x) => x.t.startsWith("Pay €19"));
+  assert.equal(price?.t, "Pay €19.99 per month with RYE10 today", "a few pixels beside an inline element are a space; code on a colour stays in the sentence");
+  assert.match(price.sp, /baseline="30000"[^>]*><a:solidFill>.*?<a:t>\.99/s, "raised");
+  assert.match(price.sp, /<a:highlight><a:srgbClr val="EEEEEE"\/><\/a:highlight>.*?<a:t>RYE10/s, "the code's colour as a highlight");
+  const btn = all.find((x) => x.t === "Order your bread");
+  assert.ok(btn.box && !btn.words, "a button's link is on the button, so its words aren't underlined");
+  assert.equal(btn.wrap, "none", "a padded button's one line doesn't wrap on a computer whose font is wider");
 });
 
 test("PowerPoint: a deck's export says which fonts the other computer needs", chrome, async () => {

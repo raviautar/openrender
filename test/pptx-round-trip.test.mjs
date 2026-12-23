@@ -26,3 +26,12 @@ test("a line chart's points go to PowerPoint as dots, as the slide shows them, a
   const combo = chartPart({ type: "bar", labels: ["Jan", "Feb"], series: [{ name: "Rides", values: [5, 6] }, { name: "Trend", values: [5, 7], line: true }] }, { fontPx: 16, when: new Date(2026, 0, 5) }).xml;
   assert.match(combo, /<c:lineChart>.*<c:symbol val="circle"\/>/s, "a line over bars the same");
 });
+
+test("a whole board file an agent writes without the board shim gets it, so it can be edited and goes to PowerPoint as words", async () => {
+  const { boardHtml } = await import("../mcp/tools.mjs");
+  const plain = '<!doctype html><html><head><meta charset="utf-8"><style>p{color:red}</style></head><body><p>Hi</p></body></html>';
+  assert.match(boardHtml(plain, 400, 300), /<head><script src="\.\/support\.js"><\/script><meta charset="utf-8">/);
+  assert.match(boardHtml("<!doctype html><html><body><p>Hi</p></body></html>", 400, 300), /<html><head><script src="\.\/support\.js"><\/script><\/head><body>/);
+  const own = '<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc>Hi</x-dc></body></html>';
+  assert.equal(boardHtml(own, 400, 300), own, "one that has it is kept as it is");
+});
