@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A comment on words in a doc table's cell sits on those words, not on the whole row; the table's menu has Comment on this row for one on the row. Comments on a table (on a cell's words or on a row) go into the Word file as Word's own comments.
 - What changed in a doc: two parts of one change that read the same (two lines put in, two pictures without words, one heading in two sections) are two rows, and undoing one leaves the other; an agent naming them both by their words is asked which one.
 - A big doc whose lines were all rewritten no longer holds the server: its version list says what each version changed in well under a second (newest first; older ones say theirs on a later look), and What changed, the compare and the comments that follow a rewrite each stop after a short, fixed amount of work. Before, 4,000 rewritten lines took 25 s.
 - A doc comment an agent's rewrite moved onto its new words goes back onto the words it was on when they come back: a version restored, or the agent's change undone; its highlight is there again at once.

@@ -868,6 +868,8 @@ export function initDocBars(ctx) {
     if (b.type === "table") {
       const sel = E.getSel();
       const cell = sel && sel.a.bid === id ? sel.a.cell : null;
+      // A comment on the whole row (words selected in a cell get one on those words).
+      if (cell && page.canComment?.() !== false) items.push({ label: "Comment on this row", icon: "comment", onSelect: () => page.comment(id, { row: cell[0] }) });
       items.push("-",
         { label: "Full page width", checked: b.width === "full", onSelect: () => upd((x) => { x.width = x.width === "full" ? "" : "full"; }) },
         "-",

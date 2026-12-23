@@ -309,10 +309,12 @@ export function createEditor(root, opts = {}) {
         const n = Math.max(1, ...b.rows.map((r) => r.length));
         // A row a comment is on: marked like commented words; a click in it opens the comment.
         const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
+        // Words a comment is on in a cell: marked as in a paragraph.
+        const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => m.cell && m.cell[0] === r && m.cell[1] === c); return marks.length ? { marks } : null; };
         const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ""}>${Array.from({ length: n }, (_, ci) => {
           const head = ri === 0 && b.header !== false;
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
-          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], null)}</div></${head ? "th" : "td"}>`;
+          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
         }).join("")}</tr>`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);

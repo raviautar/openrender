@@ -137,7 +137,7 @@ export async function startDoc(A, ctx) {
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
-      comment: (bid) => comment(bid),
+      comment: (bid, o) => (o ? side.startComment(bid, o) : comment(bid)),
       get art() { return art; }, get at() { return at; },
       wide: () => !!D.info.wide, setWide: (v) => setWide(v),
       ask: () => askAgent(),

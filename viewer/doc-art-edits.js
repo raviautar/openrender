@@ -1,7 +1,7 @@
 // OpenRender docs: comments on charts and diagrams, and suggestions that change one. No DOM. (doc-edits.js calls these.)
 
 import { isArt, isPicture, artName, artWords, readArt, writeArt, ART_LANG } from "./doc-art.js";
-import { readText } from "./doc-md.js";
+import { readText, plainRuns } from "./doc-md.js";
 import { alike, mergeArt } from "./doc-merge.js";
 
 // ---------- where a block is
@@ -23,6 +23,44 @@ export function anchorTable(blocks, bi, r) {
   return { quote: words.trim() || `row ${r + 1}`, before: "", after: "", hint: bi, blockText: words, art: { type: "table", row: r }, under: under(blocks, bi) };
 }
 
+// Words in a table's cell: the words, the cell's words around them, the row's words (to find the row again), and where
+// they were: art {type: "table", row, col}.
+export const cellText = (b, r, c) => plainRuns(b?.rows?.[r]?.[c] || []);
+export function anchorCell(blocks, bi, r, c, s, e) {
+  const t = cellText(blocks[bi], r, c);
+  return { quote: t.slice(s, e), before: t.slice(Math.max(0, s - 40), s), after: t.slice(e, e + 40), hint: bi, blockText: rowWords(blocks[bi], r).slice(0, 200), art: { type: "table", row: r, col: c }, under: under(blocks, bi) };
+}
+// Where such words are now: of the cells that have them, the one whose words around them and row are most alike, then
+// the nearest to where they were. {bi, start: row, bi2, end: row, art, row, cell: [r, c], cs, ce} or null.
+function locateCell(blocks, an) {
+  const q = an.quote || "", { row, col } = an.art;
+  if (!q) return null;
+  const around = (a, b) => { let n = 0; while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n++; return n; };
+  const ahead = (a, b) => { let n = 0; while (n < a.length && n < b.length && a[n] === b[n]) n++; return n; };
+  let best = null;
+  blocks.forEach((b, bi) => {
+    if (b.type !== "table") return;
+    (b.rows || []).forEach((cells, r) => {
+      let rowLike = null;
+      (cells || []).forEach((_, c) => {
+        const t = cellText(b, r, c);
+        for (let at = t.indexOf(q); at >= 0; at = t.indexOf(q, at + 1)) {
+          if (rowLike == null) { const w = rowWords(b, r); rowLike = w === an.blockText ? 1 : alike(w, an.blockText || ""); }
+          const ctx = around(t.slice(0, at), an.before || "") + ahead(t.slice(at + q.length), an.after || "");
+          // Words found in a row that isn't like theirs, with other words around them, are other words.
+          if (rowLike < 0.5 && ctx < 3) continue;
+          let score = 2 * rowLike + ctx / 20;
+          if (an.under != null && under(blocks, bi) === an.under) score += 1;
+          if (Number.isInteger(an.hint)) score += 1 / (1 + Math.abs(bi - an.hint));
+          score += 0.5 / (1 + Math.abs(r - row)) + 0.5 / (1 + Math.abs(c - col));
+          if (!best || score > best.score) best = { bi, start: r, bi2: bi, end: r, art: true, row: r, cell: [r, c], cs: at, ce: at + q.length, score };
+        }
+      });
+    });
+  });
+  return best;
+}
+
 // A picture's name: its description, else "picture".
 const picName = (b) => String(b.alt || "").trim().slice(0, 200) || "picture";
 
@@ -36,6 +74,7 @@ export function locateArt(blocks, an) {
   const { type, id } = an.art || {};
   let best = null;
   // A table's row: the row with the same words, else one much like them, of two the nearest to where it was.
+  if (type === "table" && Number.isInteger(an.art.col)) return locateCell(blocks, an);
   if (type === "table") {
     blocks.forEach((b, bi) => {
       if (b.type !== "table") return;

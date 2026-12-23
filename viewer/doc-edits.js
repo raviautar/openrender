@@ -11,7 +11,7 @@
 import { parseDoc, serializeDoc, blockKey, plainOf, plainRuns, normRuns, runMarks, readText, bareUrl, urlHref, ATOM, TEXT_TYPES } from "./doc-md.js";
 import { lcs, merge3, mergeText } from "./doc-merge.js";
 import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
-import { anchorArt, anchorTable, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
+import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
 
@@ -344,6 +344,9 @@ export function anchorSpan(blocks, bi, start, bi2, end) {
   };
 }
 
+// What a comment keeps of a place found on the page (locateSpan's answer): words in a table's cell as those words.
+export const anchorAt = (blocks, at) => (at.cell ? anchorCell(blocks, at.bi, at.cell[0], at.cell[1], at.cs, at.ce) : anchorSpan(blocks, at.bi, at.start, at.bi2, at.end));
+
 // Where a comment's words are now: {bi, start, bi2, end}, with end an offset in block bi2 (bi2 === bi in one block),
 // or null.
 export function locateSpan(blocks, an) {
@@ -496,6 +499,7 @@ export function carrySpot(spot, blocks, orig = 0) {
   if (one) {
     const bi = blocks.findIndex((b) => b.id === spot.bid);
     if (isWhole(blocks[bi])) return { bi, start: 0, bi2: bi, end: 0, moved: plainOf(blocks[bi]) !== spot.t1 };
+    if (blocks[bi]?.type === "table") return null;        // a table's row or cell is found by its words
   }
   const A = lineNow(blocks, spot.bid, spot.t1, spot.up1, spot.lines), B = one ? A : lineNow(blocks, spot.bid2, spot.t2, spot.up2, spot.lines);
   if (!A || !B) return null;
