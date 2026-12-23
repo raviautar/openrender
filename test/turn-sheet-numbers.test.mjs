@@ -186,7 +186,7 @@ test("a formula over the months before is data, one month or many", async () => 
   assert.equal(p.tiles[0], "Sales, total 2,100 Jun: 600, 20% up on May");
   assert.equal(await lede("Month|Sales|Average of last 3 / Jan|100| / Feb|200| / Mar|300| / Apr|400|=AVERAGE(B2:B4)"), "Sales comes to 1,000 in all. The highest is Apr, with 400.");
   // a forecast in the same column, its window sliding along
-  assert.equal(await lede("Month|Sales / Jan|100 / Feb|200 / Mar|300 / Apr|=AVERAGE(B2:B4) / May|=AVERAGE(B3:B5)"), "Sales comes to 1,033.33 in all. The highest is Mar, with 300.");
+  assert.equal(await lede("Month|Sales / Jan|100 / Feb|200 / Mar|300 / Apr|=AVERAGE(B2:B4) / May|=AVERAGE(B3:B5)"), "Sales comes to 1,033.33 in all. The highest is Mar, with 300.00.");
   // a running total is data too
   const r = await turned("Month|Sales|So far / Jan|10|=SUM(B$2:B2) / Feb|20|=SUM(B$2:B3) / Mar|30|=SUM(B$2:B4)");
   assert.equal(r.rows[0], "Jan|10|10 / Feb|20|30 / Mar|30|60");
@@ -271,7 +271,7 @@ test("a column is averaged only when its name says it can't be added up, and a t
 
 test("the headline leads with the money, not the first number column; one click leads with another", async () => {
   const p = await turned("Day|Shop|Qty|Price|Amount / 2026-03-01|Utrecht|2|12.5|25 / 2026-03-02|Leiden|1|40|40 / 2026-03-03|Utrecht|3|10|30", { f: { "D2:E4": "€#,##0.00" } });
-  assert.match(p.lede, /^Amount comes to €95 in all\./);
+  assert.match(p.lede, /^Amount comes to €95\.00 in all\./);
   const picks = () => p.all(".lead-pick button").map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
   assert.deepEqual(picks(), ["Qty", "Price", "Amount*"]);
   p.all(".lead-pick button").find((b) => b.textContent === "Qty").onclick();
@@ -396,7 +396,7 @@ test("small numbers keep their figures", async () => {
   // a price that its own format would round to nothing
   assert.equal((await turned("Model|Fee / a|0.004 / b|0.002 / c|0.001", { f: { "B2:B4": "$0" } })).rows[0], "a|$0.004 / b|$0.002 / c|$0.001");
   // no format: not six decimals for all
-  assert.equal((await turned("Model|Load / a|1 / b|0.333333 / c|2.5")).rows[0], "a|1 / b|0.33 / c|2.50");
+  assert.equal((await turned("Model|Load / a|1 / b|0.333333 / c|2.5")).rows[0], "a|1.00 / b|0.33 / c|2.50");
   // and large ones their cents
   assert.equal(await lede("Who|Worth / a|1234567890123.45 / b|9876543210987.65 / c|1", { f: { "B2:B4": "$#,##0.00" } }), "Worth comes to $11,111,111,101,112.10 in all. The highest is b, with $9,876,543,210,987.65.");
   const h = await turned("Month|Error rate / Jan|0.0004 / Feb|0.0006", { f: { "B2:B3": "0.00%" } });

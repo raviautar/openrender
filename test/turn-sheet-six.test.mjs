@@ -48,10 +48,10 @@ test("sales: orders on single days are added up by month, the last month says up
   const rows = [["Order", "Date", "Region", "Product", "Amount"], ...D.map((d, i) => [`S-${1001 + i}`, day(d), ["North", "South", "East"][i % 3], ["Chair", "Lamp", "Table", "Vase"][i % 4], A[i]])];
   const p = await read({ title: "Shop orders", rows, f: { "B2:B16": "dd-mm-yyyy", "E2:E16": "€#,##0.00" } });
   // by hand: January 650, February 1,110, March 627.50; 627.50 is 43% under 1,110
-  assert.equal(p.lede, "Amount comes to €2,387.50 in all. The highest is Feb 2026, with €1,110.");
+  assert.equal(p.lede, "Amount comes to €2,387.50 in all. The highest is Feb 2026, with €1,110.00.");
   assert.deepEqual(p.tiles, ["Amount, total €2,387.50 Mar 2026, up to 26-03-2026: €627.50, 43% down on Feb 2026"]);
   assert.deepEqual(p.charts, ["Stacked bar chart: Amount by month, for each Region. North, South and East by Month. Together: highest €1,110 (Feb 2026), lowest and last €627.5 (Mar 2026). Jan 2026: North €200, South €140 and East €310; Feb 2026: North €265, South €130 and East €715; Mar 2026: North €160, South €397.5 and East €70."]);
-  assert.equal(p.first, "S-1001|04-01-2026|North|Chair|€120");
+  assert.equal(p.first, "S-1001|04-01-2026|North|Chair|€120.00");
 });
 
 test("hours: a few entries a day, within one month, stay by day; a last day with only one entry so far is not compared", async () => {
@@ -67,8 +67,8 @@ test("hours: a few entries a day, within one month, stay by day; a last day with
 test("budget: the headline is how far over the budget it went, and where most; the total row left out", async () => {
   const p = await read({ title: "Home budget 2026", rows: [["Category", "Budget", "Spent"], ["Rent", 1200, 1200], ["Groceries", 450, 512.4], ["Transport", 150, 98], ["Fun", 200, 260], ["Savings", 300, 300], ["Total", "=SUM(B2:B6)", "=SUM(C2:C6)"]], f: { "B2:C7": "€#,##0.00" } });
   // by hand: 2,370.40 - 2,300 = 70.40 over; Groceries 512.40 - 450 = 62.40, Fun 260 - 200 = 60
-  assert.equal(p.lede, "Spent comes to €2,370.40, €70.40 over the budget of €2,300. Most over: Groceries, by €62.40.");
-  assert.deepEqual(p.tiles, ["Budget, total €2,300 Highest: Rent, 52% of it", "Spent, total €2,370.40 Highest: Rent, 51% of it"]);
+  assert.equal(p.lede, "Spent comes to €2,370.40, €70.40 over the budget of €2,300.00. Most over: Groceries, by €62.40.");
+  assert.deepEqual(p.tiles, ["Budget, total €2,300.00 Highest: Rent, 52% of it", "Spent, total €2,370.40 Highest: Rent, 51% of it"]);
   assert.deepEqual(p.charts, ["Bar chart: Budget and Spent by Category. Rent: Budget €1,200 and Spent €1,200; Groceries: Budget €450 and Spent €512.4; Transport: Budget €150 and Spent €98; Fun: Budget €200 and Spent €260; Savings: Budget €300 and Spent €300."]);
 });
 
@@ -83,7 +83,7 @@ test("survey: a score is averaged, by age group, its Yes and No counted, and res
 test("stock: a reorder level is never added up, and stands beside the stock it is for", async () => {
   const p = await read({ title: "Stock list", rows: [["Item", "SKU", "In stock", "Reorder at", "Unit price"], ["Paper A4", "P-100", 40, 20, 4.5], ["Pens blue", "P-210", 8, 25, 0.8], ["Stapler", "S-300", 12, 5, 7.95], ["Toner", "T-410", 2, 3, 59], ["Folders", "F-120", 150, 50, 0.35], ["Tape", "T-115", 0, 10, 1.2]], f: { "E2:E7": "€#,##0.00" } });
   assert.equal(p.lede, "In stock comes to 212 in all. The highest is Folders, with 150.");
-  assert.deepEqual(p.tiles, ["In stock, total 212 Highest: Folders, 71% of it", "Unit price, average €12.30 Highest: Toner, €59"]);
+  assert.deepEqual(p.tiles, ["In stock, total 212 Highest: Folders, 71% of it", "Unit price, average €12.30 Highest: Toner, €59.00"]);
   assert.equal(p.charts[0], "Bar chart: In stock and Reorder at by Item. Paper A4: In stock 40 and Reorder at 20; Pens blue: In stock 8 and Reorder at 25; Stapler: In stock 12 and Reorder at 5; Toner: In stock 2 and Reorder at 3; Folders: In stock 150 and Reorder at 50; Tape: In stock 0 and Reorder at 10.");
 });
 
@@ -174,7 +174,7 @@ test("an order list within one month: the tiles name the biggest order, never on
   const p = await read({ title: "Orders, March", rows, f: { "B2:B9": "d-m-yyyy" } });
   // by hand: Qty 34, #1004 has 12 of it (35%); Price 126.2 / 8 = 15.78, #1007 the dearest at 49
   assert.equal(p.lede, "Qty comes to 34 in all. The highest is #1004, with 12.");
-  assert.deepEqual(p.tiles, ["Qty, total 34 Highest: #1004, 35% of it", "Price, average 15.78 Highest: #1007, 49"]);
+  assert.deepEqual(p.tiles, ["Qty, total 34 Highest: #1004, 35% of it", "Price, average 15.78 Highest: #1007, 49.00"]);
   // hours of a team (no order numbers) still go day by day
 });
 
@@ -203,4 +203,13 @@ test("a sheet of quarters is quarters: Q1 to Q4 that add up to nothing above the
   const p = await read({ title: "Quarters", rows: [["Quarter", "Sales"], ["Q1", 120], ["Q2", 150], ["Q3", 260], ["Q4", 200]] });
   // Q3 is near Q1 and Q2 together, and still a quarter
   assert.equal(p.lede, "Sales comes to 730 in all. The highest is Q3, with 260.");
+});
+
+test("a whole amount in a column of cents keeps them: 41,799.00 beside 35,143.23, as a person reads money", async () => {
+  const p = await read({ title: "Regions", rows: [["Region", "Sales"], ["North", 35143.23], ["South", 41799], ["East", 27532.15]] });
+  // by hand: 35,143.23 + 41,799 + 27,532.15 = 104,474.38
+  assert.equal(p.lede, "Sales comes to 104,474.38 in all. The highest is South, with 41,799.00.");
+  // hours with one place stay as a sheet shows them: 9, not 9.0
+  const g = await read({ title: "Hours", rows: [["Who", "Hours"], ["Ava", 7.5], ["Noah", 9], ["Mila", 6.5]] });
+  assert.equal(g.lede, "Hours comes to 23 in all. The highest is Noah, with 9.");
 });

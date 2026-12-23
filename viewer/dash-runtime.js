@@ -4,7 +4,8 @@
 // fetches from the server itself.
 //
 // The page's scripts get, as on Claude:
-//   dash.data(id)                 {status: ok | loading | error | missing, data, columns, message, refreshing, truncated, meta}
+//   dash.data(id)                 {status: ok | loading | error | missing, data, columns, message, refreshing, truncated, meta,
+//                                 came: when a file source's rows came in (ISO), else null}
 //   dash.onData(fn)               runs before the drawings on every load
 //   dash.calc(id, {inputs, fn, title, description})     a worked-out value, listed in Sources with its code; runs again
 //                                                       when its inputs change, or the filters its fn reads
@@ -71,7 +72,7 @@
       return base;
     }
     const rows = Array.isArray(raw.rows) ? raw.rows : [];
-    return { status: "ok", data: rows, columns: raw.columns || (rows[0] ? Object.keys(rows[0]) : []), message: raw.message || null, refreshing: false, truncated: !!raw.truncated, meta: raw.meta || null, ...(raw.value !== undefined && !rows.length ? { value: raw.value } : {}) };
+    return { status: "ok", data: rows, columns: raw.columns || (rows[0] ? Object.keys(rows[0]) : []), message: raw.message || null, refreshing: false, truncated: !!raw.truncated, meta: raw.meta || null, came: raw.came || null, ...(raw.value !== undefined && !rows.length ? { value: raw.value } : {}) };
   }
 
   function receive(id, raw, quiet = false) {
