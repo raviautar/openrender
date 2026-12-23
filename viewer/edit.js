@@ -639,7 +639,7 @@ export function initEdit(D) {
     const before = new Set(E.sel), base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
-    let box = null, moved = false;
+    let box = null, moved = false, last = null;
     begin(e, {
       move(ev) {
         if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
@@ -649,13 +649,23 @@ export function initEdit(D) {
         Object.assign(box.style, { left: x + "px", top: y + "px", width: Math.abs(ev.clientX - sx) + "px", height: Math.abs(ev.clientY - sy) + "px" });
         const p = D.toWorld(ev.clientX, ev.clientY);
         const r = { x: Math.min(w.x, p.x), y: Math.min(w.y, p.y), w: Math.abs(p.x - w.x), h: Math.abs(p.y - w.y) };
+        last = r;
         E.sel = new Set(base);
         const hits = [];
         for (const k of allKeysOnPage()) { const b = boundsOf(k); if (b && intersects(b, r) && (k !== inside || (r.x <= b.x && r.y <= b.y && r.x + r.w >= b.x + b.w && r.y + r.h >= b.y + b.h))) hits.push(k); }
         for (const k of withGroups(hits)) E.sel.add(k);
         renderOverlay(false);
       },
-      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
+      up() {
+        box?.remove();
+        if (!moved && !base.size) setSel([]);
+        // Started inside a board and caught nothing on the canvas: the board's layers wholly inside the box are picked
+        // (inspect.js pickIn), as in Claude's designs. A box over only blank picks nothing.
+        else if (moved && inside && last && !base.size && !E.sel.size && D.inside?.pickIn) {
+          const b = boundsOf(inside), file = inside.slice(2);
+          if (b && !S.data.boards[file]?.locked) D.inside.pickIn(file, { x: last.x - b.x, y: last.y - b.y, w: last.w, h: last.h });
+        }
+      },
       cancel() { box?.remove(); E.sel = before; },      // called off: what was selected before it
     });
   }
