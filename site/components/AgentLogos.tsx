@@ -14,7 +14,7 @@ const agents: { name: string; src: string; w: number; h: number; label?: boolean
   { name: "MCP", src: "/logos/mcp.svg", w: 1338, h: 195 },
 ];
 
-const shown: Record<string, number> = { "Claude Code": 21, "Claude Desktop": 22, Codex: 44, "Grok Build": 22, "Devin Desktop": 21, Zed: 24, MCP: 30 };
+const shown: Record<string, number> = { "Claude Code": 21, "Claude Desktop": 22, Codex: 38, "Grok Build": 22, "Devin Desktop": 21, Zed: 24, MCP: 32 };
 
 export function AgentLogos() {
   return (

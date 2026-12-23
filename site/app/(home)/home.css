@@ -373,7 +373,7 @@ body:has(> .home:not([style*="display: none"])) { background: #faf8f2; }
 }
 
 /* agents that speak MCP: their makers' own logos, one quiet row that wraps in lines on a phone */
-.home .agent-logos { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 18px 36px; max-width: 980px; }
+.home .agent-logos { list-style: none; margin: 32px 0 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 18px 32px; }
 .home .agent-logos li { display: inline-flex; align-items: center; gap: 9px; height: 44px; font-family: var(--sans); font-weight: 600; font-size: 17px; letter-spacing: -0.02em; white-space: nowrap; }
 .home .agent-logos img { display: block; height: var(--h); width: auto; max-width: none; }
 @media (max-width: 760px) {
