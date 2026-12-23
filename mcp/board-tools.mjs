@@ -78,7 +78,7 @@ export const BOARD_TOOLS = [
   },
   {
     name: "update_items",
-    description: "Change items: [{id, ...fields}], null takes one off; page moves one (a section with what it holds). A table: all its rows.",
+    description: "Change items: [{id, ...}], null takes one off; page moves one (a section with what it holds). A table: all its rows.",
     inputSchema: obj({ id, items: list({ type: "object" }) }, ["id", "items"]),
     reads: { items: list({ type: "object", properties: { id: str, page: str, ...bare }, required: ["id"] }) },
   },
