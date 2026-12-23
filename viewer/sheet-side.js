@@ -341,7 +341,7 @@ export function createSide(X) {
 
   // ---------- comments on cells
 
-  const whereOf = (an) => (an.gone ? `On a ${an.gone.rows ? "row" : "column"} that was deleted` : esc(an.cell));
+  const whereOf = (an) => (an.gone ? `On a ${an.gone.rows ? "row" : "column"} that was deleted` : esc(an.to ? `${an.cell}:${an.to}` : an.cell));
   const cellKey = (sid, a) => `${sid}!${a}`;
   let marks = new Map();       // "sid!A1" -> thread
   // Rows or columns moved, went or were sorted: the comments go along, and the one being written. mine: here (what others
@@ -352,11 +352,17 @@ export function createSide(X) {
     if (mine) { for (const t of cellThreads()) t.anchor = followAnchor(t.anchor, trail); rebuildMarks(); renderPanel(); }
     if (!cardFor?.new) return;
     const { sid, a } = cardFor.new, an = followAnchor({ sheet: sid, cell: a }, trail), key = draftKey();
+    if (cardFor.new.to) { const far = followAnchor({ sheet: sid, cell: cardFor.new.to }, trail); if (far.gone) delete cardFor.new.to; else cardFor.new.to = far.cell; }
     if (an.gone) { closeCard(); toast("The cell you were commenting on is gone. What you typed is kept on the cell that took its place."); return; }
     if (an.cell === a) return;
     if (drafts.has(key)) { const text = drafts.get(key); drafts.delete(key); drafts.set(cellKey(sid, an.cell), text); }
     cardFor.new.a = an.cell;
     placeCard();
+  }
+  // Where a comment's mark is: its cell, or the top right cell of its range (the corner of the area).
+  function markCell(an) {
+    const p = an.to && parseAddr(an.cell), q = p && parseAddr(an.to);
+    return q ? addr(p.r, q.c) : an.cell;
   }
   function cellThreads() { return threads.comments().filter((t) => t.anchor && typeof t.anchor.cell === "string"); }
   function rebuildMarks() {
@@ -364,7 +370,7 @@ export function createSide(X) {
     for (const t of cellThreads()) {
       if (t.resolved || t.anchor.gone) continue;
       const sid = t.anchor.sheet;
-      marks.set(cellKey(sid, t.anchor.cell), t);
+      marks.set(cellKey(sid, markCell(t.anchor)), t);
     }
     grid.schedule();
   }
@@ -387,7 +393,7 @@ export function createSide(X) {
   let cardFor = null;           // {thread} | {new: {sid, a}}
   // "sid!A1" for a new comment, or a thread id -> words typed and not posted yet, kept in this browser across a reload
   const drafts = draftStore(X.A.id).map("sheet:");
-  const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a) : cardFor?.thread);
+  const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a + (cardFor.new.to ? `:${cardFor.new.to}` : "")) : cardFor?.thread);
   // The card's text box keeps what was typed when the card closes, and gets it back when it opens again.
   function keepTyping() {
     const ta = card.querySelector("textarea");
@@ -401,8 +407,9 @@ export function createSide(X) {
     const sid = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.sheet : cardFor.new.sid;
     const a = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.cell : cardFor.new.a;
     if (sid !== G.sid || !a) { card.style.visibility = "hidden"; return; }
-    const p = parseAddr(a);
-    const b = grid.cellBox(p.r, p.c);
+    const p = parseAddr(a), far = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.to : cardFor.new.to, q = far ? parseAddr(far) : null;
+    const b0 = grid.cellBox(p.r, p.c), b1 = q ? grid.cellBox(p.r, q.c) : b0;
+    const b = { x: b0.x, y: b0.y, w: b1.x + b1.w - b0.x, h: b0.h };      // a range: beside all of it
     const rect = grid.canvas.getBoundingClientRect();
     card.style.visibility = "";
     let x = rect.left + b.x + b.w + 8, y = rect.top + b.y;
@@ -429,8 +436,8 @@ export function createSide(X) {
   function renderCard() {
     if (!cardFor) return;
     if (cardFor.new) {
-      const shown = X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
-      card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
+      const shown = cardFor.new.to ? "" : X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
+      card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.to ? `${cardFor.new.a}:${cardFor.new.to}` : cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
         <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask your agent" aria-label="Comment"></textarea></div>
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       card.hidden = false;
@@ -470,9 +477,9 @@ export function createSide(X) {
         // the server has to have the rows we put in or moved before it hears of a cell among them
         await X.settled();
         if (!cardFor?.new) return;
-        const { sid, a } = cardFor.new;
-        const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
-        drafts.delete(cellKey(sid, a));
+        const { sid, a, to } = cardFor.new;
+        const t = await threads.create({ text, anchor: { sheet: sid, cell: a, ...(to ? { to } : {}) }, page: sid });
+        drafts.delete(cellKey(sid, a + (to ? `:${to}` : "")));
         cardFor = { thread: t.id };
         rebuildMarks(); renderCard();
         return;
@@ -499,18 +506,21 @@ export function createSide(X) {
     if (card.hidden || e.target.closest?.(".sx-card, .menu, dialog, .toast")) return;
     closeCard();
   }, true);
+  // On the selected cells, when they are one block of more than one cell around this one: a comment on that area.
   function commentOn(r, c) {
-    const th = threadAt(r, c);
+    const g = G.sel?.ranges?.length === 1 ? G.sel.ranges[0] : null;
+    const area = g && (g.r2 > g.r1 || g.c2 > g.c1) && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2 && g.r2 - g.r1 < 100000 && g.c2 - g.c1 < 16384 ? g : null;
+    const th = area ? null : threadAt(r, c);
     if (th) { openThread(th.id); return; }
-    cardFor = { new: { sid: G.sid, a: addr(r, c) } };
+    cardFor = { new: area ? { sid: G.sid, a: addr(area.r1, area.c1), to: addr(area.r2, area.c2) } : { sid: G.sid, a: addr(r, c) } };
     renderCard();
   }
   function openThread(tid) {
     const t = threads.thread(tid);
     if (!t?.anchor?.cell) return;
     if (t.anchor.sheet !== G.sid && G.model.sheets[t.anchor.sheet]) X.switchSheet(t.anchor.sheet);
-    const p = t.anchor.gone ? null : parseAddr(t.anchor.cell);
-    if (p) { X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
+    const p = t.anchor.gone ? null : parseAddr(t.anchor.cell), q = p && t.anchor.to ? parseAddr(t.anchor.to) : null;
+    if (p) { if (q) X.setSel(p.r, p.c, { range: { r1: p.r, c1: p.c, r2: q.r, c2: q.c } }); else X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
     cardFor = { thread: tid };
     renderCard();
     if (!card.hidden) { cellUp(); placeCard(); }
