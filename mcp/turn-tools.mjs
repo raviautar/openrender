@@ -10,18 +10,19 @@ export const TURN_INTO = [...new Set(Object.values(TARGETS).flat())];
 
 export const TURN_TOOLS = [{
   name: "turn_into",
-  description: `Make a new artifact of another type from this one, which stays: ${PAIRS}. It rewrites nothing; what has no place comes back as left. Look at it and improve it. To tell it another way (a pitch from a long doc), write the new one yourself.`,
+  description: `A new artifact of another type from this one: ${PAIRS}. It rewrites nothing; what has no place comes back as left. Then improve it.`,
   inputSchema: {
     type: "object", additionalProperties: false, required: ["id", "to"],
     properties: {
       id: { type: "string" },
       to: { type: "string", enum: [...TURN_INTO, "dashboard"] },
-      params: { type: "object", description: "A dashboard's filters, e.g. {\"region\": \"EMEA\"}." },
+      params: { type: "object", description: "A dashboard's filters." },
     },
   },
 }];
 
-export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
+// made(id, type): told of the new one, so its parts count as read by this connection (mcp/tools.mjs).
+export function makeTurnTools({ client, artifactLink, agent, ToolError, made = async () => {} }) {
   return { handlers: {
     async turn_into({ id, to, params }) {
       if (id == null || id === "") throw new ToolError("id is needed");
@@ -30,6 +31,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
       const no = cantTurn(a.type, to);
       if (no) throw new ToolError(no);
       const r = await client.call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, ...(params ? { params } : {}), as: "agent", name: agent() || "Agent" });
+      await made(r.id, r.type).catch(() => {});
       return say({
         id: r.id, type: r.type, title: r.title, url: artifactLink(r.id), ...(r.left?.length ? { left: r.left } : {}),
         tell: `Give the user this link${r.left?.length ? `, and say what was left out (left: ${r.type === "slides" ? "also on a skipped slide at the end" : "the new one doesn't say it"})` : ""}. The original is unchanged. Look at the new one before you call it done.`,

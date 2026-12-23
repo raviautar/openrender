@@ -1,7 +1,7 @@
 // One bar on a phone. A laptop's page has two bars at the top: the render's name over a row of buttons. On a phone they
 // took an eighth of the screen, so the second one's buttons join the first: Back to Home, the name (over the page it
 // shows, on kinds with pages), then the few a phone is used for (Play, Comment, Share) and ···, which also holds the
-// rest (Properties, Sources, the timer, the chat, all comments). A sheet keeps its cell and formula row under the bar.
+// rest (Search, Properties, Sources, the timer, the chat, all comments). A sheet keeps its cell and formula row under the bar.
 //
 // The elements themselves move, so whoever made a button still has it, and they move back when the window stops being
 // a phone's (a tablet's split view). The sizes and what hides are in phone-bar.css, under html.one-bar.
@@ -13,6 +13,7 @@ export const PHONE = "(pointer: coarse) and (max-width: 640px), (pointer: coarse
 // What waits under ··· on a phone, in this order: [button, words, icon]. A button that opens a menu of its own
 // (el.menuItems, ui.js menuButton) gives its rows instead of itself.
 const FOLDED = [
+  ["#jump-btn", "Search every render", "search"],          // the bar has no room for it (artifact.css); ⌘K has no key here
   ["#panel-btn, #dx-props", "Properties", "sliders"],
   ["#dx-sources", "Sources", "layers"],
   ["#timer-btn", "Timer", "clock"],

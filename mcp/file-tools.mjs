@@ -8,7 +8,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { IMPORT_SHEET, otherTool, importSheet, sheetImported } from "./sheet-file.mjs";
+import { IMPORT_SHEET, SENT, otherTool, importSheet, sheetImported } from "./sheet-file.mjs";
+import { sentFile } from "./local-file.mjs";
 import { normalize } from "../viewer/canvas-ops.js";
 import { boardIn, pageIn, pick } from "./parts.mjs";
 import { timeArg } from "./motion-tools.mjs";
@@ -35,50 +36,50 @@ const LENIENT = new Set(["board", "page", "slide", "fonts"]);
 export const FILE_TOOLS = [
   {
     name: "look_at",
-    description: "See an artifact as the user sees it, as a picture, to check your work before you call it done. For a board or a slide it also names words that are cut off, run past the edge or lie on others, and links between boards that lead nowhere.",
+    description: "See an artifact as the user does, as a picture, before you call it done; on boards and slides also words cut off or overlapping, and dead links.",
     inputSchema: obj({
-      id: { type: "string" }, board: str("One board; else the whole page."),
-      slide: str("Its number or id; else the first."), page: str("A design's or a whiteboard's."), sheet: str("Its name or id."),
-      tweaks: { type: "object", description: "With board: tweaks at other values, for this picture only." },
-      part: { type: "integer", description: "Of something too big for one picture, from 1." }, width: { type: "integer", description: "A dashboard, a web page: the window's (1280; a phone 390)." },
-      params: { type: "object", description: "A dashboard's filters, e.g. {\"region\": \"EMEA\"}." },
-      draft: { type: "string", description: "A dashboard's draft." },
-      times: { type: "array", items: {}, description: "An animation's frames, in seconds, up to 12." },
-      dark: { type: "boolean", description: "A dashboard or a design system." },
+      id: { type: "string" }, board: str("Else the whole page."),
+      slide: str("Else the first; \"all\": every slide, with what is wrong on each."), page: { type: "string" }, sheet: { type: "string" },
+      tweaks: { type: "object", description: "With board: at other values." },
+      part: { type: "integer", description: "Of a big one, from 1." }, width: { type: "integer", description: "1280; a phone 390." },
+      params: { type: "object" },
+      draft: { type: "string" },
+      times: { type: "array", items: {}, description: "Animation frames, in seconds; 12 at most." },
+      dark: { type: "boolean" },
     }, ["id"]),
   },
   {
     name: "export_artifact",
-    description: "Save an artifact as a file to send or open elsewhere, and get its path. A design: html (one file that works offline), source (a .zip for import_file), pptx, pdf, png. Slides: pdf, pptx, png (one slide), zip (a PNG each). A whiteboard: png. A doc: docx, pdf, html, md, txt. A sheet: xlsx, csv, tsv. A design system: zip, css. A dashboard: html, pdf, csv (a source's rows). Code: file (its own text), a diagram also svg and png, an SVG png. An animation: html (plays by itself), json, srt, vtt, png (one frame); MP4 and GIF the user makes with Export on its page. Tell the user what the answer says didn't come along.",
+    description: "Save an artifact as a file and get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
-      format: str("Else the first for its type."),
-      board: str("Only this one."), boards: { type: "array", items: { type: "string" }, description: "These as PNGs in one .zip." }, tab: str("Only this one of a doc."), page: str("Only this one."), slide: str("png: its number or id."), time: str("An animation's png: seconds."),
-      fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx: its own fonts, ones every computer has, or a picture of each slide." },
-      source: str("csv: the dataset."), sheet: str("csv, tsv: the tab; else the first."), view: str("csv, tsv: a saved view's rows in its order, or \"shared\": what everyone's filters show."),
-      path: str("A folder or a file; else the Downloads folder. A file there is never written over."),
+      format: { type: "string" },
+      board: { type: "string" }, boards: { type: "array", items: { type: "string" }, description: "PNGs in a .zip." }, tab: { type: "string" }, page: { type: "string" }, slide: { type: "string" }, time: str("Seconds."),
+      fonts: { type: "string", enum: ["current", "basic", "pictures"], description: "pptx." },
+      source: str("csv: the dataset."), sheet: { type: "string" }, view: { type: "string" },
+      path: str("A folder, or a file name (a new folder ends in /); else Downloads. Nothing is written over."),
     }, ["id"]),
     reads: { format: { type: "string", enum: [...new Set(Object.values(FORMATS).flat())] } },
   },
   {
     name: "import_file",
-    description: "Bring a file on this computer in as a new artifact: .pptx as a deck, .md as a doc, .xlsx, .csv or .tsv as a sheet (with id: into that one, as new tabs), a .zip export_artifact made as source, or of .dc.html boards, as a design. Tell the user what the answer says didn't come in; what couldn't be read of a deck has a marked place (data-oa-missing) on its slide, to replace or remove.",
-    inputSchema: obj({ path: { type: "string" }, title: { type: "string" }, id: str("A sheet's."), sheet: str("CSV: its empty tab to fill."), text: { type: "boolean", description: "CSV: keep 7.50 and =1+2 as text." } }, ["path"]),
+    description: "Bring a file in as a new artifact: .pptx a deck, .md a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
+    inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" }, id: str("A sheet's."), sheet: str("CSV: an empty tab."), text: { type: "boolean", description: "CSV: 7.50 and =1+2 as text." } }),
   },
   {
     name: "import_design", also: "import_file",
     description: "Make a design from a .zip on this computer: one export_artifact made with format source, or a folder of .dc.html boards. Says what couldn't come in.",
-    inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
+    inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" } }),
   },
   {
     name: "import_deck", also: "import_file",
     description: "Make a deck from a PowerPoint file (.pptx) on this computer: ordinary slides. The answer lists what differs (tell the user); what couldn't be read has a marked place (data-oa-missing) on its slide, to replace or remove.",
-    inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
+    inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" } }),
   },
   {
     name: "import_doc", also: "import_file",
     description: "Make a doc from a Markdown file (.md) on this computer. Its first heading becomes the title. Tell the user which pictures beside the file didn't come along.",
-    inputSchema: obj({ path: { type: "string" }, title: { type: "string" } }, ["path"]),
+    inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" } }),
   },
   IMPORT_SHEET,
 ];
@@ -151,14 +152,16 @@ export function saveAs(buf, name, to = null) {
 
 export function makeFileTools({ client, link, agent, platform, ToolError, sheetMade = () => {} }) {
   const hosted = platform === "hosted";
-  async function bring(from, title, what, item, tool) {
-    if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on their OpenRender page: New, Import ${item}`);
-    if (!from) throw new ToolError(`path is needed: ${what}`);
-    const no = otherTool(from, tool);
+  // args: {path} or the file itself ({content | base64, name}, sentFile).
+  async function bring({ path: from, title, ...file }, what, tool) {
+    const sent = sentFile({ path: from, ...file }, { hosted, ToolError });
+    if (!sent && !from) throw new ToolError(`path is needed: ${what}`);
+    const no = otherTool(sent ? sent.file : from, tool);
     if (no) throw new ToolError(no);
-    let buf;
-    try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
-    const r = await client.call("POST", importUrl(title, from, agent() || "Agent"), buf, { type: "application/zip" });
+    if (sent && !{ import_design: /\.zip$/i, import_deck: /\.(pptx|ppsx|potx|pptm|ppsm|potm)$/i, import_doc: /\.(md|markdown)$/i }[tool].test(sent.file)) throw new ToolError(`${tool} takes ${what.replace(/^the /, "a ")}, not ${sent.file}`);
+    let buf = sent?.buf;
+    if (!sent) try { buf = fs.readFileSync(path.resolve(String(from).replace(/^~(?=$|\/)/, os.homedir()))); } catch (e) { throw new ToolError(`cannot read ${from}: ${e.code || e.message}`); }
+    const r = await client.call("POST", importUrl(title, sent ? sent.file : from, agent() || "Agent"), buf, { type: "application/zip" });
     return imported(r, link(r.url));
   }
   // The parts an export names, by the names the other tools know them by; and what a picture leaves out.
@@ -201,26 +204,28 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         const r = await getExport(client.call, a, x, { ms: 600000 });
         let at;
         try { at = saveAs(r.body, r.name, to); } catch (e) { throw new ToolError(e.message); }
-        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
+        const asName = to && !/[\/\\]$/.test(to) && !path.extname(String(to)) && path.dirname(at) !== path.resolve(String(to).replace(/^~(?=$|\/)/, os.homedir()));
+        return [`Saved "${a.title}" as ${at} (${Math.max(1, Math.round(r.body.length / 1024))} KB${r.pages ? `, ${r.pages} page${r.pages === 1 ? "" : "s"}` : ""})`, ...(asName ? [`"${path.basename(String(to))}" was taken as the file's name; a path ending in / is made as a folder.`] : []), ...(a.type === "slides" && x.format === "png" && !opt.slide ? ["Only the first slide: slide takes another, format zip takes them all."] : []), ...x.aside, ...more, ...(r.left.length ? ["What did not come along as it is:", ...leftLines(r.left).map((l) => `- ${l}`)] : [])].join("\n");
       },
-      async import_file({ path: from, title, ...more }) {
-        const ext = /\.([a-z0-9]+)$/i.exec(String(from || "").trim())?.[1].toLowerCase(), tool = /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown)$/.test(ext) ? "import_doc" : ext === "zip" ? "import_design" : null;
-        if (hosted) throw new ToolError("a file can't be read from here; the user imports it on their OpenRender page: New, Import");
-        if (!from) throw new ToolError("path is needed: the file's path on this computer");
-        if (!tool) throw new ToolError(otherTool(from, "") || `import_file takes .pptx, .md, .xlsx, .csv, .tsv and .zip, not ${path.basename(String(from))}; a picture, font, sound or video goes into an artifact with write_file {from}`);
+      async import_file({ path: from, title, name, content, base64, ...more }) {
+        const file = { path: from, name, content, base64 };
+        sentFile(file, { hosted, ToolError });      // what is missing or can't be, said first
+        const of = String((content != null || base64 != null ? name : from) || "").trim();
+        const ext = /\.([a-z0-9]+)$/i.exec(of)?.[1].toLowerCase(), tool = /^(xlsx|csv|tsv|txt)$/.test(ext) ? "import_sheet" : /^(pptx|ppsx|potx|pptm|ppsm|potm)$/.test(ext) ? "import_deck" : /^(md|markdown)$/.test(ext) ? "import_doc" : ext === "zip" ? "import_design" : null;
+        if (!tool) throw new ToolError(otherTool(of, "") || `import_file takes .pptx, .md, .xlsx, .csv, .tsv and .zip, not ${path.basename(of)}; a picture, font, sound or video goes into an artifact with write_file${hosted ? " (content, base64)" : " {from}"}`);
         const odd = tool === "import_sheet" ? null : Object.keys(more).find((k) => more[k] != null);
         if (odd) throw new ToolError(`${odd} goes with an Excel, CSV or TSV file`);
-        return this[tool]({ path: from, title, ...more });
+        return this[tool]({ ...file, title, ...more });
       },
-      import_design: ({ path: from, title }) => bring(from, title, "the .zip file", "a design", "import_design"),
-      import_deck: ({ path: from, title }) => bring(from, title, "the PowerPoint file", "a PowerPoint", "import_deck"),
-      async import_sheet(args) {
-        if (hosted) throw new ToolError(`a file can't be read from here; the user imports it on the sheet's page: ··· at the top right, Details, Import CSV or Import from Excel${args.id ? "" : " (make the sheet first)"}`);
-        const r = await importSheet({ ...args, call: (method, p, body, type) => client.call(method, p, body, type ? { type } : undefined), name: agent() || "Agent", Err: ToolError });
+      import_design: (args) => bring(args, "the .zip file", "import_design"),
+      import_deck: (args) => bring(args, "the PowerPoint file", "import_deck"),
+      async import_sheet({ path: from, name, content, base64, ...args }) {
+        const sent = sentFile({ path: from, name, content, base64 }, { hosted, ToolError });
+        const r = await importSheet({ ...args, path: from, sent, call: (method, p, body, type) => client.call(method, p, body, type ? { type } : undefined), name: agent() || "Agent", Err: ToolError });
         sheetMade(r.id, r);
         return sheetImported(r, link(r.url));
       },
-      import_doc: ({ path: from, title }) => bring(from, title, "the Markdown file", "a Markdown file", "import_doc"),
+      import_doc: (args) => bring(args, "the Markdown file", "import_doc"),
     },
   };
 }
@@ -231,4 +236,5 @@ export const imported = (r, url) => (r.type === "doc"
   ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
   : r.type === "slides"
   ? [`Made the deck "${r.title}" (${r.id}): ${n(r.slides, "slide")}`, url, ...(r.skipped.length ? ["What differs from the file (a marked place on the slide where something is missing). Tell the user:", ...r.skipped.map((s) => `- ${s}`)] : ["Everything in the file came in."])]
-  : [`Made the design "${r.title}" (${r.id}): ${n(r.boards, "artboard")} on ${n(r.pages, "page")}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])]).join("\n");
+  : [`Made the design "${r.title}" (${r.id}): ${n(r.boards, "artboard")} on ${n(r.pages, "page")}`, url, ...(r.skipped.length ? ["Left out:", ...r.skipped.map((s) => `- ${s}`)] : [])])
+  .concat(r.type === "slides" ? [] : (r.notes || []).map((s) => `Good to know: ${s}`)).join("\n");

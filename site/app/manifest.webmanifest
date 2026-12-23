@@ -1,6 +1,11 @@
 {
+  "id": "/renders",
   "name": "OpenRender",
   "short_name": "OpenRender",
+  "description": "Your designs, docs, slides, sheets and dashboards, made with your agent.",
+  "start_url": "/renders",
+  "scope": "/",
+  "display": "standalone",
   "icons": [
     {
       "src": "/icon-192.png",
@@ -20,6 +25,5 @@
     }
   ],
   "theme_color": "#f7f9fc",
-  "background_color": "#f7f9fc",
-  "display": "standalone"
+  "background_color": "#f7f9fc"
 }

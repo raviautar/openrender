@@ -39,6 +39,8 @@ function deck(slides, files = {}, { size = [12192000, 6858000], pres = "" } = {}
 }
 const at = (x, y, w, h, more = "") => `<a:xfrm${more}><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`;
 const box = (text, pr = "", nv = "") => `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box">${nv}</p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at(635000, 635000, 1270000, 635000)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${pr}</p:spPr><p:txBody><a:bodyPr/>${text}</p:txBody></p:sp>`;
+// a 2 x 2 PNG
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGNgYGD4z8DAAAAEAAH3ZG3vAAAAAElFTkSuQmCC", "base64");
 const one = (...a) => readPptx(deck(...a)), body = (d, n = 0) => d.slides[n].html.replace(/^[\s\S]*<body[^>]*>|<\/body>[\s\S]*$/g, "");
 
 // ---------- the XML
@@ -73,6 +75,77 @@ test("a whole deck: slides in order, notes, a hidden slide, its theme, its pictu
   assert.equal(d.media.size, 1, "one picture used three times is kept once");
   assert.match(body(d, 6), /overflow: hidden"><img src="\.\.\/assets\/\w+\.png"/, "a crop about one side");
   for (const s of d.slides) assert.doesNotMatch(s.html, /NaN|undefined|Infinity|\[object/);
+});
+
+test("a deck's section slides make its sections, and what differs is told with the slides it is on", () => {
+  // a master, a title layout and a section layout (PowerPoint's Section Header); the deck's words are in Calibri
+  const master = `<p:sldMaster ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/></p:sldMaster>`;
+  const layout = (type) => `<p:sldLayout ${NS} type="${type}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sldLayout>`;
+  const title = (t) => `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr>${at(0, 0, 9000000, 1000000)}</p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"><a:latin typeface="Calibri"/></a:rPr><a:t>${t}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const on = (l, t) => ({ xml: title(t), rels: [["l", "slideLayout", `../slideLayouts/slideLayout${l}.xml`]] });
+  const files = {
+    "ppt/slideMasters/slideMaster1.xml": master,
+    "ppt/slideLayouts/slideLayout1.xml": layout("title"), "ppt/slideLayouts/_rels/slideLayout1.xml.rels": rels([["m", "slideMaster", "../slideMasters/slideMaster1.xml"]]),
+    "ppt/slideLayouts/slideLayout2.xml": layout("secHead"), "ppt/slideLayouts/_rels/slideLayout2.xml.rels": rels([["m", "slideMaster", "../slideMasters/slideMaster1.xml"]]),
+  };
+  const d = readPptx(deck([on(1, "Opening"), on(2, "Where we stand"), on(1, "Highlights"), on(2, "The new depot"), on(1, "Layout")], files));
+  assert.deepEqual(d.sections, [{ id: "sec-1", name: "Where we stand" }, { id: "sec-2", name: "The new depot" }]);
+  assert.deepEqual(d.slides.map((s) => s.section || null), [null, "sec-1", "sec-1", "sec-2", "sec-2"], "before the first section slide: in none");
+  assert.deepEqual(d.report, [{ text: "It uses Calibri; a computer without it shows a similar font", slides: ["s1"] }]);
+  // a file with sections of its own keeps those
+  const own = `<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p14:section name="All of it" id="{1}"><p14:sldIdLst><p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst>`;
+  assert.deepEqual(readPptx(deck([on(1, "Opening"), on(2, "Where we stand")], files, { pres: own })).sections.map((x) => x.name), ["All of it"]);
+  // what is left out says the slide it is on, by its id
+  assert.deepEqual(readPptx(every).report[0], { text: "A radar chart isn't drawn: OpenRender has no radar chart", slides: ["s6"] }, "left out comes first");
+});
+
+test("a slide made later in a deck from a file is laid out as the file's own layouts: its title, text, columns and picture where they are there", () => {
+  const t = readPptx(every).theme.split("/* new slides")[1], rule = (sel) => new RegExp(`\\n${sel.replace(/[.>]/g, (c) => `\\${c}`)} \\{ ([^}]*)\\}`).exec(t)?.[1] || "";
+  // the file's Title and Content layout: the title in its box, centred; the points start where its text box does
+  for (const l of ["bullets", "title-body", "table"]) {
+    assert.match(rule(`body.layout-${l} > .t-h2`), /^position: absolute; left: 96px; top: 43\.25px; width: 1728px; height: 180px;.*justify-content: center;.*text-align: center;/, l);
+    assert.match(rule(`body.layout-${l}`), /^padding: 259\.2px 110\.4px 122\.45px 110\.4px; justify-content: flex-start; $/, l);
+  }
+  assert.match(rule("body.layout-bullets > .oa-bullet"), /margin-left: 54px; padding-left: 0px/, "its points' indent");
+  // its Title Slide, for ours and for the closing one; its Section Header with the look of its words there
+  for (const l of ["title", "closing"]) assert.match(rule(`body.layout-${l} > .t-display`), /left: 144px; top: 335\.5px; width: 1632px;.*text-align: center/);
+  assert.match(rule("body.layout-title > .t-lead"), /left: 288px; top: 612px; width: 1344px/);
+  assert.match(rule("body.layout-section > .t-h1"), /font-size: 80px; font-weight: 700;.*text-transform: uppercase;.*left: 151\.67px; top: 694px/);
+  assert.match(rule("body.layout-section > .t-eyebrow"), /color: #898989;.*top: 457\.75px;.*justify-content: flex-end/);
+  // two columns across both of its Two Content boxes, the gap between them kept; its picture where Picture with Caption has it
+  assert.match(rule("body.layout-two-columns"), /^padding: 259\.2px 110\.4px/);
+  assert.match(rule("body.layout-two-columns .oa-cols"), /^gap: 60\.8px; $/);
+  assert.match(rule("body.layout-two-columns .oa-col > .t-h3"), /^font-size: 48px; font-weight: 700;/, "its headings as its Comparison layout has them");
+  assert.match(rule("body.layout-image-caption > .oa-image"), /^position: absolute; left: 376\.33px; top: 96\.5px; width: 1152px; height: 648px/);
+  assert.match(rule("body.layout-image-caption > .t-body"), /top: 845\.25px/, "its words where its text box is");
+  assert.match(rule("body.layout-image-caption > .t-body"), /font-size: 28px/, "in its size");
+  assert.doesNotMatch(t, /NaN|undefined|\{ ; \}/);
+  // a file without layouts of these kinds: ours as they are
+  assert.doesNotMatch(one([box("<a:p><a:r><a:t>Hi</a:t></a:r></a:p>")]).theme, /new slides|layout-bullets \{ padding/);
+});
+
+test("a master's band and logo are marked and locked on the slides that show them, and kept per layout for new slides", () => {
+  const band = `<p:sp><p:nvSpPr><p:cNvPr id="90" name="Band"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${at(0, 0, 12192000, 228600)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="14828C"/></a:solidFill></p:spPr></p:sp>`;
+  const logo = `<p:pic><p:nvPicPr><p:cNvPr id="91" name="Logo" descr="Pond logo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="lg"/></p:blipFill><p:spPr>${at(11430000, 6096000, 533400, 533400)}</p:spPr></p:pic>`;
+  const tree = (more) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${more}</p:spTree></p:cSld>`;
+  const map = '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>';
+  const toMaster = rels([["m", "slideMaster", "../slideMasters/slideMaster1.xml"]]);
+  const files = {
+    "ppt/slideMasters/slideMaster1.xml": `<p:sldMaster ${NS}>${tree(band + logo)}${map}</p:sldMaster>`,
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels": rels([["l1", "slideLayout", "../slideLayouts/slideLayout1.xml"], ["l2", "slideLayout", "../slideLayouts/slideLayout2.xml"], ["lg", "image", "../media/logo.png"]]),
+    "ppt/slideLayouts/slideLayout1.xml": `<p:sldLayout ${NS} type="title" showMasterSp="0">${tree("")}</p:sldLayout>`, "ppt/slideLayouts/_rels/slideLayout1.xml.rels": toMaster,
+    "ppt/slideLayouts/slideLayout2.xml": `<p:sldLayout ${NS} type="obj">${tree("")}</p:sldLayout>`, "ppt/slideLayouts/_rels/slideLayout2.xml.rels": toMaster,
+    "ppt/media/logo.png": PNG,
+  };
+  const on = (l) => ({ xml: box("<a:p><a:r><a:t>Words</a:t></a:r></a:p>"), rels: [["l", "slideLayout", `../slideLayouts/slideLayout${l}.xml`]] });
+  const d = readPptx(deck([on(1), on(2)], files));
+  assert.doesNotMatch(body(d, 0), /data-oa-master/, "the Title layout hides the master's shapes");
+  assert.match(body(d, 1), /^\s*<div data-oa-master="master-1" data-oa-locked data-oa-shape="rect"[^>]*width: 1920px; height: 36px[\s\S]*<img data-oa-master="master-1" data-oa-locked src="\.\.\/assets\/\w+\.png" alt="Pond logo"/);
+  assert.equal(d.decor.title, undefined);
+  assert.match(d.decor.bullets, /data-oa-master="master-1"[\s\S]*alt="Pond logo"/);
+  assert.equal(d.decor.bullets, d.decor["title-body"]);
+  // a file with no shapes on its master: no decor
+  assert.equal(readPptx(every).decor, undefined);
 });
 
 test("words: styles, a break, levels and numbers; places and sizes in slide pixels", () => {
@@ -209,7 +282,7 @@ test("for agents: import_deck and openrender import say what came and what diffe
   const said = await make().import_deck({ path: FILE });
   assert.match(said, /^Made the deck "every-kind" \(\w+\): 7 slides\nhttp:\/\/or\.test\/a\/\w+\nWhat differs from the file[^\n]*\n- Slide 6: a radar chart/);
   await assert.rejects(make().import_deck({ path: path.join(S.base, "none.pptx") }), /cannot read/);
-  await assert.rejects(make("hosted").import_deck({ path: FILE }), /New, Import a PowerPoint/);
+  await assert.rejects(make("hosted").import_deck({ path: FILE }), /can't be read from here: send it in the call/);
   const p = spawn(process.execPath, [path.join(ROOT, "bin", "openrender.mjs"), "import", FILE, "From a shell"], { env: { ...process.env, OPENRENDER_URL: S.url, OPENRENDER_PUBLIC_URL: "" } });
   let out = "";
   p.stdout.on("data", (x) => (out += x));

@@ -577,6 +577,7 @@ export function changesIn(a, b) {
 // ---------- what looks wrong, without drawing it: widths are near enough, the page measures them
 
 const sayT = (t) => `${Math.round(t * 100) / 100} s`;
+const STILL = 4;          // more seconds than this with nothing moving in a scene reads as a slide
 export function warnings(m, { colours = {}, has = () => true, fault = () => null } = {}) {
   const out = [], L = layoutOf(m), [W, H] = m.size, add = (at, say) => { if (out.length < 40) out.push({ ...at, say }); };
   const vars = { ...THEME_DEFAULT, ...colours, ...(m.theme || {}) }, known = (c) => [...String(c ?? "").matchAll(/var\(\s*--([\w-]+)/g)].map((x) => x[1]).filter((n) => !Object.hasOwn(vars, n));
@@ -585,6 +586,16 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
     const p = L.scenes.find((x) => x.scene.id === place) || { scene: null, i: 0, start: 0, length: L.total, tail: L.total, into: 0 };
     if (p.scene && !list.length && !m.under?.length && !m.over?.length) add({ scene: place }, `nothing is in this scene (${sayT(p.start)} to ${sayT(p.start + p.length)})`);
     const c = { scene: p, W, H }, boxes = [];
+    // What moves when, in the scene's own seconds: its coming in, every arrival, leaving and key, and what plays all along.
+    const moving = [[0, p.into]];
+    const movesBy = (keys) => {
+      for (const k in keys || {}) {
+        const ks = keys[k];
+        if (Array.isArray(ks) && ks.length > 1 && ks.some((x) => JSON.stringify(x[1]) !== JSON.stringify(ks[0][1]))) { const ts = ks.map((x) => timeOf(x[0], p)).filter(Number.isFinite); if (ts.length) moving.push([Math.min(...ts), Math.max(...ts)]); }
+      }
+    };
+    movesBy(p.scene?.camera?.keys);
+    if ([...(m.under || []), ...(m.over || [])].some((e) => !e.hidden && (e.type === "code" || e.type === "video" || e.loop || e.keys))) moving.push([0, Infinity]);
     // How far a text's box goes past the frame, as the camera has it. A camera on its way from one thing to another may
     // leave words behind: they are cut off only where they never stand in the frame whole. A slow zoom has to keep them.
     const past = (r, depth, t) => {
@@ -612,6 +623,10 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
       if (sp.to <= sp.from) { add(at, `never seen: it ends (${sayT(sp.to)}) before it starts (${sayT(sp.from)})`); continue; }
       for (const k in e.keys || {}) { const late = e.keys[k].filter((x) => timeOf(x[0], p) > p.tail + 1e-6); if (late.length) add(at, `its ${k} key at ${late[0][0]} is past the end of the scene (${sayT(p.length)})`); }
       const n = e.type === "text" && e.in && (e.in.by || e.in.type === "type") ? piecesOf(shownText(e), e.in.type === "type" ? "letter" : e.in.by) : 1, w = windows(e, sp, n);
+      if (e.type === "code" || e.type === "video" || e.loop) moving.push([sp.from, sp.to]);
+      if (e.in) moving.push([w.in.start, w.in.end]);
+      if (e.out) moving.push([w.out.start, w.out.end]);
+      movesBy(e.keys);
       const inWant = e.in && e.in.type !== "type" ? (e.in.length ?? 0.6) + (e.in.each ?? (e.in.by ? 0.06 : 0)) * (n - 1) : 0;
       if (e.in && inWant > (sp.leave - sp.from) * 0.8) add(at, `it takes ${sayT(inWant)} to arrive and is there for ${sayT(sp.leave - sp.from)}`);
       if (p.into > 0.2 && e.in && sp.from < p.into * 0.3) add(at, `it arrives while the scene itself is still coming in (the first ${sayT(p.into)}); from: ${Math.round(p.into * 60) / 100} or later reads better`);
@@ -631,6 +646,14 @@ export function warnings(m, { colours = {}, has = () => true, fault = () => null
       const ink = s.color && rgba(resolve(s.color, vars)), ground = rgba(resolve(p.scene?.background ?? m.background ?? "var(--ground)", vars));
       if (ink && ground && ink[3] > 0.5 && list.filter((x) => x.type !== "text").every((x) => list.indexOf(x) > list.indexOf(e)) && contrast(ink, ground) < 2.5) add(at, "its colour is hard to tell from the background");
       boxes.push({ e, r, from: w.in.end, to: sp.leave });
+    }
+    // A scene that stands still for long looks like a slide, and an agent sees single frames, not that.
+    if (p.scene && list.length) {
+      let at = 0, worst = null;
+      const gap = (a, b) => { if (b - a > STILL && (!worst || b - a > worst[1] - worst[0])) worst = [a, b]; };
+      for (const [a, b] of moving.sort((x, y) => x[0] - y[0])) { gap(at, Math.min(a, p.length)); at = Math.max(at, b); }
+      gap(at, p.length);
+      if (worst) add({ scene: place }, `nothing moves from ${sayT(p.start + worst[0])} to ${sayT(p.start + worst[1])} (${sayT(worst[1] - worst[0])}), so it looks like a slide: give it one slow thing, such as a camera that goes in, or make the scene shorter`);
     }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j], t0 = Math.max(a.from, b.from), t1 = Math.min(a.to, b.to);
@@ -664,9 +687,13 @@ function textBox(e, s) {
 }
 // A text's words as they read once its number has arrived: "48,000+", not "{value}+".
 export const saysOf = (e) => shownText(e, e.keys?.value?.at(-1)?.[1] ?? e.value ?? 0);
-// What an element is called where it has no name: its words, its file, its kind.
+// What an element is called where it has no name: its words, the id an agent gave it ("wheel", "speed-bar"), its kind.
+// The page's own ids ("box", "circle-2") say no more than the kind.
+const PLAIN_ID = /^(box|circle|line|item|image|picture|video|svg|group|code|text|rect|rectangle|ellipse|shape|path|polygon|el|element)(-\d+)?$/i;
 export function nameOf(e) {
   const cut = (t) => { t = String(t).replace(/\s+/g, " ").trim(); return t.length > 32 ? `${t.slice(0, 31)}…` : t; };
+  const id = String(e.id || ""), said = !PLAIN_ID.test(id) && /[a-z]{2}/i.test(id) ? id.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_.]+/g, " ").trim().toLowerCase() : "";
+  if (e.type !== "text" && !e.name && said) return cut(said[0].toUpperCase() + said.slice(1));
   return e.name || (e.type === "text" ? cut(saysOf(e)) || "Text" : e.type === "shape" ? { rect: "Rectangle", ellipse: "Ellipse", line: "Line", polygon: "Polygon", path: "Path" }[e.shape || "rect"] : { image: "Picture", video: "Video", svg: "SVG", group: "Group", code: "Code" }[e.type]);
 }
 

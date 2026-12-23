@@ -6,18 +6,18 @@
 // the pivot panel, and every pivot.add or pivot.update op, is one rewrite of that formula.
 //
 //   spec = {sheet: "Sheet1" | null, r1, r2,                  the source's sheet and rows (the header is row r1)
-//           col: {c, order?} | null,                          the column field
-//           rows: [{c, order?: "desc", heading?}],            row fields, in order
+//           col: {c, order?, group?} | null,                  the column field
+//           rows: [{c, order?: "desc", heading?, group?}],    row fields, in order; group: "week" | "month" | "quarter" | "year"
 //           values: [{c, by, sort?: "asc" | "desc", heading?}],   value fields and how each is summarized
 //           filters: [{c, keep?: [values], match?: "condition"}]}
 
 import { parse, colName, sheetRef } from "./sheet-formula.js";
-import { PIVOT_VALUE_KINDS } from "./sheet-funcs.js";
+import { PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-funcs.js";
 
-export { PIVOT_VALUE_KINDS };
+export { PIVOT_VALUE_KINDS, PIVOT_GROUPS };
 // what the panel offers to summarize a value by, in its order
 export const PIVOT_BY = [["sum", "Sum"], ["counta", "Count"], ["countunique", "Distinct count"], ["average", "Average"], ["min", "Smallest"], ["max", "Largest"], ["percent", "% of total"]];
-const OPTS = ["order", "sort", "heading", "keep", "match"];
+const OPTS = ["order", "sort", "heading", "keep", "match", "by"];
 
 export const isPivotFormula = (f) => typeof f === "string" && /^=\s*PIVOT\s*\(/i.test(f);
 
@@ -48,7 +48,11 @@ export function readPivot(f) {
     const arg = a[i + 1];
     if (OPTS.includes(kind)) {
       if (!last) return null;
-      if (kind === "keep") {
+      if (kind === "by") {
+        const v = String(constOf(arg) ?? "").toLowerCase();
+        if (!PIVOT_GROUPS.includes(v) || !(last === spec.col || spec.rows.includes(last))) return null;
+        last.group = v;
+      } else if (kind === "keep") {
         if (arg?.t !== "arr") { const v = constOf(arg); if (v === undefined) return null; last.keep = [v]; }
         else last.keep = arg.rows.flat().map(constOf).filter((v) => v !== undefined);
       } else {
@@ -77,13 +81,14 @@ export function pivotFormula(spec) {
   const sh = spec.sheet ? `${sheetRef(spec.sheet)}!` : "";
   const ref = (c) => `${sh}$${colName(c)}$${spec.r1 + 1}:$${colName(c)}$${spec.r2 + 1}`;
   const parts = [];
-  const opts = (f, { order = false, sort = false, heading = false } = {}) => {
+  const opts = (f, { order = false, sort = false, heading = false, group = false } = {}) => {
     if (order && f.order === "desc") parts.push('"order"', '"desc"');
+    if (group && PIVOT_GROUPS.includes(f.group)) parts.push('"by"', `"${f.group}"`);
     if (sort && (f.sort === "asc" || f.sort === "desc")) parts.push('"sort"', `"${f.sort}"`);
     if (heading && f.heading) parts.push('"heading"', lit(f.heading));
   };
-  if (spec.col) opts(spec.col, { order: true });
-  for (const f of spec.rows || []) { parts.push('"rows"', ref(f.c)); opts(f, { order: true, heading: true }); }
+  if (spec.col) opts(spec.col, { order: true, group: true });
+  for (const f of spec.rows || []) { parts.push('"rows"', ref(f.c)); opts(f, { order: true, heading: true, group: true }); }
   for (const f of spec.values || []) { parts.push(lit(f.by || "sum"), ref(f.c)); opts(f, { sort: true, heading: true }); }
   for (const f of spec.filters || []) {
     parts.push('"filter"', ref(f.c));

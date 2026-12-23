@@ -54,13 +54,13 @@ const DESIGN = [
     FULL, ["panels", "Show or hide panels", "⌘\\"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const WHITEBOARD = [
-  ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group, or edit the words", "↵"],
+  ["Move around", [...AREAS, ["next", "Next object", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go into a group or a section, or edit the words", "↵"],
     ["up", "Up a level", "⇧↵", "Esc"], ["menu", "Menu of what is selected", "⇧F10"]]],
   ["General", [...UNDO, ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"], ["all", "Select all", "⌘A"],
     ...ALWAYS, COMMENT, ["copyLink", "Copy link to item", "⌥⌘L"], HELP_Q]],
   ["Tools", [["select", "Select", "V"], ["hand", "Hand", "H"], ["text", "Text", "T"], ["section", "Section", "F", "#"], ["sticky", "Sticky note", "S"], ["draw", "Draw", "P"],
     ["shape", "Shape", "R"], ["connector", "Connector", "L"]]],
-  ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
+  ["Objects", [["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["wrap", "Put in a section", "⌥⌘G"], ["lock", "Lock or unlock", "⇧⌘L"], ["nudge", "Move a little", "Arrows"],
     ["nudgeMore", "Move more", "⇧Arrows"], ["cell", "Next table cell", "⇥"]]],
   ["View", [["zoomIn", "Zoom in", "⌘+"], ["zoomOut", "Zoom out", "⌘-"], ["fit", "Fit the board", "⇧1"], ["zoom100", "Zoom to 100%", "⌘0", "⇧0"],
     ["pan", "Hold to move the view", "Space"], ["nextPage", "Next page", "Page Down"], ["prevPage", "Previous page", "Page Up"], FULL,
@@ -91,7 +91,7 @@ const SHEET = [
     ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
   ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
-    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["replace", "Find and replace", "⇧⌘H"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
 const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
   ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"]];

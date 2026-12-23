@@ -133,6 +133,7 @@ const NUMBER = /[#?]|(?<!s[.,]?0*)0/i;
 const quoteWords = (sec) => (NUMBER.test(bare(sec)) ? sec.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]|E(?=[+-])|[a-z]+/gi, (m) => (/^[a-z]+$/i.test(m) && !/^(E|General)$/i.test(m) ? `"${m}"` : m)) : sec);
 
 function compile(fmt) {
+  if (fmt.length > 255) fmt = "General";
   let hit = fmtCache.get(fmt);
   if (hit) return hit;
   const secs = splitSections(fmt).map((raw) => {
@@ -312,7 +313,8 @@ export function formatValue(v, fmt, locale = "en-US") {
   if (typeof v === "object" && v.error) return { text: v.error, error: true };
   if (typeof v === "boolean") return { text: v ? "TRUE" : "FALSE" };
   const L = loc(locale);
-  if (!fmt || fmt === "General") {
+  // Longer than Excel takes (255): only a file made to be slow has one, and reading it costs time for each cell shown.
+  if (!fmt || fmt === "General" || fmt.length > 255) {
     if (typeof v === "number") return { text: displayGeneral(v, locale) };
     return { text: String(v) };
   }
@@ -403,8 +405,10 @@ export function calendarOrder(labels, locale = "en-US") {
 
 // ---------- what a typed value means
 
-const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*";
-const mon = (s) => ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(s.slice(0, 3).toLowerCase()) + 1;
+// English, and the Dutch and German names that start otherwise: 3 maart, 2 mei, 9 oktober, 1 Mai, 24 Dez
+const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|maa|mrt|mei|okt|m\u00e4r|mai|dez)[a-z]*";
+const OTHER = { maa: 3, mrt: 3, "m\u00e4r": 3, mei: 5, mai: 5, okt: 10, dez: 12 };
+const mon = (s) => { const k = s.slice(0, 3).toLowerCase(); return OTHER[k] || ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(k) + 1; };
 const okDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() && y >= 1900 && y <= 9999;
 
 export function parseNumber(s, locale = "en-US") {
@@ -487,9 +491,10 @@ export function parseInput(text, locale = reading) {
     const decs = (m[2].split(L.dec)[1] || "").length;
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
-  if ((m = /^(-?)\s*([$€£¥])\s*(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[3], locale)) != null) {
+  // € 12,50 keeps its space: the way it was written is how it shows
+  if ((m = /^(-?)\s*([$€£¥])(\s*)(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[4], locale)) != null) {
     const neg = m[1] === "-" || n < 0;
-    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0${cents(m[3])}` };
+    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}${m[3] ? " " : ""}#,##0${cents(m[4])}` };
   }
   if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
   const d = parseDate(t, locale);
@@ -529,4 +534,14 @@ export function editText(cell, locale = "en-US") {
   // Text that would read as something else keeps its quote mark.
   const p = parseInput(s, locale);
   return p.f || (p.v !== s && !p.text) ? "'" + s : s;
+}
+
+// A date typed as text ("28-03-2026", "2026-03-28") as the day it is (a serial), or null: read the way its column writes
+// dates (dmy true or false), else as the sheet's language does, the other way only when that can't be a day.
+const DAYLIKE = /^\s*\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\s*$/;
+export function textDay(v, locale = "en-US", dmy = null) {
+  if (typeof v !== "string" || !DAYLIKE.test(v)) return null;
+  // the way its column writes dates (dmy), else the sheet's language; the other way only when that can't be a day (28-03-2026)
+  const p = (dmy != null && parseDate(v, locale, dmy)) || parseDate(v, locale) || parseDate(v, locale, true) || parseDate(v, locale, false);
+  return p && Number.isFinite(p.v) ? Math.floor(p.v) : null;
 }

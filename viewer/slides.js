@@ -8,11 +8,11 @@
 // inspect-more.js): the slide is a board to it, and its writes go as slide.html. Presenting is present.js.
 
 import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom, addToolsToggle, touchOnly } from "./ui.js";
-import { wheelZoom } from "./view.js";
+import { wheelZoom, recentred } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
-import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched } from "./slide-layouts.js";
+import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf } from "./slide-layouts.js";
 import { randomId } from "./canvas-ops.js";
 import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
@@ -21,6 +21,11 @@ import { openPlayer, composing, canFullScreen, canPresenterView } from "./presen
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
+import { importedLine } from "./slides-imported.js";
+import { docLine } from "./deck-follow.js";
+import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
+import { canImport, importFile } from "./design-files.js";
+import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -185,13 +190,19 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   strip.append(stripList);
   const notesBox = el("div", { id: "slide-notes" });
   const notesTa = el("textarea", { "aria-label": "Speaker notes", placeholder: "Speaker notes. Never shown on the slide.", spellcheck: "true", maxlength: MAX_NOTES });
-  notesBox.append(notesTa);
+  // A quiet line over the notes when the slide's words changed since they were made (viewer/slide-said.js).
+  const notesSaid = el("div", { class: "notes-changed", role: "status", hidden: "" });
+  notesBox.append(notesSaid, notesTa);
   const grid = el("div", { id: "slide-grid", hidden: "" });
   const layoutBar = el("div", { id: "layout-bar", hidden: "" });
   // In the page as it reads: the strip, the slide, its notes.
   stage.before(strip);
   stage.after(grid, notesBox);
   stage.append(layoutBar);
+  // what differs from the PowerPoint file it came from, in one line, until its ×
+  // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
+  const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
   const box = el("div", { class: "slide-box board" });
   world.append(box);
   if (readOnly) notesTa.readOnly = true;
@@ -204,6 +215,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     <button type="button" class="icon-btn" data-tool="text" aria-label="Text" data-tip="Text  T">${icon("text", 17)}</button>
     <span class="shape-group"><button type="button" class="icon-btn" data-act="media" aria-label="Picture or video" data-tip="Picture, video or a video link">${icon("image", 17)}</button><button type="button" class="icon-btn shape-more" data-act="media" aria-label="Media options" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <button type="button" class="icon-btn" data-tool="table" aria-label="Table" data-tip="Table">${icon("table", 17)}</button>
+    <button type="button" class="icon-btn" data-tool="chart" aria-label="Chart" data-tip="Chart">${icon("chart", 17)}</button>
     <span class="shape-group"><button type="button" class="icon-btn shape-btn" data-tool="rect" aria-label="Rectangle" data-tip="Shapes  R">${icon("rect", 17)}</button><button type="button" class="icon-btn shape-more" data-act="shapes" aria-label="Shapes" aria-haspopup="menu">${icon("down", 11)}</button></span>
     <span class="sep"></span>
     <button type="button" class="text-btn ask" data-act="ask">${icon("sparkle", 15)}Ask agent</button>`;
@@ -252,16 +264,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     pinFrame(file, pin) { if (file && pin && !S.frames.get(file)) frameFor(file); return D.item(file); },
     reloadFrame(file) { const f = S.frames.get(file); if (f) loadFrameNow(f); },
     addPicture: () => pickFile("image", { replace: true }),
-    // The slide's top margin (its first 104 px, the room above a heading) when the bar fits there, else above the slide, else over the line.
-    barY: (y, r, h) => {
-      if (y <= S.ty + 6) return y;
-      if (6 + h <= 104 * S.z + 6) return Math.max(8, S.ty + 6);
-      if (S.ty - h - 6 >= 8) return S.ty - h - 6;
-      return y;
-    },
+    editChart: () => editChart(),
+    // where a selected text's bar may go besides over or under it: above the slide, and under it (inspect.js)
+    barSpots: (h) => [S.ty - h - 6, S.ty + S.h * S.z + 6],
+    barAvoid: () => [imported?.el, layoutBar, toolbar].filter((el) => el && !el.hidden),
     showBoard(file) { const i = indexOf(file); if (i >= 0 && i !== S.cur) go(i); },
     boardsFor: () => (curFile() ? [{ file: curFile(), b: D.canvas.boards[curFile()] }] : []),
-    record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo }); },
+    record(entry, label) { push({ label, undo: entry.undo, redo: entry.redo, file: entry.data?.board }); },
     // A slide is written with a slide.html op, refused (409) when it changed since the text it was made from. When the
     // server can't be reached, hangs or breaks, the queue keeps it and the page goes on as if it were written.
     // keepalive: the page is going, and these are the words being typed. undoing: nothing to keep when the slide is gone.
@@ -365,7 +374,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (f.frame.contentWindow !== ev.source) continue;
       // The words being typed, until they come back whole: the layouts go at once, and the frame stays.
       if (m.type === "typing") { typing.add(f.file); if (f.file === curFile()) layoutBar.hidden = true; }
-      if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
+      // Typing done: a new slide whose layouts went with its first words fills the stage again.
+      if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } if (f.file === curFile() && S.padFor === current()?.id) S.padFor = null; inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
       if (m.type === "ready") { f.ready = true; typing.delete(f.file); f.frame.classList.add("ready"); fire("frame", f.file); if (f.file === curFile()) { fire("render"); } }
       if (m.type === "key" && !inside.state.editing) onFrameKey(m);
     }
@@ -436,9 +446,11 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const W = stage.clientWidth, H = stage.clientHeight;
     // Little height (a phone held sideways): the slide takes nearly all of it, with the toolbar just under it.
     const pad = H < 320 ? 8 : PAD, bar = S.toolbarPad || 56;
-    const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar) / S.h));
+    // the line about the PowerPoint file it came from takes its room above the slide
+    const top = imported && !imported.el.hidden ? imported.el.offsetHeight + 4 : 0;
+    const z = Math.max(0.05, Math.min((W - 2 * pad) / S.w, (H - 2 * pad - bar - top) / S.h));
     S.fit = true;
-    setView(z, (W - S.w * z) / 2, Math.max(pad, (H - bar - S.h * z) / 2));
+    setView(z, (W - S.w * z) / 2, top + Math.max(pad, (H - top - bar - S.h * z) / 2));
   }
   function zoomTo(z) {
     z = Math.max(0.05, Math.min(4, z));
@@ -480,7 +492,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     placeLayoutBar();
     fire("view");
   }
-  new ResizeObserver(() => { if (S.fit) fit(); else fire("view"); }).observe(stage);
+  // Fitted, the slide fits again; zoomed in (an iPad turned, a window made wider), what was in the middle stays there.
+  let shownAt = null;
+  new ResizeObserver(() => {
+    const was = shownAt, now = shownAt = { w: stage.clientWidth, h: stage.clientHeight };
+    if (S.fit) { fit(); return; }
+    if (was?.w && now.w && was.w !== now.w) { const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now); setView(v.z, v.tx, v.ty); }
+    else fire("view");
+  }).observe(stage);
   // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
   function zoomAt(px, py, factor) {
     const z = Math.max(0.05, Math.min(4, S.z * factor));
@@ -490,7 +509,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
   pinchGesture({
     stage, view: () => S, setView: (z, tx, ty) => { S.fit = false; setView(z, tx, ty); }, zoomAt, min: 0.05, max: 4,
-    skip: "#el-bar, .pop, .menu, #layout-bar, input, textarea, [contenteditable]",
+    skip: "#el-bar, .pop, .menu, #layout-bar, .deck-imported, .deck-from-doc, input, textarea, [contenteditable]",
   });
   stage.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -530,6 +549,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     syncFrames();
     renderNotes();
     renderLayoutBar();
+    imported.update();
     if (S.view === "grid") renderGrid();
     else if (grid.firstChild) grid.replaceChildren();
     if (location.hash !== (current() ? `#slide-${current().id}` : "") && current() && !/^#comment-/.test(location.hash)) {
@@ -561,8 +581,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       bullets: '<i class="b m top"></i><i class="b s dot"></i><i class="b s dot"></i><i class="b s dot"></i>',
       "two-columns": '<i class="b m top"></i><span class="cols"><span><i class="b s"></i><i class="b s w8"></i></span><span><i class="b s"></i><i class="b s w8"></i></span></span>',
       table: '<i class="b m top"></i><span class="tbl"></span>',
+      numbers: '<i class="b m top"></i><span class="cols stats"><span><i class="b l"></i><i class="b xs"></i></span><span><i class="b l"></i><i class="b xs"></i></span></span><span class="cols stats"><span><i class="b l"></i><i class="b xs"></i></span><span><i class="b l"></i><i class="b xs"></i></span></span>',
       quote: '<i class="b l c q"></i><i class="b xs"></i>',
-      "image-caption": '<span class="img"></span><i class="b xs"></i>',
+      "image-caption": '<span class="pic-side"><span class="img"></span><span><i class="b s"></i><i class="b xs"></i><i class="b xs w8"></i></span></span>',
       closing: '<i class="b xl c"></i><i class="b s c"></i>',
     }[l.id];
     return `<button type="button" class="layout-card${small ? " small" : ""}" data-layout="${l.id}"><span class="mini mini-${l.id}">${bars}</span><span class="name">${esc(l.name)}</span></button>`;
@@ -633,6 +654,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     li.classList.toggle("on", i === S.cur);
     li.classList.toggle("skip", !!s.skip);
     li.querySelector(".num").textContent = String(i + 1);
+    // the first slide of a section has the section's name over it
+    const sec = s.section && s.section !== slides()[i - 1]?.section ? S.deck.sections.find((x) => x.id === s.section) : null;
+    let head = li.querySelector(".strip-sec");
+    if (sec && !head) { head = el("div", { class: "strip-sec" }); li.prepend(head); }
+    if (head) { if (sec) { head.textContent = sec.name || "Untitled section"; head.title = sec.name || ""; } else head.remove(); }
+    li.classList.toggle("sec-start", !!sec);
     const th = li.querySelector(".thumb"), on = i === S.cur;
     th.setAttribute("aria-label", `Slide ${i + 1} of ${slides().length}${s.skip ? ", skipped" : ""}`);
     // The strip is one stop for Tab, on the slide shown, and its ⋯; the arrows go along it.
@@ -721,6 +748,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       { label: "Move", icon: "up", disabled: ro, items: [
         { label: "Move up", icon: "up", disabled: i === 0, onSelect: () => moveSlide(s.id, -1) },
         { label: "Move down", icon: "down", disabled: i === slides().length - 1, onSelect: () => moveSlide(s.id, 1) },
+        { label: "Move to…", icon: "hash", disabled: slides().length < 2, onSelect: () => moveSlideTo(s.id) },
       ] },
       "-",
       { label: "Delete slide", icon: "trash", hint: "⌫", danger: true, disabled: ro, onSelect: () => deleteSlide(i) },
@@ -729,6 +757,16 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   function moveSlide(id, by) {
     return run(() => [{ op: "slide.move", slide: id, index: Math.max(0, indexOf(id) + by) }], "Move slide").then(() => go(indexOf(id)));
+  }
+  // Far in one go: the number the slide will have.
+  async function moveSlideTo(id) {
+    const n = slides().length, now = indexOf(id) + 1;
+    const said = await promptDialog({ title: `Move slide ${now}`, label: `To slide number (1 to ${n})`, placeholder: String(now), confirm: "Move" });
+    if (said == null || indexOf(id) < 0) return;
+    const to = Number(said.replace(/^slide\s*/i, ""));
+    if (!Number.isInteger(to) || to < 1 || to > slides().length) { toast(`A slide number from 1 to ${slides().length}`); return; }
+    if (to === indexOf(id) + 1) return;
+    return run(() => [{ op: "slide.move", slide: id, index: to - 1 }], "Move slide").then(() => go(indexOf(id)));
   }
 
   // ---------- speaker notes: saved a moment after the typing stops, and at once when anything else is done. Until the
@@ -764,7 +802,40 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (document.activeElement === notesTa && notesFor === s?.id) return;
     notesFor = s?.id ?? null;
     notesTa.value = s?.notes || "";
+    sayChanged(s);
   }
+  // Notes made from a doc that no longer say what the slide says: told, quietly, with one click to take the new words
+  // in. Notes somebody typed in are never written over: the new words go at their end.
+  let saidFor = null;
+  async function sayChanged(s) {
+    const ask = saidFor = {};
+    const html = s?.notesFrom && !readOnly ? await textOf(s.file).catch(() => null) : null;
+    if (ask !== saidFor) return;
+    const c = s && html != null && current()?.id === s.id ? notesChanged(s, html) : null;
+    notesSaid.hidden = !c;
+    if (!c) { notesSaid.replaceChildren(); return; }
+    const q = (t) => `“${t.length > 60 ? t.slice(0, 59).trimEnd() + "…" : t}”`;
+    const more = (n) => (n > 1 ? ` and ${n - 1} more` : "");
+    const line = !c.typed ? "The slide changed since these notes were made."
+      : c.added.length ? `New on the slide since these notes: ${q(c.added[0])}${more(c.added.length)}.`
+      : `${q(c.gone[0])}${more(c.gone.length)} ${c.gone.length > 1 ? "aren't" : "isn't"} on the slide any more.`;
+    const take = !c.typed ? "Take the new words in" : c.added.length ? "Add to the notes" : null;
+    notesSaid.innerHTML = `<span>${esc(line)}</span>${take ? `<button type="button" class="text-btn" data-do="take">${esc(take)}</button>` : ""}<button type="button" class="text-btn" data-do="keep">Keep the notes</button>`;
+    notesSaid.dataset.slide = s.id;
+  }
+  notesSaid.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-do]");
+    const s = b && slides().find((x) => x.id === notesSaid.dataset.slide);
+    if (!s) return;
+    const take = b.dataset.do === "take";
+    await run(async () => {
+      const html = await textOf(s.file, { fresh: true });
+      if (!notesChanged(s, html)) return [];
+      return [{ op: "slide.update", slide: s.id, ...(take ? takeNewWords(s, html) : keepNotes(s, html)) }];
+    }, take ? "Take the new words in" : "Keep the notes");
+    notesFor = null;
+    renderNotes();
+  });
   notesTa.addEventListener("input", () => {
     const s = current();
     if (!s || readOnly) return;
@@ -806,10 +877,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!s || readOnly || S.view === "grid" || !s.layout) { layoutBar.hidden = true; if (s?.id !== S.padFor) S.padFor = null; if (S.toolbarPad !== 56 && !S.padFor) { S.toolbarPad = 56; if (S.fit) fit(); } return; }
     const t = await textOf(s.file).catch(() => null);
     if (current()?.id !== s.id) return;
-    const show = t != null && !typing.has(s.file) && untouched(t, current().layout);
+    const show = t != null && !typing.has(s.file) && untouched(t, current().layout, decorOf(S.deck, current().layout));
     layoutBar.hidden = !show;
     // Room under the slide for the layouts and the toolbar. Once typing starts the layouts go, but the slide keeps
-    // its size until another slide is shown: it doesn't jump under the pointer while it's being filled in.
+    // its size while it is being typed in, so it doesn't jump under the pointer; when the typing ends it fills the stage.
     if (show) S.padFor = s.id;
     else if (S.padFor !== s.id) S.padFor = null;
     const pad = show || S.padFor === s.id ? 150 : 56;
@@ -1068,6 +1139,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       S[from].pop();
       KB.speaker.note(`${verb === "undo" ? "Undid" : "Redid"} ${e.label ? `“${e.label}”` : "a change"}`);
       e.toast?.remove();
+      // A change on another slide is taken back where it can be seen: that slide comes up first.
+      const there = (id) => { const i = id ? indexOf(id) : -1; if (i >= 0 && i !== S.cur) go(i); };
+      there(e.file || e.ops?.find((o) => typeof o.slide === "string" && o.op !== "undo.added")?.slide);
       if (e.ops) {
         // Notes typed here on a slide just added go with it, and come back with it.
         const j = await apply(e.ops.map((o) => (o.op === "undo.added" && myNotes.has(o.slide) ? { ...o, notes: myNotes.get(o.slide) } : o)), `Can't ${verb} that`);
@@ -1116,7 +1190,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const s = slides()[indexOf(from)];
       if (!s) return null;
       const html = await textNow(s.file);
-      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
+      return [{ op: "slide.add", id, html, after: s.id, notes: s.notes, ...(s.notesFrom ? { notesFrom: s.notesFrom } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.transition ? { transition: s.transition } : {}), ...(s.section ? { section: s.section } : {}) }];
     }, "Duplicate slide", { refused: "Couldn't duplicate the slide" });
     if (j) go(indexOf(id));
   }
@@ -1165,18 +1239,40 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || S.presenting || !current()) return;
     if (stage.classList.contains("commenting")) return;
-    if (e.target.closest("#el-bar, .pop, #layout-bar, .in-handle, .tbl-btn")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc, .in-handle, .tbl-btn")) return;
     const w = D.toWorld(e.clientX, e.clientY);
     const onSlide = w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h;
     if (S.tool) { if (onSlide) placeTool(e, w); else setTool(null); return; }
     if (S.space) { pan(e); return; }
-    if (!onSlide) { inside.exit(); return; }
     const file = curFile();
+    // A finger on a slide zoomed in, with nothing selected: a drag moves around the slide (on it or on the grey round
+    // it), and a tap does what a click does once the finger lifts.
+    if (e.pointerType === "touch" && !S.fit && !inside.active) { fingerPan(e, () => { if (!onSlide) inside.exit(); else if (curFile() === file) holdKeysFor(inside.enter(file, w)); }); return; }
+    if (!onSlide) { inside.exit(); return; }
     if (inside.active && inside.state.file === file) {
       if (inside.down(e, file, w)) { if (inside.state.picking) holdKeysFor(inside.state.picking); return; }
     }
     holdKeysFor(inside.enter(file, w));
   });
+  // Typing by a phone's keyboard (the page's, pinch.js): a tap in the words moves the caret there and the typing goes
+  // on. The slide's frame doesn't take that tap (it would take the keyboard and end the typing).
+  let caretTap = null;
+  stage.addEventListener("pointerdown", (e) => {
+    caretTap = null;
+    if (e.pointerType !== "touch" || !inside.state.editing || inside.state.file !== curFile() || !touchKeyboard.holding()) return;
+    const r = inside.screenRect(), b = stage.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    if (!r || x < r.x - 8 || y < r.y - 8 || x > r.x + r.w + 8 || y > r.y + r.h + 8) return;
+    caretTap = { x: e.clientX, y: e.clientY };
+    touchKeyboard.keep();
+    e.stopImmediatePropagation();
+  }, true);
+  stage.addEventListener("pointerup", (e) => {
+    const t = caretTap;
+    caretTap = null;
+    if (!t) return;
+    e.stopImmediatePropagation();
+    if (Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 10) inside.caretAt(D.toWorld(e.clientX, e.clientY));
+  }, true);
   // A finger's tap on the words already selected types in them: the phone's keyboard is raised in the tap itself
   // (pinch.js), since the slide's frame only starts typing after it. What counts is what was selected when the finger
   // came down (the press itself may select other words by the time it lifts).
@@ -1184,7 +1280,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("pointerdown", (e) => {
     touchAt = null;
     if (e.pointerType !== "touch" || readOnly || S.tool || S.presenting || !inside.typable || stage.classList.contains("commenting")) return;
-    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .in-handle, .tbl-btn, .handle")) return;
+    if (e.target.closest?.("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc, .in-handle, .tbl-btn, .handle")) return;
     const r = inside.screenRect(), b = stage.getBoundingClientRect();
     if (!r || inside.state.file !== curFile()) return;
     const x = e.clientX - b.left, y = e.clientY - b.top;
@@ -1221,7 +1317,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   stage.addEventListener("dblclick", async (e) => {
     const w = D.toWorld(e.clientX, e.clientY);
     if (!current() || S.tool || S.presenting || w.x < 0 || w.y < 0 || w.x > S.w || w.y > S.h) return;
-    if (e.target.closest("#el-bar, .pop, #layout-bar")) return;
+    if (e.target.closest("#el-bar, .pop, #layout-bar, .deck-imported, .deck-from-doc")) return;
     // Keys pressed from here until the words have the caret are held (End is the caret's, not the last slide's;
     // Return and a letter go into these words, not into whatever the deck's own keys would open), then typed in.
     const file = curFile(), first = S.entering;
@@ -1235,6 +1331,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // A layout's empty picture: pick one from the computer to fill it.
     const st = inside.state;
     if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-image"] != null) pickFile("image");
+    else if (!typing && !readOnly && inside.active && st.file === curFile() && st.info?.attrs?.["data-oa-chart"] != null) editChart();
   });
   stage.addEventListener("pointercancel", () => { touchAt = null; });
   stage.addEventListener("contextmenu", (e) => {
@@ -1244,6 +1341,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const w = D.toWorld(e.clientX, e.clientY);
     if (current() && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h) inside.menu(e, curFile(), w);
   });
+  function fingerPan(e, tap) {
+    const id = e.pointerId, x0 = e.clientX, y0 = e.clientY, tx = S.tx, ty = S.ty;
+    let moved = false;
+    const mv = (ev) => {
+      if (ev.pointerId !== id || (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8)) return;
+      moved = true;
+      setView(S.z, tx + ev.clientX - x0, ty + ev.clientY - y0);
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== id) return;
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+      if (ev.type === "pointerup" && !moved) tap();
+    };
+    addEventListener("pointermove", mv);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+  }
   function pan(e) {
     const x0 = e.clientX, y0 = e.clientY, tx = S.tx, ty = S.ty;
     S.fit = false;
@@ -1292,6 +1406,13 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       return { x, y, w: R.w, h: R.h, css: `position: absolute; left: ${px(x)}; top: ${px(y)}; width: ${px(R.w)}` };
     };
     let html, edit = false, label = "Add";
+    if (tool === "chart") {
+      // The numbers first: Cancel leaves nothing on the slide.
+      const w = Math.min(1200, Math.max(480, r?.w || 1100)), h = Math.min(S.h - 40, Math.max(300, r?.h || Math.round(w * 0.55)));
+      const p = pos(w, h, true);
+      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, done: (spec) => addToSlide(file, chartHtml(spec, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart") }));
+      return;
+    }
     if (tool === "text") {
       const p = pos(Math.min(720, S.w - at.x - 40), 60, true);
       html = `<p class="t-body" data-oa-placeholder="Text" style="${p.css}; margin: 0"></p>`;
@@ -1309,6 +1430,25 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       label = "Add shape";
     }
     addToSlide(file, html, label, { edit: edit || tool === "table", cell: tool === "table" });
+  }
+  // The deck's colours and font for a chart (theme.css), on this deck's background.
+  async function chartLook() {
+    let css = "";
+    try { const r = await fetch(fileUrl("theme.css")); if (r.ok) css = await r.text(); } catch {}
+    return { ...lookOf(css, S.deck.background), slideW: S.w };
+  }
+  // The selected chart, in the editor; Done draws it again in its place, the same size.
+  async function editChart() {
+    const st = inside.state, file = st.file, at = st.src, attrs = st.info?.attrs || {};
+    if (readOnly || !file || !at || attrs["data-oa-chart"] == null) return;
+    const now = specOf(attrs["data-oa-chart"]);
+    if (!now) { toast("This chart's numbers can't be read here; ask your agent to change it."); return; }
+    const style = String(attrs.style || st.info?.style || ""), num = (k) => Number(new RegExp(`(?:^|;)\\s*${k}\\s*:\\s*(-?[\\d.]+)px`).exec(style)?.[1]);
+    const r = st.info?.rect, z = S.z || 1;
+    const box = { x: num("left") || 0, y: num("top") || 0, w: num("width") || (r ? r.w / z : 960), h: num("height") || (r ? r.h / z : 540) };
+    const look = await chartLook();
+    const was = attrs["data-oa-chart"];
+    openChartEditor({ type: now.type, title: now.title, rows: now.rows, look, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }) });
   }
   // As the slide's last element: on top of the others. replace: {path, is(node)}, in the place of that element while it
   // is still the one there (the picture took a while to arrive, and the slide may have changed).
@@ -1653,7 +1793,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // A show of slides nobody wrote on yet is blank: said once it is over.
   async function sayBlank() {
     const shown = slides().filter((s) => !s.skip), texts = await Promise.all(shown.map((s) => textOf(s.file).catch(() => null)));
-    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
+    if (shown.length && texts.every((t, i) => t != null && untouched(t, shown[i].layout, decorOf(S.deck, shown[i].layout)))) toast("These slides are still blank. Their grey words don't show while presenting.", { ms: 9000 });
   }
 
   // ---------- thumbnails from the server
@@ -1793,6 +1933,23 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   // ---------- what the page around it uses
 
+  // A question to a slide's frame (dc-shim.js), its answer or null after two seconds.
+  function askFrame(file, type, data) {
+    const win = D.frameWindow(file);
+    if (!win) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const req = "d" + randomId(6);
+      const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
+      const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
+      addEventListener("message", h);
+      win.postMessage({ source: "oa-host", type, req, ...data }, "*");
+    });
+  }
+  async function infoAt(file, x, y) {
+    const path = await askFrame(file, "hit", { x, y });
+    return path ? askFrame(file, "info", { path }) : null;
+  }
+
   const host = {
     kind: "slides", stage,
     get readOnly() { return readOnly; },
@@ -1812,19 +1969,22 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     hit: (w) => (current() && S.view === "one" && w.x >= 0 && w.y >= 0 && w.x <= S.w && w.y <= S.h ? { board: curFile() } : null),
     // The element at a point of a slide, in words: Heading "Q3 in one line".
     async describeAt(file, x, y) {
-      const win = D.frameWindow(file);
-      if (!win) return null;
-      const ask = (type, data) => new Promise((resolve) => {
-        const req = "d" + randomId(6);
-        const t = setTimeout(() => { removeEventListener("message", h); resolve(null); }, 2000);
-        const h = (ev) => { if (ev.data?.source === "oa-board" && ev.data.type === "reply" && ev.data.req === req) { clearTimeout(t); removeEventListener("message", h); resolve(ev.data.data); } };
-        addEventListener("message", h);
-        win.postMessage({ source: "oa-host", type, req, ...data }, "*");
-      });
-      const path = await ask("hit", { x, y });
-      if (!path) return null;
-      const info = await ask("info", { path });
+      const info = await infoAt(file, x, y);
       return info ? describeSlideEl(info) : null;
+    },
+    // The words a comment at a point is on, and where on them: {words, ex, ey} from the element's top left, so the
+    // comment follows them (findWords).
+    async wordsAt(file, x, y) {
+      const info = await infoAt(file, x, y);
+      const words = String(info?.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      return words && info.rect ? { words, ex: Math.round((x - info.rect.x) * 10) / 10, ey: Math.round((y - info.rect.y) * 10) / 10 } : null;
+    },
+    // Where those words are on the slide shown now: {x, y, w, h}, null when they're gone, undefined when it can't be
+    // told (another slide, a frame not drawn yet).
+    async findWords(file, words, x, y) {
+      if (file !== curFile() || S.view !== "one" || !D.frameWindow(file)) return undefined;
+      const r = await askFrame(file, "find", { words, x, y });
+      return r ? r.found : undefined;
     },
     // A comment's area is on the slide shown: what of the rectangle lies beside it doesn't count (comment-area.js).
     areas: () => (current() && S.view === "one" ? [{ board: curFile(), box: { x: 0, y: 0, w: S.w, h: S.h } }] : []),
@@ -1838,6 +1998,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   };
 
   return {
+    onOther: (evt) => fromDoc.onOther(evt),
     hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
     refresh: async () => { forget(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
     refreshIfChanged,

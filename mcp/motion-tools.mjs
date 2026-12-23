@@ -21,20 +21,20 @@ const base = str(`From get_motion. ${MEANT}`);
 export const MOTION_TOOLS = [
   {
     name: "get_motion",
-    description: "Read an animation: size, length, each scene's start, elements and words, captions, sounds, what looks wrong, and its base.",
+    description: "An animation: size, length, scenes with their elements and words, captions, sounds, what looks wrong, base.",
     inputSchema: obj({
-      id, scenes: { type: "array", items: { type: "string" }, description: "These in full, by id (also under, over)." },
+      id, scenes: { type: "array", items: { type: "string" }, description: "These in full." },
       whole: { type: "boolean", description: "The whole file." }, version: { type: "string" },
     }, ["id"]),
   },
   {
     name: "edit_motion",
-    description: "Change parts of an animation, all or none, e.g. [{op: \"el.set\", el: \"title\", set: {text: \"Hi\", y: 400}}, {op: \"key.set\", el: \"bar\", prop: \"w\", t: 2, value: 800}]. Ops: doc.set, scene.add/set/put/remove/move/trim/stretch, el.add/set/shift/remove/move, key.set/move/remove, caption.add/set/remove, sound.add/set/remove (fields: the motion skill). What others changed since base stays.",
-    inputSchema: obj({ id, ops: { type: "array", items: { type: "object" } }, captions: str("An SRT or VTT file's text: replaces all captions."), base }, ["id"]),
+    description: "Change parts of an animation, all or none: [{op: \"el.set\", el: \"title\", set: {text: \"Hi\"}}]: doc.set, scene.add|set|put|remove|move|trim|stretch, el.add|set|shift|remove|move, key.set|move|remove, caption.*, sound.* (the motion skill).",
+    inputSchema: obj({ id, ops: { type: "array", items: { type: "object" } }, captions: str("SRT or VTT text: replaces all captions."), base }, ["id"]),
   },
   {
     name: "write_motion",
-    description: "Write a whole animation (a part: edit_motion), e.g. {size: [1920, 1080], scenes: [{id: \"hook\", length: 3, elements: [{id: \"title\", type: \"text\", text: \"Hello\", size: 160, from: 0.3, in: {type: \"slide\", by: \"word\"}}]}]}. Times are seconds into the scene; x, y are pixels, the middle when left out. Read the motion skill first. Pictures and sounds go into assets/ with write_file.",
+    description: "Write a whole animation: {size: [1920, 1080], scenes: [{id, length: 3, elements: [{id, type: \"text\", text, from: 0.3}]}]}; seconds into the scene, pixels (else the middle). Read the motion skill first.",
     inputSchema: obj({ id, motion: { type: "object" }, base }, ["id", "motion"]),
   },
 ];

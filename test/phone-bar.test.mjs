@@ -72,6 +72,15 @@ test("what left the bar is in ···, after its heading, and does what the butto
   menuButton($("#comments-more"), () => [{ label: "Show all comments", onSelect: () => { all++; } }]);
   const rows = foldedItems(document);
   assert.deepEqual(rows.map((r) => r.label), ["Properties", "Show all comments", "Chat with your agent"], "only what this render has");
+  // Search every render: its button has no room on the bar, and a phone has no ⌘K.
+  let searched = 0;
+  $(".topbar").insertAdjacentHTML("afterbegin", '<button type="button" id="jump-btn">S</button>');
+  $("#jump-btn").addEventListener("click", () => { searched++; });
+  const withSearch = foldedItems(document);
+  assert.equal(withSearch[0].label, "Search every render");
+  withSearch[0].onSelect();
+  assert.equal(searched, 1);
+  $("#jump-btn").remove();
   rows.at(-1).onSelect(); rows[1].onSelect();
   assert.deepEqual([chats, all], [1, 1]);
   $("#panel-btn").hidden = true;
@@ -82,6 +91,20 @@ test("what left the bar is in ···, after its heading, and does what the butto
   openMenu($("#more-btn"), [{ head: "Edited just now" }, { label: "Rename", onSelect() {} }]);
   const words = $(".menu").textContent;
   assert.ok(words.indexOf("Edited just now") < words.indexOf("Chat with your agent") && words.indexOf("Chat with your agent") < words.indexOf("Rename"), words);
+  closeMenu();
+});
+
+test("a row the menu has itself is in ··· once (a code render's Copy the code and Full screen)", () => {
+  bars();
+  initPhoneBar({});
+  menuButton($("#comments-more"), () => [{ label: "Show all comments", onSelect() {} }]);
+  const cv = document.createElement("button");
+  cv.id = "cv-copy";
+  document.querySelector(".subbar").append(cv);
+  openMenu($("#more-btn"), [{ head: "React component" }, { label: "Copy the code", onSelect() {} }, { label: "Full screen", onSelect() {} }]);
+  const rows = [...document.querySelectorAll(".menu button")].map((b) => b.textContent.trim()).filter(Boolean);
+  assert.equal(rows.filter((w) => /^Copy the code/.test(w)).length, 1, rows.join(" | "));
+  assert.ok(rows.some((w) => /Chat with your agent/.test(w)), rows.join(" | "));
   closeMenu();
 });
 

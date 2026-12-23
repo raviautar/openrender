@@ -42,7 +42,8 @@
   function error(e) {
     if (++errors > 20) return;
     var stack = str(e.stack, 4000), at = e.line ? { line: e.line, col: e.col } : where(stack);
-    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col });
+    // at: when, on the render's own clock, so a check can tell whether it came within the seconds it watches
+    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col, at: Math.round(performance.now()) });
   }
   window.addEventListener("error", function (ev) {
     var t = ev.target;
@@ -145,9 +146,28 @@
   function scrolled() { var s = scroller(); say("scroll", P ? { x: -P.x, y: -P.y, z: P.z } : { x: s.scrollLeft, y: s.scrollTop, z: 1 }); }
   var raf = 0;
   window.addEventListener("scroll", function () { if (!raf) raf = requestAnimationFrame(function () { raf = 0; scrolled(); }); }, { passive: true, capture: true });
+  // Words the person typed into a box here and that are still in it: while there are some, the page holds a new
+  // version of the code back, so they aren't swept away with this one. Only what a person typed counts, not what the
+  // render's own code put there; a box its code empties (a form sent) is free again.
+  var typedIn = [];
+  var TEXTY = /^(text|search|email|url|tel|number|password|)$/;
+  document.addEventListener("input", function (ev) {
+    var t = ev.target;
+    if (!ev.isTrusted || !t || typedIn.indexOf(t) >= 0 || typedIn.length > 200) return;
+    if (t.isContentEditable || t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && TEXTY.test(t.type || ""))) typedIn.push(t);
+  }, true);
+  function typing() {
+    for (var i = 0; i < typedIn.length; i++) {
+      var t = typedIn[i];
+      if (t.isConnected && /\S/.test(t.isContentEditable ? t.textContent || "" : t.value || "")) return true;
+    }
+    return false;
+  }
+
   window.addEventListener("message", function (ev) {
     var m = ev.data;
     if (ev.source !== host || !m || m.or !== 1 || m.ch !== "frame") return;
+    if (m.type === "typed") say("typed", { id: m.id, on: typing() });
     if (m.type === "copied" && copies[m.id]) copies[m.id](m.ok === true);
     if (m.type === "at") say("at", { id: m.id, element: describe(document.elementFromPoint(m.x, m.y)) });
     if (m.type === "scrollTo") { if (P) { P.x = -m.x; P.y = -m.y; place(); } else scroller().scrollTo({ left: m.x, top: m.y }); }
@@ -315,7 +335,8 @@
   // ---------- drawn: said once
 
   var told = false;
-  function ready() { if (told) return; told = true; requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash }); scrolled(); }, 0); }); }
+  // at: when it loaded, on the render's own clock; the page may hear of it much later on a busy machine.
+  function ready() { if (told) return; told = true; var at = Math.round(performance.now()); requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash, at: at }); scrolled(); }, 0); }); }
   say("hello", { hash: R.hash });
   if (R.kind === "html" || R.kind === "react") window.addEventListener("load", ready);
 

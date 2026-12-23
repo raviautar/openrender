@@ -23,7 +23,7 @@ import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } 
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
 import { installItems, initApp, serverState } from "./install.js";
-import { initTogether } from "./together.js";
+import { initRelated } from "./together.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
@@ -57,10 +57,11 @@ fetch("/api/info").then((r) => r.json()).then((i) => {
   for (const a of document.querySelectorAll("[data-home]")) a.setAttribute("href", HOME);
 }).catch(() => {});
 let design = null;       // the design or whiteboard module, once loaded
+let storageSoon = 0;     // a fresh look at what the render saved, after it changed
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
-let together = null;     // what was made in the same agent session (together.js)
+let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
@@ -71,7 +72,8 @@ if (EXPORTING) { document.body.classList.add("exporting"); document.documentElem
 start().catch((e) => showGone("Couldn't open this render", `Reload the page to try again. It said: ${e.message}`)).finally(() => document.body.classList.remove("opening"));
 
 // The render as it is on the server now; on the hosted site, which asks every few seconds, only when it changed.
-const reread = () => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged() : design?.refresh());
+// at: the render's updatedAt as just read; a design or a whiteboard reads itself again only once that has moved on.
+const reread = (at) => (HOSTED && design?.refreshIfChanged ? design.refreshIfChanged(at) : design?.refresh());
 
 async function start() {
   try {
@@ -107,9 +109,9 @@ async function start() {
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
-  try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: 6000 }); } } catch {}
+  try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
-  if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
+  if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {
@@ -117,7 +119,7 @@ async function start() {
     reloadMeta().then(() => {
       // The hosted site comes by here every few seconds: what agents changed is read when something did.
       if (!HOSTED || A.updatedAt !== was) live?.load();
-      return reread();
+      return reread(A.updatedAt);
     });
     threads.load();
     timer?.load();
@@ -198,7 +200,7 @@ async function start() {
     chat = initChat(threads, { onPanel });
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({
-      search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter,
+      search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), placeholder: "Find in the sheet",
       setup: { scopes: [["all", "All tabs"], ["tab", "This tab"], ["sel", "Selection"]], toggles: [["matchCase", "Match case"], ["whole", "Whole cell"], ["formulas", "In formulas"]] },
     });
   } else if (A.type === "data") {
@@ -235,7 +237,7 @@ async function start() {
     shareBtn.style.visibility = "";
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
-  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash });
+  if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   if (design) live = initAgentLive(A, { design, reread: async () => { if (HOSTED) await reread(); } });
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
@@ -271,7 +273,15 @@ async function startVersionView() {
 
 // Where an earlier version opens: the page or the slide shown now.
 function versionHash() {
-  if (A.type === "design") return design?.editorApi?.pageId ? `#page-${encodeURIComponent(design.editorApi.pageId)}` : "";
+  if (A.type === "design") {
+    // the page shown, and where on it (design.js viewFromAddress): the version opens there too
+    const D = design?.editorApi, st = D?.stage;
+    if (!D?.pageId) return "";
+    // (the width left of the history panel, which lies over the stage: the version is shown there)
+    const w = st?.clientWidth - (document.querySelector(".vh-panel")?.getBoundingClientRect().width || 0);
+    const view = D.S && w > 0 ? `&view=${[D.S.z, D.S.tx, D.S.ty, w, st.clientHeight].map((n) => Math.round(n * 1000) / 1000).join(",")}` : "";
+    return `${view}#page-${encodeURIComponent(D.pageId)}`;
+  }
   if (A.type === "whiteboard") { const p = window.openRender?.view?.page; return p ? `#page-${encodeURIComponent(p)}` : ""; }
   if (A.type === "motion") return design?.at?.() || "";
   if (A.type === "code") return `#view=${design?.view?.() || "preview"}`;
@@ -283,7 +293,12 @@ function versionHash() {
 function showBroken(on) {
   const b = on.broken?.();
   if (!b || SHOWN_VERSION || new URLSearchParams(location.search).has("export")) return;
-  b.follow(initBroken({ parts: b.parts, area: b.area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
+  // The panels end above the bottom tool bar: below its top the bar would hide their buttons.
+  const area = () => {
+    const a = b.area(), tb = document.querySelector("#toolbar"), t = tb && !tb.hidden && tb.offsetHeight ? tb.getBoundingClientRect().top - 8 : Infinity;
+    return { ...a, h: Math.max(0, Math.min(a.y + a.h, t) - a.y) };
+  };
+  b.follow(initBroken({ parts: b.parts, area, readOnly: !!A.readOnly, ask: (text) => chat.open(text) }));
 }
 
 // ---------- comments, chat and the side panel: one panel on the right at a time
@@ -299,7 +314,7 @@ function onPanel(which) {
 function startTalk(host) {
   $("#comments-split").hidden = false;
   $("#chat-btn").hidden = false;
-  comments = initComments(host, threads, { onPanel });
+  comments = initComments(host, threads, { onPanel, title: () => A.title });
   chat = initChat(threads, { onPanel });
 }
 
@@ -360,9 +375,10 @@ async function findInDesign(q, D) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!find || !pressed(A.type, e).has("find") || document.body.classList.contains("vh-viewing")) return;
+  const keys = find && !document.body.classList.contains("vh-viewing") ? pressed(A.type, e) : null;
+  if (!keys || !(keys.has("find") || keys.has("replace"))) return;
   e.preventDefault();
-  find.open();
+  find.open(null, { replace: keys.has("replace") });
 }, true);
 
 // ---------- share and export
@@ -735,7 +751,8 @@ function onEvent(evt) {
   }
   if (evt.type === "comments") { threads?.onEvent(evt); return; }
   if (evt.type === "timer") { timer?.onEvent(evt); return; }
-  if (evt.type === "runtime") { design?.onRuntime?.(evt); return; }
+  // What it saved changed: Details, Storage says the size as it is now, not as it was when the page opened.
+  if (evt.type === "runtime") { design?.onRuntime?.(evt); clearTimeout(storageSoon); storageSoon = setTimeout(() => loadStorage(id), 400); return; }
   if (evt.type === "agent") { live?.onEvent(evt); return; }
   if (evt.type === "thumb") { design?.onThumb?.(evt); return; }
   if (evt.type === "deleted") {
@@ -748,6 +765,8 @@ function onEvent(evt) {
     return;
   }
   if (evt.type === "changed") {
+    // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
+    if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
       if (["design", "slides", "motion"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);

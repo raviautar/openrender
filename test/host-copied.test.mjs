@@ -179,9 +179,9 @@ test("an import that would unpack to too much, or can't be stored, says why and 
     [[A, ...zeros(1, 15)], /\d times its own size, and more than 40 times isn't opened/],
     [[A, ...zeros(1, 25)], /assets\/z0\.bin is 25 MB unpacked, and a file in it can be at most 20 MB/],
     [packed, /unpacks to 46 MB, and can be at most 40 MB/],
-    [[A, ...Array.from({ length: 600 }, (_, i) => ({ name: `assets/${i}.png`, data: "x" }))], /more than 500 files/],
+    [[A, ...Array.from({ length: 700 }, (_, i) => ({ name: `assets/${i}.png`, data: "x" }))], /more than 600 files/],
     [system(zip(zeros(3, 15), { deflate: true })), /with its design system it is too big/],
-    [system(zip(Array.from({ length: 499 }, (_, i) => ({ name: `assets/${i}.svg`, data: "x" })))), /with its design system it is too big/],
+    [system(zip(Array.from({ length: 599 }, (_, i) => ({ name: `assets/${i}.svg`, data: "x" })))), /with its design system it is too big/],
   ]) {
     const r = await bring(files);
     assert.equal(r.status, 400, String(r.buf).slice(0, 200));
@@ -206,8 +206,20 @@ test("an Excel file here is held to less than on a laptop, and says so", async (
   const send = (cells) => ann.ask(h, "POST", `/api/artifacts/${s.id}/sheet/import?format=xlsx`, book(cells));
   const many = await send(Array.from({ length: UPLOADS.xlsx.cells + 1 }, (_, i) => `<c r="B${i + 1}"><v>${(i * 7919) % 99991}</v></c>`).join(""));
   assert.equal(many.status, 400);
-  assert.match(many.json.error, /Can't open this Excel file: .*500,000 cells/);
+  assert.match(many.json.error, /Can't open this Excel file: .*200,000 cells/);
+  // (While one is read nobody else on the instance is answered: 200,000 cells and 200 slides keep that to a second or two.)
+  assert.ok(UPLOADS.xlsx.cells <= 200000 && UPLOADS.pptx.slides <= 200 && UPLOADS.pptx.html <= 6 << 20);
   const big = await send(" ".repeat(70 << 20));
   assert.match(big.json.error, /Can't open this Excel file: .*71 MB unpacked/);
   assert.equal((await send('<c r="A1"><v>5</v></c>')).status, 200);
+});
+
+test("a design of 500 small pictures, with its artboard and its own file, comes in whole on the hosted site", async (t) => {
+  const { db, host, person } = setup(t), ann = person("ann"), h = host();
+  const A = { name: "project/A.dc.html", data: board("A") };
+  const files = [A, { name: "openrender.json", data: JSON.stringify({ type: "design", title: "Swatches" }) }, ...Array.from({ length: 500 }, (_, i) => ({ name: `assets/s${i}.png`, data: picture().bytes }))];
+  const r = await ann.ask(h, "POST", "/api/artifacts/import?title=Swatches", zip(files, { deflate: true }));
+  assert.equal(r.status, 201, String(r.buf).slice(0, 200));
+  assert.equal(db.rows.length, 1);
+  assert.ok(db.bucket.size >= 500, `every picture stored: ${db.bucket.size}`);
 });

@@ -2,7 +2,7 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { tellLeft } from "./design-files.js";
+import { tellLeft, askDateOrder, isSheetFile, canImport, importFile as importOwn } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -11,11 +11,16 @@ import { chartParts, partsText } from "./sheet-chart-range.js";
 import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
+import { sameName } from "./sheet-table.js";
+import { serverInfo } from "./share.js";
 import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
-import { editText } from "./sheet-format.js";
-import { toDelimited } from "./sheet-io.js";
+import { editText, dateKind } from "./sheet-format.js";
+import { toDelimited, csvDay } from "./sheet-io.js";
 import { draftStore } from "./comment-drafts.js";
+import { createTidyLine } from "./sheet-tidy-line.js";
+import { leadScore } from "./sheet-lead.js";
+import { paneClip, chartZoom, HW, HH } from "./sheet-grid.js";
 
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -73,7 +78,10 @@ export function createSide(X) {
       if (!o) continue;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
       const b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });        // a chart stays put when someone sorts for themselves
-      o.el.style.transform = `translate(${b.x + (ch.dx || 0)}px, ${b.y + (ch.dy || 0)}px)`;
+      // zoomed (two fingers): drawn as big as the cells around it, its own size and offset in the sheet's pixels
+      const z = grid.zoom(), x = b.x + (ch.dx || 0) * z, y = b.y + (ch.dy || 0) * z, cut = paneClip(grid.L, p.r, p.c, x / z, y / z);
+      o.el.style.transform = `translate(${x}px, ${y}px)` + (z !== 1 ? ` scale(${z})` : "");
+      o.el.style.clipPath = cut.top || cut.left ? `inset(${cut.top}px 0 0 ${cut.left}px)` : "";
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
     }
@@ -84,7 +92,8 @@ export function createSide(X) {
     const h = grid.hit(rect.left + Math.max(47, x), rect.top + Math.max(25, y));
     const r = Math.max(0, h.place ?? h.r ?? 0), c = Math.max(0, h.c ?? 0);
     const b = grid.placeBox({ r1: r, c1: c, r2: r, c2: c });
-    return { at: addr(r, c), dx: Math.round(x - b.x), dy: Math.round(y - b.y) };
+    const z = grid.zoom();
+    return { at: addr(r, c), dx: Math.round((x - b.x) / z), dy: Math.round((y - b.y) / z) };
   }
   function scrollOrPick(e, id) {
     let x = e.clientX, y = e.clientY, moved = false;
@@ -99,11 +108,32 @@ export function createSide(X) {
     const end = (ev) => {
       if (ev.pointerId !== e.pointerId) return;
       removeEventListener("pointermove", mv); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
-      if (!moved && ev.type === "pointerup") selectChart(id);
+      if (!moved && ev.type === "pointerup") { selectChart(id); bringChart(id); }
     };
     addEventListener("pointermove", mv);
     addEventListener("pointerup", end);
     addEventListener("pointercancel", end);
+  }
+  // A chart tapped on a phone comes whole into view to be read: the sheet zooms out only as far as it must (a chart is
+  // wider than a phone), then scrolls it clear of the headers and the screen's edge.
+  function bringChart(id) {
+    const ch = chartsOf().find((c) => c.id === id), p = ch && parseAddr(ch.at), L = grid.L;
+    if (!p || !L) return;
+    const view = grid.viewSize(), left = HW + (p.c >= L.fc ? L.fcW || 0 : 0), top = HH + (p.r >= L.fr ? L.frH || 0 : 0);
+    const want = chartZoom(view, left, top, ch.w, ch.h);
+    if (grid.zoom() > want) grid.zoomTo(want, 0, 0);
+    const z = grid.zoom(), b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }), sc = grid.scroller;
+    const x = b.x + (ch.dx || 0) * z, y = b.y + (ch.dy || 0) * z, w = ch.w * z, h = ch.h * z;
+    if (p.c >= L.fc) {
+      if (x < left * z + 4) sc.scrollLeft -= left * z + 4 - x;
+      else if (x + w > view.w - 4) sc.scrollLeft += Math.min(x + w - view.w + 4, x - left * z - 4);
+    }
+    if (p.r >= L.fr) {
+      if (y < top * z + 4) sc.scrollTop -= top * z + 4 - y;
+      else if (y + h > view.h - 4) sc.scrollTop += Math.min(y + h - view.h + 4, y - top * z - 4);
+    }
+    grid.draw();
+    placeCharts();
   }
   function bindChart(el) {
     el.addEventListener("pointerdown", (e) => {
@@ -122,7 +152,7 @@ export function createSide(X) {
       const hnd = e.target.closest("[data-h]")?.dataset.h;
       const p = parseAddr(ch.at) || { r: 0, c: 0 };
       const b0 = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c });
-      const x0 = b0.x + (ch.dx || 0), y0 = b0.y + (ch.dy || 0);
+      const z = grid.zoom(), x0 = b0.x + (ch.dx || 0) * z, y0 = b0.y + (ch.dy || 0) * z;
       const sx = e.clientX, sy = e.clientY;
       let box = { x: x0, y: y0, w: ch.w, h: ch.h }, moved = false;
       const mv = (ev) => {
@@ -132,12 +162,12 @@ export function createSide(X) {
         if (!hnd) box = { ...box, x: x0 + dx, y: y0 + dy };
         else {
           let { x, y, w, h } = { x: x0, y: y0, w: ch.w, h: ch.h };
-          if (hnd.includes("e")) w = ch.w + dx; if (hnd.includes("s")) h = ch.h + dy;
-          if (hnd.includes("w")) { w = ch.w - dx; x = x0 + dx; } if (hnd.includes("n")) { h = ch.h - dy; y = y0 + dy; }
+          if (hnd.includes("e")) w = ch.w + dx / z; if (hnd.includes("s")) h = ch.h + dy / z;
+          if (hnd.includes("w")) { w = ch.w - dx / z; x = x0 + dx; } if (hnd.includes("n")) { h = ch.h - dy / z; y = y0 + dy; }
           w = Math.max(160, w); h = Math.max(120, h);
           box = { x, y, w, h };
         }
-        el.style.transform = `translate(${box.x}px, ${box.y}px)`;
+        el.style.transform = `translate(${box.x}px, ${box.y}px)` + (z !== 1 ? ` scale(${z})` : "");
         el.style.width = box.w + "px"; el.style.height = box.h + "px";
       };
       const up = () => {
@@ -180,32 +210,54 @@ export function createSide(X) {
   }
   function removeChart(id) { if (apply([{ op: "chart.remove", chart: id }])) { chartSel = null; X.undoToast("Chart deleted"); } }
   function askChart(id) { const ch = chartsOf().find((c) => c.id === id); if (ch) ctx.chat()?.open(`About the ${CHART_LABELS[ch.type].toLowerCase()} chart${ch.title ? ` “${ch.title}”` : ""} (${ch.id}) of ${ch.range} on the sheet “${X.sheetName()}”: `); }
-  async function copyChart(id) {
-    const o = els.get(id);
-    if (!o) return;
-    const svgText = o.el.querySelector("svg").outerHTML;
+  // the chart as a PNG, twice its size, on the sheet's own background
+  async function chartPng(o) {
+    const svgText = o.el.querySelector("svg").outerHTML, img = new Image();
+    const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
     try {
-      const img = new Image();
-      const url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
       const cv = document.createElement("canvas");
       cv.width = img.width * 2; cv.height = img.height * 2;
       const c2 = cv.getContext("2d");
       c2.fillStyle = css("--surface") || "#fff"; c2.fillRect(0, 0, cv.width, cv.height);
       c2.scale(2, 2); c2.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
-      const png = await new Promise((res) => cv.toBlob(res, "image/png"));
+      return await new Promise((res) => cv.toBlob(res, "image/png"));
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function saveChart(o, ch) {
+    chartPng(o).then((png) => {
+      const a = document.createElement("a"), name = `${String(ch?.title || "Chart").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 100)}.png`;
+      a.href = URL.createObjectURL(png); a.download = name; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(`Downloaded ${name}`);
+    }, () => toast("Couldn't make the picture of the chart", { error: true }));
+  }
+  async function copyChart(id) {
+    const o = els.get(id), ch = chartsOf().find((c) => c.id === id);
+    if (!o) return;
+    // the browser keeps the clipboard shut on an address that isn't https or this computer's own: said, with the way out
+    if (!navigator.clipboard || !window.isSecureContext) {
+      toast("Copy needs a secure address (https, or localhost on this computer): the browser keeps the clipboard shut on this one. Download the chart as a picture instead, or open this sheet on its https address.", { ms: 15000, action: { label: "Download picture", onClick: () => saveChart(o, ch) } });
+      return;
+    }
+    const svgText = o.el.querySelector("svg").outerHTML;
+    try {
+      const png = await chartPng(o);
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
       toast("Chart copied as a picture");
-    } catch { navigator.clipboard?.writeText(svgText).then(() => toast("Chart copied as SVG")); }
+    } catch {
+      navigator.clipboard.writeText(svgText).then(() => toast("Chart copied as SVG"), () => toast("Couldn't copy the chart: the browser said no. Download it as a picture instead.", { error: true, ms: 12000, action: { label: "Download picture", onClick: () => saveChart(o, ch) } }));
+    }
   }
-  function addChart(type, g) {
+  function addChart(type, g, { whole = false } = {}) {
     let d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet());
     // Rows of a table picked without its header: the header comes along, for the series' names.
     if (!d.head) {
       const t = (G.sheet().tables || []).find((x) => { const tg = parseRange(x.range); return tg && x.header !== false && tg.r1 === g.r1 - 1 && g.c1 >= tg.c1 && g.c2 <= tg.c2; });
       if (t) { g = { ...g, r1: g.r1 - 1 }; d = chartData(G.engine, G.sid, rangeText(g), null, G.sheet()); }
     }
+    let range = rangeText(g), group;
+    ({ range, group, d } = chartPick(g, d, { lead: whole }));
     if (!type) {
       // a quick pick: dates or many points read as a line, a few parts of a whole as a pie, else bars
       const n = d.labels.length;
@@ -213,13 +265,38 @@ export function createSide(X) {
       type = dated || n > 12 ? "line" : d.series.length === 1 && n <= 6 && d.series[0].values.every((v) => v == null || v >= 0) ? "pie" : "bar";
     }
     const title = autoTitle(d);
-    const out = apply([{ op: "chart.add", type, range: rangeText(g), title }]);
+    const out = apply([{ op: "chart.add", type, range, title, auto: true, ...(group ? { group } : {}) }]);
     if (!out) return;
     chartSel = out.results[0]?.id || null;
     renderCharts();
     const ch = chartsOf().find((c) => c.id === chartSel);
     if (ch) { const p = parseAddr(ch.at); X.reveal(p.r, Math.min(p.c + 3, 16383)); }
     X.undoToast("Chart added");
+  }
+  // A chart as a person would draw it: of a whole table (lead), the money they lead with, not every number column on one
+  // axis (quantity, price a piece and amount); and, also of columns someone picked, thousands of rows as their sums, by the label when few labels come back
+  // again and again (a region), by month when the labels are days over more than two months.
+  function chartPick(g, d, { lead = true } = {}) {
+    let range = rangeText(g), group;
+    if (lead && d.labelCol && d.series.length > 1) {
+      const scores = d.series.map((s) => leadScore({ name: s.name, unit: s.unit }));
+      const best = Math.max(...scores), keep = d.series.filter((_, i) => scores[i] === best);
+      if (keep.length < d.series.length) {
+        const first = d.vecs[0], cols = [first.k, ...keep.map((s) => s.col)];
+        range = cols.map((c) => rangeText({ r1: g.r1, r2: g.r2, c1: c, c2: c })).join(",");
+      }
+    }
+    // labels that come back (four regions a month, an order a day): added up, by month over more than two months of
+    // days, else by label ("north" and "North" as one), so a chart never draws the rows of one month as its points
+    const distinct = new Set(d.labels.map(sameName)).size;
+    if (d.labelCol && (d.labels.length > 40 || distinct < d.labels.length)) {
+      const first = d.vecs[0], days = [];
+      for (let r = g.r1; r <= g.r2; r++) { const sh = G.engine.show(G.sid, r, first.k); if (typeof sh.value === "number" && dateKind(sh.fmt) === "date") days.push(sh.value); }
+      if (days.length > d.labels.length / 2 && Math.max(...days) - Math.min(...days) > 62) group = "month";
+      else if (distinct <= 30 && (d.labels.length > 40 ? distinct * 3 <= d.labels.length : distinct * 2 <= d.labels.length)) group = "label";
+    }
+    const d2 = range !== rangeText(g) || group ? chartData(G.engine, G.sid, { range, ...(group ? { group } : {}) }, null, G.sheet()) : d;
+    return { range, group, d: d2.series.length ? d2 : d };
   }
   // the chart's settings: type, range, title, legend, stacked, hidden rows
   const STACKS = ["bar", "column", "stacked", "area"];
@@ -233,6 +310,7 @@ export function createSide(X) {
       <label>Type<select name="type">${CHART_TYPES.map((t) => `<option value="${t}" ${t === ch.type ? "selected" : ""}>${{ bar: "Column", stacked: "Stacked column", column: "Bar" }[t] || CHART_LABELS[t]}</option>`).join("")}</select></label>
       <label>Data<input name="range" value="${esc(ch.range)}" spellcheck="false"></label>
       <label>Title<input name="title" value="${esc(ch.title || "")}" placeholder="No title"></label>
+      <label>Rows<select name="group"><option value="" ${!ch.group ? "selected" : ""}>Each row</option><option value="label" ${ch.group === "label" ? "selected" : ""}>Summed by label</option><option value="month" ${ch.group === "month" ? "selected" : ""}>Summed by month</option></select></label>
       <label class="ck"><input type="checkbox" name="legend" ${ch.legend !== false ? "checked" : ""}>Legend</label>
       <label class="ck"><input type="checkbox" name="stacked" ${ch.stacked || ch.type === "stacked" ? "checked" : ""} ${STACKS.includes(ch.type) ? "" : "disabled"}>Stacked</label>
       <label class="ck"><input type="checkbox" name="hidden" ${ch.hidden ? "checked" : ""}>Show hidden rows and columns</label>`;
@@ -243,6 +321,7 @@ export function createSide(X) {
       if (n === "type") { set({ type: e.target.value }); p.querySelector('[name="stacked"]').disabled = !STACKS.includes(e.target.value); }
       if (n === "range") { if (chartParts(e.target.value)) set({ range: e.target.value }); else toast("The data is a range like A1:C9, A1:A9,C1:C9 or Data!A1:C9", { error: true }); }
       if (n === "title") set({ title: e.target.value.trim() || null });
+      if (n === "group") set({ group: e.target.value || null });
       if (n === "legend") set({ legend: e.target.checked });
       if (n === "stacked") set(ch.type === "stacked" && !e.target.checked ? { type: "bar", stacked: false } : { stacked: e.target.checked });
       if (n === "hidden") set({ hidden: e.target.checked });
@@ -309,7 +388,7 @@ export function createSide(X) {
 
   // ---------- comments on cells
 
-  const whereOf = (an) => (an.gone ? `On a ${an.gone.rows ? "row" : "column"} that was deleted` : esc(an.cell));
+  const whereOf = (an) => (an.gone ? `On a ${an.gone.rows ? "row" : "column"} that was deleted` : esc(an.to ? `${an.cell}:${an.to}` : an.cell));
   const cellKey = (sid, a) => `${sid}!${a}`;
   let marks = new Map();       // "sid!A1" -> thread
   // Rows or columns moved, went or were sorted: the comments go along, and the one being written. mine: here (what others
@@ -320,11 +399,17 @@ export function createSide(X) {
     if (mine) { for (const t of cellThreads()) t.anchor = followAnchor(t.anchor, trail); rebuildMarks(); renderPanel(); }
     if (!cardFor?.new) return;
     const { sid, a } = cardFor.new, an = followAnchor({ sheet: sid, cell: a }, trail), key = draftKey();
+    if (cardFor.new.to) { const far = followAnchor({ sheet: sid, cell: cardFor.new.to }, trail); if (far.gone) delete cardFor.new.to; else cardFor.new.to = far.cell; }
     if (an.gone) { closeCard(); toast("The cell you were commenting on is gone. What you typed is kept on the cell that took its place."); return; }
     if (an.cell === a) return;
     if (drafts.has(key)) { const text = drafts.get(key); drafts.delete(key); drafts.set(cellKey(sid, an.cell), text); }
     cardFor.new.a = an.cell;
     placeCard();
+  }
+  // Where a comment's mark is: its cell, or the top right cell of its range (the corner of the area).
+  function markCell(an) {
+    const p = an.to && parseAddr(an.cell), q = p && parseAddr(an.to);
+    return q ? addr(p.r, q.c) : an.cell;
   }
   function cellThreads() { return threads.comments().filter((t) => t.anchor && typeof t.anchor.cell === "string"); }
   function rebuildMarks() {
@@ -332,7 +417,7 @@ export function createSide(X) {
     for (const t of cellThreads()) {
       if (t.resolved || t.anchor.gone) continue;
       const sid = t.anchor.sheet;
-      marks.set(cellKey(sid, t.anchor.cell), t);
+      marks.set(cellKey(sid, markCell(t.anchor)), t);
     }
     grid.schedule();
   }
@@ -355,7 +440,7 @@ export function createSide(X) {
   let cardFor = null;           // {thread} | {new: {sid, a}}
   // "sid!A1" for a new comment, or a thread id -> words typed and not posted yet, kept in this browser across a reload
   const drafts = draftStore(X.A.id).map("sheet:");
-  const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a) : cardFor?.thread);
+  const draftKey = () => (cardFor?.new ? cellKey(cardFor.new.sid, cardFor.new.a + (cardFor.new.to ? `:${cardFor.new.to}` : "")) : cardFor?.thread);
   // The card's text box keeps what was typed when the card closes, and gets it back when it opens again.
   function keepTyping() {
     const ta = card.querySelector("textarea");
@@ -369,8 +454,9 @@ export function createSide(X) {
     const sid = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.sheet : cardFor.new.sid;
     const a = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.cell : cardFor.new.a;
     if (sid !== G.sid || !a) { card.style.visibility = "hidden"; return; }
-    const p = parseAddr(a);
-    const b = grid.cellBox(p.r, p.c);
+    const p = parseAddr(a), far = cardFor.thread ? threads.thread(cardFor.thread)?.anchor?.to : cardFor.new.to, q = far ? parseAddr(far) : null;
+    const b0 = grid.cellBox(p.r, p.c), b1 = q ? grid.cellBox(p.r, q.c) : b0;
+    const b = { x: b0.x, y: b0.y, w: b1.x + b1.w - b0.x, h: b0.h };      // a range: beside all of it
     const rect = grid.canvas.getBoundingClientRect();
     card.style.visibility = "";
     let x = rect.left + b.x + b.w + 8, y = rect.top + b.y;
@@ -397,8 +483,8 @@ export function createSide(X) {
   function renderCard() {
     if (!cardFor) return;
     if (cardFor.new) {
-      const shown = X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
-      card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
+      const shown = cardFor.new.to ? "" : X.shown(parseAddr(cardFor.new.a).r, parseAddr(cardFor.new.a).c, cardFor.new.sid).text;
+      card.innerHTML = `<div class="mc-quote">${esc(cardFor.new.to ? `${cardFor.new.a}:${cardFor.new.to}` : cardFor.new.a)}${shown ? ` · ${esc(shown.slice(0, 60))}` : ""}</div>
         <div class="mc-compose"><textarea rows="2" placeholder="Comment, or ask your agent" aria-label="Comment"></textarea></div>
         <div class="mc-foot"><span class="grow"></span><button type="button" class="btn" data-k="cancel">Cancel</button><button type="button" class="btn primary" data-k="post">Comment</button></div>`;
       card.hidden = false;
@@ -438,9 +524,9 @@ export function createSide(X) {
         // the server has to have the rows we put in or moved before it hears of a cell among them
         await X.settled();
         if (!cardFor?.new) return;
-        const { sid, a } = cardFor.new;
-        const t = await threads.create({ text, anchor: { sheet: sid, cell: a }, page: sid });
-        drafts.delete(cellKey(sid, a));
+        const { sid, a, to } = cardFor.new;
+        const t = await threads.create({ text, anchor: { sheet: sid, cell: a, ...(to ? { to } : {}) }, page: sid });
+        drafts.delete(cellKey(sid, a + (to ? `:${to}` : "")));
         cardFor = { thread: t.id };
         rebuildMarks(); renderCard();
         return;
@@ -467,18 +553,21 @@ export function createSide(X) {
     if (card.hidden || e.target.closest?.(".sx-card, .menu, dialog, .toast")) return;
     closeCard();
   }, true);
+  // On the selected cells, when they are one block of more than one cell around this one: a comment on that area.
   function commentOn(r, c) {
-    const th = threadAt(r, c);
+    const g = G.sel?.ranges?.length === 1 ? G.sel.ranges[0] : null;
+    const area = g && (g.r2 > g.r1 || g.c2 > g.c1) && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2 && g.r2 - g.r1 < 100000 && g.c2 - g.c1 < 16384 ? g : null;
+    const th = area ? null : threadAt(r, c);
     if (th) { openThread(th.id); return; }
-    cardFor = { new: { sid: G.sid, a: addr(r, c) } };
+    cardFor = { new: area ? { sid: G.sid, a: addr(area.r1, area.c1), to: addr(area.r2, area.c2) } : { sid: G.sid, a: addr(r, c) } };
     renderCard();
   }
   function openThread(tid) {
     const t = threads.thread(tid);
     if (!t?.anchor?.cell) return;
     if (t.anchor.sheet !== G.sid && G.model.sheets[t.anchor.sheet]) X.switchSheet(t.anchor.sheet);
-    const p = t.anchor.gone ? null : parseAddr(t.anchor.cell);
-    if (p) { X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
+    const p = t.anchor.gone ? null : parseAddr(t.anchor.cell), q = p && t.anchor.to ? parseAddr(t.anchor.to) : null;
+    if (p) { if (q) X.setSel(p.r, p.c, { range: { r1: p.r, c1: p.c, r2: q.r, c2: q.c } }); else X.setSel(p.r, p.c); X.reveal(p.r, p.c); }
     cardFor = { thread: tid };
     renderCard();
     if (!card.hidden) { cellUp(); placeCard(); }
@@ -601,52 +690,81 @@ export function createSide(X) {
 
   // ---------- import and export
 
+  // what's off in a file just imported (here, or on home: design-files.js leaves a note for this page)
+  const tidy = createTidyLine(X);
+  try { if (sessionStorage.getItem(`oa-tidy:${X.A.id}`)) { sessionStorage.removeItem(`oa-tidy:${X.A.id}`); setTimeout(() => tidy.show(G.model.book.sheets.map((s) => s.id)), 0); } } catch {}
   function importFile(kind) {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = kind === "csv" ? ".csv,.tsv,.txt,text/csv" : ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    input.addEventListener("change", async () => {
-      const f = input.files[0];
-      if (!f) return;
-      const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
-      let busy = toast("Importing…", { ms: 60000 });
-      try {
-        const body = await f.arrayBuffer();
-        const send = async (order) => {
-          const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
-          const r = await res.json();
-          if (!res.ok) throw new Error(r.error || res.statusText);
-          return r;
-        };
-        let r = await send(null);
-        if (r.ask) {       // no date in a column says whether 03-04-2026 is 3 April or 4 March
-          busy.remove();
-          const order = await askOrder(r.ask.dates);
-          if (!order) return;
-          busy = toast("Importing…", { ms: 60000 });
-          r = await send(order);
-        }
-        busy.remove();
-        await X.settled();      // the sheet is read once our own edits are in
-        await X.refetch();
-        const target = r.sheet || r.sheets?.[0]?.id;
-        if (target && G.model.sheets[target]) X.switchSheet(target);
-        const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
-        if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
-        else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
-      } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
-    });
+    const csv = ".csv,.tsv,.txt,text/csv", xlsx = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    input.accept = kind === "csv" ? csv : kind === "xlsx" ? xlsx : `${xlsx},${csv}`;
+    input.addEventListener("change", () => { if (input.files[0]) importHere(input.files[0]); });
     input.click();
   }
-  // "dmy", "mdy" or null (Cancel), asked with the first column's own date: 03-04-2026 is 3 April or 4 March.
-  async function askOrder(dates) {
-    const { column, example } = dates[0], [a, b] = example.split(/\D/).map(Number);
-    const month = (m) => new Date(2000, m - 1, 1).toLocaleString("en-GB", { month: "long" });
-    const more = dates.length > 1 ? ` The same goes for ${dates.length - 1} more column${dates.length > 2 ? "s" : ""}.` : "";
-    const a1 = await confirmDialog({ title: `Is ${example} ${a} ${month(b)} or ${b} ${month(a)}?`,
-      body: `No date in ${column} says whether the day or the month comes first.${more}`, confirm: `${a} ${month(b)}`, other: `${b} ${month(a)}` });
-    return a1 === true ? "dmy" : a1 === "other" ? "mdy" : null;
+  // A file into this sheet: a CSV fills it when it is empty, else comes in as a new tab; an Excel file adds its tabs.
+  async function importHere(f) {
+    const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
+    let busy = toast("Importing…", { ms: 60000 });
+    try {
+      const body = await f.arrayBuffer();
+      const send = async (order) => {
+        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || res.statusText);
+        return r;
+      };
+      let r = await send(null);
+      if (r.ask) {       // no date in a column says whether 03-04-2026 is 3 April or 4 March
+        busy.remove();
+        const order = await askDateOrder(r.ask.dates);
+        if (!order) return;
+        busy = toast("Importing…", { ms: 60000 });
+        r = await send(order);
+      }
+      busy.remove();
+      await X.settled();      // the sheet is read once our own edits are in
+      await X.refetch();
+      const target = r.sheet || r.sheets?.[0]?.id;
+      if (target && G.model.sheets[target]) { X.switchSheet(target); tidy.show(r.sheets?.length ? r.sheets.map((s) => s.id ?? s) : [target]); }
+      const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
+      if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
+      else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
+    } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
   }
+  // An Excel or CSV file dropped on the sheet: straight in when the sheet is still empty; else asked, a new tab here or a
+  // sheet of its own. Another file that can be imported (a PowerPoint, say) becomes a render of its own.
+  const emptyBook = () => G.model.book.sheets.length === 1 && !Object.keys(G.model.sheets[G.model.book.sheets[0].id]?.cells || {}).length;
+  const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const dropSign = document.createElement("div");
+  dropSign.className = "sx-drop";
+  dropSign.hidden = true;
+  dropSign.innerHTML = "<div>Drop an Excel or CSV file to import it</div>";
+  document.body.append(dropSign);
+  let dropOff = 0;
+  document.addEventListener("dragover", (e) => {
+    if (!holdsFiles(e)) return;
+    e.preventDefault();      // else the browser opens the file in place of the page
+    const blocked = !!document.querySelector("dialog[open]");
+    e.dataTransfer.dropEffect = blocked ? "none" : "copy";
+    dropSign.hidden = blocked;
+    clearTimeout(dropOff);
+    dropOff = setTimeout(() => { dropSign.hidden = true; }, 250);
+  });
+  document.addEventListener("drop", async (e) => {
+    if (!holdsFiles(e)) return;
+    e.preventDefault();
+    dropSign.hidden = true;
+    if (document.querySelector("dialog[open]")) return;
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) { toast("One file at a time", { error: true }); return; }
+    const f = files[0];
+    if (!f) return;
+    if (!isSheetFile(f)) { if (canImport(f)) importOwn(f); else toast(/\.(xls|xlsm|xlsb|ods|numbers)$/i.test(f.name) ? "Save it as an Excel workbook (.xlsx) or a CSV first, then drop that" : "Only an Excel file (.xlsx) or a CSV can be imported into a sheet", { error: true, ms: 6000 }); return; }
+    if (G.readOnly) { importOwn(f); return; }
+    if (emptyBook()) { importHere(f); return; }
+    const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });
+    if (a === true) importHere(f); else if (a === "other") importOwn(f);
+  });
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.
   function seenNow() {
@@ -660,7 +778,7 @@ export function createSide(X) {
     const seen = seenNow(), cols = G.engine.bounds(G.sid).cols;
     // the file goes without the page's words, so its totals count the rows in it
     const E = X.whose.list().length ? createEngine(asViewed(G.model, G.sid, G.sheet().mine)) : G.engine;
-    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => E.show(G.sid, r, c).text)));
+    const body = toDelimited(seen.rows.map((r) => Array.from({ length: cols }, (_, c) => { const sh = E.show(G.sid, r, c); return csvDay(sh) ?? sh.text; })));
     const clean = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_"), name = `${clean(X.A.title || "Spreadsheet").slice(0, 120)} - ${clean(X.sheetName())} - ${clean(seen.name)}.csv`, a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([body], { type: "text/csv" })); a.download = name;
     document.body.append(a); a.click(); a.remove();
@@ -669,7 +787,7 @@ export function createSide(X) {
   }
   async function download(format) {
     if (format === "seen") return downloadSeen();
-    const busy = toast("Exporting…", { ms: 60000 });
+    const busy = toast(format === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
     try {
       const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
@@ -683,14 +801,15 @@ export function createSide(X) {
       if (!tellLeft(res, "About this file", "The numbers came along. Good to know before you send it on:")) toast(`Downloaded ${name}`);
     } catch (e) { busy.remove(); toast(`Not exported: ${e.message}`, { error: true }); }
   }
-  function openExport() {
-    const seen = seenNow();
+  async function openExport() {
+    const seen = seenNow(), pdf = !!(await serverInfo()).browser;       // a PDF takes Chrome where OpenRender runs
     const d = document.createElement("dialog");
     d.className = "oa-dialog doc-export";
     d.setAttribute("aria-label", "Export");
     d.innerHTML = `<div class="dx-head"><h2>Export</h2><button type="button" class="icon-btn dx-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dx-sec">Download as</div>
       <button type="button" class="dx-row" data-f="xlsx"><span class="dx-ic dx-xlsx">X</span><span class="dx-label">Excel<span class="dx-note">Every sheet and every row, with formulas and formats${seen ? ". Filters and views stay here" : ""}</span></span>${icon("download", 16)}</button>
+      <button type="button" class="dx-row" data-f="pdf" ${pdf ? "" : "disabled"}><span class="dx-ic dx-pdf">PDF</span><span class="dx-label">PDF<span class="dx-note">${pdf ? `“${esc(X.sheetName())}” on one page, as it shows` : "PDF needs Chrome or Chromium where OpenRender runs"}</span></span>${icon("download", 16)}</button>
       <button type="button" class="dx-row" data-f="csv"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV<span class="dx-note">The values of “${esc(X.sheetName())}”${seen ? ", every row in the sheet's order" : ""}</span></span>${icon("download", 16)}</button>
       ${seen ? `<button type="button" class="dx-row" data-f="seen"><span class="dx-ic dx-csv">CSV</span><span class="dx-label">CSV as you see it<span class="dx-note">${esc(seen.says)}</span></span>${icon("download", 16)}</button>` : ""}`;
     document.body.append(d);
@@ -702,6 +821,7 @@ export function createSide(X) {
   function exportItems() {
     return [
       { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
+      { label: `PDF (${X.sheetName()})`, icon: "download", onSelect: () => download("pdf") },
       { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
       ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }] : []),
     ];
@@ -721,9 +841,11 @@ export function createSide(X) {
     const ids = opts.scope === "all" ? [G.sid, ...G.model.book.sheets.map((s) => s.id).filter((s) => s !== G.sid)] : [G.sid];
     return ids.filter((id) => G.model.sheets[id]).map((id) => ({ sheet: id, ...X.hiddenRows(id) }));
   }
+  // the cells selected when the find bar opened: going to a match selects that one, and "Selection" still means these
+  let openedOn = null;
+  function findOpened() { openedOn = { ranges: X.selRanges().map(X.clip), sid: G.sid }; }
   function findIn(q, opts = { scope: "all" }) {
-    // the selection stays the one it was when it was chosen: going to a match selects that one
-    if (opts.scope === "sel") { if (!opts.ranges) { opts.ranges = X.selRanges().map(X.clip); opts.sid = G.sid; } } else delete opts.ranges;
+    if (opts.scope === "sel") { if (!opts.ranges) { const o = openedOn?.sid === G.sid ? openedOn : { ranges: X.selRanges().map(X.clip), sid: G.sid }; opts.ranges = o.ranges; opts.sid = o.sid; } } else delete opts.ranges;
     const fold = (t) => (opts.matchCase ? t : t.toLowerCase()), needle = fold(q);
     const fits = (t) => !!t && (opts.whole ? fold(t) === needle : fold(t).includes(needle));
     const out = [];
@@ -768,8 +890,16 @@ export function createSide(X) {
   // ---------- what the page tells us
 
   function place() { placeCharts(); placeTables(); X.sources.place(); X.whose.place(); placeCard(); }
-  function changed(ch) { dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book)); renderCharts(); placeTables(); X.sources.place(); X.whose.place(); }
-  function sheetShown() { dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
+  // The charts are drawn again in a task of their own, right after: taking in a change and drawing a chart of thousands
+  // of rows each stay short enough not to stop a scroll, and changes that come together draw once.
+  let chartsSoon = null;
+  function changed(ch) {
+    tidy.changed();
+    dirty = dirty || !!(ch && (ch.cells?.size || ch.structure?.size || ch.layout?.size || ch.book));
+    if (!chartsSoon) chartsSoon = setTimeout(() => { chartsSoon = null; renderCharts(); }, 0);
+    placeTables(); X.sources.place(); X.whose.place();
+  }
+  function sheetShown() { tidy.changed(); dirty = true; chartSel = null; renderCharts(); placeTables(); X.sources.place(); X.whose.place(); if (cardFor) { renderCard(); placeCard(); } }
   function selChanged() { if (chartSel) { chartSel = null; for (const o of els.values()) o.el.classList.remove("on"); } }
   function escape() { if (!card.hidden) closeCard(); if (chartSel) selChanged(); }
   // Delete or ⌘C on a selected chart
@@ -786,6 +916,6 @@ export function createSide(X) {
   return {
     place, changed, moved, sheetShown, selChanged, escape, hover, cellClicked, copySelected,
     filterClicked, addChart, commentOn, openThread, openPanel, closePanel, threadsLoaded: () => { rebuildMarks(); renderPanel(); },
-    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findAfter, replaceIn,
+    openHistory, loadHistory, versionClosed, cellHistory, importFile, openExport, exportItems, findIn, findOpened, findAfter, replaceIn,
   };
 }

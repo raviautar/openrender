@@ -13,7 +13,10 @@ const { api, icon, typeMark, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const touch = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 
-let cssIn = false;
+let cssIn = false, alone = false;
+// Kept to these on a page that isn't the app's: the palette, and the toast and screen reader boxes ui.js adds.
+export const ALONE_SCOPE = "dialog.palette, .toasts, .say";
+export const aloneCss = (theme) => `@scope (${ALONE_SCOPE}) {\n${theme.replace(/:root/g, ":scope")}\n}`;
 function css() {
   if (cssIn) return;
   cssIn = true;
@@ -21,10 +24,25 @@ function css() {
   l.rel = "stylesheet";
   l.href = "/viewer/palette.css";
   document.head.append(l);
+  // A page that isn't the app's own (the hosted site's Your renders, Trash, Connect and Account) has none of its
+  // colours, icons or type marks: theme.css comes too, kept to the palette so the page itself stays as it is, and light
+  // as those pages are.
+  const own = globalThis.getComputedStyle?.(document.documentElement).getPropertyValue?.("--surface");
+  if (own == null || own.trim()) return;
+  alone = true;
+  for (const el of document.querySelectorAll(".toasts, .say")) el.dataset.theme = "light";
+  fetch("/viewer/theme.css").then((r) => (r.ok ? r.text() : "")).then((t) => {
+    const st = document.createElement("style");
+    st.textContent = aloneCss(t);
+    document.head.append(st);
+  }).catch(() => {});
 }
 
 // What the list shows for the words typed. Plain data in, plain data out, so the tests can run it.
 //   items: the renders; found: the server's answer for these words, or null while it's on its way
+// A command's name as the palette shows it: "Import a design…", "New with a design system…", "New sheet".
+const newName = (label) => (/^(Import|With) /.test(label) ? label.replace(/^With /, "New with ") : `New ${label.toLowerCase()}`);
+
 export function rowsFor(q, { items = [], found = null, folders = [], here = null, news = [], places = [] } = {}) {
   const words = fold(q).split(/\s+/).filter(Boolean);
   const has = (t) => { const f = fold(t); return words.every((w) => f.includes(w)); };
@@ -49,8 +67,26 @@ export function rowsFor(q, { items = [], found = null, folders = [], here = null
   const go = places.filter((p) => has(p.label));
   if (fs.length || go.length) out.push({ head: "Go to" }, ...fs, ...go);
   const make = news.filter((n) => has(`new ${n.label}`));
+  // Words that are the start of a command's name ("import a design", "new sheet"): the command comes first, above every
+  // render that has those words in it, so Return makes it.
+  const typed = fold(q).trim().replace(/\s+/g, " ");
+  if (make.length && typed.length >= 3 && make.some((n) => fold(newName(n.label)).startsWith(typed))) return [{ head: "New" }, ...make, ...out];
   if (make.length) out.push({ head: "New" }, ...make);
   return out;
+}
+
+// On the hosted site, words for what it doesn't have (folders, the archive, the kinds it doesn't keep) get a sentence
+// saying so, not "Nothing matches". not: the types /api/info says aren't kept there.
+const NOT_KEPT = { code: ["Code renders", ["code"]], motion: ["Animations", ["animation", "motion"]] };
+export function notHereSay(q, { hosted = false, not = [] } = {}) {
+  const words = fold(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4);
+  if (!hosted || !words.length) return "";
+  if (words.some((w) => "folders".startsWith(w) || w.startsWith("folder") || "archived".startsWith(w) || w.startsWith("archiv"))) return "Folders and the archive aren't on the hosted site yet.";
+  for (const t of not) {
+    const [what, names] = NOT_KEPT[t] || [];
+    if (what && words.some((w) => names.some((n) => n.startsWith(w) || w.startsWith(n)))) return `${what} work in OpenRender on your own computer. The hosted site doesn't keep them yet.`;
+  }
+  return "";
 }
 
 // The types that can be made, as rows; ui.newItems adds the kinds a type comes in, where there is one.
@@ -65,12 +101,13 @@ let D = null;
 export function open(ctx = {}) {
   if (D) { D.querySelector("input").select(); return; }
   css();
-  const S = { q: "", items: [], folders: [], found: null, rows: [], at: 0, places: [], loaded: false };
+  const S = { q: "", items: [], folders: [], found: null, rows: [], at: 0, places: [], loaded: false, hosted: false, not: [] };
   const asker = createAsker();
   // Where the person was: the focus, and in a doc the caret too, so closing puts them back to go on typing there.
   const back = document.activeElement, sel = globalThis.getSelection?.(), was = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
   const d = D = document.createElement("dialog");
   d.className = "palette";
+  if (alone) d.dataset.theme = "light";
   d.setAttribute("aria-label", "Search every render");
   d.innerHTML = `<div class="pal-top"><span class="ic">${icon("search", 18)}</span>
       <input type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search every render, or make a new one" placeholder="Search every render, or make a new one" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
@@ -98,7 +135,7 @@ export function open(ctx = {}) {
     }
     if (r.kind === "hit") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1">${hitHtml(r.h)}</a>`;
     if (r.kind === "go") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1"><span class="ic">${icon(r.icon, 16)}</span><span class="pal-title">${esc(r.label)}</span>${r.note ? `<span class="pal-note">${esc(r.note)}</span>` : ""}</a>`;
-    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">${esc(/^(Import|With) /.test(r.label) ? r.label.replace(/^With /, "New with ") : `New ${r.label.toLowerCase()}`)}</span></button>`;
+    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">${esc(newName(r.label))}</span></button>`;
   };
 
   // keep: the row stays the one picked (an answer came in under it), else the first.
@@ -111,8 +148,13 @@ export function open(ctx = {}) {
     if (S.at < 0) S.at = first;
     list.innerHTML = S.rows.map(rowHtml).join("");
     const none = S.q.trim() && !S.rows.some((r) => r.kind === "render");
-    say.textContent = !none ? (S.q.trim() && S.found?.total > S.found?.results.length ? `The best ${S.found.results.length} of ${S.found.total}. One more word narrows it down.` : "") : S.found?.failed ? "Couldn't search just now. Try again." : !S.found ? "Searching…"
-      : S.found.unread ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing matches “${S.q.trim()}”. Try another word.`;
+    const f = S.found, older = f?.unread ? `${f.unread} older render${f.unread === 1 ? "" : "s"}` : "", going = older && !f.stuck;
+    say.textContent = !none ? (!S.q.trim() || !f ? "" : going ? `Looking in ${older}…` : f.total > f.results.length ? `The best ${f.results.length} of ${f.total}. One more word narrows it down.`
+      : older ? `${older[0].toUpperCase()}${older.slice(1)} ${f.unread === 1 ? "wasn't" : "weren't"} searched. One more word narrows it down.` : "")
+      : f?.failed ? "Couldn't search just now. Try again." : !f ? "Searching…" : going ? `Nothing found yet for “${S.q.trim()}”. Looking in ${older}…`
+      : older ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing matches “${S.q.trim()}”. Try another word.`;
+    const away = S.q.trim() && f && !going ? notHereSay(S.q, S) : "";
+    if (away && (none || !say.textContent)) say.textContent = away;
     point(false);
   }
   const settled = () => (S.q.trim() ? !!S.found : S.loaded);
@@ -124,7 +166,8 @@ export function open(ctx = {}) {
   }
   function move(by) {
     const can = S.rows.map((r, i) => (r.head ? -1 : i)).filter((i) => i >= 0);
-    if (!can.length) return;
+    // Pressed while the list is still empty: kept, and done once the answer is in, like Return.
+    if (!can.length) { if (!settled()) S.ahead = (S.ahead || 0) + by; return; }
     S.at = can[(can.indexOf(S.at) + by + can.length) % can.length];
     point();
   }
@@ -132,13 +175,17 @@ export function open(ctx = {}) {
     S.q = input.value;
     S.found = null;
     S.enter = false;
+    S.ahead = 0;
     draw();
     list.scrollTop = 0;
     if (!S.q.trim()) { asker.stop(); return; }
-    const r = await asker.ask(S.q, 20);
+    const r = await asker.ask(S.q, 20, {}, (fuller) => { if (D === d) { S.found = fuller; draw({ keep: S.moved }); } });
     if (!r || D !== d) return;
     S.found = r;
+    const ahead = S.ahead;
+    S.ahead = 0;
     draw({ keep: S.moved });
+    if (ahead) move(ahead);
     if (S.enter && S.rows[S.at]) pick(S.rows[S.at]);
   }
 
@@ -201,7 +248,8 @@ export function open(ctx = {}) {
   if (ctx.typed) { input.value = ctx.typed; typed(); }          // typed while the palette was on its way (palette-key.js)
   api.list().then((items) => { S.items = items; S.loaded = true; if (D === d) draw({ keep: S.moved }); }).catch(() => {});
   fetch("/api/info").then((r) => r.json()).then((i) => {
-    if (i.not) { ui.leaveOut?.(i.not); news = newRows(make); }
+    if (i.not) { ui.leaveOut?.(i.not); news = newRows(make); S.not = i.not; }
+    S.hosted = !!i.hosted;
     const home = i.hosted ? i.home || "/renders" : "/";
     S.places = [{ kind: "go", icon: "layers", label: i.hosted ? "Your renders" : "Renders", url: home }, ...(i.hosted ? [] : [{ kind: "go", icon: "archive", label: "Archive", url: "/?archive" }]), { kind: "go", icon: "trash", label: "Trash", url: "/trash" }];
     if (D === d) draw({ keep: S.moved });

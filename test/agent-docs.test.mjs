@@ -375,7 +375,7 @@ test("two placeholders that say the same: told apart by their heading, and the e
   // Nothing tells them apart: the first.
   const same = "## Costs\n\n[[pending: A]]\n\n[[pending: A]]\n";
   assert.equal(applyEdits(same, [{ fill: "A", markdown: "One." }]), "## Costs\n\nOne.\n\n[[pending: A]]\n");
-  assert.equal(DOC_TOOLS.find((t) => t.name === "edit_doc").inputSchema.properties.edits.items.properties.under.type, "string");
+  assert.equal(DOC_TOOLS.find((t) => t.name === "edit_doc").reads.edits.items.properties.under.type, "string");
 });
 
 test("a find that an earlier edit of the same call put there twice, or took away, says so", () => {

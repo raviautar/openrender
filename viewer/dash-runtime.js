@@ -1600,11 +1600,87 @@
     if (go) [...els][0]?.scrollIntoView({ block: "center" });
     agentT = setTimeout(() => { for (const el of document.querySelectorAll(".oa-agent")) el.classList.remove("oa-agent"); }, ms);
   }
+  // ---- a comment on an area: a rectangle drawn over the page, kept on the part with an id it lies on (or the page), in
+  // shares of that part's box, with the words inside it for whoever reads the comment.
+  const partOf = (t) => (t === "page" ? document.getElementById("dash-root") : t ? document.getElementById(t) : null);
+  function areaMode() {
+    if (document.querySelector(".oa-area-layer")) return;
+    select(null, { quiet: true });
+    const layer = document.createElement("div"), box = document.createElement("div");
+    layer.className = "oa-ui oa-area-layer"; box.className = "oa-ui oa-area";
+    layer.setAttribute("aria-label", "Drag over what the comment is about. Escape to stop.");
+    document.body.append(layer);
+    let x0 = 0, y0 = 0, id = null;
+    const end = (keep = false) => { layer.remove(); if (!keep) box.remove(); removeEventListener("keydown", esc, true); };
+    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); end(); post({ t: "area-off" }); } };
+    addEventListener("keydown", esc, true);
+    layer.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      e.preventDefault(); id = e.pointerId; x0 = e.clientX; y0 = e.clientY;
+      try { layer.setPointerCapture(id); } catch {}
+      document.body.append(box);
+      Object.assign(box.style, { left: x0 + "px", top: y0 + "px", width: "0px", height: "0px" });
+    });
+    layer.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== id) return;
+      Object.assign(box.style, { left: Math.min(x0, e.clientX) + "px", top: Math.min(y0, e.clientY) + "px", width: Math.abs(e.clientX - x0) + "px", height: Math.abs(e.clientY - y0) + "px" });
+    });
+    const up = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      const r = { x: Math.min(x0, e.clientX), y: Math.min(y0, e.clientY), w: Math.abs(e.clientX - x0), h: Math.abs(e.clientY - y0) };
+      const ok = e.type !== "pointercancel" && r.w >= 8 && r.h >= 8;
+      end(ok);
+      if (!ok) { post({ t: "area-off" }); return; }
+      // it stays on the page while the comment is written, where it is when the page scrolls
+      for (const d of document.querySelectorAll(".oa-area.draft")) if (d !== box) d.remove();
+      box.classList.add("draft");
+      Object.assign(box.style, { position: "absolute", left: r.x + window.scrollX + "px", top: r.y + window.scrollY + "px" });
+      post({ t: "area", info: areaInfo(r) });
+    };
+    layer.addEventListener("pointerup", up);
+    layer.addEventListener("pointercancel", up);
+  }
+  // r in the frame's window: the smallest part with an id that holds most of it, the rectangle in its shares, the words in it
+  function areaInfo(r) {
+    const root = document.getElementById("dash-root"), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    let part = null;
+    for (const el of document.elementsFromPoint(cx, cy)) {
+      if (el.closest(".oa-ui")) continue;
+      for (let n = el; n && n !== root && root?.contains(n); n = n.parentElement) {
+        if (!n.id) continue;
+        const b = n.getBoundingClientRect(), over = Math.max(0, Math.min(b.right, r.x + r.w) - Math.max(b.left, r.x)) * Math.max(0, Math.min(b.bottom, r.y + r.h) - Math.max(b.top, r.y));
+        if (over >= 0.6 * r.w * r.h) { part = n; break; }
+      }
+      if (part) break;
+    }
+    const on = part || root, b = on.getBoundingClientRect(), W = Math.max(1, b.width), H = Math.max(1, b.height);
+    const area = { x: (r.x - b.left) / W, y: (r.y - b.top) / H, w: r.w / W, h: r.h / H };
+    const words = [], walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n && words.length < 40; n = walker.nextNode()) {
+      const t = n.textContent.replace(/\s+/g, " ").trim();
+      if (!t || n.parentElement?.closest(".oa-ui, script, style")) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n);
+      const q = rg.getBoundingClientRect();
+      if (q.width && q.left + q.width / 2 >= r.x && q.left + q.width / 2 <= r.x + r.w && q.top + q.height / 2 >= r.y && q.top + q.height / 2 <= r.y + r.h) words.push(t);
+    }
+    return { elId: part ? part.id : "page", area, shown: words.join(" · ").slice(0, 200), rect: r };
+  }
+  // The box of a comment's area on the page, or null.
+  function areaBox(t) {
+    const el = partOf(t.el);
+    if (!el || !t.area) return null;
+    const b = el.getBoundingClientRect();
+    return { left: b.left + window.scrollX + t.area.x * b.width, top: b.top + window.scrollY + t.area.y * b.height, width: t.area.w * b.width, height: t.area.h * b.height };
+  }
+  let shownArea = null;
   function threadMarks(list) {
-    for (const el of document.querySelectorAll(".oa-pin")) el.remove();
+    for (const el of document.querySelectorAll(".oa-pin, .oa-area.kept")) el.remove();
     for (const t of list || []) {
-      const el = t.el ? document.getElementById(t.el) : null;
+      const el = t.area ? partOf(t.el) : t.el ? document.getElementById(t.el) : null;
       if (!el) continue;
+      const ab = t.area ? areaBox(t) : null;
+      if (ab && t.id === shownArea) { const o = document.createElement("div"); o.className = "oa-ui oa-area kept"; Object.assign(o.style, { position: "absolute", left: ab.left + "px", top: ab.top + "px", width: ab.width + "px", height: ab.height + "px" }); document.body.append(o); }
       const pin = document.createElement("button");
       pin.type = "button";
       pin.className = "oa-ui oa-pin" + (t.agent ? " agent" : "");
@@ -1613,6 +1689,7 @@
       pin.innerHTML = svgI("comment");
       pin.addEventListener("click", (e) => { e.stopPropagation(); post({ t: "openthread", id: t.id, ...(e.detail ? {} : { key: true }) }); });
       document.body.append(pin);
+      if (ab) { Object.assign(pin.style, { left: `${ab.left + ab.width - 12}px`, top: `${ab.top - 10}px` }); continue; }
       const r = el.getBoundingClientRect();
       Object.assign(pin.style, { left: `${r.right + window.scrollX - 12}px`, top: `${r.top + window.scrollY - 10}px` });
     }
@@ -1649,6 +1726,8 @@
       case "agent": agentMarks(m); break;
       case "show-off": { const el = document.querySelector(`[data-oa-wrong="${Number(m.k)}"]`); if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "threads": pins = m.list || []; threadMarks(pins); break;
+      case "area-mode": areaMode(); break;
+      case "show-area": { for (const d of document.querySelectorAll(".oa-area.draft")) d.remove(); shownArea = m.id || null; threadMarks(pins); const t = pins.find((x) => x.id === shownArea), ab = t && areaBox(t); if (ab) window.scrollTo({ top: Math.max(0, ab.top - innerHeight / 3), behavior: "instant" }); break; }
       case "print": printOn(Number(m.tall) || 0); break;
       // what the page shows, for Turn into (viewer/dash-take.js, put in only then)
       case "take": window.__oaTake?.(busy).then((page) => post({ t: "taken", page }), (e) => post({ t: "taken", error: String(e && e.message || e) })); break;

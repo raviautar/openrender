@@ -81,9 +81,18 @@ test("what agents are told is so, and nothing is offered that is always refused"
   const list = (await ask("tools/list")).tools.map((x) => x.name), { instructions } = await ask("initialize");
   // Nothing that works only on the person's own computer is in the texts, and nothing is left over of what was taken out of them.
   const { tools } = await ask("tools/list"), texts = JSON.stringify(tools);
-  assert.doesNotMatch(texts, /motion|animation|create_code|import_|Mermaid diagram|MP4|Without id: the one|user's default/);
-  assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system"]);
-  for (const no of ["import_file", "import_doc", "import_sheet", "get_motion", "edit_motion", "write_motion", "import_design", "import_deck", "sync_design_system", "set_default_design_system", "open_url", "create_code"]) { assert.ok(!list.includes(no), no); assert.ok((await call(mcp, ctx, no, {})).error, no); }
+  assert.doesNotMatch(texts, /motion|animation|create_code|import_(?!file)|Mermaid diagram|MP4|Without id: the one|user's default|on this computer/);
+  assert.deepEqual(tools.find((x) => x.name === "create_artifact").inputSchema.properties.type.enum, ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system"]);
+  for (const no of ["get_motion", "edit_motion", "write_motion", "sync_design_system", "set_default_design_system", "open_url", "create_code", "get_render_storage"]) {
+    assert.ok(!list.includes(no), no);
+    // Said in a sentence an agent can pass on, not "unknown tool": it may know the tool from OpenRender on a computer.
+    const r = await call(mcp, ctx, no, {});
+    assert.ok(r.error, no);
+    assert.match(r.text, /^[A-Z].* works? in OpenRender on (your|their) own computer\. [^]*\.$/, `${no}: ${r.text}`);
+  }
+  for (const no of ["list_folders", "edit_folder"]) assert.deepEqual(await call(mcp, ctx, no, { name: "Work" }), { error: true, text: "Folders and the archive aren't on the hosted site yet." });
+  assert.deepEqual(await call(mcp, ctx, "list_artifacts", { archived: true }), { error: true, text: "Folders and the archive aren't on the hosted site yet." });
+  assert.match((await call(mcp, ctx, "no_such_tool", {})).text, /unknown tool/);
   for (const [, name] of instructions.matchAll(/\b([a-z]+_[a-z_]+)\b/g)) assert.ok(list.includes(name), `${name} is named and there`);
   // base: refused without it, taken with the one that was read, though nothing is remembered in between.
   const id = await ann.doc("Notes", "One.\n"), read = await call(mcp, ctx, "get_doc", { id }), base = /base: (\S+)/.exec(read.text)[1];
@@ -102,6 +111,37 @@ const agent = (t, opts) => {
   const call = async (name, args) => { const r = await raw(name, args), text = r.content.find((c) => c.type === "text").text; assert.ok(!r.isError, text); try { return JSON.parse(text); } catch { return text; } };
   return { rpc, raw, call };
 };
+
+test("hosted: a file comes in with the call: a CSV or an Excel file into a sheet, Markdown into a doc; a path is refused with how", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), mcp = createMcp({ host: w.host(), repoRoot: ROOT, siteUrl: "https://site.example" }), ctx = { ...ann.ctx, agent: { name: "Claude", session: "b".repeat(16) } };
+  const { tools } = (await mcp.handle({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, ctx)).json.result, it = tools.find((x) => x.name === "import_file");
+  assert.ok(it && !it.inputSchema.properties.path && it.inputSchema.properties.content && it.inputSchema.properties.base64, "offered without path");
+  const csv = "Region,Units\nNorth,12\nSouth,7\n";
+  const made = await call(mcp, ctx, "import_file", { name: "units.csv", content: csv, title: "Units" });
+  assert.ok(!made.error, made.text);
+  const id = /\/a\/([\w-]{12})/.exec(made.text)[1];
+  assert.match(made.text, /^Made the sheet "Units" \(\w+\) from units\.csv, 3 rows/);
+  const read = await call(mcp, ctx, "get_sheet", { id });
+  assert.match(read.text, /North[^]*12[^]*South[^]*7/);
+  // An Excel file as bytes, into the same sheet as a tab of its own.
+  const xlsx = (await ann.call("GET", `/api/artifacts/${id}/sheet/export?format=xlsx`)).body;
+  assert.ok(Buffer.isBuffer(xlsx) && xlsx.length > 100, `an .xlsx to send: ${JSON.stringify(xlsx).slice(0, 200)}`);
+  const more = await call(mcp, ctx, "import_file", { name: "units.xlsx", base64: xlsx.toString("base64"), id });
+  assert.ok(!more.error, more.text);
+  assert.match(more.text, /^Added to "Units"/);
+  const doc = await call(mcp, ctx, "import_file", { name: "plan.md", content: "# The plan\n\nBake on Friday.\n" });
+  assert.ok(!doc.error, doc.text);
+  assert.match(doc.text, /^Made the doc "The plan"/);
+  for (const [args, said] of [[{ path: "/Users/someone/units.csv" }, /can't be read from here: send it in the call, as content [^]* or base64 [^]*with name/], [{ content: csv }, /name is the file's name with its ending/],
+    [{ name: "units.csv", content: csv, base64: "AAAA" }, /not both/], [{ name: "a.png", base64: "AAAA" }, /takes \.pptx, \.md, \.xlsx/]]) {
+    const r = await call(mcp, ctx, "import_file", args);
+    assert.ok(r.error, JSON.stringify(args));
+    assert.match(r.text, said);
+  }
+  // The old names still work, the same way.
+  const old = await call(mcp, ctx, "import_sheet", { name: "u.tsv", content: "a\tb\n1\t2\n" });
+  assert.ok(!old.error, old.text);
+});
 
 test("hosted: nothing is remembered between calls, so the tools ask for the base, and a write without it is told how", async (t) => {
   const { rpc, raw, call } = agent(t);

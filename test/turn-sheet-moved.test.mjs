@@ -132,7 +132,7 @@ for (const [kind, values, want] of [["a number beside its label", [["Target", 20
   });
 }
 
-test("a label that is gone, or stands in two places: said, and no number", async () => {
+test("a label that is gone, or stands in two places as near: said, and no number", async () => {
   let m = loose([["Target", 2000]]);
   m.then(set("F10", [["Goal"]]));
   let r = await m.read();
@@ -141,11 +141,16 @@ test("a label that is gone, or stands in two places: said, and no number", async
   m = loose([["Target", 2000]]);
   m.then(set("F20", [["Target", 900]]));
   assert.equal(said(await m.read()), "Target|2000", "the one that stayed where it was");
+  // a row put in above: the one nearest to where it was is it
   m.then(row(1));
+  assert.equal(said(await m.read()), "Target|2000", "the one a row put in above moved");
+  // two as near: asked about, by their rows
+  m = loose([["Target", 2000]]);
+  m.then(set("F8", [["Target", 900]]), row(1));
   r = await m.read();
   assert.equal(r.status, "error");
   assert.deepEqual(r.rows, []);
-  assert.match(r.message, /“Target” stands in 2 places/);
+  assert.match(r.message, /“Target” is in rows 9 and 11 of “.*” now, both one row from row 10 where this dashboard found it, so it can't tell which one to show\. Tell your agent which row is right/);
   // the name of a column that has no number beside it is no second place
   m = loose([["Target", 2000]]);
   m.then(set("J1", [["Target", "Month"], ["a", "b"]]), row(1));
@@ -185,4 +190,26 @@ test("a source with columns or until written wrong is refused", () => {
   assert.throws(() => put({ until: "end" }), /source\.until is "gap"/);
   assert.throws(() => put({ labels: ["Target"] }), /source\.labels needs range/);
   put({ columns: ["Region"], until: "gap" });
+});
+
+test("a block read until its gap goes on being found when it becomes a table, is renamed, grows and is plain cells again", async () => {
+  const id = app.store.create({ type: "sheet", title: "Book" }).id;
+  app.sheets.ops(id, [set("A1", [["Sales of the half year"]]), set("A4", [...V, ["East", "C", 50]]), set("A9", [["Region", "Rep"], ["North", "Ana"]])]);
+  const d = turn.turnInto(id, "data").id, [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.columns && x.source.range?.startsWith("A4"));
+  assert.equal(source.until, "gap");
+  const read = () => app.dash.run(d, key), then = (...ops) => app.sheets.ops(id, ops), want = [...ROWS, ["East", "C", 50]];
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "table.add", range: "A4:C7", name: "Sales" });
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "table.update", table: "Sales", name: "Sales_H1" });
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "rows.insert", at: 6, count: 1 }, set("A6", [["West", "D", 70]]));
+  assert.deepEqual(cells(await read()), [ROWS[0], ["West", "D", 70], ROWS[1], ["East", "C", 50]]);
+  then({ op: "table.remove", table: "Sales_H1" });
+  assert.deepEqual(cells(await read()), [ROWS[0], ["West", "D", 70], ROWS[1], ["East", "C", 50]]);
+  // a source that had rows and has none: said in words, not only dashes
+  then({ op: "cells.clear", range: "A5:C8" });
+  const r = await read();
+  assert.equal(r.rows.length, 0);
+  assert.match(r.message, /A4:C\d+ of “Sheet1” gives no rows under “Region”, “Shop”, “Sales” now, where it gave 4 before: the cells may have moved, been emptied or had their names changed/);
 });

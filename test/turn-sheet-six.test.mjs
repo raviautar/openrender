@@ -1,0 +1,107 @@
+// Six made-up sheets a person might make into a dashboard, read as by someone with a minute: every sentence and number
+// the page writes by itself, as it should be. A wrong sentence (one order called the best day, grades added up, a
+// reorder level added up) shows here first. The page's own check passes in each.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import { makeWindow } from "./fake-dom.mjs";
+import { loadFrame } from "./dash-ears.mjs";
+import { makeTurnInto } from "../lib/turn-into.mjs";
+import { MESSY_OPS } from "./messy-sales.mjs";
+
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+let srv, T, app;
+before(async () => { srv = await startServer({ watch: false }); app = srv.app; T = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
+after(async () => { await srv?.stop(); });
+
+async function read({ title, rows, f = {}, ops = null }) {
+  const id = app.store.create({ type: "sheet", title }).id;
+  app.sheets.ops(id, ops || [{ op: "cells.set", at: "A1", values: rows }, ...Object.entries(f).map(([range, fmt]) => ({ op: "cells.format", range, fmt }))]);
+  const made = T.turnInto(id, "data"), d = app.dash.read(made.id), html = d.files["index.html"];
+  const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params: {}, user: "you", theme: "light", mode: "select", scripts: [] } });
+  loadFrame(dom);
+  for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? d.files[src] : text);
+  await tick();
+  const results = {};
+  for (const k of Object.keys(d.datasets)) results[k] = await app.dash.run(made.id, k);
+  const from = dom.posted.length;
+  dom.win.send({ t: "data", results });
+  const report = () => dom.posted.slice(from).filter((m) => m.t === "report" && m.check).at(-1);
+  for (const end = Date.now() + 20000; !report() && Date.now() < end;) await tick();
+  await tick(60);
+  assert.equal(report()?.check.state, "passed", JSON.stringify(report()?.check.page));
+  const said = (e) => e.textContent.replace(/\s+/g, " ").trim(), all = (s) => [...dom.document.querySelectorAll(s)];
+  return {
+    lede: all("#lede").map(said)[0], tiles: all(".tiles section").map(said),
+    charts: all('[data-draw^="chart"]').map((e) => e.querySelector("svg")?.getAttribute("aria-label") || said(e)),
+    first: all("tbody[data-draw]").map((b) => b.children[0]?.children.map((c) => c.textContent).join("|"))[0],
+    notes: all(".note").map(said),
+  };
+}
+const day = (s) => { const [y, m, d] = s.split("-").map(Number); return (Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5; };
+
+test("sales: orders on single days are added up by month, the last month says up to which day, and the rows keep their days", async () => {
+  const D = ["2026-01-04", "2026-01-09", "2026-01-15", "2026-01-22", "2026-01-29", "2026-02-03", "2026-02-10", "2026-02-14", "2026-02-21", "2026-02-27", "2026-03-03", "2026-03-08", "2026-03-14", "2026-03-20", "2026-03-26"];
+  const A = [120, 45, 310, 80, 95, 640, 55, 130, 75, 210, 385, 25, 160, 12.5, 45];
+  const rows = [["Order", "Date", "Region", "Product", "Amount"], ...D.map((d, i) => [`S-${1001 + i}`, day(d), ["North", "South", "East"][i % 3], ["Chair", "Lamp", "Table", "Vase"][i % 4], A[i]])];
+  const p = await read({ title: "Shop orders", rows, f: { "B2:B16": "dd-mm-yyyy", "E2:E16": "€#,##0.00" } });
+  // by hand: January 650, February 1,110, March 627.50; 627.50 is 43% under 1,110
+  assert.equal(p.lede, "Amount comes to €2,387.50 in all. The highest is Feb 2026, with €1,110.");
+  assert.deepEqual(p.tiles, ["Amount, total €2,387.50 Mar 2026, up to 26-03-2026: €627.50, 43% down on Feb 2026"]);
+  assert.deepEqual(p.charts, ["Stacked bar chart: Amount by month, for each Region. North, South and East by Month. Together: highest €1,110 (Feb 2026), lowest and last €627.5 (Mar 2026). Jan 2026: North €200, South €140 and East €310; Feb 2026: North €265, South €130 and East €715; Mar 2026: North €160, South €397.5 and East €70."]);
+  assert.equal(p.first, "S-1001|04-01-2026|North|Chair|€120");
+});
+
+test("hours: a few entries a day, within one month, stay by day; a last day with only one entry so far is not compared", async () => {
+  const D = ["2026-03-02", "2026-03-02", "2026-03-03", "2026-03-03", "2026-03-04", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-06", "2026-03-09", "2026-03-09", "2026-03-10"];
+  const N = ["Ada", "Ben", "Ada", "Cleo", "Ben", "Cleo", "Ada", "Ben", "Cleo", "Ada", "Ben", "Cleo"], P = ["Website", "Audit", "Website", "Website", "Audit", "Training", "Audit", "Website", "Training", "Website", "Audit", "Website"], H = [7.5, 6, 8, 4, 7, 3.5, 6.5, 8, 5, 7, 6, 8];
+  const p = await read({ title: "Team hours", rows: [["Name", "Date", "Project", "Hours"], ...D.map((d, i) => [N[i], day(d), P[i], H[i]])], f: { "B2:B13": "dd-mm-yyyy" } });
+  assert.equal(p.lede, "Hours comes to 76.5 in all. The highest is 02-03-2026, with 13.5.");
+  // by hand: 09-03 is 7 + 6 = 13, 06-03 is 8 + 5 = 13; 10-03 has one row where the days before have two
+  assert.deepEqual(p.tiles, ["Hours, total 76.5 09-03-2026: 13, the same as 06-03-2026; 10-03-2026 left out, with only 1 row"]);
+  assert.match(p.charts[0], /^Stacked bar chart: Hours by Date, for each Name\. Ada, Ben and Cleo by Date, 7 bars\. Together: highest 13\.5 \(02-03-2026\), lowest 6\.5 \(05-03-2026\)/);
+});
+
+test("budget: the headline is how far over the budget it went, and where most; the total row left out", async () => {
+  const p = await read({ title: "Home budget 2026", rows: [["Category", "Budget", "Spent"], ["Rent", 1200, 1200], ["Groceries", 450, 512.4], ["Transport", 150, 98], ["Fun", 200, 260], ["Savings", 300, 300], ["Total", "=SUM(B2:B6)", "=SUM(C2:C6)"]], f: { "B2:C7": "€#,##0.00" } });
+  // by hand: 2,370.40 - 2,300 = 70.40 over; Groceries 512.40 - 450 = 62.40, Fun 260 - 200 = 60
+  assert.equal(p.lede, "Spent comes to €2,370.40, €70.40 over the budget of €2,300. Most over: Groceries, by €62.40.");
+  assert.deepEqual(p.tiles, ["Budget, total €2,300 Highest: Rent, 52% of it", "Spent, total €2,370.40 Highest: Rent, 51% of it"]);
+  assert.deepEqual(p.charts, ["Bar chart: Budget and Spent by Category. Rent: Budget €1,200 and Spent €1,200; Groceries: Budget €450 and Spent €512.4; Transport: Budget €150 and Spent €98; Fun: Budget €200 and Spent €260; Savings: Budget €300 and Spent €300."]);
+});
+
+test("survey: a score is averaged, by age group, its Yes and No counted, and respondent numbers are no figure", async () => {
+  const R = [[1, "18-29", 4, "Yes"], [2, "30-44", 5, "Yes"], [3, "18-29", 3, "No"], [4, "45+", 4, "Yes"], [5, "30-44", 2, "No"], [6, "45+", 5, "Yes"], [7, "18-29", 4, "Yes"], [8, "30-44", 3, "Yes"], [9, "45+", 1, "No"], [10, "18-29", 5, "Yes"]];
+  const p = await read({ title: "Workshop survey", rows: [["Respondent", "Age group", "Score", "Recommend"], ...R] });
+  assert.equal(p.lede, "Score is 3.6 on average. The highest is 18-29, with 4.");
+  assert.deepEqual(p.tiles, ["Score, average 3.6 Highest: 18-29, 4", "Recommend: Yes 7 of 10 70% answered Yes"]);
+  assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Score by Age group. 18-29: 4; 30-44: 3.333; 45+: 3.333."]);
+});
+
+test("stock: a reorder level is never added up, and stands beside the stock it is for", async () => {
+  const p = await read({ title: "Stock list", rows: [["Item", "SKU", "In stock", "Reorder at", "Unit price"], ["Paper A4", "P-100", 40, 20, 4.5], ["Pens blue", "P-210", 8, 25, 0.8], ["Stapler", "S-300", 12, 5, 7.95], ["Toner", "T-410", 2, 3, 59], ["Folders", "F-120", 150, 50, 0.35], ["Tape", "T-115", 0, 10, 1.2]], f: { "E2:E7": "€#,##0.00" } });
+  assert.equal(p.lede, "In stock comes to 212 in all. The highest is Folders, with 150.");
+  assert.deepEqual(p.tiles, ["In stock, total 212 Highest: Folders, 71% of it", "Unit price, average €12.30 Highest: Toner, €59"]);
+  assert.equal(p.charts[0], "Bar chart: In stock and Reorder at by Item. Paper A4: In stock 40 and Reorder at 20; Pens blue: In stock 8 and Reorder at 25; Stapler: In stock 12 and Reorder at 5; Toner: In stock 2 and Reorder at 3; Folders: In stock 150 and Reorder at 50; Tape: In stock 0 and Reorder at 10.");
+});
+
+test("grades: marks out of ten for each subject are averaged, never added up into a share", async () => {
+  const p = await read({ title: "Class 3B grades", rows: [["Student", "Maths", "English", "Science"], ["Ava", 7.5, 8, 6.5], ["Noah", 5.5, 6, 7], ["Mila", 9, 7.5, 8.5], ["Liam", 4.5, 6.5, 5], ["Zoe", 8, 9, 7.5], ["Finn", 6, 5.5, 6]] });
+  // by hand: Maths 40.5 / 6 = 6.75, English 42.5 / 6 = 7.08, Science 40.5 / 6 = 6.75
+  assert.equal(p.lede, "Maths is 6.75 on average. The highest is Mila, with 9.");
+  assert.deepEqual(p.tiles, ["Maths, average 6.75 Highest: Mila, 9", "English, average 7.08 Highest: Zoe, 9", "Science, average 6.75 Highest: Mila, 8.5"]);
+});
+
+test("a messy export: every month from the one names row, subtotals and the TOTAL left out and said, \"north\" in North, a day typed as text in its month", async () => {
+  const p = await read({ title: "regional-sales-H1", ops: MESSY_OPS });
+  // by hand: Jan 179,600, Feb 182,700, Mar 177,760 (with 28-03-2026), Apr 177,940, May 176,860, Jun 178,000
+  assert.equal(p.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
+  assert.deepEqual(p.tiles, ["Sales, total €1,072,860 Jun 2026, up to 6/28/2026: €178,000, 0.6% up on May 2026", "Target, total €1,116,000 Jun 2026, up to 6/28/2026: €186,000, the same as May 2026"]);
+  assert.match(p.charts[0], /^Stacked bar chart: Sales by month, for each Region\. North, South, East and West by Calendar month, Jan 2026 to Jun 2026, 6 points\. Together: highest €182,700 \(Feb 2026\), lowest €176,860 \(May 2026\)/);
+  assert.ok(!p.charts.join(" ").includes("No month"));
+  assert.match(p.notes.join(" "), /“Q1 subtotal”, “Q2 subtotal” and “TOTAL” add up the rows above them and are left out, so nothing is counted twice\./);
+  // with a chart of the sheet that adds the rows up by month (Quick chart makes one): the same six months, not 24 points
+  const q = await read({ title: "regional-sales-H1", ops: [...MESSY_OPS, { op: "chart.add", type: "line", range: "A4:A32,D4:D32", group: "month", title: "Sales by month" }] });
+  assert.equal(q.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
+  assert.equal(q.charts[0], "Line chart: Sales by month. Sales by Calendar month. Highest €182,700 (Feb 2026), lowest €176,860 (May 2026), last €178,000 (Jun 2026). Jan 2026: €179,600; Feb 2026: €182,700; Mar 2026: €177,760; Apr 2026: €177,940; May 2026: €176,860; Jun 2026: €178,000.");
+});

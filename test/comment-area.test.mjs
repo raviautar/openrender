@@ -243,4 +243,14 @@ test("the comment tool: a drag comments on the area with its outline shown, the 
   assert.deepEqual(at(), [550, 120, 140, 100], "and while the mouse is on its pin");
   fire(document.querySelector('.pin[data-thread="t1"]'), "pointerleave", { bubbles: false });
   assert.equal(at(), null);
+  // A new area whose box is closed empty: the box goes, and its outline with it. So does a discarded draft's.
+  C.setMode(true);
+  fire(stage, "pointerdown", { clientX: 300, clientY: 300 });
+  fire(stage, "pointermove", { clientX: 380, clientY: 360 });
+  fire(stage, "pointerup", { clientX: 380, clientY: 360 });
+  assert.deepEqual(at(), [300, 300, 80, 60]);
+  fire(document.querySelector(".c-card textarea"), "keydown", { key: "Escape" });
+  assert.equal(document.querySelector(".c-card textarea"), null, "the empty box is gone");
+  assert.equal(at(), null, "and its outline");
+  C.setMode(false);
 });

@@ -88,3 +88,42 @@ test("a doc into slides: its charts are drawn with their numbers in the notes, i
   assert.match(bare.slides.find((s) => /<h2[^>]*>How</.test(s.html)).html, /A --(&gt;|>) B/);
   assert.match(bare.r.left[1], /^the drawing of a diagram, “.*”: the slide has its code$/);
 });
+
+test("a doc into slides: its words cut to points, a list in a sentence a point each, the whole text in the notes, as large as the fullest slide lets them be", () => {
+  const md = [
+    "# Corner shop", "",
+    "## Why", "", "The first shop sells out by noon. Half the queue walks twenty minutes. A second shop cuts that to five.", "",
+    "## Costs", "", "Rent 2,400, two bakers 9,800, flour and the rest 8,600, power 900. Fit-out once: 48,000.", "",
+    "## Before you come", "", "If you cannot come, tell us by six the day before, so we can find someone else. Park on Mill Lane, not in front of the doors, because the van needs the space.", "",
+    "## Ask", "", "A yes from the partners by Friday, and a loan for the fit-out.", "",
+  ].join("\n");
+  const { r, slides } = deckOfDoc(md);
+  const pts = (s) => [...s.html.matchAll(/<p class="t-lead oa-bullet"[^>]*>(.*?)<\/p>/g)].map((m) => m[1]);
+  const at = (name) => slides.find((s) => s.html.includes(`>${name}</h2>`));
+  assert.deepEqual(pts(at("Why")), ["The first shop sells out by noon", "Half the queue walks twenty minutes", "A second shop cuts that to five"]);
+  assert.deepEqual(pts(at("Costs")), ["Rent 2,400", "Two bakers 9,800", "Flour and the rest 8,600", "Power 900", "Fit-out once: 48,000"]);
+  // Clauses are no list: each sentence stays one point.
+  assert.deepEqual(pts(at("Before you come")), ["If you cannot come, tell us by six the day before, so we can find someone else", "Park on Mill Lane, not in front of the doors, because the van needs the space"]);
+  // One sentence reads as it is.
+  assert.match(at("Ask").html, /<p class="t-lead"[^>]*>A yes from the partners by Friday, and a loan for the fit-out\.<\/p>/);
+  // The whole text is in each slide's notes, and the agent hears so.
+  assert.equal(at("Costs").notes, "Rent 2,400, two bakers 9,800, flour and the rest 8,600, power 900. Fit-out once: 48,000.");
+  assert.equal(at("Why").notes, "The first shop sells out by noon. Half the queue walks twenty minutes. A second shop cuts that to five.");
+  assert.ok(r.left.some((t) => /cut to points: each slide's speaker notes have the whole text/.test(t)));
+  // One size on every slide of points, larger than a paragraph's.
+  const sizes = new Set(slides.slice(1).map((s) => /font-size: (\d+)px/.exec(s.html)?.[1]));
+  assert.deepEqual([...sizes], ["56"]);
+});
+
+test("a doc into slides: a table stays whole on one slide, larger when short and in smaller print when long", () => {
+  const row = (i) => `| Item ${i} | ${i * 10} | ${i * 12} |`;
+  const short = ["| Line | Q2 | Q3 |", "| --- | --- | --- |", ...[1, 2, 3, 4].map(row)].join("\n");
+  const long = ["| Line | Q2 | Q3 |", "| --- | --- | --- |", ...Array.from({ length: 16 }, (_, i) => row(i + 1))].join("\n");
+  const { slides } = deckOfDoc(`# Sales\n\n## Short\n\n${short}\n\n## Long\n\n${long}\n`);
+  const of = (name) => slides.filter((s) => s.html.includes(`>${name}</h2>`));
+  assert.equal(of("Short").length, 1);
+  assert.match(of("Short")[0].html, /<table class="oa-table" style="font-size: 40px/);
+  assert.equal(of("Long").length, 1, "16 rows on one slide, in smaller print");
+  assert.match(of("Long")[0].html, /font-size: (1[68]|2[02])px/);
+  assert.equal((of("Long")[0].html.match(/<td>Item/g) || []).length, 16);
+});

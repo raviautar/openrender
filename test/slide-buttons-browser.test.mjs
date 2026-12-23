@@ -22,7 +22,7 @@ const BUTTONS = [
   ["#panel-btn", "Properties, code and tweaks"], ["#comments-btn", "Comment"], ["#comments-more", "Comment options"], ["#share-btn", "Share"],
   [".strip-item .strip-more", "a slide's actions"], [".strip-add button", "Add slide under the strip"],
   ['.toolbar button[aria-label="Text"]', "Text"], ['.toolbar button[aria-label="Picture or video"]', "Picture or video"],
-  ['.toolbar button[aria-label="Media options"]', "Media options"], ['.toolbar button[aria-label="Table"]', "Table"],
+  ['.toolbar button[aria-label="Media options"]', "Media options"], ['.toolbar button[aria-label="Table"]', "Table"], ['.toolbar button[aria-label="Chart"]', "Chart"],
   ['.toolbar button[aria-label="Rectangle"]', "Rectangle"], ['.toolbar button[aria-label="Shapes"]', "Shapes"], [".toolbar .ask", "Ask agent"],
 ];
 

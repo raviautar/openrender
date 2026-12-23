@@ -140,6 +140,7 @@ export async function startDesign(artifact) {
   if (new URLSearchParams(location.search).has("perf")) startPerf();
   window.addEventListener("hashchange", () => fromHash(false));
   if (!EXPORTING && !SHOWN_VERSION) restoreViews();
+  if (SHOWN_VERSION) viewFromAddress();
   fromHash(true);
   if (back) save.say(back);
 }
@@ -449,7 +450,7 @@ function makeLabel(file, b) {
     else if (act === "open") P.open(file, { fill: true });
     else if (act === "menu") E.boardMenu(file, e.target.closest("button"));
     else if (act === "export") hooks.exportBoard?.(file);
-    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else load(it, S.loadToken); toast("Restarted"); } }
+    else if (act === "reload") { const it = S.items.get(file); if (it) { if (it.frame) reloadFrame(it); else { comeBack(it); load(it, S.loadToken); } toast("Restarted"); } }
   });
   el.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) E.rename(file); });
   el.addEventListener("contextmenu", (e) => { e.preventDefault(); E.contextMenu(e, { board: file }); });
@@ -545,8 +546,8 @@ const idleFill = (it) => S.idle && noPicture(it);
 const pictureIn = (it) => !!S.thumbs[it.file] && !!it.img?.complete && it.img.naturalWidth > 0;
 const liveAt = (it) => (S.thumbs[it.file] ? THUMB_LIVE_PX : LIVE_PX);
 const dropAt = (it) => (it.idleFrame && !pictureIn(it) ? IDLE_PX - 1 : S.thumbs[it.file] ? THUMB_DROP_PX : DROP_PX);
-const wantsFrame = (it) => EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
-  || (idleFill(it) && it.b.w * S.z >= IDLE_PX && within(it.b, 0));
+const wantsFrame = (it) => !it.away && (EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
+  || (idleFill(it) && it.b.w * S.z >= IDLE_PX && within(it.b, 0)));
 
 function updateLive() {
   if (!S.pageId) return;
@@ -611,7 +612,9 @@ function load(it, token) {
   it.finish = finish;
   it.idleFrame = it.b.w * S.z < liveAt(it);
   frame.addEventListener("load", () => setTimeout(finish, 400), { once: true });
+  frame.addEventListener("load", () => leftHome(it, frame));
   setTimeout(finish, 8000);
+  frame.ours = true;
   frame.src = boardUrl(it.file);
   it.el.append(frame);
   it.frame = frame;
@@ -631,14 +634,22 @@ function unload(it) {
 
 // ---------- thumbnails: a picture of the board, shown while it has no live frame
 
-let thumbTimer = null, thumbsAsk = 0, thumbsFailed = 0;
-async function loadThumbs(pageId = S.pageId) {
+// Only the boards in view and just around it (NEAR) are asked for: the others when somebody gets there (thumbsNear), and
+// once the page is left alone a few more at a time (MORE_THUMBS, from anywhere in the design), so a big design's other
+// pages have theirs by the time he goes there. A big design's pictures are many and the hosted site fetches each.
+const MORE_THUMBS = 3, MORE_THUMBS_MS = 6000;
+let thumbTimer = null, moreTimer = null, thumbsAsk = 0, thumbsFailed = 0;
+const thumbsWanted = () => S.boardsOnPage.filter((it) => (!S.thumbs[it.file] || it.oldPicture !== undefined) && within(it.b, NEAR)).map((it) => it.file);
+async function loadThumbs(pageId = S.pageId, { more = 0 } = {}) {
   if (!pageId || S.thumbsAvailable === false) return;
   const ask = ++thumbsAsk;
-  if (S.thumbsFor !== pageId) S.thumbsSlow = false;
+  clearTimeout(moreTimer);
+  if (S.thumbsFor !== pageId) { S.thumbsSlow = false; S.thumbsAsked = new Set(); }
   const slow = setTimeout(() => { if (ask === thumbsAsk && pageId === S.pageId && !S.thumbsSlow) { S.thumbsSlow = true; scheduleLive(0); } }, THUMBS_SLOW_MS);
   try {
-    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs?page=${encodeURIComponent(pageId)}`);
+    const near = pageId === S.pageId ? thumbsWanted() : [];
+    for (const f of near) S.thumbsAsked.add(f);
+    const res = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs?page=${encodeURIComponent(pageId)}&boards=${near.map(encodeURIComponent).join(",")}${more ? `&more=${more}` : ""}`);
     // The site couldn't answer just now (a 502 or 503 says so): ask again, a few times, a little later each time.
     if (!res.ok) { if (res.status >= 500 && thumbsFailed < 4 && pageId === S.pageId) thumbsSoon(2000 * 2 ** thumbsFailed++); return; }
     thumbsFailed = 0;
@@ -651,7 +662,19 @@ async function loadThumbs(pageId = S.pageId) {
     if (was !== j.available || Object.keys(j.thumbs).length) scheduleLive();
     // Pictures still being taken: ask again in a while (the hosted site has no live events to say they're done).
     if (j.pending > 0 && pageId === S.pageId) thumbsSoon(4000);
+    else if (j.left > 0 && pageId === S.pageId) moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS);
   } catch {} finally { clearTimeout(slow); }
+}
+// A few more pictures while the page is left alone: not while the view moves, frames load or the tab is hidden.
+function thumbsMore() {
+  if (!S.pageId || S.thumbsFor !== S.pageId) return;
+  if (!S.idle || S.active > 0 || document.visibilityState === "hidden") { moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS); return; }
+  loadThumbs(S.pageId, { more: MORE_THUMBS });
+}
+// The view came to rest: boards now in view or just around it that were never asked for are asked for.
+function thumbsNear() {
+  if (!S.pageId || S.thumbsFor !== S.pageId || S.thumbsAvailable === false || !S.thumbsAsked) return;
+  if (thumbsWanted().some((f) => !S.thumbsAsked.has(f))) thumbsSoon(300);
 }
 function thumbsSoon(ms = 1200) {
   clearTimeout(thumbTimer);
@@ -686,8 +709,35 @@ export function onThumb(evt) {
 }
 
 function reloadFrame(it) {
+  comeBack(it);
   if (!it.frame) { scheduleLive(); return; }
+  it.frame.ours = true;
   it.frame.src = boardUrl(it.file) + "?r=" + Date.now();
+}
+
+function comeBack(it) {
+  it.left = 0;
+  if (!it.away) return;
+  it.away = false;
+  it.el.querySelector(".board-away")?.remove();
+}
+
+// A board's frame loads only what the page gives it; links are the shim's (dc-shim.js), and the sandbox has no forms.
+// So a load the page didn't ask for is the board sending itself to another address (a meta refresh, a script): it's
+// put back on its own file, and when it goes again it isn't shown until its file changes.
+function leftHome(it, frame) {
+  if (frame.ours) { frame.ours = false; return; }
+  if (it.frame !== frame) return;
+  it.left = (it.left || 0) + 1;
+  if (it.left > 1) {
+    it.away = true;
+    unload(it);
+    if (it.img) it.img.hidden = true;
+    if (!it.el.querySelector(".board-away")) it.el.insertAdjacentHTML("beforeend", `<div class="board-away"><p>This board sends itself to another address, so it isn't shown here.</p><p>Its file is as it was: change it, or Restart the board.</p></div>`);
+    return;
+  }
+  frame.ours = true;
+  frame.src = boardUrl(it.file) + "?r=" + Date.now();
 }
 
 // Frames are loaded and dropped once the view rests, so a pan or a zoom never waits on a board loading.
@@ -772,10 +822,13 @@ async function reloadData() {
       try { j = await fetchCanvas(); } catch { return; }   // half written: the next change event reads it again
       // Older than an edit of ours the server has answered: read again.
       if (j.seq < S.ackSeq && tries++ < 5) { reloadAgain = true; continue; }
+      // An empty page someone else fills (an agent's first board) opens on what came, unless the view was moved.
+      const waiting = emptyAndUntouched();
       S.server = normalize(j.canvas);
       S.rev = j.rev;
       rebuildData();
       afterData();
+      if (waiting && (S.boardsOnPage.length || S.notes.size) && !S.pending.length && !S.previewOps) openView();
       if (Object.keys(S.shown.boards).some((f) => !(f in S.bg))) loadBackgrounds();
       if (S.boardsOnPage.some((it) => !S.thumbs[it.file])) thumbsSoon();
     } while (reloadAgain);
@@ -819,15 +872,23 @@ function afterData() {
 // The hosted site reconnects every few seconds to catch edits made elsewhere. Redraw only when the server's copy has
 // moved on, and never under an edit in progress (a sticky being typed, ours still on its way).
 const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
-export async function refreshIfChanged() {
-  if (S.pending.length || S.previewOps || typing()) return;
+// at: the render's updatedAt (artifact.js), when known: the canvas isn't read again while that is the one it was last
+// found up to date at. A check skipped because of an edit in progress is made at the next one.
+let seenAt = null;
+export async function refreshIfChanged(at) {
+  const busy = () => S.pending.length || S.previewOps || typing();
+  if (busy()) return;
+  if (at != null && at === seenAt) return;
   let j;
   try { j = await fetchCanvas(); } catch { return; }
-  if (j.rev === S.rev || S.pending.length || typing()) return;
-  return refresh();
+  if (busy()) return;
+  if (j.rev === S.rev) { seenAt = at ?? null; return; }
+  await refresh();
+  seenAt = at ?? null;
 }
 
 export async function refresh() {
+  const waiting = emptyAndUntouched();   // as in reloadData: an empty page someone else fills opens on what came
   S.ackSeq = 0;
   S.thumbsAvailable = null;      // the server may have been restarted with or without a browser
   S.thumbsFor = null;
@@ -837,6 +898,7 @@ export async function refresh() {
   S.pageId = null;
   S.views = { ...S.views, [id]: view };
   go(id, false);
+  if (waiting && S.pageId === id && (S.boardsOnPage.length || S.notes.size)) openView();
 }
 
 // ---------- edits: shown at once, sent in order, undone by their inverse
@@ -1097,6 +1159,13 @@ async function restoreHistory() {
 }
 addEventListener("pagehide", () => { if (S.a && !S.readOnly) { clearTimeout(histTimer); saveHistory(true); } });
 
+// An earlier version opens where the design was being looked at (versions.js: &view=z,tx,ty,w,h with #page-<id>), so
+// going between it and the current one shows what differs in place, not the whole page fitted.
+function viewFromAddress() {
+  const v = (new URLSearchParams(location.search).get("view") || "").split(",").map(Number), page = /^#page-(.+)$/.exec(decoded(location.hash || ""))?.[1];
+  if (page && v.length === 5 && v.every(Number.isFinite) && v[0] > 0) S.views[page] = { z: v[0], tx: v[1], ty: v[2], w: v[3], h: v[4] };
+}
+
 // Where each page was looked at, kept over a reload in this tab as the undo list is: a reload opens the page where
 // it was, not fitted again.
 const viewKey = () => `oa-view:${S.a.id}`;
@@ -1135,7 +1204,7 @@ function setView(z, tx, ty, now = false) {
   S.ty = ty;
   S.idle = false;
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { S.idle = true; if (S.boardsOnPage.some(noPicture)) updateLive(); }, IDLE_MS);
+  idleTimer = setTimeout(() => { S.idle = true; thumbsNear(); if (S.boardsOnPage.some(noPicture)) updateLive(); }, IDLE_MS);
   world.style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.z})`;
   labelsEl.style.transform = `translate(${S.tx}px, ${S.ty}px)`;
   frame(now);
@@ -1169,10 +1238,23 @@ function zoomMoving() {
     stillBoards.add(it);
   }
 }
+// The frames come back one per frame, the middle of the view first: all at once, the browser draws them all anew at
+// the new scale in one frame (5 at 100%: 50 to 67 ms, a stutter when the zoom buttons are pressed again). A zoom that
+// starts again on the way leaves the rest as pictures.
 function zoomRested() {
   stillTimer = null;
-  for (const it of stillBoards) it.el.classList.remove("still");
-  stillBoards.clear();
+  const cx = (stage.clientWidth / 2 - S.tx) / S.z, cy = (stage.clientHeight / 2 - S.ty) / S.z;
+  const far = (it) => (it.b ? Math.hypot(it.b.x + it.b.w / 2 - cx, it.b.y + it.b.h / 2 - cy) : Infinity);
+  const order = [...stillBoards].sort((p, q) => far(p) - far(q));
+  const next = () => {
+    if (stillTimer) return;
+    const it = order.shift();
+    if (!it) return;
+    it.el.classList.remove("still");
+    stillBoards.delete(it);
+    if (order.length) requestAnimationFrame(next);
+  };
+  next();
 }
 
 let frameReq = 0;
@@ -1321,6 +1403,11 @@ function openView() {
   setView(z, vw / 2 - (b.x + b.w / 2) * z, top - b.y * z, true);
 }
 
+// Nothing on the page, and the view still where fit() put it for that: not moved by hand.
+function emptyAndUntouched() {
+  return !!S.pageId && !S.boardsOnPage.length && !S.notes.size && !S.pending.length && !S.previewOps
+    && S.z === 1 && S.tx === stage.clientWidth / 2 && S.ty === stage.clientHeight / 2;
+}
 function fit() {
   if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
   const { x0, y0, x1, y1 } = pageBounds();

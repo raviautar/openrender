@@ -4,8 +4,9 @@
 // one by one, and rows under a row of dates, are a series each. Axis steps are round numbers (1, 2, 2.5, 5 times a power of ten).
 
 import { addr, colName, colIndex } from "./sheet-formula.js";
-import { lastDataRow, filteredRows, foldedLines } from "./sheet-ops.js";
-import { isDateFormat, isPercentFormat, dateKind } from "./sheet-format.js";
+import { lastDataRow, filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
+import { textDay, sameName, spellings } from "./sheet-table.js";
+import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
 import { chartSvg as drawChart, PALETTE } from "./chart-draw.js";
@@ -87,6 +88,14 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
       if (end < r2) for (const v of mine) v.at = v.at.filter((r) => r <= end);
     }
   }
+  // rows inside that are no data: an empty row between groups, a row that adds up the rows above it ("Q1 subtotal",
+  // =SUM(D5:D16)), as the dashboard and sort read a table (viewer/sheet-table.js); not when that would leave nothing
+  if (!byRows && sheet && vecs.every((v) => v.sid === sid && v.at.length === vecs[0].at.length)) {
+    const c1 = Math.min(...vecs.map((v) => v.k)), c2 = Math.max(...vecs.map((v) => v.k));
+    const blank = (r) => vecs.every((v) => { const x = engine.value(sid, r, v.k); return x == null || x === ""; });
+    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || totalsRow(sheet, r, c1, c2)));
+    if (keep.some((k, i) => k && i >= i0)) for (const v of vecs) v.at = v.at.filter((_, i) => keep[i]);
+  }
   const n = Math.max(...vecs.map((v) => v.at.length));
   // a first column of labels: text, or dates (numbers shown as dates), when there is more than one column
   let labelCol = false;
@@ -147,15 +156,47 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   }
   const ys = xNumbers ? series.slice(1) : series;
   const unit = ys.length && ys.every((s) => s.unit && s.unit === ys[0].unit) ? ys[0].unit : "";
-  return { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit };
+  const out = { labels, series, head, labelCol, vecs, byRows, corner: head ? txt(first, 0) : "", xNumbers, ...(xDays ? { xDays } : {}), unit };
+  if (!(chart.group && labelCol && !byRows)) return out;
+  // a date typed as text among the label's dates counts as that day, read the way the column writes its dates
+  const dayFmt = rowsIn.map((i) => isDate(first, i) && engine.show(first.sid, ...rc(first, i)).fmt).find(Boolean) || "";
+  const dmy = /^\W*d/i.test(dayFmt) ? true : /^\W*m/i.test(dayFmt) ? false : null;
+  return grouped(out, chart.group, (i) => { const v = val(first, rowsIn[i]); return typeof v === "string" ? textDay(v, "en-US", dmy) ?? v : v; });
 }
+
+// Thousands of rows as their sums: one bar a label (each region once, in the order they first come), or one point a month
+// (in time order, a date's month). The values of a series add up; a label with no number stays empty.
+function grouped(d, by, labelValue) {
+  const keys = new Map();      // key -> {label, at}
+  const ways = by === "month" ? null : spellings(d.labels);      // "north" and "North " are North
+  const keyOf = (i) => {
+    if (by !== "month") { const t = d.labels[i]; if (t === "" || t == null) return null; const k = sameName(t); return [k, ways.get(k) || String(t).trim()]; }
+    const v = labelValue(i);
+    if (typeof v !== "number") return null;
+    const t = fromSerial(v);
+    return [t.y * 12 + t.m - 1, `${new Date(Date.UTC(t.y, t.m - 1, 1)).toLocaleString("en-GB", { month: "short", timeZone: "UTC" })} ${t.y}`];
+  };
+  const at = d.labels.map((_, i) => { const k = keyOf(i); if (!k) return -1; if (!keys.has(k[0])) keys.set(k[0], { label: k[1], n: keys.size }); return k[0]; });
+  let order = [...keys.keys()];
+  if (by === "month") order = order.sort((a, b) => a - b);
+  const index = new Map(order.map((k, i) => [k, i]));
+  const series = d.series.map((s) => {
+    const values = order.map(() => null);
+    s.values.forEach((v, i) => { if (v == null || at[i] === -1) return; const j = index.get(at[i]); values[j] = (values[j] ?? 0) + v; });
+    return { ...s, values };
+  });
+  return { ...d, labels: order.map((k) => keys.get(k).label), series, group: by, rows: d.labels.length };
+}
+
+// The chart's title: the one someone gave it, or (auto) one that follows its data.
+export function titleOf(chart, d) { return chart.auto ? autoTitle(d) : chart.title; }
 
 // A title from the columns: "Run km and Swim m by Day".
 export function autoTitle(d) {
   if (!d.series.length) return "Chart";
-  const names = d.series.map((s) => s.name);
+  const names = d.series.map((s) => s.name.trim());
   const list = names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  const by = d.labelCol ? d.corner : "";
+  const by = d.group === "month" ? "month" : d.labelCol ? d.corner : "";
   return by ? `${list} by ${by}` : list;
 }
 
@@ -169,8 +210,15 @@ export function chartWords(chart, d) {
   const ys = d.xNumbers && chart.type === "scatter" ? d.series.slice(1) : d.series;
   const over = d.labelCol ? `${d.labels.length} label${d.labels.length === 1 ? "" : "s"} (${d.labels.length > 1 ? `${d.labels[0]} … ${d.labels.at(-1)}` : d.labels[0]})` : `${d.labels.length} point${d.labels.length === 1 ? "" : "s"} without labels`;
   const unnamed = d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "";
-  if (chart.type === "pie") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}`;
-  return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}${unnamed}`;
+  if (chart.type === "pie") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}${manyRows(chart, d)}`;
+  return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}${unnamed}${manyRows(chart, d)}`;
+}
+// A chart of every row where the rows are a few labels again and again (a bar per order): how to sum them instead.
+function manyRows(chart, d) {
+  if (chart.group || d.group || !d.labelCol || d.byRows || d.labels.length <= 40 || chart.type === "scatter") return "";
+  if (d.labels.every((l) => /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(l))) return `; that is one a day: group: "month" sums them by month`;
+  const different = new Set(d.labels.filter((l) => l !== "")).size;
+  return different * 4 <= d.labels.length ? `; the labels repeat (${different} different): group: "label" draws one ${chart.type === "pie" ? "slice" : chart.type === "line" || chart.type === "area" ? "point" : "bar"} each, summed` : "";
 }
 
 // The legend's items in lines that fit w: [[{i, name, x}]]. At most as many lines as leave the plot most of h. Names stand
@@ -204,6 +252,7 @@ const LEGEND_LINE = 16;
 // The chart as SVG text, w by h. The legend goes along the bottom, on as many lines as its names take; the plot above it
 // gives up the room.
 export function chartSvg(chart, d, o) {
+  if (chart.auto) chart = { ...chart, title: titleOf(chart, d) };      // a title that follows the data
   if (!d.series.length) return drawChart(chart, { ...d, empty: emptyWords(chart, d) }, o);
   const w = Number(o.w) > 0 ? Number(o.w) : 400, h = Number(o.h) > 0 ? Number(o.h) : 240;
   const pie = chart.type === "pie", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0);      // a scatter's x is no series; the others keep their colours

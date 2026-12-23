@@ -78,7 +78,7 @@ after(async () => { await C?.end(); await S?.stop(); });
 
 test("the code tools are listed, and create_artifact makes code of every kind", async () => {
   const { tools } = (await C.request("tools/list")).result;
-  for (const n of ["create_code", "get_code", "write_code", "edit_code", "check_code", "diff_code"]) {
+  for (const n of ["create_code", "get_code", "edit_code"]) {
     const t = tools.find((x) => x.name === n);
     assert.ok(t, n);
     assert.equal(t.inputSchema.type, "object");
@@ -186,7 +186,7 @@ test("get_code, write_code and a stale base", async () => {
   const k = await C.ok("write_code", { id, code: "print(1)\n", base: w.hash, kind: "code", language: "python" });
   assert.deepEqual([k.kind, k.language], ["code", "python"]);
   await C.ok("read_file", { id, path: "project/code.py" });       // write_file asks for a read first; then it says which tool to use
-  await C.no("write_file", { id, path: "project/code.py", content: "x" }, /write_code or edit_code/);
+  await C.no("write_file", { id, path: "project/code.py", content: "x" }, /Write a code render with edit_code/);
   const doc = await C.ok("create_artifact", { type: "doc" });
   await C.no("get_code", { id: doc.id }, /is a doc; this tool works on code renders/);
 });

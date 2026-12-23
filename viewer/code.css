@@ -96,6 +96,11 @@ body.cv-filled #code-stage { inset: 0 !important; z-index: 60; }
 @media (max-width: 640px) {
   body.is-code.chat-open #code-stage, body.is-code.vh-open #code-stage { right: 0; }
   #cv-copy, #cv-download, #cv-full { display: none; }      /* in the ··· menu */
+  /* Saving and Saved as a dot: the words don't fit beside Undo, Redo, Comment and Share */
+  .cv-state { flex: none; width: 8px; height: 8px; margin: 0 4px; overflow: hidden; border-radius: 50%; font-size: 0; background: var(--line-strong); }
+  .cv-state[data-s=""] { display: none; }
+  .cv-state[data-s="busy"] { background: var(--muted); }
+  .cv-state[data-s="bad"] { background: var(--danger); }
   .cv-seg button { height: 32px; padding: 0 12px; }
   .cv-seg button > svg { display: none; }
   .cv-seg.small button { height: 30px; padding: 0 9px; }

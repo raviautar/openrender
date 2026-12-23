@@ -18,17 +18,17 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 export const COMMENT_TOOLS = [
   {
     name: "add_comment",
-    description: "Put a comment on a thing for the user: a question, or something to check. To answer one of theirs: reply_to_comment.",
+    description: "Comment on a thing for the user: a question, or something to check.",
     inputSchema: obj({
       id, text: { type: "string" },
-      on: { type: "object", description: "A design: {board, x, y} in the board's pixels, {note} or {page, x, y}. Whiteboard: {item} or {page, x, y}. Slides: {slide, x, y}. With w and h it's an area. Doc: {quote, tab}, words as they read, or {chart: its name}. Sheet: {cell, sheet}. Code: {line} or {x, y} in the preview. Dashboard: {element: its id}. Design system: {section, name}. Left out: a message in its chat." },
+      on: { type: "object", description: "{board, x, y}, {note}, {page, x, y}, {item}, {slide, x, y} (w, h: an area), {quote, tab}, {chart}, {cell: B4 or B4:D9, sheet}, {line}, {element}, {section, name}; else a chat message." },
     }, ["id", "text"]),
   },
   {
     name: "edit_comment",
-    description: "Change, delete or bring back a comment or a reply you wrote yourself.",
+    description: "Change, delete or bring back a comment or reply of yours.",
     inputSchema: obj({
-      id, thread: { type: "string" }, message: { type: "string", description: "From list_comments; else your last one there." },
+      id, thread: { type: "string" }, message: { type: "string", description: "Else your last one there." },
       text: { type: "string" }, deleted: { type: "boolean", description: "false brings it back." },
     }, ["id", "thread"]),
   },
@@ -104,9 +104,11 @@ export function makeCommentTools({ client, artifactLink, agent, ToolError }) {
       return { anchor: { tab: t.id, ...anchorSpan(...f) }, page: t.id };
     },
     async sheet(a, on) {
-      if (typeof on.cell !== "string" || !/^\$?[A-Za-z]{1,3}\$?\d{1,7}$/.test(on.cell.trim())) fail("on is {cell: \"B4\", sheet: a tab's name}");
+      const m = typeof on.cell === "string" && /^\s*(\$?[A-Za-z]{1,3}\$?\d{1,7})(?:\s*:\s*(\$?[A-Za-z]{1,3}\$?\d{1,7}))?\s*$/.exec(on.cell);
+      if (!m) fail("on is {cell: \"B4\", sheet: a tab's name}, or a range of cells: {cell: \"B4:D9\"}");
       const v = await client.call("GET", `${at(a.id)}/sheet/values?range=A1`), s = on.sheet == null ? v.sheets[0] : pick(on.sheet, v.sheets, "sheet");
-      return { anchor: { sheet: s.id, cell: on.cell.trim().toUpperCase().replace(/\$/g, "") }, page: s.id };
+      const plain = (x) => x.toUpperCase().replace(/\$/g, "");
+      return { anchor: { sheet: s.id, cell: plain(m[1]), ...(m[2] && plain(m[2]) !== plain(m[1]) ? { to: plain(m[2]) } : {}) }, page: s.id };
     },
     async code(a, on) {
       if (on.line != null) {

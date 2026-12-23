@@ -113,6 +113,7 @@ export async function play(story) {
   };
   // one of our steps back (or forward): what it should do to the grid -> the step the other way, or null when it can't
   const back = (s) => {
+    if (s.kind === "grow") return s;
     if (s.kind === "sets") {
       const out = { kind: "sets", list: [] };
       for (const o of s.list) { const cur = M.cells.get(o.k) ?? null; if (JSON.stringify(cur) !== JSON.stringify(o.now)) continue; M.put(o.k, o.was); out.list.push({ k: o.k, was: o.now, now: o.was }); }
@@ -166,6 +167,7 @@ export async function play(story) {
     const agent = async (ops) => { const e = await p.agent(ops.map((o) => ({ sheet: sid, ...o }))); assert.ok(!e.r.error, `${e.r.error}\n${say()}`); e.hear(); };
     const g = tableOf(), filtered = G.hiddenRows.size > 0;
     const scr = seen(u.r + 3), colMax = Math.min(5, u.c);
+    const top0 = X.undoTop();
     switch (k) {
       case "type": {
         const r = scr[int(0, scr.length)], c = int(1, colMax + 1), x = n[2] < 0.15 ? "" : c === M.cols.indexOf(M.cols[1]) && n[3] < 0.8 ? int(3, 9) : v();
@@ -419,6 +421,8 @@ export async function play(story) {
       } break;
       case "aGroup": { const a = 1 + int(0, u.r); note(a + 1); await agent([{ op: "rows.group", at: a + 1, count: 1 + int(1, 2) }]); if (!busy) await settle(); } break;
     }
+    // what was written under the data made ranges grow: a step of its own on the page, which changes no cell's words
+    if (X.undoTop() !== top0 && X.undoTop()?.grow && undo.at(-1)?.kind !== "grow") { undo.push({ kind: "grow" }); note("grew"); }
     await sleep(0);
     check(`step ${turn}`);
     // the screen: every row of the sheet in one place

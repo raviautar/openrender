@@ -88,7 +88,7 @@ const SYSTEM = {
 
 test("the tools are listed; create_artifact makes a design system; list_artifacts shows it", async () => {
   const list = (await C.request("tools/list")).result.tools.map((t) => t.name);
-  for (const n of ["get_design_system", "read_design_system_file", "write_design_system", "upload_design_system_asset", "use_design_system"]) assert.ok(list.includes(n), n);
+  for (const n of ["get_design_system", "write_design_system", "upload_design_system_asset", "use_design_system"]) assert.ok(list.includes(n), n);
   const made = await C.ok("create_artifact", { type: "design-system", title: "Harbor" });
   id = made.id;
   assert.equal(made.type, "design-system");
@@ -104,7 +104,7 @@ test("write_design_system writes a small complete system and lists what it skipp
   assert.match(sum, /^Design system “Harbor”/);
   assert.match(sum, /Harbor is a calm, plain system/);
   assert.ok(sum.indexOf("Harbor is a calm") < sum.indexOf("Themes:"), "README first");
-  assert.match(sum, /Type: 2 styles in 1 group \(body, label\)/);
+  assert.match(sum, /Type: 2 styles in 1 group, classes \.body, \.label; families var\(--font-/);
   assert.match(sum, /- Button \[Actions\]: A button starts one action; use one primary button per screen\./);
   assert.match(sum, /Asset groups: Logos \(1\)/);
   const card = await C.ok("read_design_system_file", { id, path: "api/components/Button.md" });

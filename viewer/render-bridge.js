@@ -7,6 +7,8 @@
 //                                                           with a schema: an object in that shape
 //   await storage.set(key, text, shared?)                   {key, value, shared}
 //   await storage.get(key, shared?)                         {key, value, shared}; throws when there is none
+//   await storage.update(key, (now) => next, shared?)       {key, value, shared}: next made from what is saved now
+//                                                           (null when nothing), tried again when it changed meanwhile
 //   await storage.delete(key, shared?)                      {key, deleted, shared}
 //   await storage.list(prefix?, shared?)                    {keys, prefix?, shared}
 //   storage.onChange(fn)                                    fn({shared}) when another page or an agent changed it
@@ -157,9 +159,34 @@
   // ---------- storage
 
   const shared = (v) => v === true;
+  const plain = (r) => ({ key: r.key, value: r.value, shared: r.shared });
+  // update: what is saved changes only on top of what was read. fn gets the value (null when there is none) and gives
+  // the new text, or undefined to leave it; when another page or an agent wrote in between, it reads again and fn runs
+  // again on that. Updates of one key from this page go one after the other.
+  const queued = new Map();          // scope + key -> the last update's promise
+  async function update(key, fn, all) {
+    if (typeof fn !== "function") throw problem("bad_request", "storage.update takes a key and a function that gets what is saved and gives back the new text.");
+    for (let i = 0; ; i++) {
+      let r = null;
+      try { r = await ask("storage.get", { key: key, shared: all }); } catch (e) { if (e.code !== "no_key") throw e; }
+      const next = await fn(r ? r.value : null);
+      if (next === undefined) return r ? plain(r) : { key: key, value: null, shared: all };
+      try { return await ask("storage.set", { key: key, value: next, shared: all, base: r ? r.hash || "" : "none" }); } catch (e) {
+        if (e.code !== "changed" || i >= 40) throw e;
+        await new Promise((ok) => setTimeout(ok, Math.random() * 20 * Math.min(i + 1, 8)));
+      }
+    }
+  }
   const storage = {
-    get: (key, all) => ask("storage.get", { key: String(key), shared: shared(all) }),
+    get: (key, all) => ask("storage.get", { key: String(key), shared: shared(all) }).then(plain),
     set: (key, value, all) => ask("storage.set", { key: String(key), value, shared: shared(all) }),
+    update: (key, fn, all) => {
+      const k = String(key), at = (shared(all) ? "s:" : "p:") + k;
+      const p = (queued.get(at) || Promise.resolve()).catch(() => {}).then(() => update(k, fn, shared(all)));
+      queued.set(at, p);
+      p.finally(() => { if (queued.get(at) === p) queued.delete(at); }).catch(() => {});
+      return p;
+    },
     delete: (key, all) => ask("storage.delete", { key: String(key), shared: shared(all) }),
     list: (prefix, all) => (typeof prefix === "boolean" ? ask("storage.list", { prefix: "", shared: prefix }) : ask("storage.list", { prefix: prefix == null ? "" : String(prefix), shared: shared(all) })),
     onChange: (fn) => { changeFns.storage.add(fn); return () => changeFns.storage.delete(fn); },

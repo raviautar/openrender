@@ -31,7 +31,7 @@ const str = { type: "string" }, num = { type: "number" }, bool = { type: "boolea
 const said = (description, type = "string") => ({ type, description });
 const list = (items) => ({ type: "array", items });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
-const page = said("A page id; else the first.");
+const page = said("Else the first.");
 const end = { anyOf: [str, { type: "object" }] };
 
 // The names and types of every item's fields. What each kind takes is said once, in add_items.
@@ -45,7 +45,7 @@ const itemFields = {
 };
 const bare = Object.fromEntries(Object.entries(itemFields).map(([k, v]) => [k, v.enum ? str : v]));
 
-const ADD = `Add things to a whiteboard in one go. Each item has a kind, that kind's fields, and x, y, w, h, section or locked where you want them:
+export const ITEMS = `Each whiteboard item has a kind, that kind's fields, and x, y, w, h, section or locked where you want them:
 sticky: text, fill, size, rot, initial. 180 square
 text: text, size (16; 28 large, 48 title), color
 shape: shape (${SHAPES.join(", ")}), text, fill, textSize (16), border (line width, 0), borderColor. 200 x 100
@@ -63,28 +63,28 @@ Without x, y an item is placed clear of what is there; with section (an id or a 
 export const BOARD_TOOLS = [
   {
     name: "get_whiteboard",
-    description: "Read a whiteboard: its pages and every item on one of them, back to front, a line each. Defaults are left out (rect, 16 px, no border, elbow, one arrow head). cut on a table names cells (\"row,column\") whose words don't fit. votes: what got stickers, the most first.",
-    inputSchema: obj({ id, page, section: said("Only this section and what it holds."), version: said("An earlier one, from list_versions.") }, ["id"]),
+    description: "A whiteboard's pages and every item on one, a line each, defaults left out; cut: table cells whose words don't fit.",
+    inputSchema: obj({ id, page, section: said("Only this section and what it holds."), version: { type: "string" } }, ["id"]),
   },
   {
     name: "add_items",
-    description: ADD,
+    description: "Add items to a whiteboard: [{kind, its fields, x?, y?, section?, ref?}]: sticky (text, fill), text, shape (shape, text), section (title), connector (from, to: ids or refs), table (rows), sticker (name), image, video (src), stroke (d), pagecard (target). ref names one for the rest of the call. All fields: with the first get_whiteboard.",
     inputSchema: obj({
       id, page,
-      items: { ...list({ type: "object" }), description: "E.g. [{kind: \"sticky\", text: \"Hi\", ref: \"a\"}]." },
-      layout: { type: "string", enum: LAYOUTS, description: "For items without x, y; flow: left to right along this call's connectors. Default row." },
+      items: list({ type: "object" }),
+      layout: { type: "string", enum: LAYOUTS, description: "Of items without x, y." },
     }, ["id", "items"]),
     reads: { items: list(obj({ ref: str, type: str, ...itemFields }, ["kind"])) },
   },
   {
     name: "update_items",
-    description: "Change items: each {id, ...what changes}, the fields add_items has for its kind; null takes one off. page moves an item to another page, a section with what it holds. An item joins the section it is moved onto; section: null takes it out. Give a table all its rows.",
+    description: "Change items: [{id, fields}], null takes one off; page moves one (a section with what it holds). A table: all its rows.",
     inputSchema: obj({ id, items: list({ type: "object" }) }, ["id", "items"]),
     reads: { items: list({ type: "object", properties: { id: str, page: str, ...bare }, required: ["id"] }) },
   },
   {
     name: "remove_items",
-    description: "Remove items from a whiteboard, with their connectors; what was in a removed section stays.",
+    description: "Remove items from a whiteboard, with their connectors.",
     inputSchema: obj({ id, ids: list(str) }, ["id", "ids"]),
   },
   {
@@ -94,11 +94,12 @@ export const BOARD_TOOLS = [
   },
   {
     name: "whiteboard_ops",
-    description: "Board ops in one batch, all or none: item.add {id?, item, at?}, item.update {id, set} (null takes a field off), item.copy {ids, page?, dx?, dy?} (answers {old id: new}), table.cells {id, cells: {\"row,column\": text}} (from 0; the other cells stay), row.add and col.add {id, at?, cells?}, row.remove and col.remove {id, at} (from 0), item.remove {id}, page.add {page: {name, parent?}}, page.update {id, set}, page.copy {id, name?}, page.remove {id, force?} (force: with its items and subpages), page.move {id, at} (its place among its siblings), order.set {ids, to: \"front\" | \"back\"} or {order} (ids, back to front), group {ids}, ungroup {ids}. Items have the fields of add_items.",
+    description: "Whiteboard ops in one batch, all or none: item.add {item}, item.update {id, set}, item.copy {ids, dx?, dy?}, item.remove {id}, table.cells {id, cells: {\"row,column\": text}}, row.add|col.add {id, at?}, row.remove|col.remove {id, at}, page.add|update|copy|remove|move, order.set {ids, to: front|back}, group|ungroup {ids}.",
     inputSchema: obj({
       id, ops: list({ type: "object" }),
-      timer: { type: "object", description: "The clock everyone sees. Without ops.", properties: { action: { type: "string", enum: ["start", "pause", "reset", "add", "set"] }, minutes: num, force: said("Also one under way: only when the user asks.", "boolean") }, required: ["action"] },
+      timer: { type: "object", description: "The shared clock, without ops: {action: start|pause|reset|add|set, minutes?}." },
     }, ["id"]),
+    reads: { timer: { type: "object", properties: { action: { type: "string", enum: ["start", "pause", "reset", "add", "set"] }, minutes: num, force: bool }, required: ["action"], additionalProperties: false } },
   },
 ];
 

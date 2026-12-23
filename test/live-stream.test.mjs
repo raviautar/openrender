@@ -107,3 +107,24 @@ test("the server says ping where a page hears it, and lets go of a page that tak
   for (let i = 0; i < 400 && hub.size > 1; i++) { hub.emit({ type: "changed", pad: "x".repeat(100000) }); await new Promise((r) => setTimeout(r, 2)); }
   assert.equal(hub.size, 1);
 });
+
+test("a page opened in a tab that isn't shown asks for nothing until it is, then listens and reads what it missed", (t) => {
+  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1e12 });
+  made.length = 0;
+  for (const m of [on, doc.on]) for (const k in m) delete m[k];
+  doc.visibilityState = "hidden";
+  const got = { read: 0 };
+  const stop = onEvents(() => {}, () => got.read++);
+  t.after(() => { stop(); mock.timers.reset(); doc.visibilityState = "visible"; });
+  pass(600);
+  assert.equal(made.length, 0, "no stream while nobody looks");
+  doc.visibilityState = "visible";
+  fire(doc.on, "visibilitychange");
+  assert.equal(made.length, 1);
+  made[0].say("hello");
+  assert.equal(got.read, 1, "and reads again: something may have changed meanwhile");
+  doc.visibilityState = "hidden";
+  fire(doc.on, "visibilitychange");
+  pass(11);
+  assert.ok(made[0].closed, "hidden again, it lets go after a while, as before");
+});

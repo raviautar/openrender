@@ -44,7 +44,10 @@ let current = null;            // the page shown: what the globals are
 const bus = (set) => ({ addEventListener: (t, fn) => { (set[t] ||= []).push(fn); }, removeEventListener: (t, fn) => { set[t] = (set[t] || []).filter((x) => x !== fn); } });
 
 class SVGElement0 {}
-class Observer { observe() {} unobserve() {} disconnect() {} }
+// An observer keeps what it watches: resized(el) tells those watching el that its size changed.
+const watching = new Set();
+class Observer { constructor(fn) { this.fn = fn; this.els = new Set(); } observe(el) { this.els.add(el); watching.add(this); } unobserve(el) { this.els.delete(el); } disconnect() { watching.delete(this); } }
+export const resized = (el) => { for (const o of watching) if (o.els.has(el)) o.fn([{ target: el }], o); };
 Object.assign(globalThis, {
   ResizeObserver: Observer, IntersectionObserver: Observer, SVGElement: SVGElement0,
   CSS: { escape: (s) => String(s), supports: () => true },
@@ -102,6 +105,7 @@ function slideFrame(page, frame) {
     else if (m.type === "apply") { if (m.change.text != null) win.words.set(String(m.path), m.change.text); out = info(m.path); }
     else if (m.type === "edit") { stop(); win.editing = { path: m.path, before: wordsAt(m.path) || "" }; if (m.initial) win.type(m.initial); out = true; }
     else if (m.type === "stop-edit") { stop(m.keep !== false); out = true; }
+    else if (m.type === "caret") { out = !!win.editing; if (out) win.caret = { x: m.x, y: m.y }; }      // a tap in the words being typed
     else if (m.type === "type") win.keys.push(...m.keys);      // keys the page passed on to the words being typed
     if (m.req != null) post({ type: "reply", req: m.req, data: out });
   });
@@ -210,6 +214,7 @@ export async function openDeck(base, id, { storage = memoryStorage(), net = "up"
   document.createElement = (t) => {
     const e = create(t);
     if (t === "iframe") slideFrame(page, e);
+    if (t === "dialog") { e.showModal = () => e.setAttribute("open", ""); e.close = () => { e.removeAttribute("open"); e.dispatchEvent(ev("close", { bubbles: false })); }; }
     if (t === "canvas") e.getContext = () => ({ measureText: (s) => ({ width: String(s).length * 7 }), drawImage() {}, fillRect() {} });
     return e;
   };

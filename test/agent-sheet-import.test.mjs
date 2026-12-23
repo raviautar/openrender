@@ -237,7 +237,7 @@ test("refused before anything is made: other files, hidden ones, arguments that 
   await refused("import_sheet", { path: put("fake.xlsx", "hello") }, /not an Excel file/);
   assert.equal(await artifacts(), n + 1);
   const hosted = makeTools({ client, link: (p) => p, agent: () => "A", platform: "hosted" });
-  await assert.rejects(hosted.call("import_sheet", { path: csv }), /the user imports it on the sheet's page/);
+  await assert.rejects(hosted.call("import_sheet", { path: csv }), /can't be read from here: send it in the call/);
 });
 
 test("from the shell: import with --into, --sheet and --text, and export of one tab", async () => {

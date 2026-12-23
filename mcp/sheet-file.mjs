@@ -7,13 +7,19 @@ import { localFile } from "./local-file.mjs";
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 
+// The file itself instead of its path: for a file that isn't on this computer, and on the hosted site.
+export const SENT = {
+  name: str("orders.csv..."), content: str("A .csv, .tsv or .md's text."),
+  base64: str("An .xlsx, .pptx or .zip's bytes."),
+};
+
 export const IMPORT_SHEET = {
   name: "import_sheet", also: "import_file",
-  description: "Bring an Excel, CSV or TSV file on this computer into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
+  description: "Bring an Excel, CSV or TSV file into a new sheet, or with id into that one as new tabs (never over one that holds something). Tell the user what the answer says didn't come in.",
   inputSchema: { type: "object", properties: {
-    path: { type: "string" }, id: { type: "string" }, sheet: str("CSV: the empty tab to fill."), title: { type: "string" },
+    path: { type: "string" }, ...SENT, id: { type: "string" }, sheet: str("CSV: the empty tab to fill."), title: { type: "string" },
     text: { type: "boolean", description: "CSV: keep 7.50 and =1+2 as text." },
-  }, required: ["path"], additionalProperties: false },
+  }, additionalProperties: false },
 };
 
 export const isSheetFile = (p) => /\.(xlsx|csv|tsv|txt)$/i.test(String(p || ""));
@@ -28,11 +34,13 @@ export function otherTool(file, tool) {
 }
 
 // call(method, path, body, type) -> the answer. name: the agent's. -> {id, title, made, url, ...the route's answer}
-export async function importSheet({ call, name, path: from, id = null, sheet = null, title = null, text = false, Err = Error }) {
-  const no = otherTool(from, "import_sheet");
+// sent: the file itself, {buf, file: its name}, instead of path.
+export async function importSheet({ call, name, path: from, sent = null, id = null, sheet = null, title = null, text = false, Err = Error }) {
+  const no = otherTool(sent ? sent.file : from, "import_sheet");
   if (no) throw new Err(no);
-  const buf = localFile(from, { kind: "sheet", arg: "path", ToolError: Err });
-  const file = path.basename(String(from).trim()), ext = path.extname(file).slice(1).toLowerCase(), format = ext === "txt" ? "csv" : ext;
+  if (sent && !/\.(xlsx|csv|tsv|txt)$/i.test(sent.file)) throw new Err(`import_sheet takes an Excel (.xlsx), CSV or TSV file, not ${sent.file}`);
+  const buf = sent ? sent.buf : localFile(from, { kind: "sheet", arg: "path", ToolError: Err });
+  const file = sent ? sent.file : path.basename(String(from).trim()), ext = path.extname(file).slice(1).toLowerCase(), format = ext === "txt" ? "csv" : ext;
   if (!buf.length) throw new Err(`${file} is empty`);
   if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
   if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
@@ -41,7 +49,7 @@ export async function importSheet({ call, name, path: from, id = null, sheet = n
   if (id) {
     a = await call("GET", `/api/artifacts/${enc(id)}`);
     if (a.type !== "sheet") throw new Err(`${id} is a ${a.type}; import_sheet adds to a sheet`);
-  } else a = await call("POST", "/api/artifacts", { type: "sheet", title: title || file.replace(/\.[^.]+$/, "") });
+  } else a = await call("POST", "/api/artifacts", { type: "sheet", title: title || file.replace(/\.[^.]+$/, "").slice(0, 200) });
   const q = new URLSearchParams({ format, file, as: "agent", name, ...(sheet ? { sheet } : {}), ...(text ? { text: "1" } : {}) });
   try { return { ...(await call("POST", `/api/artifacts/${enc(a.id)}/sheet/import?${q}`, buf, "application/octet-stream")), id: a.id, title: a.title, url: a.url, made: !id, file }; } catch (e) {
     if (!id) await call("DELETE", `/api/artifacts/${enc(a.id)}`).catch(() => {});      // all of it or nothing

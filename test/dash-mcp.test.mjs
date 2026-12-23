@@ -65,7 +65,7 @@ const api = async (method, p, body) => {
 
 test("the dashboard tools are listed and create_artifact makes a dashboard", async () => {
   const list = (await C.request("tools/list")).result.tools.map((t) => t.name);
-  for (const n of ["get_dashboard", "edit_dashboard", "upload_dashboard_file", "query_source", "get_dashboard_report"]) assert.ok(list.includes(n), n);
+  for (const n of ["get_dashboard", "edit_dashboard", "upload_dashboard_file", "query_source"]) assert.ok(list.includes(n), n);
   const made = await C.ok("create_artifact", { type: "data", title: "Club" });
   id = made.id || made.artifact?.id || String(made).match(/\b([A-Za-z0-9]{12})\b/)?.[1];
   assert.ok(id, JSON.stringify(made));

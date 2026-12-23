@@ -15,6 +15,7 @@ import { bindPalette } from "./palette-key.js";
 import { saveName, withName } from "./names.js";
 import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
+import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {
@@ -40,7 +41,10 @@ const S = {
   view: store("oa-view") === "list" ? "list" : "grid",
   renaming: null,          // id being renamed
   dirty: false,            // a refresh waited for a rename to end
+  held: new Map(),          // id -> the times it had before a rename here: a rename isn't an edit, so the card stays put
   flash: null,
+  picks: createPicks(),     // the renders picked to act on together (trash ids in the Trash)
+  busy: false,             // a batch is on its way
 };
 
 // Sticky fills for thumbnails: the canvas's own colours (design.js), so a card looks like its canvas.
@@ -76,18 +80,28 @@ const renderAt = (id) => `/api/artifacts/${encodeURIComponent(id)}`, folderAt = 
 async function refresh() {
   try {
     const [items, trash, folders] = await Promise.all([api.list(), TRASH ? api.trash() : Promise.resolve(S.trash), req("GET", "/api/folders").catch(() => S.folders)]);
-    S.items = items.map((a) => withName(renderAt(a.id), a));
+    S.items = items.map((a) => keepPlace(withName(renderAt(a.id), a)));
     S.groups = groupsOf(S.items);
     S.folders = folders.map((f) => withName(folderAt(f.id), f));
     S.trash = trash;
     S.loaded = true;
   } catch (e) {
     toast("Couldn't load your renders. Reload the page to try again.", { error: true });
-    return;
+    return false;
   }
-  if (S.renaming) { S.dirty = true; renderSidebar(); return; }
+  if (S.renaming) { S.dirty = true; renderSidebar(); return true; }
   render();
   if (S.query.trim()) look();       // what's inside may have changed too
+  return true;
+}
+
+// A render renamed on this page keeps the times it had, so the order (and the card under the pointer) doesn't change.
+// A real change to it afterwards (an edit, an agent) lets go.
+function keepPlace(a) {
+  const h = S.held.get(a.id);
+  if (!h) return a;
+  if ((Date.parse(a.updatedAt || 0) || 0) > h.at + 2000) { S.held.delete(a.id); return a; }
+  return { ...a, updatedAt: h.updatedAt, openedAt: h.openedAt };
 }
 
 async function req(method, url, body) {
@@ -166,6 +180,7 @@ function goPlace(url, push = true) {
   if (TRASH) { location.href = url; return; }
   if (push) history.pushState(null, "", url);
   S.place = placeOf();
+  S.picks.clear();
   if (S.query) closeSearch();
   render();
   scrollTo(0, 0);
@@ -193,11 +208,13 @@ function renderResults() {
   const box = $("#results");
   const asking = !TRASH && !!S.query.trim();
   // (The focus stays on the same render when the page is drawn again: an agent's edit, a pin, the order.)
-  const at = document.activeElement, held = box.contains(at) ? { id: at.closest("[data-id]")?.dataset.id, what: [".more", ".restore", "a"].find((s) => at.matches(s)) } : null;
+  const at = document.activeElement, held = box.contains(at) ? { id: at.closest("[data-id]")?.dataset.id, what: [".pick", ".more", ".restore", "a"].find((s) => at.matches(s)) } : null;
   box.className = TRASH || asking ? "list" : S.view;
   box.classList.toggle("asking", asking);
   const list = visible();
   box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : asking ? foundRow(a) : S.view === "grid" ? card(a) : row(a))));
+  S.picks.keep(list.map(keyOf));
+  syncPicks();
   if (asking && !S.asking && S.found?.total > S.found?.results.length) {
     const rest = document.createElement("p");
     rest.className = "found-rest";
@@ -215,6 +232,7 @@ function renderResults() {
   // Nothing is said to be missing while the words inside are still being looked through.
   empty.hidden = !S.loaded || list.length > 0 || (asking && (!S.found || S.asking));
   $("#trash-note").hidden = !TRASH || !list.length;
+  if (TRASH) { $("#restore-all").hidden = $("#empty-trash").hidden = !S.trash.length; $("#restore-all").disabled = $("#empty-trash").disabled = S.busy; }
   if (!empty.hidden) empty.innerHTML = emptyText();
   if (held?.id && held.what && document.activeElement !== at) box.querySelector(`[data-id="${CSS.escape(held.id)}"]`)?.querySelector(held.what)?.focus({ preventScroll: true });
   // What a search, a filter or another folder left is said as a number, not read out whole.
@@ -265,7 +283,7 @@ function draggable(el, a) {
   if (!DRAGS) return;
   el.draggable = true;
   el.addEventListener("dragstart", (e) => {
-    e.dataTransfer.setData(DRAG, a.id);
+    e.dataTransfer.setData(DRAG, S.picks.has(a.id) && S.picks.size > 1 ? S.picks.list().join(" ") : a.id);
     e.dataTransfer.effectAllowed = "copyLinkMove";
     el.classList.add("dragging");
   });
@@ -293,15 +311,17 @@ function foundRow(a) {
 }
 
 function card(a) {
+  // Its folder, said quietly in the line under the name, wherever it shows but in that folder itself.
+  const where = S.place.folder ? null : folderOf(a.folder)?.name || null;
   const el = document.createElement("div");
   el.className = "card";
   el.setAttribute("role", "listitem");
   el.dataset.id = a.id;
   draggable(el, a);
-  el.innerHTML = `<a class="card-link" href="${esc(a.url)}">
+  el.innerHTML = `${pickBox(a)}<a class="card-link" href="${esc(a.url)}">
       <div class="thumb" aria-hidden="true">${thumb(a)}</div>
       <span class="card-title">${esc(a.title)}</span>
-      <span class="card-meta"><span class="meta-text">${esc(oneOf(a))} · ${esc(whenOf(a))}</span><span class="flags">${flags(a)}</span></span>
+      <span class="card-meta"><span class="meta-text"${where ? ` title="In the folder “${esc(where)}”"` : ""}>${esc([oneOf(a), where, whenOf(a)].filter(Boolean).join(" · "))}</span><span class="flags">${flags(a)}</span></span>
     </a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
   el.querySelector(".more").addEventListener("click", (e) => { e.preventDefault(); itemMenu(a, e.currentTarget); });
@@ -317,7 +337,7 @@ function row(a) {
   draggable(el, a);
   const f = S.place.folder ? null : folderOf(a.folder);
   const when = [a.archivedAt && !S.place.archive ? "Archived" : "", f?.name, whenOf(a)].filter(Boolean).join(" · ");
-  el.innerHTML = `<a class="row-link" href="${esc(a.url)}">${typeMark(a.type, 22, 14)}
+  el.innerHTML = `${pickBox(a)}<a class="row-link" href="${esc(a.url)}">${typeMark(a.type, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span class="flags">${flags(a)}</span><span>${esc(when)}</span></span></a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
@@ -332,7 +352,7 @@ function trashRow(a) {
   el.className = "row trash-row";
   el.setAttribute("role", "listitem");
   el.dataset.id = a.trashId;
-  el.innerHTML = `<div class="row-link">${typeMark(a.type, 22, 14)}
+  el.innerHTML = `${pickBox(a)}<div class="row-link">${typeMark(a.type, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></div>
     <button type="button" class="btn small restore" aria-label="Restore ${esc(a.title)}">${icon("undo", 14)}<span>Restore</span></button>
@@ -340,6 +360,7 @@ function trashRow(a) {
   el.querySelector(".restore").addEventListener("click", () => restore(a));
   const menu = (anchor, x, y) => openMenu(anchor, [
     { label: "Restore", icon: "undo", onSelect: () => restore(a) },
+    { label: "Select", icon: "check", onSelect: () => pickOne(a) },
     "-",
     { label: "Delete for good", icon: "trash", danger: true, onSelect: () => purge(a) },
   ], { align: "right", x, y });
@@ -407,7 +428,7 @@ function thumb(a) {
   if (a.type === "doc" && p?.doc) return docThumb(p);
   if (a.type === "sheet" && p?.sheet) return sheetThumb(p);
   if (a.type === "data" && p?.dash) return dashThumb(p);
-  if (a.type === "code" && p?.code) return codeThumb(p.code);
+  if (a.type === "code" && p?.code) return codeThumb(p.code, a.broken === true);
   if ((a.type !== "design" && a.type !== "whiteboard") || !p || !p.boxes?.length) {
     return `<div class="sheet portrait"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 26)}</span></div>`;
   }
@@ -418,14 +439,14 @@ function thumb(a) {
     if (b.kind === "board") {
       parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="${Math.min(b.w, b.h) * 0.04}" fill="#fff" stroke="var(--line-strong)" stroke-width="0.6" vector-effect="non-scaling-stroke"/>`);
     } else if (b.kind === "sticky") {
-      parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${FILL[b.fill] || FILL.yellow}"/>`);
+      parts.push(`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${FILL[b.fill] || FILL.yellow}"/>`, written(b));
     } else if (b.kind === "title") {
       parts.push(`<rect x="${b.x}" y="${b.y + b.h * 0.2}" width="${b.w}" height="${b.h * 0.6}" rx="${b.h * 0.1}" fill="var(--canvas-title)" opacity="0.7"/>`);
     } else if (b.kind === "rect" || b.kind === "oval") {
       const fill = esc(FILL[b.fill] || b.fill || "#e4e7ee");
       parts.push(b.kind === "oval"
         ? `<ellipse cx="${b.x + b.w / 2}" cy="${b.y + b.h / 2}" rx="${b.w / 2}" ry="${b.h / 2}" fill="${fill}"/>`
-        : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`);
+        : `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${fill}"/>`, written(b));
     } else if (b.kind === "sticker") {
       parts.push(stickerSvg(b.name, "").replace("<svg ", `<svg x="${Number(b.x)}" y="${Number(b.y)}" width="${Number(b.w)}" height="${Number(b.h)}" `));
     } else if (b.kind === "line" && typeof b.d === "string" && /^[ML\d.\s-]+$/.test(b.d)) {
@@ -439,6 +460,15 @@ function thumb(a) {
   // A page taller than the sheet fills its width and shows its top, like a page seen from above.
   const fill = W / H < 1.6 ? "xMidYMin slice" : "xMidYMin meet";
   return `<div class="sheet canvas"><svg viewBox="${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}" preserveAspectRatio="${fill}" aria-hidden="true">${parts.join("")}</svg></div>`;
+}
+
+// The words on a sticky or a box, too small to read on a card, as lines of ink: a brainstorm doesn't look empty.
+function written(b) {
+  const n = Math.min(5, Math.floor(Number(b.lines) || 0));
+  if (!n) return "";
+  const x = Number(b.x), y = Number(b.y), w = Number(b.w), h = Number(b.h);
+  const step = Math.min(h * 0.14, (h * 0.72) / n), t = step * 0.45, top = y + h * 0.16;
+  return Array.from({ length: n }, (_, i) => `<rect x="${x + w * 0.12}" y="${top + i * step}" width="${w * (i === n - 1 && n > 1 ? 0.45 : 0.72)}" height="${t}" rx="${t / 2}" fill="#1b2130" opacity="0.32"/>`).join("");
 }
 
 // A sheet's card: the top left of its first sheet as it shows, with its column letters and row numbers.
@@ -505,11 +535,12 @@ function dashThumb(p) {
 }
 
 // A code render's card without a picture: its first lines, the comments and the quoted words in their own shade.
-function codeThumb(c) {
+function codeThumb(c, broken = false) {
+  const said = broken ? `<span class="broke">Doesn't run</span>` : "";
   const lines = (c.lines || []).filter((l, i, all) => l.trim() || all.slice(i).some((x) => x.trim()));
   if (!lines.some((l) => l.trim())) return `<div class="sheet portrait"><span class="type-ink" data-type="code">${icon("code", 26)}</span></div>`;
   const paint = (l) => l.split(/((?:\/\/|#(?![0-9a-fA-F]{3,8}\b)|--\s|%%).*$|"[^"]*"|'[^']*')/).map((s, i) => (i % 2 ? `<i class="${/^["']/.test(s) ? "q" : "c"}">${esc(s)}</i>` : esc(s))).join("");
-  return `<div class="sheet portrait codesheet"><pre>${lines.map(paint).join("\n")}</pre></div>`;
+  return `<div class="sheet portrait codesheet"><pre>${lines.map(paint).join("\n")}</pre>${said}</div>`;
 }
 
 // ---------- making things
@@ -529,6 +560,10 @@ function renderTiles() {
     b.addEventListener("click", () => { if (TYPES[b.dataset.type].creatable) createAndOpen(b.dataset.type); });
   }
   tiles.querySelector(".tile.more").addEventListener("click", (e) => newMenu(e.currentTarget));
+  // A row too long for the window scrolls sideways, and fades at the end while there is more to see.
+  const edge = () => tiles.classList.toggle("cut", tiles.scrollLeft + tiles.clientWidth < tiles.scrollWidth - 2);
+  tiles.addEventListener("scroll", edge, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(edge).observe(tiles);
 }
 
 // What is imported while in a folder goes in it.
@@ -558,7 +593,7 @@ async function createAndOpen(type, kind) {
 // ---------- one artifact's menu
 
 function itemMenu(a, anchor, x, y) {
-  const items = [{ label: "Open", icon: "open", onSelect: () => { location.href = a.url; } }];
+  const items = [{ label: "Open", icon: "open", onSelect: () => { location.href = a.url; } }, { label: "Select", icon: "check", onSelect: () => pickOne(a) }];
   if (!a.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: () => startRename(a.id) });
   items.push({ label: a.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: () => duplicate(a) });
   items.push({ label: a.pinned ? "Unpin" : "Pin", icon: a.pinned ? "unpin" : "pin", onSelect: () => setPinned(a, !a.pinned) });
@@ -633,10 +668,15 @@ async function changeFolder(f, patch, said) {
 }
 
 async function removeFolder(f) {
-  const n = S.items.filter((a) => a.folder === f.id).length, up = folderOf(f.parent);
+  const n = S.items.filter((a) => a.folder === f.id).length, up = folderOf(f.parent), inner = S.folders.filter((x) => x.parent === f.id);
+  const to = up ? `to “${up.name}”` : "back to Renders";
+  // What's in it, renders and folders, and where each goes; nothing in it is deleted.
+  const folders = inner.length ? (inner.length === 1 ? `the folder “${inner[0].name}”` : `the ${inner.length} folders`) + " inside it" : "";
   const ok = await confirmDialog({
     title: `Delete the folder “${f.name}”?`,
-    body: n ? `No render is deleted: the ${n === 1 ? "one" : n} in it ${n === 1 ? "goes" : "go"} ${up ? `to “${up.name}”` : "back to Renders"}.` : "It's empty.",
+    body: n || inner.length
+      ? `No render is deleted: ${[n ? `the ${n === 1 ? "one" : n} in it` : "", folders].filter(Boolean).join(" and ")} ${n + inner.length === 1 ? "goes" : "go"} ${to}.`
+      : "It's empty.",
     confirm: "Delete folder", danger: true,
   });
   if (!ok) return;
@@ -720,7 +760,9 @@ function bindDrops() {
       if (f && el.id !== "side-archive" && to !== (f.parent || null) && !(to && under(S.folders, f.id).includes(to))) changeFolder(f, { parent: to }, () => `Moved “${f.name}”`);
       return;
     }
-    const a = S.items.find((x) => x.id === e.dataTransfer.getData(DRAG));
+    const ids = e.dataTransfer.getData(DRAG).split(" ");
+    if (ids.length > 1) { if (el.id === "side-archive") archiveMany(ids, true); else moveMany(ids, to); return; }
+    const a = S.items.find((x) => x.id === ids[0]);
     if (!a) return;
     if (el.id === "side-archive") { if (!a.archivedAt) setArchived(a, true); } else moveTo(a, to);
   });
@@ -782,6 +824,7 @@ function startRename(id) {
     S.renaming = null;
     S.dirty = false;
     if (save && v && v !== a.title) {
+      if (!S.held.has(id)) S.held.set(id, { updatedAt: a.updatedAt, openedAt: a.openedAt, at: Date.now() });
       const had = a.title, saving = saveName(renderAt(id), { title: v });
       a.title = v;
       render();
@@ -795,6 +838,217 @@ function startRename(id) {
   });
   input.addEventListener("blur", () => finish(true));
   input.addEventListener("click", (e) => e.preventDefault());
+}
+
+// ---------- several at once
+//
+// A box on each card and row (on hover with a mouse; always, once one is picked), shift for everything in between,
+// and Select in a render's menu (the way on a phone). Once one is picked a click or tap on a render picks it instead of
+// opening it, and one bar at the bottom acts on all of them: one question, one toast, one Undo.
+
+const keyOf = (a) => (TRASH ? a.trashId : a.id);
+const pickBox = (a) => `<button type="button" class="pick" role="checkbox" aria-checked="false" data-pick="${esc(keyOf(a))}" aria-label="Select ${esc(a.title)}"><span class="box">${icon("check", 12)}</span></button>`;
+const shownKeys = () => [...$("#results").querySelectorAll(".pick")].map((b) => b.dataset.pick);
+const picked = () => S.picks.list().map((k) => (TRASH ? S.trash.find((x) => x.trashId === k) : S.items.find((x) => x.id === k))).filter(Boolean);
+
+function syncPicks() {
+  const box = $("#results"), on = S.picks.size > 0;
+  box.classList.toggle("picking", on);
+  for (const b of box.querySelectorAll(".pick")) {
+    const p = S.picks.has(b.dataset.pick);
+    b.setAttribute("aria-checked", String(p));
+    b.closest("[data-id]")?.classList.toggle("picked", p);
+  }
+  renderBar();
+}
+
+function pickAt(key, shift) {
+  if (shift && S.picks.anchor != null) S.picks.range(shownKeys(), key); else S.picks.toggle(key);
+  syncPicks();
+}
+
+function pickOne(a) {
+  S.picks.add(keyOf(a));
+  syncPicks();
+}
+
+function clearPicks() {
+  if (!S.picks.size) return;
+  S.picks.clear();
+  syncPicks();
+}
+
+// The bar: how many, and what can be done to them all. Nothing of it is on the page until one is picked.
+function renderBar() {
+  let bar = $("#pick-bar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "pick-bar";
+    bar.className = "pick-bar";
+    bar.setAttribute("role", "toolbar");
+    bar.setAttribute("aria-label", "Selected renders");
+    bar.hidden = true;
+    bar.addEventListener("click", (e) => { const b = e.target.closest("[data-act]"); if (b && !b.disabled) barAct(b.dataset.act); });
+    $(".main").append(bar);
+  }
+  const n = S.picks.size;
+  bar.hidden = !n;
+  document.body.classList.toggle("picking", !!n);
+  if (!n) return;
+  const shown = shownKeys().length, had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
+  const acts = TRASH ? [["restore", "Restore", "undo"], ["purge", "Delete for good", "trash", true]]
+    : [["move", "Move", "folder"], S.place.archive ? ["unarchive", "Take out", "archive"] : ["archive", "Archive", "archive"], ["delete", "Delete", "trash", true]];
+  bar.innerHTML = `<span class="pick-n">${n} selected</span>${n < shown ? `<button type="button" class="link-btn" data-act="all">Select all ${shown}</button>` : ""}
+    <span class="pick-acts">${acts.map(([k, l, ic, d]) => `<button type="button" class="btn small${d ? " danger" : ""}" data-act="${k}"${S.busy ? " disabled" : ""}>${icon(ic, 14)}<span>${l}</span></button>`).join("")}</span>
+    <button type="button" class="icon-btn" data-act="clear" aria-label="Clear the selection" data-tip="Clear  Esc">${icon("x", 16)}</button>`;
+  if (had) bar.querySelector(`[data-act="${had}"]`)?.focus();
+}
+
+function barAct(act) {
+  if (act === "clear") { clearPicks(); return; }
+  if (act === "all") { S.picks.all(shownKeys()); syncPicks(); return; }
+  const list = picked();
+  if (!list.length) { clearPicks(); return; }
+  if (act === "move") moveManyDialog(list);
+  else if (act === "archive" || act === "unarchive") archiveMany(list.map((a) => a.id), act === "archive");
+  else if (act === "delete") removeMany(list);
+  else if (act === "restore") restoreMany(list);
+  else if (act === "purge") purgeMany(list);
+}
+
+// One batch at a time; the bar's buttons wait while it runs.
+async function batch(fn) {
+  if (S.busy) return;
+  S.busy = true;
+  renderBar();
+  if (TRASH) $("#restore-all").disabled = $("#empty-trash").disabled = true;
+  try { await fn(); } finally { S.busy = false; renderBar(); if (TRASH) $("#restore-all").disabled = $("#empty-trash").disabled = false; }
+}
+const tell = (o, more = {}) => toast(o.text, o.error ? { error: true, ms: 8000 } : more);
+
+async function removeMany(list) {
+  const can = list.filter((a) => !a.readOnly), ro = list.length - can.length;
+  if (!can.length) { toast(`${ro === 1 ? "That one is" : "Those are"} read-only, so ${ro === 1 ? "it stays" : "they stay"}.`); return; }
+  const ok = await confirmDialog({
+    title: `Delete ${named(can)}?`,
+    body: `${can.length === 1 ? "It moves" : "They move"} to the Trash, where you can restore ${can.length === 1 ? "it" : "them"}.${ro ? ` ${ro === 1 ? "The read-only one stays" : `The ${ro} read-only ones stay`}.` : ""}`,
+    confirm: can.length === 1 ? "Delete" : `Delete ${can.length}`, danger: true,
+  });
+  if (!ok) return;
+  await batch(async () => {
+    const r = await eachOf(can, (a) => api.remove(a.id));
+    S.picks.clear();
+    const back = r.done.map((x) => x.value?.trashId).filter(Boolean);
+    tell(outcome("Moved", r, " to the Trash"), back.length ? { ms: 10000, action: { label: "Undo", onClick: () => batch(async () => {
+      const u = await eachOf(back, (t) => api.restore(t));
+      tell(outcome("Restored", { done: u.done.map((x) => ({ item: x.value })), failed: u.failed }));
+      await refresh();
+    }) } } : {});
+    await refresh();
+  });
+}
+
+function moveManyDialog(list) {
+  const ids = list.map((a) => a.id), at = new Set(list.map((a) => folderOf(a.folder)?.id || null));
+  pickFolder({
+    title: `Move ${named(list)}`, now: at.size === 1 ? [...at][0] : "(several)", top: "No folder",
+    onPick: (id) => moveMany(ids, id), onNew: async () => { if (await newFolder({ renders: ids })) clearPicks(); },
+  });
+}
+
+// Each goes to the folder; Undo puts each back in the one it came from.
+async function moveMany(ids, folder) {
+  const list = ids.map((id) => S.items.find((x) => x.id === id)).filter((a) => a && (folderOf(a.folder)?.id || null) !== (folder || null));
+  if (!list.length) { clearPicks(); return; }
+  const was = new Map(list.map((a) => [a.id, folderOf(a.folder)?.id || null]));
+  const where = folder ? (folderOf(folder) ? `“${folderOf(folder).name}”` : "the folder") : null;
+  await batch(async () => {
+    const r = await eachOf(list, (a) => api.patch(a.id, { folder }));
+    S.picks.clear();
+    const moved = r.done.map((x) => x.item);
+    tell(where ? outcome("Moved", r, ` to ${where}`) : outcome("Took", r, " out of their folders"), moved.length ? { action: { label: "Undo", onClick: () => batch(async () => {
+      const u = await eachOf(moved, (a) => api.patch(a.id, { folder: was.get(a.id) }));
+      tell(outcome("Put back", u));
+      await refresh();
+    }) } } : {});
+    await refresh();
+  });
+}
+
+async function archiveMany(ids, archived) {
+  const list = ids.map((id) => S.items.find((x) => x.id === id)).filter((a) => a && !!a.archivedAt !== archived);
+  if (!list.length) { clearPicks(); return; }
+  await batch(async () => {
+    const r = await eachOf(list, (a) => api.patch(a.id, { archived }));
+    S.picks.clear();
+    const done = r.done.map((x) => x.item);
+    tell(archived ? outcome("Archived", r) : outcome("Took", r, " out of the archive"), done.length ? { action: { label: "Undo", onClick: () => batch(async () => {
+      const u = await eachOf(done, (a) => api.patch(a.id, { archived: !archived }));
+      tell(outcome(archived ? "Took" : "Archived", u, archived ? " out of the archive" : ""));
+      await refresh();
+    }) } } : {});
+    await refresh();
+  });
+}
+
+// Out of the Trash needs no question; Undo puts them back in.
+async function restoreMany(list) {
+  await batch(async () => {
+    const r = await eachOf(list, (a) => api.restore(a.trashId));
+    S.picks.clear();
+    const back = r.done.map((x) => x.value).filter(Boolean);
+    const one = r.done.length === 1 && !r.failed.length ? back[0] : null;
+    tell(outcome("Restored", r), one ? { action: { label: "Open", onClick: () => { location.href = one.url; } } } : back.length ? { ms: 10000, action: { label: "Undo", onClick: () => batch(async () => {
+      const u = await eachOf(back, (a) => api.remove(a.id));
+      tell(outcome("Moved", { done: u.done.map((x, i) => ({ item: x.item })), failed: u.failed }, " back to the Trash"));
+      await refresh();
+    }) } } : {});
+    await refresh();
+  });
+}
+
+// For good: asked once, with how many, and never undone.
+async function purgeMany(list, { all = false } = {}) {
+  const files = list.reduce((n, a) => n + (a.files || 0), 0), one = list.length === 1;
+  const ok = await confirmDialog({
+    title: all ? "Empty the Trash?" : `Delete ${named(list)} for good?`,
+    body: `${all ? (one ? `“${list[0].title}” is deleted` : `All ${list.length} renders in it are deleted`) : one ? "It's gone" : "They're gone"} for good, with ${one ? "its" : "their"} versions and comments.${files ? ` The ${many(files, "file")} ${one ? "it keeps" : "they keep"} ${files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
+    confirm: all ? (one ? "Empty trash" : `Delete all ${list.length}`) : one ? "Delete for good" : `Delete ${list.length} for good`, danger: true,
+  });
+  if (!ok) return;
+  await batch(async () => {
+    const r = await eachOf(list, (a) => api.purge(a.trashId));
+    S.picks.clear();
+    for (const x of r.done) if (!S.items.some((i) => i.id === x.item.id)) dropUnsaved(x.item.id);
+    // What is said comes from the Trash read again: exactly what went, what's still there, what came in meanwhile.
+    tell(await refresh() ? afterGood(list, S.trash, r, { all }) : outcome("Deleted", r, " for good"));
+  });
+}
+
+// The whole Trash: back out without a question (Undo puts them back in), or emptied after one that says how many.
+function bindTrash() {
+  if (!TRASH) return;
+  $("#restore-all").addEventListener("click", () => { if (S.trash.length) restoreMany([...S.trash]); });
+  $("#empty-trash").addEventListener("click", () => { if (S.trash.length) purgeMany([...S.trash], { all: true }); });
+}
+
+function bindPicks() {
+  // On the box: pick it (shift: and all between). On the render itself while some are picked, or with shift: the same,
+  // instead of opening it. A link to a place inside (a search hit) and ⌘/Ctrl-click still open.
+  $("#results").addEventListener("click", (e) => {
+    if (e.target.closest("input, .more, .restore, .hits")) return;
+    const key = e.target.closest("[data-id]")?.querySelector(".pick")?.dataset.pick;
+    if (!key) return;
+    const onBox = e.target.closest(".pick"), onIt = e.target.closest(".card-link, .row-link");
+    if (!onBox && !(onIt && (S.picks.size || (e.shiftKey && !TRASH)) && !e.metaKey && !e.ctrlKey && !e.altKey)) return;
+    e.preventDefault();
+    pickAt(key, e.shiftKey);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!S.picks.size || document.querySelector("dialog[open]") || e.target.closest?.("input, textarea, [contenteditable]")) return;
+    if (e.key === "Escape" && !document.body.classList.contains("nav-open")) { e.preventDefault(); clearPicks(); }
+    else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") { e.preventDefault(); S.picks.all(shownKeys()); syncPicks(); }
+  });
 }
 
 // ---------- the controls
@@ -948,6 +1202,8 @@ function bind() {
   });
   addEventListener("popstate", () => goPlace(location.href, false));
   bindDrops();
+  bindPicks();
+  bindTrash();
   bindPalette(() => ({}));
 
   $("#btn-new").addEventListener("click", (e) => newMenu(e.currentTarget, "right"));

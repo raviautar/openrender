@@ -10,6 +10,10 @@ import {
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
+import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
+import { eachOf, many, postFor, said } from "./picks.mjs";
+import { AFTER_CHANGE, freshList, LOOK_EVERY } from "./fresh.mjs";
+import { searchOn } from "./search-on.mjs";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: Card | null };
@@ -76,12 +80,17 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, failed: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
 export function RendersList({ initial, now }: { initial: Render[]; now: number }) {
-  const [items, setItems] = useState(initial);
+  const [items, setItemsNow] = useState(initial);
+  // Every change made here counts, so a look at the server that started before one is dropped (fresh.mjs), and the
+  // renders just sent to the Trash from here don't come back with a look that beat the server to it.
+  const changed = useRef({ n: 0, at: 0 });
+  const gone = useRef(new Set<string>());
+  const setItems: typeof setItemsNow = (v) => { changed.current = { n: changed.current.n + 1, at: Date.now() }; setItemsNow(v); };
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
@@ -125,11 +134,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   useEffect(() => {
     if (term.length < 2) return;
     const ctl = new AbortController();
+    const get = () => fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))));
     const t = setTimeout(() => {
-      fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
-        .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))))
-        .then((j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, failed: false }))
-        .catch((e) => { if (e?.name !== "AbortError") setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
+      // Past the newest renders: asked again while it gets further (search-on.mjs).
+      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false }), () => ctl.signal.aborted)
+        .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
   }, [term]);
@@ -145,6 +155,29 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [toast, setToast] = useState<{ r: Render; at: number; error?: string; note?: string; busy?: boolean } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setItems(initial), [initial]);
+  // A render an agent made, or changed, shows here without a reload: a look when the page is shown again or gets the
+  // focus back (back from the terminal), and every little while it stays shown.
+  useEffect(() => {
+    let stop = false, last = 0, seen: string | null = null;
+    const look = async () => {
+      if (stop || document.hidden || Date.now() - last < AFTER_CHANGE || Date.now() - changed.current.at < AFTER_CHANGE) return;
+      last = Date.now();
+      const n = changed.current.n;
+      // First how many there are and the newest change (well under a KB); the whole list (some 50 KB for 200) only when
+      // that is another.
+      const stamp = await fetch("/api/renders?stamp=1").then((x) => (x.ok ? x.text() : null)).catch(() => null);
+      if (stop || stamp == null || stamp === seen) return;
+      const fresh = await fetch("/api/renders").then((x) => (x.ok ? x.json() : null)).catch(() => null);
+      if (stop || !Array.isArray(fresh) || n !== changed.current.n) return;
+      seen = stamp;
+      setItemsNow((list) => freshList(list, fresh as Render[], gone.current));
+    };
+    const shown = () => { if (!document.hidden) look(); };
+    const every = setInterval(look, LOOK_EVERY);
+    addEventListener("focus", look);
+    document.addEventListener("visibilitychange", shown);
+    return () => { stop = true; clearInterval(every); removeEventListener("focus", look); document.removeEventListener("visibilitychange", shown); };
+  }, []);
 
   const count = (k: string) => items.filter((r) => r.type === k).length;
   const kinds = useMemo(() => kindsOf(items), [items]);
@@ -152,6 +185,17 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const on = filtersOn(choice, kinds), types = typesOn(choice, kinds);
   const menuFor = menu && shown.find((r) => r.id === menu.id);
   const view: View = choice.view || (wide ? "grid" : "list");
+  const picks = usePicks(useMemo(() => shown.map((r) => r.id), [shown]));
+  const [busy, setBusy] = useState(false);
+  // What a batch did, with Undo for the renders it moved to the Trash.
+  const [bulk, setBulk] = useState<{ text: string; error?: boolean; undo?: Render[] } | null>(null);
+  const bulkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tell = (b: typeof bulk) => {
+    if (bulkTimer.current) clearTimeout(bulkTimer.current);
+    if (b) setToast(null);
+    setBulk(b);
+    if (b) bulkTimer.current = setTimeout(() => setBulk(null), b.undo ? 10000 : 6000);
+  };
 
   const flash = (t: typeof toast) => {
     if (timer.current) clearTimeout(timer.current);
@@ -175,14 +219,46 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const next = shown[i + 1] || shown[i - 1];
     if (next) backTo(next.id);   // the card that takes its place, for someone on the keyboard
     const at = items.findIndex((x) => x.id === r.id);
+    gone.current.add(r.id);
     setItems((list) => list.filter((x) => x.id !== r.id));
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/delete`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) {
+      gone.current.delete(r.id);
       setItems((list) => [...list.slice(0, at), r, ...list.slice(at)]);
       flash({ r, at, error: "Couldn't delete it just now. Try again." });
       return;
     }
     flash({ r, at });
+  }
+
+  // Several at once: out of the list at once, to the Trash one by one, and one toast with one Undo for them all.
+  async function removeMany() {
+    const list = items.filter((r) => picks.has(r.id));
+    if (!list.length || busy) return;
+    setBusy(true);
+    picks.clear();
+    for (const x of list) gone.current.add(x.id);
+    setItems((all) => all.filter((x) => !list.includes(x)));
+    const r = await eachOf(list, (x) => postFor(x.id, "delete"));
+    const done = r.done.map((x) => x.item);
+    for (const x of r.failed) gone.current.delete(x.item.id);
+    if (r.failed.length) setItems((all) => [...r.failed.map((x) => x.item), ...all]);
+    const o = said("Moved", r, " to the Trash");
+    tell({ text: o.text, error: o.error, undo: done.length ? done : undefined });
+    setBusy(false);
+  }
+
+  async function undoMany() {
+    const back = bulk?.undo;
+    if (!back?.length || busy) return;
+    setBusy(true);
+    setBulk({ text: `Restoring ${back.length === 1 ? "it" : `${back.length} renders`}…` });
+    const r = await eachOf(back, (x) => postFor(x.id, "restore"));
+    for (const x of r.done) gone.current.delete(x.item.id);
+    await refresh();
+    const o = said("Restored", r);
+    tell({ text: o.text, error: o.error });
+    setBusy(false);
   }
 
   // Back to a card's ··· button, once what its menu started is done.
@@ -222,6 +298,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   const menuItems = (r: Render): MenuItem[] => [
     { label: "Open", href: url(r) },
+    { label: "Select", run: () => picks.add(r.id) },
     { label: "Rename", run: () => setRenaming(r.id) },
     { label: "Duplicate", run: () => duplicate(r) },
     { label: r.pinned ? "Unpin" : "Pin", run: () => setPinned(r, !r.pinned) },
@@ -253,6 +330,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     const done = () => setToast((t) => (t?.busy && t.r.id === r.id ? null : t));   // a newer toast stays
     const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     if (!res?.ok) { flash({ r, at, error: "Couldn't restore it just now. Try again in a moment." }); return; }
+    gone.current.delete(r.id);
     // One deleted from its own page isn't in this list: the list comes again, with it.
     if (at < 0) {
       await refresh();
@@ -332,14 +410,20 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           {items.length > 0 && <button type="button" className="app-chip" onClick={on ? clearFilters : () => setQ("")}>{on ? "Clear filters" : "Clear search"}</button>}
         </div>
       ) : (
-        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}`}>
+        <ul className={`app-list app-renders ${choice.view === "list" ? "app-rows" : "app-cards"}${choice.view === "grid" ? " app-grid" : ""}${picks.size ? " app-picking" : ""}`}>
           {shown.map((r) => {
             const prev = CardPreview({ type: r.type, card: r.card ?? null });
             const hit = found.hits.get(r.id);
             const opened = choice.sort === "opened" && r.openedAt;
             return (
-            <li key={r.id} className="app-row">
-              <a href={url(r)} className="app-open">
+            <li key={r.id} className={`app-row${picks.has(r.id) ? " app-picked" : ""}`}>
+              <PickBox id={r.id} label={name(r, local)} on={picks.has(r.id)} onPick={picks.click} />
+              <a href={url(r)} className="app-open" onClick={(e) => {
+                // While some are picked (or with shift), a click picks it instead of opening it. ⌘ or Ctrl still opens.
+                if (renaming === r.id || e.metaKey || e.ctrlKey || e.altKey || !(picks.size || e.shiftKey)) return;
+                e.preventDefault();
+                picks.click(r.id, e.shiftKey);
+              }}>
                 {/* The render's own picture (as the laptop's home draws it), else its kind's. */}
                 {prev
                   ? <span className="app-thumb app-thumb-real" data-kind={r.type} aria-hidden="true">{prev}</span>
@@ -384,12 +468,23 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         </ul>
       )}
       {answered && found.total > found.hits.size && <p className="app-trash-foot">The best {found.hits.size} of {found.total} are here. Add a word to narrow it down.</p>}
-      {answered && found.unread > 0 && <p className="app-trash-foot">Search looked inside your newest renders. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} searched. Add a word to narrow it down.</p>}
+      {answered && found.unread > 0 && (found.stuck
+        ? <p className="app-trash-foot">Search looked inside your newest renders. {found.unread} older {found.unread === 1 ? "one wasn't" : "ones weren't"} searched. Add a word to narrow it down.</p>
+        : <p className="app-trash-foot" role="status">Looking in {many(found.unread, "older render", "older renders")}…</p>)}
       {menuFor && menu && <CardMenu key={menu.id} anchor={menu.anchor} label={name(menuFor, local)} items={menuItems(menuFor)} onClose={() => setMenu(null)} />}
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
-      <div className="app-toast-wrap" aria-live="polite">
-        {toast && (
+      <PickBar n={picks.size} shown={shown.length} onAll={picks.all} onClear={picks.clear}>
+        <SureButton label="Delete" sure={`Sure? Delete ${picks.size}`} disabled={busy} onYes={removeMany} />
+      </PickBar>
+      <div className={`app-toast-wrap${picks.size ? " app-toast-up" : ""}`} aria-live="polite">
+        {bulk && (
+          <div className={`app-toast${bulk.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={() => bulkTimer.current && clearTimeout(bulkTimer.current)} onMouseLeave={() => tell(bulk)}>
+            <span>{bulk.text}{!bulk.error && bulk.undo && <> <a href="/trash">Open the Trash</a></>}</span>
+            {bulk.undo && <button type="button" onClick={undoMany} disabled={busy}>Undo</button>}
+          </div>
+        )}
+        {!bulk && toast && (
           <div className={`app-toast${toast.error ? " app-toast-error" : ""}`} role="status" onMouseEnter={hold} onMouseLeave={release} onFocus={hold} onBlur={release}>
             <span>{toast.error || toast.note || (toast.busy ? <>Restoring “<strong>{name(toast.r)}</strong>”…</> : <>Moved “<strong>{name(toast.r)}</strong>” to the <a href="/trash">Trash</a></>)}</span>
             {!toast.error && !toast.note && !toast.busy && <button type="button" onClick={undo}>Undo</button>}
