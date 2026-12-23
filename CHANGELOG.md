@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Home takes many files and whole folders at once, dropped or picked: each one that can come in does, a folder stays a folder (and one inside it too), a line at the bottom says how far it is, and one dialog at the end names what came in and what didn't, with why. One Undo takes the lot back to the Trash. On the hosted site too, where folders aren't kept yet and it says so.
 - The first comment on a render while no agent is at work on it opens its card on one quiet line: your agent reads comments when you ask it to, with the words to give it ("Answer my comments on ‘Bike shop poster’ in OpenRender.") and Copy. Once per render; nothing starts an agent by itself.
 - A deck made from a doc says, in one quiet line, when the doc changed since: which slides have new words, what is new and what isn't in the doc any more. Take it in gives those slides the doc's new words and adds the new parts, slide by slide; a slide somebody worked on is never written over (the line says it stays), nothing is taken away, and one Undo takes it all back. Its × says no once for those changes. On the hosted site too.
 - A render's page has a Related list, from the small arrow beside its title and in Details: what it was made from, what was made from it (copies, a doc's deck or board) and what the same agent session made with it, each once and one click away. On the hosted site too, where each agent conversation counts as its own session.
