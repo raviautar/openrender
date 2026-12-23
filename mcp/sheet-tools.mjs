@@ -299,7 +299,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       const range = r.results[0].range;
       const { v, lines, shows } = await written(aid, r.results[0].sheet, parseRange(range));
       const bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return e.sheet === v.sheet.id && shows(p.r, p.c); });
-      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
+      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}${r.heavy ? `${r.heavy}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
     },
 
     async format_cells(args) {
@@ -351,7 +351,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
       const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r), grew = grewText(r.results).trim();
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(r.heavy ? { too_heavy: r.heavy } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
   return { handlers, first };

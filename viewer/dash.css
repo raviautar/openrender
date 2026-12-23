@@ -136,8 +136,8 @@ dialog.oa-dialog.dx-edit { width: min(620px, calc(100vw - 32px)); }
 .dx-seg { display: flex; padding: 3px; border-radius: 9px; background: var(--surface-2); }
 .dx-seg button { flex: 1; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 .dx-seg button[aria-checked="true"] { background: var(--surface); color: var(--ink); font-weight: 500; box-shadow: var(--shadow-card); }
-.dx-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; padding: 0 4px; font-size: 13.5px; }
-.dx-row > span { color: var(--ink-2); }
+label.dx-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; padding: 0 4px; font-size: 13.5px; }
+label.dx-row > span { color: var(--ink-2); }
 .dx-select, .dx-num { height: 30px; min-width: 130px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; outline: 0; }
 .dx-num { min-width: 0; width: 80px; }
 .dx-select:focus, .dx-num:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

@@ -186,3 +186,25 @@ test("a source with columns or until written wrong is refused", () => {
   assert.throws(() => put({ labels: ["Target"] }), /source\.labels needs range/);
   put({ columns: ["Region"], until: "gap" });
 });
+
+test("a block read until its gap goes on being found when it becomes a table, is renamed, grows and is plain cells again", async () => {
+  const id = app.store.create({ type: "sheet", title: "Book" }).id;
+  app.sheets.ops(id, [set("A1", [["Sales of the half year"]]), set("A4", [...V, ["East", "C", 50]]), set("A9", [["Region", "Rep"], ["North", "Ana"]])]);
+  const d = turn.turnInto(id, "data").id, [key, { source }] = Object.entries(app.dash.read(d).datasets).find(([, x]) => x.source.columns && x.source.range?.startsWith("A4"));
+  assert.equal(source.until, "gap");
+  const read = () => app.dash.run(d, key), then = (...ops) => app.sheets.ops(id, ops), want = [...ROWS, ["East", "C", 50]];
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "table.add", range: "A4:C7", name: "Sales" });
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "table.update", table: "Sales", name: "Sales_H1" });
+  assert.deepEqual(cells(await read()), want);
+  then({ op: "rows.insert", at: 6, count: 1 }, set("A6", [["West", "D", 70]]));
+  assert.deepEqual(cells(await read()), [ROWS[0], ["West", "D", 70], ROWS[1], ["East", "C", 50]]);
+  then({ op: "table.remove", table: "Sales_H1" });
+  assert.deepEqual(cells(await read()), [ROWS[0], ["West", "D", 70], ROWS[1], ["East", "C", 50]]);
+  // a source that had rows and has none: said in words, not only dashes
+  then({ op: "cells.clear", range: "A5:C8" });
+  const r = await read();
+  assert.equal(r.rows.length, 0);
+  assert.match(r.message, /A4:C\d+ of “Sheet1” gives no rows under “Region”, “Shop”, “Sales” now, where it gave 4 before: the cells may have moved, been emptied or had their names changed/);
+});

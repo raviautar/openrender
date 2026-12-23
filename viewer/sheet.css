@@ -299,6 +299,7 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 
 .dx-xlsx { color: #fff; background: #1e8a4c; box-shadow: none; font-size: 14px; }
 .dx-csv { color: var(--ink); font-size: 9.5px; }
+.dx-pdf { color: #fff; background: #d8343b; box-shadow: none; font-size: 9.5px; }
 
 /* What an error in a cell means, on hover. */
 .sx-errtip { position: fixed; z-index: 60; max-width: 280px; padding: 6px 9px; border-radius: 7px; background: var(--tip-bg); color: var(--tip-ink); font: 500 12px/1.4 var(--sans); pointer-events: none; box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); }
