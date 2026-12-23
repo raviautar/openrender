@@ -337,6 +337,14 @@ export function createGrid(G, stage) {
         ctx.fillStyle = st === "agent" ? css("--agent") || "#7b61ff" : theme.comment;
         ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
       }
+      // the cells a fix after an import changed (viewer/sheet-tidy-line.js): a quiet mark in the bottom-left corner
+      for (const [r, c] of G.tidyMarks?.() || []) {
+        const p = placeOf(r);
+        if (p < p1 || p > p2 || c < c1 || c > c2 || !colW(c)) continue;
+        const x = X(c), y = Y(p) + heightAt(p);
+        ctx.fillStyle = theme.accent;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 6, y); ctx.lineTo(x, y - 6); ctx.closePath(); ctx.fill();
+      }
       drawSelection(P, X, Y);
       ctx.restore();
     }

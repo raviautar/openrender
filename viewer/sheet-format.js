@@ -491,9 +491,10 @@ export function parseInput(text, locale = reading) {
     const decs = (m[2].split(L.dec)[1] || "").length;
     return { v: (m[1] === "-" ? -n : n) / 100, fmt: decs ? "0." + "0".repeat(decs) + "%" : "0%" };
   }
-  if ((m = /^(-?)\s*([$€£¥])\s*(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[3], locale)) != null) {
+  // € 12,50 keeps its space: the way it was written is how it shows
+  if ((m = /^(-?)\s*([$€£¥])(\s*)(-?[\d.,\s]+)$/.exec(t)) && (n = parseNumber(m[4], locale)) != null) {
     const neg = m[1] === "-" || n < 0;
-    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}#,##0${cents(m[3])}` };
+    return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}${m[3] ? " " : ""}#,##0${cents(m[4])}` };
   }
   if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
   const d = parseDate(t, locale);

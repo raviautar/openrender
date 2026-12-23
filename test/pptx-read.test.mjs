@@ -117,7 +117,8 @@ test("a slide made later in a deck from a file is laid out as the file's own lay
   assert.match(rule("body.layout-two-columns .oa-cols"), /^gap: 60\.8px; $/);
   assert.match(rule("body.layout-two-columns .oa-col > .t-h3"), /^font-size: 48px; font-weight: 700;/, "its headings as its Comparison layout has them");
   assert.match(rule("body.layout-image-caption > .oa-image"), /^position: absolute; left: 376\.33px; top: 96\.5px; width: 1152px; height: 648px/);
-  assert.match(rule("body.layout-image-caption > .t-caption"), /font-size: 28px;.*top: 845\.25px/);
+  assert.match(rule("body.layout-image-caption > .t-body"), /top: 845\.25px/, "its words where its text box is");
+  assert.match(rule("body.layout-image-caption > .t-body"), /font-size: 28px/, "in its size");
   assert.doesNotMatch(t, /NaN|undefined|\{ ; \}/);
   // a file without layouts of these kinds: ours as they are
   assert.doesNotMatch(one([box("<a:p><a:r><a:t>Hi</a:t></a:r></a:p>")]).theme, /new slides|layout-bullets \{ padding/);

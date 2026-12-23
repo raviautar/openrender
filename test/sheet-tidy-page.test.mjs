@@ -1,0 +1,41 @@
+// The quiet line after an import, on the page: what a fix changed stays to be seen ("Changed:" and a mark in each changed
+// cell) until the line is closed; the marks move up with rows taken out above them, and a fix undone is no longer said.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import { openSheet, until, $, click } from "./sheet-page.mjs";
+import { hooks } from "../viewer/sheet.js";
+
+after(() => setTimeout(() => process.exit(), 50));
+const El = document.createElement("div").constructor;
+Object.assign(El.prototype, { showModal() {}, close() { for (const fn of this._listeners?.get("close") || []) fn({}); } });
+
+const line = () => $(".sx-tidy");
+const said = () => line().textContent.replace(/\s+/g, " ").trim();
+const press = (words) => click([...line().querySelectorAll("button")].find((b) => b.textContent.trim() === words));
+
+test("a cleanup can be seen afterwards: what changed and where, marked in the cells, gone when the line is closed", async () => {
+  const rows = [["Shop", "City", "Sales"], ["A", "Utrecht", 10], ["B", "Delft", 20], ["B", "Delft", 20], ["C", " Breda", 30], ["D", "Assen", 40]];
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: rows }], { before: (a) => sessionStorage.setItem(`oa-tidy:${a.id}`, "1") });
+  const marks = () => hooks.X.G.tidyMarks();
+  try {
+    await until(() => line() && !line().hidden && /Spaces around/.test(said()));
+    press("Take them off");
+    await until(() => /Changed: took the spaces off B5\./.test(said()));
+    assert.equal(line().querySelector("[data-at]").dataset.at, "B5");
+    assert.deepEqual(marks(), [[4, 1]]);
+    // the repeated row 4 goes: the space fix's cell is B4 now
+    press("Remove it");
+    await until(() => /Changed: took the spaces off B4; removed row 4, a repeat\./.test(said()));
+    assert.deepEqual(marks(), [[3, 1]]);
+    // Undo brings the row back: that fix is no longer said, and the mark goes back down with the row
+    hooks.X.undo();
+    await until(() => /Changed: took the spaces off B5\./.test(said()) && /there twice/.test(said()));
+    assert.deepEqual(marks(), [[4, 1]]);
+    press("Remove it");
+    await until(() => /removed row 4/.test(said()));
+    assert.equal(line().hidden, false, "it stays while there is something changed to see");
+    click(line().querySelector(".sx-tidy-x"));
+    assert.equal(line().hidden, true);
+    assert.deepEqual(marks(), []);
+  } finally { await p.stop(); }
+});

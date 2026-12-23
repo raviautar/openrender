@@ -302,7 +302,7 @@ test("hours past 24 typed in a cell are a length of time, so they add up", () =>
 
 test("money typed without cents shows none, and a total of amounts shows cents when one of them has them", () => {
   typed([["$9,200", 9200, "$9,200"], ["$9,200.5", 9200.5, "$9,200.50"], ["$9,200.00", 9200, "$9,200.00"], ["-$40", -40, "-$40"], ["$.50", 0.5, "$0.50"], ["£0", 0, "£0"]]);
-  typed([["€ 9.200", 9200, "€9.200"], ["9.200 €", 9200, "9.200 €"], ["9.200,50 €", 9200.5, "9.200,50 €"]], "nl-NL");
+  typed([["€ 9.200", 9200, "€ 9.200"], ["9.200 €", 9200, "9.200 €"], ["9.200,50 €", 9200.5, "9.200,50 €"]], "nl-NL");
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["$9,200"], ["$350.75"], ["$100"], ["=SUM(A1:A3)"], ["=A1+A3"], ["=A1+A2"], ["=SUM(A1,A2)"], ["$7"], [3.5], ["=SUM(A3,A9)"], ["=AVERAGE(A1,A1,A3)"]] }, { op: "cells.set", at: "A8", values: [["$7.25"]] }]);
   const e = createEngine(m);
@@ -311,7 +311,7 @@ test("money typed without cents shows none, and a total of amounts shows cents w
 
 test("an amount in brackets is a negative one, typed, pasted or kept as text", () => {
   typed([["(500)", -500, "-500"], ["($1,200.50)", -1200.5, "-$1,200.50"], ["$(40)", -40, "-$40"], ["(1,200)", -1200, "-1,200"], ["(5%)", -0.05, "-5%"], ["(0)", 0, "0"]]);
-  typed([["(€ 1.200,50)", -1200.5, "-€1.200,50"], ["(2,5)", -2.5, "-2,5"]], "nl-NL");
+  typed([["(€ 1.200,50)", -1200.5, "-€ 1.200,50"], ["(2,5)", -2.5, "-2,5"]], "nl-NL");
   for (const t of ["(12-10-2026)", "(8:30)", "(see note 5)", "(500", "()", "(-5)", "(1)(2)", "tel (020) 5"]) assert.equal(parseInput(t).v, t);
   table([["(500)", 700]], [["=SUM(A1+B1)", 200], ["=VALUE(A1)", -500]]);
 });

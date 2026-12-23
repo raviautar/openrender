@@ -40,6 +40,9 @@ function css() {
 
 // What the list shows for the words typed. Plain data in, plain data out, so the tests can run it.
 //   items: the renders; found: the server's answer for these words, or null while it's on its way
+// A command's name as the palette shows it: "Import a design…", "New with a design system…", "New sheet".
+const newName = (label) => (/^(Import|With) /.test(label) ? label.replace(/^With /, "New with ") : `New ${label.toLowerCase()}`);
+
 export function rowsFor(q, { items = [], found = null, folders = [], here = null, news = [], places = [] } = {}) {
   const words = fold(q).split(/\s+/).filter(Boolean);
   const has = (t) => { const f = fold(t); return words.every((w) => f.includes(w)); };
@@ -64,6 +67,10 @@ export function rowsFor(q, { items = [], found = null, folders = [], here = null
   const go = places.filter((p) => has(p.label));
   if (fs.length || go.length) out.push({ head: "Go to" }, ...fs, ...go);
   const make = news.filter((n) => has(`new ${n.label}`));
+  // Words that are the start of a command's name ("import a design", "new sheet"): the command comes first, above every
+  // render that has those words in it, so Return makes it.
+  const typed = fold(q).trim().replace(/\s+/g, " ");
+  if (make.length && typed.length >= 3 && make.some((n) => fold(newName(n.label)).startsWith(typed))) return [{ head: "New" }, ...make, ...out];
   if (make.length) out.push({ head: "New" }, ...make);
   return out;
 }
@@ -128,7 +135,7 @@ export function open(ctx = {}) {
     }
     if (r.kind === "hit") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1">${hitHtml(r.h)}</a>`;
     if (r.kind === "go") return `<a ${attrs} href="${esc(r.url)}" tabindex="-1"><span class="ic">${icon(r.icon, 16)}</span><span class="pal-title">${esc(r.label)}</span>${r.note ? `<span class="pal-note">${esc(r.note)}</span>` : ""}</a>`;
-    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">${esc(/^(Import|With) /.test(r.label) ? r.label.replace(/^With /, "New with ") : `New ${r.label.toLowerCase()}`)}</span></button>`;
+    return `<button type="button" ${attrs} tabindex="-1"><span class="ic">${r.iconHtml}</span><span class="pal-title">${esc(newName(r.label))}</span></button>`;
   };
 
   // keep: the row stays the one picked (an answer came in under it), else the first.
