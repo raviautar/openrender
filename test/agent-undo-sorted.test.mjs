@@ -31,6 +31,10 @@ test("a formula the agent wrote, sorted since, is not taken back somewhere else:
   await me.sheet(id, { op: "cells.set", at: "A1", values: [["Order", "Qty"], ["O-1", 5], ["O-2", 6], ["O-3", 7]] });
   await a.run("get_sheet", { id });
   await a.run("set_cells", { id, range: "B2", values: [["=B3+B4"]] });
+  // B2 reads the rows under it, so a sort by Qty would change it: refused, as the page refuses it
+  await assert.rejects(me.sheet(id, { op: "sort", range: "A1:B4", header: true, by: [{ col: "B" }] }), /Not sorted: it would change “O-1” \(B2\) from 13 to 0/);
+  // a formula of its own, the same wherever it stands: sorted
+  await a.run("set_cells", { id, range: "B2", values: [["=SUM(5,8)"]] });
   await me.sheet(id, { op: "sort", range: "A1:B4", header: true, by: [{ col: "B" }] });
   const list = JSON.parse(await a.run("list_changes", { id }));
   assert.equal(list[0].cannotBeUndone, "cells it changed were sorted since");

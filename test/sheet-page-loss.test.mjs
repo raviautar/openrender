@@ -414,9 +414,14 @@ export async function play(story) {
         if (!t) break;
         const c = t.c1 + int(0, t.c2 - t.c1 + 1), desc = n[1] < 0.5;
         note(`by ${letter(c)}`);
+        // a sort that would change what a formula shows (one pointing at a cell of a row that moves) is refused, as the
+        // page refuses it: nothing moves
+        const e = await p.agent([{ sheet: sid, op: "sort", table: "t1", by: [{ col: letter(c), desc }] }]);
+        if (/^Not sorted: it would change/.test(e.r.error || "")) { note("refused"); await settle(); break; }
+        assert.ok(!e.r.error, `${e.r.error}\n${say()}`);
         sorted(t, c, desc);
         theirs("sort");
-        await agent([{ op: "sort", table: "t1", by: [{ col: letter(c), desc }] }]);
+        e.hear();
         await settle();
       } break;
       case "aGroup": { const a = 1 + int(0, u.r); note(a + 1); await agent([{ op: "rows.group", at: a + 1, count: 1 + int(1, 2) }]); if (!busy) await settle(); } break;
