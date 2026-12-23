@@ -708,7 +708,9 @@ export function promptDialog({ title, label = "", placeholder = "", confirm = "O
       if (b) { answer = b.value === "yes" ? input.value.trim() : null; d.close(); }
       else if (e.target === d) d.close();
     });
-    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { answer = input.value.trim(); d.close(); } });
+    // Enter answers, and goes no further: its key would otherwise reach the button the focus goes back to (New folder,
+    // say) and press it, which asked again.
+    input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); answer = input.value.trim(); d.close(); } });
     d.addEventListener("close", () => { d.remove(); resolve(answer || null); });
     d.showModal();
     input.focus();

@@ -1,7 +1,8 @@
 // OpenRender: a design as a file and back, in the app: one .html that works on its own, its source as a .zip, PowerPoint
-// (lib/design-files.mjs makes them), and importing a file from the New menus, Cmd+K and by dropping it (lib/deck-in.mjs reads PowerPoint).
+// (lib/design-files.mjs makes them), and importing a file from the New menus, Cmd+K and by dropping it (lib/deck-in.mjs reads
+// PowerPoint, lib/sheet-in.mjs an Excel or CSV file).
 
-import { icon, esc, toast } from "./ui.js";
+import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
@@ -53,10 +54,11 @@ export function designFileItems(ctx, i, get) {
   return items;
 }
 
-// ---------- in: a .zip with a design's source, a PowerPoint file as a deck, or a Markdown file as a doc
+// ---------- in: a .zip with a design's source, a PowerPoint file as a deck, a Markdown file as a doc, Excel or CSV as a sheet
 
-const KINDS = { doc: ".md,.markdown,.mdown,.mkd,text/markdown", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed" };
-const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn)$/i;
+const KINDS = { doc: ".md,.markdown,.mdown,.mkd,text/markdown", deck: ".pptx,.ppsx,.potx,.pptm,.ppsm,.potm,application/vnd.openxmlformats-officedocument.presentationml.presentation", design: ".zip,application/zip,application/x-zip-compressed", sheet: ".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
+const IN = /\.(zip|pptx|ppsx|potx|pptm|ppsm|potm|md|markdown|mdown|mkdn?|mdwn|xlsx|csv|tsv)$/i;
+export const isSheetFile = (file) => /\.(xlsx|csv|tsv)$/i.test(file?.name || "");
 export const canImport = (file) => IN.test(file?.name || "");
 
 // What didn't come along, before its page opens.
@@ -65,7 +67,7 @@ function report(r) {
   d.className = "oa-dialog";
   d.setAttribute("aria-label", "Imported");
   d.innerHTML = `<h2>Imported, but not all of it</h2><p>${deck ? `${r.slides} slide${r.slides === 1 ? "" : "s"} came in. These parts differ from the file. A mark on the slide shows where something is missing:` : "These parts were left out:"}</p><ul class="left-list">${r.skipped.slice(0, 40).map((s) => `<li>${esc(s)}</li>`).join("")}${many > 40 ? `<li>and ${many - 40} more</li>` : ""}</ul>
-    <div class="actions"><button type="button" class="btn primary">Open the ${deck ? "deck" : r.type === "doc" ? "doc" : "design"}</button></div>`;
+    <div class="actions"><button type="button" class="btn primary">Open the ${deck ? "deck" : r.type === "doc" ? "doc" : r.type === "sheet" ? "sheet" : "design"}</button></div>`;
   document.body.append(d);
   const go = () => { location.href = r.url; };
   d.querySelector("button").addEventListener("click", go);
@@ -81,23 +83,42 @@ let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in.
 export async function importFile(file, { folder } = {}) {
   if (!file || busy) return;
-  if (!canImport(file)) { toast(/\.(ppt|key|odp)$/i.test(file.name) ? "Save it as a PowerPoint file (.pptx) first, then import that" : "Only a PowerPoint file (.pptx), a Markdown file (.md) or a design's .zip can be imported", { error: true, ms: 6000 }); return; }
+  if (!canImport(file)) { toast(/\.(ppt|key|odp)$/i.test(file.name) ? "Save it as a PowerPoint file (.pptx) first, then import that" : /\.(xls|xlsm|xlsb|ods|numbers)$/i.test(file.name) ? "Save it as an Excel workbook (.xlsx) or a CSV first, then import that" : "Only an Excel file (.xlsx), a CSV, a PowerPoint file (.pptx), a Markdown file (.md) or a design's .zip can be imported", { error: true, ms: 6000 }); return; }
   busy = true;
   // One whose answer never came keeps its id in this tab, so the same file imported again is there once.
   const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
   let status = 0;
-  const note = toast(`Importing ${file.name}…`, { ms: 300000 });
+  let note = toast(`Importing ${file.name}…`, { ms: 300000 });
   try {
     if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) { status = 413; throw new Error(tooBig(file)); }
-    const res = await fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    let res = await send(null);
     status = res.status;
-    const r = await res.json().catch(() => null);
+    let r = await res.json().catch(() => null);
+    if (res.ok && r?.ask) {      // a sheet whose dates could go either way: asked, then sent again; nothing was made
+      note.remove();
+      const order = await askDateOrder(r.ask.dates);
+      if (!order) { forget(key); busy = false; return; }
+      note = toast(`Importing ${file.name}…`, { ms: 300000 });
+      res = await send(order); status = res.status; r = await res.json().catch(() => null);
+    }
     if (res.ok ? r : res.status < 500) forget(key);
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
     note.remove();
+    if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
     if (r.skipped.length) report(r); else location.href = r.url;
   } catch (e) { note.remove(); toast(status ? `Not imported. ${e.message.charAt(0).toUpperCase()}${e.message.slice(1).replace(/\.$/, "")}.` : "OpenRender didn't answer. Import the file again to open it: it isn't made twice.", { error: true, ms: 10000 }); }
   busy = false;
+}
+
+// "dmy", "mdy" or null (Cancel), asked with the first column's own date: 03-04-2026 is 3 April or 4 March.
+export async function askDateOrder(dates) {
+  const { column, example } = dates[0], [a, b] = example.split(/\D/).map(Number);
+  const month = (m) => new Date(2000, m - 1, 1).toLocaleString("en-GB", { month: "long" });
+  const more = dates.length > 1 ? ` The same goes for ${dates.length - 1} more column${dates.length > 2 ? "s" : ""}.` : "";
+  const a1 = await confirmDialog({ title: `Is ${example} ${a} ${month(b)} or ${b} ${month(a)}?`,
+    body: `No date in ${column} says whether the day or the month comes first.${more}`, confirm: `${a} ${month(b)}`, other: `${b} ${month(a)}` });
+  return a1 === true ? "dmy" : a1 === "other" ? "mdy" : null;
 }
 
 function pickFile(kind, opt) {
@@ -112,6 +133,7 @@ function pickFile(kind, opt) {
 }
 // The New menus' rows. opt(): importFile's options, asked when the file is picked.
 export const importItems = (opt) => [
+  { label: "Import Excel or CSV…", iconHtml: `<span class="type-ink" data-type="sheet">${icon("sheet", 16)}</span>`, onSelect: () => pickFile("sheet", opt) },
   { label: "Import a PowerPoint…", iconHtml: `<span class="type-ink" data-type="slides">${icon("slides", 16)}</span>`, onSelect: () => pickFile("deck", opt) },
   { label: "Import a Markdown file…", iconHtml: `<span class="type-ink" data-type="doc">${icon("doc", 16)}</span>`, onSelect: () => pickFile("doc", opt) },
   { label: "Import a design…", iconHtml: `<span class="type-ink" data-type="design">${icon("design", 16)}</span>`, onSelect: () => pickFile("design", opt) },
@@ -123,7 +145,7 @@ export function dropToImport(opt) {
   const sign = document.createElement("div");
   sign.className = "import-drop";
   sign.hidden = true;
-  sign.innerHTML = "<div>Drop a PowerPoint file, a Markdown file or a design's .zip to import it</div>";
+  sign.innerHTML = "<div>Drop an Excel or CSV file, a PowerPoint file, a Markdown file or a design's .zip to import it</div>";
   document.body.append(sign);
   let off = 0;
   document.addEventListener("dragover", (e) => {

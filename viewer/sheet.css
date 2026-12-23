@@ -355,3 +355,22 @@ body.sx-moving .sg-scroll { cursor: grabbing !important; }
 
 /* Held sideways while typing, the formula bar sits in the strip the keyboard leaves (top set from the page). */
 body.is-sheet .subbar.sx-pinned { z-index: 70; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+
+/* a file held over the sheet: the sign that dropping imports it (as home's .import-drop) */
+.sx-drop { position: fixed; inset: 10px; z-index: 60; display: grid; place-items: center; border-radius: 16px; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent-soft) 70%, transparent); pointer-events: none; }
+.sx-drop[hidden] { display: none; }
+.sx-drop div { margin: 0 16px; padding: 10px 16px; border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 14px; color: var(--ink); text-align: center; }
+
+/* what's off in a file just imported: one quiet line above the toolbar (and above a toast's place), each with its fix */
+.sx-tidy {
+  position: fixed; left: 50%; bottom: calc(var(--sx-tabs-h) + 108px); z-index: 19; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+  max-width: min(860px, calc(100vw - 32px)); padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
+  font-size: 13px; color: var(--ink-2, var(--ink));
+}
+.sx-tidy[hidden] { display: none; }
+body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); }
+.sx-tidy-items { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.sx-tidy .it { white-space: nowrap; }
+.sx-tidy .text-btn { height: 24px; padding: 0 6px; font-size: 13px; color: var(--accent); }
+.sx-tidy-x { flex: none; width: 26px; height: 26px; }
+@media (max-width: 700px) { .sx-tidy .it { white-space: normal; } }

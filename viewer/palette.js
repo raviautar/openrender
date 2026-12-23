@@ -13,7 +13,10 @@ const { api, icon, typeMark, esc, relTime, toast, TYPES, MENU_ORDER } = ui;
 const fold = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const touch = () => matchMedia("(hover: none) and (pointer: coarse)").matches;
 
-let cssIn = false;
+let cssIn = false, alone = false;
+// Kept to these on a page that isn't the app's: the palette, and the toast and screen reader boxes ui.js adds.
+export const ALONE_SCOPE = "dialog.palette, .toasts, .say";
+export const aloneCss = (theme) => `@scope (${ALONE_SCOPE}) {\n${theme.replace(/:root/g, ":scope")}\n}`;
 function css() {
   if (cssIn) return;
   cssIn = true;
@@ -21,6 +24,18 @@ function css() {
   l.rel = "stylesheet";
   l.href = "/viewer/palette.css";
   document.head.append(l);
+  // A page that isn't the app's own (the hosted site's Your renders, Trash, Connect and Account) has none of its
+  // colours, icons or type marks: theme.css comes too, kept to the palette so the page itself stays as it is, and light
+  // as those pages are.
+  const own = globalThis.getComputedStyle?.(document.documentElement).getPropertyValue?.("--surface");
+  if (own == null || own.trim()) return;
+  alone = true;
+  for (const el of document.querySelectorAll(".toasts, .say")) el.dataset.theme = "light";
+  fetch("/viewer/theme.css").then((r) => (r.ok ? r.text() : "")).then((t) => {
+    const st = document.createElement("style");
+    st.textContent = aloneCss(t);
+    document.head.append(st);
+  }).catch(() => {});
 }
 
 // What the list shows for the words typed. Plain data in, plain data out, so the tests can run it.
@@ -71,6 +86,7 @@ export function open(ctx = {}) {
   const back = document.activeElement, sel = globalThis.getSelection?.(), was = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
   const d = D = document.createElement("dialog");
   d.className = "palette";
+  if (alone) d.dataset.theme = "light";
   d.setAttribute("aria-label", "Search every render");
   d.innerHTML = `<div class="pal-top"><span class="ic">${icon("search", 18)}</span>
       <input type="text" role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list" aria-label="Search every render, or make a new one" placeholder="Search every render, or make a new one" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
@@ -111,8 +127,11 @@ export function open(ctx = {}) {
     if (S.at < 0) S.at = first;
     list.innerHTML = S.rows.map(rowHtml).join("");
     const none = S.q.trim() && !S.rows.some((r) => r.kind === "render");
-    say.textContent = !none ? (S.q.trim() && S.found?.total > S.found?.results.length ? `The best ${S.found.results.length} of ${S.found.total}. One more word narrows it down.` : "") : S.found?.failed ? "Couldn't search just now. Try again." : !S.found ? "Searching…"
-      : S.found.unread ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing matches “${S.q.trim()}”. Try another word.`;
+    const f = S.found, older = f?.unread ? `${f.unread} older render${f.unread === 1 ? "" : "s"}` : "", going = older && !f.stuck;
+    say.textContent = !none ? (!S.q.trim() || !f ? "" : going ? `Looking in ${older}…` : f.total > f.results.length ? `The best ${f.results.length} of ${f.total}. One more word narrows it down.`
+      : older ? `${older[0].toUpperCase()}${older.slice(1)} ${f.unread === 1 ? "wasn't" : "weren't"} searched. One more word narrows it down.` : "")
+      : f?.failed ? "Couldn't search just now. Try again." : !f ? "Searching…" : going ? `Nothing found yet for “${S.q.trim()}”. Looking in ${older}…`
+      : older ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing matches “${S.q.trim()}”. Try another word.`;
     point(false);
   }
   const settled = () => (S.q.trim() ? !!S.found : S.loaded);
@@ -124,7 +143,8 @@ export function open(ctx = {}) {
   }
   function move(by) {
     const can = S.rows.map((r, i) => (r.head ? -1 : i)).filter((i) => i >= 0);
-    if (!can.length) return;
+    // Pressed while the list is still empty: kept, and done once the answer is in, like Return.
+    if (!can.length) { if (!settled()) S.ahead = (S.ahead || 0) + by; return; }
     S.at = can[(can.indexOf(S.at) + by + can.length) % can.length];
     point();
   }
@@ -132,13 +152,17 @@ export function open(ctx = {}) {
     S.q = input.value;
     S.found = null;
     S.enter = false;
+    S.ahead = 0;
     draw();
     list.scrollTop = 0;
     if (!S.q.trim()) { asker.stop(); return; }
-    const r = await asker.ask(S.q, 20);
+    const r = await asker.ask(S.q, 20, {}, (fuller) => { if (D === d) { S.found = fuller; draw({ keep: S.moved }); } });
     if (!r || D !== d) return;
     S.found = r;
+    const ahead = S.ahead;
+    S.ahead = 0;
     draw({ keep: S.moved });
+    if (ahead) move(ahead);
     if (S.enter && S.rows[S.at]) pick(S.rows[S.at]);
   }
 

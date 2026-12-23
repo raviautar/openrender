@@ -69,3 +69,23 @@ test("a scatter over dates has its days as x", () => {
   assert.equal(data(m, { range: "A1:B4", type: "line" }).labelCol, true);
   assert.equal(data(sheet([["At", "Price"], ["8:30", 10], ["9:15", 20]]), { range: "A1:B3", type: "scatter" }).xDays, undefined);
 });
+
+test("a chart of thousands of rows draws one bar per pixel, from the lowest to the highest value in it, in a moment", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  const rows = [["Region", "Amount"], ...Array.from({ length: 5000 }, (_, i) => [["North", "South", "East", "West"][i % 4], (i * 37) % 1000])];
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }, { op: "chart.add", id: "c1", type: "column", range: "A1:B5001", title: "Amount" }]);
+  const e = createEngine(m), ch = m.sheets.s1.charts[0], d = chartData(e, "s1", ch, null, m.sheets.s1, m.sheets);
+  const t = performance.now(), svg = chartSvg(ch, d, { w: 400, h: 240 }), ms = performance.now() - t;
+  const bars = [...svg.matchAll(/<rect [^>]*?(?:width|height)="[\d.]+"[^>]*><title>([^<]*)<\/title>/g)].map((x) => x[1]);
+  assert.ok(bars.length > 50 && bars.length <= 400, `${bars.length} bars`);
+  assert.ok(svg.length < 100000, `${Math.round(svg.length / 1024)} KB`);
+  assert.ok(ms < 100, `${Math.round(ms)} ms`);
+  // every row is in a bar: the tips run from the first to the last, and the highest value is in one of them
+  assert.match(bars[0], /^Amount · North( to \w+)?: /);
+  assert.ok(bars.some((b) => /to 999$/.test(b) || /: 999$/.test(b)), "the highest value, 999, is in a tip");
+  // a few rows still get a bar each, with their own tip
+  const few = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(few, [{ op: "cells.set", at: "A1", values: rows.slice(0, 11) }, { op: "chart.add", id: "c1", type: "column", range: "A1:B11" }]);
+  const f = createEngine(few), fd = chartData(f, "s1", few.sheets.s1.charts[0], null, few.sheets.s1, few.sheets);
+  assert.equal([...chartSvg(few.sheets.s1.charts[0], fd, { w: 400, h: 240 }).matchAll(/<title>Amount · /g)].length, 10);
+});
