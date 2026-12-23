@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- An Excel or CSV file comes in from everywhere: New and Cmd+K on home have "Import Excel or CSV…", and a file dropped on home or on an open folder becomes a sheet (in that folder). Dropped on an open sheet it goes straight in when the sheet is empty, else you're asked: a new tab here, or a sheet of its own. The sheet takes the file's name, and Import sits at the top of a sheet's menu at any time.
+- Sort can't change a total any more: rows a formula needs stay put, no row is sorted into or out of a range a formula reads, and the sort is tried first; when it would change any value it isn't done and says what. When the names row, a title or a heading is a guess, a small question says which rows stay, and one click sorts them too.
 - A sheet of thousands of rows with a chart stays smooth while an agent writes in it: a chart with more bars than pixels draws one bar per pixel, from the lowest to the highest value in it, and charts are drawn again just after a change instead of with it. Each change used to stop the page for about 150 ms.
 - Slides on a phone: typing in a slide's words brings them up close where you can read them, and the whole slide comes back when you're done. Held sideways, the slide gets most of the screen instead of shrinking under the toolbar. A deck with notes keeps the same room under every slide, so moving through it doesn't make the slide jump.
 - Docs on a phone: a diagram wider than the screen fades out at the side where there is more, so you can tell it scrolls.
