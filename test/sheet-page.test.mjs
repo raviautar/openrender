@@ -189,6 +189,48 @@ test("on a phone a cell low on the screen goes up before its keyboard comes", as
   await done();
 });
 
+test("held sideways while typing, the formula bar sits in the strip the keyboard leaves, and goes back after", async () => {
+  const size = { innerWidth, innerHeight }, mm = globalThis.matchMedia, heard = [];
+  Object.assign(globalThis, { innerWidth: 844, innerHeight: 390, visualViewport: { height: 390, offsetTop: 0, addEventListener: (t, fn) => heard.push(fn) } });
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+    const bar = $(".subbar");
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    $(".sx-name").value = "A8"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "n");
+    // the keyboard and its bar leave a 49 px strip, 136 px down the page
+    Object.assign(visualViewport, { height: 49, offsetTop: 136 });
+    for (const fn of heard) fn();
+    await sleep(450);
+    assert.ok(bar.classList.contains("sx-pinned"));
+    assert.equal(bar.style.top, "136px");
+    key($(".sx-editor textarea"), "Enter");
+    assert.ok(!bar.classList.contains("sx-pinned"));
+    assert.equal(bar.style.top, "");
+  } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
+});
+
+test("on a phone the keyboard's Done saves what was typed in a cell; a formula being written stays open", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  const mm = globalThis.matchMedia, ta = $(".sx-editor textarea");
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+  try {
+    $(".sx-name").value = "B2"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "h");
+    ta.value = "hello";
+    for (const f of ta._listeners.get("input") || []) f({ target: ta });
+    document.activeElement = document.body;
+    for (const f of ta._listeners.get("blur") || []) f({ target: ta });
+    await until(async () => (await p.cells()).B2 === "hello");
+    $(".sx-name").value = "B3"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "=");
+    ta.value = "=A1";
+    for (const f of ta._listeners.get("input") || []) f({ target: ta });
+    document.activeElement = document.body;
+    for (const f of ta._listeners.get("blur") || []) f({ target: ta });
+    await sleep(400);
+    assert.equal($(".sx-editor").hidden, false);
+  } finally { globalThis.matchMedia = mm; }
+  await done();
+});
+
 test("a finger picks a cell when it lifts, also low on a scrolled sheet; a swipe leaves the selection", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["7"]] }]);
   const sc = $(".sg-scroll"), name = () => $(".sx-name").value;

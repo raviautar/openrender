@@ -321,6 +321,8 @@ export const touchKeyboard = {
     return catcher;
   },
   holding(doc = document) { return !!catcher && doc.activeElement === catcher; },
+  // Another tap while typing (in the words, to move the caret): the press iOS sends after it doesn't take the focus.
+  keep() { if (catcher) keepTouchFocus(catcher); },
   drop(doc = document) { if (catcher && doc.activeElement === catcher) catcher.blur(); },
   // The frame can't take the focus from the page (Safari keeps a sandboxed frame from taking it by script), so what
   // is typed in the catcher goes on to it as keys: keys(list) for each one, done() once the keyboard goes (Done).

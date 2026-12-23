@@ -756,6 +756,10 @@ function chartFlags(ch, op, parts = null) {
   if (op.hidden !== undefined) { if (op.hidden) ch.hidden = true; else delete ch.hidden; }
   for (const k of ["head", "labels"]) if (op[k] !== undefined) { if (typeof op[k] === "boolean") ch[k] = op[k]; else delete ch[k]; }
   if (op.byRows === null) delete ch.byRows; else if (op.byRows !== undefined) ch.byRows = !!op.byRows;
+  // group: thousands of rows drawn as their sums, one per label ("label": a region) or per month ("month")
+  if (op.group !== undefined) { if (op.group === "label" || op.group === "month") ch.group = op.group; else if (op.group === null || op.group === false) delete ch.group; else fail('group is "label", "month" or null'); }
+  // auto: the title follows the data ("Amount by Region"); a title someone types ends that
+  if (op.auto !== undefined) { if (op.auto) ch.auto = true; else delete ch.auto; }
 }
 
 // Where a comment on a cell is once the sheet's rows or columns moved or were sorted (changed.moves): the anchor
@@ -1347,7 +1351,7 @@ const OPS = {
     return { count, cells: list.length, ...(kept.length ? { kept } : {}) };
   },
 
-  "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet), at = rowOf(op.at), count = posInt(op.count); shiftSheet(model, s.id, "rows", at, count, R); if (op.widen) widenTotals(model, s, at, count, R); },
+  "rows.insert"(model, op, R) { const s = sheetOf(model, op.sheet), at = rowOf(op.at), count = posInt(op.count); shiftSheet(model, s.id, "rows", at, count, R); if (op.widen) { widenTotals(model, s, at, count, R); formatsAbove(model, s, at, count, R); } },
   "rows.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "rows", rowOf(op.at), -posInt(op.count), R, { id: op.id }); },
   "cols.insert"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), posInt(op.count), R); },
   "cols.delete"(model, op, R) { const s = sheetOf(model, op.sheet); shiftSheet(model, s.id, "cols", colOf(op.at), -posInt(op.count), R, { id: op.id }); },
@@ -1710,7 +1714,7 @@ const OPS = {
     for (const k of ["dx", "dy"]) if (op[k] != null) ch[k] = num(op[k], 0);
     if (op.w != null) ch.w = clamp(num(op.w, 400), 160, 2400);
     if (op.h != null) ch.h = clamp(num(op.h, 240), 120, 1600);
-    if (op.title !== undefined) { if (op.title === null || op.title === "") delete ch.title; else ch.title = String(op.title).slice(0, 200); }
+    if (op.title !== undefined) { if (op.title === null || op.title === "") delete ch.title; else ch.title = String(op.title).slice(0, 200); if (op.auto === undefined) delete ch.auto; }
     if (op.legend !== undefined) { if (op.legend === false) ch.legend = false; else delete ch.legend; }
     if (op.stacked !== undefined) { if (op.stacked) ch.stacked = op.stacked === "percent" ? "percent" : true; else delete ch.stacked; }
   },
@@ -2366,6 +2370,17 @@ function widenTotals(model, s, at, count, R) {
   }
 }
 
+// Rows a person put in take the number formats of the row above, as in any spreadsheet: a number typed in a row put in
+// above a total shows € like the rest of its column. Only where that cell holds a number (so names over the rows give
+// nothing); the row under them when the one above has none.
+function formatsAbove(model, s, at, count, R) {
+  const S = model.sheets[s.id];
+  const from = (r) => { const out = []; for (const [a, cell] of Object.entries(S.cells)) { const p = parseAddr(a); if (p.r === r && cell.fmt && (typeof cell.v === "number" || cell.f != null)) out.push([p.c, cell.fmt]); } return out; };
+  let src = at > 0 ? from(at - 1) : [];
+  if (!src.length) src = from(at + count);
+  for (const [c, fmt] of src) for (let r = at; r < at + count; r++) { const a = addr(r, c), was = S.cells[a]; if (!was?.fmt) setCell(model, s.id, a, { ...(was || {}), fmt }, R); }
+}
+
 // How to sort the rows of g without moving what isn't data: the runs of data rows that sortLines finds (sheet-lines.js).
 //   -> {head: the names row or null, runs: [[r1, r2], ...], ask?: the row that may or may not name the columns}
 export function sortPlan(sheet, g, value, names) {
@@ -2453,6 +2468,25 @@ export function sharedView(t) {
 // show(sid, r, c) -> {value, text}. Returns the Set of 0-based rows a sheet's filters hide: rows at the bottom of a table
 // that add up the ones above stay. view: {tables}, what is seen of
 // the tables it names instead of what everyone sees; by default the page's own (sheet.mine), null for everyone's.
+// The total rows of a table's rows r0..last: one with a formula that adds up two or more of those rows in its own column,
+// or one whose label is a total ("Total", "Grand total", "North total"; not "Total Wine") with a number in it. A filter
+// neither offers them as values nor hides them, as a spreadsheet's own total row. show(sid, r, c).
+const TOTAL_LABEL = /^(?:grand |sub)?totals?:?$|\btotals?:?$|^(?:totaal|eindtotaal|subtotaal|gesamt|summe)$/i;
+export function totalRowsIn(sheet, sid, g, r0, last, show) {
+  const out = new Set();
+  for (let r = r0; r <= last; r++) {
+    let label = null, number = false, adds = false;
+    for (let c = g.c1; c <= g.c2; c++) {
+      const cell = sheet.cells[addr(r, c)];
+      if (cell?.f && !adds) { try { for (const x of refsIn(cell.f)) { const q = x.range; if (x.sheet == null && q && q.c1 <= c && q.c2 >= c && q.r2 > q.r1 && q.r1 >= r0 && q.r2 <= last && (q.r2 < r || q.r1 > r)) adds = true; } } catch {} }
+      const v = show(sid, r, c).value;
+      if (typeof v === "string" && v.trim() && label == null) label = v.trim();
+      else if (typeof v === "number") number = true;
+    }
+    if (adds || (number && label != null && TOTAL_LABEL.test(label))) out.add(r);
+  }
+  return out;
+}
 export function filteredRows(sheet, sid, show, view = sheet.mine) {
   const hidden = new Set();
   for (const t of sheet.tables || []) {
@@ -2463,8 +2497,9 @@ export function filteredRows(sheet, sid, show, view = sheet.mine) {
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const tests = filters.map(([c, f]) => [c, filterTest(f)]);
     const q = query ? String(query).toLowerCase() : null;
-    const last = lastDataRow(sheet, g, r0);
+    const last = lastDataRow(sheet, g, r0), totals = totalRowsIn(sheet, sid, g, r0, last, show);
     for (let r = r0; r <= last; r++) {
+      if (totals.has(r)) continue;
       let ok = true;
       for (const [c, test] of tests) { const s = show(sid, r, c); if (!test(s.value, s.text)) { ok = false; break; } }
       if (ok && q) { ok = false; for (let c = g.c1; c <= g.c2; c++) if (String(show(sid, r, c).text || "").toLowerCase().includes(q)) { ok = true; break; } }
