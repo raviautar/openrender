@@ -13,6 +13,16 @@ const LINK = "http://localhost:4321/a/KJw3Ah64N1vB";
 
 const MCP_URL = "https://openrender-site.vercel.app/api/mcp";
 
+// Only the ways in that are switched on, as the sign-in card shows them (components/AuthForm.tsx).
+const WAYS = [
+  process.env.NEXT_PUBLIC_GOOGLE_SIGNIN === "on" && "Google",
+  process.env.NEXT_PUBLIC_GITHUB_SIGNIN === "on" && "GitHub",
+  process.env.NEXT_PUBLIC_EMAIL_LINKS === "on" && "an emailed link",
+].filter(Boolean) as string[];
+const SIGN_IN = !WAYS.length
+  ? "Sign-in isn't open yet."
+  : `Sign in with ${WAYS.length > 1 ? `${WAYS.slice(0, -1).join(", ")} or ${WAYS.at(-1)}` : WAYS[0]}.`;
+
 export default function Home() {
   return (
     <>
@@ -40,10 +50,12 @@ export default function Home() {
         <AgentLogos />
         <pre className="hm-code hm-code-light" aria-label="Connect Claude Code to hosted OpenRender">
           <code>
-            <span className="hm-code-note"># Claude Code, with a token from your Connect page</span>
-            <span className="hm-cmd">claude mcp add --transport http openrender \</span>
+            <span className="hm-code-note"># Claude Code, with a token from</span>
+            <span className="hm-code-note"># your Connect page</span>
+            <span className="hm-cmd">claude mcp add --transport http \</span>
+            <span>{"  "}openrender \</span>
             <span>{"  "}{MCP_URL} \</span>
-            <span>{"  "}--header &quot;Authorization: Bearer ort_your_token&quot;</span>
+            <span>{"  "}-H &quot;Authorization: Bearer ort_your_token&quot;</span>
           </code>
         </pre>
         <Link className="hm-textlink" href="/install">
@@ -59,7 +71,7 @@ export default function Home() {
         <div className="hm-homes">
           <div className="hm-home hm-home-hosted">
             <h3>Hosted</h3>
-            <p>Sign in with Google, GitHub or an emailed link. Your renders are private to your account. Free while in beta.</p>
+            <p>{SIGN_IN} Your renders are private to your account. Free while in beta.</p>
             <CtaLink className="hm-btn hm-btn-ink" href="/signup">
               Sign up
             </CtaLink>
