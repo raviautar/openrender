@@ -1153,7 +1153,8 @@ function parseLines(lines, from, to, base, top) {
   let counts = [];                  // per level: {kind, n} of the list there, as the editor counts it
   let above = null, aboveEnd = -1;       // the block before, and the line after it
   const add = (b, a, z) => {
-    if (top && b.raw == null) b.raw = lines.slice(a, z).join("\n");
+    if (top && b.raw == null && !b.noRaw) b.raw = lines.slice(a, z).join("\n");
+    delete b.noRaw;
     // (A toggle nobody closed runs to the file's end: its empty lines there would grow at every save.)
     if (top && b.type === "toggle") b.raw = b.raw.replace(/(?:\n[ \t]*)+$/, "");
     if (top && a === aboveEnd && above?.raw) b.snug = above.raw;
@@ -1329,7 +1330,9 @@ function parseLines(lines, from, to, base, top) {
       const n = Math.max(head.length, aligns.length);
       const rows = [head];
       let z = i + 2;
-      while (z < to && tableRow(get(z))) rows.push(rowCells(trimBlank(get(z++)), n));
+      // (a row read as its columns only by keeping a | in code or a link: GitHub would split it, so it is written anew)
+      let lenient = rowCells(t, aligns.length, true).length !== head.length;
+      while (z < to && tableRow(get(z))) { const row = trimBlank(get(z++)), got = rowCells(row, n); lenient ||= rowCells(row, n, true).length !== got.length; rows.push(got); }
       // Its settings: the line right under it, or after one empty line when they are settings it knows.
       let attrs = {};
       const gap = z + 1 < to && isBlank(get(z)) ? 1 : 0;
@@ -1342,6 +1345,7 @@ function parseLines(lines, from, to, base, top) {
       block({
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
+        ...(lenient ? { noRaw: true } : {}),
       }, z);
       continue;
     }
@@ -1414,7 +1418,7 @@ const trimBlank = (s) => trimTail(s.replace(/^[ \t]+/, ""));
 // exactly. A | inside inline code splits nothing either, as docs saved before wrote it, nor one inside a mark of ours
 // ([[select: To do | Done]]) or a link's words, address or title ([a | b](url "c | d")), unless the row only has the
 // columns it should (n) when it does: | don`t | won`t | is two cells, not one with code in it.
-function rowCells(t, n = 0) {
+function rowCells(t, n = 0, strict = false) {
   let s = t;
   if (s.startsWith("|")) s = s.slice(1);
   if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
@@ -1460,6 +1464,7 @@ function rowCells(t, n = 0) {
     out.push(cur);
     return out.map(trimBlank);
   };
+  if (strict) return split(false);
   const cells = split(true);
   if (!n || cells.length === n || !/[`[]/.test(s)) return cells;
   const plain = split(false);
