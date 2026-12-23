@@ -1,5 +1,5 @@
 // Two rules the tool list lost when it was trimmed, kept where they bite: another agent's change is taken back only when
-// the user asks (the first undo_change naming one is refused with that rule, the same call again goes), and a board the
+// the user asks (undo_change naming one is refused with that rule unless the call says asked: true), and a board the
 // user changed since the agent read it goes only after asking (design_ops board.remove says so).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -22,7 +22,12 @@ test("undo_change: another agent's change only when the user asks", async () => 
   const said = await refused(beta.run("undo_change", { id, change }));
   assert.match(said, /Nothing was undone: that change is Alpha's\. Take back another agent's change only when the user asks you to/);
   assert.match(await text(), /Alpha's paragraph/);
-  assert.match(await beta.run("undo_change", { id, change }), /undone/);
+  // Said in the call, not remembered: the same call again (or from new tools, as the hosted connector makes for each
+  // call) is refused again; with asked: true it goes.
+  assert.match(await refused(beta.run("undo_change", { id, change })), /call undo_change again with asked: true/);
+  assert.match(await refused(P.agent({ name: "Beta" }).run("undo_change", { id, change })), /Take back another agent's change only when the user asks/);
+  assert.match(await text(), /Alpha's paragraph/);
+  assert.match(await P.agent({ name: "Beta" }).run("undo_change", { id, change, asked: true }), /undone/);
   assert.doesNotMatch(await text(), /Alpha's paragraph/);
   // Its own, named by id: no question.
   await alpha.run("edit_doc", { id, edits: [{ append: "\nAgain.\n" }] });
