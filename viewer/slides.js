@@ -8,7 +8,7 @@
 // inspect-more.js): the slide is a board to it, and its writes go as slide.html. Presenting is present.js.
 
 import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, shownBottom, addToolsToggle, touchOnly } from "./ui.js";
-import { wheelZoom } from "./view.js";
+import { wheelZoom, recentred } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
@@ -485,7 +485,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     placeLayoutBar();
     fire("view");
   }
-  new ResizeObserver(() => { if (S.fit) fit(); else fire("view"); }).observe(stage);
+  // Fitted, the slide fits again; zoomed in (an iPad turned, a window made wider), what was in the middle stays there.
+  let shownAt = null;
+  new ResizeObserver(() => {
+    const was = shownAt, now = shownAt = { w: stage.clientWidth, h: stage.clientHeight };
+    if (S.fit) { fit(); return; }
+    if (was?.w && now.w && was.w !== now.w) { const v = recentred({ z: S.z, tx: S.tx, ty: S.ty, ...was }, now); setView(v.z, v.tx, v.ty); }
+    else fire("view");
+  }).observe(stage);
   // Two fingers on a touch screen zoom around the point between them and pan as it moves (pinch.js).
   function zoomAt(px, py, factor) {
     const z = Math.max(0.05, Math.min(4, S.z * factor));

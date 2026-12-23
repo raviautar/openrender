@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Turning an iPad (or making a window wider or narrower) keeps what was in the middle of a board in the middle, as a design already did, and the same for a deck that's zoomed in; before, the view kept its left edge and the middle ran off to one side.
 - Sheets: two fingers zoom the grid on an iPad or a phone (half to three times), about the point between them, and move it as they go; the cells, headers, charts and the cell being typed in grow together, while the bars and the format bar stay as they are. Before, an iPad didn't zoom a sheet at all and a phone zoomed the whole page, bars and all.
 - Sheets on an iPad upright: with comments or the chat open, the bottom format bar fits the room left beside the panel (borders, table, chart and the cell's own buttons go to ···, as on a phone) instead of running off the left edge.
 - Slides: the chart editor's preview shows the chart on the slide's own background, so on a dark slide its light words show as they will (it was always white).
