@@ -328,3 +328,11 @@ test("files a newer version wrote, or with no version number: what is in them st
   const is = JSON.parse(fs.readFileSync(file, "utf8"));
   assert.deepEqual([is.slides[0].timing, is.slides[0].transition, is.slides.length], [5, undefined, was.slides.length + 1]);
 });
+
+test("a whiteboard's card says how many lines of words each sticky and box has, so a brainstorm doesn't look empty", () => {
+  const note = (x, text) => ({ kind: "sticky", page: "p1", x, y: 0, w: 180, h: 180, text, fill: "purple" });
+  const items = { a: note(0, "Dawn patrol buddy finder"), b: note(200, "Showers"), c: note(400, ""), d: note(600, "One\nTwo\nThree\nFour\nFive\nSix\nSeven"),
+    s: { kind: "shape", page: "p1", shape: "rect", x: 0, y: 300, w: 460, h: 120, text: "Summary: buddies first" } };
+  const p = computePreview(boardAsCanvas({ v: 2, pages: [{ id: "p1" }], items, order: Object.keys(items) }));
+  assert.deepEqual(p.boxes.map((b) => b.lines), [2, 1, undefined, 5, 1]);
+});
