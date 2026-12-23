@@ -891,7 +891,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
   Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml }, deck: slides.deck }).handlers);
-  Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError }).handlers);
+  // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
+  const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
+  Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
   const sheets = makeSheetTools({ client, artifactLink, agent, platform, ToolError });
   Object.assign(handlers, sheets.handlers);
   Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
@@ -944,6 +946,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       for (const a of [...new Set(list.map((t) => t.artifact?.id ?? t.artifact).filter(Boolean))].slice(0, 6)) {
         const c = (await client.call("GET", `/api/artifacts/${enc(a)}/agent`).catch(() => null))?.changes?.find((x) => (x.mine === false || (x.mine == null && x.agent.name !== me)) && x.agent.kind === "agent" && Date.now() - Date.parse(x.at) < 3 * 60000);
         if (c) busy.push(`${c.agent.name} is changing ${a} too (${c.summary || "something"}, ${Math.max(1, Math.round((Date.now() - Date.parse(c.at)) / 1000))} s ago): its comments may be in hand. Ask the user, or check each thread again right before you start on it.`);
+      }
+      // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
+      if (!list.length && status === "open") {
+        q.set("status", "all");
+        const all = await client.call("GET", `/api/comments?${q}`), done = all.filter((t) => t.status === "resolved").length, answered = all.length - done;
+        const where = aid ? "on it" : "anywhere";
+        busy.push(all.length ? `Nothing open ${where}: ${[answered ? `${answered} answered (yours was the last word)` : "", done ? `${done} resolved` : ""].filter(Boolean).join(" and ")}. status "all" shows them.` : `No comments or chat messages ${where} yet.`);
       }
       return busy.length ? { text: pretty(list.map(withLink)), note: busy.join("\n") } : pretty(list.map(withLink));
     },

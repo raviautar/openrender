@@ -21,7 +21,8 @@ export const TURN_TOOLS = [{
   },
 }];
 
-export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
+// made(id, type): told of the new one, so its parts count as read by this connection (mcp/tools.mjs).
+export function makeTurnTools({ client, artifactLink, agent, ToolError, made = async () => {} }) {
   return { handlers: {
     async turn_into({ id, to, params }) {
       if (id == null || id === "") throw new ToolError("id is needed");
@@ -30,6 +31,7 @@ export function makeTurnTools({ client, artifactLink, agent, ToolError }) {
       const no = cantTurn(a.type, to);
       if (no) throw new ToolError(no);
       const r = await client.call("POST", `/api/artifacts/${enc(id)}/turn-into`, { to, ...(params ? { params } : {}), as: "agent", name: agent() || "Agent" });
+      await made(r.id, r.type).catch(() => {});
       return say({
         id: r.id, type: r.type, title: r.title, url: artifactLink(r.id), ...(r.left?.length ? { left: r.left } : {}),
         tell: `Give the user this link${r.left?.length ? `, and say what was left out (left: ${r.type === "slides" ? "also on a skipped slide at the end" : "the new one doesn't say it"})` : ""}. The original is unchanged. Look at the new one before you call it done.`,
