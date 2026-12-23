@@ -170,3 +170,13 @@ test("query_source: only the rows that were shown in full count as read", async 
     if (seen) assert.equal(await over(a, id, seen), "", what);
   }
 });
+
+test("an agent's row under the data that makes a person's total grow goes through: the growing isn't the agent writing over it", async () => {
+  const P = people(S), { me } = P, a = P.agent(), id = await me.make("sheet");
+  await me.sheet(id, { op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30], ["Figs", 40]] });
+  await me.sheet(id, { op: "cells.set", at: "E1", values: [["=SUM(B2:B5)"]] });
+  await a.run("get_sheet", { id, range: "A1:B5" });
+  const said = await a.run("set_cells", { id, range: "A6", values: [["Kiwis", 50]] });
+  assert.match(said, /Row 6 is under the data, so these take it in now: Sheet1!E1/);
+  assert.equal((await me.call("GET", `${me.at(id)}/sheet`)).sheets.s1.cells.E1.f, "=SUM(B2:B6)");
+});
