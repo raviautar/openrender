@@ -1,0 +1,114 @@
+// A chart on a slide as an agent asks for it over MCP: an empty <svg data-oa-chart> with its numbers, or with where they
+// are in a sheet, is drawn (viewer/chart-from.js), so PowerPoint out has a real chart. A chart from a sheet keeps where
+// it came from: when the sheet's numbers change, get_deck says which chart no longer matches and what differs, and the
+// same empty tag draws it again. And list_comments gives a slide comment's words, not only its point.
+
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import { makeTools, ToolError } from "../mcp/tools.mjs";
+import { HOW } from "../mcp/how.mjs";
+import { chartTags, drawCharts, staleCharts, redraw, changesOf } from "../viewer/chart-from.js";
+import { slideParts } from "../viewer/slide-layouts.js";
+
+let S, T;
+before(async () => {
+  S = await startServer({ watch: false, browser: null });
+  const client = {
+    async call(method, p, body, { raw = false, type } = {}) {
+      const res = await fetch(S.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
+      if (!res.ok) { const j = await res.json().catch(() => null); throw Object.assign(new ToolError(j?.error || String(res.status)), { status: res.status, data: j }); }
+      return raw ? Buffer.from(await res.arrayBuffer()) : res.json();
+    },
+  };
+  T = makeTools({ client, link: (p) => p, agent: () => "Tester" });
+});
+after(async () => { await S.stop(); });
+
+const ok = async (name, args) => { const s = await T.call(name, args); try { return JSON.parse(s); } catch { return s; } };
+const post = async (p, body, q = "") => (await fetch(`${S.url}${p}${q}`, { method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) })).json();
+const slideText = async (id, file) => (await fetch(`${S.url}/api/artifacts/${id}/files/project/${file}`)).text();
+const CSV = "Month,Racks,Waiting list\nJan,41,58\nFeb,47,64\nMar,66,79\n";
+
+async function sheet() {
+  const s = await post("/api/artifacts", { type: "sheet", title: "Made-up shed numbers" });
+  await fetch(`${S.url}/api/artifacts/${s.id}/sheet/import?format=csv&file=n.csv`, { method: "POST", body: CSV });
+  return s.id;
+}
+
+test("the deck's how tells an agent how to make a chart, from numbers or from a sheet", () => {
+  assert.match(HOW.slides, /data-oa-chart/);
+  assert.match(HOW.slides, /"from": \{"sheet"/);
+  assert.match(HOW.slides, /PowerPoint gets a real chart/);
+});
+
+test("an empty chart tag an agent writes is drawn with its numbers, and the slide reads as a chart", async () => {
+  const { id } = await ok("create_artifact", { type: "slides", title: "Talk" });
+  const r = await ok("add_slide", { id, html: `<h2 class="t-h2">Waiting</h2><svg width="1400" height="600" data-oa-chart='{"type":"bar","title":"Waiting list","labels":["Jan","Feb"],"series":[{"name":"People","values":[58,64]}]}'></svg>` });
+  const d = await ok("get_deck", { id });
+  const s = d.slides.find((x) => x.id === r.added);
+  const text = await slideText(id, s.file);
+  const [tag] = chartTags(text);
+  assert.ok(tag && !tag.empty, "the chart is drawn");
+  assert.match(text, /<rect /);
+  assert.deepEqual(tag.spec.series[0].values, [58, 64]);
+  assert.ok(slideParts(text).some((p) => p.chart?.type === "bar"), "the slide's parts have the chart, as PowerPoint out reads it");
+  assert.ok(s.words.some((w) => /bar chart "Waiting list": People Jan 58, Feb 64/.test(w)), s.words.join(" | "));
+  // Nothing to draw: refused, nothing written.
+  await assert.rejects(T.call("add_slide", { id, html: `<svg data-oa-chart='{"type":"bar"}'></svg>` }), /Nothing was written: a chart needs labels and series/);
+});
+
+test("a chart from a sheet: drawn from its range; when the sheet changes get_deck says so, and the empty tag draws it again", async () => {
+  const sid = await sheet();
+  const { id } = await ok("create_artifact", { type: "slides", title: "Talk" });
+  const tag = (extra = "") => `<svg width="1400" height="600"${extra} data-oa-chart='{"type":"line","title":"Waiting list","from":{"sheet":"${sid}","range":"A1:A4, C1:C4"}}'></svg>`;
+  const r = await ok("add_slide", { id, html: `<h2 class="t-h2">Waiting</h2>${tag()}` });
+  let d = await ok("get_deck", { id });
+  const s = d.slides.find((x) => x.id === r.added);
+  let [t] = chartTags(await slideText(id, s.file));
+  assert.deepEqual([t.spec.labels, t.spec.series.map((x) => [x.name, x.values])], [["Jan", "Feb", "Mar"], [["Waiting list", [58, 64, 79]]]]);
+  assert.equal(t.spec.from.sheet, sid);
+  assert.equal(s.charts_behind_their_sheet, undefined);
+  // The sheet's March changes: get_deck names the chart and what differs.
+  await post(`/api/artifacts/${sid}/sheet/ops`, { ops: [{ op: "cells.put", sheet: "s1", cells: { C4: { v: 91 } } }] });
+  d = await ok("get_deck", { id });
+  assert.deepEqual(d.slides.find((x) => x.id === r.added).charts_behind_their_sheet, [`"Waiting list" (sheet ${sid} A1:A4,C1:C4): Mar, Waiting list: 79 → 91`]);
+  // write_slide with the empty tag again draws it with the sheet as it is.
+  await ok("get_deck", { id, html: true, slide: r.added });
+  await ok("write_slide", { id, slide: r.added, html: `<h2 class="t-h2">Waiting</h2>${tag()}` });
+  [t] = chartTags(await slideText(id, s.file));
+  assert.deepEqual(t.spec.series[0].values, [58, 64, 91]);
+  assert.equal((await ok("get_deck", { id })).slides.find((x) => x.id === r.added).charts_behind_their_sheet, undefined);
+  // edit_file putting an empty tag in draws it too.
+  await post(`/api/artifacts/${sid}/sheet/ops`, { ops: [{ op: "cells.put", sheet: "s1", cells: { C2: { v: 60 } } }] });
+  const now = await slideText(id, s.file), tg = chartTags(now)[0];
+  await ok("edit_file", { id, path: `project/${s.file}`, edits: [{ find: now.slice(tg.at, tg.end), replace: tag() }] });
+  assert.deepEqual(chartTags(await slideText(id, s.file))[0].spec.series[0].values, [60, 64, 91]);
+  // A sheet that isn't there: refused, said.
+  await assert.rejects(T.call("add_slide", { id, html: `<svg data-oa-chart='{"type":"bar","from":{"sheet":"nosuchsheet1","range":"A1:B3"}}'></svg>` }), /Nothing was written: the chart from nosuchsheet1/);
+});
+
+test("the page's side: what differs is said, and a redraw keeps the size and the sheet", async () => {
+  const rows = { "A1:B3": [["Month", "Racks"], ["Jan", "41"], ["Feb", "47"]] };
+  const get = async (sheet, tab, range) => rows[range];
+  const { html } = await drawCharts(`<div><svg width="900" height="400" class="mine" data-oa-chart='{"type":"bar","from":{"sheet":"S","range":"A1:B3"}}'></svg></div>`, { get });
+  rows["A1:B3"] = [["Month", "Racks"], ["Jan", "41"], ["Feb", "52"]];
+  const [c] = await staleCharts(html, get);
+  assert.deepEqual(c.changes, ["Feb, Racks: 47 → 52"]);
+  const again = redraw(html, c.index, c.now, {});
+  const [t] = chartTags(again);
+  assert.deepEqual(t.spec.series[0].values, [41, 52]);
+  assert.match(again, /width="900" height="400" class="mine"/);
+  assert.equal((await staleCharts(again, get)).length, 0);
+  assert.deepEqual(changesOf(t.spec, null), ["its numbers can't be read from the sheet now"]);
+});
+
+test("list_comments gives the words a slide comment was put on", async () => {
+  const { id } = await ok("create_artifact", { type: "slides", title: "Talk" });
+  const r = await ok("add_slide", { id, layout: "bullets", text: { title: "Cost", points: ["Cost per space"] } });
+  const d = await ok("get_deck", { id });
+  const file = d.slides.find((x) => x.id === r.added).file;
+  await post(`/api/artifacts/${id}/comments`, { text: "drop this row", anchor: { board: file, x: 500, y: 620, words: "Cost per space" } });
+  const [t] = await ok("list_comments", { id });
+  assert.equal(t.anchor.words, "Cost per space");
+});

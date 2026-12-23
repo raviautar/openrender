@@ -23,6 +23,7 @@ import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { docLine } from "./deck-follow.js";
+import { chartLine } from "./chart-line.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
@@ -202,6 +203,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // what differs from the PowerPoint file it came from, in one line, until its ×
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  // A chart drawn from a sheet says when the sheet no longer has its numbers, with one click to draw it again (chart-line.js).
+  const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
   const box = el("div", { class: "slide-box board" });
   world.append(box);
@@ -537,6 +540,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
 
   function render() {
     if (S.cur >= slides().length) S.cur = Math.max(0, slides().length - 1);
+    behind.check();             // the shown slide's charts against their sheets (asked again only now and then)
     layoutChanged();
     document.body.classList.toggle("strip-off", !S.strip || S.view === "grid");
     document.body.classList.toggle("notes-off", !S.notes || S.view === "grid" || !slides().length);
@@ -1998,7 +2002,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   };
 
   return {
-    onOther: (evt) => fromDoc.onOther(evt),
+    onOther: (evt) => { fromDoc.onOther(evt); behind.onOther(evt); },
     hooks, editorApi: D, onChange, onThumb: (evt) => { if (evt.url && evt.file) { S.thumbs[evt.file] = evt.url; S.dirty.delete(evt.file); renderStripItem(evt.file); } },
     refresh: async () => { forget(); for (const f of S.frames.values()) loadFrame(f); await reload(); loadThumbs(); },
     refreshIfChanged,

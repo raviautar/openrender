@@ -3,7 +3,9 @@
 // as small operations on the latest deck, so a person editing the same deck keeps their work and sees each change.
 
 import crypto from "node:crypto";
-import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES } from "../viewer/slide-layouts.js";
+import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES, sizeOf } from "../viewer/slide-layouts.js";
+import { drawCharts, staleCharts } from "../viewer/chart-from.js";
+import { lookOf } from "../viewer/slide-chart.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
 import { contentHash, sameBase } from "../lib/base.mjs";
@@ -95,6 +97,21 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   };
   const readSlide = async (aid, file) => (await client.call("GET", `${base(aid)}/files/project/${enc(file)}`, null, { raw: true })).toString("utf8");
   const slidePath = (file) => `project/${file}`, notesPath = (sid) => `notes/${sid}`, THEME = "project/theme.css";
+  // A sheet's shown rows in a range, for a chart drawn from it.
+  async function sheetRows(sheet, tab, range) {
+    try { return (await client.call("GET", `${base(sheet)}/sheet/values?${new URLSearchParams({ range, ...(tab ? { sheet: tab } : {}) })}`)).rows || []; }
+    catch (e) { throw new Error(/^no |not found|404/i.test(e.message) ? `no sheet ${sheet} (from.sheet is a sheet's id)` : e.message); }
+  }
+  // An empty <svg data-oa-chart> in a slide's html drawn (viewer/chart-from.js), with its numbers or a sheet's.
+  async function withCharts(aid, d, html) {
+    if (typeof html !== "string" || !/data-oa-chart/.test(html)) return html;
+    let css = "";
+    try { css = (await client.call("GET", `${base(aid)}/files/${THEME}`, null, { raw: true })).toString("utf8"); } catch {}
+    const look = { ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w };
+    const r = await drawCharts(html, { get: sheetRows, look });
+    if (r.problems.length) throw new ToolError(`Nothing was written: ${r.problems.join("; ")}`);
+    return r.html;
+  }
   async function ops(aid, list, extra = {}) {
     return client.call("POST", `${base(aid)}/deck/ops`, { ops: list, client: "mcp", as: "agent", name: agent() || "Agent", ...extra });
   }
@@ -139,10 +156,13 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
           : p.missing && !p.words ? `[missing: ${p.placeholder}${p.chart ? `; its numbers: ${chartWords(p.chart)}` : ""}]` : p.chart ? `[${p.chart.type} chart${p.chart.title ? ` "${p.chart.title}"` : ""}: ${chartWords(p.chart)}]`
           : p.shape && !p.words ? `[shape ${p.shape}]` : p.empty ? `[placeholder: ${p.placeholder}]` : p.words);
         const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
+        // A chart drawn from a sheet that now says otherwise.
+        const behind = /data-oa-chart/.test(text) ? (await staleCharts(text, sheetRows)).map((c) => `"${c.spec.title || "chart"}" (sheet ${c.spec.from.sheet} ${c.spec.from.range}): ${c.changes.join("; ")}`) : [];
         slides.push({
           number: deck.slides.indexOf(s) + 1, id: s.id, file: s.file, ...(layout ? { layout } : {}), words,
           notes: s.notes || "", ...(s.notes ? { notes_base: notesHash } : {}), ...(s.skip ? { skip: true } : {}), ...(s.transition ? { transition: s.transition } : {}),
           ...(s.section ? { section: deck.sections.find((x) => x.id === s.section)?.name || s.section } : {}),
+          ...(behind.length ? { charts_behind_their_sheet: behind } : {}),
           ...(html ? { base: hash, html: text } : {}),
         });
       }
@@ -161,7 +181,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const place = afterOf(d, after), copy = isCopy ? await copied(aid, at, copy_of, from) : null;
       if (copy) { html = copy.html; notes ??= copy.notes; }
       // A bare <aside> or <aside class="notes"> is speaker notes (as in reveal.js): it goes to the notes, not on the slide.
-      if (html != null) { const l = liftAside(html); html = l.html; if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
+      if (html != null) { const l = liftAside(html); html = await withCharts(aid, d, l.html); if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
       if (layout == null && html == null) layout = "blank";
       const op = { op: "slide.add", ...(layout != null ? { layout } : {}), ...(text ? { text } : {}), ...(html != null ? { html } : {}), ...place, ...copy?.more };
       // Beside the original, it is in its section too.
@@ -182,6 +202,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const how = `Read it with get_deck (html: true, slide: "${s.id}")`;
       const from = await slideBase(aid, d, s, given, "write_slide");
       const l = liftAside(html);
+      l.html = await withCharts(aid, d, l.html);
       let r;
       for (let tries = 0; ; tries++) {
         const notes = d.deck.slides.find((x) => x.id === s.id)?.notes || "";
@@ -287,5 +308,5 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       return pretty({ ...out, url: artifactLink(aid) });
     },
   };
-  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase } };
+  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts } };
 }

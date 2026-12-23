@@ -269,7 +269,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
           if (typeof op.html !== "string" || !op.html.trim()) fail("html is the slide's whole file, or markup for its body");
           const l = liftAside(op.html);
           if (l.notes) fail("speaker notes go in slide.update, not in an <aside>", false);
-          put({ op: name, slide: s.id, html: l.html, base: await deck.slideBase(aid, d, s, op.base, "deck_ops") });
+          put({ op: name, slide: s.id, html: await deck.withCharts(aid, d, l.html), base: await deck.slideBase(aid, d, s, op.base, "deck_ops") });
           return touched.html.add(s.id);
         }
         case "slide.layout": { const s = slide(op.slide); touched.html.add(s.id); return put({ op: name, slide: s.id, layout: op.layout }); }

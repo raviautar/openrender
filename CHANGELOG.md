@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- An agent's chart on a slide is a real chart: an empty `<svg data-oa-chart>` with its numbers, or with a sheet's range (`from: {sheet, range}`), is drawn for it by add_slide, write_slide, deck_ops and edit_file, so PowerPoint out has a chart with its data and the page's Edit chart opens it. A new deck's how says so (nothing added to the tool list).
+- A slide's chart drawn from a sheet says when the sheet no longer has its numbers: a quiet line over the slide names the chart, the sheet and what differs (Oct, Waiting list: 183 → 190), with Draw it again (Undo takes it back) and ×; get_deck tells an agent the same, and the same empty tag draws it again.
+- list_comments gives the words a slide comment was put on, not only its point, so an agent works it in on the right line.
 - On a phone, a design's or a slide's element bar (text style, bold, colour, lists, align, link, lock, Comment, Properties) fits the screen: what doesn't fit goes to a second row instead of running off the right edge, and the list and align buttons have their arrow beside the icon again. A design system's rows keep their own buttons (usage note, Comment, Delete) at the card's right edge while a wide table scrolls under them.
 - Version history of a doc counts a version's changes in its list the way its compare bar does (a line that came back with a word changed is one changed line), so the two no longer disagree.
 - A doc out to Word and back in keeps its code blocks' languages and how many heading levels its contents list shows.
