@@ -66,6 +66,14 @@ export async function personForToken(url, anonKey, token, { service = null } = {
   };
 }
 
+// The conversation a render is made in, for its Related list (lib/store.mjs related): the MCP session id the client
+// sends back (route.ts gives one out on initialize), made unguessable from this token's. A client that sends none has
+// each call on its own, so nothing it makes is called made together.
+export function madeIn(ctx) {
+  const sid = typeof ctx?.mcpSession === "string" && /^[\x21-\x7e]{1,128}$/.test(ctx.mcpSession) ? ctx.mcpSession : null;
+  return "m" + hashToken(sid ? `made ${ctx.agent?.session || ""} ${sid}` : `call ${crypto.randomUUID()}`).slice(0, 15);
+}
+
 // ---------- the hosted MCP: MCP over Streamable HTTP, one JSON-RPC message (or a batch) per POST, answered as JSON.
 // The tools are OpenRender's own (mcp/tools.mjs); each one's API call is answered in-process by the host for the
 // token's person.
@@ -116,7 +124,7 @@ export function createMcp({ host, repoRoot, siteUrl }) {
     const { makeTools, ToolError } = await loadTools();
     const client = {
       async call(method, p, body, { raw = false, type } = {}) {
-        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) };
+        const headers = { ...(ctx.agent?.session ? { "x-openrender-session": ctx.agent.session } : {}), "x-openrender-made-in": madeIn(ctx), ...(body == null ? {} : { "content-type": type || "application/json" }) };
         const payload = body == null ? null : Buffer.isBuffer(body) ? body : Buffer.from(type ? body : JSON.stringify(body));
         const r = await host.handle({ method, url: `${siteUrl}${p}`, headers, body: payload }, ctx);
         if (r.status >= 400) {

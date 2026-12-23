@@ -23,7 +23,7 @@ import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } 
 import { initVersions } from "./versions.js";
 import { initAgentLive } from "./agent-live.js";
 import { installItems, initApp, serverState } from "./install.js";
-import { initTogether } from "./together.js";
+import { initRelated } from "./together.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 
 const $ = (s) => document.querySelector(s);
@@ -60,7 +60,7 @@ let design = null;       // the design or whiteboard module, once loaded
 let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
-let together = null;     // what was made in the same agent session (together.js)
+let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
 
@@ -109,7 +109,7 @@ async function start() {
   loadStorage(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
-  if (!BARE) { together = initTogether(A, { home: () => !HOSTED }); A.together = () => together.items(); }
+  if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
   if (!BARE) onEvents(onEvent, () => {

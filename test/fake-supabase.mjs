@@ -51,6 +51,8 @@ export function fakeDb() {
       is: (c, v) => where((r) => (get(r, c) ?? null) === v),
       in: (c, v) => where((r) => v.includes(get(r, c))),
       lt: (c, v) => where((r) => get(r, c) < v), gt: (c, v) => where((r) => get(r, c) != null && get(r, c) > v),
+      lte: (c, v) => where((r) => get(r, c) != null && get(r, c) <= v), gte: (c, v) => where((r) => get(r, c) != null && get(r, c) >= v),
+      neq: (c, v) => where((r) => get(r, c) !== v),
       not: (c, how, v) => { assert.equal(how, "is"); return where((r) => (get(r, c) ?? null) !== v); },
       ilike: (c, p) => where((r) => like(get(r, c), p)),
       filter: (c, how, p) => { assert.equal(how, "match"); return where((r) => new RegExp(p).test(get(r, c) ?? "")); },

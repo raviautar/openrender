@@ -50,7 +50,50 @@ test("the session's own name is nowhere to be read, and one that isn't a name co
   for (const bad of ["a", "x".repeat(80), "two words", "<b>bold</b>"]) assert.equal((await make("doc", "Odd", bad)).session, undefined, bad);
 });
 
-test("on the page: an arrow beside the title with the others, and nothing for one made alone", async () => {
+const related = (id, ...more) => call("GET", `/api/artifacts/${id}/related`, undefined, ...more);
+const titles = (list) => list.map((a) => a.title);
+
+test("related: what it was made from, what was made from it, what its session made", async () => {
+  const doc = await make("doc", "Ride plan", "rel-session-1");
+  const { hash } = await call("GET", `/api/artifacts/${doc.id}/doc/tabs/t1`);
+  await call("PUT", `/api/artifacts/${doc.id}/doc/tabs/t1`, { markdown: "# Ride plan\n\n## Route\n\nUp the hill.\n", base: hash });
+  const deck = await call("POST", `/api/artifacts/${doc.id}/turn-into`, { to: "slides" }, "rel-session-1");
+  const board = await make("whiteboard", "Ideas", "rel-session-1");
+  const copy = await call("POST", `/api/artifacts/${doc.id}/duplicate`, {});
+  await make("doc", "Someone else's", "rel-session-2");
+  let r = await related(doc.id);
+  assert.equal(r.from, null);
+  assert.deepEqual(titles(r.made), [deck.title, copy.title], "the deck and the copy were made from it");
+  assert.deepEqual(titles(r.together), [deck.title, "Ideas"], "what the session made with it, not itself");
+  assert.equal(r.made[0].type, "slides");
+  assert.equal(r.made[0].url, `/a/${deck.id}`);
+  r = await related(deck.id);
+  assert.deepEqual(r.from, { id: doc.id, title: "Ride plan", url: `/a/${doc.id}`, type: "doc" });
+  assert.deepEqual(titles(r.made), []);
+  assert.deepEqual(titles(r.together), ["Ride plan", "Ideas"]);
+  // A person's render has no session: only what was made from it and what it came from.
+  r = await related(copy.id);
+  assert.deepEqual([r.from?.title, r.made.length, r.together.length], ["Ride plan", 0, 0]);
+  // The original in the trash: still named, no address; what was made from it is not listed from the trash.
+  const { trashId } = await call("DELETE", `/api/artifacts/${doc.id}`);
+  r = await related(deck.id);
+  assert.deepEqual([r.from.title, r.from.url, r.from.type], ["Ride plan", null, null]);
+  assert.deepEqual(titles(r.together), ["Ideas"]);
+  await call("POST", `/api/trash/${trashId}/restore`);
+  assert.deepEqual(titles((await related(board.id)).together), ["Ride plan", deck.title]);
+  assert.equal((await realFetch(`${S.url}/api/artifacts/${doc.id}/related`, { method: "POST" })).status, 405);
+});
+
+test("a request may name the session a render is made in apart from its own (the hosted MCP's conversation)", async () => {
+  const mk = async (title, session, madeIn) => (await realFetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json", "x-openrender-session": session, ...(madeIn ? { "x-openrender-made-in": madeIn } : {}) }, body: JSON.stringify({ type: "doc", title }) })).json();
+  const one = await mk("Talk one A", "token-session", "mconversation1");
+  await mk("Talk one B", "token-session", "mconversation1");
+  await mk("Talk two", "token-session", "mconversation2");
+  assert.deepEqual(titles((await related(one.id)).together), ["Talk one B"], "the same token in another conversation is not together");
+  assert.equal((await mk("Odd", "token-session", "not a name")).session, (await mk("Odd too", "token-session")).session, "one that isn't a name counts as none");
+});
+
+test("on the page: an arrow beside the title opens the Related list, and nothing for one with none", async () => {
   const { document } = makeWindow();
   const went = [];
   Object.assign(globalThis, {
@@ -60,29 +103,36 @@ test("on the page: an arrow beside the title with the others, and nothing for on
   });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { platform: "MacIntel", userAgent: "node" } });
   Object.defineProperty(globalThis, "location", { configurable: true, value: { search: "", pathname: "/", get href() { return ""; }, set href(v) { went.push(v); } } });
-  const { initTogether, groupsOf } = await import("../viewer/together.js");
+  const { initRelated, groupsOf } = await import("../viewer/together.js");
   const a = await make("doc", "First <b>one</b>", "page-session"), alone = await make("doc", "Alone", "alone-session");
   const bar = () => { document.body.innerHTML = '<div class="title-wrap"></div>'; };
   const until = async (fn) => { for (let i = 0; i < 100; i++) { if (fn()) return; await new Promise((r) => setTimeout(r, 20)); } assert.fail(String(fn)); };
   const btn = () => document.querySelector("#together-btn");
   bar();
-  const t = initTogether(a);
+  const t = initRelated(a);
   await new Promise((r) => setTimeout(r, 60));
   assert.ok(!btn());
   assert.deepEqual(t.items(), []);
   const b = await make("sheet", "Second", "page-session");
+  const c = await call("POST", `/api/artifacts/${a.id}/duplicate`, {});
   t.onEvent({ type: "created", id: b.id });
   await until(btn);
-  assert.equal(btn().getAttribute("aria-label"), "Made together: 2 renders");
+  assert.equal(btn().getAttribute("aria-label"), "Related: 2 renders");
   btn().click();
-  const rows = document.querySelectorAll(".menu button");
-  assert.deepEqual(rows.map((r) => r.querySelector(".label").textContent), ["First <b>one</b>", "Second", "Show them on the home page"]);
-  assert.equal(rows[0].getAttribute("aria-checked"), "true");
+  const menu = document.querySelector(".menu");
+  assert.deepEqual([...menu.querySelectorAll(".menu-head, [class*=head]")].map((h) => h.textContent).filter(Boolean), ["Made from it", "Also made in the same agent session"]);
+  const rows = menu.querySelectorAll("button");
+  assert.deepEqual(rows.map((r) => r.querySelector(".label").textContent), [c.title, "Second", "Show them on the home page"]);
   rows[1].click();
   assert.deepEqual(went, [b.url]);
-  assert.equal(initTogether(a, { home: () => false }).items().length, 0, "not read yet");
+  const later = initRelated(a, { home: () => false });
+  assert.equal(later.items().length, 0, "not read yet");
+  await until(() => later.items().length);
+  assert.ok(!later.items().some((x) => /home page/.test(x.label || "")), "no home page to show them on");
   bar();
-  const none = initTogether(await make("doc", "By hand"));
+  const none = initRelated(await make("doc", "By hand"));
+  await new Promise((r) => setTimeout(r, 60));
   assert.deepEqual(none.items(), []);
+  assert.ok(!btn());
   assert.deepEqual([...groupsOf([a, b, alone, { id: "x" }])], [[a.session, 2]]);
 });
