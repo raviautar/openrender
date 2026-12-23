@@ -56,6 +56,9 @@ export function syncLines(r, link, { again = "sync again" } = {}) {
   if (!r.made && r.wrote?.length) out.push(`changed: ${some(r.wrote)}`);
   if (r.removed?.length) out.push(`gone from the code, so gone here: ${some(r.removed)}`);
   if (r.kept?.length) out.push(`edited here and kept as they are: ${some(r.kept)}`);
+  // Which tokens, and that the code still says otherwise there: the code didn't change them since the last sync, so even
+  // "code" keeps them; they go back to the code's only by an edit here.
+  if (r.differs?.length) out.push(`tokens that stay as edited here, not as in the code: ${some(r.differs)}. The code didn't change them since the last sync, so syncing with the code's changes leaves them; set them here to take the code's`);
   if (r.took?.length) out.push(`edited here, now as in the code: ${some(r.took)} (the version before has them)`);
   for (const n of r.notes) out.push(`- ${n}`);
   if (r.drops?.length) out.push(`${count(r.drops.length, "value")} not used: get_design_system lists them`);
