@@ -11,7 +11,7 @@ import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
-import { isArt } from "./doc-art.js";
+import { isArt, isWhole } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport } from "./doc-send.js";
 import { acceptSwap } from "./doc-art-edits.js";
@@ -201,7 +201,7 @@ export function initDocSide(ctx) {
     const markSpan = (at, cls, thread) => {
       // (On a chart or a diagram the comment is on the whole block.)
       if (S.hideMargin && !/ on\b/.test(cls)) return;          // comments are hidden: their marks too, except of the one that is open
-      if (at.bi === at.bi2 && isArt(blocks[at.bi])) { deco(blocks[at.bi].id).marks.push({ start: 0, end: 0, cls, data: { thread } }); return; }
+      if (at.bi === at.bi2 && isWhole(blocks[at.bi])) { deco(blocks[at.bi].id).marks.push({ start: 0, end: 0, cls, data: { thread } }); return; }
       for (let k = at.bi; k <= at.bi2; k++) {
         const b = blocks[k];
         if (!TEXT_TYPES.includes(b.type)) continue;
@@ -225,7 +225,9 @@ export function initDocSide(ctx) {
       // Followed here to lines that now stand higher or lower (lines put in or taken out above it): its saved place
       // goes along too, or a reload takes the same words in the line where it used to be.
       const shifted = near && (want.hint !== at.bi || (want.to && want.to.hint !== at.bi2));
-      const quote = (near ? near.moved || shifted : was) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
+      // A picture put in again from another file (Replace) keeps the comment: its saved place names the new file.
+      const stale = want.art?.type === "image" && at.bi === at.bi2 && blocks[at.bi]?.type === "image" && blocks[at.bi].src !== want.art.src;
+      const quote = ((near ? near.moved || shifted : was) || stale) && moveAnchor(t, blocks, at) ? moving.get(t.id).anchor.quote : want.quote;
       const span = at.bi === at.bi2 ? at.end - at.start : plainOf(blocks[at.bi]).length - at.start + at.end;
       lastAt.set(t.id, { ...spotOf(blocks, at, lines ||= linesOf(blocks)), quote, orig: near ? was.orig ?? span : span });
       markSpan(at, "cm" + (S.active?.id === t.id ? " on" : ""), t.id);

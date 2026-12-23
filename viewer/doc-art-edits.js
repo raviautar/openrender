@@ -1,16 +1,22 @@
 // OpenRender docs: comments on charts and diagrams, and suggestions that change one. No DOM. (doc-edits.js calls these.)
 
-import { isArt, artName, artWords, readArt, writeArt, ART_LANG } from "./doc-art.js";
+import { isArt, isPicture, artName, artWords, readArt, writeArt, ART_LANG } from "./doc-art.js";
 import { readText } from "./doc-md.js";
 import { alike, mergeArt } from "./doc-merge.js";
 
 // ---------- where a block is
 
 // What a comment on a block keeps to find it again: its id when it has one, its name and its first words.
+// A picture: its file, and its description as its name.
 export function anchorArt(blocks, bi) {
-  const b = blocks[bi], id = readArt(b).id;
+  const b = blocks[bi];
+  if (isPicture(b)) return { quote: picName(b), before: "", after: "", hint: bi, blockText: String(b.src || "").slice(0, 200), art: { type: "image", src: String(b.src || "").slice(0, 500) }, under: under(blocks, bi) };
+  const id = readArt(b).id;
   return { quote: artName(b), before: "", after: "", hint: bi, blockText: artWords(b).slice(0, 200), art: { type: b.type, ...(id ? { id } : {}) } };
 }
+
+// A picture's name: its description, else "picture".
+const picName = (b) => String(b.alt || "").trim().slice(0, 200) || "picture";
 
 // The name of the heading a block is under.
 const under = (blocks, bi) => { for (let i = bi - 1; i >= 0; i--) if (/^h[1-6]$/.test(blocks[i].type)) return readText(blocks[i].inl).trim().slice(0, 200); return ""; };
@@ -21,6 +27,18 @@ const under = (blocks, bi) => { for (let i = bi - 1; i >= 0; i--) if (/^h[1-6]$/
 export function locateArt(blocks, an) {
   const { type, id } = an.art || {};
   let best = null;
+  // A picture: the one with its file, of two the nearest; else (put in again from another file) the one with its
+  // description under the same heading.
+  if (type === "image") {
+    blocks.forEach((b, bi) => {
+      if (!isPicture(b)) return;
+      let score = b.src === an.art.src ? 10 : picName(b) === an.quote && an.under != null && under(blocks, bi) === an.under && an.quote !== "picture" ? 5 : 0;
+      if (!score) return;
+      if (Number.isInteger(an.hint)) score += 1 / (1 + Math.abs(bi - an.hint));
+      if (!best || score > best.score) best = { bi, start: 0, bi2: bi, end: 0, art: true, score };
+    });
+    return best;
+  }
   blocks.forEach((b, bi) => {
     if (!isArt(b) || b.type !== type) return;
     const a = readArt(b);

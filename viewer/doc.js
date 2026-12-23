@@ -151,7 +151,7 @@ export async function startDoc(A, ctx) {
 
   // Charts and diagrams: picked, edited and resized in the page (doc-art-panel.js).
   const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
-  const comment = (bid = art.picked()) => side.startComment(bid);
+  const comment = (bid = art.picked(true)) => side.startComment(bid);
 
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,

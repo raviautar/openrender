@@ -28,6 +28,8 @@
 .art-bar button:hover { background: var(--hover); }
 .blk.picked > .art > .art-bar, .art-bar:focus-within { opacity: 1; pointer-events: auto; }
 .blk.picked > figure img { box-shadow: 0 0 0 2px var(--accent); }
+/* Picked, a picture shows its ring, not the browser's blue wash over a selection. */
+.blk.picked > figure img::selection { background: transparent; }
 @media (hover: hover) { .blk:hover > .art > .art-bar { opacity: 1; pointer-events: auto; } }
 @media (hover: none) { .art-bar button { height: 36px; padding: 0 12px; font-size: 14px; } .art-bar button.icon-btn { width: 36px; } }
 .art-grip { position: absolute; top: 50%; right: -5px; width: 10px; height: 44px; margin-top: -22px; cursor: ew-resize; touch-action: none; opacity: 0; }

@@ -232,7 +232,9 @@ nav.toc a:hover { color: var(--accent); text-decoration: underline; }
 nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc .l4 { padding-left: 46px; } nav.toc .l5 { padding-left: 58px; } nav.toc .l6 { padding-left: 68px; }
 .toc-empty { color: var(--faint); font-size: 13.5px; }
 
-.blk[data-type="image"] figure { margin: 8px 0; }
+.blk[data-type="image"] figure { margin: 8px 0; position: relative; }
+/* A comment on the picture: its mark at the picture's corner (a smaller one sits in the middle of the page). */
+.blk[data-type="image"] figure > .art-marks { left: calc((100% - var(--pw, 100%)) / 2 + 8px); }
 .blk[data-type="image"] img, .blk[data-type="image"] video { display: block; max-width: 100%; border-radius: 6px; }
 .blk[data-type="image"] figure.broken img { display: none; }
 .tx img.pic-in, .cell img.pic-in, .tx video.pic-in { display: inline; max-width: 100%; vertical-align: middle; }

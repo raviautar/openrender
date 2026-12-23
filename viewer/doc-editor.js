@@ -267,7 +267,9 @@ export function createEditor(root, opts = {}) {
         const src = escHtml(assetUrl(b.src));
         // Set left or right, the picture floats and the words after it run beside it (doc.css).
         if (b.float && !b.video) { el.classList.add("float-" + b.float); el.style.setProperty("--w", (b.width || 50) + "%"); }
-        el.innerHTML = `<figure>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}"${b.alt ? "" : ' aria-label="Picture without a description"'} draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}</figure>`;
+        // A comment on the picture, or a suggestion: a mark at its corner, as on a chart (doc-art-view.js).
+        const marks = b.video ? "" : (deco?.marks || []).map((m) => `<button type="button" tabindex="-1" class="dm ${escHtml(m.cls || "")} art-mark" ${Object.entries(m.data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")} aria-label="${m.data?.thread ? "Open the comment" : "Open the suggestion"}">${icon(m.data?.thread ? "comment" : "edit", 13)}</button>`).join("");
+        el.innerHTML = `<figure${marks ? ` class="marked"${b.width && !b.float ? ` style="--pw:${b.width}%"` : ""}` : ""}>${b.video ? `<video src="${src}" controls preload="metadata"></video>` : `<img src="${src}" alt="${escHtml(b.alt || "")}"${b.alt ? "" : ' aria-label="Picture without a description"'} draggable="false"${b.width && !b.float ? ` class="sized" style="width:${b.width}%"` : ""}>`}${marks ? `<div class="art-marks">${marks}</div>` : ""}</figure>`;
         // An image that can't load shows a quiet box in its place, with its description.
         el.querySelector("figure > img")?.addEventListener("error", (e) => {
           const fig = e.target.parentElement;
@@ -1945,6 +1947,25 @@ export function createEditor(root, opts = {}) {
       }
       lastId = blk.id;
     }
+    // The last picture in is picked: what is typed next goes on a line of its own under it (doc-art-panel.js), not
+    // into the paragraph after it.
+    const last = lastId && byId(lastId);
+    if (last && !last.video && !E.readOnly) setSel({ bid: lastId, off: 0 });
+  }
+
+  // Another file in a picture's place: the same size and place, and the comments on it stay on it. A description that
+  // was only the old file's name becomes the new one's.
+  async function replaceMedia(id, file) {
+    if (!opts.uploadFile || !file || !byId(id)) return;
+    if (!/^image\//.test(file.type)) { opts.onToast?.("Only a picture can go in a picture's place"); return; }
+    let src;
+    try { src = await opts.uploadFile(file); } catch (err) { opts.onToast?.(`Couldn't add it: ${err.message}`, true); return; }
+    const b = byId(id);
+    if (!b || held("replace the picture")) return;
+    const slug = (s) => String(s || "").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40);
+    const oldName = String(b.src || "").replace(/^.*\//, "").replace(/^[0-9a-z]+-/, "").replace(/\.[^.]+$/, "");
+    updateBlock(id, (x) => { x.src = src; if (!x.alt || slug(x.alt) === oldName) x.alt = file.name.replace(/\.[^.]+$/, ""); });
+    setSel({ bid: id, off: 0 });
   }
 
   root.addEventListener("drop", (e) => {
@@ -2151,7 +2172,7 @@ export function createEditor(root, opts = {}) {
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
-    insertMedia, insertMediaAll, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
+    insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
@@ -2162,7 +2183,7 @@ export function createEditor(root, opts = {}) {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
     insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", removeBlock: "delete it",
-    insertMedia: "add pictures", insertMediaAll: "add pictures", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
+    insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }
 

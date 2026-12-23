@@ -4,8 +4,8 @@
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
 import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide, decoded } from "./ui.js";
-import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns, noteNumbers } from "./doc-md.js";
-import { isArt } from "./doc-art.js";
+import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns, noteNumbers, isCaption } from "./doc-md.js";
+import { isArt, isPicture } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
 import { iso, listAt } from "./doc-at.js";
@@ -876,6 +876,22 @@ export function initDocBars(ctx) {
         items.push({ label: "Turn into", icon: "refresh", items: [["p", "Body"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["bullet", "Bulleted list"], ["number", "Numbered list"], ["check", "Checklist"], ["toggle", "Toggle list"], ["quote", "Quote"], ["callout", "Callout"]].map(([t, l]) => ({ label: l, checked: b.type === t, onSelect: () => { E.caret(id, 0); E.setType(t, { force: true }); } })) });
       }
       if (b.type === "image" && !b.video) {
+        if (page.canComment?.() !== false) items.push({ label: "Comment", icon: "comment", onSelect: () => page.comment(id) });
+        // Its caption is the line in italics, or "Figure 2: ...", right under it (kept with it on a page, in Word and the PDF).
+        const nx = E.blocks[E.indexOf(id) + 1], cap = nx?.type === "p" && isCaption(nx.inl) ? nx : null;
+        items.push({ label: cap ? "Edit the caption" : "Add a caption", icon: "text", onSelect: () => {
+          if (cap) { E.caret(cap.id, plainOf(cap).length); E.els.get(cap.id)?.scrollIntoView({ block: "nearest" }); return; }
+          if (E.held("add a caption")) return;
+          const n = E.blocks.slice(0, E.indexOf(id) + 1).filter(isPicture).length;
+          E.setSel({ bid: id, off: 0 });
+          E.insertBlocks([{ type: "p", inl: [{ text: `Figure ${n}: ` }], indent: 0, attrs: {} }]);
+        } });
+        items.push({ label: "Replace the picture…", icon: "refresh", onSelect: () => {
+          const input = document.createElement("input");
+          input.type = "file"; input.accept = "image/*";
+          input.addEventListener("change", () => { if (input.files[0]) E.replaceMedia(id, input.files[0]); });
+          input.click();
+        } });
         items.push({ label: "Describe the picture", icon: "edit", onSelect: () => altCard(id) });
         // Smaller pictures sit in the middle of the page; Original is as big as it is, up to the page's width.
         // (Set left or right it needs a share of the page: no Original.)
