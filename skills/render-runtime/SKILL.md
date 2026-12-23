@@ -28,13 +28,19 @@ await window.claude.complete(prompt, { onText: (piece, soFar) => { out.textConte
 
 ```js
 await window.storage.set("todos", JSON.stringify(todos));        // only this person
-await window.storage.set("votes", JSON.stringify(votes), true);  // shared: everyone who opens it
+// Shared, so several people write at once: change it on top of what is saved now, never write a whole copy you read earlier
+await window.storage.update("votes", (now) => {
+  const votes = now ? JSON.parse(now) : {};                      // now is null when nothing is saved
+  votes[choice] = (votes[choice] || 0) + 1;
+  return JSON.stringify(votes);                                  // undefined leaves it as it is
+}, true);
 const { value } = await window.storage.get("todos");             // throws when nothing is saved
 const { keys } = await window.storage.list("todo:");
 await window.storage.delete("todos");
 window.storage.onChange(({ shared }) => reload());               // another page or an agent changed it
 ```
 
+- Everything shared (a list, a score, votes) changes with `update`: when someone else wrote in between, it reads again and runs your function again, so two people adding at the same moment both stay. `set` writes over whatever is there. The function can run more than once: only work out the new text in it, show it on the page after.
 - It never asks the person, unlike Claude, files and tools. `onChange` doesn't fire for the page's own writes.
 - Text only, 5 MB a value, 100 MB a render. Keys are up to 200 characters with no spaces, slashes or quotes.
 - `localStorage` doesn't work in a render. The first `get` throws, so start from a default: `try { … } catch { todos = []; }`.
