@@ -233,6 +233,7 @@ export async function startDash(A, ctx = {}) {
     $("#dx-comments").addEventListener("click", () => (S.panel?.kind === "comments" ? closePanel() : openComments()));
     menuButton($("#dx-comments-more"), () => [
       { label: "Show all comments", icon: "comment", onSelect: () => openComments() },
+      ...(threads && !A.readOnly ? [{ label: "Comment on an area", icon: "comment", onSelect: () => { post(S.frame, { t: "area-mode" }); toast("Drag over what your comment is about. Escape to stop.", { ms: 4000 }); } }] : []),
       { label: S.pinsHidden ? "Show comment pins" : "Hide comment pins", icon: "eyeOff", onSelect: () => { S.pinsHidden = !S.pinsHidden; sendPins(); } },
     ], { align: "right" });
     $("#dx-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
@@ -564,6 +565,7 @@ export async function startDash(A, ctx = {}) {
       case "rpc": if (taking || running) post(f, { t: "rpc", id: m.id, ok: false, error: "not saved" }); else rpc(f, m); break;
       case "key": onFrameKey(m); break;
       case "openthread": openThread(m.id, !!m.key); break;
+      case "area": if (f === S.frame) newComment({ ...m.info, kind: "area" }); break;
       case "printready": doPrint(f, m.height); break;
       case "embedded": if (!m.ok) { document.body.classList.remove("dx-embed"); S.embed = null; post(f, { t: "goto", id: hash }); } break;
       case "found": { const r = S.finds.get(m.req); if (r) { S.finds.delete(m.req); r(m.list || []); } break; }
@@ -897,11 +899,11 @@ export async function startDash(A, ctx = {}) {
   let cardFor = null;
   // what was typed on a part, or as a reply, and isn't posted yet: back in the box when the card opens there again
   const drafts = draftStore(A.id).map("dash:");
-  const partKey = (a) => `new ${JSON.stringify([a.el, a.source, a.field, a.row, a.what])}`;
+  const partKey = (a) => `new ${JSON.stringify([a.el, a.source, a.field, a.row, a.what, ...(a.area ? [a.area.x, a.area.y, a.area.w, a.area.h].map((n) => Math.round(n * 1000)) : [])])}`;
   const keepCard = () => keepTyping(card.querySelector("textarea"), drafts, cardFor.new ? partKey(cardFor.new) : cardFor.thread);
   const who = (a, at) => `<span class="avatar" style="background:${avatarColor(a)}">${face(a)}</span><span class="name">${esc(shown(a)?.name || "Someone")}${a?.kind === "agent" ? " (agent)" : ""}</span><span class="when" title="${esc(at || "")}">${esc(shortTime(at))}</span>`;
   const dashThreads = () => (threads ? threads.comments().filter((t) => t.anchor && typeof t.anchor.el === "string") : []);
-  const quoteOf = (a) => [a.what && a.what !== "element" ? a.what : null, a.source ? titleOf(a.source) : null, a.field, a.row, a.value].filter(Boolean).join(" · ") || (a.el && a.el !== "page" ? `#${a.el}` : "The page");
+  const quoteOf = (a) => a.what === "area" ? [`An area${a.el && a.el !== "page" ? ` of #${a.el}` : " of the page"}`, a.value].filter(Boolean).join(" · ") : [a.what && a.what !== "element" ? a.what : null, a.source ? titleOf(a.source) : null, a.field, a.row, a.value].filter(Boolean).join(" · ") || (a.el && a.el !== "page" ? `#${a.el}` : "The page");
   function placeCard(rect) {
     const sr = (S.frame?.el || stage).getBoundingClientRect();
     card.style.visibility = "hidden";
@@ -919,7 +921,7 @@ export async function startDash(A, ctx = {}) {
   function newComment(info) {
     if (!threads) return;
     if (card.hidden) cardFrom = opener();
-    const anchor = { el: info?.elId || "page", ...(info?.source ? { source: info.source } : {}), ...(info?.field ? { field: info.field } : {}), ...(info?.value != null && info.value !== "" ? { value: String(info.value) } : info?.shown ? { value: info.shown } : {}), ...(info?.key?.length ? { row: info.key.join(", ") } : {}), what: info?.kind || "element" };
+    const anchor = { el: info?.elId || "page", ...(info?.area ? { area: info.area } : {}), ...(info?.source ? { source: info.source } : {}), ...(info?.field ? { field: info.field } : {}), ...(info?.value != null && info.value !== "" ? { value: String(info.value) } : info?.shown ? { value: info.shown } : {}), ...(info?.key?.length ? { row: info.key.join(", ") } : {}), what: info?.kind || "element" };
     cardFor = { new: anchor, rect: info?.rect };
     renderCard();
   }
@@ -966,6 +968,7 @@ export async function startDash(A, ctx = {}) {
         if (drafts.get(partKey(was.new))?.trim() === text) drafts.delete(partKey(was.new));
         if (cardFor !== was) return;     // closed, or another one opened meanwhile
         cardFor = { thread: t.id, rect: was.rect };
+        if (was.new.area) post(S.frame, { t: "show-area", id: t.id });      // the draft's outline becomes the comment's
         renderCard();
         return;
       }
@@ -975,20 +978,21 @@ export async function startDash(A, ctx = {}) {
       if (k === "delete" && await confirmDialog({ title: "Delete this comment?", confirm: "Delete", danger: true })) { await threads.removeThread(t.id); drafts.delete(t.id); closeCard(); }
     } catch (er) { toast(er.message, { error: true }); }
   });
-  function closeCard() { const inIt = card.contains(document.activeElement); card.hidden = true; cardFor = null; if (inIt) backTo(cardFrom); }
+  function closeCard() { const inIt = card.contains(document.activeElement); if (cardFor?.new?.area || (cardFor?.thread && threads?.thread(cardFor.thread)?.anchor?.area)) post(S.frame, { t: "show-area", id: null }); card.hidden = true; cardFor = null; if (inIt) backTo(cardFrom); }
   // a comment or a reply being written stays when the page or the thread changes
   const cardWords = () => !card.hidden && !!card.querySelector("textarea")?.value.trim();
   function openThread(tid, into = true) {
     const t = threads?.thread(tid);
     if (!t) return;
     if (card.hidden) cardFrom = opener();
-    if (t.anchor?.el && t.anchor.el !== "page") post(S.frame, { t: "select", el: t.anchor.el });
+    if (t.anchor?.area) post(S.frame, { t: "show-area", id: tid });
+    else if (t.anchor?.el && t.anchor.el !== "page") post(S.frame, { t: "select", el: t.anchor.el });
     cardFor = { thread: tid, rect: null };
     renderCard();
     if (into) card.focus();
   }
   function sendPins() {
-    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && t.anchor.el !== "page").map((t) => ({ id: t.id, el: t.anchor.el, agent: t.messages.at(-1)?.author?.kind === "agent", label: `Comment by ${shown(t.messages[0]?.author)?.name || "someone"} on ${quoteOf(t.anchor)}: ${(t.messages[0]?.text || "").replace(/\s+/g, " ").slice(0, 80)}` }));
+    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && (t.anchor.el !== "page" || t.anchor.area)).map((t) => ({ id: t.id, el: t.anchor.el, ...(t.anchor.area ? { area: t.anchor.area } : {}), agent: t.messages.at(-1)?.author?.kind === "agent", label: `Comment by ${shown(t.messages[0]?.author)?.name || "someone"} on ${quoteOf(t.anchor)}: ${(t.messages[0]?.text || "").replace(/\s+/g, " ").slice(0, 80)}` }));
     post(S.frame, { t: "threads", list });
   }
   threads?.subscribe(() => { sendPins(); if (cardFor?.thread && !card.contains(document.activeElement) && !cardWords()) renderCard(); refreshPanel("comments"); });
