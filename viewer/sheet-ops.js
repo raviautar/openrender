@@ -458,6 +458,16 @@ function withRead(c, p) {
   return c;
 }
 
+// The format a plain number typed into an empty cell takes from the column above, as in any spreadsheet: the last three
+// cells above all numbers in one format (€, %, two decimals), not a date. A cell with its own format keeps it.
+export function formatAbove(S, r, c) {
+  if (r < 3) return null;
+  const up = [1, 2, 3].map((k) => S.cells[addr(r - k, c)]);
+  const fmt = up[0]?.fmt;
+  if (!fmt || fmt === "General" || fmt === "@" || isDateFormat(fmt)) return null;
+  return up.every((x) => x && x.fmt === fmt && (typeof x.v === "number" || !!x.f)) ? fmt : null;
+}
+
 // ---------- a row written right under the data
 
 // What names a whole block of rows, from its top (or the row under its names) down to its last row, names a row
@@ -1391,7 +1401,8 @@ const OPS = {
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
       const a = addr(r, c);
       if (val === undefined) return;
-      const nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const more = growOrSay(model, s.id, op, under, new Set(op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))), R);

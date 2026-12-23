@@ -22,7 +22,24 @@ export function paneClip(L, r, c, x, y) {
   const top = HH + (r >= (L?.fr || 0) ? L?.frH || 0 : 0), left = HW + (c >= (L?.fc || 0) ? L?.fcW || 0 : 0);
   return { top: Math.max(0, Math.round(top - y)), left: Math.max(0, Math.round(left - x)) };
 }
-export const REF_COLORS = ["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
+// The zoom a phone opens a sheet at: the block at the top left whole when it only just misses the width (to 82%), so
+// its last column isn't cut at the screen's edge (a short number there, right-aligned, would not show at all); a wider
+// sheet stays at 100%, to be scrolled. viewW: the grid's width; need: how far the block's last column reaches.
+export function openingZoom(viewW, need) {
+  if (!(viewW > 0) || viewW > 600 || !(need > viewW)) return 1;
+  const z = viewW / need;
+  return z >= 0.82 ? Math.floor(z * 1000) / 1000 : 1;
+}
+
+// The zoom at which a chart (w by h in the sheet's pixels) fits the view whole beside the headers and frozen panes
+// (left, top), for a phone to read it: never above 100%, never below the smallest zoom.
+export function chartZoom(view, left, top, w, h) {
+  if (!(view?.w > 0) || !(view?.h > 0) || !(w > 0) || !(h > 0)) return 1;
+  const z = Math.min(1, view.w / (left + w + 8), view.h / (top + h + 8));
+  return Math.max(MIN_ZOOM, Math.floor(z * 1000) / 1000);
+}
+
+export const REF_COLORS =["#3d6df2", "#d9480f", "#7b61ff", "#0e8a6a", "#c2255c", "#b08900", "#0b7285"];
 
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
@@ -37,6 +54,9 @@ export function createGrid(G, stage) {
   scroller.append(spacer);
   const over = document.createElement("div");
   over.className = "sg-over";
+  // what is on it (the cell being typed in) sits on its cell: a browser scrolling it to show a caret or a focused box
+  // past the edge would move it off, so it never scrolls
+  over.addEventListener("scroll", () => { if (over.scrollLeft || over.scrollTop) over.scrollLeft = over.scrollTop = 0; });
   stage.append(canvas, scroller, over);
   const ctx = canvas.getContext("2d");
 
@@ -644,10 +664,12 @@ export function createGrid(G, stage) {
     ctx.save();
     ctx.beginPath(); ctx.rect(HW, 0, W - HW, HH); ctx.clip();
     ctx.fillStyle = theme.head; ctx.fillRect(HW, 0, W - HW, HH);
+    // each pane's letters cut to the pane: a column half under the frozen ones shows no letter over theirs
     const cRanges = [];
-    if (L.fc) cRanges.push([0, L.fc - 1, HW]);
-    cRanges.push([Math.max(L.fc, find(L.colX, L.nCols, sx + L.fcW)), find(L.colX, L.nCols, sx + W - HW), HW - sx]);
-    for (const [c1, c2, ox] of cRanges) {
+    if (L.fc) cRanges.push([0, L.fc - 1, HW, HW, HW + L.fcW]);
+    cRanges.push([Math.max(L.fc, find(L.colX, L.nCols, sx + L.fcW)), find(L.colX, L.nCols, sx + W - HW), HW - sx, HW + L.fcW, W]);
+    for (const [c1, c2, ox, x1, x2] of cRanges) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x1, 0, Math.max(0, x2 - x1), HH); ctx.clip();
       for (let c = c1; c <= c2; c++) {
         const x = ox + L.colX[c], w = colW(c);
         if (c >= L.fc && x + w < HW + L.fcW) continue;
@@ -657,6 +679,7 @@ export function createGrid(G, stage) {
         ctx.fillText(colName(c), x + w / 2, HH / 2 + 0.5);
         ctx.fillStyle = theme.line; ctx.fillRect(Math.round(x + w) - 1, 4, 1, HH - 8);
       }
+      ctx.restore();
     }
     ctx.restore();
     ctx.fillStyle = theme.line; ctx.fillRect(0, HH - 1, W, 1);
@@ -664,11 +687,13 @@ export function createGrid(G, stage) {
     ctx.save();
     ctx.beginPath(); ctx.rect(0, HH, HW, H - HH); ctx.clip();
     ctx.fillStyle = theme.head; ctx.fillRect(0, HH, HW, H - HH);
+    // each pane's numbers cut to the pane: a row half under the frozen ones shows no number over theirs
     const rRanges = [];
-    if (L.fr) rRanges.push([0, L.fr - 1, HH]);
-    rRanges.push([Math.max(L.fr, find(L.rowY, L.nRows, sy + L.frH)), find(L.rowY, L.nRows, sy + H - HH), HH - sy]);
+    if (L.fr) rRanges.push([0, L.fr - 1, HH, HH, HH + L.frH]);
+    rRanges.push([Math.max(L.fr, find(L.rowY, L.nRows, sy + L.frH)), find(L.rowY, L.nRows, sy + H - HH), HH - sy, HH + L.frH, H]);
     const filtered = G.filteredTables?.() || [];
-    for (const [r1, r2, oy] of rRanges) {
+    for (const [r1, r2, oy, y1, y2] of rRanges) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, y1, HW, Math.max(0, y2 - y1)); ctx.clip();
       for (let p = r1; p <= r2; p++) {
         const y = oy + L.rowY[p], h = heightAt(p), r = rowAt(p);
         if (p >= L.fr && y + h < HH + L.frH) continue;
@@ -679,6 +704,7 @@ export function createGrid(G, stage) {
         ctx.fillText(String(r + 1), HW / 2, y + h / 2 + 0.5);
         ctx.fillStyle = theme.line; ctx.fillRect(4, Math.round(y + h) - 1, HW - 8, 1);
       }
+      ctx.restore();
     }
     ctx.restore();
     ctx.fillStyle = theme.line; ctx.fillRect(HW - 1, 0, 1, H);

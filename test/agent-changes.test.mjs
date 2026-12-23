@@ -425,3 +425,33 @@ test("a picture the agent replaced comes back on undo, where the person moved it
   const c = await ok("GET", `${A.at}/canvas`), n = (c.canvas || c).notes.p;
   assert.deepEqual([n.src, n.alt, n.x], ["assets/one.png", "One", 300]);
 });
+
+// ---------- the list names places where they are now
+
+test("after a sort, an agent's change names its cells where they are now", async () => {
+  const A = await make("sheet");
+  await sops(A, [{ op: "cells.set", at: "A1", values: [["Name", "Score", "Note"], ["Cara", 30, "c"], ["Anna", 10, "a"], ["Bob", 20, "b"], ["Dirk", 40, "d"]] }]);
+  await sops(A, [{ op: "cells.set", at: "C2", values: [["agent-c"], ["agent-a"]] }], AG);
+  assert.equal((await changes(A))[0].places[0].label, "C2:C3");
+  await sops(A, [{ op: "sort", range: "A1:C5", by: [{ col: "A" }], header: true }]);
+  await sops(A, [{ op: "sort", range: "A1:C5", by: [{ col: "B", desc: true }], header: true }]);
+  // Dirk 40, Cara 30, Bob 20, Anna 10: Cara's note is in C3 and Anna's in C5.
+  const c = (await changes(A))[0];
+  assert.deepEqual(c.places.map((p) => p.label), ["C3, C5"]);
+  const u = await undo(A, c.id);
+  assert.equal(u.status, 200, JSON.stringify(u.v));
+  assert.deepEqual(u.v.places.map((p) => p.label), ["C3, C5"]);
+  assert.deepEqual(trim(await rows(A, "A1:C5")).map((r) => r[2]), ["Note", "d", "c", "b", "a"]);
+});
+
+test("after a slide is put in before it, an agent's change names its slide by the number it has now", async () => {
+  const A = await make("slides");
+  await ok("POST", `${A.at}/deck/ops`, { ops: [1, 2, 3].map((n) => ({ op: "slide.add", id: `s${n}`, html: `<h1>Slide ${n}</h1>` })) });
+  await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.html", slide: "s2", html: "<h1>Rewritten</h1>" }], ...AG });
+  assert.deepEqual((await changes(A))[0].places.map((p) => p.label), ["Slide 2"]);
+  await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.add", id: "s0", html: "<h1>New first</h1>", index: 0 }] });
+  assert.deepEqual((await changes(A))[0].places.map((p) => p.label), ["Slide 3"]);
+  const u = await undo(A);
+  assert.equal(u.status, 200, JSON.stringify(u.v));
+  assert.deepEqual(u.v.places.map((p) => p.label), ["Slide 3"]);
+});

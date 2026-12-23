@@ -34,7 +34,8 @@ export function planSort(model, sid, g, c, desc, { value, include = false } = {}
     for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
       if (!cell?.f) continue;
       let refs; try { refs = refsIn(cell.f); } catch { continue; }
-      const p = parseAddr(a), here = s.id === sid && p.r >= g.r1 && p.r <= g.r2;
+      // here: in the block, its columns too; a total beside the block (across an empty column) reads it from outside
+      const p = parseAddr(a), here = s.id === sid && p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2;
       for (const x of refs) {
         if ((x.sheet ?? s.name) !== name) continue;
         const q = x.range;

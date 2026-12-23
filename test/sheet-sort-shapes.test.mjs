@@ -90,3 +90,12 @@ test("sort: a selected range that would change a total is not sorted, and the to
   applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Item", "Cost"], ["Shirts", 120], ["Total", "=SUM(B2:B2)"]] }]);
   assert.deepEqual(dryRun(m, "s1", { r1: 1, c1: 0, r2: 2, c2: 1 }, [[1, 2]], [{ op: "sort", range: "A2:B3", header: false, by: [{ col: "A", desc: true }] }]), [{ at: "“Total”", was: 120, now: 0 }]);
 });
+
+test("a total beside the block, across an empty column, doesn't keep its row of the block from being sorted (a phone's column sort)", () => {
+  const rows = [["Item", "Amount", "", "Total"], ["Market", 5, "", "=SUM(B2:B5)"], ["Rent", 950], ["Gym", 79], ["Train", 26]];
+  const r = sorted(rows, { by: 1, desc: true, block: { r1: 0, c1: 0, r2: 4, c2: 1 } });
+  assert.deepEqual(r.rows, ["Item|Amount||Total", "Rent|950||1060", "Gym|79", "Train|26", "Market|5"]);
+  // the total inside the block's columns is a total of it, and stays
+  const t = sorted([["Item", "Amount"], ["Rent", 950], ["Gym", 79], ["Market", 5], ["Total", "=SUM(B2:B4)"]], { by: 1 });
+  assert.deepEqual(t.rows, ["Item|Amount", "Market|5", "Gym|79", "Rent|950", "Total|1034"]);
+});

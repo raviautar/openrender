@@ -63,10 +63,12 @@ const META_FROM_ROW = (row) => ({
 export const UPLOADS = {
   // files: a design of 500 pictures with its artboards and its own files, as a PowerPoint file may have 500 pictures.
   zip: { max: 40 << 20, one: 20 << 20, files: 600, times: 40 },
-  xlsx: { max: 64 << 20, one: 64 << 20, files: 2000, cells: 500000, tags: 4e6 },
+  // While a file is read and stored nobody else on the instance is answered, so it stays to what takes a second or two:
+  // 490,000 cells kept others waiting 3.6 s, 200,000 cells 2.5 s (next dev, local Supabase, a quiet Mac).
+  xlsx: { max: 64 << 20, one: 64 << 20, files: 2000, cells: 200000, tags: 4e6 },
   // A PowerPoint file (lib/deck-in.mjs). Its parts aren't stored, only its pictures are, so it may have more of them; its
-  // slides are text in the row. While one is read nobody else on the instance is answered.
-  pptx: { files: 4000, nodes: 5e5, slides: 400, all: 25000, html: 12 << 20, pictures: 500, ms: 6000 },
+  // slides are text in the row. 285 slides of 7 MB kept others waiting 1.3 s, three of them at once 3.6 s.
+  pptx: { files: 4000, nodes: 5e5, slides: 200, all: 25000, html: 6 << 20, pictures: 500, ms: 6000 },
 };
 
 export class HostError extends Error {
