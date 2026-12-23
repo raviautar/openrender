@@ -835,3 +835,11 @@ test("a look given by name only is the one of ours with that name", async () => 
   assert.equal(lookCss({ system: { name: "iris" } }), lookCss(LOOKS.find((l) => l.system.name === "Iris")));
   assert.equal(lookCss({ system: { name: "Nobody's" } }), lookCss(null));
 });
+
+test("the words' face of a system is the one it calls body, also when its display face comes first", async () => {
+  const { lookFromSystem, parseTokens } = await import("../viewer/ds-compile.js");
+  const look = (families) => lookFromSystem(parseTokens({ type: { families } })).fonts;
+  assert.equal(look({ display: '"Bricolage Grotesque", "Arial Black", sans-serif', body: '"Inter", system-ui, sans-serif' }).sans, '"Inter", system-ui, sans-serif');
+  assert.equal(look({ heading: '"Fraunces", Georgia, serif', ui: '"Inter", system-ui, sans-serif' }).sans, '"Inter", system-ui, sans-serif');
+  assert.equal(look({ display: '"Bricolage Grotesque", sans-serif' }).sans, '"Bricolage Grotesque", sans-serif', "the only one there is");
+});

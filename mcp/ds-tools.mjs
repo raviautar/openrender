@@ -41,7 +41,7 @@ export const DS_TOOLS = [
   },
   {
     name: "use_design_system",
-    description: "Make a design, deck, animation or web page use a design system, so var(--name) and its type classes work. Without id: the one new designs and decks start on; change it only if the user asks.",
+    description: "Put a design, deck, doc, whiteboard, animation or web page on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
     inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." } }),
   },
   {
@@ -176,6 +176,8 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const was = (await client.call("GET", `/api/artifacts/${enc(aid)}`)).designSystem ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const back = was === (system ?? null) ? "" : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
+      if (system && a.type === "doc") return `${a.title} uses the design system ${system} now: its headings and words are in the system's fonts and its links in its accent, and a change to the system reaches the open doc. Its Markdown stays as it is.${back}`;
+      if (system && a.type === "whiteboard") return `${a.title} uses the design system ${system} now: a fill or color can be var(--name) of its colours, and a change to the system reaches the board; its words are in the system's font. Put var(--name) in place of colours you copied from it.${back}`;
       if (system && a.type === "code") return `${a.title} uses the design system ${system} now: its tokens come first in the page, so var(--name) and its type classes work, and a change to the system reaches the open page. Use them in place of colours of its own. Its font files don't load in a page: name a web font as well.${back}`;
       if (system && a.type === "motion") return `${a.title} uses the design system ${system} now: var(--name) and its fonts work in it. A name in the animation's own theme still wins, so take those out with edit_motion: doc.set {set: {theme: null}}.${back}`;
       return (system ? `${a.title} uses the design system ${system} now: its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}, so var(--name) works there. Read it with get_design_system ${system}.` : `${a.title} uses no design system now.`) + back;

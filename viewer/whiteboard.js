@@ -71,6 +71,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
     <button type="button" data-zoom="1" role="menuitem">100% <kbd>⌘0</kbd></button><button type="button" data-zoom="2" role="menuitem">200%</button>`;
   const notice = saveNotice(toast, () => sync.Q);
   sync = createBoardSync({ S, id: S.a.id, client: CLIENT, read: fetchBoard, toast, changed: afterData, onState: notice });
+  if (artifact.designSystem) await systemChanged();
   await sync.start();
   S.shown = S.data;
   E = initBoardEdit(api);
@@ -424,6 +425,21 @@ function updateEmpty(n) {
 // ---------- live: what changed on disk or through the API
 
 let dataTimer = null, missed = false;      // missed: a change told while the first read was under way
+// The design system it uses: its own names (var(--color-primary) in a note's fill) and its font, on the board's world
+// alone, so they don't reach the page's own colours. Asked again when the system changes or another is picked.
+let systemVars = [];
+export async function systemChanged() {
+  let sy = null;
+  try { sy = await (await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/system`, { cache: "no-store" })).json(); } catch { return; }
+  for (const k of systemVars) world.style.removeProperty(`--${k}`);
+  systemVars = [];
+  for (const [k, v] of Object.entries(sy?.vars || {})) {
+    if (v == null || !/^[\w-]{1,80}$/.test(k)) continue;
+    world.style.setProperty(`--${k}`, String(v));
+    systemVars.push(k);
+  }
+}
+
 export function onChange(path, evt = {}) {
   if (path !== "whiteboard.json" && path !== "") return;
   if (evt.client === CLIENT) return;

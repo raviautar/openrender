@@ -9,7 +9,7 @@ export const posts: Post[] = [
     date: "Dec 17, 2026",
     mins: 4,
     dek: "Sign in, point your agent at OpenRender, and what it makes lives on the web instead of on one laptop.",
-    html: `<p>OpenRender started as a folder on your own disk. That's still the heart of it, and it isn't going anywhere. But a lot of people asked the same thing: <em>can I open what my agent made from my phone, or from the other laptop, without leaving a server running at home?</em></p>
+    html: `<p>OpenRender started as a folder on your own disk. That's still the heart of it, and it isn't going anywhere. What it couldn't do: <em>open what my agent made from my phone, or from the other laptop, without leaving a server running at home.</em></p>
 <h2>What's new</h2>
 <p>Now you can sign in and keep your renders hosted. Every design, doc and whiteboard you make while signed in is stored for you, and only you can see it. Nobody else can list it, open it or guess its link.</p>
 <ul><li>Sign in with Google or a link by email, and you're in. No password to remember.</li><li>Your renders are listed in one place, newest first.</li><li>Open one and it's the same OpenRender page you know: live, editable, with comments and versions.</li></ul>

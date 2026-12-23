@@ -192,6 +192,7 @@ async function start() {
       threads, onPanel, chat: () => chat, info: sInfo, prefetch: { info: docInfo, tab: firstTab },
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
+    if (A.designSystem) systemSoon(0);
     find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
   } else if (A.type === "sheet") {
     await threads.load();
@@ -724,7 +725,7 @@ let metaTimer = null;
 
 let systemId = null, systemTimer = null;
 function systemSoon(ms = 120) {
-  if (!["design", "slides", "motion", "code"].includes(A.type)) return;
+  if (!["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) return;
   clearTimeout(systemTimer);
   systemTimer = setTimeout(pushSystem, ms);
 }
@@ -735,6 +736,7 @@ async function pushSystem() {
   A.designSystem = systemId;
   A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
   renderSystem();
+  if (A.type === "doc") return docSystem(sy);
   // A web page's frame is sealed off from this server: it gets the tokens themselves.
   let css = null;
   if (A.type === "code" && sy.href) try { css = await (await fetch(sy.href, { cache: "no-store" })).text(); } catch { return; }
@@ -743,12 +745,34 @@ async function pushSystem() {
   design?.systemChanged?.();
 }
 
+// A doc on a design system: its headings and words in the system's faces, as its serif and its sans (a face picked in
+// the doc's Style still wins), from its font files or else Google Fonts, as the doc's own serif comes; its links and
+// marks in the system's accent, on light paper only.
+const PLAIN_FONTS = /^(system-ui|-apple-system|blinkmacsystemfont|ui-[a-z-]+|sans-serif|serif|monospace|cursive|arial|arial black|helvetica( neue)?|georgia|times( new roman)?|verdana|tahoma|trebuchet ms|courier( new)?|segoe ui|roboto|menlo|consolas|sf pro( text| display)?|inherit)$/i;
+function docSystem(sy) {
+  let el = document.getElementById("oa-doc-system");
+  const v = sy.designSystem && sy.vars ? sy.vars : null;
+  if (!v) { el?.remove(); return; }
+  if (!el) { el = document.createElement("style"); el.id = "oa-doc-system"; document.head.append(el); }
+  const ok = (x) => typeof x === "string" && x && !/[{};<>\\]/.test(x);
+  const decl = (keys) => keys.filter((k) => ok(v[k])).map((k) => `--${k}: ${v[k]};`).join(" ");
+  const own = new Set([...(sy.fontFaces || "").matchAll(/font-family:\s*["']?([^"';]+)/g)].map((m) => m[1].trim().toLowerCase()));
+  const families = [...new Set(["doc-serif", "doc-sans"].filter((k) => ok(v[k])).map((k) => v[k].split(",")[0].trim().replace(/^["']|["']$/g, "")))]
+    .filter((f) => f && !PLAIN_FONTS.test(f) && !own.has(f.toLowerCase()) && /^[A-Za-z0-9 ]+$/.test(f));
+  const google = families.length ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
+  const colours = decl(["doc-link", "accent"]);
+  el.textContent = `${google}${sy.fontFaces || ""}
+body.is-doc .doc-page { ${decl(["doc-serif", "doc-sans"])} }
+${colours ? `:root[data-theme="light"] body.is-doc .doc-page { ${colours} }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) body.is-doc .doc-page { ${colours} } }` : ""}`;
+}
+
 function onEvent(evt) {
   together?.onEvent(evt);
   if (evt.id !== id) {
     // The one this is based on was renamed, deleted or brought back.
     if ((evt.id === A.basedOn?.id || evt.id === A.uses?.id) && /^(renamed|deleted|created)$/.test(evt.type)) reloadMeta();
-    if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/)/.test(x)))) systemSoon();
+    if (evt.type === "changed" && systemId && evt.id === systemId && (!Array.isArray(evt.paths) || evt.paths.some((x) => /^(project\/)?(tokens\.json|fonts\/|components\/bundle\.css)/.test(x)))) systemSoon();
     design?.onOther?.(evt);
     return;
   }
@@ -773,7 +797,7 @@ function onEvent(evt) {
     // an earlier version restored, here or in another tab: the agent's card goes (agent-live.js)
     if (evt.restored) live?.restored?.();
     if (evt.path === "artifact.json") {
-      if (["design", "slides", "motion", "code"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
+      if (["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) api.get(id).then((a) => { if ((a.designSystem || null) !== systemId) systemSoon(0); }).catch(() => {});
       clearTimeout(metaTimer);
       metaTimer = setTimeout(() => { if ($("#title-input").hidden) reloadMeta(); }, 100);
       return;

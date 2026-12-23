@@ -80,3 +80,55 @@ test("a comment and a reply made without a connection wait, then go once by them
     assert.equal(ts[0].messages.length, 3);
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
+
+// Two tabs of one render in one browser (one outbox): tab A has no connection and a comment waits; tab B sends it. A
+// reply written in A on that comment's card then goes to the comment B made, not dropped. Had the comment been deleted
+// meanwhile, A says so and the words can be copied.
+test("a reply to a waiting comment another tab sent goes to that comment; to one deleted since, it says so", { skip, timeout: 120000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-offline2-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  try {
+    const d = await post("/api/artifacts", { type: "design", title: "Two tabs" });
+    const onServer = async () => (await (await fetch(`${s.url}/api/artifacts/${d.id}/comments`)).json()).threads;
+    const tab = async () => {
+      const { sessionId } = await b.page(800, 600);
+      await b.send("Network.enable", {}, sessionId);
+      await b.load(sessionId, `${s.url}/api/artifacts/${d.id}`, { settle: 100 });
+      const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+      await run(`import("/viewer/threads.js").then(async (m) => { window.T = m.createThreads(${JSON.stringify(d.id)}); await T.load(); return true; })`);
+      return { run, net: (offline) => b.send("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, sessionId) };
+    };
+    const until = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await wait(100); } assert.fail(what); };
+    const toasts = (A) => A.run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`);
+
+    for (const deleted of [false, true]) {
+      const A = await tab();
+      await A.net(true);
+      const tid = await A.run(`T.create({ text: "Bigger logo ${deleted}", anchor: { x: 20, y: 20 } }).then((t) => t.id)`);
+      assert.match(tid, /^w/);
+      const B = await tab();          // opened on the render, online: it sends what waits
+      await until(async () => (await onServer()).some((t) => t.messages[0].text === `Bigger logo ${deleted}`), "tab B sent A's comment");
+      const sent = (await onServer()).find((t) => t.messages[0].text === `Bigger logo ${deleted}`);
+      if (deleted) await fetch(`${s.url}/api/artifacts/${d.id}/comments/${sent.id}`, { method: "DELETE" });
+      assert.equal(await A.run(`T.reply(${JSON.stringify(tid)}, "And a darker red ${deleted}").then((t) => !!t, (e) => e.message)`), true);
+      await wait(300);
+      assert.match(await A.run(`localStorage.getItem("oa-outbox:${d.id}") || ""`), new RegExp(`darker red ${deleted}`), "it waits while there is no connection");
+      await A.net(false);
+      await A.run(`dispatchEvent(new Event("online"))`);
+      await until(async () => !(await A.run(`localStorage.getItem("oa-outbox:${d.id}")`)), "nothing waits once back");
+      const ts = await onServer();
+      if (!deleted) {
+        assert.deepEqual(ts.find((t) => t.id === sent.id).messages.map((m) => m.text), [`Bigger logo ${deleted}`, `And a darker red ${deleted}`]);
+        assert.equal(ts.length, 1, "once, on the comment B made");
+      } else {
+        assert.equal(ts.some((t) => t.id === sent.id), false);
+        assert.ok(!ts.some((t) => t.messages.some((m) => m.text === `And a darker red ${deleted}`)));
+        assert.match(await toasts(A), /Your reply “And a darker red true” couldn't go: the comment it answers was deleted\.Copy your words/);
+      }
+      void B;
+    }
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});
