@@ -27,7 +27,7 @@ test("with no default nothing changes; one asked for is used, and one that isn't
   const n = (await call("GET", "/api/artifacts")).length;
   await assert.rejects(make("design", { designSystem: "nope" }), /no design system nope/);
   await assert.rejects(make("design", { designSystem: a.id }), /not a design system/);
-  await assert.rejects(make("doc", { designSystem: harbor.id }), /goes with a design, slides or an animation/);
+  await assert.rejects(make("doc", { designSystem: harbor.id }), /goes with a design, slides, a whiteboard, an animation or a web page/);
   assert.equal((await call("GET", "/api/artifacts")).length, n, "nothing half made");
   assert.equal((await call("GET", "/api/trash")).length, 0);
 });
