@@ -7,6 +7,7 @@ import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { findIssues, repeatsIn, splitPlan, deleteRows } from "../viewer/sheet-tidy.js";
 import { valueChanges, sayChanges } from "../viewer/sheet-sort.js";
+import { MESSY_OPS } from "./messy-sales.mjs";
 
 function book(rows, more = []) {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
@@ -69,6 +70,9 @@ test("a fix that changes what a formula shows is known before: removing a repeat
   const ch = valueChanges(m, deleteRows("s1", reps.map((x) => x.r)));
   assert.deepEqual(ch.map((x) => [x.label, x.was, x.now]), [["Total", 14, 10]]);
   assert.equal(sayChanges(ch), "“Total” (B5) goes from 14 to 10");
+  // money as the sheet shows it, not 584220
+  applySheetOps(m, [{ op: "cells.format", sheet: "s1", range: "B2:B5", fmt: '"€" #,##0' }, { op: "cells.set", sheet: "s1", at: "B2", values: [[292110]] }, { op: "cells.set", sheet: "s1", at: "B3", values: [[292110]] }]);
+  assert.equal(sayChanges(valueChanges(m, deleteRows("s1", [2]))), "“Total” (B5) goes from € 584,226 to € 292,116");
   // and a change that moves nothing a formula reads says nothing
   assert.deepEqual(valueChanges(m, [{ op: "cells.set", at: "D9", values: [["x"]] }]), []);
 });
@@ -204,4 +208,30 @@ test("Split at spaces keeps a postcode's figures as words, also where no part ha
   const n = asTextBook([["Pens 12"], ["Ink 3"]]);
   applySheetOps(n.m, splitPlan(n.m, "s1", { r1: 0, c1: 0, r2: 1, c2: 0 }, n.value, " ").ops);
   assert.deepEqual([n.m.sheets.s1.cells.B1.v, n.m.sheets.s1.cells.B2.v], [12, 3]);
+});
+
+test("names written another way than the rest of their column: capitals, and a short form that only one name starts with; asked first", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, MESSY_OPS.map((o) => ({ sheet: "s1", ...o })).concat([{ op: "cells.set", sheet: "s1", at: "B8", values: [["W."]] }]));
+  const e = createEngine(m), x = findIssues(m, "s1", (r, c) => e.value("s1", r, c)).find((i) => i.kind === "names");
+  assert.deepEqual(x.ops.map((o) => [o.at, o.values[0][0]]), [["B8", "West"], ["B13", "North"], ["B21", "East"], ["B26", "West"]]);
+  assert.match(x.text, /^4 names are written another way than the rest of their column \(“W\.” for West, “north” for North, “east” for East…\), so they count apart$/);
+  assert.equal(x.warn, "“W.” (B8) becomes West, “north” (B13) becomes North, “east” (B21) becomes East, and 1 more");
+  // the names and notes of the same sheet, which differ for real, are left alone
+  assert.ok(x.ops.every((o) => o.at.startsWith("B")));
+});
+
+test("free text and names that only start alike are no names written two ways", () => {
+  const { m, value } = book([["City", "Note"], ["Utrecht", "call back"], ["Utrecht", "Call back"], ["Uden", "sent"], ["Ulft", "Sent twice"], ["Ulft", "paid"]]);
+  assert.deepEqual(findIssues(m, "s1", value).filter((x) => x.kind === "names").map((x) => x.cells), []);
+});
+
+test("a date kept as text in a column of dates is read as its column writes days, and asked first", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, MESSY_OPS.map((o) => ({ sheet: "s1", ...o })));
+  const e = createEngine(m), x = findIssues(m, "s1", (r, c) => e.value("s1", r, c)).find((i) => i.kind === "dates");
+  assert.equal(x.text, "A date is kept as text (“28-03-2026”), so it falls in no month");
+  assert.equal(x.warn, "“28-03-2026” (A15) becomes 3/28/2026");
+  applySheetOps(m, x.ops);
+  assert.equal(createEngine(m).show("s1", 14, 0).text, "3/28/2026");
 });

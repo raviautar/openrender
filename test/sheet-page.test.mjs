@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { HW, HH } from "../viewer/sheet-grid.js";
 import { openSheet, $, net, type, shown, sleep, until, fire, click, button, buttons, key } from "./sheet-page.mjs";
 import { MESSY_OPS } from "./messy-sales.mjs";
+import { hooks } from "../viewer/sheet.js";
+import { createEngine } from "../viewer/sheet-engine.js";
+import { chartData } from "../viewer/sheet-chart.js";
 const { setMe } = await import("../viewer/threads.js");
 
 const refusing = () => new Response(JSON.stringify({ error: "busy" }), { status: 503 });
@@ -490,6 +493,45 @@ test("Quick chart from a cell over the empty row or under it: the whole table, f
     assert.equal(ch.group, "month");
     assert.equal(ch.title, "Sales by month");
   }
+  await done();
+});
+
+test("a column chart of picked columns whose labels come back (four regions a month) is summed by label, subtotal left out", async () => {
+  await open(MESSY_OPS);
+  const name = $(".sx-name");
+  for (const range of ["B4:E29", "B4:E16"]) {
+    name.value = range; key(name, "Enter");
+    click('[data-a="chart"]');
+    const column = [...document.querySelectorAll(".sx-chartmenu .sx-list > *")].find((el) => el.textContent.trim() === "Column chart");
+    assert.ok(column, [...document.querySelectorAll(".sx-chartmenu .sx-list > *")].map((el) => el.textContent.trim()).join(" | "));
+    click(column);
+  }
+  let charts = [];
+  await until(async () => (charts = (await p.model()).sheets.s1.charts || []).length === 2, 5000).catch(() => {});
+  assert.equal(charts.length, 2);
+  const m = await p.model(), e = createEngine(m);
+  for (const ch of charts) {
+    assert.equal(ch.group, "label", JSON.stringify(ch));
+    const d = chartData(e, "s1", ch, null, m.sheets.s1);
+    assert.deepEqual(d.labels, ["North", "South", "East", "West"], JSON.stringify(ch));
+  }
+  await done();
+});
+
+test("a chart's Copy on an address that isn't secure says why nothing was copied, and offers the picture as a download", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["North", 10], ["South", 20]] }]);
+  const was = window.isSecureContext;
+  window.isSecureContext = false;
+  try {
+    hooks.X.side.addChart("bar", { r1: 0, c1: 0, r2: 2, c2: 1 });
+    await until(async () => ((await p.model()).sheets.s1.charts || []).length === 1, 5000);
+    for (const t of document.querySelectorAll(".toast")) t.remove?.();
+    assert.equal(hooks.X.side.copySelected(), true);
+    const said = [...document.querySelectorAll(".toast")].find((t) => /Copy needs a secure address/.test(t.textContent));
+    assert.ok(said, [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+    assert.match(said.textContent, /\(https, or localhost on this computer\): the browser keeps the clipboard shut on this one\. Download the chart as a picture instead, or open this sheet on its https address\./);
+    assert.ok([...said.querySelectorAll("button")].some((b) => b.textContent.trim() === "Download picture"));
+  } finally { window.isSecureContext = was; }
   await done();
 });
 

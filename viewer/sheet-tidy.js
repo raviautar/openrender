@@ -9,11 +9,14 @@
 //              read as thousands or as decimals (choices: [{label, ops}] in place of label and ops)
 //     total    a total typed as a number under a column of numbers, which won't follow when a number above changes:
 //              Make it a sum
+//     names    one name written more ways than one in a column of names ("north" beside North, "WEST", "N."): Write
+//              them one way, the way most cells do
+//     dates    a date kept as text in a column of dates ("28-03-2026"): Make it a date, read as the column writes days
 //   An issue whose fix changes a typed total, or what one should say, has warn: the words to ask with first.
 //   repeatsIn(model, sid, g, value, cols)  the rows of g that repeat an earlier one in the columns cols: Remove duplicates
 //   splitPlan(model, sid, g, value, sep)   Split into columns: the column of g cut at sep (or the one most cells have)
 // The page asks before a fix that would change a formula's value (sheet-sort.js valueChanges says which).
-import { parseInput, isDateFormat, formatValue, LOCALES, loc } from "./sheet-format.js";
+import { parseInput, isDateFormat, formatValue, textDay, LOCALES, loc } from "./sheet-format.js";
 import { proof, bare, NUMBER } from "./sheet-read.js";
 import { addr, rangeText, colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
@@ -77,6 +80,34 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   for (const [a, cell] of Object.entries(S.cells)) if (!cell.f && typeof cell.v === "string" && cell.v.trim() && cell.v !== cell.v.trim()) spaced.push([a, cell]);
   if (spaced.length) out.push({ kind: "spaces", text: `Spaces around the words in ${plural(spaced.length, "cell")} (“${spaced[0][1].v}”)`, label: "Take them off", cells: spaced.map(([a]) => a), ops: spaced.map(([a, cell]) => ({ op: "cells.set", sheet: sid, at: a, values: [[asWords(cell.v.trim(), locale)]] })) });
 
+  // one name written more ways than one, in a column of names that come back (a region a row): "north" and "WEST" beside
+  // North and West, "N." for North when it is the one name that starts so. The way most cells write it stays; spaces
+  // around a word are the spaces fix's.
+  const same = (t) => t.trim().replace(/\s+/g, " ").toLowerCase(), looks = (t) => (/^\p{Lu}/u.test(t) && t !== t.toUpperCase() ? 1 : 0);
+  const renamed = [];
+  for (let c = g.c1; c <= g.c2; c++) {
+    const cells = [];
+    for (let r = from; r <= g.r2; r++) { if (L.totals?.includes(r)) continue; const cell = S.cells[addr(r, c)]; if (cell && !cell.f && typeof cell.v === "string" && cell.v.trim()) cells.push({ a: addr(r, c), v: cell.v }); }
+    const by = new Map();
+    for (const x of cells) { const k = same(x.v); by.set(k, [...(by.get(k) || []), x]); }
+    if (cells.length < 4 || by.size * 2 > cells.length || by.size > 40) continue;       // free text, not names that come back
+    const main = new Map();
+    for (const [k, xs] of by) { const n = new Map(); for (const x of xs) n.set(x.v.trim(), (n.get(x.v.trim()) || 0) + 1); main.set(k, [...n].sort((a, b) => b[1] - a[1] || looks(b[0]) - looks(a[0]))[0][0]); }
+    for (const [k, xs] of [...by]) {
+      const m = /^(\p{L}{1,4})(\.?)$/u.exec(k);
+      if (!m || xs.length > 2 || (!m[2] && k.length > 1)) continue;
+      const long = [...by.keys()].filter((o) => o !== k && o.startsWith(m[1]) && by.get(o).length > xs.length);
+      if (long.length === 1) { for (const x of xs) renamed.push({ ...x, to: main.get(long[0]) }); by.delete(k); }
+    }
+    for (const [k, xs] of by) for (const x of xs) if (x.v.trim() === x.v && x.v !== main.get(k)) renamed.push({ ...x, to: main.get(k) });
+  }
+  if (renamed.length) {
+    const ways = [...new Map(renamed.map((x) => [x.v, `“${x.v}” for ${x.to}`])).values()];
+    // asked first, always: what each cell becomes changes what counts together
+    const becomes = renamed.slice(0, 3).map((x) => `“${x.v}” (${x.a}) becomes ${x.to}`).join(", ") + (renamed.length > 3 ? `, and ${renamed.length - 3} more` : "");
+    out.push({ kind: "names", warn: becomes, text: `${renamed.length === 1 ? "A name is" : `${renamed.length} names are`} written another way than the rest of their column (${ways.slice(0, 3).join(", ")}${ways.length > 3 ? "…" : ""}), so ${renamed.length === 1 ? "it counts" : "they count"} apart`, label: "Write them one way", cells: renamed.map((x) => x.a), ops: renamed.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[asWords(x.to, locale)]] })) });
+  }
+
   // a typed total: a row that says total, with a plain number under a column of numbers (what it reads and adds up to)
   const show = (v, fmt) => formatValue(v, fmt, locale).text;
   const typed = [];
@@ -134,6 +165,23 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
   }
   const put = (list) => list.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(list.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt })));
   if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${asText[0].was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
+  // a date kept as text among days: read the way the column writes them (d-m when its format puts the day first)
+  const days = [], taken = new Set(asText.map((x) => x.a));
+  for (let c = g.c1; c <= g.c2; c++) {
+    let n = 0; const fmts = new Map(), texts = [];
+    for (let r = from; r <= g.r2; r++) {
+      const cell = S.cells[addr(r, c)];
+      if (!cell || cell.f || empty(cell.v)) continue;
+      if (typeof cell.v === "number" && isDateFormat(cell.fmt)) { n++; fmts.set(cell.fmt, (fmts.get(cell.fmt) || 0) + 1); }
+      else if (typeof cell.v === "string" && !taken.has(addr(r, c))) texts.push({ a: addr(r, c), was: cell.v });
+    }
+    const fmt = [...fmts].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (n < 2 || !fmt) continue;
+    const dmy = /^\W*d/i.test(fmt) ? true : /^\W*m/i.test(fmt) ? false : null;
+    for (const x of texts) { const day = textDay(x.was, locale, dmy); if (day != null) days.push({ ...x, day, fmt }); }
+  }
+  if (days.length) out.push({ kind: "dates", warn: days.slice(0, 3).map((x) => `“${x.was}” (${x.a}) becomes ${show(x.day, x.fmt)}`).join(", ") + (days.length > 3 ? `, and ${days.length - 3} more` : ""), text: `${days.length === 1 ? "A date is" : `${days.length} dates are`} kept as text (“${days[0].was}”), so ${days.length === 1 ? "it falls" : "they fall"} in no month`, label: days.length === 1 ? "Make it a date" : "Make them dates", cells: days.map((x) => x.a), ops: days.flatMap((x) => [{ op: "cells.set", sheet: sid, at: x.a, values: [[x.day]] }, { op: "cells.format", sheet: sid, range: x.a, fmt: x.fmt }]) });
+
   if (twoWays.length) {
     // the mark in 1.234 as what stands between thousands, or as the decimal one
     const read = (x, thousands) => ({ ...x, p: parseInput(x.t, byMark(thousands ? (x.t.includes(".") ? "," : ".") : x.t.includes(".") ? "." : ",")) });

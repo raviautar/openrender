@@ -116,6 +116,7 @@ export function dryRun(model, sid, g, runs, ops) {
   for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) formulas.push([s.id, a]);
   const val = (e, s, a) => { const p = parseAddr(a), v = e.value(s, p.r, p.c); return v && typeof v === "object" ? JSON.stringify(v) : v ?? null; };
   const was = new Map(formulas.map(([s, a]) => [`${s}!${a}`, val(before, s, a)]));
+  const text = (e, s, a) => { const p = parseAddr(a); return e.show(s, p.r, p.c).text; }, wasText = new Map(formulas.map(([s, a]) => [`${s}!${a}`, text(before, s, a)]));
   const moving = (r) => runs.some(([r1, r2]) => r >= r1 && r <= r2);
   // a row by what is typed in it; its formulas by what they show
   const print = (e, r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const cell = copy.sheets[sid].cells[addr(r, k)]; t.push(cell?.f ? "=" : JSON.stringify(cell?.v ?? null)); } return t.join("|"); };
@@ -127,7 +128,7 @@ export function dryRun(model, sid, g, runs, ops) {
   for (const [s, a] of formulas) {
     if (s === sid && moving(parseAddr(a).r)) continue;
     const now = copy.sheets[s]?.cells[a]?.f ? val(after, s, a) : undefined;
-    if (now !== was.get(`${s}!${a}`)) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: was.get(`${s}!${a}`), now: now ?? "gone" });
+    if (now !== was.get(`${s}!${a}`)) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: was.get(`${s}!${a}`), now: now ?? "gone", wasText: wasText.get(`${s}!${a}`), nowText: now === undefined ? "gone" : text(after, s, a) });
   }
   for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) {
     const k = print(after, r), list = rowsBefore.get(k);
@@ -147,11 +148,13 @@ export function dryRun(model, sid, g, runs, ops) {
 // [{sheet, at (its address before), label, was, now}]; a formula in a row that goes goes with it and isn't counted.
 export function valueChanges(model, ops) {
   const copy = JSON.parse(JSON.stringify({ book: model.book, sheets: model.sheets }));
-  const before = createEngine(copy), was = new Map();
+  const before = createEngine(copy), was = new Map(), wasText = new Map();
   const val = (e, s, a) => { const p = parseAddr(a), v = e.value(s, p.r, p.c); return v && typeof v === "object" ? JSON.stringify(v) : v ?? null; };
   let n = 0;
   const at = new Map();
-  for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { cell.__k = ++n; was.set(n, val(before, s.id, a)); at.set(n, a); }
+  // and what it shows, as the sheet does (€ 584,220, not 584220)
+  const shows = (e, s, a) => { const p = parseAddr(a); return e.show(s, p.r, p.c).text; };
+  for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { cell.__k = ++n; was.set(n, val(before, s.id, a)); wasText.set(n, shows(before, s.id, a)); at.set(n, a); }
   try { applySheetOps(copy, ops, { engine: before }); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
   const after = createEngine(copy), out = [];
   for (const s of copy.book.sheets) {
@@ -163,7 +166,7 @@ export function valueChanges(model, ops) {
       const { r } = parseAddr(a);
       let label = null;
       for (let c = 0; c < 26 && label == null; c++) { const v = cells[addr(r, c)]?.v; if (typeof v === "string" && v.trim()) label = v.trim(); }
-      out.push({ sheet: s.name, at: at.get(cell.__k), label, was: w, now });      // where it is now, by where it was
+      out.push({ sheet: s.name, at: at.get(cell.__k), label, was: w, now, wasText: wasText.get(cell.__k), nowText: cell.f ? shows(after, s.id, a) : null });      // where it is now, by where it was
     }
   }
   return out;
@@ -171,6 +174,7 @@ export function valueChanges(model, ops) {
 // In words, for a question before the change: “North total” goes from 300 to 200, and 2 more.
 export function sayChanges(list) {
   if (!list.length) return "";
-  const one = (x) => `${x.label ? `“${x.label}” (${x.at})` : x.at} goes from ${x.was ?? "nothing"} to ${x.now ?? "nothing"}`;
+  const said = (text, v) => (text != null && text !== "" ? text : v ?? "nothing");
+  const one = (x) => `${x.label ? `“${x.label}” (${x.at})` : x.at} goes from ${said(x.wasText, x.was)} to ${said(x.nowText, x.now)}`;
   return `${one(list[0])}${list.length > 1 ? `, and ${list.length - 1} more formula${list.length > 2 ? "s" : ""} change${list.length > 2 ? "" : "s"}` : ""}`;
 }

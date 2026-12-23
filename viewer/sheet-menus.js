@@ -636,6 +636,8 @@ export function createMenus(X) {
     if (g.r1 !== g.r2 || g.c1 !== g.c2) return { g: X.clip(g), rows: g.c1 === 0 && g.c2 >= FULL_C };
     return { g: regionAround(G.sheet(), G.sel.r, G.sel.c), rows: false };
   }
+  // " from € 584,220 to € 540,060": as the cells show them
+  const fromTo = (x) => (x.was != null && x.was !== "" ? ` from ${x.wasText || x.was} to ${x.nowText || x.now}` : "");
   const changesSaid = (ops) => { const ch = valueChanges(G.model, ops); return ch.length ? ` ${sayChanges(ch)}: a formula reads them.` : ""; };
   async function removeDuplicates() {
     const { g, rows: whole } = cleanBlock(), value = (r, c) => G.engine.value(G.sid, r, c), S = G.sheet();
@@ -687,7 +689,7 @@ export function createMenus(X) {
       if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { value, include: true });
       else if (!moving) return;
     }
-    if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${plan.danger[0].was != null && plan.danger[0].was !== "" ? ` from ${plan.danger[0].was} to ${plan.danger[0].now}` : ""}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
+    if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
     if (!plan.ops.length) { toast("There is only one row here that can move: nothing to sort"); return; }
     if (!apply(plan.ops)) return;
     if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
@@ -696,7 +698,7 @@ export function createMenus(X) {
   function sortRange(range, header, by) {
     const g = parseRange(range), r1 = header ? g.r1 + 1 : g.r1, ops = [{ op: "sort", range, header, by }];
     const danger = g.r2 > r1 ? dryRun(G.model, G.sid, g, [[r1, g.r2]], ops) : [];
-    if (danger.length) { toast(`Not sorted: it would change ${danger[0].at.replace(/^.*!/, "")}${danger[0].was != null && danger[0].was !== "" ? ` from ${danger[0].was} to ${danger[0].now}` : ""}`, { error: true, ms: 12000 }); return; }
+    if (danger.length) { toast(`Not sorted: it would change ${danger[0].at.replace(/^.*!/, "")}${fromTo(danger[0])}`, { error: true, ms: 12000 }); return; }
     apply(ops);
   }
   function freezeItems() {
