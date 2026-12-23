@@ -2,13 +2,13 @@
 // what it holds, and the section grows to hold them; and votes go on one after another without picking the sticker again.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { openBoard, document, sleep, until, shown, fire, at, toasts } from "./wb-page.mjs";
+import { openBoard, document, sleep, until, shown, fire, at, toasts, theirs } from "./wb-page.mjs";
 import { pressKey } from "./fake-dom.mjs";
 
 after(() => setTimeout(() => process.exit(), 50));       // (a test that fails leaves the page waiting)
 
 const note = (x, y, text, o = {}) => ({ kind: "sticky", page: "p1", x, y, w: 180, h: 180, text, ...o });
-await openBoard({
+const page = await openBoard({
   v: 2, pages: [{ id: "p1", name: "Ideas" }], order: ["sec", "in", "a", "b", "c"],
   items: {
     sec: { kind: "section", page: "p1", x: 0, y: 0, w: 460, h: 300, title: "People" },
@@ -61,4 +61,64 @@ test("votes: a sticker picked once goes on note after note, with nothing selecte
   click(890, 990);
   assert.equal(stickers().length, 3, "a click after Escape selects");
   assert.deepEqual(or.selection, ["c"]);
+});
+
+test("the votes on a note go where it goes: dragged, nudged, gathered into a section; the other note's vote stays", async () => {
+  const it = () => shown().items, mine = () => Object.entries(it()).filter(([, x]) => x.kind === "sticker");
+  const onA = mine().filter(([, s]) => s.x < 1000).map(([k]) => k), onB = mine().filter(([, s]) => s.x > 1300).map(([k]) => k);
+  assert.deepEqual([onA.length, onB.length], [2, 1]);
+  const offsets = () => onA.map((k) => [it()[k].x - it().a.x, it()[k].y - it().a.y]);
+  const was = offsets(), b0 = [it()[onB[0]].x, it()[onB[0]].y];
+  fire(stage, "pointerdown", at(960, 160));       // (beside the dots: a press on a dot takes the dot)
+  fire(stage, "pointermove", at(960, 360));
+  fire(stage, "pointermove", at(960, 560));
+  fire(stage, "pointerup", at(960, 560));
+  await until(() => it().a.y === 400);
+  assert.deepEqual(offsets(), was, "dragged");
+  stage.focus();
+  press("ArrowRight", { shiftKey: true });
+  await until(() => it().a.x === 810);
+  assert.deepEqual(offsets(), was, "nudged");
+  click(970, 570);
+  click(890, 990, { shiftKey: true });
+  assert.deepEqual([...or.selection].sort(), ["a", "c"]);
+  fire(stage, "pointerdown", at(970, 570));
+  fire(stage, "pointermove", at(500, 300));
+  fire(stage, "pointermove", at(200, 150));
+  fire(stage, "pointerup", at(200, 150));
+  await until(() => it().a.parent === "sec");
+  assert.deepEqual([it().a.x, it().a.y], [24, 264]);
+  assert.deepEqual(offsets(), was, "gathered");
+  assert.deepEqual([it()[onB[0]].x, it()[onB[0]].y], b0, "b didn't move, nor did its vote");
+  await sleep(20);
+  assert.equal(document.querySelector("#labels .wb-votes")?.textContent, "2", "still two votes on it");
+
+  // Tidy up with everything selected: the section and the note beside it line up; no dot is laid out as a thing of its own.
+  const offB = () => [it()[onB[0]].x - it().b.x, it()[onB[0]].y - it().b.y], wasB = offB();
+  stage.focus();
+  press("a", { code: "KeyA", metaKey: true });
+  await until(() => or.selection.length > 5);
+  const tidy = document.querySelector('#float-bar [data-b="tidy"]');
+  fire(tidy, "click");
+  await until(() => it().b.x !== 1400);
+  assert.deepEqual([offsets(), offB()], [was, wasB], "tidied");
+});
+
+test("a note already in the section, picked with two from outside, goes into the rows with them: none lies on another", async () => {
+  theirs({ op: "item.add", id: "sec2", item: { kind: "section", page: "p1", x: 0, y: 3000, w: 460, h: 300, title: "Learning" } },
+    { op: "item.add", id: "k1", item: note(24, 3024, "Coach hour", { parent: "sec2" }) },
+    { op: "item.add", id: "m1", item: note(800, 3000, "Kids' lessons") }, { op: "item.add", id: "m2", item: note(800, 3300, "Stretch class") });
+  await page.refresh();
+  for (let n = 0; n < 4 && or.selection.length; n++) press("Escape");
+  click(150, 3150);
+  click(890, 3090, { shiftKey: true });
+  click(890, 3390, { shiftKey: true });
+  assert.deepEqual([...or.selection].sort(), ["k1", "m1", "m2"]);
+  fire(stage, "pointerdown", at(150, 3150));
+  fire(stage, "pointermove", at(200, 3180));
+  fire(stage, "pointermove", at(250, 3200));
+  fire(stage, "pointerup", at(250, 3200));
+  await until(() => shown().items.m1.parent === "sec2");
+  const it = shown().items, place = (id) => [it[id].x, it[id].y];
+  assert.deepEqual([place("k1"), place("m1"), place("m2")], [[24, 3024], [228, 3024], [24, 3228]]);
 });
