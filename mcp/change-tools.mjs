@@ -42,6 +42,9 @@ export const stillText = (s, how = { all: `change: "${s.change}"`, one: "only id
 
 export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
   const base = (aid) => { if (aid == null || aid === "") throw new ToolError("id is needed"); return `/api/artifacts/${enc(aid)}/agent`; };
+  // Another agent's change is taken back only when the user asks: the first call naming one is refused with that rule,
+  // the same call again goes (the words alone said it before, and were trimmed from the tool list).
+  const warned = new Set();
   const pretty = say;
   const brief = (c) => ({
     change: c.id, by: c.agent.name, at: c.at, writes: c.writes, what: c.summary || "nothing: it is back as it was", ...(c.places?.length > 1 && c.places.length <= 6 ? { places: c.places.map((p) => p.board || p.note || p.item || p.path || p.label || p.slide) } : {}), ...(c.lastWrite ? { lastWrite: c.lastWrite } : {}),
@@ -72,6 +75,13 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
       },
       async undo_change({ id: aid, change, writes, only, overlaps }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
+        if (change && change !== "latest" && !warned.has(`${aid}\0${change}`)) {
+          const c = (await client.call("GET", base(aid)).catch(() => null))?.changes?.find((x) => x.id === change), me = agent() || "Agent";
+          if (c && (c.agent?.name !== me || c.mine === false)) {
+            warned.add(`${aid}\0${change}`);
+            throw new ToolError(`Nothing was undone: that change is ${c.agent?.name === me ? "yours from another chat" : `${c.agent?.name || "another agent"}'s`}. Take back another agent's change only when the user asks you to; if they did, call undo_change again the same way.`);
+          }
+        }
         try {
           const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only != null ? { only } : {}) });
           return pretty({ undone: r.undone, ...(r.what ? { what: r.what, ...placesOf(r.places), writes: r.writes } : {}), version: r.version, ...(r.change ? { change: r.change } : {}), ...(r.unchanged ? { note: "nothing was left of it to take back" } : {}), ...(r.kept.length ? { keptAsEditedSince: r.kept } : {}), ...(r.notes.length ? { notes: r.notes } : {}), ...(r.still ? { stillThere: stillText(r.still) } : {}), url: artifactLink(aid) });

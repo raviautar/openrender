@@ -259,7 +259,12 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck }) {
       if (Object.keys(set).length) { sent.push({ op: "note.update", id: nid, set }); freed.push(nid); }
     }
     try { await sendCanvas(a.id, sent); } catch (e) {
-      if (isStale(e)) { const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1]; throw new ToolError(staleText(`board ${file}`, `Read it with read_file (path: ${JSON.stringify(dir + file)})`, "design_ops", ON_OP)); }
+      if (isStale(e)) {
+        const file = e.data?.file || /^(\S+) changed since/.exec(e.message)?.[1], how = `Read it with read_file (path: ${JSON.stringify(dir + file)})`;
+        // A board the user changed since the read goes only when they say it can still go (remove_board said so).
+        if (sent.some((o) => o.op === "board.remove" && o.file === file)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. ${how}, ask the user whether it can still go, and if so call design_ops again with the base that read prints.`);
+        throw new ToolError(staleText(`board ${file}`, how, "design_ops", ON_OP));
+      }
       throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;
     }
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));
