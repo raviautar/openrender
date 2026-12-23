@@ -509,7 +509,10 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .toolbar .icon-btn { width: 40px; height: 40px; }
   .toolbar .shape-more { width: 22px; }
   .toolbar.has-toggle .tools-toggle { display: inline-grid; }
-  .toolbar.has-toggle:not(.tools-open) > :not(.ask):not(.tools-toggle) { display: none; }
+  .toolbar.has-toggle:not(.tools-open) > :not(.ask):not(.tools-toggle):not(.c-thumb) { display: none; }
+  /* Comment, where the thumb is (comments.js): on until tapped again */
+  .toolbar.has-toggle .c-thumb { display: inline-grid; }
+  .toolbar.has-toggle.tools-open .c-thumb { display: none; }
   .toolbar.has-toggle:not(.tools-open) .ask { font-size: 14px; gap: 6px; padding: 0 12px; height: 40px; }
   /* A whiteboard's open tools fit a phone's width: Ask agent waits for the fold, the tools are a touch narrower. */
   .toolbar.wb-toolbar.tools-open > .ask, .toolbar.wb-toolbar.tools-open > .sep { display: none; }
@@ -528,6 +531,8 @@ body.version-view .board-label .more, body.version-view .board-label [data-act="
   .board-label button::before { content: ""; position: absolute; inset: -10px -6px; }
 }
 .toolbar .tools-toggle { display: none; }
+.toolbar .c-thumb { display: none; }
+.toolbar .c-thumb[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
 /* What an arrow's end being drawn or dragged will stick to (edit.js, connectors.js). */
 .stick-box { position: absolute; pointer-events: none; border-radius: 3px; box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
 /* A toast sits above the bottom tool bar, not over its tools ("Locked: unlock it to move it", "Moved to …"). */

@@ -127,30 +127,32 @@ test("an empty new comment just goes on a click away", () => {
   assert.equal(draftPin(), null);
 });
 
-test("a phone: a tap away from a new comment's box closes it and puts the tool down, so the next tap starts none; so does sending one", async () => {
+test("a phone: a tap away from a new comment's box only closes it, the next tap is the next comment; Comment stays on after sending, until tapped again", async () => {
   const tap = (x, y) => fire(stage, "pointerdown", { clientX: x, clientY: y, pointerType: "touch" });
   C.setMode(true);
   tap(100, 100);
   assert.ok(composer());
   tap(400, 300);
   assert.equal(composer(), null, "an empty box goes, and no other opens");
+  assert.ok(stage.classList.contains("commenting"), "Comment is still on");
   tap(400, 320);
-  assert.equal(composer(), null, "the tool is down");
-  C.setMode(true);
+  assert.ok(composer(), "the next tap is the next comment");
+  tap(100, 100);
+  assert.equal(composer(), null);
   tap(100, 100);
   type(composer().querySelector("textarea"), "Half of it");
   tap(400, 300);
   assert.equal(composer().hidden, true, "words stay as a draft");
-  assert.ok(!stage.classList.contains("commenting"));
+  assert.ok(stage.classList.contains("commenting"));
   fire(draftPin(), "click");
   globalThis.matchMedia = () => ({ matches: true });
-  C.setMode(true);
   fire(composer().querySelector(".c-send"), "click");
   await new Promise((r) => realTimeout(r, 0)); await new Promise((r) => realTimeout(r, 0));
   delete globalThis.matchMedia;
   assert.equal(composer(), null);
   assert.equal(created.at(-1).text, "Half of it");
-  assert.ok(!stage.classList.contains("commenting"), "one comment, then the design again");
+  assert.ok(stage.classList.contains("commenting"), "comment after comment, without tapping Comment again");
+  C.setMode(false);
 });
 
 test("a new comment's pin hangs below its point where it would stand on an artboard's name, as a posted one's does", () => {

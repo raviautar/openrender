@@ -173,6 +173,18 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   const store = draftStore(threads.state.id);
   const replies = store.map("reply:"), edits = store.map("edit:"), replying = new Map();
   const btn = document.querySelector("#comments-btn"), more = document.querySelector("#comments-more");
+  // On a phone Comment is also in the bar at the bottom, where the thumb is (artifact.css shows it only there): it stays
+  // on for comment after comment, until it is tapped again.
+  const tb = document.querySelector("#toolbar"), thumb = document.createElement("button");
+  thumb.type = "button";
+  thumb.className = "icon-btn c-thumb";
+  thumb.setAttribute("aria-label", "Comment");
+  thumb.setAttribute("aria-pressed", "false");
+  thumb.innerHTML = icon("comment", 18);
+  thumb.addEventListener("click", () => setMode(!C.on));
+  // (The page may draw its bar again: the button goes back in after Add.)
+  const putThumb = () => { if (tb && !thumb.isConnected) tb.insertBefore(thumb, tb.querySelector(".tools-toggle")?.nextSibling || tb.firstChild); };
+  if (tb && btn) { putThumb(); if (typeof MutationObserver === "function") new MutationObserver(putThumb).observe(tb, { childList: true }); }
 
   // ---------- where a thread sits
 
@@ -505,11 +517,12 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     C.on = on;
     stage.classList.toggle("commenting", on);
     btn?.setAttribute("aria-pressed", String(on));
+    thumb.setAttribute("aria-pressed", String(on));
     if (!on) { setHover(null); keepDraft(); endArea?.(); }
     // A finger pans in comment mode, so how it draws an area is said once.
     else if (host.areas && matchMedia("(hover: none) and (pointer: coarse)").matches) {
       try { if (localStorage.getItem("oa-area-told")) return; localStorage.setItem("oa-area-told", "1"); } catch { return; }
-      toast("Tap to comment on a spot. Hold, then drag, to comment on an area.", { ms: 6000 });
+      toast("Tap to comment on a spot. Hold, then drag, to comment on an area. Comment stays on until you tap it again.", { ms: 7000 });
     }
   }
 
@@ -569,9 +582,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   function commentPress(e) { if (!closing(e)) startAt(e); }
   // True when the press only closed what was open.
   function closing(e) {
-    // On a phone a tap away from a new comment's box closes it (words stay as a draft) and puts the tool down: the next
-    // tap looks around again, where it used to start another comment.
-    if (e?.pointerType === "touch" && C.draft && !C.draft.kept) { setMode(false); return true; }
+    // On a phone a tap away from a new comment's box only closes it (words stay as a draft): the next tap comments.
+    if (e?.pointerType === "touch" && C.draft && !C.draft.kept) { if (C.draft.ta.value.trim()) keepDraft(); else cancelDraft(); return true; }
     // A click away from an open comment box closes it; words typed in a new one stay as a draft.
     if (C.draft && !C.draft.kept && C.draft.ta.value.trim()) { keepDraft(); return true; }
     // An open thread: the click only closes it, as a click away does outside comment mode; the next one comments.
@@ -668,7 +680,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
         const more = rest(), wasOpen = C.draft?.pin === pin && !C.draft.kept;
         if (more.trim() && t?.id) replies.set(t.id, more);
         // Only this comment's own box goes: a newer one started while this was posting keeps its words.
-        if (C.draft?.pin === pin) { cancelDraft(); if (touchOnly()) setMode(false); }      // a phone: one comment, then the design again
+        if (C.draft?.pin === pin) cancelDraft();      // Comment stays on, also on a phone: the next tap is the next comment
         else { pin.remove(); card.remove(); }
         if (!more.trim() && t?.id) askOnce(t.id);
         if (more.trim() && t?.id) {
