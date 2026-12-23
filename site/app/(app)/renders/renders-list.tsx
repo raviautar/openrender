@@ -14,6 +14,7 @@ import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
 import { AFTER_CHANGE, freshList, LOOK_EVERY } from "./fresh.mjs";
 import { searchOn } from "./search-on.mjs";
+import { DropToImport } from "../import-file";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: Card | null };
@@ -343,6 +344,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
 
   return (
     <>
+      <DropToImport />
       {/* A brand-new account has nothing to count: the blank slate below says so, not three zeros. */}
       {items.length > 0 && <div className="app-stats">
         <div><strong><CountUp value={items.length} /></strong><span>{items.length === 1 ? "Render" : "Renders"}</span></div>
