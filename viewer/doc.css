@@ -477,7 +477,7 @@ body.doc-viewing-version .doc-dock, body.doc-viewing-version .doc-handle { displ
 
 /* ---------- outline */
 
-.outline-card { width: 280px; max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
+.outline-card { width: min(280px, calc(100vw - 16px)); max-height: calc(100vh - 140px); max-height: calc(100dvh - 140px); overflow: auto; }
 /* To the eye each tab has its headings under it, though they are lists of their own (order: doc.js). */
 .ol-list { display: flex; flex-direction: column; }
 .ol-list > [role="tablist"] { display: contents; }
@@ -745,3 +745,36 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
 
 .ver-take { margin: -2px 0 8px 12px; font-size: 12px; padding: 3px 10px; }
 .ver-what { word-break: break-word; }
+
+/* ---------- this doc beside another (doc-beside.js): the other on the right, read only, marked against this one */
+body.doc-beside-on #doc-stage { right: 50%; }
+body.doc-beside-on .doc-margin { visibility: hidden; }
+@media (min-width: 901px) { body.doc-beside-on .doc-wrap { grid-template-columns: minmax(16px, 1fr) minmax(0, var(--doc-w, 680px)) minmax(16px, 1fr); } }
+.doc-beside { position: fixed; top: var(--bars-h); right: 0; bottom: 0; width: 50%; display: flex; flex-direction: column; background: var(--surface-2, var(--surface)); border-left: 1px solid var(--line); z-index: 5; }
+.doc-beside[hidden] { display: none; }
+.db-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); font-size: 13.5px; background: var(--surface); }
+.db-bar .grow { flex: 1; }
+.db-name { min-width: 0; display: flex; flex-direction: column; }
+.db-that { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.db-sum { color: var(--muted); font-size: 12px; }
+.db-bar .btn { white-space: nowrap; }
+.db-phone { display: none; }
+.db-scroll { flex: 1; overflow: auto; padding: 0 28px 0 96px; }
+.db-page.doc-page { max-width: var(--doc-w, 680px); margin: 0 auto; padding: 32px 0 160px; }
+.db-blocks > .blk { position: relative; }
+.db-take { position: absolute; right: 100%; top: 0; margin-right: 14px; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; opacity: 0; white-space: nowrap; }
+.db-blocks > .blk:hover .db-take, .db-take:focus-visible { opacity: 1; }
+.db-show { display: none; }
+@media (max-width: 900px) {
+  body.doc-beside-on #doc-stage { right: 0; }
+  .doc-beside { width: auto; left: 0; border-left: 0; z-index: 30; }
+  body.doc-beside-on:not(.beside-that) .doc-beside { display: none; }
+  .db-phone { display: inline-flex; }
+  .db-bar { flex-wrap: wrap; row-gap: 8px; }
+  .db-name { flex: 1 0 100%; }
+  .db-scroll { padding: 0 16px; }
+  .db-page.doc-page { padding: 20px 0 160px; }
+  .db-take { position: static; display: inline-block; opacity: 1; margin: 0 0 6px; }
+  body.doc-beside-on:not(.beside-that) .db-show:not([hidden]) { display: inline-flex; position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); right: 16px; z-index: 30; align-items: center; gap: 6px; max-width: 60vw; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-menu); font: inherit; font-size: 13.5px; color: var(--ink); }
+  .db-show span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

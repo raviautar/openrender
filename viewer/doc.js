@@ -15,11 +15,12 @@ import { createSync } from "./doc-sync.js";
 import { webPicture } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
+import { initBeside } from "./doc-beside.js";
 import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
-import { tellLeft } from "./design-files.js";
+import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
 import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -93,11 +94,12 @@ export async function startDoc(A, ctx) {
   // goes on showing its own copy of the old one.
   const assetV = new Map();
   const fileUrl = (src) => `/a/${enc(A.id)}/files/${src.split("/").map(enc).join("/")}`;
+  let beside = null;           // this doc beside another (doc-beside.js)
   const E = createEditor(stage.querySelector(".doc-editor"), {
     readOnly: !!A.readOnly, art: true, onDrawn: () => art.drawn(),
     assetUrl: (src) => (/^assets\//.test(src) ? fileUrl(src) + (assetV.has(src) ? `?v=${assetV.get(src)}` : "") : src),
     // A change of shape (Return, joining lines, a paste) is followed at once, so comments track the exact split or join.
-    onChange: (what) => { sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
+    onChange: (what) => { beside?.changed(); sync.schedule(); if (what !== "type") outlineSoon(); else outlineSoon(600); if (what === "type") sideSoon(); else { clearTimeout(sideTimer); side.refresh(); } },
     onSelection: (sel) => { keepCaretClear(); bars.showBar(sel); bars.slashTyped(sel); at.typed(sel); side.caretMoved(); markMath(sel); },
     onSlash: (at) => bars.openSlash(at),
     onTyped: (sel, e) => { bars.slashTyped(sel); at.typed(sel, /^insert/.test(e.inputType || "")); },
@@ -137,7 +139,7 @@ export async function startDoc(A, ctx) {
       suggesting: () => D.mode === "suggest",
       fonts: () => ({ headings: "serif", body: "sans", ...(D.info.fonts || {}) }),
       setFonts: async (f) => { if (E.held("change the fonts")) return; try { const r = await req("PATCH", base, { fonts: f }); D.info.fonts = r.fonts; applyFonts(); } catch (e) { toast(e.message, { error: true }); } },
-      comment: (bid) => comment(bid),
+      comment: (bid, o) => (o ? side.startComment(bid, o) : comment(bid)),
       get art() { return art; }, get at() { return at; },
       wide: () => !!D.info.wide, setWide: (v) => setWide(v),
       ask: () => askAgent(),
@@ -153,6 +155,8 @@ export async function startDoc(A, ctx) {
   const art = initDocArt({ E, stage, page: { readOnly: () => !!D.version || A.readOnly, suggesting: () => D.mode === "suggest", menu: (bid, anchor) => bars.blockMenu(bid, anchor), describe: (bid) => bars.altCard(bid) } });
   const comment = (bid = art.picked(true)) => side.startComment(bid);
 
+  // This doc beside another (doc-beside.js).
+  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab) });
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
@@ -451,6 +455,33 @@ export async function startDoc(A, ctx) {
     }
   }
 
+  // A Word file into this doc, where the cursor is or at the end: its words, tables and pictures as one change (one
+  // Undo takes it back). Its comments come only with a new doc; how many is said.
+  function wordIn(where) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".docx,.docm,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      if (!file) return;
+      const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
+      try {
+        const res = await fetch(`${base}/word`, { method: "POST", body: file });
+        const r = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(r?.error || res.statusText);
+        const list = parseDoc(r.markdown || "");
+        if (!list.length) { busy.remove(); toast(`${file.name} has no words to bring in`); return; }
+        if (E.held("bring in a Word file")) { busy.remove(); return; }
+        if (where === "end") { const last = E.blocks[E.blocks.length - 1]; E.root.focus({ preventScroll: true }); if (last) E.caret(last.id, last.type === "code" ? (last.text || "").length : plainOf(last).length); }
+        E.insertBlocks(list);
+        busy.remove();
+        const more = [r.comments ? `its ${r.comments === 1 ? "comment" : `${r.comments} comments`} came only with As a new doc` : "", ...(r.notes || []).slice(0, 2)].filter(Boolean);
+        toast(`${file.name}: ${r.words.toLocaleString("en-US")} word${r.words === 1 ? "" : "s"} put in${more.length ? `; ${more.join("; ")}` : ""}.`, { ms: 8000, action: { label: "Undo", onClick: () => E.undo() } });
+      } catch (e) { busy.remove(); toast(`Couldn't bring in ${file.name}: ${e.message}`, { error: true }); }
+    });
+    input.click();
+  }
+
   function pickFile(kind) {
     const input = document.createElement("input");
     input.type = "file";
@@ -614,7 +645,8 @@ export async function startDoc(A, ctx) {
     markCurrent();
     wireOutline(outlineCard);
     const r = outlineBtn.getBoundingClientRect();
-    outlineCard.style.left = Math.max(8, r.left) + "px";
+    // Inside the window: on a phone the button sits far right, and the card would run off its edge.
+    outlineCard.style.left = Math.max(8, Math.min(r.left, innerWidth - Math.min(280, innerWidth - 16) - 8)) + "px";
     outlineCard.style.top = r.bottom + 6 + "px";
     outlineCard.querySelector('[aria-selected="true"]')?.focus({ preventScroll: true });
     document.addEventListener("keydown", outlineKeys, true);
@@ -910,6 +942,7 @@ export async function startDoc(A, ctx) {
   try { if (!A.readOnly && localStorage.getItem(`oa-doc-mode-${A.id}`) === "suggest") setMode("suggest", { quiet: true }); } catch {}
   if (!A.readOnly) await sync.strays(D.info.tabs.map((t) => t.id), (tid, d) => goOn(d.title, (t) => `“${t}” was deleted before words you wrote in it were saved. They are in a new tab.`));
   renderOutline();
+  beside.openFromHash();
   await side.loadSuggestions();
   ctx.threads.load().then(() => {
     side.refresh();
@@ -1041,6 +1074,13 @@ export async function startDoc(A, ctx) {
                   const x = E.blocks[bi];
                   if (x && E.els.get(x.id)?.classList.contains("hidden")) E.caret(x.id, x.type === "code" ? at : 0);
                   E.els.get(x?.id)?.scrollIntoView({ block: "center" });
+                  // In a table: the words marked in their cell, as in a paragraph (its words are its cells', a tab
+                  // between cells and a line between rows).
+                  if (x?.type === "table" && window.Highlight && CSS.highlights) {
+                    const before = plainOf(x).slice(0, at), r = before.split("\n").length - 1, line = before.split("\n").pop(), c = line.split("\t").length - 1, off = line.split("\t").pop().length;
+                    const range = textRange(E.els.get(x.id)?.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`), off, off + len);
+                    if (range) { CSS.highlights.set("or-find", new Highlight(range)); range.startContainer.parentElement?.scrollIntoView({ block: "center" }); }
+                  }
                   return;
                 }
                 E.selectText(bi, at, at + len);
@@ -1091,10 +1131,19 @@ export async function startDoc(A, ctx) {
     const n = E.words().words;
     const items = [
       { head: `Edited ${relTime(A.updatedAt) === "now" ? "just now" : relTime(A.updatedAt)} · ${n.toLocaleString("en-US")} word${n === 1 ? "" : "s"}` },
+      // On a phone Find is here at the top (no ⌘F; the bar's magnifier searches every render).
+      ...(touchScreen() ? [{ label: "Find in this doc", icon: "search", onSelect: () => H.find?.() }] : []),
       { label: "Version history", icon: "history", onSelect: () => side.openHistory() },
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: side.exportItems(H.info || {}) },
+      { label: beside.other ? "Close side by side" : "Side by side with another doc…", icon: "split", onSelect: async () => { if (beside.other) beside.close(); else openMenu(anchor, await beside.items(), { label: "Side by side with" }); } },
+      ...(A.readOnly ? [] : [{ label: "Bring in a Word file", icon: "doc", items: [
+        { label: "Here, where the cursor is…", onSelect: () => wordIn("here") },
+        { label: "At the end…", onSelect: () => wordIn("end") },
+        "-",
+        ...importItems().filter((x) => /Word/.test(x.label)).map((x) => ({ ...x, label: "As a new doc…", iconHtml: undefined })),
+      ] }]),
       ...[handoffItem(A)].filter(Boolean),
       "-",
       { label: "Edit", icon: "undo", items: [
@@ -1128,6 +1177,19 @@ export async function startDoc(A, ctx) {
 }
 
 const TEXT_OK = (b) => b && b.inl;
+// A range over the letters start..end of an element's words, or null.
+function textRange(el, start, end) {
+  if (!el) return null;
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
+  let pos = 0, a = null;
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    const n = t.data.length;
+    if (!a && start <= pos + n) { r.setStart(t, start - pos); a = t; }
+    if (a && end <= pos + n) { r.setEnd(t, end - pos); return r; }
+    pos += n;
+  }
+  return null;
+}
 // Where q is in p, any case: [start, length] in p itself (lower-casing first can change a string's length: İ, ẞ).
 function matchesIn(p, q) {
   const out = [];
