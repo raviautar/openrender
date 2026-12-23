@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides: undo of a change on another slide shows that slide first; Move to… in a slide's Move menu takes it to a slide number in one go; an agent writing one slide is "writing on slide 20", not in its file; the grid and the slide end where Version history starts; a new slide fills the stage again once its first words are typed
 - A selected text's tool bar never covers the words around it: over the text where the line above leaves room, else under it, else above or under the slide; a comment pin, the import line and the layout choice never sit on it either
 - A slide added to a deck imported from PowerPoint is laid out as that deck's own layouts: its title, text, columns and picture where the file's Title Slide, Title and Content, Section Header, Two Content and Picture with Caption layouts have them, aligned and sized as there, in the deck's fonts and colours
 - A deck imported from PowerPoint opens straight away and says in one quiet line what differs from the file (a font this computer may not have, a part left out), with the slide to go to; the × puts it away. Only when something differs. Its section slides (PowerPoint's Section Header) become sections, named by their titles, shown over their first slide in the strip and as headed rows in the grid; a file with sections of its own keeps those.
