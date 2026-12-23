@@ -183,6 +183,7 @@ export function createMenus(X) {
   const B = (a, ic, tip, { caret = false, wide = false, text = null, pressed = null } = {}) =>
     `<button type="button" class="icon-btn${caret || text ? " wide" : ""}" data-a="${a}" aria-label="${esc(tip)}" data-tip="${esc(tip)}" data-tip-pos="top"${pressed != null ? ` aria-pressed="${pressed}"` : ""}>${text != null ? `<span class="tx">${esc(text)}</span>` : (SI[ic] ? si(ic) : icon(ic, 16))}${caret ? icon("down", 11) : ""}</button>`;
   let dockKind = "";
+  const dockRoom = () => innerWidth - (innerWidth > 640 && document.body.classList.contains("sx-panel-open") || innerWidth > 640 && document.body.classList.contains("chat-open") ? 360 : 0);
   function updateDock() {
     if (G.viewing || X.A.readOnly) { dock.hidden = true; return; }
     dock.hidden = false;
@@ -192,8 +193,9 @@ export function createMenus(X) {
     const kind = typeof v === "number" && !curCell()?.type ? "number" : many ? "range" : "cell";
     const st = curStyle();
     const align = st.al === "center" ? "alignCenter" : st.al === "right" ? "alignRight" : "alignLeft";
-    // A narrow window (a phone) keeps the bar on screen: borders, table, chart and the kind's own buttons go to ···.
-    const narrow = innerWidth <= 640;
+    // A narrow window (a phone), or the room left beside an open panel (an iPad upright), keeps the bar on screen:
+    // borders, table, chart and the kind's own buttons go to ···.
+    const narrow = dockRoom() <= 640;
     dock.classList.toggle("narrow", narrow);
     dock.dataset.kind = kind;
     let html = B("b", "bold", `Bold  ${K("⌘B")}`, { pressed: !!st.b }) + B("i", "italic", `Italic  ${K("⌘I")}`, { pressed: !!st.i }) + B("u", "underline", "Underline", { caret: true, pressed: !!(st.u || st.st) })
@@ -291,6 +293,8 @@ export function createMenus(X) {
     return [...items, "-"];
   }
   addEventListener("resize", () => updateDock());
+  // a side panel or the chat opening or closing changes the room the bar has (sheet.css: 360px beside it)
+  new MutationObserver(() => updateDock()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   function decimals(by) {
     const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
     const f = changeDecimals(curCell()?.fmt || G.engine.fmtOf(G.sid, G.sel.r, G.sel.c), by, typeof v === "number" ? v : null);
