@@ -40,7 +40,7 @@ const bare = { type: "array", items: { ...edit, description: "See edit_doc.", pr
 export const DOC_TOOLS = [
   {
     name: "get_doc",
-    description: "A doc's tab as Markdown, its tabs and base: GitHub's plus callouts (> [!note]), <details>, [[toc]], dates, [[select: A | *B]], ```chart and ```mermaid (keep their id line); the docs skill has it all.",
+    description: "A doc's tab as Markdown, its tabs and base: GitHub's plus callouts (> [!note]), <details>, [[toc]], dates, [[select: A | *B]], ```chart and ```mermaid (keep their id line); all in the docs skill.",
     inputSchema: obj({ id, tab, suggestions: { type: "boolean" }, version: { type: "string" }, plain: { type: "boolean", description: "Plain text; without tab the whole doc." } }, ["id"]),
   },
   {
@@ -50,7 +50,7 @@ export const DOC_TOOLS = [
   },
   {
     name: "edit_doc",
-    description: "Change part of a tab on its latest text, so the user's words stay. The answer says what others changed (keep it) and what is left to fill.",
+    description: "Change part of a tab on its latest text, keeping the user's words. The answer says what others changed (keep it) and what's left to fill.",
     inputSchema: obj({ id, tab, edits: said, suggest: { type: "boolean", description: "As suggestions: if asked, or on the user's words." } }, ["id", "edits"]),
     reads: { edits },
   },
