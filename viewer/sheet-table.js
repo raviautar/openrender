@@ -21,8 +21,40 @@ export { textDay };
 import { regionAround, totalsRow } from "./sheet-ops.js";
 import { headedBlock } from "./sheet-lines.js";
 
-// a number kept as text ("950"), read as one where the rows are numbers (tidyColumn); not one with a 0 in front (a code)
-const NUMERIC = /^[-+]?(\d{1,3}(,\d{3})+|0|[1-9]\d*)(\.\d+)?$/;
+// a number kept as text ("950", "1.234,50"), read as one where the rows are numbers (tidyColumn); not one with a 0 in
+// front (a code). Which mark is the decimal one: what the column's other numbers as text show ("1,5" can only be one
+// and a half), else the sheet's language; "1,500" where the column shows both can be read two ways, and stays text.
+const MARKED = /^[-+]?(?:0|[1-9]\d*|[1-9]\d{0,2}(?:([.,])\d{3})+)(?:([.,])\d+)?$/;
+function textNumber(t, mark) {
+  const s = String(t).trim(), m = MARKED.exec(s);
+  if (!m || (m[1] && m[2] && m[1] === m[2])) return null;
+  const group = m[1] || "", dec = m[2] || "";
+  // one mark, three digits after it, once: a thousands mark or a decimal one, as the column has it
+  const one = !group && dec && /^[-+]?[1-9]\d{0,2}[.,]\d{3}$/.test(s);
+  const asDec = group ? dec || (group === "," ? "." : ",") : one ? mark : dec;
+  if (!asDec && !dec) return Number(s);
+  if (one && !mark) return undefined;
+  const sep = asDec === "," ? "." : ",";
+  if (s.includes(asDec) && s.split(asDec).length > 2) return null;
+  if (group && group !== sep) return null;
+  return Number(s.split(sep).join("").replace(",", "."));
+}
+// the decimal mark a column's numbers as text show, by those that can only be read one way; null when they show both
+function markOf(texts, locale) {
+  let comma = 0, dot = 0;
+  for (const t of texts) {
+    const s = String(t).trim(), m = MARKED.exec(s);
+    if (!m || /^[-+]?[1-9]\d{0,2}[.,]\d{3}$/.test(s)) continue;
+    const dec = m[2] || (m[1] ? (m[1] === "," ? "." : ",") : "");
+    if (dec === ",") comma++; else if (dec === ".") dot++;
+  }
+  if (comma && dot) return null;
+  if (comma) return ",";
+  if (dot) return ".";
+  let own = ".";
+  try { own = (1.5).toLocaleString(locale || "en-US").includes(",") ? "," : "."; } catch {}
+  return own;
+}
 export const sameName = (t) => String(t ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 // Of names written in more than one way, the one to show: the way most write it; on a tie "West" over "WEST" and "west".
 // -> Map(sameName -> that way), only for the names written in more than one way
@@ -40,7 +72,7 @@ export function goesOn(engine, sid, g, r, { again = false } = {}) {
     const v = engine.value(sid, k, c);
     if (v == null || v === "") return null;
     if (typeof v === "number") return isPercentFormat(engine.show(sid, k, c).fmt) ? "%" : "n";
-    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null || NUMERIC.test(v.trim()) ? "n" : "w";
+    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null || MARKED.test(v.trim()) ? "n" : "w";
     return "?";
   };
   const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
@@ -80,7 +112,7 @@ export function carriesOn(engine, sid, g, r) {
     const v = engine.value(sid, k, c);
     if (v == null || v === "") return null;
     if (typeof v === "number") return isPercentFormat(engine.show(sid, k, c).fmt) ? "%" : "n";
-    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null || NUMERIC.test(v.trim()) ? "n" : "w";
+    if (typeof v === "string") return !v.trim() ? null : textDay(v, locale) != null || MARKED.test(v.trim()) ? "n" : "w";
     return "?";
   };
   const empty = (k) => { for (let c = g.c1; c <= g.c2; c++) if (kind(k, c)) return false; return true; };
@@ -163,9 +195,14 @@ export function tidyColumn(values, dayFmt = null, locale = "en-US", isDay = () =
   // numbers kept as text in a column of numbers ("950" typed as text, a file read as text): numbers, as a sheet's own
   // SUM leaves them out but a person counts them; not with a 0 in front (a code)
   else {
-    const num = (v) => (typeof v === "string" && NUMERIC.test(v.trim()) ? Number(v.trim().replace(/,/g, "")) : null);
-    const filled = out.filter((v) => v != null && v !== ""), texts = filled.filter((v) => num(v) != null).length, nums = filled.filter((v) => typeof v === "number").length;
-    if (texts && texts + nums >= 0.8 * filled.length) out = out.map((v) => num(v) ?? v);
+    const mark = markOf(out.filter((v) => typeof v === "string"), locale);
+    const num = (v) => (typeof v === "string" ? textNumber(v, mark) : null);
+    const filled = out.filter((v) => v != null && v !== ""), texts = filled.filter((v) => num(v) != null).length, two = filled.filter((v) => num(v) === undefined), nums = filled.filter((v) => typeof v === "number").length;
+    if (texts && texts + two.length + nums >= 0.8 * filled.length) {
+      out = out.map((v) => num(v) ?? v);
+      // (and which it left as text, as they can be read two ways: the page says so)
+      if (two.length) Object.defineProperty(out, "twoWays", { value: two });
+    }
   }
   const one = spellings(out);
   return one.size ? out.map((v) => (typeof v === "string" && one.has(sameName(v)) ? one.get(sameName(v)) : v)) : out;

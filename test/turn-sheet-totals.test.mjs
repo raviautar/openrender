@@ -141,3 +141,24 @@ test("a column of zeros beside 10,000 rows, and an old page's check of them: wel
   kept(half, keep);
   assert.ok(performance.now() - t0 < 1000, `kept() on nameless rows took ${Math.round(performance.now() - t0)} ms`);
 });
+
+test("numbers kept as text read by the sheet's language and what the column shows; one that can be read two ways stays text, and is said", async () => {
+  const { tidyColumn } = await import("../viewer/sheet-table.js");
+  // a Dutch sheet: the comma is the decimal one
+  assert.deepEqual(tidyColumn(["1,500", "2,250", "0,750", "3"], null, "nl-NL"), [1.5, 2.25, 0.75, 3]);
+  assert.deepEqual(tidyColumn(["1.234,50", "99,9", "12", "7"], null, "nl-NL"), [1234.5, 99.9, 12, 7]);
+  // an English one: the comma between thousands, unless the column shows it as the decimal one ("0,750", "1,5")
+  assert.deepEqual(tidyColumn(["1,500", "2,250", "3"], null, "en-US"), [1500, 2250, 3]);
+  assert.deepEqual(tidyColumn(["1,500", "2,250", "0,750", "3"], null, "en-US"), [1.5, 2.25, 0.75, 3]);
+  assert.deepEqual(tidyColumn(["1,234.50", "950", "7"], null, "nl-NL"), [1234.5, 950, 7]);
+  // both shown: "1,500" can be read two ways, so it stays text, and the column says which
+  const two = tidyColumn(["1,5", "2.5", "1,500", "4", "6"], null, "en-US");
+  assert.deepEqual([...two], [1.5, 2.5, "1,500", 4, 6]);
+  assert.deepEqual(two.twoWays, ["1,500"]);
+  // a code with a 0 in front stays a code
+  assert.deepEqual(tidyColumn(["0123", "0456"], null, "en-US"), ["0123", "0456"]);
+  const id = app.store.create({ type: "sheet", title: "Costs" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [["Item", "Amount"], ["Paper", { v: "1,5" }], ["Pens", { v: "2.5" }], ["Toner", { v: "1,500" }], ["Desks", 4], ["Lamps", 6]] }]);
+  const made = T.turnInto(id, "data");
+  assert.ok(made.left.some((x) => /a number in “Amount” on “.+” that can be read two ways \(“1,500”: a thousand and more, or one and a bit\), kept as text/.test(x)), JSON.stringify(made.left));
+});
