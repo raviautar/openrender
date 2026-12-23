@@ -19,7 +19,7 @@ import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
 import { K } from "./keys.js";
-import { tellLeft } from "./design-files.js";
+import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
 import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
@@ -449,6 +449,33 @@ export async function startDoc(A, ctx) {
       assetV.set(p, v);
       for (const el of document.querySelectorAll("img[src], video[src], source[src]")) if (el.getAttribute("src").split("?")[0] === url) el.setAttribute("src", `${url}?v=${v}`);
     }
+  }
+
+  // A Word file into this doc, where the cursor is or at the end: its words, tables and pictures as one change (one
+  // Undo takes it back). Its comments come only with a new doc; how many is said.
+  function wordIn(where) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".docx,.docm,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      if (!file) return;
+      const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
+      try {
+        const res = await fetch(`${base}/word`, { method: "POST", body: file });
+        const r = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(r?.error || res.statusText);
+        const list = parseDoc(r.markdown || "");
+        if (!list.length) { busy.remove(); toast(`${file.name} has no words to bring in`); return; }
+        if (E.held("bring in a Word file")) { busy.remove(); return; }
+        if (where === "end") { const last = E.blocks[E.blocks.length - 1]; E.root.focus({ preventScroll: true }); if (last) E.caret(last.id, last.type === "code" ? (last.text || "").length : plainOf(last).length); }
+        E.insertBlocks(list);
+        busy.remove();
+        const more = [r.comments ? `its ${r.comments === 1 ? "comment" : `${r.comments} comments`} came only with As a new doc` : "", ...(r.notes || []).slice(0, 2)].filter(Boolean);
+        toast(`${file.name}: ${r.words.toLocaleString("en-US")} word${r.words === 1 ? "" : "s"} put in${more.length ? `; ${more.join("; ")}` : ""}.`, { ms: 8000, action: { label: "Undo", onClick: () => E.undo() } });
+      } catch (e) { busy.remove(); toast(`Couldn't bring in ${file.name}: ${e.message}`, { error: true }); }
+    });
+    input.click();
   }
 
   function pickFile(kind) {
@@ -1095,6 +1122,12 @@ export async function startDoc(A, ctx) {
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", items: side.exportItems(H.info || {}) },
+      ...(A.readOnly ? [] : [{ label: "Bring in a Word file", icon: "doc", items: [
+        { label: "Here, where the cursor is…", onSelect: () => wordIn("here") },
+        { label: "At the end…", onSelect: () => wordIn("end") },
+        "-",
+        ...importItems().filter((x) => /Word/.test(x.label)).map((x) => ({ ...x, label: "As a new doc…", iconHtml: undefined })),
+      ] }]),
       ...[handoffItem(A)].filter(Boolean),
       "-",
       { label: "Edit", icon: "undo", items: [
