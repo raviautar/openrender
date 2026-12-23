@@ -19,6 +19,15 @@ const base = str("From your last read; refused if rows moved.");
 const over = { type: "boolean", description: "Protected cells too, if asked." };
 
 // Functions by a word, or by their names with commas between: [{name, args, about}].
+// Rows written right under the data that the ranges over it took in: said, as the person's page says it.
+function grewText(results) {
+  const list = (results || []).filter((x) => x?.grew?.length);
+  if (!list.length) return "";
+  const rows = [...new Set(list.flatMap((x) => x.rows))].sort((a, b) => a - b);
+  const what = [...new Set(list.flatMap((x) => x.grew).map((g) => (g.kind === "formula" || g.kind === "pivot" ? `${g.sheet}!${g.at}` : g.kind === "chart" ? `the chart${g.title ? ` “${g.title}”` : ""}` : g.kind === "table" ? `the table${g.name ? ` ${g.name}` : ""}` : g.kind === "colours" ? `the colour rule on ${g.range}` : `the name ${g.name}`)))];
+  return ` ${rows.length > 1 ? `Rows ${rows[0] + 1} to ${rows.at(-1) + 1} are` : `Row ${rows[0] + 1} is`} under the data, so these take ${rows.length > 1 ? "them" : "it"} in now: ${what.join(", ")} (undo_change takes it all back).`;
+}
+
 export function functionHelp(search = "") {
   const q = String(search || "").trim(), names = q.split(/[\s,]+/).map((x) => x.replace(/\(.*$/, "").toUpperCase()).filter((x) => FUNCS[x]);
   const word = q.toLowerCase(), all = Object.keys(FUNCS).sort();
@@ -290,7 +299,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       const range = r.results[0].range;
       const { v, lines, shows } = await written(aid, r.results[0].sheet, parseRange(range));
       const bad = errorLines(r, (e) => { const p = parseAddr(e.cell); return e.sheet === v.sheet.id && shows(p.r, p.c); });
-      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}. It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
+      return `Set ${range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""}.${grewText(r.results)} It shows:\n${lines.join("\n")}\n${bad.length ? `${lines.length > v.rows.length + 1 ? "Other cells" : "Cells elsewhere"} that now show an error:\n${bad.join("\n")}\n` : ""}base: ${r.base}\n${artifactLink(aid)}`;
     },
 
     async format_cells(args) {
@@ -341,8 +350,8 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         if (!x || !(x.id || x.range)) return null;
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
-      const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r);
-      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
+      const errors = errorLines(r), shows = await smallWrite(aid, r, list), then = changedFormulas(r), grew = grewText(r.results).trim();
+      return pretty({ applied: list.length, ...(made.length ? { made } : {}), ...(grew ? { grew } : {}), ...(errors.length ? { now_show_an_error: errors } : {}), ...(then ? { formulas_now: then } : {}), ...(shows ? { shows } : {}), changed_sheets: r.sheets.map((sid) => (r.names?.[sid] ? `“${r.names[sid]}” (${sid})` : sid)), base: r.base, url: artifactLink(aid), ...(shows || (then && list.every((o) => /^cells\.(clear|set)$/.test(o.op)) && !list.some((o) => o.op === "cells.set")) ? {} : { next: "get_sheet shows the result" }) });
     },
   };
   return { handlers, first };
