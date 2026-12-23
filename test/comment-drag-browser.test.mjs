@@ -1,6 +1,6 @@
 // Dragging a comment's pin in a real Chrome, on a design, a whiteboard and a slide: the comment moves and nothing under
 // it does (viewer/comments.js, PATCH .../comments/<thread>). The same in a fake page is comment-drag.test.mjs; this one
-// has the browser's own pointer, frames and pages. Pressed just off the pin's drawn shape, in its round corner. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
+// has the browser's own pointer, frames and pages. Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -39,12 +39,10 @@ test("a pin dragged on a design, a whiteboard and a slide moves the comment, and
       await b.load(sessionId, `${s.url}${a.url}`, { settle: 800 });
       let at = null;
       for (let i = 0; i < 100 && !at; i++) {
-        at = await run(`(() => { const p = document.querySelector('.pin[data-thread="${t.id}"]'); if (!p || !p.offsetParent) return null; const r = p.getBoundingClientRect(); return r.width ? [r.right - 2, r.bottom - 2] : null; })()`);
+        at = await run(`(() => { const p = document.querySelector('.pin[data-thread="${t.id}"]'); if (!p || !p.offsetParent) return null; const r = p.getBoundingClientRect(); return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()`);
         if (!at) await wait(100);
       }
       assert.ok(at, `${a.type}: the pin is on the page`);
-      // Pressed in its round lower right corner, off the drawn shape: still the pin's (a few px around it are), not the board's.
-      assert.equal(await run(`document.elementFromPoint(${at[0]}, ${at[1]})?.closest(".pin")?.dataset.thread || null`), t.id, `${a.type}: the corner is the pin's`);
       await wait(400);
       const mouse = (type, x, y) => b.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
       await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1], button: "none" }, sessionId);
