@@ -258,6 +258,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     I.active = true;
     I.file = file;
     I.run = run;
+    I.also = [];
     I.node = m.byRun.get(pathKey(run)) || null;
     I.src = I.node?.src || null;
     I.srcStyle = srcStyleOf(m.root, I.src);
@@ -317,7 +318,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (I.editing) ask(I.file, "stop-edit", { keep: true });
     const file = I.file;
     more?.left();
-    Object.assign(I, { active: false, file: null, run: null, src: null, info: null, node: null, editing: false });
+    Object.assign(I, { active: false, file: null, run: null, src: null, info: null, node: null, editing: false, also: [] });
     D.item(file)?.el.classList.remove("inspect-editing", "inspect-softkeys");
     D.pinFrame(null, false);
     closePop();
@@ -415,6 +416,14 @@ export function initInspect(D, { readOnly = false } = {}) {
     if (!I.active || D.pageId == null || D.canvas.boards[I.file] == null) { I.bar?.remove(); I.bar = null; return; }
     const r = screenRect();
     if (!r) return;
+    // The others a box drawn over the board picked with it (pickIn): outlined the same, without handles.
+    for (const o of I.also || []) {
+      const bd = D.canvas.boards[I.file], p = D.toScreen(bd.x + o.rect.x, bd.y + o.rect.y);
+      const ob = document.createElement("div");
+      ob.className = "in-box also";
+      Object.assign(ob.style, { left: p.x + "px", top: p.y + "px", width: o.rect.w * D.z + "px", height: o.rect.h * D.z + "px" });
+      marks.append(ob);
+    }
     const box = document.createElement("div");
     box.className = "in-box" + (I.node?.made ? " made" : "");
     Object.assign(box.style, { left: r.x + "px", top: r.y + "px", width: r.w + "px", height: r.h + "px" });
@@ -1137,8 +1146,9 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (!b || !D.frameReady(file)) return null;
       const run = await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y }, 400);
       if (!run) return null;
-      const [r] = (await ask(file, "rects", { paths: [run] }, 400)) || [];
-      return r && r.w * r.h < b.w * b.h * 0.6 ? run : null;
+      // A container pressed between what it holds (a page's padding, a row's gap) is blank too: a box starts there.
+      const info = await ask(file, "info", { path: run }, 400), r = info?.rect;
+      return r && info.leaf && r.w * r.h < b.w * b.h * 0.6 ? run : null;
     },
     // What most of which is inside an area of the board ({x, y, w, h} from its top left), in words (comment-area.js).
     async inArea(file, area) {
@@ -1179,6 +1189,29 @@ export function initInspect(D, { readOnly = false } = {}) {
       }
       return list ? elementBoxIn(list, x, y) : null;
     },
+    // A box drawn over part of a board (edit.js startMarquee): the layers wholly inside it, the outermost of each,
+    // picked together (the first one selected as usual, the others outlined with it; Delete takes them all). area is
+    // in the board's own units from its top left. -> how many it picked.
+    async pickIn(file, area) {
+      if (!(await frameReady(file))) return 0;
+      const m = await model(file).catch(() => null);
+      const nodes = m ? [...m.byRun.values()].slice(0, 2000) : [];
+      const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
+      if (!rects) return 0;
+      const inside = (r) => r && r.w > 0 && r.h > 0 && r.x >= area.x - 0.5 && r.y >= area.y - 0.5 && r.x + r.w <= area.x + area.w + 0.5 && r.y + r.h <= area.y + area.h + 0.5;
+      const under = (a, b) => a.length > b.length && b.every((v, i) => v === a[i]);
+      const all = nodes.map((n, i) => ({ n, rect: rects[i] })).filter(({ n, rect }) => !["html", "body", "x-dc", "helmet"].includes(n.tag) && inside(rect));
+      const top = all.filter((x) => !all.some((y) => y !== x && under(x.n.run, y.n.run)));
+      if (!top.length) return 0;
+      await select(file, top[0].n.run);
+      if (!I.active || I.file !== file) return 0;
+      I.also = top.slice(1).map(({ n, rect }) => ({ run: n.run, src: n.src, rect }));
+      draw();
+      emit();
+      return top.length;
+    },
+    // How many are picked together (1 when one is selected, 0 when none).
+    get picked() { return I.active ? 1 + (I.also?.length || 0) : 0; },
     // Select the element at run of the board; true when it is selected.
     take: async (file, run) => { await select(file, run); return I.active && I.file === file; },
     onKey: (e) => more.onKey(e),

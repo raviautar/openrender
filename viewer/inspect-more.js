@@ -357,6 +357,14 @@ export function initInspectMore(X) {
   async function run(action, label, arg = {}) {
     if (!guard()) return;
     const src = I.src;
+    // Several picked together (a box drawn over the board): Delete takes them all, last in the file first, as one step.
+    if (action === "delete" && I.also?.length) {
+      const all = [src, ...I.also.map((o) => o.src)];
+      if (all.some((p) => !p)) { toast("A script made one of them: ask your agent to change it"); return; }
+      const later = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return b[i] - a[i]; return b.length - a.length; };
+      await X.commitEdits(I.file, () => ({ edits: all.sort(later).map((path) => ({ op: "remove", path })), select: null }), `Delete ${all.length} layers`);
+      return;
+    }
     if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("Select something inside it first"); return; }
     await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
   }

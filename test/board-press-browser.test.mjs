@@ -41,7 +41,7 @@ test("a press-drag inside a board or section that isn't selected never moves it"
 
     // ---------- a design: one board with a dark button near its top left, blank elsewhere
     const design = await call("/api/artifacts", { type: "design", title: "Pressing a board" });
-    const html = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body style="margin:0"><main style="padding:40px"><button style="width:120px;height:40px;border:0;background:#333;color:#fff">Go</button></main></body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body style="margin:0"><main style="padding:40px"><button style="width:120px;height:40px;border:0;background:#333;color:#fff">Go</button> <button style="width:120px;height:40px;border:0;background:#555;color:#fff">Stop</button></main><p style="position:absolute;left:420px;top:340px;margin:0">Far</p></body></html>`;
     await call(`/api/artifacts/${design.id}/canvas/ops`, { ops: [{ op: "board.add", file: "b.dc.html", entry: { x: 0, y: 0, w: 600, h: 400, title: "Home" }, html }] });
     const boardAt = async () => { const c = (await call(`/api/artifacts/${design.id}/canvas`)).canvas.boards["b.dc.html"]; return [c.x, c.y]; };
     await b.load(S, `${s.url}${design.url}`, { settle: 900 });
@@ -63,6 +63,23 @@ test("a press-drag inside a board or section that isn't selected never moves it"
     await drag(at(100, 60), [50, 30]);
     assert.deepEqual(await boardAt(), home, "a drag on a layer leaves the board where it is");
     await until(`!!document.querySelector(".in-box")`, "a drag on a layer picks that layer");
+    await escape(); await wait(150); await escape(); await wait(150);
+
+    // a box from a blank spot (the page's padding) over both buttons: both are picked, not the words far off;
+    // Delete takes both as one step and one Undo brings them back
+    await click([r.l - 60, r.t + 200]);
+    assert.deepEqual(await selection(), [], "a click on the canvas beside it selects nothing");
+    const fileText = async () => (await fetch(`${s.url}/a/${design.id}/files/project/b.dc.html`)).text();
+    await drag(at(28, 28), [272, 70]);
+    assert.deepEqual(await boardAt(), home, "a box inside it leaves the board where it is");
+    await until(`document.querySelectorAll(".in-box").length === 2`, "the box picks the two buttons wholly inside it");
+    for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, S);
+    let text = "";
+    for (let i = 0; i < 60 && /<button/.test(text = await fileText()); i++) await wait(100);
+    assert.ok(!/<button/.test(text) && /Far/.test(text), "Delete takes both buttons, the words far off stay");
+    for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, S);
+    for (let i = 0; i < 60 && (text = await fileText()).split("<button").length !== 3; i++) await wait(100);
+    assert.equal(text.split("<button").length, 3, "one Undo brings both back");
     await escape(); await wait(150); await escape(); await wait(150);
 
     // a click selects it, and then a drag anywhere inside moves it; one Undo puts it back
