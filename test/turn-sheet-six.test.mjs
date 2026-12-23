@@ -50,27 +50,29 @@ test("sales: orders on single days are added up by month, the last month says up
   assert.equal(p.first, "S-1001|04-01-2026|North|Chair|€120");
 });
 
-test("hours: a few entries a day, within one month, stay by day", async () => {
+test("hours: a few entries a day, within one month, stay by day; a last day with only one entry so far is not compared", async () => {
   const D = ["2026-03-02", "2026-03-02", "2026-03-03", "2026-03-03", "2026-03-04", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-06", "2026-03-09", "2026-03-09", "2026-03-10"];
   const N = ["Ada", "Ben", "Ada", "Cleo", "Ben", "Cleo", "Ada", "Ben", "Cleo", "Ada", "Ben", "Cleo"], P = ["Website", "Audit", "Website", "Website", "Audit", "Training", "Audit", "Website", "Training", "Website", "Audit", "Website"], H = [7.5, 6, 8, 4, 7, 3.5, 6.5, 8, 5, 7, 6, 8];
   const p = await read({ title: "Team hours", rows: [["Name", "Date", "Project", "Hours"], ...D.map((d, i) => [N[i], day(d), P[i], H[i]])], f: { "B2:B13": "dd-mm-yyyy" } });
   assert.equal(p.lede, "Hours comes to 76.5 in all. The highest is 02-03-2026, with 13.5.");
-  assert.deepEqual(p.tiles, ["Hours, total 76.5 10-03-2026: 8, 38% down on 09-03-2026"]);
+  // by hand: 09-03 is 7 + 6 = 13, 06-03 is 8 + 5 = 13; 10-03 has one row where the days before have two
+  assert.deepEqual(p.tiles, ["Hours, total 76.5 09-03-2026: 13, the same as 06-03-2026; 10-03-2026 left out, with only 1 row"]);
   assert.match(p.charts[0], /^Stacked bar chart: Hours by Date, for each Name\. Ada, Ben and Cleo by Date, 7 bars\. Together: highest 13\.5 \(02-03-2026\), lowest 6\.5 \(05-03-2026\)/);
 });
 
-test("budget: the budget and what was spent, each with its total, the total row left out", async () => {
+test("budget: the headline is how far over the budget it went, and where most; the total row left out", async () => {
   const p = await read({ title: "Home budget 2026", rows: [["Category", "Budget", "Spent"], ["Rent", 1200, 1200], ["Groceries", 450, 512.4], ["Transport", 150, 98], ["Fun", 200, 260], ["Savings", 300, 300], ["Total", "=SUM(B2:B6)", "=SUM(C2:C6)"]], f: { "B2:C7": "€#,##0.00" } });
-  assert.equal(p.lede, "Budget comes to €2,300 in all. The highest is Rent, with €1,200.");
+  // by hand: 2,370.40 - 2,300 = 70.40 over; Groceries 512.40 - 450 = 62.40, Fun 260 - 200 = 60
+  assert.equal(p.lede, "Spent comes to €2,370.40, €70.40 over the budget of €2,300. Most over: Groceries, by €62.40.");
   assert.deepEqual(p.tiles, ["Budget, total €2,300 Highest: Rent, 52% of it", "Spent, total €2,370.40 Highest: Rent, 51% of it"]);
   assert.deepEqual(p.charts, ["Bar chart: Budget and Spent by Category. Rent: Budget €1,200 and Spent €1,200; Groceries: Budget €450 and Spent €512.4; Transport: Budget €150 and Spent €98; Fun: Budget €200 and Spent €260; Savings: Budget €300 and Spent €300."]);
 });
 
-test("survey: a score is averaged, by age group, and respondent numbers are no figure", async () => {
+test("survey: a score is averaged, by age group, its Yes and No counted, and respondent numbers are no figure", async () => {
   const R = [[1, "18-29", 4, "Yes"], [2, "30-44", 5, "Yes"], [3, "18-29", 3, "No"], [4, "45+", 4, "Yes"], [5, "30-44", 2, "No"], [6, "45+", 5, "Yes"], [7, "18-29", 4, "Yes"], [8, "30-44", 3, "Yes"], [9, "45+", 1, "No"], [10, "18-29", 5, "Yes"]];
   const p = await read({ title: "Workshop survey", rows: [["Respondent", "Age group", "Score", "Recommend"], ...R] });
   assert.equal(p.lede, "Score is 3.6 on average. The highest is 18-29, with 4.");
-  assert.deepEqual(p.tiles, ["Score, average 3.6 Highest: 18-29, 4"]);
+  assert.deepEqual(p.tiles, ["Score, average 3.6 Highest: 18-29, 4", "Recommend: Yes 7 of 10 70% answered Yes"]);
   assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Score by Age group. 18-29: 4; 30-44: 3.333; 45+: 3.333."]);
 });
 
