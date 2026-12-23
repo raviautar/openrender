@@ -68,6 +68,20 @@ export function rowsFor(q, { items = [], found = null, folders = [], here = null
   return out;
 }
 
+// On the hosted site, words for what it doesn't have (folders, the archive, the kinds it doesn't keep) get a sentence
+// saying so, not "Nothing matches". not: the types /api/info says aren't kept there.
+const NOT_KEPT = { code: ["Code renders", ["code"]], motion: ["Animations", ["animation", "motion"]] };
+export function notHereSay(q, { hosted = false, not = [] } = {}) {
+  const words = fold(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 4);
+  if (!hosted || !words.length) return "";
+  if (words.some((w) => "folders".startsWith(w) || w.startsWith("folder") || "archived".startsWith(w) || w.startsWith("archiv"))) return "Folders and the archive aren't on the hosted site yet.";
+  for (const t of not) {
+    const [what, names] = NOT_KEPT[t] || [];
+    if (what && words.some((w) => names.some((n) => n.startsWith(w) || w.startsWith(n)))) return `${what} work in OpenRender on your own computer. The hosted site doesn't keep them yet.`;
+  }
+  return "";
+}
+
 // The types that can be made, as rows; ui.newItems adds the kinds a type comes in, where there is one.
 function newRows(make) {
   const flat = (its) => its.flatMap((it) => (!it || it === "-" || it.head || it.disabled ? [] : it.items ? flat(it.items) : [{ kind: "new", label: it.label, iconHtml: it.iconHtml || (it.icon ? icon(it.icon, 16) : ""), run: it.onSelect }]));
@@ -80,7 +94,7 @@ let D = null;
 export function open(ctx = {}) {
   if (D) { D.querySelector("input").select(); return; }
   css();
-  const S = { q: "", items: [], folders: [], found: null, rows: [], at: 0, places: [], loaded: false };
+  const S = { q: "", items: [], folders: [], found: null, rows: [], at: 0, places: [], loaded: false, hosted: false, not: [] };
   const asker = createAsker();
   // Where the person was: the focus, and in a doc the caret too, so closing puts them back to go on typing there.
   const back = document.activeElement, sel = globalThis.getSelection?.(), was = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
@@ -132,6 +146,8 @@ export function open(ctx = {}) {
       : older ? `${older[0].toUpperCase()}${older.slice(1)} ${f.unread === 1 ? "wasn't" : "weren't"} searched. One more word narrows it down.` : "")
       : f?.failed ? "Couldn't search just now. Try again." : !f ? "Searching…" : going ? `Nothing found yet for “${S.q.trim()}”. Looking in ${older}…`
       : older ? `Nothing found yet for “${S.q.trim()}”. One more word lets search reach your older renders.` : `Nothing matches “${S.q.trim()}”. Try another word.`;
+    const away = S.q.trim() && f && !going ? notHereSay(S.q, S) : "";
+    if (away && (none || !say.textContent)) say.textContent = away;
     point(false);
   }
   const settled = () => (S.q.trim() ? !!S.found : S.loaded);
@@ -225,7 +241,8 @@ export function open(ctx = {}) {
   if (ctx.typed) { input.value = ctx.typed; typed(); }          // typed while the palette was on its way (palette-key.js)
   api.list().then((items) => { S.items = items; S.loaded = true; if (D === d) draw({ keep: S.moved }); }).catch(() => {});
   fetch("/api/info").then((r) => r.json()).then((i) => {
-    if (i.not) { ui.leaveOut?.(i.not); news = newRows(make); }
+    if (i.not) { ui.leaveOut?.(i.not); news = newRows(make); S.not = i.not; }
+    S.hosted = !!i.hosted;
     const home = i.hosted ? i.home || "/renders" : "/";
     S.places = [{ kind: "go", icon: "layers", label: i.hosted ? "Your renders" : "Renders", url: home }, ...(i.hosted ? [] : [{ kind: "go", icon: "archive", label: "Archive", url: "/?archive" }]), { kind: "go", icon: "trash", label: "Trash", url: "/trash" }];
     if (D === d) draw({ keep: S.moved });

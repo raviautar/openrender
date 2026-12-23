@@ -11,7 +11,7 @@ import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSeria
 import { headedBlock } from "./sheet-lines.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
-import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook } from "./sheet-ops.js";
+import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, totalRowsIn } from "./sheet-ops.js";
 import { avatarColor, initial, face, shown } from "./threads.js";
 
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
@@ -898,7 +898,9 @@ export function createMenus(X) {
     const c = g.c1 + k;
     const r0 = g.r1 + (t.header !== false ? 1 : 0);
     const counts = new Map();
-    for (let r = r0, last = lastDataRow(G.sheet(), g, r0); r <= last; r++) { const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
+    // a total row isn't one of the values (sheet-ops.js totalRowsIn)
+    const last = lastDataRow(G.sheet(), g, r0), totals = totalRowsIn(G.sheet(), G.sid, g, r0, last, (sid, r, cc) => G.engine.show(sid, r, cc));
+    for (let r = r0; r <= last; r++) { if (totals.has(r)) continue; const tx = G.engine.show(G.sid, r, c).text; counts.set(tx, (counts.get(tx) || 0) + 1); }
     const values = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     const f = X.mine.seen(t).filters?.[colName(c)] || {};
     const shown = new Set(f.values || values);
@@ -1088,7 +1090,8 @@ export function createMenus(X) {
   function addChart(type) {
     const g = chartRange();
     if (!g || (g.r1 === g.r2 && g.c1 === g.c2 && G.engine.value(G.sid, g.r1, g.c1) == null)) { toast("Select the numbers to chart first"); return; }
-    X.side.addChart(type, g);
+    const s0 = sel();
+    X.side.addChart(type, g, { whole: s0.r1 === s0.r2 && s0.c1 === s0.c2 });      // whole: the table around a cell, not columns someone picked
   }
   function quickChart() { addChart(null); }
 

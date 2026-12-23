@@ -1,5 +1,6 @@
 // OpenRender sheets: CSV and tab-separated text in and out. Shared by the page (copy and paste) and the server
 // (import and export).
+import { dateKind, fromSerial } from "./sheet-format.js";
 
 // Excel's own first line, sep=; says what separates the cells and is no row.
 const SEP_LINE = /^\uFEFF?\s*"?sep=([^\w\s"]|\t)"?[,;\t ]*(?:\r\n?|\n|$)/i;
@@ -80,6 +81,13 @@ export const importCell = (s) => {
 // Excel shows € as â‚¬.
 export const csvFile = (text) => (/[^\x00-\x7f]/.test(text) ? "\ufeff" + text : text);
 
+// A day in a CSV: 2026-04-03 (with its time, 2026-04-03 09:30). 03-04-2026 is 3 April in a Dutch Excel and 4 March in an
+// English one; the year first reads as the same day in both, and in our own import. null for what isn't a day.
+export function csvDay(shown) {
+  if (typeof shown?.value !== "number" || dateKind(shown.fmt) !== "date") return null;
+  const p2 = (n) => String(n).padStart(2, "0"), t = fromSerial(shown.value), d = `${t.y}-${p2(t.m)}-${p2(t.d)}`;
+  return /h/i.test(String(shown.fmt).replace(/"[^"]*"/g, "")) ? `${d} ${p2(t.H)}:${p2(t.M)}${t.S ? `:${p2(t.S)}` : ""}` : d;
+}
 export function toDelimited(rows, delim = ",") {
   const needs = delim === "\t" ? /["\r\n\t]/ : /["\r\n\t,;]/;
   return rows.map((r) => r.map((v) => {

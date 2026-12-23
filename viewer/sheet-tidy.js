@@ -15,6 +15,12 @@ import { addr, rangeText, colName } from "./sheet-formula.js";
 import { linesOf } from "./sheet-lines.js";
 
 const empty = (v) => v == null || v === "";
+// Words that only look like a number, and stay words: a leading zero or a + (0612345678, 000123, 01234, +31 6...), digits
+// apart with spaces, 1.234 or 1,234 (a thousand, or one and a bit), a date that could be day or month first (03-04-2026).
+const either = (t) => { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}$/.exec(t); return !!m && +m[1] <= 12 && +m[2] <= 12 && m[1] !== m[2]; };
+// words written back as the words they are: with ' when typing them would make a number, a date or a formula of them
+const asWords = (t, locale) => { const p = parseInput(t, locale); return p.v === t && !p.f ? t : `'${t}`; };
+export const keepsText = (t) => either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t) || /^[+-]?\d{1,3}[.,]\d{3}$/.test(t);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // The used block of a tab: from A1 to the last row and column with something in them.
@@ -65,17 +71,21 @@ export function findIssues(model, sid, value, { locale = model.book?.locale } = 
 
   const spaced = [];
   for (const [a, cell] of Object.entries(S.cells)) if (!cell.f && typeof cell.v === "string" && cell.v.trim() && cell.v !== cell.v.trim()) spaced.push([a, cell]);
-  if (spaced.length) out.push({ kind: "spaces", text: `Spaces around the words in ${plural(spaced.length, "cell")} (“${spaced[0][1].v}”)`, label: "Take them off", cells: spaced.map(([a]) => a), ops: spaced.map(([a, cell]) => ({ op: "cells.set", sheet: sid, at: a, values: [[cell.v.trim()]] })) });
+  if (spaced.length) out.push({ kind: "spaces", text: `Spaces around the words in ${plural(spaced.length, "cell")} (“${spaced[0][1].v}”)`, label: "Take them off", cells: spaced.map(([a]) => a), ops: spaced.map(([a, cell]) => ({ op: "cells.set", sheet: sid, at: a, values: [[asWords(cell.v.trim(), locale)]] })) });
 
-  // a column whose data are mostly numbers, with some written as text
-  const asText = [];
+  // a column whose data are mostly numbers, with some written as text. Never what only looks like a number: a leading
+  // zero (0612345678, 000123, 01234) or a + is a phone number, an id or a postcode; digits apart with spaces are one too;
+  // 1.234 or 1,234 could be a thousand or one and a bit, and isn't guessed; nor a column named as codes.
+  const asText = [], CODES = /phone|tel|mobile|gsm|postcode|post code|zip|code|\bid\b|\bnr\b|number|nummer|sku|iban|account|rekening|kvk|btw|vat/i;
   for (let c = g.c1; c <= g.c2; c++) {
+    if (L.head != null && CODES.test(String(value(L.head, c) ?? ""))) continue;
     let numbers = 0, dates = 0; const words = [];
     for (let r = from; r <= g.r2; r++) {
       const cell = S.cells[addr(r, c)];
       if (!cell || cell.f || empty(cell.v)) continue;
       if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
       if (typeof cell.v !== "string" || L.totals?.includes(r)) continue;
+      if (keepsText(cell.v.trim())) { if (!either(cell.v.trim()) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(cell.v.trim())) { words.length = 0; break; } continue; }      // one id with a leading zero: the column is ids
       const p = parseInput(cell.v.trim(), locale);
       if (typeof p.v === "number" && !p.text && (!isDateFormat(p.fmt) || dates * 2 > numbers)) words.push({ a: addr(r, c), p, was: cell.v });
     }
@@ -117,7 +127,8 @@ export function splitPlan(model, sid, g, value, sep = null, { locale = model.boo
   if (cols < 2) return { sep, ops: [], cols: 1, why: "No cell here has more than one part" };
   const ops = [{ op: "cols.insert", sheet: sid, at: colName(c + 1), count: cols - 1 }];
   for (const [r, p] of parts) {
-    const row = p.map((x) => { const v = parseInput(x, locale); return typeof v.v === "number" && !v.fmt ? v.v : x; });
+    // a part that only looks like a number stays the words it is, written with ' as one types it so
+    const row = p.map((x) => { if (keepsText(x)) return `'${x}`; const v = parseInput(x, locale); return typeof v.v === "number" && !v.fmt ? v.v : x; });
     while (row.length < cols) row.push("");
     ops.push({ op: "cells.set", sheet: sid, at: addr(r, c), values: [row] });
   }
