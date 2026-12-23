@@ -277,20 +277,25 @@ test("a PowerPoint file dropped on the page is a deck, with what differs said fi
   d.close();
   const made = await call("GET", `/api/artifacts/${at[1]}`);
   assert.deepEqual([made.type, made.title], ["slides", "Review"]);
-  for (const [name, says] of [["old.ppt", /Save it as a PowerPoint file/], ["notes.txt", /Only a PowerPoint file/]]) {
+  for (const [name, says] of [["old.ppt", /Save it as a PowerPoint file/], ["old.xls", /Save it as an Excel workbook/], ["notes.txt", /Only an Excel file \(\.xlsx\), a CSV, a PowerPoint file/]]) {
     drop(new File(["x"], name));
     await until(() => $$(".toast").some((t) => says.test(t.textContent)), name);
   }
   const { open } = await import("../viewer/palette.js");
   open({});
   type($("dialog.palette input"), "import");
-  await until(() => $$("dialog.palette .pal-row").filter((r) => /Import a/.test(r.textContent)).length === 3, "every way in");
+  await until(() => $$("dialog.palette .pal-row").filter((r) => /^Import (a|Excel or CSV)/.test(r.textContent.trim())).length === 4, "every way in");
   $("dialog.palette").close();
   gone.length = 0;
   drop(new File(["# Dropped\n\nHello.\n"], "dropped.md"));
   await until(() => gone.length, "a Markdown file is a doc, and its page opens");
   const doc = await call("GET", `/api/artifacts/${/\/a\/(\w+)/.exec(gone[0])[1]}`);
   assert.deepEqual([doc.type, doc.title], ["doc", "Dropped"]);
+  gone.length = 0;
+  drop(new File(["Shop,Amount\nLeiden,12\n"], "Shop list.csv"));
+  await until(() => gone.length, "a CSV is a sheet, and its page opens");
+  const sheet = await call("GET", `/api/artifacts/${/\/a\/(\w+)/.exec(gone[0])[1]}`);
+  assert.deepEqual([sheet.type, sheet.title], ["sheet", "Shop list"]);
 });
 
 test("New, With a design system: pick one and what to make; it can be the default from then on, and is marked so next time", async () => {

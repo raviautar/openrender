@@ -2,7 +2,7 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { tellLeft } from "./design-files.js";
+import { tellLeft, askDateOrder, isSheetFile, canImport, importFile as importOwn } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -604,49 +604,75 @@ export function createSide(X) {
   function importFile(kind) {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = kind === "csv" ? ".csv,.tsv,.txt,text/csv" : ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    input.addEventListener("change", async () => {
-      const f = input.files[0];
-      if (!f) return;
-      const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
-      let busy = toast("Importing…", { ms: 60000 });
-      try {
-        const body = await f.arrayBuffer();
-        const send = async (order) => {
-          const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
-          const r = await res.json();
-          if (!res.ok) throw new Error(r.error || res.statusText);
-          return r;
-        };
-        let r = await send(null);
-        if (r.ask) {       // no date in a column says whether 03-04-2026 is 3 April or 4 March
-          busy.remove();
-          const order = await askOrder(r.ask.dates);
-          if (!order) return;
-          busy = toast("Importing…", { ms: 60000 });
-          r = await send(order);
-        }
-        busy.remove();
-        await X.settled();      // the sheet is read once our own edits are in
-        await X.refetch();
-        const target = r.sheet || r.sheets?.[0]?.id;
-        if (target && G.model.sheets[target]) X.switchSheet(target);
-        const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
-        if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
-        else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
-      } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
-    });
+    const csv = ".csv,.tsv,.txt,text/csv", xlsx = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    input.accept = kind === "csv" ? csv : kind === "xlsx" ? xlsx : `${xlsx},${csv}`;
+    input.addEventListener("change", () => { if (input.files[0]) importHere(input.files[0]); });
     input.click();
   }
-  // "dmy", "mdy" or null (Cancel), asked with the first column's own date: 03-04-2026 is 3 April or 4 March.
-  async function askOrder(dates) {
-    const { column, example } = dates[0], [a, b] = example.split(/\D/).map(Number);
-    const month = (m) => new Date(2000, m - 1, 1).toLocaleString("en-GB", { month: "long" });
-    const more = dates.length > 1 ? ` The same goes for ${dates.length - 1} more column${dates.length > 2 ? "s" : ""}.` : "";
-    const a1 = await confirmDialog({ title: `Is ${example} ${a} ${month(b)} or ${b} ${month(a)}?`,
-      body: `No date in ${column} says whether the day or the month comes first.${more}`, confirm: `${a} ${month(b)}`, other: `${b} ${month(a)}` });
-    return a1 === true ? "dmy" : a1 === "other" ? "mdy" : null;
+  // A file into this sheet: a CSV fills it when it is empty, else comes in as a new tab; an Excel file adds its tabs.
+  async function importHere(f) {
+    const fmt = /\.xlsx$/i.test(f.name) ? "xlsx" : /\.tsv$/i.test(f.name) ? "tsv" : "csv";
+    let busy = toast("Importing…", { ms: 60000 });
+    try {
+      const body = await f.arrayBuffer();
+      const send = async (order) => {
+        const res = await fetch(`${X.base}/import?format=${fmt}&name=${enc(f.name)}&sheet=${enc(G.sid)}${order ? `&order=${order}` : "&ask=1"}`, { method: "POST", body });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || res.statusText);
+        return r;
+      };
+      let r = await send(null);
+      if (r.ask) {       // no date in a column says whether 03-04-2026 is 3 April or 4 March
+        busy.remove();
+        const order = await askDateOrder(r.ask.dates);
+        if (!order) return;
+        busy = toast("Importing…", { ms: 60000 });
+        r = await send(order);
+      }
+      busy.remove();
+      await X.settled();      // the sheet is read once our own edits are in
+      await X.refetch();
+      const target = r.sheet || r.sheets?.[0]?.id;
+      if (target && G.model.sheets[target]) X.switchSheet(target);
+      const said = `${fmt === "xlsx" ? `Imported ${r.sheets.length} tab${r.sheets.length === 1 ? "" : "s"}` : `Imported ${r.rows} rows`}${r.note ? `. ${r.note}` : ""}`;
+      if (!r.left?.length) toast(said, r.note ? { ms: 15000 } : {});
+      else toast(`${said}, but not all of it`, { ms: r.note ? 15000 : 8000, action: { label: "See what", onClick: () => listDialog("What isn't in the sheet", "The rest of the file came in. These didn't come in as they are there:", r.left.map(sentence)) } });
+    } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
   }
+  // An Excel or CSV file dropped on the sheet: straight in when the sheet is still empty; else asked, a new tab here or a
+  // sheet of its own. Another file that can be imported (a PowerPoint, say) becomes a render of its own.
+  const emptyBook = () => G.model.book.sheets.length === 1 && !Object.keys(G.model.sheets[G.model.book.sheets[0].id]?.cells || {}).length;
+  const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const dropSign = document.createElement("div");
+  dropSign.className = "sx-drop";
+  dropSign.hidden = true;
+  dropSign.innerHTML = "<div>Drop an Excel or CSV file to import it</div>";
+  document.body.append(dropSign);
+  let dropOff = 0;
+  document.addEventListener("dragover", (e) => {
+    if (!holdsFiles(e)) return;
+    e.preventDefault();      // else the browser opens the file in place of the page
+    const blocked = !!document.querySelector("dialog[open]");
+    e.dataTransfer.dropEffect = blocked ? "none" : "copy";
+    dropSign.hidden = blocked;
+    clearTimeout(dropOff);
+    dropOff = setTimeout(() => { dropSign.hidden = true; }, 250);
+  });
+  document.addEventListener("drop", async (e) => {
+    if (!holdsFiles(e)) return;
+    e.preventDefault();
+    dropSign.hidden = true;
+    if (document.querySelector("dialog[open]")) return;
+    const files = [...e.dataTransfer.files];
+    if (files.length > 1) { toast("One file at a time", { error: true }); return; }
+    const f = files[0];
+    if (!f) return;
+    if (!isSheetFile(f)) { if (canImport(f)) importOwn(f); else toast(/\.(xls|xlsm|xlsb|ods|numbers)$/i.test(f.name) ? "Save it as an Excel workbook (.xlsx) or a CSV first, then drop that" : "Only an Excel file (.xlsx) or a CSV can be imported into a sheet", { error: true, ms: 6000 }); return; }
+    if (G.readOnly) { importOwn(f); return; }
+    if (emptyBook()) { importHere(f); return; }
+    const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });
+    if (a === true) importHere(f); else if (a === "other") importOwn(f);
+  });
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.
   function seenNow() {
