@@ -4,7 +4,8 @@
 // ctx: {E (doc-editor.js), threads (threads.js), id, window (this window's name), tab(), user(), stage, margin, toast,
 //       onPanel(which), showVersion}
 
-import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, glide, touchOnly } from "./ui.js";
+import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, promptDialog, glide, touchOnly } from "./ui.js";
+import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, readText, hashText, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
@@ -1346,29 +1347,47 @@ export function initDocSide(ctx) {
     } catch (er) { toast(er.message, { error: true }); }
     renderHistory();
   }
+  const day = (iso) => {
+    const d = new Date(iso), n = new Date();
+    const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    if (d.toDateString() === n.toDateString()) return `Today at ${t}`;
+    const y = new Date(n); y.setDate(n.getDate() - 1);
+    if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
+    return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
+  };
+  // A version as a person names it: its name, else when it was; the current one says so.
+  const verLabel = (v) => (v.current ? (v.name ? `Now (“${v.name}”)` : "Now") : v.name ? `“${v.name}”` : day(v.at));
+
+  // A name for a version ("handed in"), asked for; "" takes it off.
+  async function nameVersion(v) {
+    const name = await promptDialog({ title: v.name ? "Rename this version" : "Name this version", label: "Name", placeholder: "Handed in", value: v.name || "", confirm: "Save" });
+    if (name == null) return null;
+    try {
+      const r = await req("PATCH", `${base}/versions/${enc(v.id)}`, { name: name.trim() });
+      if (r.name) v.name = r.name; else delete v.name;
+      toast(r.name ? `Named “${r.name}”` : "Name taken off");
+      renderHistory();
+      return v;
+    } catch (er) { toast(er.message, { error: true }); return null; }
+  }
+
   function renderHistory() {
     const P = S.panel;
     if (!P || P.kind !== "history") return;
     const p = P.el, refocus = keepFocus(p);
-    const day = (iso) => {
-      const d = new Date(iso), n = new Date();
-      const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-      if (d.toDateString() === n.toDateString()) return `Today at ${t}`;
-      const y = new Date(n); y.setDate(n.getDate() - 1);
-      if (d.toDateString() === y.toDateString()) return `Yesterday at ${t}`;
-      return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== n.getFullYear() ? { year: "numeric" } : {}) })} at ${t}`;
-    };
     p.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-h="history" aria-selected="${P.tab === "history"}">History</button><button type="button" role="tab" data-h="files" aria-selected="${P.tab === "files"}">Files</button></div>
+      ${P.tab === "history" && P.versions.length && ctx.canName?.() ? `<div class="dp-sub"><button type="button" class="link-btn ver-name-now">${P.versions[0].name ? `Rename the current version` : `Name the current version`}</button></div>` : ""}
       <div class="dp-list"></div>`;
     const box = p.querySelector(".dp-list");
+    p.querySelector(".ver-name-now")?.addEventListener("click", () => nameVersion(P.versions[0]));
     if (P.tab === "history") {
       if (!P.versions.length) box.innerHTML = `<p class="dp-empty">Versions show up here as the doc is edited.</p>`;
       for (const v of P.versions) {
         const it = document.createElement("button");
         it.type = "button";
         it.className = "dp-item ver" + (P.open === v.id ? " on" : "");
-        it.innerHTML = `<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+        it.innerHTML = `${v.name ? `<div class="ver-name">${esc(v.name)}</div>` : ""}<div class="ver-when">${esc(day(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
           <div class="mc-head"><span class="avatar" aria-hidden="true" style="background:${avatarColor(v.author)}">${face(v.author)}</span><span class="name">${esc((v.authors?.length ? v.authors : v.author ? [v.author] : []).map(shown).map((a) => (a.name || "") + (a.kind === "agent" ? " (agent)" : "")).join(", "))}</span></div>
           ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
         it.addEventListener("click", () => showVersion(v));
@@ -1390,31 +1409,60 @@ export function initDocSide(ctx) {
     refocus();
   }
 
-  async function showVersion(v) {
+  // A version, marked against the one before it, or against any other (against: its id): always from the older of the
+  // two to the newer, the newer's words shown, with what came marked and what went struck through.
+  async function showVersion(v, against = null) {
     const P = S.panel;
-    if (v.current) { P.open = null; ctx.closeVersion(); renderHistory(); return; }
+    if (v.current && !against) { P.open = null; ctx.closeVersion(); renderHistory(); return; }
     try {
       const data = await req("GET", `${base}/versions/${enc(v.id)}`);
+      const other = against ? P.versions.find((x) => x.id === against) : null;
+      const odata = other ? await req("GET", `${base}/versions/${enc(other.id)}`) : null;
       P.open = v.id;
       renderHistory();
-      const tab = data.tabs.find((t) => t.id === ctx.tab()) || data.tabs[0];
-      const now = parseDoc(data.md[tab.id] || "");
-      const before = parseDoc(data.previous?.md?.[tab.id] ?? "");
-      const ops = data.previous ? diffBlocks(before, now) : now.map((b) => ({ op: "same", block: b }));
+      // P.versions is newest first.
+      const vNewer = !other || P.versions.indexOf(v) < P.versions.indexOf(other);
+      const newer = vNewer ? data : odata, older = other ? (vNewer ? odata : data) : data.previous;
+      const tab = newer.tabs.find((t) => t.id === ctx.tab()) || newer.tabs.find((t) => t.id === data.tabs[0]?.id) || newer.tabs[0];
+      const now = parseDoc(newer.md[tab.id] || "");
+      const before = parseDoc(older?.md?.[tab.id] ?? "");
+      const textOf = (b) => (Array.isArray(b.inl) && TEXT_TYPES.includes(b.type) && !isArt(b) ? readText(b.inl) : null);
+      const ops = older ? pairBlocks(diffBlocks(before, now), textOf) : now.map((b) => ({ op: "same", block: b }));
       const blocks = ops.map((o) => o.block);
-      const cls = new Map(ops.map((o) => [o.block, o.op === "add" ? "v-add" : o.op === "del" ? "v-del" : ""]));
-      const added = ops.filter((o) => o.op === "add").length, removed = ops.filter((o) => o.op === "del").length;
+      const cls = new Map(ops.map((o) => [o.block, o.op === "add" ? "v-add" : o.op === "del" ? "v-del" : o.op === "chg" ? "v-chg" : ""]));
+      const n = counted(ops);
       // A picture that was replaced or deleted since shows as it was then.
       let html = E.renderStatic(blocks, (b) => cls.get(b) || "");
       // (A picture written over since the page opened has ?v= on its address: doc.js.)
-      for (const rel of Object.keys(data.pictures || {})) {
+      const shownId = vNewer ? v.id : other.id;
+      for (const rel of Object.keys(newer.pictures || {})) {
         const at = `/a/${enc(id)}/files/${rel.split("/").map(enc).join("/")}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        html = html.replace(new RegExp(`"${at}(?:\\?v=\\d+)?"`, "g"), `"${base}/versions/${enc(v.id)}/picture?path=${enc(rel)}"`);
+        html = html.replace(new RegExp(`"${at}(?:\\?v=\\d+)?"`, "g"), `"${base}/versions/${enc(shownId)}/picture?path=${enc(rel)}"`);
       }
+      // The changed paragraphs once, their words marked; one whose drawn words aren't its text shows twice, as before.
+      const box = document.createElement("div");
+      box.innerHTML = html;
+      const els = [...box.children];
+      if (els.length === blocks.length) {
+        ops.forEach((o, k) => {
+          if (o.op !== "chg") return;
+          if (!markWords(els[k], o.words)) {
+            const was = document.createElement("div");
+            was.innerHTML = E.renderStatic([o.was], () => "v-del");
+            els[k].classList.replace("v-chg", "v-add");
+            els[k].before(...was.children);
+          }
+        });
+        html = box.innerHTML;
+      }
+      const from = other ? (vNewer ? other : v) : null, to = other ? (vNewer ? v : other) : v;
+      const summary = !older ? "The first version" : other ? `From ${verLabel(from)} to ${verLabel(to)}: ${saidOf(n).toLowerCase()}` : `${saidOf(n)} since the version before`;
+      const options = P.versions.filter((x) => x.id !== v.id).map((x) => ({ id: x.id, label: verLabel(x) }));
       ctx.openVersion({
-        v, tab, html,
-        summary: data.previous ? `${added} part${added === 1 ? "" : "s"} added or changed, ${removed} removed since the version before` : "The first version",
-        restore: async () => {
+        v, tab, html, summary, label: verLabel(v),
+        compare: { value: against || "", options, pick: (to) => showVersion(v, to || null) },
+        name: !ctx.canName?.() ? null : async () => { const r = await nameVersion(v); if (r) showVersion(v, against); },
+        restore: v.current ? null : async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }
           catch (er) { toast(er.message, { error: true }); }
         },

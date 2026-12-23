@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A doc's Version history compares any two versions, not only each with the one before it: pick one, then Compare with another or with Now. A paragraph where a few words changed shows once, with the words that went struck through and the words that came marked, instead of the whole paragraph twice. A version can be given a name ("Handed in"); a named version keeps its words, stays when the history is thinned, and agents see the name in list_versions.
 - Your renders are kept in one folder, `~/.openrender/data`, however you installed OpenRender: the plugin, a clone or `npm link`. A clone that already kept renders in its own `data/` keeps using that, and nothing is moved. When renders are kept in another folder too, the server's first lines and the home page say which folder is in use and where the others are.
 - The MCP server no longer writes to another OpenRender that happens to answer on port 4321. Without `OPENRENDER_URL` it uses one there only when it keeps the same data folder; otherwise it uses or starts its own and tells the agent which folder is which. It also takes `PORT`, as the server does.
 - From a clone, Claude Code gets the plugin, its MCP server and skills, from the clone itself: `claude plugin marketplace add "$PWD"` and `claude plugin install openrender@openrender`. The README says so, and what `claude mcp list` shows when it worked.

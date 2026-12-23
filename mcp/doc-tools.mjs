@@ -77,7 +77,7 @@ export const DOC_TOOLS = [
   },
   {
     name: "list_versions",
-    description: "An artifact's versions, newest first: when, who, what changed.",
+    description: "An artifact's versions, newest first: when, who, what changed, and the name a person gave one (\"handed in\").",
     inputSchema: obj({ id }, ["id"]),
   },
   {
@@ -316,7 +316,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
       const list = await client.call("GET", `${b}/versions?read=0`);
-      return pretty(list.map((v) => ({ version: v.id, at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
+      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 
     async restore_version({ id: aid, version, base: hash }) {
