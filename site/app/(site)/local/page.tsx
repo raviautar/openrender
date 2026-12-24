@@ -30,7 +30,7 @@ export default function Local() {
             items: [
               { title: "Plain files", body: "JSON, HTML and Markdown under ~/.openrender/data." },
               { title: "Any MCP client", body: "The MCP server is mcp/server.mjs. Scripts can use the CLI or plain HTTP." },
-              { title: "Stays on your machine", body: "It binds to 127.0.0.1 only. No telemetry; its pages only fetch their fonts from Google Fonts." },
+              { title: "Stays on your machine", body: "It binds to 127.0.0.1 only and has no telemetry. Its own pages fetch only their fonts, from Google Fonts; a render loads what it names, like a video or a picture at another address." },
             ],
           },
           { type: "compare", title: "Hosted or local", cols: ["Hosted", "Local"], rows: [

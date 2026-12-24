@@ -16,7 +16,7 @@ export function GET() {
 2. Add the hosted MCP server. In Claude Code:
 
 \`\`\`
-claude mcp add --transport http openrender ${SITE}/api/mcp \\
+claude mcp add --scope user --transport http openrender ${SITE}/api/mcp \\
   --header "Authorization: Bearer <their token>"
 \`\`\`
 

@@ -221,6 +221,7 @@ export async function startDash(A, ctx = {}) {
     tb.setAttribute("aria-label", "Dashboard tools");
     tb.innerHTML = `<button type="button" class="icon-btn" data-tool="select" aria-pressed="true" aria-label="Select" data-tip="Select  V" data-tip-pos="top">${icon("cursor", 16)}</button>
       <button type="button" class="icon-btn" data-tool="pencil" aria-pressed="false" aria-label="Edit words" data-tip="Edit words  E" data-tip-pos="top" ${A.readOnly ? "disabled" : ""}>${icon("edit", 16)}</button>
+      ${A.readOnly ? "" : `<button type="button" class="icon-btn dx-add" aria-label="Add" aria-haspopup="menu" data-tip="Add a chart, a figure, a text or a filter" data-tip-pos="top">${icon("plus", 16)}</button>`}
       <button type="button" class="icon-btn dx-undo" aria-label="Undo" data-tip="Undo your last edit" data-tip-pos="top" hidden>${icon("undo", 16)}</button>
       <span class="sep"></span>
       <button type="button" class="text-btn ask" data-tip="Ask your agent about this dashboard" data-tip-pos="top">${icon("sparkle", 15)}<span>Ask agent</span></button>`;
@@ -229,6 +230,7 @@ export async function startDash(A, ctx = {}) {
       if (!b) return;
       if (b.dataset.tool) setTool(b.dataset.tool);
       else if (b.classList.contains("dx-undo")) undoPencil();
+      else if (b.classList.contains("dx-add")) openMenu(b, [{ head: "Add" }, ...addItems(S.pick?.part ? S.pick : null)]);
       else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
@@ -524,7 +526,9 @@ export async function startDash(A, ctx = {}) {
       case "ready":
         f.ready = true; f.embeddable = m.embeddable || [];
         if (f === S.next) swapIn(f);
-        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode() }); }
+        if (!f.version) { sendPins(); post(f, { t: "mode", mode: frameMode(), arrange: canArrange(f) }); }
+        // a part just added: in view and picked
+        if (!f.version && !f.draft && S.showWhenReady) { post(f, { t: "select", el: S.showWhenReady }); S.showWhenReady = null; }
         if (taking) post(f, { t: "take" });
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
@@ -532,6 +536,9 @@ export async function startDash(A, ctx = {}) {
       case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
+      case "lift": if (f === live()) lifted(!!m.on); break;
+      case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(false); break;
+      case "size": if (f === live() && canArrange(f)) sizePart(m); else lifted(false); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
       case "settled": if (f === onShow() && !bare) say(m.text); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
@@ -682,6 +689,7 @@ export async function startDash(A, ctx = {}) {
   function take(now) {
     const old = S.docs;
     S.docs = now;
+    if (S.lifting) { S.liftHeld = true; return; }
     if (!same(old.look?.system?.designSystem, now.look?.system?.designSystem)) followSystem();
     if (!behind()) {
       for (const f of [S.frame, S.next]) {
@@ -710,7 +718,7 @@ export async function startDash(A, ctx = {}) {
   // The hosted site has no live events: the page reads again every few seconds, and stays as it is when nothing changed,
   // while an earlier version shows, and while the person's own change is on its way.
   const contentOf = (d) => JSON.stringify([d.files, d.datasets, d.params, d.look, d.meta, d.settings, d.drafts]);
-  const occupied = () => !!(S.versionFrame || S.unsaved || pencilBusy || looksWaiting || writes.open);
+  const occupied = () => !!(S.versionFrame || S.unsaved || pencilBusy || looksWaiting || writes.open || S.lifting);
   let seenAt = A.updatedAt;
   async function refreshIfChanged() {
     if (occupied()) return;
@@ -952,6 +960,7 @@ export async function startDash(A, ctx = {}) {
     else if (action === "source") showSource(info);
     else if (action === "kind") kindMenu(info, f);
     else if (action === "menu") partMenu(info, f);
+    else if (action === "delete" && f === live() && canArrange(f)) removePart(info);
   }
   // A chart's kind by hand (Show as, on its bar and its right-click menu): its line in the page's script,
   // dash.draw("chart1", (el) => chart(el, "rows", {"type": "bars", ...})), gets the kind; one step for Undo. A chart the
@@ -1056,10 +1065,12 @@ export async function startDash(A, ctx = {}) {
       ...(card ? [{ label: "Full width", checked: card.wide, disabled: !can, onSelect: () => setWide(info.elId, !card.wide) },
         { label: "Move earlier", disabled: !can || !places?.prev, onSelect: () => moveCard(info.elId, false) }, { label: "Move later", disabled: !can || !places?.next, onSelect: () => moveCard(info.elId, true) }] : []),
       ...(kinds || card ? ["-"] : []),
-      ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => addFilter(col) })) }, "-"] : [])(filterPlan(text)),
+      ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => (filters.fresh ? addFirstFilter(col) : addFilter(col)) })) }, "-"] : [])(filterPlan(text) || firstFilter(text)),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
+      ...(can ? ["-", { label: "Add", icon: "plus", items: addItems(info) }] : []),
+      ...(can && info.part ? [{ label: "Delete", icon: "trash", hint: "⌫", onSelect: () => removePart(info) }] : []),
     ], atOf(info));
   }
   async function setKind(draw, kind, label) {
@@ -1069,6 +1080,201 @@ export async function startDash(A, ctx = {}) {
     const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
     if (!r) return;
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `Shown as ${label.toLowerCase()}`);
+  }
+  // ---------- arranging by hand: a part dragged to another place, made wider or narrower, deleted, or added (the frame's
+  // grips, viewer/dash-runtime.js). Each is a change to the page's own file by the ids around it, one step for Undo; a
+  // part the page's file doesn't hold as markup (its script makes it) says so in one line and offers Ask agent.
+  const inScript = (text, i) => { const a = text.lastIndexOf("<script", i), b = text.lastIndexOf("</script", i); return a > b; };
+  function partAt(text, id) {
+    if (!/^[\w-]+$/.test(id || "")) return null;
+    const re = new RegExp(`<([a-zA-Z][\\w-]*)\\b[^>]*\\bid="${id}"[^>]*>`, "g");
+    let m;
+    while ((m = re.exec(text)) && inScript(text, m.index));
+    if (!m) return null;
+    const name = m[1].toLowerCase();
+    if (/^(script|style|html|body|head)$/.test(name)) return null;
+    const tags = new RegExp(`<${name}\\b|</${name}\\s*>`, "gi");
+    tags.lastIndex = m.index;
+    let depth = 0, x;
+    while ((x = tags.exec(text))) { if (x[0][1] === "/") { if (--depth === 0) return { at: m.index, end: tags.lastIndex, tag: m[0], name }; } else depth++; }
+    return null;
+  }
+  const canArrange = (f) => !!f && !A.readOnly && !bare && !S.embed && !f.version && !f.draft;
+  function keepFrame() { const steps = [S.undo, S.redo]; redraw(); [S.undo, S.redo] = steps; showUndo(); }
+  function cantArrange(info, what) {
+    keepFrame();
+    toast(`This part is put there by the page's own script, so it can't be ${what} by hand.`, { ms: 9000, action: { label: "Ask agent", onClick: () => ctx.chat?.()?.open(aboutText(info) || "") } });
+  }
+  // the page's own script still reads as a script: a change by hand never leaves it half made
+  function scriptReads(text) {
+    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/\bsrc=|type="(?!text\/javascript)/i.test(m[1]) || !m[2].trim()) continue;
+      try { new Function(m[2]); } catch (e) { if (e instanceof SyntaxError) return false; }
+    }
+    return true;
+  }
+  async function writePage(now, text, what, said) {
+    if (text === now) { keepFrame(); return false; }
+    if (!scriptReads(text)) {
+      keepFrame();
+      toast("This page is written in a way this change can't be made by hand, so nothing changed.", { ms: 9000, action: { label: "Ask agent", onClick: () => ctx.chat?.()?.open("") } });
+      return false;
+    }
+    const r = await swapPage(text, S.docs.bases?.[PAGE], what);
+    if (!r) { keepFrame(); return false; }
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], said);
+    return true;
+  }
+  // a part with the line break after it
+  const cutOf = (text, p) => ({ at: p.at, end: text[p.end] === "\n" ? p.end + 1 : p.end });
+  async function arrangePart({ id, before, after }) {
+    lifted(false, true);
+    const now = S.docs.files?.["index.html"] || "", me = partAt(now, id), b = before && partAt(now, before), a = !b && after && partAt(now, after), to = b || a;
+    if (!me || !to || (to.at >= me.at && to.at < me.end)) { cantArrange({ elId: id }, "moved"); return; }
+    const cut = cutOf(now, me), piece = now.slice(me.at, me.end), where = b ? to.at : to.end, put = b ? `${piece}\n` : `\n${piece}`;
+    const text = where <= me.at ? now.slice(0, where) + put + now.slice(where, cut.at) + now.slice(cut.end) : now.slice(0, cut.at) + now.slice(cut.end, where) + put + now.slice(where);
+    await writePage(now, text, "move", "Moved");
+  }
+  async function sizePart({ id, span }) {
+    lifted(false, true);
+    const now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
+    if (!p) { cantArrange({ elId: id }, "resized"); return; }
+    let tag = p.tag.replace(/(\sstyle="[^"]*?)\s*grid-column\s*:[^;"]*;?/i, "$1").replace(/\sstyle="\s*"/, "");
+    const v = span === "full" ? WIDE : span > 1 ? `grid-column:span ${span}` : "";
+    if (v) tag = /\sstyle="/.test(tag) ? tag.replace(/\sstyle="/, ` style="${v};`) : tag.replace(/\s*>$/, ` style="${v}">`);
+    const text = now.slice(0, p.at) + tag + now.slice(p.at + p.tag.length);
+    await writePage(now, text, "change", span === "full" ? "Across the whole width" : span > 1 ? `${span} columns wide` : "One column wide");
+  }
+  async function removePart(info) {
+    const id = info.part || info.elId, now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
+    if (!p) { cantArrange(info, "deleted"); return; }
+    const cut = cutOf(now, p);
+    let text = now.slice(0, cut.at) + now.slice(cut.end);
+    // one added by hand takes its lines in the script along
+    if (/^hand\d+$/.test(id)) {
+      const mine = new RegExp(`^\\s*dash\\.(calc|draw)\\("${id}(_\\w+)?"`), lines = text.split("\n"), out = [];
+      for (let i = 0; i < lines.length; i++) {
+        if (!mine.test(lines[i])) { out.push(lines[i]); continue; }
+        // a calc goes on to its fn: line
+        if (/^\s*dash\.calc\(/.test(lines[i]) && /^\s*fn:/.test(lines[i + 1] || "")) i++;
+      }
+      text = out.join("\n");
+    }
+    if (await writePage(now, text, "delete", "Deleted")) toast("Deleted", { action: { label: "Undo", onClick: () => takeBack() } });
+  }
+  // While a part is held, what an agent writes waits: the page isn't drawn again under the pointer. Let go, the move is
+  // made on the page as it is by then (by its ids), and what the agent wrote shows with it.
+  function lifted(on, done = false) {
+    S.lifting = on;
+    if (!on && S.liftHeld) { S.liftHeld = false; if (!done) keepFrame(); }
+  }
+
+  // ---------- adding by hand: a chart, a figure, a text, a filter, on a dashboard made from a sheet. What it is made of:
+  // the sheet's columns as the page counts them (kept(): cols, words), their units (the table of every row), the label
+  // and time its figures go by. A page that isn't one of those says so and offers Ask agent.
+  function handPlan(text) {
+    const counted = /dash\.draw\("counted", \(el\) => countedNote\(el, "([\w]+)"/.exec(text), rowsId = counted?.[1];
+    if (!rowsId) return null;
+    const keep = new RegExp(`dash\\.calc\\("${rowsId}", \\{inputs: \\["([\\w]+)"\\][^\\n]*\\n\\s*fn: \\(rows\\) => kept\\(rows, \\{ \\.\\.\\.(\\{[^\\n]*?\\}), other:`).exec(text);
+    let K = null;
+    try { K = keep && JSON.parse(keep[2]); } catch {}
+    if (!K || !Array.isArray(K.cols) || !Array.isArray(K.words)) return null;
+    const shown = rowsId.replace(/_rows$/, "_shown"), src = text.includes(`dash.calc("${shown}"`) ? shown : rowsId;
+    const units = {};
+    try { for (const c of JSON.parse(new RegExp(`rowsInto\\(el, "${src}", (\\[[^\\n]*?\\]), \\[`).exec(text)?.[1] || "[]")) if (c?.field) units[c.field] = c; } catch {}
+    const fig = /\.map\(\(m\) => headline\(rows, ("[^"\n]*"|null), m, ("[^"\n]*"|null|undefined)\)\)/.exec(text);
+    let figs = [];
+    try { figs = JSON.parse(/dash\.calc\("figures"[^\n]*\n\s*fn: \(rows\) => (\[[^\n]*?\])\.map\(\(m\) => headline/.exec(text)?.[1] || "[]"); } catch {}
+    const label = fig ? JSON.parse(fig[1] === "undefined" ? "null" : fig[1]) : K.words[0] || null, time = fig && fig[2] !== "undefined" ? JSON.parse(fig[2]) : null;
+    return { rowsId, raw: keep[1], src, words: K.words, nums: K.cols.filter((c) => !K.words.includes(c)), units, label, time, figs };
+  }
+  const handId = (text) => { let n = 1; while (text.includes(`"hand${n}"`) || text.includes(`id="hand${n}"`)) n++; return `hand${n}`; };
+  const byOf = (plan, field) => plan.figs.find((m) => m.field === field)?.by || (/\b(per|average|avg|mean|price|rate|score|margin|share|rating|age|temperature)\b/i.test(field) ? "mean" : "sum");
+  const unitOf = (plan, field) => { const u = plan.units[field] || {}; return { ...(u.unit ? { unit: u.unit } : {}), ...(u.places != null ? { places: u.places } : {}) }; };
+  // the column a chart of field goes by: one of dates over time, else the words with the fewest different values (Room,
+  // not Name), from the rows the page has
+  function chartBy(plan) {
+    const got = live()?.got.get(plan.raw) || S.results.get(plan.raw), rows = got?.rows || got?.data;
+    const list = Array.isArray(rows) ? rows.filter((r) => r && typeof r === "object") : [];
+    const kinds = plan.words.map((w) => {
+      const vals = list.map((r) => r[w]).filter((v) => v != null && v !== "").map(String), k = new Set(vals).size;
+      return { w, k, n: vals.length, dates: vals.length && vals.filter((v) => /^\d{4}-\d{2}(-\d{2})?|^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.test(v)).length >= vals.length * 0.8 };
+    });
+    const time = kinds.find((x) => x.dates && x.k >= 3);
+    if (time) return { label: time.w, time: "read" };
+    // in (nearly) every row; a few names (3 to 12) before a yes or no, then the fewest
+    const words = kinds.filter((x) => x.k >= 2 && x.k <= 40 && x.k * 2 <= x.n && x.n >= list.length * 0.8).sort((a, b) => (a.k >= 3 && a.k <= 12 ? 0 : 1) - (b.k >= 3 && b.k <= 12 ? 0 : 1) || a.k - b.k);
+    return { label: (words[0] || kinds[0])?.w || plan.label, time: null };
+  }
+  // what goes where: after the part he asked on, else after the page's last chart or figure (one that can be shown
+  // elsewhere: data-embeddable), else its last part
+  function placeFor(text, info) {
+    const p = info?.part ? partAt(text, info.part) : null;
+    if (p) return p.end;
+    const ids = [...text.matchAll(/<section\b[^>]*\bid="([\w-]+)"[^>]*>/g)].filter((m) => !inScript(text, m.index));
+    const last = [...ids].reverse().find((m) => /\bdata-embeddable\b/.test(m[0])) || ids.at(-1);
+    return (last && partAt(text, last[1])?.end) ?? -1;
+  }
+  async function addPart(kind, field, info) {
+    const now = S.docs.files?.["index.html"] || "", plan = handPlan(now), at = placeFor(now, info), end = now.lastIndexOf("</script>");
+    if ((kind !== "text" && !plan) || at < 0 || end < 0) {
+      toast("This dashboard's page was written its own way, so parts aren't added to it by hand.", { ms: 9000, action: { label: "Ask agent", onClick: () => ctx.chat?.()?.open(kind === "text" ? "Add a text: " : `Add a ${kind}: `) } });
+      return;
+    }
+    const id = handId(now), lv = /<h3\b/.test(now) ? "h3" : "h2";
+    let card = "", lines = [];
+    if (kind === "chart") {
+      const by = byOf(plan, field), g = chartBy(plan), u = unitOf(plan, field), title = `${field} by ${g.label}`;
+      lines.push(`dash.calc("${id}", {inputs: ["${plan.src}"], title: ${JSON.stringify(title)}, description: "Added by hand: ${by === "mean" ? "the average of" : "the sum of"} ${field.replace(/["\\]/g, "")} for each ${String(g.label).replace(/["\\]/g, "")}.",\n  fn: (rows) => together(rows, ${JSON.stringify(g.label)}, ${JSON.stringify({ [field]: by })})});`);
+      lines.push(`dash.draw("${id}", (el) => chart(el, "${id}", ${JSON.stringify({ type: g.time ? "line" : "bars", label: g.label, series: [{ field, ...u }], ...(g.time ? { time: g.time } : {}), title })}));`);
+      card = `<section class="card" id="${id}" data-embeddable>\n<${lv}>${esc(title)}</${lv}>\n<div class="chart" data-draw="${id}" data-source="${id}"></div>\n</section>`;
+    } else if (kind === "figure") {
+      const by = byOf(plan, field), title = `${field}, ${by === "mean" ? "average" : "total"}`, m = { field, ...unitOf(plan, field), by };
+      lines.push(`dash.calc("${id}", {inputs: ["${plan.src}"], title: ${JSON.stringify(title)}, description: "Added by hand.",\n  fn: (rows) => [headline(rows, ${JSON.stringify(plan.label)}, ${JSON.stringify(m)}, ${JSON.stringify(plan.time)})]});`);
+      for (const f of ["value", "compare"]) lines.push(`dash.draw("${id}_${f}", (el) => { const d = dash.data("${id}"), r = d.status === "ok" ? d.data[0] : null; el.textContent = !r || r.${f} == null ? "${f === "value" ? "—" : ""}" : typeof r.${f} === "number" ? shown(r.${f}, r) : r.${f}; });`);
+      card = `<section class="card" id="${id}" data-embeddable>\n<${lv} style="font-weight:400;color:var(--color-fg-muted);margin:0">${esc(title)}</${lv}>\n<div class="big" data-draw="${id}_value" data-source="${id}" data-row="0" data-field="value">—</div>\n<p class="note" data-draw="${id}_compare" data-source="${id}" data-row="0" data-field="compare"></p>\n</section>`;
+    } else if (kind === "text") {
+      card = `<section class="card" id="${id}">\n<p>Words of your own: pick Edit words and write here.</p>\n</section>`;
+    }
+    const text = now.slice(0, at) + `\n${card}` + now.slice(at, end) + (lines.length ? `${lines.join("\n")}\n` : "") + now.slice(end);
+    if (await writePage(now, text, "add", kind === "text" ? "Text added: Edit words writes in it" : `${kind === "chart" ? "Chart" : "Figure"} added. Its menu changes it`)) S.showWhenReady = id;
+  }
+  // what Add offers: a chart or a figure of each number column, a text, a filter by each word column
+  function addItems(info) {
+    const text = S.docs.files?.["index.html"] || "", plan = handPlan(text), can = canArrange(live()), filters = filterPlan(text) || firstFilter(text);
+    const none = [{ label: "Ask agent to add it", icon: "sparkle", onSelect: () => ctx.chat?.()?.open("Add ") }];
+    return [
+      { label: "Chart", icon: "chart", items: plan?.nums.length ? plan.nums.map((f) => ({ label: f, disabled: !can, onSelect: () => addPart("chart", f, info) })) : none },
+      { label: "Figure", icon: "hash", items: plan?.nums.length ? plan.nums.map((f) => ({ label: f, disabled: !can, onSelect: () => addPart("figure", f, info) })) : none },
+      { label: "Text", icon: "edit", disabled: !can, onSelect: () => addPart("text", null, info) },
+      { label: "Filter", icon: "filter", items: filters?.left.length ? filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => (filters.fresh ? addFirstFilter(col) : addFilter(col)) })) : none },
+    ];
+  }
+  // The first filter on a dashboard made from a sheet without one: the list at the top, a calc of the rows it lets
+  // through (X_shown, made of X_rows), and what drew from X_rows draws from those; the count and the list itself still
+  // read every row.
+  function firstFilter(text) {
+    if (/picked\(rows, \{/.test(text)) return null;
+    const plan = handPlan(text);
+    if (!plan || plan.src !== plan.rowsId) return null;
+    const head = /<p class="note" id="counted"[^>]*><\/p>\n?/.exec(text) || /<h1\b[^>]*>[^\n]*<\/h1>\n?/.exec(text);
+    const calc = new RegExp(`dash\\.calc\\("${plan.rowsId}", [^\\n]*\\n[^\\n]*\\n`).exec(text);
+    if (!head || !calc) return null;
+    return { fresh: true, plan, head, calc, left: plan.words };
+  }
+  async function addFirstFilter(col) {
+    const now = S.docs.files?.["index.html"] || "", f = firstFilter(now);
+    if (!f || !f.left.includes(col)) return;
+    const R = f.plan.rowsId, shown = R.replace(/_rows$/, "_shown");
+    let text = now.slice(0, f.head.index + f.head[0].length) + `<div class="filters" id="filters" role="group" aria-label="Filters">\n<label>${esc(col)} <select data-draw="pick1" aria-label="${esc(col)}"></select></label>\n</div>\n` + now.slice(f.head.index + f.head[0].length);
+    const c = new RegExp(`dash\\.calc\\("${R}", [^\\n]*\\n[^\\n]*\\n`).exec(text), cut = c.index + c[0].length;
+    // what read every row reads the rows the filter lets through (the count and the list keep every row)
+    const rest = text.slice(cut).replace(new RegExp(`inputs: \\["${R}"\\]`, "g"), `inputs: ["${shown}"]`).replace(new RegExp(`\\(el, "${R}"`, "g"), (m, i, all) => (/countedNote$/.test(all.slice(Math.max(0, i - 12), i)) ? m : `(el, "${shown}"`));
+    const head = text.slice(0, cut).replace(new RegExp(`data-source="${R}"`, "g"), (m, i, all) => (/id="counted"/.test(all.slice(Math.max(0, i - 60), i)) ? m : `data-source="${shown}"`));
+    text = head + `dash.calc("${shown}", {inputs: ["${R}"], title: "As filtered", description: "The rows the filters at the top let through.",\n  fn: (rows) => picked(rows, ${JSON.stringify({ pick1: col })})});\n` + rest;
+    const end = text.lastIndexOf("</script>");
+    text = text.slice(0, end) + `dash.draw("pick1", (el) => choices(el, "${R}", ${JSON.stringify(col)}, "pick1"));\n` + text.slice(end);
+    await writePage(now, text, "change", `A filter by ${col} is at the top`);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 

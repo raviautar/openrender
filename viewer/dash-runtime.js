@@ -1245,7 +1245,8 @@
   function valueText(v) { return v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v); }
   function infoOf(el) {
     const idEl = el.closest("[id]:not(#dash-root)");
-    const base = { elId: idEl ? idEl.id : null, text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
+    const part = movableOf(el);
+    const base = { elId: idEl ? idEl.id : null, ...(part ? { part: part.id } : {}), text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
     if (el.tagName === "TD" && tableCells.has(el)) {
       const c = tableCells.get(el);
       const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
@@ -1356,12 +1357,14 @@
     if (pickAt(e)) tapped = Date.now();
   }, true);
   document.addEventListener("click", (e) => {
+    if (liftedAt && Date.now() - liftedAt < 400) { liftedAt = 0; e.preventDefault(); e.stopPropagation(); return; }
     if (tapped && Date.now() - tapped < 1000) { tapped = 0; return; }
     pickAt(e);
   }, true);
   // Right-click on a part of the page: the page's menu for it (Show as for a chart, Source, Comment, Ask agent), not the
   // browser's. In a field, a link, or with the pencil, the browser's stays.
   document.addEventListener("contextmenu", (e) => {
+    if (lift || hold || sizing) { e.preventDefault(); return; }
     if (!started || mode === "pencil" || (e.target.closest && e.target.closest(".oa-ui, input, select, textarea, a[href], [contenteditable='true']"))) return;
     const el = pickTarget(e.target);
     if (!el) return;
@@ -1370,7 +1373,161 @@
     post({ t: "bar", action: "menu", info: { ...sel.info, rect: rectOf(el), at: { x: e.clientX, y: e.clientY } } });
   });
   window.addEventListener("scroll", () => placeSel(), { passive: true });
-  window.addEventListener("resize", () => { placeSel(); rerunAll(); });
+  window.addEventListener("scroll", () => placeGrips(), { passive: true });
+  window.addEventListener("resize", () => { placeSel(); placeGrips(); rerunAll(); });
+
+  // ---------------------------------------------------------------- arranging by hand: a part dragged to another place,
+  // or made wider or narrower by its edge (dash.js arrange, size, one step for Undo). A part is a card the page places in a
+  // grid or a row of others. The pointer over one shows a grip on its top edge and, in a grid, one on its right edge; a
+  // press held still on its heading (or on a touch screen, on its chart) lifts it too. A press that moves at once picks
+  // words, as ever.
+  let arrangeOn = false, hover = null, lift = null, hold = null, sizing = null, liftedAt = 0;
+  const grip = document.createElement("div"), edge = document.createElement("div");
+  grip.className = "oa-ui oa-grip"; grip.hidden = true; grip.title = "Drag to move"; grip.setAttribute("aria-hidden", "true");
+  grip.innerHTML = '<svg width="16" height="8" viewBox="0 0 16 8" fill="currentColor"><circle cx="3" cy="2" r="1.3"/><circle cx="8" cy="2" r="1.3"/><circle cx="13" cy="2" r="1.3"/><circle cx="3" cy="6" r="1.3"/><circle cx="8" cy="6" r="1.3"/><circle cx="13" cy="6" r="1.3"/></svg>';
+  edge.className = "oa-ui oa-edge"; edge.hidden = true; edge.title = "Drag to make it wider or narrower"; edge.setAttribute("aria-hidden", "true");
+  function movableOf(t) {
+    const root = rootEl();
+    if (!root || !t || !t.closest || t.closest(".oa-ui")) return null;
+    for (let el = t.closest("[id]"); el && el !== root && root.contains(el); el = el.parentElement && el.parentElement.closest("[id]")) {
+      if (/^(SECTION|ARTICLE)$/.test(el.tagName) || (el.tagName === "DIV" && el.classList.contains("card"))) {
+        if (/grid|flex/.test(getComputedStyle(el.parentElement).display)) return el;
+      }
+    }
+    return null;
+  }
+  // its grid: how many columns, how wide; auto: the page fits as many as there is room for (repeat(auto-fit, ...)), so a
+  // part is one column wide or the whole row, never a number of columns a narrower screen hasn't got
+  function gridOf(el) {
+    const p = el.parentElement, cs = getComputedStyle(p);
+    if (!/grid/.test(cs.display)) return null;
+    const tracks = cs.gridTemplateColumns.split(" ").map(parseFloat).filter((n) => n > 0);
+    let auto = /auto-f/.test(p.style.gridTemplateColumns);
+    for (const sh of document.styleSheets) {
+      let rules = [];
+      try { rules = sh.cssRules || []; } catch {}
+      for (const r of rules) try { if (r.style && /auto-f/.test(r.style.gridTemplateColumns || "") && r.selectorText && p.matches(r.selectorText)) auto = true; } catch {}
+    }
+    return { cols: tracks.length, track: tracks[0] || 0, gap: parseFloat(cs.columnGap) || 0, auto };
+  }
+  const wholeRow = (el) => /^1\s*\/\s*-1$/.test(el.style.gridColumn.trim());
+  function placeGrips() {
+    const el = hover;
+    if (!arrangeOn || !started || !el || !el.isConnected || mode === "pencil" || lift || sizing) { grip.hidden = true; edge.hidden = true; return; }
+    const r = el.getBoundingClientRect(), sx = window.scrollX, sy = window.scrollY;
+    grip.hidden = false;
+    Object.assign(grip.style, { left: `${r.left + sx + r.width / 2 - 14}px`, top: `${r.top + sy - 7}px` });
+    const g = gridOf(el);
+    edge.hidden = !g || (g.cols < 2 && !wholeRow(el));
+    if (!edge.hidden) Object.assign(edge.style, { left: `${r.right + sx - 6}px`, top: `${r.top + sy}px`, height: `${r.height}px` });
+  }
+  function startLift(el, e) {
+    try { window.getSelection().removeAllRanges(); } catch {}
+    lift = { el, parent: el.parentElement, next: el.nextElementSibling, ghost: document.createElement("div") };
+    lift.ghost.className = "oa-ui oa-ghost";
+    lift.ghost.textContent = ((el.querySelector("h1, h2, h3, h4, h5, h6") || el).textContent || "").replace(/\s+/g, " ").trim().slice(0, 60) || "This part";
+    document.body.append(lift.ghost);
+    el.classList.add("oa-lifted");
+    document.documentElement.classList.add("oa-lifting");
+    select(null, { quiet: true });
+    placeGrips();
+    post({ t: "lift", on: true });
+    liftMove(e, true);
+  }
+  function liftMove(e, first = false) {
+    Object.assign(lift.ghost.style, { left: `${e.clientX + window.scrollX + 14}px`, top: `${e.clientY + window.scrollY + 10}px` });
+    if (first) return;
+    if (e.clientY < 36) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 36) window.scrollBy(0, 14);
+    const t = movableOf(document.elementFromPoint(e.clientX, e.clientY));
+    if (!t || t === lift.el || lift.el.contains(t) || t.contains(lift.el)) return;
+    const r = t.getBoundingClientRect(), g = gridOf(t), across = g && g.cols > 1 && !wholeRow(t);
+    const after = across ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+    if (after ? t.nextElementSibling === lift.el : t.previousElementSibling === lift.el) return;
+    // the others make room: each slides from where it was
+    const root = rootEl(), others = [...root.querySelectorAll("section[id], article[id], div.card[id]")].filter((x) => x !== lift.el);
+    const was = new Map(others.map((x) => [x, x.getBoundingClientRect()]));
+    t.parentElement.insertBefore(lift.el, after ? t.nextSibling : t);
+    for (const [x, a] of was) {
+      const b = x.getBoundingClientRect(), dx = a.left - b.left, dy = a.top - b.top;
+      if (!dx && !dy) continue;
+      x.style.transition = "none"; x.style.transform = `translate(${dx}px, ${dy}px)`;
+      requestAnimationFrame(() => { x.style.transition = "transform .16s ease"; x.style.transform = ""; setTimeout(() => { x.style.transition = ""; if (!x.getAttribute("style")) x.removeAttribute("style"); }, 200); });
+    }
+  }
+  function endLift(cancel) {
+    const l = lift;
+    lift = null; liftedAt = Date.now();
+    l.ghost.remove();
+    l.el.classList.remove("oa-lifted");
+    document.documentElement.classList.remove("oa-lifting");
+    const moved = l.el.parentElement !== l.parent || l.el.nextElementSibling !== l.next;
+    if (cancel || !moved) { if (moved) l.parent.insertBefore(l.el, l.next); post({ t: "lift", on: false }); placeGrips(); return; }
+    // where it is now, by what has an id on either side of it (what the page's file can find)
+    const near = (dir) => { for (let x = l.el[dir]; x; x = x[dir]) if (x.id && !x.classList.contains("oa-ui")) return x.id; return null; };
+    post({ t: "arrange", id: l.el.id, before: near("nextElementSibling"), after: near("previousElementSibling") });
+  }
+  function startSize(el) {
+    const g = gridOf(el);
+    if (!g) return;
+    sizing = { el, g, was: el.style.gridColumn, left: el.getBoundingClientRect().left };
+    document.documentElement.classList.add("oa-sizing");
+    select(null, { quiet: true });
+    post({ t: "lift", on: true });
+  }
+  // the column steps the grid has: a part one column wide up to the whole row; where the page fits as many columns as
+  // there is room for, one column or the whole row
+  function sizeMove(e) {
+    const s = sizing, { g } = s, step = g.track + g.gap, w = e.clientX - s.left;
+    let n = Math.max(1, Math.min(g.cols, Math.round((w + g.gap) / step)));
+    if (g.auto) n = w > (step * (1 + g.cols)) / 2 - g.gap ? g.cols : 1;
+    const v = n >= g.cols && g.cols > 1 ? "1 / -1" : n > 1 ? `span ${n}` : "";
+    if (v !== s.el.style.gridColumn) { s.el.style.gridColumn = v; if (!s.el.getAttribute("style")) s.el.removeAttribute("style"); placeGrips(); }
+    s.span = v === "1 / -1" ? "full" : n;
+  }
+  function endSize(cancel) {
+    const s = sizing;
+    sizing = null; liftedAt = Date.now();
+    document.documentElement.classList.remove("oa-sizing");
+    if (cancel || s.span == null || s.el.style.gridColumn === s.was) { s.el.style.gridColumn = s.was; if (!s.el.getAttribute("style")) s.el.removeAttribute("style"); post({ t: "lift", on: false }); placeGrips(); return; }
+    post({ t: "size", id: s.el.id, span: s.span });
+  }
+  const pressOk = (e) => arrangeOn && started && mode !== "pencil" && (e.button === 0 || e.button == null);
+  document.addEventListener("pointerdown", (e) => {
+    if (!pressOk(e)) return;
+    if (e.target === grip || grip.contains(e.target)) { if (hover) { e.preventDefault(); e.stopPropagation(); startLift(hover, e); } return; }
+    if (e.target === edge) { if (hover) { e.preventDefault(); e.stopPropagation(); startSize(hover); } return; }
+    const part = movableOf(e.target);
+    if (!part || (e.target.closest && e.target.closest("input, select, textarea, button, a[href], [contenteditable='true']"))) return;
+    const head = e.target.closest("h1, h2, h3, h4, h5, h6"), drawn = e.target.closest("svg, canvas");
+    if (!(head && part.contains(head)) && !(drawn && part.contains(drawn) && e.pointerType !== "mouse")) return;
+    const at = { clientX: e.clientX, clientY: e.clientY };
+    hold = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { if (!hold) return; hold = null; startLift(part, at); try { navigator.vibrate && navigator.vibrate(8); } catch {} }, 420) };
+  }, true);
+  document.addEventListener("pointermove", (e) => {
+    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 6) { clearTimeout(hold.timer); hold = null; }
+    if (lift) { e.preventDefault(); liftMove(e); return; }
+    if (sizing) { e.preventDefault(); sizeMove(e); return; }
+    if (e.pointerType === "mouse" && !e.buttons && arrangeOn) {
+      const p = e.target === grip || grip.contains(e.target) || e.target === edge ? hover : movableOf(e.target);
+      if (p !== hover) hover = p;
+      placeGrips();
+    }
+  }, true);
+  const letGo = (cancel) => { if (hold) { clearTimeout(hold.timer); hold = null; } if (lift) endLift(cancel); if (sizing) endSize(cancel); };
+  document.addEventListener("pointerup", () => letGo(false), true);
+  document.addEventListener("pointercancel", () => letGo(true), true);
+  // a finger that lifted a part moves it, not the page
+  document.addEventListener("touchmove", (e) => { if (lift || sizing) e.preventDefault(); }, { passive: false, capture: true });
+  document.addEventListener("keydown", (e) => {
+    if ((lift || sizing) && e.key === "Escape") { e.preventDefault(); letGo(true); return; }
+    // Delete or Backspace on a picked part: it goes, one step for Undo (dash.js removePart)
+    if (!arrangeOn || mode === "pencil" || !sel || !(e.key === "Delete" || e.key === "Backspace") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest("input, select, textarea, [contenteditable='true']")) return;
+    const p = movableOf(sel.el) || (sel.el.matches && sel.el.matches("section[id], article[id], div.card[id]") ? sel.el : null);
+    if (!p) return;
+    e.preventDefault();
+    post({ t: "bar", action: "delete", info: { ...sel.info, part: p.id, rect: rectOf(p) } });
+  }, true);
 
   // ---------------------------------------------------------------- the pencil: words the HTML holds, edited in place
 
@@ -1758,7 +1915,7 @@
     switch (m.t) {
       case "data": for (const [id, raw] of Object.entries(m.results || {})) receive(id, raw); break;
       case "params": setVals = dict(copyOf(m.params || {})); rerunAll(); break;
-      case "mode": setMode(m.mode); break;
+      case "mode": setMode(m.mode); if ("arrange" in m) { arrangeOn = !!m.arrange; placeGrips(); } break;
       case "look": setLook(m.css, m.theme); setTimeout(() => threadMarks(pins), 50); break;
       case "clear": select(null, { quiet: true }); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
@@ -1804,7 +1961,7 @@
 
   function start() {
     if (started) return;
-    document.body.append(selBox, bar);
+    document.body.append(selBox, bar, grip, edge);
     reader.start?.();
     started = true;
     document.documentElement.dataset.theme = INIT.theme || document.documentElement.dataset.theme || "light";

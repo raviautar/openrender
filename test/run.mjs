@@ -41,7 +41,7 @@ export const ONE_AT_A_TIME = [
   "cdp.test.mjs", "sheet-buttons-browser.test.mjs", "doc-buttons-browser.test.mjs", "doc-viewing-browser.test.mjs", "doc-end-browser.test.mjs", "page-file.test.mjs",
   "dash-buttons-browser.test.mjs", "agent-sheets.test.mjs", "design-files.test.mjs", "host-agent.test.mjs",
   "search.test.mjs", "doc-keys-browser.test.mjs", "zoom-still.test.mjs", "pptx-read.test.mjs",
-  "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs", "board-away-browser.test.mjs", "thumbs-warm-browser.test.mjs", "versions-agent-browser.test.mjs", "keys-a11y-browser.test.mjs", "agent-answer-browser.test.mjs", "first-board-fit-browser.test.mjs", "comment-drag-browser.test.mjs", "wb-fit-browser.test.mjs", "home-many-browser.test.mjs", "home-keys-browser.test.mjs", "deck-follow-browser.test.mjs", "ask-agent-browser.test.mjs", "code-typed-browser.test.mjs", "motion-clock-browser.test.mjs", "code-version-browser.test.mjs", "storage-update-browser.test.mjs", "code-bar-browser.test.mjs", "storage-size-browser.test.mjs", "deck-title-font-browser.test.mjs", "motion-card-browser.test.mjs", "code-system-browser.test.mjs", "wb-system-browser.test.mjs", "doc-system-browser.test.mjs", "look-steps-browser.test.mjs", "look-url-browser.test.mjs", "design-first-open-browser.test.mjs", "code-anchor-browser.test.mjs", "dash-wide-browser.test.mjs", "doc-picture-browser.test.mjs", "doc-paste-html-browser.test.mjs", "phone-row-bars-browser.test.mjs", "doc-paste-space-browser.test.mjs", "dash-redo-enter-browser.test.mjs", "dash-undo-twice-browser.test.mjs", "ds-keys-browser.test.mjs", "code-drop-browser.test.mjs", "code-unsaved-browser.test.mjs", "server-newer-browser.test.mjs", "gone-elsewhere-browser.test.mjs", "trash-empty-undo-browser.test.mjs", "save-key-browser.test.mjs", "dash-kind-browser.test.mjs", "home-folder-undo-browser.test.mjs", "home-search-url-browser.test.mjs", "wb-paste-words-browser.test.mjs", "motion-copy-browser.test.mjs", "phone-search-browser.test.mjs", "sheet-chartchip-browser.test.mjs", "code-markdown-browser.test.mjs",
+  "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs", "board-away-browser.test.mjs", "thumbs-warm-browser.test.mjs", "versions-agent-browser.test.mjs", "keys-a11y-browser.test.mjs", "agent-answer-browser.test.mjs", "first-board-fit-browser.test.mjs", "comment-drag-browser.test.mjs", "wb-fit-browser.test.mjs", "home-many-browser.test.mjs", "home-keys-browser.test.mjs", "deck-follow-browser.test.mjs", "ask-agent-browser.test.mjs", "code-typed-browser.test.mjs", "motion-clock-browser.test.mjs", "code-version-browser.test.mjs", "storage-update-browser.test.mjs", "code-bar-browser.test.mjs", "storage-size-browser.test.mjs", "deck-title-font-browser.test.mjs", "motion-card-browser.test.mjs", "code-system-browser.test.mjs", "wb-system-browser.test.mjs", "doc-system-browser.test.mjs", "look-steps-browser.test.mjs", "look-url-browser.test.mjs", "design-first-open-browser.test.mjs", "code-anchor-browser.test.mjs", "dash-wide-browser.test.mjs", "doc-picture-browser.test.mjs", "doc-paste-html-browser.test.mjs", "phone-row-bars-browser.test.mjs", "doc-paste-space-browser.test.mjs", "dash-redo-enter-browser.test.mjs", "dash-undo-twice-browser.test.mjs", "ds-keys-browser.test.mjs", "code-drop-browser.test.mjs", "code-unsaved-browser.test.mjs", "server-newer-browser.test.mjs", "save-key-browser.test.mjs", "dash-kind-browser.test.mjs", "dash-arrange-browser.test.mjs", "home-folder-undo-browser.test.mjs", "home-search-url-browser.test.mjs", "wb-paste-words-browser.test.mjs", "motion-copy-browser.test.mjs", "phone-search-browser.test.mjs", "sheet-chartchip-browser.test.mjs", "code-markdown-browser.test.mjs", "gone-elsewhere-browser.test.mjs", "trash-empty-undo-browser.test.mjs",
 ];
 const LIGHT_LANES = 3;
 
@@ -59,15 +59,33 @@ export function lanes(files) {
 }
 
 // The run's own temporary folder, and the environment that sends the tests' and their browsers' temporary files there.
+// It names the run's process (run.pid), so a run that was killed outright (kill -9, a machine that slept through it)
+// has its folder taken away by the next run.
 export function runFolder(base = os.tmpdir()) {
+  sweepRuns(base);
   const dir = fs.mkdtempSync(path.join(base, "openrender-run-"));
+  fs.writeFileSync(path.join(dir, "run.pid"), String(process.pid));
   return { dir, env: { ...process.env, TMPDIR: dir, MAC_CHROMIUM_TMPDIR: dir }, remove: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };
 }
+// The folders of runs whose process is gone; one from before run.pid once it is a day old.
+export function sweepRuns(base = os.tmpdir(), alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } }) {
+  let names = [];
+  try { names = fs.readdirSync(base).filter((n) => n.startsWith("openrender-run-")); } catch {}
+  for (const n of names) {
+    const dir = path.join(base, n);
+    let pid = 0, old = false;
+    try { pid = Number(fs.readFileSync(path.join(dir, "run.pid"), "utf8")) || 0; } catch { try { old = Date.now() - fs.statSync(dir).mtimeMs > 86400000; } catch {} }
+    if (pid ? !alive(pid) : old) fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
+const children = new Set();
 function lane(files, concurrency, env) {
   if (!files.length) return Promise.resolve({ code: 0, tail: "" });
   return new Promise((done) => {
     const child = spawn(process.execPath, ["--test", `--test-concurrency=${concurrency}`, "--test-reporter=spec", ...files], { stdio: ["ignore", "pipe", "inherit"], env });
+    children.add(child);
+    child.on("exit", () => children.delete(child));
     let tail = "";
     child.stdout.on("data", (d) => { process.stdout.write(d); tail = (tail + d).slice(-2000); });
     child.on("close", (code, signal) => done({ code: code ?? (signal ? 1 : 0), tail }));
@@ -92,8 +110,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const started = Date.now();
   const [heavy, rest] = lanes(files);
   const tmp = runFolder();
-  // Stopped (Ctrl+C, a kill): the tests get the signal too; the folder goes once they have.
-  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { setTimeout(() => { tmp.remove(); process.exit(130); }, 500); });
+  // Stopped (Ctrl+C, a kill, a time limit's SIGALRM): the tests are stopped too, and the folder goes once they have.
+  for (const sig of ["SIGINT", "SIGTERM", "SIGHUP", "SIGALRM", "SIGQUIT"]) process.on(sig, () => {
+    for (const c of children) c.kill("SIGTERM");
+    const end = Date.now() + 5000;
+    const leave = () => { if (children.size && Date.now() < end) return setTimeout(leave, 100); for (const c of children) c.kill("SIGKILL"); setTimeout(() => { tmp.remove(); process.exit(130); }, 300); };
+    leave();
+  });
   let results;
   try { results = await Promise.all([lane(heavy, 1, tmp.env), lane(rest, light, tmp.env)]); } finally { tmp.remove(); }
   const sum = (what) => results.reduce((n, r) => n + count(r.tail, what), 0);
