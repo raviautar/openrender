@@ -185,6 +185,8 @@ function shiftRule(f, name, axis, at, count, to) {
 const STYLE_WORDS = { bold: "b", italic: "i", underline: "u", strike: "st", strikethrough: "st", align: "al", valign: "va" };
 const STYLE_KEYS = ["b", "i", "u", "st", "al", "va", "color", "fill", "size", "wrap", "font", "bt", "bb", "bl", "br"];
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
+// A cell the same way, most of them a value and a format: 480,000 through JSON took a second of every sort.
+const cloneCell = (c) => { if (c == null) return c; const out = { ...c }; for (const k in out) if (typeof out[k] === "object" && out[k]) out[k] = clone(out[k]); else if (out[k] === undefined) delete out[k]; return out; };
 
 // A sheet's id: a word that is not one every object has (constructor, __proto__).
 export const isSheetId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(id) && !(id in {});
@@ -430,7 +432,7 @@ function recorder(model, changed) {
       if (snaps.has(sid) && (!snaps.get(sid) || snaps.get(sid).cells)) return;
       let u = cells.get(sid);
       if (!u) cells.set(sid, (u = new Map()));
-      if (!u.has(a)) u.set(a, clone(model.sheets[sid].cells[a] ?? null));
+      if (!u.has(a)) u.set(a, cloneCell(model.sheets[sid].cells[a] ?? null));
     },
     // sizes, frozen panes, merges, tables, charts, formats by rule: the sheet changes, no formula does
     meta(sid) { if (!snaps.has(sid)) snaps.set(sid, clone(restOf(model.sheets[sid]))); changed.sheets.add(sid); changed.layout.add(sid); },
@@ -453,6 +455,7 @@ function recorder(model, changed) {
 // The undo list of a run just applied: the moves back, then whatever they leave different from before (a formula that
 // had lost its reference, the cells of a deleted row).
 function undoOf(model, R) {
+  if (R.exact && R.back.length === 1 && R.back[0].op === "undo.sort" && !R.snaps.size && !R.book0) return [...R.back];
   for (const op of R.back) if (op.op === "undo.added") {
     const S = model.sheets[op.sheet];
     op.sum = sheetSum(S); op.entry = entryOf(model, op.sheet);
@@ -1283,7 +1286,7 @@ export function followAnchor(anchor, moves) {
   return out;
 }
 
-const lastColumn = (S) => { let c = 0; for (const a of Object.keys(S.cells)) { const p = parseAddr(a); if (p && p.c > c) c = p.c; } return c; };
+const lastColumn = (S) => { let c = 0; for (const a in S.cells) { let n = 0; for (let i = 0; i < a.length; i++) { const x = a.charCodeAt(i); if (x < 65 || x > 90) break; n = n * 26 + x - 64; } if (n - 1 > c) c = n - 1; } return c; };
 function fitsSort(at, c1, c2, rows) { if (c2 >= MAX_COLS || at + rows > MAX_ROWS) fail("that range is too big to sort"); }
 // Every row once: [2, 0, 1].
 export const isOrder = (o) => Array.isArray(o) && o.length > 0 && !o.slice().sort((a, b) => a - b).some((x, i) => x !== i);
@@ -1294,11 +1297,17 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false, follow = fals
   if (order.every((from, i) => from === i)) return;
   const S = model.sheets[sid], end = Math.min(c2, lastColumn(S));      // no cells after it
   const old = order.map((_, i) => { const row = []; for (let c = c1; c <= end; c++) row.push(S.cells[addr(at + i, c)] || null); return row; });
-  order.forEach((from, i) => old[from].forEach((was, k) => {
-    const a = addr(at + i, c1 + k), f = was?.f && moveFormula(was.f, i - from, 0), off = back && f && f.split("#REF!").length > was.f.split("#REF!").length;
-    const cell = f && !off ? { ...was, f } : was;
-    if (JSON.stringify(cell) !== JSON.stringify(S.cells[a] || null)) setCell(model, sid, a, clone(cell), R);
-  }));
+  let formulas = false;
+  order.forEach((from, i) => {
+    if (from === i) return;
+    old[from].forEach((was, k) => {
+      const a = addr(at + i, c1 + k), f = was?.f && moveFormula(was.f, i - from, 0), off = back && f && f.split("#REF!").length > was.f.split("#REF!").length;
+      if (f) formulas = true;
+      const cell = f && !off ? { ...was, f } : was, here = old[i][k];
+      if (cell !== here && JSON.stringify(cell) !== JSON.stringify(here)) setCell(model, sid, a, cloneCell(cell), R);
+    });
+  });
+  if (formulas) R.exact = false; else R.exact ??= true;      // rows of typed cells only: the undo puts back all there was
   R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order, ...(follow ? { follow: true } : {}) });
   R.sorted({ sheet: sid, at, count: order.length, c1, c2, order, ...(follow ? { follow: true } : {}) });
 }
@@ -1308,7 +1317,8 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false, follow = fals
 function followSorted(model, sid, at, c1, c2, order, R) {
   const low = String(model.book.sheets.find((x) => x.id === sid)?.name).toLowerCase(), n = order.length, to = [];
   order.forEach((from, i) => { to[from] = i; });
-  for (const s of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
+  for (const s of model.book.sheets) for (const a in model.sheets[s.id]?.cells) {
+    const cell = model.sheets[s.id].cells[a];
     if (!cell?.f) continue;
     if (s.id !== sid && !cell.f.toLowerCase().includes(low)) continue;
     const p = parseAddr(a);
@@ -1320,7 +1330,7 @@ function followSorted(model, sid, at, c1, c2, order, R) {
       const nr = at + to[r - at];
       return nr === r ? undefined : refTokenText({ ...t, parts: ps.map((q) => ({ ...q, r: nr })) });
     });
-    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+    if (f !== cell.f) { setCell(model, s.id, a, { ...cell, f }, R); R.exact = false; }
   }
 }
 
@@ -3226,7 +3236,7 @@ export function filteredRows(sheet, sid, show, view = sheet.mine) {
 
 // rows in the order of their values in the columns keys ([{c, desc}]), the first first: empty ones last either way, and
 // equal ones as they were. value(r, c).
-function sortedRows(rows, keys, value) {
+export function sortedRows(rows, keys, value) {
   return rows.map((r, i) => ({ r, i, keys: keys.map((k) => value(r, k.c)) })).sort((a, b) => {
     for (let i = 0; i < keys.length; i++) {
       const x = a.keys[i], y = b.keys[i], ex = x == null || x === "", ey = y == null || y === "";
