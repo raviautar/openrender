@@ -18,6 +18,7 @@ import { saveName, withName, renamed } from "./names.js";
 import { initTimer } from "./timer.js";
 import { copiedWords } from "./render-call.js";
 import { initPhoneBar } from "./phone-bar.js";
+import { tellSelected } from "./tell-selected.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { installItems, initApp, serverState, lookForNewer } from "./install.js";
@@ -540,24 +541,6 @@ async function listenSigns(id, fn) {
 // The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).
 function namesCut(keys, host) {
   return keys.length > 20 ? [...namesOf(keys.slice(0, 19), host, { ids: true }), `and ${keys.length - 19} more`] : namesOf(keys, host, { ids: true });
-}
-// What he has selected, in words, for his agent (lib/http.mjs selected): "those two" are the two picked. Looked at
-// twice a second, sent when it changed and held still a moment; nothing goes while nothing changes.
-function tellSelected(A, now) {
-  if (A.readOnly) return;
-  let last = "[]", timer = null;
-  const send = (items) => fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {});
-  setInterval(() => {
-    if (document.visibilityState === "hidden") return;
-    let items = [];
-    try { items = now(); } catch {}
-    const k = JSON.stringify(items);
-    if (k === last) return;
-    last = k;
-    clearTimeout(timer);
-    timer = setTimeout(() => send(items), 400);
-  }, 500);
-  addEventListener("pagehide", () => { if (last !== "[]") send([]); });
 }
 
 // ---------- the top bar
