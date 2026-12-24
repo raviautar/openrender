@@ -188,6 +188,17 @@ html.oa-pencil .oa-edit span[data-draw],html.oa-pencil .oa-edit b[data-draw],htm
 .oa-sel{position:absolute;pointer-events:none;border:1.5px solid var(--oa-accent);border-radius:5px;z-index:2147483000;box-sizing:border-box}
 .oa-bar{position:absolute;z-index:2147483001;display:flex;align-items:center;gap:2px;padding:3px;background:var(--oa-ui-bg);color:var(--oa-ui-ink);border-radius:10px;box-shadow:0 6px 20px rgba(21,32,56,.16),0 0 0 1px rgba(21,32,56,.08);font:500 13px/1 "Public Sans",system-ui,sans-serif}
 .oa-bar[hidden],.oa-sel[hidden]{display:none}
+.oa-grip{position:absolute;z-index:2147483001;width:28px;height:14px;display:flex;align-items:center;justify-content:center;border-radius:7px;background:var(--oa-ui-bg);color:var(--oa-ui-ink);box-shadow:0 1px 4px rgba(21,32,56,.18),0 0 0 1px rgba(21,32,56,.08);cursor:grab;touch-action:none;opacity:.85}
+.oa-grip:hover{opacity:1;color:var(--oa-accent)}
+.oa-edge{position:absolute;z-index:2147483001;width:12px;cursor:ew-resize;touch-action:none}
+.oa-edge::after{content:"";position:absolute;left:4px;top:50%;width:4px;height:32px;margin-top:-16px;border-radius:2px;background:var(--oa-accent);opacity:.45}
+.oa-edge:hover::after{opacity:1}
+.oa-grip[hidden],.oa-edge[hidden]{display:none}
+.oa-lifted{opacity:.4;outline:2px dashed var(--oa-accent);outline-offset:3px}
+html.oa-lifting,html.oa-lifting *{-webkit-user-select:none!important;user-select:none!important;cursor:grabbing!important}
+html.oa-sizing,html.oa-sizing *{-webkit-user-select:none!important;user-select:none!important;cursor:ew-resize!important}
+.oa-ghost{position:absolute;z-index:2147483002;pointer-events:none;max-width:260px;padding:6px 10px;border-radius:8px;background:var(--oa-ui-bg);color:var(--oa-ui-ink);box-shadow:0 6px 20px rgba(21,32,56,.2),0 0 0 1px rgba(21,32,56,.08);font:500 13px/1.3 "Public Sans",system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media print{.oa-grip,.oa-edge,.oa-ghost{display:none!important}}
 .oa-bar button{display:inline-flex;align-items:center;gap:6px;height:28px;min-width:28px;justify-content:center;padding:0 7px;border:0;border-radius:7px;background:none;color:inherit;font:inherit;cursor:pointer}
 .oa-bar button:hover{background:rgba(61,109,242,.1)}
 .oa-bar .oa-said{padding:0 8px;font-size:12px;opacity:.75;white-space:nowrap}

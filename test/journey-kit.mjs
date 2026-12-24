@@ -264,13 +264,15 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
       await open(url);
     };
     // the words each frame of the page shows (a dashboard, a slide, an artboard draw in frames of their own): [{url, text}]
+    // a frame being taken away while the page draws it again can leave a call to it unanswered: each waits 4 s at most
+    const inTime = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("the frame didn't answer")), 4000))]);
     const frameTexts = async () => {
       const out = [];
       const { targetInfos } = await b.send("Target.getTargets");
       for (const t of targetInfos.filter((x) => x.type === "iframe")) {
         try {
-          const { sessionId } = await b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
-          const r = await b.send("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true }, sessionId);
+          const { sessionId } = await inTime(b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true }));
+          const r = await inTime(b.send("Runtime.evaluate", { expression: "document.body ? document.body.innerText : ''", returnByValue: true }, sessionId));
           out.push({ url: t.url, text: r.result?.value || "" });
           await b.send("Target.detachFromTarget", { sessionId }).catch(() => {});
         } catch (e) { out.push({ url: t.url, text: "", error: e.message }); }
@@ -282,8 +284,8 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
       const { targetInfos } = await b.send("Target.getTargets");
       for (const t of targetInfos.filter((x) => x.type === "iframe")) {
         try {
-          const { sessionId } = await b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
-          const r = await b.send("Runtime.evaluate", { expression: `(() => { const el = ${js}; if (!el) return null; const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`, returnByValue: true }, sessionId);
+          const { sessionId } = await inTime(b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true }));
+          const r = await inTime(b.send("Runtime.evaluate", { expression: `(() => { const el = ${js}; if (!el) return null; const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`, returnByValue: true }, sessionId));
           await b.send("Target.detachFromTarget", { sessionId }).catch(() => {});
           if (r.result?.value) return r.result.value;
         } catch {}
