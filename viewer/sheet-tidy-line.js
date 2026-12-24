@@ -63,7 +63,7 @@ export function createTidyLine(X) {
     const x = issues[Number(b.dataset.i)], pick = x?.choices ? x.choices[Number(b.dataset.k)] : x;
     if (!x || !pick || G.readOnly) return;
     const still = X.still();
-    const ch = valueChanges(G.model, pick.ops), said = [ch.length ? `${sayChanges(ch)}: a formula reads ${x.kind === "repeats" ? "these rows" : "these cells"}` : "", x.warn || ""].filter(Boolean);
+    const ch = valueChanges(G.model, pick.ops, G.engine), said = [ch.length ? `${sayChanges(ch)}: a formula reads ${x.kind === "repeats" ? "these rows" : "these cells"}` : "", x.warn || ""].filter(Boolean);
     if (said.length) {
       const title = { repeats: x.cells.length === 1 ? "Remove the repeated row?" : `Remove ${x.cells.length} repeated rows?`, spaces: "Take the spaces off?", text: "Make them numbers?", total: "Make the total a sum?", twoways: `${pick.label}?`, names: "Write the names one way?", dates: x.cells.length === 1 ? "Make it a date?" : "Make them dates?" }[x.kind];
       const yes = await confirmDialog({ title, body: `${said.join(". ")}.`, confirm: pick.label });
