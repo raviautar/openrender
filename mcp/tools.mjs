@@ -533,9 +533,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   }
 
   const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);
-  // The whiteboard this connection worked on last, while nothing else came after: what a new artifact is made from
-  // when the call names none (create_artifact made_from), so the whiteboard's page and Related list say so. The hosted
-  // site's calls each stand alone: there an agent names it.
+  // The whiteboard this connection worked on last, while nothing else came after: what a new artifact may be made from
+  // when the call names none (create_artifact made_from). The server says so (the whiteboard's page, Related) only once
+  // the new one holds what the whiteboard is about. The hosted site's calls each stand alone: there an agent names it.
   let onBoard = null;
   const BOARD_TOOLS = new Set(["get_whiteboard", "add_items", "update_items", "whiteboard_ops"]);
   const handlers = {
@@ -564,14 +564,14 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
     async create_artifact({ type, title, kind, language, motion, design_system: system, made_from: from }) {
       need(type, "type");
-      if (from == null && onBoard && Date.now() - onBoard.at < 3600000) from = onBoard.id;
+      const guess = from == null && onBoard && Date.now() - onBoard.at < 3600000 ? onBoard.id : null;
       if (type === "animation") type = "motion";
       if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
       const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
-      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }) });
+      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }), ...(guess ? { fromGuess: guess } : {}) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
         return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with edit_code {code} and this hash as base." });
