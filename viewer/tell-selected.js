@@ -6,11 +6,14 @@
 //
 // tellSelected(A, now() -> [words], {send?, doc?, win?, every?, hold?, keep?})   (the rest: for tests)
 
+import { said } from "./said.js";
+
 export function tellSelected(A, now, { send = null, doc = globalThis.document, win = globalThis, every = 500, hold = 400, keep = 10 * 60000 } = {}) {
   if (A.readOnly) return null;
   let last = "[]", timer = null, sentAt = 0;
   const put = send || ((items) => fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {}));
-  const go = (items) => { sentAt = Date.now(); put(items); };
+  // (what it said, and when, is kept for an agent's server that asks the page: viewer/said.js)
+  const go = (items) => { sentAt = Date.now(); said.selected = { items, at: sentAt }; put(items); };
   const tick = () => {
     if (doc?.visibilityState === "hidden") return;
     let items = [];

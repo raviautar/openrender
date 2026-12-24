@@ -92,7 +92,8 @@ function localLink(topic) {
 
 // The site: Supabase Realtime's broadcast over its socket (Phoenix's words: join, heartbeat, broadcast). Words said
 // before the channel is joined wait for it (the last few); a dropped socket comes back after a second.
-export function realtimeLink({ url, key, topic }) {
+// track: this page says it is there (presence), so a server asking it something knows at once when no page is.
+export function realtimeLink({ url, key, topic, track = false }) {
   const l = listeners(), T = `realtime:${topic}`;
   let s = null, ref = 0, beat = null, joined = false, closed = false;
   const waiting = [];
@@ -103,14 +104,14 @@ export function realtimeLink({ url, key, topic }) {
   const open = () => {
     s = new WebSocket(`${url.replace(/^http/, "ws")}/realtime/v1/websocket?apikey=${encodeURIComponent(key)}&vsn=1.0.0`);
     s.onopen = () => {
-      raw("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: "" }, private: false } });
+      raw("phx_join", { config: { broadcast: { self: false, ack: false }, presence: { key: track ? me : "", ...(track ? { enabled: true } : {}) }, private: false } });
       beat = setInterval(() => raw("heartbeat", {}, "phoenix"), 25000);
     };
     s.onmessage = (ev) => {
       let d;
       try { d = JSON.parse(ev.data); } catch { return; }
       if (d.topic !== T) return;
-      if (d.event === "phx_reply" && d.payload?.status === "ok" && !joined) { joined = true; waiting.splice(0).forEach(say); }
+      if (d.event === "phx_reply" && d.payload?.status === "ok" && !joined) { joined = true; if (track) raw("presence", { type: "presence", event: "track", payload: { page: 1 } }); waiting.splice(0).forEach(say); }
       else if (d.event === "broadcast" && d.payload?.payload && d.payload.payload.me !== me) { const { me: _, ...w } = d.payload.payload; l.emit(w); }
     };
     s.onclose = () => { clearInterval(beat); joined = false; if (!closed) setTimeout(open, 1000); };

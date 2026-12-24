@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On the site, an agent sees what you have selected on a sheet, a whiteboard or a design, and the slide you have in view, whichever of the site's servers answers it: the open page is asked, over the channel it already has open.
+- On the site, a Word, Excel or PowerPoint file, a picture or a font handed to an agent goes to an address of its own with one curl command (once, ten minutes, at most 4 MB, yours only), then lands as if you had dropped it: back on the render it came from, or as a new one.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
 - The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
 - The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.

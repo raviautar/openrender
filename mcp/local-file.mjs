@@ -76,7 +76,7 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
     buf = Buffer.from(t, "base64");
   }
   if (!buf.length) throw new ToolError(`${file} is empty`);
-  if (hosted && buf.length > SENT_HOSTED) throw new ToolError(`${file} is ${(buf.length / (1 << 20)).toFixed(1)} MB; in one call the hosted site takes a file of at most ${SENT_HOSTED >> 20} MB. The user imports a bigger one on the page: New, Import`);
+  if (hosted && buf.length > SENT_HOSTED) throw new ToolError(`${file} is ${(buf.length / (1 << 20)).toFixed(1)} MB; in one call the hosted site takes a file of at most ${SENT_HOSTED >> 20} MB. Call import_file with its name alone for an address to send it to`);
   if (buf.length > MAX) throw new ToolError(`${file} is ${Math.round(buf.length / (1 << 20))} MB; at most ${MAX >> 20} MB`);
   return { buf, file };
 }
