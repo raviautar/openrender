@@ -1,5 +1,6 @@
 // A dashboard's chart shown another way by hand: picked, Show as on its bar, Line; ⌘Z takes it back; right-click on it
-// opens the page's own menu (Show as, Source, Comment, Ask agent), not the browser's. It was Ask agent or nothing.
+// opens the page's own menu (Show as, Full width, Source, Comment, Ask agent), not the browser's. It was Ask agent or
+// nothing.
 // A real Chrome, real mouse and keys (test/journey-kit.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -36,6 +37,14 @@ test("a dashboard's chart: Show as Line by hand, one Undo; right-click opens the
     await J.wait(800);
     await J.clickAt(await onPage(`document.querySelector('[data-draw="chart1"]')`), { button: "right" });
     await J.until(`!!(${menuRow("Show as")}) && !!(${menuRow("Comment")}) && !!(${menuRow("Ask agent")})`, "right-click opens Show as, Comment and Ask agent");
-    await J.key("Escape");
+
+    // Full width, from the same menu: the chart's card across the whole row, one Undo
+    const wide = async () => /<section\b[^>]*\bid="chart1"[^>]*grid-column:1\/-1/.test(await page());
+    await J.click(menuRow("Full width"), "Full width");
+    await J.server(wide, (w) => w, "the card is across the whole width, on the server");
+    await J.toast(/Across the whole width/, "a line says so");
+    await J.wait(800);
+    await J.key("meta+z");
+    await J.server(wide, (w) => !w, "⌘Z puts it back beside the others");
   });
 });

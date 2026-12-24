@@ -967,10 +967,26 @@ export async function startDash(A, ctx = {}) {
     if (!items) { toast("This chart is drawn its own way. Ask your agent to show it differently."); return; }
     openMenu(null, [{ head: "Show as" }, ...items], atOf(info, true));
   }
+  // A chart's card across the whole row, or back beside the others: its opening tag in the page gets grid-column 1 / -1.
+  const WIDE = "grid-column:1/-1";
+  function cardTag(text, id) {
+    if (!/^[\w-]+$/.test(id || "")) return null;
+    const m = new RegExp(`<section\\b[^>]*\\bid="${id}"[^>]*>`).exec(text);
+    return m ? { tag: m[0], at: m.index, wide: m[0].includes(WIDE) } : null;
+  }
+  async function setWide(id, on) {
+    const now = S.docs.files?.["index.html"] || "", c = cardTag(now, id);
+    if (!c || c.wide === on) return;
+    const tag = on ? (/\sstyle="/.test(c.tag) ? c.tag.replace(/\sstyle="/, ` style="${WIDE};`) : c.tag.replace(/>$/, ` style="${WIDE}">`)) : c.tag.replace(new RegExp(`${WIDE};?`), "").replace(/\sstyle=""/, "");
+    const text = now.slice(0, c.at) + tag + now.slice(c.at + c.tag.length);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], on ? "Across the whole width" : "Beside the others again");
+  }
   function partMenu(info, f) {
-    const kinds = kindItems(info, f);
+    const kinds = kindItems(info, f), card = kinds ? cardTag(S.docs.files?.["index.html"] || "", info.elId) : null;
     openMenu(null, [
-      ...(kinds ? [{ label: "Show as", icon: "chart", items: kinds }, "-"] : []),
+      ...(kinds ? [{ label: "Show as", icon: "chart", items: kinds }, ...(card ? [{ label: "Full width", checked: card.wide, disabled: kinds[0].disabled, onSelect: () => setWide(info.elId, !card.wide) }] : []), "-"] : []),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
