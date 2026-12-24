@@ -11,7 +11,8 @@
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
-import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW } from "./board-ops.js";
+import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
+import { keepAside } from "./design-files.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
@@ -21,6 +22,7 @@ import { panGesture, rightPress } from "./pan.js";
 import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
 import { pressed } from "./keys.js";
+import { webHref } from "./links.js";
 import { stickersOn } from "./votes.js";
 import { nameHint, nameMoved } from "./name-hint.js";
 
@@ -427,9 +429,13 @@ export function initBoardEdit(D) {
     if (hit) {
       const ids = groupOf(hit);
       if (e.shiftKey) {
+        // ⇧ adds to what is picked, or takes it out; ⇧ and a drag moves what is picked in a straight line (as in Figma):
+        // one already picked comes out only when the pointer doesn't move.
         const on = E.sel.has(hit);
-        for (const k of ids) { if (on) E.sel.delete(k); else E.sel.add(k); }
-        renderOverlay();
+        const flip = () => { for (const k of ids) { if (on) E.sel.delete(k); else E.sel.add(k); } renderOverlay(); };
+        if (D.readOnly) { flip(); return; }
+        if (!on) flip();
+        startMove(e, w, [...E.sel], true, null, on ? flip : () => {});
         return;
       }
       const was = E.sel.has(hit);
@@ -545,32 +551,49 @@ export function initBoardEdit(D) {
     return ops;
   }
 
-  function startMove(e, w, clicked, wasSelected, ref = null) {
+  function startMove(e, w, clicked, wasSelected, ref = null, tap = null) {
     const ids = withRiders(withChildren([...E.sel]).filter((k) => !isLocked(k)));
     // Where they were when taken: the drop puts them where this hand left them, even when someone else's move of the
     // same note comes in meanwhile (from the board as it is now, the two moves added up and it landed where nobody put it).
     const from = S.data;
     let moved = false, warned = false, ops = [];
+    // ⌥ held: the drag takes a copy and leaves the picked things where they are (as in FigJam, Miro and Figma); let go of
+    // ⌥ on the way and it moves them after all. The copy's ids stay the same while it is dragged.
+    let clip = null, copy = null;
+    const fresh = [], idOf = (n) => fresh[n] || (fresh[n] = newId());
     begin(e, {
       move(ev) {
         const p = D.toWorld(ev.clientX, ev.clientY);
         let dx = p.x - w.x, dy = p.y - w.y;
         if (!moved && Math.hypot(dx, dy) * S.z < 3) return;
-        if (!ids.length) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
+        const copying = ev.altKey && !D.readOnly && E.sel.size > 0;
+        if (!ids.length && !copying) { if (!warned) toast("Locked: unlock it to move it"); warned = true; return; }
         moved = true;
         if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-        ops = moveOps(ids, dx, dy, from);
+        if (copying) {
+          clip ||= clipOf([...E.sel]);
+          let n = 0;
+          copy = pasteOps(from, clip.items, { page: S.pageId, dx: round(dx), dy: round(dy), itemIdOf: () => idOf(n++) });
+          ops = copy.ops;
+        } else { copy = null; ops = moveOps(ids, dx, dy, from); }
         D.preview(ops);
       },
       up(ev) {
-        if (moved && ops.length) {
+        if (moved && copy && ops.length) {
+          const made = copy.ids.filter((k) => S.shown.items[k]);
+          if (D.commit(ops.concat(membershipOps(made, S.shown)), { label: "Duplicate" })) {
+            setSel(made.filter((k) => item(k)?.kind !== "connector" || made.length === 1));
+            E.lastDup = { page: S.pageId, from: new Map(Object.entries(copy.map).map(([o, c]) => [c, o])) };      // ⌘D next: the same step again
+          }
+        } else if (moved && ops.length) {
           const p = D.toWorld(ev.clientX, ev.clientY), gather = gatherOps(ids, p);
           // (gathered: their places in the section, in place of where the move took them)
           const done = gather ? D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" })
             : D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
           if (ids.some((id) => item(id)?.kind === "section")) nameMoved();
           if (done && ev.pointerType === "touch") sayDone(`Moved ${whatOf(clicked)}`);
-        } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
+        } else if (!moved && tap) tap();
+        else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
         // A finger's tap on the one selected sticky, shape or text types in it (a phone has no double-click). Here,
         // in the tap itself, so the phone raises its keyboard.
@@ -1348,6 +1371,27 @@ export function initBoardEdit(D) {
     if (E.pop) placePop();
   }
 
+  // ⌥⌘C and ⌥⌘V: the look of one thing onto others, each taking what its kind has (a sticky's colour onto a shape, a
+  // text's size onto a sticky's words). Where the first had the plain look, the others go back to it.
+  const LOOK = ["fill", "color", "size", "bold", "italic", "underline", "align", "border", "borderColor", "dash", "width", "head", "route", "tool"];
+  const lookName = (kind, f) => (kind === "shape" && f === "size" ? "textSize" : f);
+  function copyLook() {
+    const it = E.sel.size === 1 && item([...E.sel][0]);
+    if (!it || !FIELDS[it.kind] || it.kind === "sticker") return;
+    E.look = { kind: it.kind, vals: Object.fromEntries(LOOK.filter((f) => FIELDS[it.kind].includes(lookName(it.kind, f))).map((f) => [f, it[lookName(it.kind, f)] ?? null])) };
+    toast("Copied the look");
+  }
+  function pasteLook() {
+    if (!E.look || D.readOnly) return;
+    const ops = [...E.sel].map((k) => {
+      const it = item(k);
+      if (!it || it.locked || it.kind === "sticker" || !FIELDS[it.kind]) return null;
+      const set = Object.fromEntries(Object.entries(E.look.vals).filter(([f]) => FIELDS[it.kind].includes(lookName(it.kind, f))).map(([f, v]) => [lookName(it.kind, f), v]));
+      return Object.keys(set).length ? { op: "item.update", id: k, set } : null;
+    }).filter(Boolean);
+    if (ops.length) D.commit(ops, { label: "Paste the look" });
+  }
+
   // The same fields on every selected item (of the kinds given).
   function setAll(set, label = "Style", kinds = null) {
     const ops = [...E.sel].filter((k) => !kinds || kinds.includes(item(k).kind)).map((k) => ({ op: "item.update", id: k, set }));
@@ -1605,7 +1649,40 @@ export function initBoardEdit(D) {
     if (!ids.length) return;
     const all = ordered(S.data);
     const picked = all.filter((k) => ids.includes(k)), rest = all.filter((k) => !ids.includes(k));
-    D.commit([{ op: "order.set", order: front ? rest.concat(picked) : picked.concat(rest) }], { label: front ? "Bring to front" : "Send to back" });
+    D.commit([{ op: "order.set", order: overParents(front ? rest.concat(picked) : picked.concat(rest)) }], { label: front ? "Bring to front" : "Send to back" });
+  }
+  // What a section holds stays over it: sent to the back, a sticky goes to the back of its section, not under its fill.
+  function overParents(order) {
+    const out = [...order];
+    for (let n = 0; n < 8; n++) {
+      let moved = false;
+      for (const k of [...out]) {
+        const p = item(k)?.parent, i = out.indexOf(k), j = p ? out.indexOf(p) : -1;
+        if (j > i) { out.splice(i, 1); out.splice(out.indexOf(p) + 1, 0, k); moved = true; }
+      }
+      if (!moved) break;
+    }
+    return out;
+  }
+  // ⌘] and ⌘[: one step, past the next thing on this page that overlaps what is picked (one that doesn't overlap
+  // changes nothing he can see), else past the next thing on the page.
+  function reorderStep(dir) {
+    const ids = new Set(E.sel);
+    if (!ids.size) return;
+    const all = ordered(S.data), picked = all.filter((k) => ids.has(k)), rest = all.filter((k) => !ids.has(k));
+    if (!picked.length) return;
+    const u = union(picked.map((k) => (item(k)?.kind === "connector" ? null : boxOf(k))));
+    const meets = (k) => { const b = boxOf(k); return u && b && b.x < u.x + u.w && b.x + b.w > u.x && b.y < u.y + u.h && b.y + b.h > u.y; };
+    const page = new Set(D.idsOnPage());
+    // the things beyond the picked ones that way, nearest first
+    const beyond = (dir > 0 ? all.slice(all.indexOf(picked[picked.length - 1]) + 1) : all.slice(0, all.indexOf(picked[0])).reverse())
+      .filter((k) => !ids.has(k) && page.has(k));
+    const up = new Set();      // the sections it is in: it never goes under them
+    for (const k of picked) for (let p = item(k)?.parent, n = 0; p && n < 20; p = item(p)?.parent, n++) up.add(p);
+    const past = beyond.find((k) => !up.has(k) && meets(k)) ?? beyond.find((k) => !up.has(k));
+    if (!past) return;      // already at the front (or the back)
+    const i = rest.indexOf(past) + (dir > 0 ? 1 : 0);
+    D.commit([{ op: "order.set", order: overParents(rest.slice(0, i).concat(picked, rest.slice(i))) }], { label: dir > 0 ? "Bring forward" : "Send backward" });
   }
 
   function group() {
@@ -1737,14 +1814,29 @@ export function initBoardEdit(D) {
       }
       E.pasteAt = clip.at;
     }
-    const { ops, ids, left } = pasteOps(S.data, clip.items, { page: S.pageId, dx, dy, itemIdOf: newId });
+    const { ops, ids, left, map } = pasteOps(S.data, clip.items, { page: S.pageId, dx, dy, itemIdOf: newId });
     if (left) toast("A card to a page that isn't on this whiteboard was left out");
-    if (D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) setSel(ids.filter((k) => item(k)?.kind !== "connector" || ids.length === 1));
+    if (!D.commit(ops, { label: offset ? "Duplicate" : "Paste" })) return null;
+    setSel(ids.filter((k) => item(k)?.kind !== "connector" || ids.length === 1));
+    return map;
   }
 
+  // ⌘D puts the copy beside what was picked, as Miro and FigJam do, not on top of it. Pressed again on the copy it
+  // takes the same step, also one he gave the copy by moving it (as in Figma): a row, a column or a stair of copies.
   function duplicate() {
     if (D.readOnly || !E.sel.size) return;
-    paste(clipOf([...E.sel]), { dx: 24, dy: 24 });
+    const sel = [...E.sel], last = E.lastDup;
+    let step = null;
+    if (last && last.page === S.pageId && sel.every((k) => last.from.has(k))) {
+      const k = sel.find((c) => item(c)?.kind !== "connector") ?? sel[0], was = last.from.get(k), a = boxOf(k), b = item(was) && boxOf(was);
+      if (a && b) step = { dx: round(a.x - b.x), dy: round(a.y - b.y) };
+    }
+    if (!step || (!step.dx && !step.dy)) {
+      const u = union(sel.map((k) => (item(k)?.kind === "connector" ? null : boxOf(k)))) || { w: 0 };
+      step = { dx: round(u.w + Math.max(24, Math.min(80, u.w * 0.1))), dy: 0 };
+    }
+    const map = paste(clipOf(sel), step);
+    E.lastDup = map ? { page: S.pageId, from: new Map(Object.entries(map).map(([o, c]) => [c, o])) } : null;
   }
 
   function copyLink(id) {
@@ -1768,7 +1860,8 @@ export function initBoardEdit(D) {
       const scale = Math.min(1, 480 / Math.max(size.w, size.h));
       const w = round(size.w * scale), h = round(size.h * scale);
       const id = newId();
-      ops.push({ op: "item.add", id, item: { kind: "image", page, x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h, src } });
+      const box = { x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h }, parent = page === S.pageId && parentAt({ x: box.x + w / 2 - 20, y: box.y + h / 2 - 12, w: 40, h: 24 });
+      ops.push({ op: "item.add", id, item: { kind: "image", page, ...box, src, ...(parent ? { parent } : {}) } });
       ids.push(id);
       x += w + 24;
     }
@@ -1797,14 +1890,56 @@ export function initBoardEdit(D) {
     stage.classList.remove("dropping");
     if (!e.dataTransfer?.files?.length) return;
     e.preventDefault();
-    const at = D.toWorld(e.clientX, e.clientY);
-    more.addVideos(e.dataTransfer.files, at);
-    addImages(e.dataTransfer.files, at);
+    dropFiles([...e.dataTransfer.files], D.toWorld(e.clientX, e.clientY));
   });
+  // Let go over the top bar or the tool bar, a file goes on the board too, in the middle of the view: the browser would
+  // otherwise open it in place of the board.
+  const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragover", (e) => { if (holdsFiles(e) && !e.defaultPrevented && !document.querySelector("dialog[open]")) e.preventDefault(); });
+  document.addEventListener("drop", (e) => {
+    if (!holdsFiles(e) || e.defaultPrevented) return;
+    e.preventDefault();
+    if (document.querySelector("dialog[open]") || !e.dataTransfer.files.length) return;
+    dropFiles([...e.dataTransfer.files], { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z });
+  });
+  function dropFiles(files, at) {
+    if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; }
+    more.addVideos(files, at);
+    addImages(files, at);
+    dropOthers(files.filter((f) => !/^(image|video)\//.test(f.type)), at);
+  }
+  // What isn't a picture or a video is never thrown away: a CSV comes in as a table where it was let go; a Word file, a
+  // Markdown file, a workbook or a deck becomes a render of its own and its name, linked to it, goes where it was let go;
+  // one that can't come in at all says why in one line. The board stays open.
+  async function dropOthers(files, at) {
+    let y = at.y;
+    for (const f of files) {
+      const spot = { x: at.x, y };
+      if (/\.(csv|tsv)$/i.test(f.name) && f.size < 200000) {
+        const { parseDelimited } = await import("./sheet-io.js");
+        const rows = parseDelimited(await f.text(), /\.tsv$/i.test(f.name) ? "\t" : null).filter((r) => r.some((c) => String(c).trim()));
+        const n = Math.max(0, ...rows.map((r) => r.length));
+        if (rows.length && rows.length <= TABLE_MAX.rows && n <= TABLE_MAX.cols) {
+          const cut = (t) => (t.length > TABLE_MAX.cell ? t.slice(0, TABLE_MAX.cell - 1) + "…" : t);
+          const w = Math.max(2, n) * TABLE_COL, h = rows.length * TABLE_ROW, id = newId();
+          const item = { kind: "table", page: S.pageId, x: round(spot.x - w / 2), y: round(spot.y - h / 2), w, h, rows: rows.map((r) => [...r.map((c) => cut(String(c).trim())), ...Array(Math.max(2, n) - r.length).fill("")]) };
+          if (D.commit([{ op: "item.add", id, item }], { label: "Table" })) { setSel([id]); toast(`${f.name} came in as a table`); }
+          y += h + 40;
+          continue;
+        }
+      }
+      const r = await keepAside(f, { where: ", linked here" });
+      if (!r?.url || D.readOnly) continue;
+      const text = f.name, w = Math.max(160, Math.min(400, text.length * 9 + 24)), id = newId();
+      const link = new URL(r.url, location.origin).href, parent = parentAt({ x: spot.x - w / 2, y: spot.y - 12, w: 40, h: 24 });
+      if (D.commit([{ op: "item.add", id, item: { kind: "text", page: S.pageId, x: round(spot.x - w / 2), y: round(spot.y - 12), w, text, size: 16, link, ...(parent ? { parent } : {}) } }], { label: "Link" })) setSel([id]);
+      y += 60;
+    }
+  }
   document.addEventListener("paste", (e) => {
     if (e.target.closest?.("input, textarea, [contenteditable]") || document.body.classList.contains("play-open")) return;
     const files = [...(e.clipboardData?.files || [])];
-    if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addImages(files); return; }
+    if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addImages(files, E.hover && D.toWorld(E.hover.x, E.hover.y)); return; }
     if (files.some((f) => /^video\//.test(f.type))) { e.preventDefault(); more.addVideos(files); return; }
     e.preventDefault();
     const plain = e.clipboardData?.getData("text/plain") || "", own = readClip();
@@ -1834,7 +1969,8 @@ export function initBoardEdit(D) {
     } else {
       const longest = Math.max(...got.text.split("\n").map((l) => l.length));
       const w = Math.max(160, Math.min(560, Math.round(longest * 9) + 24));
-      add.push({ kind: "text", page: S.pageId, x: round(at.x - w / 2), y: round(at.y - 12), w, text: got.text, size: 16 });
+      const link = webHref(got.text);      // a web address on its own comes in as a link, as in FigJam and Miro
+      add.push({ kind: "text", page: S.pageId, x: round(at.x - w / 2), y: round(at.y - 12), w, text: got.text, size: 16, ...(link ? { link } : {}) });
     }
     const ids = add.map(() => newId());
     const ops = add.map((item, i) => { const parent = item.kind !== "table" && parentAt({ x: item.x, y: item.y, w: 40, h: 24 }); return { op: "item.add", id: ids[i], item: parent ? { ...item, parent } : item }; });
@@ -1927,6 +2063,8 @@ export function initBoardEdit(D) {
       if (is.has("redo")) D.redo(); else D.undo();
       return;
     }
+    if (is.has("copyProps")) { e.preventDefault(); copyLook(); return; }
+    if (is.has("pasteProps")) { e.preventDefault(); pasteLook(); return; }
     if (is.has("copy")) { e.preventDefault(); copy(); return; }
     if (is.has("duplicate")) { e.preventDefault(); duplicate(); return; }
     if (is.has("all")) { e.preventDefault(); setSel(D.idsOnPage()); return; }
@@ -1934,6 +2072,11 @@ export function initBoardEdit(D) {
     if (is.has("group") || is.has("ungroup")) { e.preventDefault(); if (is.has("ungroup")) ungroup(); else group(); return; }
     if (is.has("copyLink")) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
     if (is.has("lock")) { e.preventDefault(); toggleLock(); return; }
+    if (E.sel.size && !D.readOnly && ["front", "back", "forward", "backward"].some((k) => is.has(k))) {
+      e.preventDefault();
+      if (is.has("front") || is.has("back")) reorder(is.has("front")); else reorderStep(is.has("forward") ? 1 : -1);
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey) return;      // (⌘V: the paste event follows, with pictures from the system or our own clip)
     if (key === "Escape" && (E.act || is.has("up"))) {
       if (E.act) { cancelAct(); return; }
@@ -1942,6 +2085,11 @@ export function initBoardEdit(D) {
       if (E.pop) { closePop(); return; }
       if (E.tray && E.tray.kind !== "draw") { closeTrays(); return; }
       if (E.tool !== "select") { setTool("select"); return; }      // the pen too: its tray goes with it
+      // Up a level, as ⇧↵ and Figma's Esc: one of a group to the group, what is in a section to the section, then nothing.
+      const ids = [...E.sel], grp = ids.length === 1 ? groupOf(ids[0]) : ids;
+      if (grp.length > ids.length) { setSel(grp); return; }
+      const sec = ids.length && item(ids[0])?.parent;
+      if (sec && item(sec) && ids.every((k) => item(k)?.parent === sec)) { setSel(groupOf(sec)); return; }
       setSel([]);
       return;
     }

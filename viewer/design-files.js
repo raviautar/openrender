@@ -121,12 +121,14 @@ export async function importFile(file, { folder, stay = false } = {}) {
 // says where it went, with a way there. One that can't come in at all: one line says why. Nothing is thrown away, nobody
 // is taken off the page they're on.
 const KIND = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "a deck", sheet: "a sheet", code: "a code render" };
-export async function keepAside(f) {
+// where: words after "in your files" (", linked here"). Returns what was made, or nothing.
+export async function keepAside(f, { where = "" } = {}) {
   if (!canImport(f)) { toast(`${f.name} isn't brought in: ${whyNot(f)}.`, { error: true, ms: 9000 }); return; }
   const r = await importFile(f, { stay: true });
   if (!r?.url) return;
   const n = r.skipped?.length || 0;
-  toast(`${f.name} is ${KIND[r.type] || "a render"} of its own now, in your files${n ? `, without ${n} part${n > 1 ? "s" : ""} it couldn't bring` : ""}`, { ms: 12000, action: { label: "Open", onClick: () => { location.href = r.url; } } });
+  toast(`${f.name} is ${KIND[r.type] || "a render"} of its own now, in your files${n ? `, without ${n} part${n > 1 ? "s" : ""} it couldn't bring` : ""}${where}`, { ms: 12000, action: { label: "Open", onClick: () => { location.href = r.url; } } });
+  return r;
 }
 
 export async function askDateOrder(dates) {

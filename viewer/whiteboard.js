@@ -535,14 +535,14 @@ function pageBounds() {
 // open: the page as it first opens. On a phone, a page too big to read whole opens at a zoom where stickies can be
 // read (half size at least), from its top left; Fit still shows it all.
 const READABLE = 0.5;
-function fit(now = true, { open = false } = {}) {
-  const u = pageBounds();
+function fit(now = true, { open = false, box = null } = {}) {
+  const u = box || pageBounds();
   const vw = EXPORT_H ? EXPORT_W : stage.clientWidth, vh = EXPORT_H || stage.clientHeight;
   if (!u) { setView(1, vw / 2, vh / 2 - 40, now); return; }
   // ?export (lib/export.mjs): the page alone, fitted to the window with a small margin.
   const exp = EXPORTING, narrow = !exp && vw < 640;
   const pad = exp ? 40 : narrow ? 16 : 80, bar = exp ? 0 : narrow ? 70 : 60;
-  const z = Math.min(1, (vw - 2 * pad) / Math.max(1, u.w), (vh - 2 * pad - bar) / Math.max(1, u.h));
+  const z = Math.min(box ? 2 : 1, (vw - 2 * pad) / Math.max(1, u.w), (vh - 2 * pad - bar) / Math.max(1, u.h));
   if (open && narrow && z < READABLE) {
     const zr = READABLE;
     const ty = u.h * zr < vh - bar - 2 * pad ? (vh - bar - u.h * zr) / 2 - u.y * zr : pad - u.y * zr;
@@ -551,6 +551,29 @@ function fit(now = true, { open = false } = {}) {
     return;
   }
   setView(z, (vw - u.w * z) / 2 - u.x * z, (vh - bar - u.h * z) / 2 - u.y * z, now);
+}
+
+// Full screen is how a board is presented: with nothing picked, → and ← (↓ and ↑) go from section to section, in
+// reading order (rows from the top, left to right in a row), each one filling the screen, as Miro's frames do. Before
+// the first and after the last: the whole board. A board without sections: the keys do nothing here.
+let presentAt = -1;
+function presentKey(e) {
+  if (!document.body.classList.contains("oa-full")) { presentAt = -1; return false; }
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (E && E.selection().length)) return false;
+  const fwd = e.key === "ArrowRight" || e.key === "ArrowDown", back = e.key === "ArrowLeft" || e.key === "ArrowUp";
+  if (!fwd && !back) return false;
+  const secs = Object.entries(S.shown.items).filter(([, it]) => it.kind === "section" && !it.parent && pageOf(it) === S.pageId)
+    .map(([id]) => itemBox(id)).filter(Boolean);
+  if (!secs.length) return false;
+  // rows: a section starts a new row when it begins below the middle of the row's first one
+  secs.sort((a, b) => a.y - b.y);
+  const rows = [];
+  for (const b of secs) { const r = rows.find((x) => b.y < x[0].y + x[0].h / 2); if (r) r.push(b); else rows.push([b]); }
+  const list = rows.flatMap((r) => r.sort((a, b) => a.x - b.x));
+  presentAt = Math.min(presentAt, list.length) + (fwd ? 1 : -1);
+  if (presentAt < 0 || presentAt >= list.length) { presentAt = presentAt < 0 ? -1 : list.length; fit(); return true; }
+  fit(true, { box: list[presentAt] });
+  return true;
 }
 
 // ---------- the page list (page-list.js): switch, add, nest, rename, duplicate, move and delete pages
@@ -641,6 +664,12 @@ function bindUi() {
     else if (is.has("zoomIn")) { e.preventDefault(); zoomTo(S.z * 1.25); }
     else if (is.has("zoomOut")) { e.preventDefault(); zoomTo(S.z / 1.25); }
     else if (is.has("fit")) { e.preventDefault(); fit(); }
+    else if (is.has("zoomSel")) {      // what is picked, up to 200%; nothing picked: the board
+      e.preventDefault();
+      const box = union((E ? E.selection() : []).map((id) => itemBox(id)));
+      fit(true, { box });
+    }
+    else if (presentKey(e)) e.preventDefault();
     else if (is.has("nextPage") || is.has("prevPage")) {
       const pages = S.shown.pages;
       const i = pages.findIndex((p) => p.id === S.pageId) + (is.has("nextPage") ? 1 : -1);
