@@ -2896,7 +2896,8 @@ function sizeOp(model, op, R, axis, field) {
     const o = { ...(bag[k] || {}) };
     const key = field === "hidden" ? "hidden" : field;
     if (val == null || val === false) delete o[key]; else o[key] = val;
-    if (key === "w") delete o.fit;
+    // a height or width typing or an agent gave (fit) follows what is in it later; one set by hand stays
+    if (key === "w" || key === "h") { if (op.fit && val != null) o.fit = true; else delete o.fit; }
     if (Object.keys(o).length) bag[k] = o; else delete bag[k];
   }
 }
