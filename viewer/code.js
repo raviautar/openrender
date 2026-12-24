@@ -4,6 +4,7 @@
 // The frame's code is untrusted. Every message is taken only from the frame shown, checked for type and size, and
 // put on the page as text, never as HTML. Opening a link or saving a file for it waits for the person's yes.
 
+import { LINK_DROP_SAID } from "./link-drop.js";
 import { icon, esc, toast, openMenu, confirmDialog, relTime } from "./ui.js";
 import { errorBox, copyErrors, fixText } from "./broken.js";
 import { serverInfo } from "./share.js";
@@ -477,6 +478,7 @@ export async function startCode(A, ctx = {}) {
       case "link": return openLink(m.url);
       case "download": return saveFile(m);
       case "copy": return copyFor(f, m);
+      case "link-drop": if (f === S.frame) toast(LINK_DROP_SAID, { ms: 8000 }); return;
       case "drop": return droppedOnRender(f, m);
     }
   });

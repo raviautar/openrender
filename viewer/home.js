@@ -17,6 +17,10 @@ import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
 import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
 import { initMade } from "./tabs.js";
+import { guardLinkDrops } from "./link-drop.js";
+
+// A link dragged in from another page: not opened over Your renders; one line says what to do.
+guardLinkDrops((t) => toast(t, { ms: 8000 }));
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
 function oldLink() {

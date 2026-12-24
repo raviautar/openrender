@@ -9,6 +9,7 @@
 // Offsets are plain offsets inside a block's words (an inline atom counts as one). Comments and suggestions are
 // decorations: marks over words and inserted words that are not part of the model (doc-side.js makes them).
 
+import { outsideLink, linkOf } from "./link-drop.js";
 import {
   parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES, sumRow, sumCols,
   headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName, looksLikeMarkdown, plainBlocks, scriptText,
@@ -2260,7 +2261,7 @@ export function createEditor(root, opts = {}) {
 
   root.addEventListener("drop", (e) => {
     const all = [...(e.dataTransfer?.files || [])], files = all.filter(isMedia);
-    if (!all.length) return;
+    if (!all.length) { droppedLink(e); return; }
     e.preventDefault();          // (Any other file too: the browser would leave the doc to open it.)
     if (opts.onDropFiles) { opts.onDropFiles(all, e.clientX, e.clientY); return; }
     if (E.readOnly) return;
@@ -2270,6 +2271,17 @@ export function createEditor(root, opts = {}) {
     if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
     insertMediaAll(files);
   });
+
+  // A link dragged in from another page: a link where it was let go, as one pasted (the browser would open it).
+  function droppedLink(e) {
+    const url = outsideLink(e) ? linkOf(e) : "";
+    if (!url || E.readOnly) return;
+    e.preventDefault();
+    if (held("add a link")) return;
+    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY) || document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    if (pos) { const r = document.createRange(); r.setStart(pos.offsetNode || pos.startContainer, pos.offset ?? pos.startOffset); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    insertInline([{ text: url, link: url }]);
+  }
 
   // ---------- moving blocks (the drag handle)
 
