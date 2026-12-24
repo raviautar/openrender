@@ -67,3 +67,8 @@ test("a text's number is read in its own workbook's language, whatever another o
 table("an empty cell is day 0 of January 1900, as in Excel, so it is in no December", [[null, DAY], [null, d(2026, 1, 5)]], [
   ["=MONTH(A1)", 1], ["=YEAR(A1)", 1900], ["=DAY(A1)", 0], ["=SUMPRODUCT(--(MONTH(A1:B2)=12))", 1], ["=TEXT(A1,\"mmmm\")", "January"], ["=TEXT(A1,\"yyyy-mm-dd\")", "1900-01-00"], ["=HOUR(A1)", 0], ["=TEXT(0.75,\"hh:mm\")", "18:00"],
 ]);
+
+table("letters with accents stand with their letter, not after z", [["Frank", 1], ["\u00c9mile", 2], ["Eline", 3], ["Zoe", 4], ["zebra", 5], ["\u00d6zil", 6], ["Olga", 7]], [
+  ["=TEXTJOIN(\" \",TRUE,SORT(A1:A7))", "Eline \u00c9mile Frank Olga \u00d6zil zebra Zoe"], ["=TEXTJOIN(\" \",TRUE,SORT(A1:A7,1,-1))", "Zoe zebra \u00d6zil Olga Frank \u00c9mile Eline"], ["=TEXTJOIN(\"\",TRUE,SORTBY(B1:B7,A1:A7))", "3217654"],
+  ["=\"\u00c9mile\"<\"Frank\"", true], ["=\"\u00e9\"=\"e\"", false], ["=\"\u00e9\">\"e\"", true], ["=\"\u00e9\"=\"\u00c9\"", true], ["=\"stra\u00dfe\"<\"strasze\"", true], ["=\"_a\"<\"a\"", true], ["=\"a-b\"<\"ab\"", true],
+]);

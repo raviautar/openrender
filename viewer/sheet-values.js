@@ -18,7 +18,7 @@
 //   {shows: "date" | "time" | "datetime" | "percent" | "currency" | [argument numbers]} how a result without a format of
 //   its own looks: as such, or as those arguments do; {wide: true} takes ranges whole, so an Excel file doesn't mark it
 
-import { formatValue, parseInput, textNumber, readingAs, toSerial, fromSerial, dayParts, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, textNumber, readingAs, plainLetters, toSerial, fromSerial, dayParts, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -192,10 +192,21 @@ export function compareValues(a, b) {
   if (b == null && typeof a === "boolean") b = false;
   const ra = rank(a), rb = rank(b);
   if (ra !== rb) return ra - rb;
-  if (typeof a === "string") { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : 0; }
+  if (typeof a === "string") return compareTexts(a, b);
   if (typeof a === "boolean") return (a ? 1 : 0) - (b ? 1 : 0);
   if (a == null) return 0;
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+// Letters with accents stand with the letter they are (Émile between Eline and Frank), and after it where all else is equal.
+function compareTexts(a, b) {
+  const x = a.toLowerCase(), y = b.toLowerCase();
+  if (x === y) return 0;
+  let i = 0;
+  while (i < x.length && x[i] === y[i]) i++;
+  if (!(x.charCodeAt(i) > 127 || y.charCodeAt(i) > 127)) return x < y ? -1 : 1;
+  const p = plainLetters(x), q = plainLetters(y);
+  return p < q ? -1 : p > q ? 1 : x < y ? -1 : 1;
 }
 
 // ---------- criteria (SUMIF, COUNTIF): 5, ">=10", "<>done", "a*", "=x"
