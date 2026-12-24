@@ -388,6 +388,8 @@
     }
     if (e.key === "Enter" && plain && !e.shiftKey && (stop || (t === cell && tableCells.has(t)))) { e.preventDefault(); if (stop) goIn(t); else openBar(t); return; }
     if (STATIC) return;
+    // ⌘S: the page says it is saved, not Chrome's "Save page as" for the frame
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") { tell(e); return; }
     if (PAGES.some((id) => is.has(id))) { tell(e); return; }
     // ⌘Z in words nothing was typed in since they got the focus (the page drawn again after an Undo leaves the focus in
     // them): the browser has nothing to take back there, so it is the page's Undo, as it is outside them.

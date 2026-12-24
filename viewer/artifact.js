@@ -11,7 +11,7 @@ import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
-import { openShortcuts, asksShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
+import { openShortcuts, asksShortcuts, guidesOn, setGuides, pressed, K, IS_MAC } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
 import { initTimer } from "./timer.js";
@@ -671,6 +671,15 @@ window.addEventListener("keydown", (e) => {
   if (!A || !asksShortcuts(e, A.type)) return;
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
+});
+
+// ⌘S where the page's own keys didn't take it (the Code editor saves on it): what is made here is saved as it is made,
+// so it isn't Chrome's "Save page as", a copy of the app's page that isn't the render; one line says so.
+const SAVED_AS_MADE = new Set(["data", "motion", "code", "design-system"]);
+window.addEventListener("keydown", (e) => {
+  if (!A || !SAVED_AS_MADE.has(A.type) || e.defaultPrevented || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s" || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+  e.preventDefault();
+  toast(A.readOnly || document.body.classList.contains("vh-viewing") ? "Nothing to save: this can't be changed here" : "Saved. Changes are saved as you make them");
 });
 
 async function copyArtifactLink() {
