@@ -2369,6 +2369,22 @@ export function createEditor(root, opts = {}) {
     E.els.get(id)?.scrollIntoView({ block: "nearest" });
     return true;
   }
+  // Blocks put in at an index, or over the block with id over (a part of an older version put back): one Undo step, the
+  // caret at its end. Returns the first one's id.
+  function putBlocks(list, { at = E.blocks.length, over = null } = {}) {
+    if (!list.length) return null;
+    sealTyping();
+    remember(true);
+    withIds(list);
+    const i = over ? indexOf(over) : -1;
+    if (over && i < 0) return null;
+    if (i >= 0) E.blocks.splice(i, 1, ...list); else E.blocks.splice(Math.max(0, Math.min(at, E.blocks.length)), 0, ...list);
+    reconcile();
+    const last = list[list.length - 1];
+    caret(last.id, isText(last) ? textOf(last).length : last.type === "code" ? (last.text || "").length : 0);
+    changed("shape");
+    return list[0].id;
+  }
   function removeBlock(id) {
     const i = indexOf(id);
     if (i < 0) return;
@@ -2597,13 +2613,14 @@ export function createEditor(root, opts = {}) {
     get readOnly() { return E.readOnly; },
     get lastSel() { return E.lastSel; }, get lastTable() { return E.lastTable || null; },
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
+    get lastStep() { return E.hist.last; },          // the step an Undo now takes back (the same object until it changes)
     // For a toast's Undo, made right after the change it is about: it takes back that step only, and is false (doing
     // nothing) once another step came after it (words typed since would be taken back instead).
     // (Its Undo goes through api.undo, held while suggesting as ⌘Z is.)
     undoOnly() { const step = E.hist.last; return () => { if (!step || E.hist.last !== step) return false; api.undo(); return true; }; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), toEnd, dropSpot, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
-    undo, redo, remember, sealTyping, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
+    undo, redo, remember, sealTyping, moveBy, putBlocks, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, selMarkdown, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),

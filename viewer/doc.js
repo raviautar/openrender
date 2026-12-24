@@ -847,12 +847,12 @@ export async function startDoc(A, ctx) {
   // editor's last step then) and the Undo on its line bring it back where it was. {tid, title, open, mark}
   let tabBack = null;
   function offerTabBack(g, said) {
-    tabBack = { ...g, mark: E.hist.last };
+    tabBack = { ...g, mark: E.lastStep };
     const mine = tabBack;
     toast(said, { ms: 10000, action: { label: "Undo", onClick: () => bringTabBack(mine) } });
   }
   function tabBackNow() {
-    if (!tabBack || E.readOnly || D.version || E.hist.last !== tabBack.mark) return false;
+    if (!tabBack || E.readOnly || D.version || E.lastStep !== tabBack.mark) return false;
     bringTabBack(tabBack);
     return true;
   }
@@ -1103,7 +1103,7 @@ export async function startDoc(A, ctx) {
 
   // ---------- versions shown read-only
 
-  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null }) {
+  function openVersion({ v, html, summary, restore, tab, label, compare = null, name = null, putBack = null }) {
     D.version = v;
     E.readOnly = true;
     stage.querySelector(".doc-editor").hidden = true;
@@ -1111,6 +1111,8 @@ export async function startDoc(A, ctx) {
     const box = stage.querySelector(".doc-version");
     box.hidden = false;
     box.innerHTML = `<div class="doc-blocks">${html}</div>`;
+    // A part of it back in today's doc (doc-side.js putBack).
+    box.onclick = putBack ? (e) => { const b = e.target.closest(".vb-put"); if (b) putBack(Number(b.dataset.vk), b.dataset.was === "1"); } : null;
     for (const [sel, word] of [[".blk.v-add", "Added: "], [".blk.v-del", "Removed: "], [".blk.v-chg", "Changed: "], ["ins.v-w", "added "], ["del.v-w", "removed "]]) for (const el of box.querySelectorAll(sel)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
     const bar = stage.querySelector(".doc-version-bar");
     bar.hidden = false;

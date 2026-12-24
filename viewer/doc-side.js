@@ -8,7 +8,7 @@ import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, prom
 import { K } from "./keys.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
-import { parseDoc, plainOf, plainRuns, readText, hashText, TEXT_TYPES } from "./doc-md.js";
+import { parseDoc, plainOf, plainRuns, readText, hashText, blockKey, TEXT_TYPES } from "./doc-md.js";
 import { draftStore } from "./comment-drafts.js";
 import { sendBox, sendsOnEnter } from "./send-box.js";
 import { mentionBox, mentionHtml } from "./mentions.js";
@@ -16,7 +16,7 @@ import { isArt, isWhole } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport } from "./doc-send.js";
 import { acceptSwap, anchorCell, anchorTable } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan, ofTable } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan, ofTable, lcs } from "./doc-edits.js";
 import { rowCells, colCells } from "./doc-table-edits.js";
 
 const enc = encodeURIComponent;
@@ -496,7 +496,7 @@ export function initDocSide(ctx) {
         const more = k && S.active?.id === t.id && myMessage(m) ? `<button type="button" class="icon-btn mc-mmore" data-m="${esc(m.id)}" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>` : "";
         const body = ed
           ? `<div class="mc-editing"><textarea class="mc-edit" rows="2" aria-label="Edit comment"></textarea><div class="mc-foot"><span class="grow"></span><button type="button" class="btn ghost sm mc-cancel">Cancel</button><button type="button" class="btn primary sm mc-save">Save</button></div></div>`
-          : `<div class="mc-text">${words(m.text)}${m.editedAt ? '<span class="mc-edited"> (edited)</span>' : ""}</div>`;
+          : `<div class="mc-text">${words(m.text)}${m.editedAt ? '<span class="mc-edited"> (edited)</span>' : ""}</div>${m.undone ? `<div class="mc-undone">${esc(nameOf({ name: m.undone.by, kind: "person" }) === "You" ? "You undid this change" : `${m.undone.by} undid this change`)}</div>` : ""}`;
         return `<div class="mc-msg${k ? " reply" : ""}" data-m="${esc(m.id)}">${k ? `<div class="mc-head mc-who">${who(m.author, m.at, m.waiting)}<span class="grow"></span>${more}</div>` : ""}${body}</div>`;
       }).join("")}
       ${S.active?.id === t.id ? `<div class="mc-reply"><textarea rows="1" placeholder="Reply" aria-label="Reply"></textarea><button type="button" class="c-send" aria-label="Send">${icon("send", 14)}</button></div>` : ""}`;
@@ -1509,13 +1509,18 @@ export function initDocSide(ctx) {
       const box = document.createElement("div");
       box.innerHTML = html;
       const els = [...box.children];
+      // A part not in today's doc as it is shown (a paragraph, a list, a table, a picture): Put back, there.
+      const today = tab.id === ctx.tab() && ctx.canName?.() !== false ? new Set(E.blocks.map(blockKey)) : null;
+      const putBtn = (el, b, k, was) => { if (today && !today.has(blockKey(b)) && b.type !== "pending" && b.type !== "toc") el.insertAdjacentHTML("beforeend", `<button type="button" class="vb-put" data-vk="${k}"${was ? ' data-was="1"' : ""} title="Put this back in today's doc, where it was">Put back</button>`); };
       if (els.length === blocks.length) {
         ops.forEach((o, k) => {
+          putBtn(els[k], o.block, k, false);
           if (o.op !== "chg") return;
           if (!markWords(els[k], o.words)) {
             const was = document.createElement("div");
             was.innerHTML = E.renderStatic([o.was], () => "v-del");
             els[k].classList.replace("v-chg", "v-add");
+            for (const el of was.children) putBtn(el, o.was, k, true);
             els[k].before(...was.children);
           }
         });
@@ -1525,6 +1530,7 @@ export function initDocSide(ctx) {
       const summary = !older ? "The first version" : other ? `From ${verLabel(from)} to ${verLabel(to)}: ${saidOf(n).toLowerCase()}` : `${saidOf(n)} since the version before`;
       ctx.openVersion({
         v, tab, html, summary, label: verLabel(v),
+        putBack: (k, was) => putBack(blocks, was ? ops[k].was : blocks[k]),
         compare: { value: against || "", list: P.versions, labelOf: verLabel, pick: (to) => showVersion(v, to || null) },
         name: !ctx.canName?.() ? null : async () => { const r = await nameVersion(v); if (r) showVersion(v, against); },
         restore: v.current ? null : async () => {
@@ -1533,6 +1539,53 @@ export function initDocSide(ctx) {
         },
       });
     } catch (er) { toast(er.message, { error: true }); }
+  }
+
+  // ---------- a part of an older version, put back
+
+  const LIST = ["bullet", "number", "check"];
+  const copyOf = (b) => { const c = structuredClone(b); delete c.id; return c; };
+  const kindSaid = (list) => (list.length > 1 && LIST.includes(list[0].type) ? "The list" : list[0].type === "table" ? "The table" : list[0].type === "image" ? "The picture" : isArt(list[0]) ? `The ${list[0].type}` : LIST.includes(list[0].type) ? "The line" : /^h[1-6]$/.test(list[0].type) ? "The heading" : "The paragraph");
+  // Where block b of an older version (shown as the blocks V) goes in today's doc: over the line it became since, else
+  // after the line that came before it then (at the top when none did). A list item brings its whole list, the items
+  // not in today's doc. {list, at} or {list, over}; null when it is there already.
+  function putBackPlan(V, b) {
+    const T = E.blocks, keys = new Set(T.map(blockKey));
+    let k = V.indexOf(b), from = k, to = k;
+    if (k < 0) { V = [b]; k = from = to = 0; }
+    if (LIST.includes(b.type)) { while (from > 0 && LIST.includes(V[from - 1].type)) from--; while (to < V.length - 1 && LIST.includes(V[to + 1].type)) to++; }
+    const part = V.slice(from, to + 1).filter((x) => !keys.has(blockKey(x)));
+    if (!part.length) return null;
+    const textOf = (x) => (Array.isArray(x.inl) && TEXT_TYPES.includes(x.type) && !isArt(x) ? readText(x.inl) : null);
+    // Each block of the version that is in today's doc, the same or changed since: where it is today.
+    const vt = new Map(lcs(V.map(blockKey), T.map(blockKey)));
+    for (const o of pairBlocks(diffBlocks(V, T), textOf)) if (o.op === "chg") vt.set(V.indexOf(o.was), T.indexOf(o.block));
+    if (part.length === 1 && vt.has(V.indexOf(part[0]))) return { list: [copyOf(part[0])], over: T[vt.get(V.indexOf(part[0]))].id };
+    // After the nearest line before it that is still there; past the new lines that stand where the lines between were.
+    const start = V.indexOf(part[0]);
+    let vi = start - 1;
+    while (vi >= 0 && !vt.has(vi)) vi--;
+    const ti = vi >= 0 ? vt.get(vi) : -1, mapped = new Set(vt.values());
+    let fresh = 0;
+    while (ti + 1 + fresh < T.length && !mapped.has(ti + 1 + fresh)) fresh++;
+    return { list: part.map(copyOf), at: ti + 1 + Math.min(start - 1 - vi, fresh) };
+  }
+  // Put back: today's doc again, the part in it, one Undo (⌘Z, or on the line).
+  function putBack(V, b) {
+    const plan = putBackPlan(V, b);
+    if (!plan) { toast("That is in today's doc already"); return; }
+    S.panel.open = null;
+    ctx.closeVersion();
+    renderHistory();
+    if (E.readOnly) { toast("Viewing. Choose Edit to put it back"); return; }
+    if (E.held("put it back")) return;
+    const first = E.putBlocks(plan.list, plan);
+    if (!first) { toast("Couldn't put it back: the doc changed. Look at the version again"); return; }
+    const el = E.els.get(first);
+    el?.scrollIntoView({ block: "center" });
+    el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1200);
+    const back = E.undoOnly();
+    toast(`${kindSaid(plan.list)} is back where it was`, { action: { label: "Undo", onClick: () => { if (!back()) toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
   }
 
   // ---------- export

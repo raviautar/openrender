@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Docs: in an older version, each paragraph, list, table or picture that isn't in today's doc has Put back: it goes where it was (over the line it became since, else after the line before it then), the rest of today's doc as it is, and one ⌘Z or the Undo on its line takes it out again.
+- Docs: when you undo an agent's change, its answer in the comment on those words says "You undid this change", and an agent reading the comments is told the same, instead of it still reading as done.
 - Docs: a deleted tab comes back with ⌘Z and with Undo on the line that says it went, in its place in the list, with its words, comments and suggestions; also one deleted by an agent or in another window, whose line names who. Deleting a tab asks nothing first any more.
 - Docs: a suggestion on a table is one cell's words, or one row or column put in or taken out, shown there in the table, never the whole table taken out and put in again. An agent's three suggestions on three rows stand side by side and each is kept or left on its own; a Word file back with changes in a table brings each cell's change as a suggestion by who made it, and a cell's suggestion goes out to Word as a tracked change in that cell.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
