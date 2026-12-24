@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePicks, PickBox, PickBar, SureButton } from "../renders/pick-bar";
 import { eachOf, postFor, said, many, afterGood } from "../renders/picks.mjs";
 import "../renders/list.css";
@@ -13,13 +13,31 @@ const KIND_LABEL: Record<string, string> = {
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { day: "numeric", month: "short" });   // "Dec 18", as on every other date in OpenRender
 const named = (r: Trashed) => (r.title ? `“${r.title}”` : `the ${(KIND_LABEL[r.type] || "render").toLowerCase()}`);
 
+// Deleting for good waits this long with Undo on the line, as on a local OpenRender (viewer/home.js purgeMany).
+const LEAVING_MS = 10000;
+const purgeBody = (x: Trashed) => JSON.stringify({ deletedAt: x.deletedAt });
+
 // The hosted trash: bring a render back, or delete it for good (a second press, so one slip can't do it).
 export function TrashList({ initial }: { initial: Trashed[] }) {
   const [items, setItems] = useState(initial);
   const [local, setLocal] = useState(false);
   useEffect(() => setLocal(true), []);
   const [busy, setBusy] = useState<string[]>([]);   // every row with an answer still to come
-  const [note, setNote] = useState<{ text: string; href?: string; link?: string; error?: boolean; undo?: Trashed[] } | null>(null);
+  const [note, setNote] = useState<{ text: string; href?: string; link?: string; error?: boolean; undo?: Trashed[]; undoLeaving?: boolean } | null>(null);
+  // For good: gone from the list at once, from the site only after a few seconds in which the line can undo it. Leaving
+  // the page meanwhile deletes them then, as locally.
+  const leaving = useRef(new Map<string, Trashed>());
+  const leavingAll = useRef(false);
+  const leavingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    const away = () => {
+      for (const x of leaving.current.values()) fetch(`/api/renders/${encodeURIComponent(x.id)}/purge`, { method: "POST", keepalive: true, headers: { accept: "application/json", "content-type": "application/json" }, body: purgeBody(x) }).catch(() => {});
+      leaving.current.clear();
+    };
+    addEventListener("pagehide", away);
+    // (a link within the site leaves the page without a pagehide)
+    return () => { removeEventListener("pagehide", away); if (leavingTimer.current) clearTimeout(leavingTimer.current); away(); };
+  }, []);
   const picks = usePicks(items.map((r) => r.id));
   const [batching, setBatching] = useState(false);
 
@@ -28,7 +46,8 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   async function again(): Promise<string[] | null> {
     const fresh = await fetch("/api/trash").then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!Array.isArray(fresh)) return null;
-    setItems(fresh.map((x: Trashed & { trashId?: string }) => ({ id: x.id, type: x.type, title: x.title, deletedAt: x.deletedAt, goesAt: x.goesAt })));
+    // (those waiting their few seconds to go for good stay out of the list)
+    setItems(fresh.filter((x: { id: string }) => !leaving.current.has(x.id)).map((x: Trashed & { trashId?: string }) => ({ id: x.id, type: x.type, title: x.title, deletedAt: x.deletedAt, goesAt: x.goesAt })));
     return fresh.map((x: { id: string }) => x.id);
   }
 
@@ -37,17 +56,10 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   // said after is read from the Trash again: exactly which are gone, which are still there, and what came in meanwhile.
   async function runAll(list: Trashed[], what: "restore" | "purge", { all = false } = {}) {
     if (!list.length || batching) return;
+    if (what === "purge") { leave(list, { all }); return; }
     setBatching(true);
     picks.clear();
-    const r = await eachOf(list, (x) => postFor(x.id, what, fetch, what === "purge" ? { deletedAt: x.deletedAt } : null));
-    if (what === "purge") {
-      const now = await again();
-      if (!now) setItems((left) => left.filter((x) => !r.done.some((d) => d.item.id === x.id)));
-      const o = afterGood(list, now, r, { all });
-      setNote({ text: o.text, error: o.error });
-      setBatching(false);
-      return;
-    }
+    const r = await eachOf(list, (x) => postFor(x.id, what, fetch, null));
     // Gone already (restored or deleted somewhere else) counts as done here: it isn't in the Trash either way.
     const out = new Set([...r.done.map((x) => x.item.id), ...r.failed.filter((x) => (x.error as { gone?: boolean })?.gone).map((x) => x.item.id)]);
     setItems((all) => all.filter((x) => !out.has(x.id)));
@@ -56,6 +68,40 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     setNote(what === "restore" && !o.error
       ? (back.length === 1 ? { text: `Restored ${named(back[0])}.`, href: `/a/${encodeURIComponent(back[0].id)}` } : { text: o.text, href: "/renders", link: "See your renders", undo: back })
       : { text: o.text, error: o.error });
+    setBatching(false);
+  }
+
+  // Deleted for good, after the few seconds with Undo.
+  function leave(list: Trashed[], { all = false } = {}) {
+    picks.clear();
+    for (const x of list) leaving.current.set(x.id, x);
+    leavingAll.current ||= all;
+    setItems((left) => left.filter((x) => !leaving.current.has(x.id)));
+    const one = list.length === 1;
+    setNote({ text: `${all ? `Emptying the Trash: ${one ? named(list[0]) : `${list.length} renders`}` : `Deleting ${one ? named(list[0]) : `${list.length} renders`} for good`} in a few seconds. Leaving this page deletes ${one ? "it" : "them"} at once.`, undoLeaving: true });
+    if (leavingTimer.current) clearTimeout(leavingTimer.current);
+    leavingTimer.current = setTimeout(goForGood, LEAVING_MS);
+  }
+  async function undoLeaving() {
+    if (leavingTimer.current) clearTimeout(leavingTimer.current);
+    const back = [...leaving.current.values()];
+    leaving.current.clear();
+    leavingAll.current = false;
+    if (!back.length) { setNote({ text: "Too late: it was deleted for good a moment ago", error: true }); return; }
+    if (!(await again())) setItems((left) => [...back.filter((x) => !left.some((y) => y.id === x.id)), ...left]);
+    setNote({ text: back.length === 1 ? `${named(back[0])} is back in the Trash` : `The ${back.length} renders are back in the Trash` });
+  }
+  // The few seconds are up: what is still waiting goes for good; what is said comes from the Trash read again.
+  async function goForGood() {
+    const list = [...leaving.current.values()], all = leavingAll.current;
+    leaving.current.clear();
+    leavingAll.current = false;
+    if (!list.length) return;
+    setBatching(true);
+    const r = await eachOf(list, (x) => postFor(x.id, "purge", fetch, { deletedAt: x.deletedAt }));
+    const now = await again();
+    const o = afterGood(list, now, r, { all });
+    setNote({ text: o.text, error: o.error });
     setBatching(false);
   }
 
@@ -71,35 +117,22 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     setBatching(false);
   }
 
+  // Delete for good waits its few seconds with Undo (leave); a restore is at once.
   async function act(r: Trashed, what: "restore" | "purge") {
     if (busy.includes(r.id)) return;
+    if (what === "purge") { leave([r]); return; }
     setBusy((ids) => [...ids, r.id]);
-    const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/${what}`, what === "purge"
-      ? { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ deletedAt: r.deletedAt }) }
-      : { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
+    const res = await fetch(`/api/renders/${encodeURIComponent(r.id)}/restore`, { method: "POST", headers: { accept: "application/json" } }).catch(() => null);
     setBusy((ids) => ids.filter((x) => x !== r.id));
-    // For good: what is true now comes from the Trash read again (put back in since: it stays; an answer lost on the
-    // way: it may be gone all the same).
-    if (what === "purge" && (res?.status === 404 || !res?.ok)) {
-      const now = await again();
-      const o = afterGood([r], now, res?.ok ? { done: [{ item: r, value: null }], failed: [] } : { done: [], failed: [{ item: r, error: res?.status === 404 ? Object.assign(new Error("it was put back in the Trash or restored meanwhile"), { gone: true }) : new Error("the site couldn't do it just now") }] });
-      setNote({ text: o.text, error: o.error });
-      return;
-    }
     // Restored or deleted somewhere else meanwhile (another tab, its time was up): it isn't here any more.
     if (res?.status === 404) {
       setItems((list) => list.filter((x) => x.id !== r.id));
       setNote({ text: `Not in the Trash any more: ${named(r)} was restored or deleted somewhere else.`, href: "/renders", link: "See your renders" });
       return;
     }
-    if (!res?.ok) {
-      setNote({ text: what === "restore" ? "Couldn't restore it just now. Try again." : "Couldn't delete it just now. Try again.", error: true });
-      return;
-    }
+    if (!res?.ok) { setNote({ text: "Couldn't restore it just now. Try again.", error: true }); return; }
     setItems((list) => list.filter((x) => x.id !== r.id));
-    setNote(what === "restore"
-      ? { text: `Restored ${named(r)}.`, href: `/a/${encodeURIComponent(r.id)}` }
-      : { text: `Deleted ${named(r)} for good` });
+    setNote({ text: `Restored ${named(r)}.`, href: `/a/${encodeURIComponent(r.id)}` });
   }
 
   return (
@@ -114,6 +147,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
         <p className={note.error ? "app-error" : "app-note"} role={note.error ? "alert" : "status"}>
           {note.text}{note.href && <> <a href={note.href} className="app-side-link">{note.link || "Open it"}</a></>}
           {note.undo && <> <button type="button" className="app-link" disabled={batching} onClick={undoRestore}>Undo</button></>}
+          {note.undoLeaving && <> <button type="button" className="app-link" onClick={undoLeaving}>Undo</button></>}
         </p>
       )}
       {items.length === 0 ? (

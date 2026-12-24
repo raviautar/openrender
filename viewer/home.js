@@ -225,7 +225,7 @@ function renderResults() {
   if (asking && list.length && S.found?.day) {
     const day = document.createElement("p");
     day.className = "found-rest found-near found-day";
-    const on = /^(today|yesterday)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
+    const on = /^(today|yesterday|last week|this week)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
     day.textContent = S.found.results?.[0]?.day ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`;
     box.prepend(day);
   }
@@ -1094,7 +1094,7 @@ async function purgeMany(list, { all = false } = {}) {
     refresh();
   };
   leavingAll ||= all;
-  toast(all ? `Emptying the Trash: ${one ? `“${list[0].title}”` : `${list.length} renders`}…` : `Deleting ${one ? `“${list[0].title}”` : `${list.length} renders`}…`, { ms: Math.max(leavingMs(), 1), action: { label: "Undo", onClick: undo } });
+  toast(`${all ? `Emptying the Trash: ${one ? `“${list[0].title}”` : `${list.length} renders`}` : `Deleting ${one ? `“${list[0].title}”` : `${list.length} renders`} for good`} in a few seconds. Leaving this page deletes ${one ? "it" : "them"} at once.`, { ms: Math.max(leavingMs(), 1), action: { label: "Undo", onClick: undo } });
   clearTimeout(leavingTimer);
   leavingTimer = setTimeout(goForGood, leavingMs());
 }
