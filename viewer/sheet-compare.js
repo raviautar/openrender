@@ -194,11 +194,14 @@ function gaps(only, other2this, kind) {
   const out = new Map();
   if (!only.length) return out;
   const known = [...other2this.entries()].sort((x, y) => x[0] - y[0]);
+  // past the last line both have: after this side's last one (worked out once; a spread of 125,000 lines throws)
+  let end = 0;
+  for (const k of known) if (k[1] + 1 > end) end = k[1] + 1;
   for (const x of only) {
     // the next line of the other side that is on this side too
     let lo = 0, hi = known.length;
     while (lo < hi) { const m = (lo + hi) >> 1; if (known[m][0] < x) lo = m + 1; else hi = m; }
-    const at = lo < known.length ? known[lo][1] : (known.length ? Math.max(...known.map((k) => k[1])) + 1 : 0);
+    const at = lo < known.length ? known[lo][1] : end;
     const g = out.get(at) || out.set(at, { kind, n: 0 }).get(at);
     g.n++;
   }
