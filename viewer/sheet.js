@@ -1341,11 +1341,14 @@ export async function startSheet(A, ctx) {
   X.afterTyped = afterTyped;
 
   // Text typed with a line break (Alt+Enter) wraps, in a row high enough for its lines when nobody sized that, as in Excel.
+  // A row it made higher goes back down when its lines go, as in Sheets; one somebody sized stays.
   function showLines(S, r, c) {
-    const a = addr(r, c), cell = S.cells[a];
-    if (typeof cell?.v !== "string" || !cell.v.includes("\n") || cell.s?.wrap) return;
-    applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
-    if (S.rows?.[r + 1]?.h == null) applyMore([{ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }]);
+    const a = addr(r, c), cell = S.cells[a], row = S.rows?.[r + 1];
+    if (typeof cell?.v === "string" && cell.v.includes("\n") && !cell.s?.wrap) applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
+    if (row?.h != null && !row.fit) return;
+    const h = grid.fitHeight(r);
+    if (h === (row?.h ?? grid.rowH(r))) return;
+    applyMore([{ op: "rows.resize", at: r + 1, size: h > DEFAULT_H ? h : null, ...(h > DEFAULT_H ? { fit: true } : {}) }]);
   }
 
   // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
@@ -1517,7 +1520,7 @@ export async function startSheet(A, ctx) {
     if (h.area === "leftout") { toLeftOut(h.r, h.c); return; }
     if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
     // the selection's edge: its cells go where it is dropped
-    if (h.area === "selEdge" && !G.readOnly && !e.shiftKey && !add) { const src = G.fillHandle(); if (src) { drag = { kind: "move", src, p0: h.place ?? 0, c0: h.c }; focusSink(); return; } }
+    if (h.edge && e.button === 0 && !G.readOnly && !e.shiftKey && !add && e.pointerType !== "touch") { const src = G.fillHandle(); if (src) { drag = { kind: "move", src, p0: h.place ?? 0, c0: h.c, at: { r: h.r, c: h.c } }; focusSink(); return; } }
     if (h.area === "fill" && !G.readOnly) {
       // a double-click on the handle fills down as far as the column beside it goes, as in Sheets and Excel
       const twice = e.pointerType !== "touch" && e.timeStamp - lastFill < 400;
@@ -1598,7 +1601,7 @@ export async function startSheet(A, ctx) {
     if (!drag && e.pointerType === "touch") return;
     const h = grid.hit(e.clientX, e.clientY);
     if (!drag) {
-      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "selEdge" && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
+      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "cell" && h.edge && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
       errTip(h, e);
       return;
@@ -1737,7 +1740,8 @@ export async function startSheet(A, ctx) {
     if (!drag) return;
     const d = drag;
     drag = null;
-    if (d.kind === "move") { const t = G.fillTo; G.fillTo = null; grid.schedule(); if (t) moveCells(d.src, t); return; }
+    // not moved: a click on the cell there, as anywhere else
+    if (d.kind === "move") { const t = G.fillTo; G.fillTo = null; grid.schedule(); if (t) moveCells(d.src, t); else setSel(d.at.r, d.at.c); return; }
     if (d.kind === "fill") {
       const t = G.fillTo;
       G.fillTo = null;

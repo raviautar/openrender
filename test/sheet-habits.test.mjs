@@ -189,3 +189,34 @@ test("a cell dragged by its edge moves there, and a formula that reads it follow
     assert.equal($(".sx-name").value, "E5");
   } finally { await p.stop(); }
 });
+
+test("a row that grew for two lines typed in it goes back down when they are one again; a row sized by hand stays", async () => {
+  const p = await openSheet([{ op: "rows.resize", at: 5, size: 60 }]);
+  try {
+    const typeAt = (cell, text) => { go(cell); key(sink(), text[0]); $(".sx-editor textarea").value = text; key($(".sx-editor textarea"), "Enter"); };
+    typeAt("E1", "line one\nline two");
+    const tall = X().G.sheet().rows?.["1"];
+    assert.ok(tall?.h > 23 && tall.fit, JSON.stringify(tall));
+    typeAt("E1", "one line");
+    assert.equal(X().G.sheet().rows?.["1"], undefined, "back to the default height");
+    typeAt("E5", "short");
+    assert.equal(X().G.sheet().rows["5"].h, 60, "sized by hand: stays");
+    await until(async () => { const r = await (await fetch(p.url + p.at)).json().catch(() => null); return true; }).catch(() => {});
+  } finally { await p.stop(); }
+});
+
+test("a click on the edge of the selected cell picks the cell under the pointer, and a right-click there opens the cell's menu", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "E2", values: [[3]] }]);
+  try {
+    const sc = $(".sg-scroll"), mouse = (x, y, t) => ({ pointerType: "mouse", pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: y, offsetX: x, offsetY: y, timeStamp: t, target: sc, preventDefault() {}, stopPropagation() {} });
+    sc.scrollLeft = sc.scrollTop = 0;
+    go("E2");
+    const x = HW + 5 * 92 + 2, mid = HH + 23 + 10;          // just inside F2, on E2's right edge
+    sc.dispatchEvent({ type: "pointerdown", ...mouse(x, mid, 1000) });
+    fire("pointerup", mouse(x, mid, 1050));
+    assert.equal($(".sx-name").value, "F2");
+    go("E2");
+    click(sc, "contextmenu", { clientX: HW + 4 * 92 + 1, clientY: mid });
+    assert.ok(document.querySelector(".menu"), "the menu opens");
+  } finally { await p.stop(); }
+});

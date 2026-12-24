@@ -191,11 +191,12 @@ export function createGrid(G, stage) {
     const fg = G.fillHandle?.(), fb = fg && placeRaw(fg), fh = fb && { x: fb.x + fb.w - 1, y: fb.y + fb.h - 1 };
     const reach = finger ? 16 : 5;
     if (fh && Math.abs(vx - fh.x) <= reach && Math.abs(vy - fh.y) <= reach) return { ...out, area: "fill", r, c, place: p };
-    // the selection's edge: a drag from there moves its cells (as in Sheets and Excel); not for a finger, whose drag scrolls
+    // the selection's edge (a cell still, for a click or the menu): a drag from there moves its cells (as in Sheets and
+    // Excel); not for a finger, whose drag scrolls
     if (fb && !finger) {
       const inX = vx >= fb.x - 3 && vx <= fb.x + fb.w + 3, inY = vy >= fb.y - 3 && vy <= fb.y + fb.h + 3;
       const nearX = Math.abs(vx - fb.x) <= 3 || Math.abs(vx - (fb.x + fb.w)) <= 3, nearY = Math.abs(vy - fb.y) <= 3 || Math.abs(vy - (fb.y + fb.h)) <= 3;
-      if ((nearX && inY) || (nearY && inX)) return { ...out, area: "selEdge", r, c, place: p };
+      if ((nearX && inY) || (nearY && inX)) return { ...out, area: "cell", edge: true, r, c, place: p };
     }
     // the ring of a total that leaves something out (its top left)
     if (G.engine.leftOutKnown?.(G.sid, r, c)) {
@@ -800,7 +801,8 @@ export function createGrid(G, stage) {
       ctx.font = fontOf(cell.s);
       const c = L.colX.length && colName ? (() => { let n = 0; for (const ch of p[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; })() : 0;
       const lines = wrapLines(G.engine.show(G.sid, r, c).text, colW(c) - 10).length;
-      h = Math.max(h, Math.ceil(lines * ((Number(cell.s.size) || 10) * 4 / 3) * 1.3 + 8));
+      // one line fits the row as it is (a bigger letter excepted)
+      if (lines > 1 || Number(cell.s.size) > 10) h = Math.max(h, Math.ceil(lines * ((Number(cell.s.size) || 10) * 4 / 3) * 1.3 + 8));
     }
     return h;
   }
