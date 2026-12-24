@@ -487,6 +487,16 @@ export function createGrid(G, stage) {
     }
     return out;
   }
+  // A rule's formula for a cell, worked out once a paint: the fill and the words' colour both asked for it, so a formula
+  // of one's own reading a whole column (=COUNTIF($B$1:$B$100000,$B1)>1 over 200,000 cells) took twice its time, a second
+  // a scroll.
+  function onePaint(cfs, t, r, c) {
+    const memo = cfs.memo || (cfs.memo = new Map()), k = `${r},${c}\u0000${t}`;
+    if (memo.has(k)) return memo.get(k);
+    const v = G.engine.evalText(t, G.sid, r, c);
+    memo.set(k, v);
+    return v;
+  }
   function cfOf(cfs, r, c) {
     let out = null;
     for (const f of cfs) {
@@ -499,7 +509,7 @@ export function createGrid(G, stage) {
         out = { fill: mix((v - f.lo) / (f.hi - f.lo)) };
         continue;
       }
-      const ok = ruleHolds(rule, v, r, c, { evalAt: (t, rr, cc) => G.engine.evalText(t, G.sid, rr, cc), text: () => G.engine.show(G.sid, r, c).text });
+      const ok = ruleHolds(rule, v, r, c, { evalAt: (t, rr, cc) => onePaint(cfs, t, rr, cc), text: () => G.engine.show(G.sid, r, c).text });
       if (ok) { const look = ruleLook(rule); out = { fill: look.fill || out?.fill || null, color: look.color }; }
     }
     return out;

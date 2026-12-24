@@ -544,6 +544,23 @@ export async function startDoc(A, ctx) {
     if (cell || row.length) { row.push(cell); rows.push(row); }
     return rows.filter((r) => r.some((x) => x.trim()));
   }
+  // Pictures at an address elsewhere in a dropped .md or .txt don't stay, as on a pasted web page: the doc would load them
+  // from there each time anybody opens it. {list, away: how many went}.
+  function homeOnly(list) {
+    let away = 0;
+    const far = (src) => /^\s*(https?:)?\/\//i.test(String(src || ""));
+    const runs = (inl) => (inl || []).filter((r) => !(r.atom === "img" && far(r.src) && ++away));
+    const out = [];
+    for (const b of list) {
+      if (b.type === "image" && far(b.src)) { away++; continue; }
+      const was = away;
+      if (b.inl) b.inl = runs(b.inl);
+      if (b.rows) b.rows = b.rows.map((r) => r.map(runs));
+      if (away !== was) { b.raw = null; b.dirty = true; }
+      out.push(b);
+    }
+    return { list: out, away };
+  }
   async function dropIn(files, x, y) {
     if (E.readOnly) { toast(D.version ? "Go back to the current version to add files" : D.mode === "view" ? "Viewing. Choose Edit to add files" : "Read-only. Duplicate to edit."); return; }
     if (D.mode === "suggest") { toast("Switch to Editing to add files"); return; }
@@ -570,11 +587,11 @@ export async function startDoc(A, ctx) {
         continue;
       }
       if (/^(md|markdown|txt|text)$/.test(k)) {
-        const list = parseDoc((await f.text()).replace(/^\uFEFF/, ""));
+        const { list, away } = homeOnly(parseDoc((await f.text()).replace(/^\uFEFF/, "")));
         if (!list.length) { toast(`${f.name} has no words to bring in`); continue; }
         atSpot(spot);
         E.insertBlocks(list);
-        toast(`${f.name}: its words put in.`, { ms: 6000, action: undoAction() });
+        toast(`${f.name}: its words put in${away ? `; ${away === 1 ? "a picture" : `${away} pictures`} at another address left out (save ${away === 1 ? "it" : "one"} and drop it here)` : ""}.`, { ms: 8000, action: undoAction() });
         continue;
       }
       no.push(f.name);

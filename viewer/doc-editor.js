@@ -68,8 +68,17 @@ export function createEditor(root, opts = {}) {
   }
   setRole();
   const assetUrl = opts.assetUrl || ((s) => s);
-  const byId = (id) => E.blocks.find((b) => b.id === id) || null;
-  const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
+  // A block by its id, and where it is: where it was last time, checked, else the list is read again (a find per call
+  // over a doc of 70,000 lines, once per line drawn, held a reopened doc for most of a minute).
+  let at = new Map(), atOf = null;
+  const indexOf = (id) => {
+    const i = at.get(id), list = E.blocks;
+    if (i != null && atOf === list && list[i]?.id === id) return i;
+    at = new Map(); atOf = list;
+    for (let k = 0; k < list.length; k++) if (!at.has(list[k].id)) at.set(list[k].id, k);      // (the first, as find gave)
+    return at.get(id) ?? -1;
+  };
+  const byId = (id) => { const i = indexOf(id); return i < 0 ? null : E.blocks[i]; };
   const dirty = (b) => { b.raw = null; b.dirty = true; };
   // After a command (a paste, a style, a new block) its result is where the next Undo step starts, so words typed
   // next undo on their own and the command undoes as a step of its own.
@@ -1643,7 +1652,13 @@ export function createEditor(root, opts = {}) {
   // While the caret is in the table they hold still; they are worked out again when it leaves.
   const heldCols = new Map();          // table block id -> the widths it shows ("" when it sizes itself)
   // (the page's width in letters of a cell, about 7.6 px each: some 84 on a computer, 45 on a phone)
-  const pageCh = () => Math.max(30, Math.min(140, (root.clientWidth || 640) / 7.6));
+  // (read once a task: each table drawn read the page's width afresh, a layout of the whole doc each time, so a web page
+  // pasted with 2,000 tables held the page for minutes)
+  let chNow = null;
+  const pageCh = () => {
+    if (chNow == null) { chNow = Math.max(30, Math.min(140, (root.clientWidth || 640) / 7.6)); queueMicrotask(() => { chNow = null; }); }
+    return chNow;
+  };
   function colWidths(b, n) {
     const PAGE_CH = pageCh();
     const want = [], least = [];
