@@ -1928,6 +1928,15 @@ export function createEditor(root, opts = {}) {
     return out;
   }
 
+  // The selection as Markdown, as a copy gives it (for Ask agent).
+  function selMarkdown(sel = getSel()) {
+    if (!sel || sel.collapsed) return "";
+    const s = trimSel(sel)?.sel || sel, frag = withoutPending(fragment(s));
+    if (!frag.length) return "";
+    const single = frag.length === 1 && (frag[0].type === "p" || (s.a.bid === s.f.bid && isText(frag[0])));
+    return (single ? serializeInline(frag[0].inl || []) : serializeDoc(frag)).trim();
+  }
+
   root.addEventListener("copy", (e) => onCopy(e, false));
   root.addEventListener("cut", (e) => onCopy(e, true));
   function onCopy(e, cut) {
@@ -2376,7 +2385,7 @@ export function createEditor(root, opts = {}) {
     markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, sealTyping, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
-    selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
+    selectedBlocks, selMarkdown, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
   };

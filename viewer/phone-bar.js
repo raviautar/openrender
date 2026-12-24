@@ -61,7 +61,6 @@ export function initPhoneBar({ win = window, doc = document, sheet = false, hist
       top.insertBefore(more, place.more?.parentNode === top ? place.more : null);
       place.pages.insertBefore(pages, place.pages.firstChild);
     }
-    setMenuExtras(on ? (anchor) => (anchor?.id === "more-btn" ? foldedItems(doc, history()) : null) : null);
   }
   // On a kind with pages a tap on the name shows them (renaming is under ···).
   name.addEventListener("click", (e) => {
@@ -72,5 +71,13 @@ export function initPhoneBar({ win = window, doc = document, sheet = false, hist
   }, true);
   q.addEventListener?.("change", apply);
   apply();
+  // On a phone the folded buttons; in any window too narrow for the search button (a phone held with a mouse, a
+  // narrow window: artifact.css hides it), still Search every render, first under ···
+  setMenuExtras((anchor) => {
+    if (anchor?.id !== "more-btn") return null;
+    if (root.classList.contains("one-bar")) return foldedItems(doc, history());
+    const jump = doc.querySelector("#jump-btn");
+    return jump && !jump.hidden && !jump.getClientRects().length ? [{ label: "Search every render", icon: "search", onSelect: () => jump.click() }] : null;
+  });
   return { apply };
 }

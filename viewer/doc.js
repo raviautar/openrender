@@ -20,6 +20,7 @@ import { initBeside } from "./doc-beside.js";
 import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
+import { askText } from "./doc-ask.js";
 import { K } from "./keys.js";
 import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
@@ -995,13 +996,9 @@ export async function startDoc(A, ctx) {
   // ---------- asking the agent
 
   function askAgent() {
-    const sel = E.getSel();
-    let text = `About this doc${D.info.tabs.length > 1 ? `, tab “${D.info.tabs.find((t) => t.id === D.tab)?.title}”` : ""}: `;
-    if (sel && !sel.collapsed && sel.a.bid === sel.f.bid) {
-      const words = plainOf(E.byId(sel.a.bid)).slice(sel.a.off, sel.f.off).trim();
-      if (words) text = `About “${words.length > 80 ? words.slice(0, 80) + "…" : words}”: `;
-    }
-    ctx.chat()?.open(text);
+    const sel = E.getSel() || E.lastSel;
+    const tab = D.info.tabs.length > 1 ? D.info.tabs.find((t) => t.id === D.tab)?.title || "" : "";
+    ctx.chat()?.open(askText(sel && !sel.collapsed ? E.selMarkdown(sel) : "", tab));
   }
 
   // ---------- the first tab to show
