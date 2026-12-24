@@ -7,7 +7,9 @@ useBrowserHere();
 function asArtifacts(request: Request): Request {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/browser/")) return request;
-  url.pathname = "/api/artifacts/" + url.pathname.slice("/api/browser/".length);
+  const rest = url.pathname.slice("/api/browser/".length);
+  // (a render's picture for a link is under its page's address, /a/<id>/picture.jpg)
+  url.pathname = (/^[^/]+\/picture\.jpg$/.test(rest) ? "/a/" : "/api/artifacts/") + rest;
   return new Request(url, request);
 }
 
