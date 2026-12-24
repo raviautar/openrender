@@ -134,7 +134,7 @@ export const PRESENTING = (id) => `oa-presenting-${id}`;
 export function presentingAfterReload(id) {
   try { const v = JSON.parse(sessionStorage.getItem(PRESENTING(id)) || "null"); return v && typeof v.slide === "string" ? v : null; } catch { return null; }
 }
-export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {}, rejoin = false, talk = null }) {
+export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {}, rejoin = false, talk = null, rehearse = false }) {
   const after = saved && Promise.race([saved.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const list = shownOf(deck).length ? shownOf(deck) : deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === start));
@@ -388,7 +388,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   if (mode === "full" && canFullScreen()) root.requestFullscreen().catch(() => {});
   if (mode === "presenter" && rejoin) chan?.postMessage({ type: "back" });
   else if (mode === "presenter") {
-    const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
+    const win = window.open(`/viewer/presenter.html?id=${enc(id)}&slide=${enc(list[at]?.id || "")}${rehearse ? "&rehearse=1" : ""}`, `oa-presenter-${id}`, "popup,width=1100,height=720");
     if (!win || win.closed) {
       showNotes(true);
       const say = document.createElement("div");
@@ -549,5 +549,7 @@ export async function startPresenter() {
     app.querySelector(".pr-time").textContent = `${Math.floor(s / 3600) ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s / 60) % 60).padStart(Math.floor(s / 3600) ? 2 : 1, "0")}:${String(s % 60).padStart(2, "0")}`;
   }, 1000);
   render();
+  // Rehearse, from the deck's Present menu: the timing runs from the first slide shown.
+  if (q.get("rehearse") === "1") startRh();
   chan.postMessage({ type: "hello" });
 }

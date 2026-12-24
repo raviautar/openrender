@@ -130,6 +130,7 @@ export function isText(buf) {
 // Old versions, what agents changed and kept files: in the bucket, fetched only for a request that needs them.
 const HISTORY = /(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
 const ASIDE = /^\.kept\/|(^|\/)\.(versions|([a-z]+-)?history)\/(?!index\.json$)/;
+const SHEET_PULL = /^\/api\/artifacts\/[^/?]+\/sheet\/pull(\?|$)/;
 const READS_ASIDE = /\/(versions|v|history|changes)(\/|$|\?)|[?&](kept|restore|version|from)=/;
 // What a render is made of, big or small: without one of these the app would take it for empty and save that.
 const WRITTEN = /\.(json|md|html|css|js)$/;
@@ -1538,6 +1539,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
+    // What an address or a file says (POST sheet/pull, a page's Refresh or its timer): the address may take its 15 s and
+    // nothing is written, so only loading the render takes its turn; the reading runs beside the turns, and the person's
+    // edits of the sheet don't wait for the address. (Loaded within TMP_FRESH_MS, it isn't trimmed meanwhile.)
+    if (method === "POST" && SHEET_PULL.test(url)) {
+      const row = await serial(`${user.id}/${id}`, () => ensureLoaded(supabase, user, p, id, { full: true, light: false }));
+      if (!row) throw new HostError(404, `no artifact ${id}`, { gone: true });
+      return later(await runApp(p.app, method, url, headers, body));
+    }
     if (method === "POST" && /\/turn-into(\?|$)/.test(url)) {
       let mid = null;
       try { mid = JSON.parse(body?.toString() || "{}")?.mid; } catch {}

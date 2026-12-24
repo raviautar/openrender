@@ -309,7 +309,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     const node = m?.bySrc.get(pathKey(src));
     if (!node) { if (I.file === file) exit(); return; }
     await select(file, node.run);
-    if (edit && I.active && I.file === file) editText(undefined, false);
+    // (edit "end": the caret after its words, as a bullet put one level in has it)
+    if (edit && I.active && I.file === file) editText(edit === "end" ? { end: true } : undefined, false);
   }
 
   function exit() {
@@ -575,7 +576,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         el.classList.add("list");
         for (const [name, v] of [["Left", "left"], ["Centre", "center"], ["Right", "right"], ["Justify", "justify"]]) el.append(popItem(`${icon(alignIcon(v), 15)}${name}`, (c["text-align"] === v || (v === "left" && c["text-align"] === "start")), () => commit({ style: { "text-align": v } }, "Align")));
       }); break;
-      case "link": linkPop(anchor); break;
+      case "link": if (D.kind === "slides") more.linkPop(anchor); else linkPop(anchor); break;
       case "lock": commit({ attrs: { "data-oa-locked": I.node?.locked ? null : "" } }, I.node?.locked ? "Unlock" : "Lock", { lockToggle: true }); break;
       case "comment": comment(); break;
       case "panel": D.hooks.openPanel?.("properties"); break;
@@ -939,7 +940,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     else it.el.classList.add("inspect-softkeys");
     draw();
     emit();      // (the page can make room for it: a phone's deck brings the words up close)
-    const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : {};
+    const how = typeof initial === "string" ? { initial } : initial?.at ? { at: initial.at } : initial?.end ? { end: true } : {};
     // since false: the page opened it itself (a new bullet, a new row); the board types in what was pressed while it
     // was being made.
     const file = I.file;
@@ -1059,6 +1060,14 @@ export function initInspect(D, { readOnly = false } = {}) {
       const mdl = await model(file).catch(() => null);
       const node = mdl?.byRun.get(pathKey(m.path));
       if (node?.src && !node.made && !readOnly) await commitEdits(file, (text) => E.bulletAfter(text, node.src), "New bullet", { edit: true });
+      else D.stage.focus({ preventScroll: true });
+      return;
+    }
+    // Tab or Shift-Tab on a bullet: one level in or out, and typing goes on in it.
+    if (m.nav === "indent" || m.nav === "outdent") {
+      const mdl = await model(file).catch(() => null);
+      const node = mdl?.byRun.get(pathKey(m.path));
+      if (node?.src && !node.made && !readOnly) await commitEdits(file, (text) => E.bulletLevel(text, node.src, m.nav === "indent" ? 1 : -1), m.nav === "indent" ? "Indent" : "Outdent", { edit: "end" });
       else D.stage.focus({ preventScroll: true });
       return;
     }

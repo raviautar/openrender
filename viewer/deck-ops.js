@@ -14,8 +14,9 @@
 //   slide.update   {slide, notes?, notesFrom?, skip?, transition?, section?, layout?}       null clears one
 //   slide.html     {slide | file, html, base?}  the slide's whole file; with base (textHash of the text it was made
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
-//   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
-//                  from it; refused once the slide is anything but its layout
+//   slide.layout   {slide, layout, fresh?}      another layout for a slide: one nobody has written on is made again from it;
+//                  one with words has them put in their places in it, nothing lost (slide-layouts.js relayout); fresh
+//                  (an Undo's): only a slide nobody has written on
 //   slide.remove   {slide, base?}               its file goes too; base: as slide.html's
 //   slide.move     {slide, after? | before? | index?}
 //   section.add    {id?, name, slides?: [slide ids]}   a named section; the slides given (in a row) go in it
@@ -23,11 +24,12 @@
 //   section.remove {id}                         its slides stay, outside any section
 //   sections.set   {sections, assign: {slide id: section id | null}}   all of them at once
 //   deck.update    {size?, background?}         a new size moves and scales what is placed by position on every slide
+//   deck.theme     {css}                        the deck's theme.css (its fonts, colours and text styles), whole
 //
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, decorOf, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
+import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, decorOf, relayout, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
 import { checkNotesFrom } from "./slide-said.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
@@ -35,7 +37,7 @@ import { OpError, randomId } from "./canvas-ops.js";
 
 export { OpError };
 export const DECK_OPS = ["slide.add", "slide.update", "slide.html", "slide.layout", "slide.remove", "slide.move", "section.add", "section.update",
-  "section.remove", "sections.set", "deck.update"];
+  "section.remove", "sections.set", "deck.update", "deck.theme"];
 export const TRANSITIONS = ["none", "fade", "push", "magic"];
 export const SLIDE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.html$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -265,10 +267,18 @@ function applyOne(d, op, ctx, undo) {
     case "slide.layout": {
       const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
       if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
-      if (!was || (html != null && !untouched(html, was, decorOf(d, was)))) throw new Error("the slide is not empty any more");
+      // A slide with words in it: they go to their places in the new layout, nothing lost (relayout); Undo puts the
+      // file back as it was.
+      if (html != null && !(was && untouched(html, was, decorOf(d, was)))) {
+        if (op.fresh) throw new Error("the slide is not empty any more");
+        const now = relayout(html, l.id, { decor: decorOf(d, l.id), was: was ? decorOf(d, was) : null });
+        s.layout = l.id;
+        write.set(s.file, now);
+        return { id: s.id, file: s.file, ...(undo ? { undo: [{ op: "slide.html", slide: s.id, html, base: textHash(now) }] } : {}) };
+      }
       s.layout = l.id;
       write.set(s.file, layoutHtml(l.id, null, decorOf(d, l.id)));
-      return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was }] } : {}) };
+      return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was, fresh: true }] } : {}) };
     }
     case "slide.remove": {
       const i = slideIndex(d, op.slide);
@@ -326,6 +336,12 @@ function applyOne(d, op, ctx, undo) {
         if (sec == null || !ids.has(sec)) delete d.slides[i].section; else d.slides[i].section = sec;
       }
       return undo ? { undo: undoSections(was, d) } : null;
+    }
+    case "deck.theme": {
+      if (typeof op.css !== "string" || op.css.length > 200000) throw new Error("css is the deck's whole theme.css, at most 200 KB");
+      const was = text("theme.css");
+      write.set("theme.css", op.css);
+      return undo && was != null && was !== op.css ? { undo: [{ op: "deck.theme", css: was }] } : null;
     }
     case "deck.update": {
       if (op.size === undefined && op.background === undefined) throw new Error("deck.update takes size or background");

@@ -204,7 +204,7 @@ test("deck_ops: sections, many slides at once and an empty slide's layout", asyn
 test("deck_ops: guards and refusals", async () => {
   const { id, ids } = await deck(), fresh = connect("Other"), was = JSON.stringify(await deckOf(id));
   const no = (op, ...res) => refused("deck_ops", { id, ops: [{ op: "slide.update", slide: "1", skip: true }, op] }, /^Nothing was (done|written)/, ...res);
-  await no({ op: "slide.layout", slide: "1", layout: "quote" }, /op 2 \(slide\.layout\): the slide is not empty any more: its words would be lost/);
+  await no({ op: "slide.layout", slide: "1", layout: "nope" }, /op 2 \(slide\.layout\): no layout "nope"/);
   await no({ op: "section.update", id: "Nope", name: "Yes" }, /no section "Nope".*section\.add makes one/);
   await no({ op: "slide.update", slide: "2", layout: "quote" }, /it has no layout\. slide\.update takes/);
   await no({ op: "slide.move", slide: "2" }, /give after or to/);
