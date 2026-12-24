@@ -217,6 +217,13 @@ function renderResults() {
   box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : asking ? foundRow(a) : S.view === "grid" ? card(a) : row(a))));
   S.picks.keep(list.map(keyOf));
   syncPicks();
+  // Nothing had the words as typed: what came are names close to them, and that is said above them.
+  if (asking && list.length && S.found?.results?.[0]?.near) {
+    const near = document.createElement("p");
+    near.className = "found-rest found-near";
+    near.textContent = `Nothing has “${S.query.trim()}”. Names close to it:`;
+    box.prepend(near);
+  }
   if (asking && !S.asking && S.found?.total > S.found?.results.length) {
     const rest = document.createElement("p");
     rest.className = "found-rest";
