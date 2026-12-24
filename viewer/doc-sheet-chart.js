@@ -1,6 +1,8 @@
-// A sheet's chart in a doc. Its numbers are copied into the chart block, as the sheet shows them, with where they came
+// A sheet's chart in a doc. Its numbers are copied into the chart block, as the values the sheet's cells hold, with where they came
 // from: "from: <sheet render>/<tab>/<chart>". Exports and readers use the copy; the doc, when open to edit, reads the
 // sheet again and says when it has changed since, and Update takes the new numbers in (one Undo).
+import { valueCell } from "./doc-art.js";
+
 const enc = encodeURIComponent;
 
 async function getJson(url, fetchFn) {
@@ -32,7 +34,7 @@ export async function sheetCharts({ fetchFn = fetch, most = 40 } = {}) {
   return out.sort((x, y) => x.name.localeCompare(y.name) || x.tab.localeCompare(y.tab));
 }
 
-// The chart's numbers now, as rows of shown text: its range read part by part ("A1:A9,C1:C9" side by side, "Costs!B2:C9"
+// The chart's numbers now, as rows of text (a number as the value its cell holds, valueCell): its range read part by part ("A1:A9,C1:C9" side by side, "Costs!B2:C9"
 // on that tab), rows that are empty all the way left out. Also {title, type} as the sheet has them now.
 export async function sheetChartNow(from, { fetchFn = fetch } = {}) {
   const f = typeof from === "string" ? fromOf(from) : from;
@@ -45,8 +47,9 @@ export async function sheetChartNow(from, { fetchFn = fetch } = {}) {
   for (const part of String(c.range).split(",").map((p) => p.trim()).filter(Boolean)) {
     const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(part);
     const tab = m ? (m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : f.sid;
-    const v = await getJson(`${base}?sheet=${enc(tab)}&range=${enc(m ? m[3] : part)}`, fetchFn);
-    cols.push(v.rows || []);
+    const v = await getJson(`${base}?sheet=${enc(tab)}&range=${enc(m ? m[3] : part)}&raw=1`, fetchFn);
+    // a number is the value its cell holds, not its look (shown rounded, in brackets)
+    cols.push((v.rows || []).map((row, i) => row.map((t, k) => valueCell(t, v.values?.[i]?.[k]))));
   }
   const n = Math.max(0, ...cols.map((r) => r.length));
   const rows = Array.from({ length: n }, (_, i) => cols.flatMap((r) => r[i] || Array((r[0] || []).length).fill("")))

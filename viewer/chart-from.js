@@ -9,6 +9,7 @@
 
 import { chartSvg } from "./chart-draw.js";
 import { chartSpec } from "./slide-chart.js";
+import { valueCell } from "./doc-art.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const unesc = (s) => String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -32,11 +33,15 @@ const fromOf = (spec) => {
 };
 export const chartFrom = fromOf;
 
-// The rows a from names: each range read with get(tab, range) -> rows of shown values, side by side.
+// The rows a from names: each range read with get(tab, range) -> rows of shown values, or {rows, values} (what the cells
+// hold), side by side. A number is the value its cell holds, never its look (shown rounded, in brackets): valueCell.
 export async function rowsFrom(from, get) {
   const parts = from.range.split(",").filter(Boolean);
   const got = [];
-  for (const r of parts) got.push(await get(from.tab || null, r));
+  for (const r of parts) {
+    const g = await get(from.tab || null, r);
+    got.push(Array.isArray(g) || !g ? g || [] : (g.rows || []).map((row, i) => row.map((s, k) => valueCell(s, g.values?.[i]?.[k]))));
+  }
   const n = Math.max(0, ...got.map((g) => g.length));
   return Array.from({ length: n }, (_, i) => got.flatMap((g) => (g[i] || []).map((v) => String(v ?? ""))));
 }

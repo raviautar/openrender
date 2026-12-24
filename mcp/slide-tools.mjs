@@ -98,9 +98,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   };
   const readSlide = async (aid, file) => (await client.call("GET", `${base(aid)}/files/project/${enc(file)}`, null, { raw: true })).toString("utf8");
   const slidePath = (file) => `project/${file}`, notesPath = (sid) => `notes/${sid}`, THEME = "project/theme.css";
-  // A sheet's shown rows in a range, for a chart drawn from it.
+  // A range of a sheet, for a chart or a number drawn from it: {rows: as shown, values: what the cells hold}.
   async function sheetRows(sheet, tab, range) {
-    try { return (await client.call("GET", `${base(sheet)}/sheet/values?${new URLSearchParams({ range, ...(tab ? { sheet: tab } : {}) })}`)).rows || []; }
+    try { const j = await client.call("GET", `${base(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}) })}`); return { rows: j.rows || [], values: j.values || null }; }
     catch (e) { throw new Error(/^no |not found|404/i.test(e.message) ? `no sheet ${sheet} (from.sheet is a sheet's id)` : e.message); }
   }
   // An empty <svg data-oa-chart> in a slide's html drawn (viewer/chart-from.js), with its numbers or a sheet's.

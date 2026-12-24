@@ -15,8 +15,8 @@ const enc = encodeURIComponent;
 const quote = (t) => `“${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”`;
 const getJson = (url) => fetch(url).then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || `${r.status}`); return j; });
 
-// The sheet's shown rows in a range (GET sheet/values), as chart-from.js asks for them.
-export const sheetRows = (sheet, tab, range) => getJson(`/api/artifacts/${enc(sheet)}/sheet/values?${new URLSearchParams({ range, ...(tab ? { sheet: tab } : {}) })}`).then((j) => j.rows || []);
+// A range of the sheet (GET sheet/values), as chart-from.js and sheet-figures.js ask for it: {rows: as shown, values: what the cells hold}.
+export const sheetRows = (sheet, tab, range) => getJson(`/api/artifacts/${enc(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}) })}`).then((j) => ({ rows: j.rows || [], values: j.values || null }));
 
 // The line's words: {lead, it}.
 export function sayBehind(c, sheetTitle) {
