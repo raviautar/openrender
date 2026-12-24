@@ -156,6 +156,8 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     const title = (f) => run(`(() => { const r = document.querySelector('.board-label[data-file="${f}"]').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2]; })()`);
     await click(await title("w.dc.html"));
     await click(await title("l.dc.html"), 1, SHIFT);
+    // (what he has picked goes to the server in words, for his agent's get_canvas)
+    await until(async () => (await (await fetch(`${s.url}/api/artifacts/${d.id}/selected`)).json()).items.join() === "the artboard Welcome (w.dc.html),the artboard List (l.dc.html)", "the two artboards said to the server");
     await click(await run(`(() => { const r = document.querySelector("#panel-btn").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
     const hex = await until(() => run(`(() => { const i = [...document.querySelectorAll(".sp-sec input.hex")].find((i) => /E4E7EE/i.test(i.value)); if (!i) return null; const r = i.getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`), "the grey in Colours");
     await click(hex, 3);

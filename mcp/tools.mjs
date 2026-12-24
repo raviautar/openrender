@@ -7,6 +7,7 @@
 //   link(path)                                        a link people can open, e.g. link("/a/<id>")
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
+import { selectedNow } from "./selected.mjs";
 import crypto from "node:crypto";
 import { replacedList } from "../lib/unseen-words.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -731,12 +732,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const head = sys ? sys + "\n" : "";
       if (page == null) noteCanvasWords(seen, aid, c.notes);
       const opened = a.readOnly ? {} : await sinceOpened(client, a);
-      if (page == null) return head + pretty({ versions, ...opened, base: seen.note(aid, index, contentHash(raw)), ...c });
+      const picked = a.readOnly ? {} : await selectedNow(client, aid);
+      if (page == null) return head + pretty({ versions, ...opened, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
       noteCanvasWords(seen, aid, notes);
-      return head + pretty({ versions, ...opened, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
+      return head + pretty({ versions, ...opened, ...picked, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
     },
 
     async add_board(args) {

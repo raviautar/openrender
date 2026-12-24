@@ -3,6 +3,7 @@
 // batch of board ops (viewer/board-ops.js), applied to the latest whiteboard.json, so what the user does in the
 // browser meanwhile is kept, and the whole batch lands or none of it does.
 
+import { selectedNow } from "./selected.mjs";
 import crypto from "node:crypto";
 import { KINDS, TURNS, SHAPES, SIDES, FIELDS, fieldOf, noField, ordered, pageOfItem, pageTree, normalize, heldBy, applyBoardOps, OpError, tableGrid, fitCols, textWidth, TABLE_COL } from "../viewer/board-ops.js";
 import { describeRefs, storeRefs, mapItemWords, cleanName, DELETED } from "../viewer/page-refs.js";
@@ -408,6 +409,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         ...(t?.updatedAt ? { timer: timerSaid(t) } : {}),
         pages: pageList(b),
         page: pid, ...(sec ? { section } : {}),
+        ...(version ? {} : await selectedNow(client, aid)),
         ...(long ? { shorter: `This page is long. section: "<id>" reads one section with what it holds: ${parts.slice(0, 40).map((k) => `${k} (${b.items[k].title || "no title"}, ${heldBy(b, k).length})`).join(", ")}${parts.length > 40 ? " and more" : ""}` } : {}),
         items,
         ...votes(b, pid, held),
