@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: Cmd+Shift+Up and Down (Ctrl+Shift elsewhere) move the line or block one place up or down, a list item with its own items, a table's row within the table; the block menu has Move up and Move down. Side by side lists a related doc once, not twice.
 - Docs, writing fast: a click (or a tap) on the page under a doc's last line puts the caret at its end, on a new line when a table, picture or rule ends it; a key typed with nothing focused goes in there too, and Down from a table's last row at the end gives a line after it. A reopened doc that ended in a table lost what was typed under it, or added it to the table. A new row from Return or the + strip is written from its first cell, and on a phone the + strip under a table is always in sight.
 - Docs to Word: comments brought in from Word go back under the names of who wrote them there (not "You"), resolved comments go too, marked done as Word marks them, and a Word file on A4 keeps A4 in the doc's Word file and its print (it was Letter).
 - Docs open in Viewing when only an agent (or a file) has written in them: a link opens with one click, the table has no Add a row, keys change nothing and say how to edit, words can still be commented on. Edit on the bottom bar (on a phone too) or Editing in the mode menu switches, and the doc then opens in Editing. Viewing is also in the mode menu next to Editing and Suggesting. A doc the person has written in opens in Editing as before.

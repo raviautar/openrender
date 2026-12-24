@@ -1390,6 +1390,16 @@ export function createEditor(root, opts = {}) {
       if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
       if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !isOpen(b)); return; }
     }
+    // Cmd+Shift+Up or Down (Ctrl+Shift elsewhere): the line or block one place up or down; in a table, the row.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey) {
+      const s = getSel();
+      if (s) {
+        e.preventDefault();
+        if (held("move it")) return;
+        moveBy(s.a.bid, e.key === "ArrowUp" ? -1 : 1, s.a.cell || null);
+        return;
+      }
+    }
     // Up and Down in a table go to the cell above or below (the browser goes to the next cell in the row), and out of
     // the table from its first or last row.
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
@@ -2087,6 +2097,35 @@ export function createEditor(root, opts = {}) {
     reconcile();
     changed("shape");
   }
+  // A block (with what hangs under it: a list item's own items, a folded heading's section) one place up or down, past
+  // the next one with what hangs under that; in a table, its row. The caret goes along.
+  function moveBy(id, dir, cell = null) {
+    const i = indexOf(id), b = E.blocks[i];
+    if (i < 0) return false;
+    const sel = getSel(), off = sel && sel.a.bid === id ? sel.a.off : 0;
+    if (b.type === "table" && cell) {
+      const [r, c] = cell, to = r + dir;
+      if (r < 1 || to < 1 || to >= b.rows.length) return false;          // (the header row stays on top)
+      updateBlock(id, () => { const [row] = b.rows.splice(r, 1); b.rows.splice(to, 0, row); });
+      caret(id, off, [to, c]);
+      return true;
+    }
+    const seen = (k) => !E.els.get(E.blocks[k]?.id)?.classList.contains("hidden");
+    if (dir < 0) {
+      let p = i - 1;
+      while (p >= 0 && !seen(p)) p--;
+      while (p > 0 && (E.blocks[p].indent || 0) > (b.indent || 0) && (LIST_TYPES.includes(E.blocks[p - 1].type) || E.blocks[p - 1].type === "toggle")) p--;
+      if (p < 0) return false;
+      moveBlock(id, p);
+    } else {
+      const n = span(i);
+      if (n >= E.blocks.length) return false;
+      moveBlock(id, span(n));
+    }
+    if (isText(b) || b.type === "code") caret(id, Math.min(off, b.type === "code" ? (b.text || "").length : textOf(b).length));
+    E.els.get(id)?.scrollIntoView({ block: "nearest" });
+    return true;
+  }
   function removeBlock(id) {
     const i = indexOf(id);
     if (i < 0) return;
@@ -2253,7 +2292,7 @@ export function createEditor(root, opts = {}) {
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
-    undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
+    undo, redo, remember, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
@@ -2264,7 +2303,7 @@ export function createEditor(root, opts = {}) {
   const COMMANDS = {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
-    insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", removeBlock: "delete it",
+    insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", moveBy: "move it", removeBlock: "delete it",
     insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }
