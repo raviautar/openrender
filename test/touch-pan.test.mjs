@@ -321,11 +321,11 @@ function phoneView({ boards, vw = 390, vh = 844, exporting = false, coarse = tru
   const calls = { fit: 0, view: null };
   const S = { pageId: "p1", openAt: null, notes: new Map(), boardsOnPage: boards.map(([file, x, y, w, h]) => ({ file, b: { x, y, w, h } })) };
   const bounds = () => { const l = S.boardsOnPage.map((it) => it.b); return { x0: Math.min(...l.map((b) => b.x)), y0: Math.min(...l.map((b) => b.y)), x1: Math.max(...l.map((b) => b.x + b.w)), y1: Math.max(...l.map((b) => b.y + b.h)) }; };
-  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", "MIN_Z", "pageBounds", "$", "EXPORT_H", "EXPORT_W", "zoomFor",
+  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", "MIN_Z", "pageBounds", "$", "EXPORT_H", "EXPORT_W", "zoomFor", "updateLive",
     src.slice(from, to) + fn("viewOn") + fn("firstRow") + "\nreturn { firstBoard, openView };");
-  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }), 0.01,
-    bounds, () => null, 0, 0, zoomFor);
-  return { ...api, calls };
+  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; Object.assign(S, { z, tx, ty }); }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }), 0.01,
+    bounds, () => null, 0, 0, zoomFor, () => {});
+  return { ...api, calls, S };
 }
 // A phone app's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.
 const TALL_ROW = [["home.dc.html", -536, 42, 390, 844], ["main.dc.html", 859, 42, 6334, 6400], ["piece.dc.html", -2937, 1332, 1800, 1374]];
@@ -373,6 +373,8 @@ test("design on a wide screen, a short one or a narrow desktop window: the whole
   const { z, tx } = wide.calls.view;
   assert.ok(z >= 140 / 390 - 1e-9 || z > 0.2, `at a size the names read: ${z}`);
   assert.ok(-536 * z + tx >= 0 && -536 * z + tx < 1280, "Home's left edge on screen");
+  // Its boards stay pictures until he moves (round 22: live frames there stalled his first pan on a busy Mac).
+  assert.deepEqual(wide.S.openPics, { z, tx, ty: wide.calls.view.ty });
   const out = phoneView({ boards: TALL_ROW, exporting: true });
   out.openView();
   assert.deepEqual([out.calls.fit, out.calls.view], [1, null], "an export fits the whole page");
