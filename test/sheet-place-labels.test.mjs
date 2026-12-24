@@ -14,11 +14,14 @@ const Q2 = { sheet: "s1", range: "A19:F32", labels: Array.from({ length: 12 }, (
 const sales = (r) => r.rows.slice(0, 12).map((x) => x.D);
 
 test("the names in every month: where nothing moved, and with the empty row above taken out, it is the second quarter's", () => {
-  assert.deepEqual(sales(placeCells(live(), Q2)).slice(0, 4), ["€ 52,000", "€ 41,160", "€ 48,300", "€ 36,480"]);
+  // the numbers as numbers (a chart or a slide counts them), each with its look beside it for the page that shows it
+  const here = placeCells(live(), Q2);
+  assert.deepEqual(sales(here).slice(0, 4), [52000, 41160, 48300, 36480]);
+  assert.deepEqual(here.meta.looks.slice(0, 2).map((l) => l.D), ["€ 52,000", "€ 41,160"]);
   const moved = placeCells(live({ op: "rows.delete", at: 18, count: 1 }), Q2);
-  assert.deepEqual(sales(moved), ["€ 52,000", "€ 41,160", "€ 48,300", "€ 36,480", "€ 53,000", "€ 42,840", "€ 46,460", "€ 34,560", "€ 51,500", "€ 43,680", "€ 49,220", "€ 33,600"]);
+  assert.deepEqual(sales(moved), [52000, 41160, 48300, 36480, 53000, 42840, 46460, 34560, 51500, 43680, 49220, 33600]);
   // and two title rows put in on top: it went two rows down
-  assert.deepEqual(sales(placeCells(live({ op: "rows.insert", at: 1, count: 2 }), Q2)).slice(0, 2), ["€ 52,000", "€ 41,160"]);
+  assert.deepEqual(sales(placeCells(live({ op: "rows.insert", at: 1, count: 2 }), Q2)).slice(0, 2), [52000, 41160]);
 });
 
 test("two places as near to where it read them can't be told apart: it says which rows, and what to do", () => {

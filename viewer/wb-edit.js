@@ -354,6 +354,56 @@ export function initBoardEdit(D) {
     });
   }
 
+  // A finger held still a moment on an item (a section, a sticky) lifts it: a drag then moves it with its group, as a
+  // drag does once it is selected. One that moves sooner pans, a lift before then is a tap, and one held on without
+  // moving opens the menu, a little later than elsewhere so the drag can start first (as on a design, edit.js).
+  const LIFT_MS = 300, LIFT_MENU_MS = 900;
+  function touchLift(e, w, ids, tap) {
+    if (D.readOnly || ids.every(isLocked)) { touchPan(e, tap); return; }
+    const sx = e.clientX, sy = e.clientY, target = e.target;
+    let a = null, lifted = false, timer = 0, menuAt = 0, up = [];      // up: the items shown lifted
+    // Lifted, the phone's own long-press menu waits until the finger lifts (also once it moves).
+    const hold = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    const unhold = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener("contextmenu", hold, true);
+      for (const t of ["pointerup", "pointercancel"]) window.removeEventListener(t, unhold, true);
+    };
+    const drop = () => { clearTimeout(timer); clearTimeout(menuAt); for (const el of up) el.classList.remove("lifting"); up = []; };
+    const act = {
+      move(ev) {
+        const far = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+        if (far < 8) return;
+        if (lifted) { drop(); startMove(e, w, ids, true); E.act.move(ev); return; }
+        if (!a) { clearTimeout(timer); a = panner.act(e, false); }
+        a.move(ev);
+      },
+      up(ev) { drop(); if (a) a.up(ev); else tap?.(); },
+      cancel() { drop(); a?.cancel(); },
+    };
+    begin(e, act);
+    timer = setTimeout(() => {
+      if (E.act !== act || a) return;
+      lifted = true;
+      if (!ids.every((k) => E.sel.has(k))) setSel(ids);
+      up = ids.map((k) => S.els.get(k)?.el).filter(Boolean);
+      for (const el of up) el.classList.add("lifting");
+      navigator.vibrate?.(8);
+      window.addEventListener("contextmenu", hold, true);
+      for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
+      menuAt = setTimeout(() => {
+        if (E.act !== act) return;
+        drop();
+        unhold();
+        E.act = null;
+        try { stage.releasePointerCapture(e.pointerId); } catch {}
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: window, button: 2, clientX: sx, clientY: sy });
+        ev.held = true;
+        (target.isConnected ? target : stage).dispatchEvent(ev);
+      }, LIFT_MENU_MS - LIFT_MS);
+    }, LIFT_MS);
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // A mention, a link to a page or a page card: a click (no drag) opens the page.
@@ -370,7 +420,8 @@ export function initBoardEdit(D) {
       if (!hit) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
       const ids = groupOf(hit);
       if (E.sel.has(hit) && !D.readOnly) { startMove(e, w, ids, true, ref); return; }
-      touchPan(e, () => { if (ref) { setSel([]); D.openPage(ref); } else setSel(ids); });
+      const tap = () => { if (ref) { setSel([]); D.openPage(ref); } else setSel(ids); };
+      if (ref) touchPan(e, tap); else touchLift(e, w, ids, tap);
       return;
     }
     if (hit) {
@@ -515,16 +566,18 @@ export function initBoardEdit(D) {
         if (moved && ops.length) {
           const p = D.toWorld(ev.clientX, ev.clientY), gather = gatherOps(ids, p);
           // (gathered: their places in the section, in place of where the move took them)
-          if (gather) D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" });
-          else D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
+          const done = gather ? D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" })
+            : D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
           if (ids.some((id) => item(id)?.kind === "section")) nameMoved();
+          if (done && ev.pointerType === "touch") sayDone(`Moved ${whatOf(clicked)}`);
         } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
         // A finger's tap on the one selected sticky, shape or text types in it (a phone has no double-click). Here,
         // in the tap itself, so the phone raises its keyboard.
         else if (!moved && wasSelected && ev.pointerType === "touch" && clicked.length === 1 && E.sel.size === 1) {
           const it = item(clicked[0]);
-          if (it && !it.locked && TEXTY.has(it.kind)) startEdit(clicked[0]);
+          // (a section: its title, the words it has)
+          if (it && !it.locked && (TEXTY.has(it.kind) || (it.kind === "section" && inBox(w, titleBox(it))))) startEdit(clicked[0]);
         }
       },
       cancel() { D.preview(null); },
@@ -1500,7 +1553,10 @@ export function initBoardEdit(D) {
     // Connectors that hang on deleted items go with them: leave them out of the list. was: what this page shows of it, so
     // words written or arrows drawn since that go with it are said (board-ops.js).
     for (const k of rest) ops.push({ op: "item.remove", id: k, was: shownOf(k) });
-    if (D.commit(dedupeRemoves(ops), { label: "Delete" })) setSel(ids.filter(isLocked));
+    if (D.commit(dedupeRemoves(ops), { label: "Delete" })) {
+      setSel(ids.filter(isLocked));
+      if (lastPointer === "touch") sayDone(`Deleted ${whatOf(gone)}`);
+    }
   }
   function shownOf(k) {
     const it = item(k), out = {};
@@ -1508,6 +1564,15 @@ export function initBoardEdit(D) {
     out.arrows = Object.entries(S.data.items).filter(([, c]) => c.kind === "connector" && (c.from?.item === k || c.to?.item === k)).map(([id]) => id);
     return out;
   }
+  // A finger's move or delete says so, with Undo: on a phone Undo is otherwise far from the thumb (the ··· menu).
+  let said = null;
+  function sayDone(text) {
+    said?.remove();
+    said = toast(text, { action: { label: "Undo", onClick: () => D.undo() } });
+  }
+  const KIND_WORD = { sticky: "the sticky", section: "the section", text: "the text", shape: "the shape", connector: "the arrow", table: "the table", image: "the picture", sticker: "the sticker", card: "the page card" };
+  // ids -> "the sticky", "3 items"
+  const whatOf = (ids) => (ids.length === 1 ? KIND_WORD[item(ids[0])?.kind] || "it" : `${ids.length} items`);
   function dedupeRemoves(ops) {
     const b = clone(S.data);
     const out = [];

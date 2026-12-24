@@ -418,7 +418,9 @@ const WHAT = { added: "Added", removed: "Removed", changed: "Changed", sorted: "
 // firstRead: nobody had opened the render before this page (its openedAt was empty when read): what the agent wrote
 // before is how it came, not a change made under somebody's eyes, so it gets no card, now or on the next open (What
 // changed still lists it). What it writes while the page is open does.
-export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = async () => {}, firstRead = false } = {}) {
+// comments(change) -> {asks, open()} or null: a comment its agent answered or opened while it worked, for the card to
+// name (artifact.js).
+export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = async () => {}, firstRead = false, comments = null } = {}) {
   const base = `/api/artifacts/${enc(A.id)}/agent`;
   const CLIENT = "al-" + Math.random().toString(36).slice(2, 10);
   const key = `oa-agent-seen-${A.id}`;
@@ -516,8 +518,10 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       html = `<div class="al-t"><strong>${esc(`${who} undid ${its} change`)}</strong></div>${close}<div class="al-b">${undo && c.undone?.change ? BTN("back", "Put back", "btn") : ""}</div>`;
     } else if (v.card) {
       const c = v.card;
-      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span></div>${close}
-        <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${BTN("look", "See what changed", "text-btn")}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
+      // ...and the comment it answered or asked on meanwhile, which the card would otherwise leave unsaid.
+      const talk = !c.again && comments?.(c);
+      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span>${talk ? `<span class="al-talk">${talk.asks ? "It asks you something in a comment." : "It answered a comment."}</span>` : ""}</div>${close}
+        <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${BTN("look", "See what changed", "text-btn")}${talk ? BTN("talk", "Open comment", "text-btn") : ""}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
     }
     const inBar = !!(placed && v.card && !v.undone);
     chip.hidden = !inBar;
@@ -547,6 +551,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     else if (b.dataset.al === "undo" && v.card) takeBack(v.card);
     else if (b.dataset.al === "back" && v.undone) putBack(v.undone.change);
     else if (b.dataset.al === "look") openChanges(v.card?.id);
+    else if (b.dataset.al === "talk" && v.card) { const t = comments?.(v.card); L.dismiss(); render(); t?.open(); }
   });
   card.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { L.dismiss(); render(); } });
 
@@ -636,7 +641,8 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       const b = e.target.closest?.("button");
       if (!b) return;
       if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
-      else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); out.go(p); }
+      // (On a phone the card would sit over what is shown: it goes, the list in the title's menu still has it.)
+      else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); if (innerWidth <= 640 && !card.hidden) { L.dismiss(); render(); } out.go(p); }
       // That part only: the rest of the change stays, and so does this list, drawn again.
       else if (b.dataset.part) {
         const c = L.changes[at], p = parts[Number(b.dataset.part)];

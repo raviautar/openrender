@@ -9,7 +9,7 @@
 // The parts: sheet-grid.js draws; sheet-menus.js holds the bottom toolbar and the menus; sheet-side.js the charts over
 // the grid, comments on cells, version history, import and export.
 
-import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly } from "./ui.js";
+import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
@@ -923,13 +923,14 @@ export async function startSheet(A, ctx) {
     if (under > 0 || right > 0) grid.layout();
   }
   // Held sideways, the keyboard and its bar leave a strip of the page too low for the grid: the formula bar, with the
-  // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes.
+  // cell's name and what is being typed, moves up into that strip until the typing ends or the keyboard goes. (iPhone
+  // Safari makes the window itself as short as that strip now: the keyboard is told by the tallest it has been.)
   const subbar = $(".subbar");
   function inKeyboardView() {
     const E = G.editing, vv = window.visualViewport;
-    const on = !!(E && E.sid === G.sid && vv && touchOnly() && !ed.hidden && vv.height < 160 && vv.height < innerHeight * 0.8);
+    const on = !!(E && E.sid === G.sid && vv && touchOnly() && !ed.hidden && keyboardUp() && vv.height - keyboardBar() < 160);
     subbar.classList.toggle("sx-pinned", on);
-    subbar.style.top = on ? vv.offsetTop + "px" : "";
+    subbar.style.top = on ? shownTop() + "px" : "";
   }
   // iOS tells of the keyboard before its last numbers are in: looked at again once it has settled
   let kbLater = null;

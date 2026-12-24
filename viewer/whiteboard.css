@@ -67,6 +67,8 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
 .wb-text .wb-txt { line-height: 1.3; min-width: 4px; min-height: 1.3em; }
 
 .wb-section { background: var(--wb-section); border: 1px solid var(--wb-section-edge); border-radius: 10px; }
+/* Held by a finger to be moved (wb-edit.js touchLift): it lifts. */
+.wb-item.lifting { translate: 0 -3px; filter: drop-shadow(0 12px 18px rgba(21, 32, 56, 0.28)); transition: translate 0.12s, filter 0.12s; }
 .wb-sec-title {
   position: absolute; left: 2px; bottom: calc(100% + 6px); max-width: 100%; min-width: 30px; overflow: hidden; white-space: nowrap;
   text-overflow: ellipsis; font: 500 14px/18px var(--note-font); color: var(--muted);

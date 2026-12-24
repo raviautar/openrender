@@ -6,7 +6,7 @@ import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
-import { createThreads } from "./threads.js";
+import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
 import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
@@ -266,7 +266,7 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -337,6 +337,21 @@ function onPanel(which) {
   if (which !== "comments") comments?.closePanel();
   if (which !== "side") panel?.close();
   if (which !== "comments" && which !== "history") design?.closePanels?.();
+}
+
+// The comment an agent's change came with: the latest one still open whose last words are that agent's, written
+// while it worked (or just before). -> {asks, open()} or null (agent-live.js)
+function agentTalk(c) {
+  const from = Date.parse(c.startedAt || c.at) - 120000;
+  let best = null;
+  for (const t of threads?.comments?.() || []) {
+    const m = t.messages?.at(-1);
+    if (t.resolved || m?.author?.kind !== "agent" || m.author.name !== c.agent?.name || !(Date.parse(m.at) >= from)) continue;
+    if (!best || Date.parse(m.at) > Date.parse(best.m.at)) best = { t, m };
+  }
+  if (!best) return null;
+  const tid = best.t.id;
+  return { asks: statusOf(best.t) === "asks", open: () => { talk?.then((cm) => cm.focusThread(tid)).catch(() => {}); } };
 }
 
 let talk = null;          // comments.js's comments once in (startTalk)

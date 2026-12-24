@@ -333,7 +333,23 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
 
   // ---------- pins
 
+  // The page bar's Comment, and the thumb's: how many comments ask him something (the agent's question, his turn), as a
+  // small count on it, on every page of the render.
+  function markButton() {
+    const n = threads.comments().filter((t) => !t.resolved && statusOf(t) === "asks").length;
+    for (const b of [btn, thumb]) {
+      if (!b) continue;
+      let el = b.querySelector(".c-badge");
+      b.setAttribute("aria-label", n ? `Comment, ${n} ask${n === 1 ? "s" : ""} you` : "Comment");
+      if (!n) { el?.remove(); continue; }
+      if (!el) { el = document.createElement("span"); el.className = "c-badge"; el.setAttribute("aria-hidden", "true"); b.append(el); }
+      el.textContent = n > 9 ? "9+" : String(n);
+    }
+    return n;
+  }
+
   function renderPins() {
+    markButton();
     const cur = host.pageId();
     const want = new Set();
     for (const t of threads.comments()) {
@@ -959,7 +975,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     card.className = "c-card c-thread";
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "Comment");
-    card.innerHTML = '<div class="c-msgs"></div><div class="c-status"></div>';
+    card.innerHTML = '<div class="c-where" hidden></div><div class="c-msgs"></div><div class="c-status"></div>';
     const box = composer({
       placeholder: "Reply", reply: true,
       onPost: async (text, rest) => {
@@ -1055,6 +1071,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const t = threads.thread(C.pop.tid);
     if (!t) { closePop(); return; }
     const { card } = C.pop;
+    // What it is on, as the list says it ("17 Basket · Button "Pay""): a card on a phone's board may be far from it.
+    const where = card.querySelector(".c-where"), on = anchorLabel(t) || "";
+    if (where && where.textContent !== on) { where.textContent = on; where.hidden = !on; }
     const msgs = card.querySelector(".c-msgs");
     const keepScroll = msgs.scrollTop;
     if (C.pop.editing && !t.messages.some((m) => m.id === C.pop.editing)) lostEdit(t.id);
@@ -1340,7 +1359,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   // ---------- the page bar's button, keys, live
 
   btn?.addEventListener("click", () => setMode(!C.on));
-  if (more) menuButton(more, () => [{ label: "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }], { align: "right" });
+  if (more) menuButton(more, () => { const n = markButton(); return [{ label: n ? `Show all comments · ${n} ask${n === 1 ? "s" : ""} you` : "Show all comments", icon: "list", checked: !!C.panel, onSelect: () => togglePanel() }]; }, { align: "right" });
 
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
