@@ -163,15 +163,21 @@ test("a shared server: one person's board, while it is exported, reaches nothing
     const png = await site(ann, "POST", `/api/artifacts/${a.id}/export`, { board: "Home.dc.html" });
     assert.equal(png.status, 200, png.body.toString());
     assert.equal(png.body.toString(), "PICTURE");
-    const run = B.log().find((r) => r.tried.length);
-    assert.equal(run.proxied, true);
-    assert.equal(run.page.status, 200, "its own board opens");
-    assert.match(run.page.text, /hi/);
-    for (const t of run.tried) assert.equal(t.status, 403, `${t.url}: ${t.status} ${t.text}`);
-    const at = run.args.find((x) => x.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
-    assert.ok(at.startsWith(path.join(host.people.get(ann.user.id).dataDir, "exports") + path.sep), `her export is made in her own folder: ${at}`);
-    assert.ok(!JSON.stringify(run).includes("Bob's secret"));
-    assert.ok(!JSON.stringify(run.args).match(/secret/i), "nor is the secret on the command line, where ps shows it");
+    // Every browser her board ran in (the export, and a board picture taken beside it) reached nothing of Bob's, and ran
+    // in her own folder; the export's in her exports.
+    const runs = B.log().filter((r) => r.tried.length), mine = host.people.get(ann.user.id).dataDir + path.sep;
+    const dirOf = (r) => r.args.find((x) => x.startsWith("--user-data-dir=")).slice("--user-data-dir=".length);
+    assert.ok(runs.length);
+    for (const run of runs) {
+      assert.equal(run.proxied, true);
+      assert.equal(run.page.status, 200, "its own board opens");
+      assert.match(run.page.text, /hi/);
+      for (const t of run.tried) assert.equal(t.status, 403, `${t.url}: ${t.status} ${t.text}`);
+      assert.ok(dirOf(run).startsWith(mine), `in her own folder: ${dirOf(run)}`);
+      assert.ok(!JSON.stringify(run).includes("Bob's secret"));
+      assert.ok(!JSON.stringify(run.args).match(/secret/i), "nor is the secret on the command line, where ps shows it");
+    }
+    assert.ok(runs.some((r) => dirOf(r).startsWith(path.join(mine, "exports") + path.sep)), `her export is made in her own folder: ${runs.map(dirOf)}`);
     const names = JSON.parse((await site(bob, "GET", "/api/artifacts")).body.toString()).map((x) => x.title);
     assert.deepEqual(names, ["Bob's secret"], "nothing was planted");
 
