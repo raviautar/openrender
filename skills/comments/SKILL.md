@@ -19,13 +19,15 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
    - `anchor.area` (`{w, h}`), on any of the four above and on a slide: they dragged a rectangle instead of clicking a spot. `x`, `y` is its top left corner, and the comment is about everything in it. `anchor.inside` says what that is: on an artboard or a slide the elements in words, as they were when the comment was made; on a whiteboard the items (`item`, `kind`, `text`, and an arrow's `from` and `to`), on a design's canvas the artboards and notes, as they are now. `anchor.more` counts those left out of a long list. Change only what is inside, unless the words ask for more.
    - `anchor.slide` is a slide's number, with `slideId` and `file`; `x`, `y` the spot in slide pixels, and `element` what the pin sits on. Read it with `get_deck {id, slide, html: true}`, change it with `deck_ops` (`slide.html`, `slide.update`).
    - `anchor.quote` is words in a doc. `anchor.tab` and `anchor.tabTitle` say which tab, `anchor.before` and `anchor.after` are a little text on each side (to find the right place when the words repeat), `anchor.section` is the heading above, and `gone: true` means the words are no longer there. Read with `get_doc`, change with `edit_doc`, with `suggest: true` for the user's own words.
-   - `anchor.line` is a line of a code render, with `text` its words (`gone: true`: they are no longer there, and `line` is where they were). `anchor.preview` is a spot in its preview: `element` what is there, `x`, `y` in the preview's pixels. Read it with `get_code`, change it with `edit_code`.
+   - `anchor.line` is a line of a code render, with `text` its words (`gone: true`: they are no longer there, and `line` is where they were), and `words` the ones they picked in it, when they did. `anchor.preview` is a spot in its preview: `element` what is there, `x`, `y` in the preview's pixels. Read it with `get_code`, change it with `edit_code`.
    - Sheets, dashboards and design systems have anchors of their own; their skills list them.
    - `kind: "chat"` is a message about the artifact as a whole, with no spot. One that starts "About Home, the sticky “…”:" names what was selected.
    - `messages` is the whole thread. Read all of it: later messages change what the first one asked.
 3. Read the artifact again, then make the change with its type's tools, and `look_at` the spot.
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Leave the thread open: the user reads your answer under their comment and resolves it.
-5. When you can't do it, or it needs a decision, reply with the question and leave it open.
+5. When you can't do it, or it needs a decision, reply with the question and leave it open. Two that ask for opposite things: do neither, and ask in both.
+
+Several at once, across a page and its files: read them all first, then change each artifact in one write (one `edit_code` with an edit for each comment there), so every file gets one version the user can compare and undo. Then reply to each.
 
 6. Asked to undo what you did for one comment: `undo_change {id, only: ["<the board, item or slide>"]}` takes back just that place.
 

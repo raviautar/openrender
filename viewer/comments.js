@@ -45,7 +45,11 @@ export function cardSpot(s, { w, h }, { W, H, Y0 = 0 }) {
 }
 
 // The words to give an agent so it reads the comments on a render (lib/comments.mjs is where it finds them: list_comments).
-export const askAgentWords = (title) => `Answer my comments on ‘${String(title || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’ in OpenRender.`;
+// Several titles (a page and the files beside it): all of them, in one line.
+export const askAgentWords = (title) => {
+  const q = (x) => `‘${String(x || "this render").replace(/\s+/g, " ").trim().slice(0, 120)}’`, all = [].concat(title).map(q);
+  return `Answer my comments on ${all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all[0]} in OpenRender.`;
+};
 const AROUND_MS = 10 * 60 * 1000;
 // Whether an agent is at work on this render: writing now, or it changed something or answered a comment in the last
 // ten minutes. Not known (an old server, no answer): taken as around, so nothing is said that may be wrong.
@@ -348,8 +352,53 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     return n;
   }
 
+  // ---------- what waits for the agent: one count for this render and the ones that go with it (host.related: a page's
+  // files), and one press that copies the line to give the agent. Open and his word last: the agent hasn't answered.
+  const forAgent = document.createElement("button");
+  forAgent.type = "button";
+  forAgent.className = "text-btn c-for-agent";
+  forAgent.hidden = true;
+  forAgent.dataset.tipPos = "left";
+  document.querySelector("#comments-split")?.before(forAgent);
+  let others = [], reading = null;
+  const waitsFor = (t) => !t.resolved && !t.waiting && statusOf(t) === "open";
+  async function readOthers() {
+    if (!host.related) return;
+    const mine = (reading = {});
+    const list = await Promise.all((await host.related().catch(() => [])).map(async (r) => {
+      try { const l = await (await fetch(`/api/comments?status=open&id=${encodeURIComponent(r.id)}`)).json(); return { ...r, n: l.filter((t) => t.kind === "comment" && t.status === "open").length }; }
+      catch { return { ...r, n: 0 }; }
+    }));
+    if (reading === mine) { others = list; markAgent(); }
+  }
+  function markAgent() {
+    const n0 = threads.comments().filter(waitsFor).length, all = [{ title: title(), n: n0 }, ...others].filter((x) => x.n);
+    const n = all.reduce((a, x) => a + x.n, 0);
+    forAgent.hidden = !n || !!host.readOnly || !btn || !host.related;
+    if (!n) return;
+    const titles = all.map((x) => x.title), was = forAgent.dataset.words;
+    forAgent.dataset.words = askAgentWords(titles.length ? titles : title());
+    const label = `${n} for your agent`;
+    if (forAgent.dataset.label !== label || was !== forAgent.dataset.words) {
+      forAgent.dataset.label = label;
+      forAgent.innerHTML = `${icon("copy", 14)}<span>${label}</span>`;
+      forAgent.dataset.tip = `Copy the line to give your agent: ${forAgent.dataset.words}`;
+      forAgent.setAttribute("aria-label", `${label}. Copy the line to give it`);
+    }
+  }
+  forAgent.addEventListener("click", () => {
+    const words = forAgent.dataset.words, span = forAgent.querySelector("span");
+    Promise.resolve(navigator.clipboard?.writeText(words)).then(() => {
+      if (span) { span.textContent = "Copied: paste it to your agent"; setTimeout(() => { forAgent.dataset.label = ""; markAgent(); }, 2500); }
+    }, () => toast(words, { ms: 10000 }));
+  });
+  document.addEventListener("or-recount", () => readOthers());
+  if (host.related) setTimeout(readOthers, 0);
+
   function renderPins() {
     markButton();
+    markAgent();
+    host.marks?.(threads.comments().filter((t) => !t.resolved && t.anchor?.words && t.anchor.item).map((t) => ({ id: t.id, item: t.anchor.item, words: t.anchor.words, open: C.open === t.id })));
     const cur = host.pageId();
     const want = new Set();
     for (const t of threads.comments()) {
@@ -775,7 +824,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     }
     if (hit?.item) {
       const it = host.item?.(hit.item);
-      if (it) return { anchor: { item: hit.item, x: w.x - it.x, y: w.y - it.y, cx: w.x, cy: w.y }, page: it.page ?? host.pageId() };
+      if (it) return { anchor: { item: hit.item, ...(hit.words ? { words: hit.words } : {}), x: w.x - it.x, y: w.y - it.y, cx: w.x, cy: w.y }, page: it.page ?? host.pageId() };
     }
     return { anchor: { x: w.x, y: w.y }, page: host.pageId() };
   }
@@ -1114,7 +1163,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       : goneFrom(t) ? `<span class="c-note c-gone">The words this comment was on are no longer on the ${host.kind === "slides" ? "slide" : "page"}.</span>`
       : lostFrom(t) === "area" ? `<span class="c-note c-gone">This comment was on ${esc(names(t.anchor.over))}, no longer there.</span>`
       : lostFrom(t) && host.kind !== "code" ? `<span class="c-note c-gone">The ${lostFrom(t)} this comment was on is no longer there.</span>`
-      : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
+      : ask ? `<span class="c-note c-ask">Your agent reads comments when you ask it to. Tell it: <q>${esc(forAgent.dataset.words || askAgentWords(title()))}</q></span><button type="button" class="text-btn c-ask-copy">Copy</button>` : "";
     status.innerHTML = html;
     status.hidden = !html;
     const ed = msgs.querySelector(".c-edit");
@@ -1198,7 +1247,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (!b) return;
     if (b.classList.contains("c-close")) closePop();
     else if (b.classList.contains("c-ask-copy")) {
-      const words = askAgentWords(title());
+      const words = forAgent.dataset.words || askAgentWords(title());
       Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.textContent = "Copied"; }, () => toast(words, { ms: 10000 }));
     }
     else if (b.classList.contains("c-resolve")) {
@@ -1489,13 +1538,19 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   });
 
   // A comment on an element inside a board: x, y from the board's top left, element in words.
+  // Words picked in a line of code (code.js): the pin at w, where they end.
+  // Comment mode stays as it was: off, the next words can be picked straight away.
+  function commentOnWords(item, words, w) {
+    startDraft(w, { item, words });
+  }
+
   function commentOnElement(file, x, y, element) {
     const b = host.board(file);
     if (b) startDraft({ x: b.x + x, y: b.y + y }, { board: file, element });
   }
 
   return {
-    setMode, togglePanel, commentOn, commentAt, commentOnElement, focusThread,
+    setMode, togglePanel, commentOn, commentAt, commentOnElement, commentOnWords, focusThread, recount: () => readOthers(),
     closePanel: () => togglePanel(false),
     get on() { return C.on; },
   };

@@ -775,6 +775,20 @@ export async function startCode(A, ctx = {}) {
     describeAt: (f, x, y) => ask("at", { x: x * S.scroll.z - S.scroll.x, y: y * S.scroll.z - S.scroll.y }, 1500).then((r) => words(r?.element, 160).replace(/\s+/g, " ").trim() || null),
     onView: (fn) => on.view.add(fn), onRender: (fn) => on.render.add(fn),
     focusOpen: () => false, clearSelection() {}, typingInto: () => !!document.activeElement?.closest?.(".cv-code"),
+    // A page's files beside it, the page a file is in, and that page's other files: their comments count with these.
+    async related() {
+      if (version) return [];
+      const out = new Map();
+      for (const f of S.c.files || []) if (f.id) out.set(f.id, f.name);
+      for (const p of S.c.pages || []) {
+        out.set(p.id, p.title);
+        try { for (const f of (await req("GET", `/api/artifacts/${enc(p.id)}/code`)).files || []) if (f.id) out.set(f.id, f.name); } catch {}
+      }
+      out.delete(A.id);
+      group = new Set(out.keys());
+      return [...out].map(([id, title]) => ({ id, title }));
+    },
+    marks(list) { S.marks = list; drawMarks(); },
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
   shield.addEventListener("wheel", (e) => {
@@ -783,6 +797,77 @@ export async function startCode(A, ctx = {}) {
     tell("scrollTo", { x: S.scroll.x + e.deltaX, y: S.scroll.y + e.deltaY });
   }, { passive: false });
   addEventListener("resize", () => fire("view"));
+
+  // ---------- comments on words picked in the code: a Comment button by them (and ⌥⌘M), and a mark on each one's words
+
+  let group = new Set();
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "cv-pick";
+  pick.hidden = true;
+  pick.innerHTML = `${icon("comment", 14)}<span>Comment</span>`;
+  pick.setAttribute("data-tip", `Comment on these words  ${K("⌥⌘M")}`);
+  pick.addEventListener("pointerdown", (e) => e.preventDefault());       // the words stay picked
+  pick.addEventListener("click", () => commentPicked());
+  if (!bare && !version) stage.append(pick);
+  function picked() {
+    const v = cm();
+    if (!v || !inCode() || ro() || bare || version) return null;
+    const { from, to } = v.state.selection.main;
+    if (from === to || !v.state.sliceDoc(from, to).trim()) return null;
+    return { from, to };
+  }
+  function placePick() {
+    const p = picked(), c = p && cm().coordsAtPos(p.to, -1);
+    if (!c) { pick.hidden = true; return; }
+    const r = rect();
+    pick.hidden = false;
+    pick.style.left = `${Math.max(8, Math.min(c.right - r.left + 6, r.width - pick.offsetWidth - 8))}px`;
+    pick.style.top = `${Math.max(8, Math.min(c.bottom - r.top + 4, r.height - 36))}px`;
+  }
+  function commentPicked() {
+    const p = picked(), comments = ctx.comments?.();
+    if (!p || !comments?.commentOnWords) return false;
+    const v = cm(), l = v.state.doc.lineAt(p.from), c = v.coordsAtPos(p.to, -1) || v.coordsAtPos(p.from);
+    if (!c) return false;
+    pick.hidden = true;
+    comments.commentOnWords(`L${l.number} ${l.text.trim().slice(0, 160)}`, v.state.sliceDoc(p.from, p.to), host.toWorld(c.right, c.bottom));
+    return true;
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!(e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyM") || !picked()) return;
+    e.preventDefault();
+    commentPicked();
+  }, true);
+  for (const type of ["mouseup", "keyup"]) cv.addEventListener(type, () => requestAnimationFrame(placePick));
+  on.view.add(() => { if (!pick.hidden || picked()) placePick(); drawMarks(); });
+
+  // Where a comment's words are now: in its line, else the nearest place they are.
+  function wordsAt(m) {
+    const l = lineFor(m.item), v = cm();
+    if (!l || !v) return null;
+    const doc = v.state.doc.toString(), at = doc.indexOf(m.words, l.from);
+    const near = at >= 0 && at <= l.to ? at : (() => { let best = -1; for (let i = doc.indexOf(m.words); i >= 0; i = doc.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - l.from) < Math.abs(best - l.from)) best = i; return best; })();
+    return near >= 0 ? { from: near, to: near + m.words.length } : null;
+  }
+  function drawMarks() {
+    const v = cm();
+    if (!v) return;
+    let layer = v.scrollDOM.querySelector(".cv-marks");
+    if (!layer) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); v.scrollDOM.style.position ||= "relative"; v.scrollDOM.append(layer); }
+    const sr = v.scrollDOM.getBoundingClientRect(), html = [];
+    for (const m of S.marks || []) {
+      const r = wordsAt(m);
+      if (!r) continue;
+      for (let pos = r.from; pos < r.to;) {
+        const line = v.state.doc.lineAt(pos), end = Math.min(r.to, line.to);
+        const a = v.coordsAtPos(pos, 1), b = v.coordsAtPos(end, -1);
+        if (a && b && b.right > a.left) html.push(`<i class="${m.open ? "on" : ""}" style="left:${a.left - sr.left + v.scrollDOM.scrollLeft}px;top:${a.top - sr.top + v.scrollDOM.scrollTop}px;width:${b.right - a.left}px;height:${a.bottom - a.top}px"></i>`);
+        pos = line.to + 1;
+      }
+    }
+    layer.innerHTML = html.join("");
+  }
 
   // ---------- the title menu
 
@@ -848,6 +933,7 @@ export async function startCode(A, ctx = {}) {
   // the preview runs again with it.
   let other = null;
   function onOther(evt) {
+    if (evt.type === "comments" && group.has(evt.id)) document.dispatchEvent(new Event("or-recount"));
     if (version || kind() !== "html" || !/<(?:link|script)\b[^>]*\b(?:href|src)\s*=\s*["']?(?:\.\/)?[\w-][\w.-]*\.(?:css|m?js|json|txt)\b/i.test(S.ed?.getText() ?? S.c.text ?? "")) return;
     const mine = (S.c.files || []).some((f) => f.id === evt.id);
     if (!mine && !/^(renamed|created|deleted|restored|folders)$/.test(evt.type)) return;
