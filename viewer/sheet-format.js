@@ -56,8 +56,30 @@ export const LOCALES = dict({
 });
 export const loc = (l) => LOCALES[l] || LOCALES["en-US"];
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// Names of months and days, in full and short, as Excel writes them in that language. Written out here: a browser's own
+// differ from the server's.
+const names = (months, mmm, days, ddd) => ({ months: months.split(" "), mmm: mmm.split(" "), days: days.split(" "), ddd: ddd.split(" ") });
+const NAMES = dict({
+  en: names("January February March April May June July August September October November December", "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", "Sunday Monday Tuesday Wednesday Thursday Friday Saturday", "Sun Mon Tue Wed Thu Fri Sat"),
+  nl: names("januari februari maart april mei juni juli augustus september oktober november december", "jan feb mrt apr mei jun jul aug sep okt nov dec", "zondag maandag dinsdag woensdag donderdag vrijdag zaterdag", "zo ma di wo do vr za"),
+  de: names("Januar Februar M\u00e4rz April Mai Juni Juli August September Oktober November Dezember", "Jan Feb Mrz Apr Mai Jun Jul Aug Sep Okt Nov Dez", "Sonntag Montag Dienstag Mittwoch Donnerstag Freitag Samstag", "So Mo Di Mi Do Fr Sa"),
+  fr: names("janvier f\u00e9vrier mars avril mai juin juillet ao\u00fbt septembre octobre novembre d\u00e9cembre", "janv f\u00e9vr mars avr mai juin juil ao\u00fbt sept oct nov d\u00e9c", "dimanche lundi mardi mercredi jeudi vendredi samedi", "dim lun mar mer jeu ven sam"),
+});
+export const langOf = (locale) => (loc(locale) === LOCALES[locale] ? locale.slice(0, 2) : "en");
+// The languages a format can ask for with Windows' number for them ([$-413]mmmm is Dutch). One of ours has its names above, another its
+// names from the browser.
+const LCIDS = { 0x05: "cs", 0x06: "da", 0x07: "de", 0x08: "el", 0x09: "en", 0x0a: "es", 0x0b: "fi", 0x0c: "fr", 0x0e: "hu", 0x10: "it", 0x13: "nl", 0x14: "nb", 0x15: "pl", 0x16: "pt", 0x18: "ro", 0x19: "ru", 0x1d: "sv", 0x1f: "tr", 0x22: "uk" };
+function formatLang(code) {
+  if (/^[a-z]{2}(-|$)/i.test(code)) return code.slice(0, 2).toLowerCase();
+  const n = parseInt(code, 16) & 0xffff;
+  return n >= 0xf000 ? null : LCIDS[n & 0x3ff] || null;      // F800 and F400: the computer's own date and time
+}
+function namesIn(lang) {
+  if (NAMES[lang]) return NAMES[lang];
+  const list = (n, opts, at) => { const f = new Intl.DateTimeFormat(lang, { ...opts, timeZone: "UTC" }), key = Object.keys(opts)[0]; return Array.from({ length: n }, (_, i) => f.formatToParts(at(i)).find((p) => p.type === key).value.replace(/\.$/, "")); };
+  const month = (i) => Date.UTC(2026, i, 15), day = (i) => Date.UTC(2026, 0, 4 + i);      // 4 January 2026 is a Sunday
+  try { return (NAMES[lang] = { months: list(12, { month: "long", day: "numeric" }, month), mmm: list(12, { month: "short", day: "numeric" }, month), days: list(7, { weekday: "long" }, day), ddd: list(7, { weekday: "short" }, day) }); } catch { return NAMES.en; }
+}
 
 // ---------- rounding
 
@@ -140,9 +162,10 @@ function compile(fmt) {
     let color = null, cond = null;
     let s = raw.replace(/\[(red|blue|green|black|white|yellow|magenta|cyan|color\s*\d+)\]/gi, (m, c) => { color = c.toLowerCase(); return ""; });
     s = s.replace(/\[([<>=]{1,2})(-?[\d.]+)\]/, (m, op, v) => { cond = { op, v: Number(v) }; return ""; });
-    s = s.replace(/\[\$([^\]-]*)(?:-[^\]]*)?\]/g, (m, sym) => `"${sym}"`);
+    let lang = null;
+    s = s.replace(/\[\$([^\]-]*)(?:-([^\]]*))?\]/g, (m, sym, code) => { if (code) lang = formatLang(code); return `"${sym}"`; });
     s = quoteWords(s);
-    return { raw: s, color, cond, date: isDateFmt(s), text: s.includes("@") };
+    return { raw: s, color, cond, lang, date: isDateFmt(s), text: s.includes("@") };
   });
   hit = { secs, text: secs.length > 3 ? secs[3] : secs.find((x) => x.text) || null };
   fmtCache.set(fmt, hit);
@@ -244,8 +267,8 @@ function fractionPart(n, before, below, after, locale) {
   return { text: ((mixed && !up ? lead.trimEnd() : lead + up + "/" + d) + numberPart(0, after, locale).text).trim(), zero: !whole && !up };
 }
 
-function datePart(n, s) {
-  const ampm = /AM\/PM|A\/P/i.test(s);
+function datePart(n, s, lang) {
+  const named = namesIn(lang), ampm = /AM\/PM|A\/P/i.test(s);
   const out = [];
   let i = 0;
   const tokens = [];
@@ -253,7 +276,7 @@ function datePart(n, s) {
     const rest = s.slice(i);
     if (s[i] === '"') { const j = s.indexOf('"', i + 1); tokens.push({ lit: s.slice(i + 1, j < 0 ? s.length : j) }); i = j < 0 ? s.length : j + 1; continue; }
     if (s[i] === "\\") { tokens.push({ lit: s[i + 1] || "" }); i += 2; continue; }
-    const m = /^(yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|am\/pm|A\/P|a\/p|\.0+|\[h+\]|\[m+\]|\[s+\])/i.exec(rest);
+    const m = /^(yyyy|yyy|yy|y|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|am\/pm|A\/P|a\/p|\.0+|\[h+\]|\[m+\]|\[s+\])/i.exec(rest);
     if (m) { tokens.push({ k: m[0] }); i += m[0].length; continue; }
     tokens.push({ lit: s[i] }); i++;
   }
@@ -273,15 +296,15 @@ function datePart(n, s) {
     if (tk.lit != null) { out.push(tk.lit); continue; }
     const k = tk.k, lk = k.toLowerCase();
     if (tk.min) { out.push(lk === "mm" ? String(t.M).padStart(2, "0") : String(t.M)); continue; }
-    if (lk === "yyyy") out.push(String(t.y));
-    else if (lk === "yy") out.push(String(t.y % 100).padStart(2, "0"));
-    else if (lk === "mmmmm") out.push(MONTHS[t.m - 1][0]);
-    else if (lk === "mmmm") out.push(MONTHS[t.m - 1]);
-    else if (lk === "mmm") out.push(MONTHS[t.m - 1].slice(0, 3));
+    if (lk === "yyyy" || lk === "yyy") out.push(String(t.y));
+    else if (lk === "yy" || lk === "y") out.push(String(t.y % 100).padStart(2, "0"));
+    else if (lk === "mmmmm") out.push(named.months[t.m - 1][0]);
+    else if (lk === "mmmm") out.push(named.months[t.m - 1]);
+    else if (lk === "mmm") out.push(named.mmm[t.m - 1]);
     else if (lk === "mm") out.push(String(t.m).padStart(2, "0"));
     else if (lk === "m") out.push(String(t.m));
-    else if (lk === "dddd") out.push(DAYS[t.wd]);
-    else if (lk === "ddd") out.push(DAYS[t.wd].slice(0, 3));
+    else if (lk === "dddd") out.push(named.days[t.wd]);
+    else if (lk === "ddd") out.push(named.ddd[t.wd]);
     else if (lk === "dd") out.push(String(t.d).padStart(2, "0"));
     else if (lk === "d") out.push(String(t.d));
     else if (lk === "hh" || lk === "h") { const h = ampm ? ((t.H + 11) % 12) + 1 : t.H; out.push(lk === "hh" ? String(h).padStart(2, "0") : String(h)); }
@@ -339,7 +362,8 @@ export function formatValue(v, fmt, locale = "en-US") {
     // a length of time may be negative, a date or a clock time not
     const back = n < 0 && /\[[hms]+\]/i.test(sec.raw);
     if ((n < 0 && !back) || n >= MAX_SERIAL) return { text: "#NUM!", error: true };
-    text = back ? "-" + datePart(-n, sec.raw) : datePart(n, sec.raw);
+    const lang = sec.lang || langOf(locale);
+    text = back ? "-" + datePart(-n, sec.raw, lang) : datePart(n, sec.raw, lang);
   } else {
     const part = numberPart(n, sec.raw, locale);
     text = neg && !part.zero && /[0-9]/.test(part.text) ? "-" + part.text : part.text;
@@ -393,6 +417,10 @@ function calendar(locale) {
     for (let m = 0; m < 12; m++) lists[0].set(name("month", Date.UTC(2026, m, 15)), m);
     for (let d = 0; d < 7; d++) lists[1].set(name("weekday", Date.UTC(2026, 0, 4 + d)), locale === "en-US" ? d : (d + 6) % 7);      // 4 January 2026 is a Sunday
   } catch {}
+  for (const { months, mmm, days, ddd } of [NAMES.en, NAMES[langOf(locale)]]) {
+    for (const list of [months, mmm]) list.forEach((x, m) => lists[0].set(key(x), m));
+    for (const list of [days, ddd]) list.forEach((x, d) => lists[1].set(key(x), locale === "en-US" ? d : (d + 6) % 7));
+  }
   lists[0].set("sept", 8);
   calendars.set(locale, lists);
   return lists;
