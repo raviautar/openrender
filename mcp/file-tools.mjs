@@ -243,7 +243,9 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
 export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;
 const n = (k, what) => `${k} ${what}${k === 1 ? "" : "s"}`;
 // What an import made, for an agent: a deck says how its slides differ from the file, and where.
-export const imported = (r, url) => (r.type === "doc"
+export const imported = (r, url) => (r.back
+  ? [`It came back onto "${r.title}" (${r.id}), the doc it was sent from: ${n(r.suggestions, "tracked change")} as suggestions by ${r.by.join(", ") || "its writer"}${r.comments ? `, ${n(r.comments, "new comment")}` : ""}. Nothing else changed. They are the user's to accept or reject, unless they said otherwise.`, url]
+  : r.type === "doc"
   ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}${r.comments ? `, ${n(r.comments, "comment")} (list_comments shows them)` : ""}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
   : r.type === "slides"
   ? [`Made the deck "${r.title}" (${r.id}): ${n(r.slides, "slide")}`, url, ...(r.skipped.length ? ["What differs from the file (a marked place on the slide where something is missing). Tell the user:", ...r.skipped.map((s) => `- ${s}`)] : ["Everything in the file came in."])]

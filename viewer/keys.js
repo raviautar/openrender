@@ -123,7 +123,7 @@ const DOC = [
     ["openLink", "Open the link, date, dropdown or footnote", "⌥↵"]]],
   ["Blocks", [["plain", "Normal text", "⌥⌘0"], ["heading", "Heading 1 to 6", "⌥⌘1–6"], ["fold", "Fold or open the section", "⌥⌘↵"], ["numbers", "Numbered list", "⇧⌘7"],
     ["bullets", "Bulleted list", "⇧⌘8"], ["checks", "Checklist", "⇧⌘9"], ["tick", "Tick the item, or open the toggle", "⌘↵"], ["quote", "Quote", "⇧⌘B"], ["code", "Code block", "⌥⌘C"],
-    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent (F6 leaves the text)", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["], ["moveup", "Move the line or block up (a table's row)", "⌘⇧↑"], ["movedown", "Move it down", "⌘⇧↓"]]],
+    ["newline", "New line in the same block", "⇧↵"], ["indent", "Indent (F6 leaves the text)", "⇥", "⌘]"], ["outdent", "Outdent", "⇧⇥", "⌘["], ["moveup", "Move the line or block up (a heading's section, a table's row)", "⌘⇧↑"], ["movedown", "Move it down", "⌘⇧↓"]]],
   ["Tables, charts and diagrams", [["cell", "Next cell, or a new row from the last", "⇥"], ["cellPrev", "Cell before", "⇧⇥"], ["again", "Do the last row or column change again", "F4", "⌥⌘Y"],
     ["editArt", "Change the chart or diagram, or see a chart’s numbers while suggesting", "↵", "F2"],
     ["deleteArt", "Delete the chart or diagram", "⌫"]]],

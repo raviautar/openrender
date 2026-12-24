@@ -1032,12 +1032,24 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     }
     // The write went through, and what it replaced may be the user's newest.
     if (c.replaced.length) parts.push({ type: "text", text: platform === "hosted" ? `This wrote over: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` : `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
+    // Times as the clock on this computer says them, the person's: "17:38Z" was said back to someone at 18:38 as UTC.
+    if (platform !== "hosted") for (const p of parts) if (p?.type === "text" && typeof p.text === "string") p.text = localTimes(p.text);
     return parts;
   }
   // The first part alone, as text.
   const call = async (name, args) => (await run(name, args)).find((c) => c.type === "text").text;
 
   return { list: platform === "hosted" ? HOSTED : LIST, call, run, has };
+}
+
+// An ISO time in UTC (2026-12-24T17:38:05.123Z) as the same moment in this computer's zone (2026-12-24T18:38:05+01:00).
+export function localTimes(text) {
+  return text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b/g, (m) => {
+    const d = new Date(m);
+    if (Number.isNaN(d.getTime())) return m;
+    const o = -d.getTimezoneOffset(), two = (n) => String(Math.abs(n)).padStart(2, "0");
+    return `${new Date(d.getTime() + o * 60000).toISOString().slice(0, 19)}${o < 0 ? "-" : "+"}${two(Math.trunc(o / 60))}:${two(o % 60)}`;
+  });
 }
 
 // The tools as a client gets them, in as few words: an argument a tool doesn't have is taken as meant or refused by

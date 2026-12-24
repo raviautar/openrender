@@ -11,8 +11,11 @@
 // What is shown when is createLive(), with no page around it. Where things are on each kind of page is in outliner().
 
 import { esc, icon, relTime, toast, touchOnly, keyboardUp } from "./ui.js";
+import { diffLines, hunks } from "./code-diff.js";
 
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
+export const READING_MS = 45000;      // how long after its last read an agent still counts as at work (it can think half a minute)
+const READ_SAY_MS = 6000;             // "is reading" this long after a read, then "is working"
 const MARK_MS = 2600;                 // how long an outline stays
 const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
 const SEEN_MS = 3000;                 // a card this long on the screen has been seen: it doesn't come again on the next open
@@ -35,6 +38,9 @@ export const writingIn = (where) => (!where ? "" : /^Slide \d+$/.test(where) ? `
 export function createLive({ now = () => Date.now(), seen = { get: () => null, set: () => {} } } = {}) {
   let changes = [];                   // newest first, as the server lists them
   const writing = new Map();          // change id -> {agent, places, until}
+  const reading = new Map();          // agent name -> {agent, at, short}: read here and hasn't written since
+  const wrote = new Map();            // agent name -> when it last wrote here
+  const readUntil = (r) => r.until || r.at + (r.short ? READ_SAY_MS : READING_MS);
   const fresh = new Set();            // the changes whose card may show
   let loaded = false;
   let undone = null;                  // {change, by, mine}: the undo just seen, shown instead of the card
@@ -75,8 +81,14 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   }
 
   function event(evt, { mine = false } = {}) {
+    // An agent read this: at work here, before any write of its own.
+    // (Once it has written, a read is it looking at what it did, or about to end: "is reading" for a moment, not "working".)
+    // (It sent something: a write's own event comes a moment later, so "working" holds a second and a half, then goes.)
+    if (evt.state === "did") { const k = nameOf(evt.agent); if (reading.has(k)) reading.set(k, { ...reading.get(k), at: now() - READ_SAY_MS, short: true, until: now() + 1500 }); wrote.set(k, now()); return; }
+    if (evt.state === "reading") { const k = nameOf(evt.agent); reading.set(k, { agent: evt.agent, at: now(), short: now() - (wrote.get(k) || -Infinity) < 120000 }); return; }
     const c = evt.change;
     if (!c?.id) return;
+    if (evt.state === "wrote" || evt.state === "again") { const k = nameOf(evt.agent || c.agent); reading.delete(k); wrote.set(k, now()); }
     if (evt.state === "undone") {
       put(c);
       writing.delete(c.id);
@@ -93,10 +105,13 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   function view() {
     const t = now();
     for (const [id, w] of writing) if (w.until <= t) writing.delete(id);
+    for (const [k, r] of reading) if (readUntil(r) <= t) reading.delete(k);
     const at = [...writing.values()];
     const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id));
+    const rd = [...reading.entries()].filter(([k]) => !at.some((w) => nameOf(w.agent) === k));
     return {
       writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
+      reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS) } : null,
       undone,
       card: waiting[0] || null,
       more: Math.max(0, waiting.length - 1),
@@ -107,7 +122,11 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     load, event, view, put,
     get changes() { return changes.filter(byAgent); },
     // When view() next changes by itself, in ms, or null.
-    next() { const t = now(); const until = [...writing.values()].map((w) => w.until - t); return until.length ? Math.max(0, Math.min(...until)) : null; },
+    next() {
+      const t = now(), until = [...writing.values()].map((w) => w.until - t);
+      for (const r of reading.values()) until.push(t - r.at < READ_SAY_MS ? r.at + READ_SAY_MS - t : readUntil(r) - t);
+      return until.length ? Math.max(0, Math.min(...until)) : null;
+    },
     shown(ids) { keep("shown", ids); },
     // The card was closed: it and the ones waiting behind it stay away until they grow.
     dismiss() { const ids = [...fresh]; if (ids.length) keep("gone", ids); fresh.clear(); undone = null; },
@@ -497,15 +516,24 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     clearTimeout(timer);
     const next = L.next();
     if (next != null) timer = setTimeout(render, next + 20);
-    sign.hidden = !v.writing;
+    sign.hidden = !v.writing && !v.reading;
     document.body.classList.toggle("al-writing", !!v.writing);
+    if (!v.writing && v.reading) {
+      // Read and not written yet: "Claude is reading", then "is working" while it thinks.
+      const who = listOf(v.reading.names), are = v.reading.names.length > 1 ? "are" : "is", what = v.reading.fresh ? "reading" : "working";
+      sign.querySelector(".al-who").textContent = who;
+      sign.querySelector(".al-where").textContent = `${are} ${what}`;
+      sign.setAttribute("aria-label", `${who} ${are} ${what}`);
+      sign.classList.add("al-reading");
+      if (said.dataset.who !== who + what) { said.dataset.who = who + what; said.textContent = `${who} ${are} ${what}`; }
+    } else sign.classList.remove("al-reading");
     if (v.writing) {
       const who = listOf(v.writing.names);
       sign.querySelector(".al-who").textContent = who;
       sign.querySelector(".al-where").textContent = `${v.writing.names.length > 1 ? "are" : "is"} writing${writingIn(v.writing.where)}`;
       sign.setAttribute("aria-label", `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing${writingIn(v.writing.where)}. Show where`);
       if (said.dataset.who !== who) { said.dataset.who = who; said.textContent = `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing`; }
-    } else if (said.dataset.who) { said.dataset.who = ""; said.textContent = v.card ? `${nameOf(v.card.agent)} changed this: ${v.card.summary}` : ""; }
+    } else if (said.dataset.who && !v.reading) { said.dataset.who = ""; said.textContent = v.card ? `${nameOf(v.card.agent)} changed this: ${v.card.summary}` : ""; }
     renderCard(v);
   }
 
@@ -645,6 +673,23 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
       // (On a phone the card would sit over what is shown: it goes, the list in the title's menu still has it.)
       else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); if (innerWidth <= 640 && !card.hidden) { L.dismiss(); render(); } out.go(p); }
+      // A code render: those lines only, back as they were before the change, if they are still as it left them.
+      else if (b.dataset.hunk) {
+        const h = blocks[Number(b.dataset.hunk)];
+        if (!h) return;
+        b.disabled = true;
+        try {
+          const now = await (await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/code`)).json();
+          const all = [];
+          for (let i = now.text.indexOf(h.now); i >= 0 && h.now; i = now.text.indexOf(h.now, i + 1)) all.push(i);
+          const lineOf = (i) => now.text.slice(0, i).split("\n").length, i = all.sort((x, y) => Math.abs(lineOf(x) - h.at) - Math.abs(lineOf(y) - h.at))[0];
+          if (i == null) { toast("Those lines were changed again since, so they weren't put back. Change them by hand.", { error: true }); b.disabled = false; return; }
+          const r = await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/code`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: now.text.slice(0, i) + h.was + now.text.slice(i + h.now.length), base: now.hash }) });
+          if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "That didn't work. Try again.");
+          b.textContent = "Put back";
+          toast(`Put back line ${h.line} as it was`, { ms: 4000 });
+        } catch (er) { b.disabled = false; toast(er.message, { error: true }); }
+      }
       // That part only: the rest of the change stays, and so does this list, drawn again.
       else if (b.dataset.part) {
         const c = L.changes[at], p = parts[Number(b.dataset.part)];
@@ -661,7 +706,19 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       }
     });
     let parts = [];
+    // A code render's text: the lines that changed, each with a line around it, as the code's own Changes shows them.
+    // undoable: each block has its own Undo, that puts back those lines only (undoLines).
+    let blocks = [];
+    const codeLines = (before, after, undoable) => {
+      const lines = diffLines(before ?? "", after ?? ""), list = hunks(lines, 1);
+      const first = (h) => { const l = h.lines.find((x) => x.op !== " "); return l?.b ?? l?.a ?? h.b; };
+      blocks = list.map((h) => ({ was: h.lines.filter((l) => l.op !== "+").map((l) => l.text).join("\n"), now: h.lines.filter((l) => l.op !== "-").map((l) => l.text).join("\n"), at: h.b, line: first(h) }));
+      let n = 0;
+      const html = list.map((h, i) => (undoable ? `<div class="al-hunk"><span>Line ${first(h)}</span><button type="button" class="text-btn" data-hunk="${i}" title="Put back these lines as they were; the rest of the change stays">Undo these lines</button></div>` : "") + h.lines.map((l) => (++n > 400 ? "" : `<div class="al-cl${l.op === "+" ? " add" : l.op === "-" ? " del" : ""}"><span class="n">${l.op === "-" ? l.a : l.b ?? ""}</span><span class="op">${l.op === "-" ? "−" : l.op === "+" ? "+" : ""}</span><code>${esc(l.text.length > 300 ? `${l.text.slice(0, 300)}…` : l.text)}</code></div>`)).join("")).join(undoable ? "" : `<div class="al-cl gap">⋯</div>`);
+      return `<div class="al-code-diff" role="table" aria-label="Changed lines">${html || `<div class="al-cl">No lines changed</div>`}</div>`;
+    };
     const text = (p) => {
+      if (A.type === "code" && (p.before != null || p.after != null)) { const c = L.changes[at]; return codeLines(p.before, p.after, undo && c && !c.undone && !c.lost && !c.first); }
       // A doc's words as they read (p.shown), not their Markdown; only their look changed: said so.
       const before = p.shown ? p.shown.before : p.before, after = p.shown ? p.shown.after : p.after;
       if (before == null && after == null) return "";
@@ -694,7 +751,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
       const one = undo && ["design", "whiteboard", "slides", "doc"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(A.type === "code" ? A.title || p.label : p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();
