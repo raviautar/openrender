@@ -50,6 +50,7 @@ const TMP_FRESH_MS = 30000;            // one used this recently stays: a reques
 const CARD_MAX = 60 * 1024;            // the database refuses a card past 64 KB
 const CARD_BUDGET_MS = 8000;           // how long Your renders may spend working out missing cards
 const CARD_FILL = 8;                   // missing cards worked out on one visit, at most
+const ASKS_AT_ONCE = 10;               // old cards whose comments are read in one go (fillAsks)
 const CARD_AGAIN_MS = 60 * 60 * 1000;  // a card that couldn't be made is tried again after this
 // The file a card of these kinds is drawn from (lib/store.mjs preview).
 const INDEX_OF = { design: "project/canvas.json", whiteboard: "whiteboard.json" };
@@ -1236,20 +1237,27 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const last = t.messages.at(-1);
     return { n: asked.length, thread: t.id.slice(0, 64), by: String(last.author?.name || "Your agent").slice(0, 60), text: String(last.text || "").replace(/\s+/g, " ").trim().slice(0, 140) };
   }
-  // A card from before it said what an agent asks (CARD_V 4): only the comments of those rows are read, once, and put in.
+  // A card from before it said what an agent asks (CARD_V 4): only the comments of those rows are read, once, and put in,
+  // a few at a time within CARD_BUDGET_MS (a row's comments may be megabytes); one that can't be read or written is left
+  // alone for CARD_AGAIN_MS, as fillCards does, so it neither stops the others nor is read again on every look.
   async function fillAsks(supabase, rows) {
-    if (!rows.length) return;
-    const { data, error } = await supabase.from("renders").select('id, threads:content->files->>"comments.json"').in("id", rows.map((r) => r.id).slice(0, 200));
-    if (error) { console.error("renders: asks", error.message); return; }
-    const of = new Map(data.map((d) => [d.id, d.threads]));
-    for (const r of rows) {
-      if (!of.has(r.id)) continue;
-      const asks = await asksOf(of.get(r.id));
-      const { asks: _, ...rest } = r.card;
-      const card = { ...rest, v: CARD_V, ...(asks ? { asks } : {}) };
-      const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
-      if (e) { console.error("renders: asks", e.message); return; }
-      r.card = card;
+    const now = Date.now(), until = now + CARD_BUDGET_MS;
+    for (const [k, at] of cardFailed) if (at < now) cardFailed.delete(k);
+    rows = rows.filter((r) => !cardFailed.has(`asks/${r.id}`));
+    for (let i = 0; i < rows.length && Date.now() < until; i += ASKS_AT_ONCE) {
+      const some = rows.slice(i, i + ASKS_AT_ONCE);
+      const { data, error } = await supabase.from("renders").select('id, threads:content->files->>"comments.json"').in("id", some.map((r) => r.id));
+      if (error) { console.error("renders: asks", error.message); for (const r of some) cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
+      const of = new Map(data.map((d) => [d.id, d.threads]));
+      for (const r of some) {
+        if (!of.has(r.id)) continue;
+        const asks = await asksOf(of.get(r.id));
+        const { asks: _, ...rest } = r.card;
+        const card = { ...rest, v: CARD_V, ...(asks ? { asks } : {}) };
+        const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
+        if (e) { console.error("renders: asks", e.message); cardFailed.set(`asks/${r.id}`, Date.now() + CARD_AGAIN_MS); continue; }
+        r.card = card;
+      }
     }
   }
   // A very busy drawing: every other mark until it fits, rather than no picture.

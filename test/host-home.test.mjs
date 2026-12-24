@@ -423,3 +423,20 @@ test("Asks you: only the renders where an agent waits for his answer", () => {
   assert.equal(F.filtersOn({ ...F.FRESH, asks: true }, ["doc"]), 1);
   assert.match(F.inWords({ ...F.FRESH, asks: true }, ["doc"]), /where an agent asks you something/);
 });
+
+test("hosted: old cards get what an agent asks once; one the database refuses neither stops the others nor is read again on every look", async (t) => {
+  const s = setup(t), ann = s.person("ann");
+  const ids = [await ann.doc("A", "# A"), await ann.doc("B", "# B"), await ann.doc("C", "# C")];
+  const asked = JSON.stringify({ threads: [{ id: "t1", kind: "comment", resolved: false, messages: [{ id: "m1", author: { kind: "agent", name: "Claude" }, text: "Which one?", at: "2026-12-01T00:00:01Z" }] }] });
+  for (const id of ids) { const r = s.row(id); r.content = { ...r.content, files: { ...r.content.files, "comments.json": asked } }; r.card = { v: 3, preview: null, thumbnail: null }; }
+  // the newest: a card at the size the database takes, which what the agent asks would put past it
+  const pad = "x".repeat(64 * 1024 - 120);
+  s.row(ids[2]).card = { v: 3, preview: null, thumbnail: null, pad };
+  const reads = () => s.db.calls.filter((c) => c.op === "select" && /comments\.json/.test(c.cols)).length;
+  await ann.call("GET", "/api/artifacts");
+  assert.deepEqual(ids.map((id) => s.row(id).card.v), [4, 4, 3]);
+  assert.deepEqual(s.row(ids[0]).card.asks, { n: 1, thread: "t1", by: "Claude", text: "Which one?" });
+  const before = reads();
+  await ann.call("GET", "/api/artifacts");
+  assert.equal(reads(), before, "the refused one is left alone for a while");
+});
