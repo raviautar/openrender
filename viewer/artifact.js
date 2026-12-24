@@ -20,7 +20,7 @@ import { copiedWords } from "./render-call.js";
 import { initPhoneBar } from "./phone-bar.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
-import { installItems, initApp, serverState } from "./install.js";
+import { installItems, initApp, serverState, lookForNewer } from "./install.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { initFullScreen, canFill } from "./full-screen.js";
@@ -149,7 +149,7 @@ async function start() {
     });
     threads.load();
     timer?.load();
-  }, (there) => { if (!HOSTED) serverState(there); });
+  }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }

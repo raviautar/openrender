@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On the hosted site a page left open offers a reload when a new version was put up since, as on a laptop; it never did there. It looks once in ten minutes.
 - Dashboards on the hosted site: a part moved or made wider while an agent wrote the page is moved on what it wrote; the move was refused as "changed since" and lost.
 - Word and Excel files that come back from somebody else, dropped on Your renders, now go back onto their own doc or sheet as suggestions or changes with the comments, as a PowerPoint did; they came in as a second render. The line that says so has Open and "Open as a new one instead".
 - Agents at work: a page shows an agent from its first read, not only from its first write: "Claude is reading", then "Claude is working" while it thinks, then "is writing in …". In a walk a person waited 10 to 36 s with nothing on the page after asking. Once it has written or sent something (a suggestion, a reply), it doesn't stay on "working".
