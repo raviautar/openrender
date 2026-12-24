@@ -74,3 +74,24 @@ test("hosted: a deck sees its doc changed, though the doc was changed on another
   assert.equal((await ann.call("GET", `/api/artifacts/${deck.id}/deck`)).body.deck.slides.length, 3);
   assert.equal((await bob.call("GET", `/api/artifacts/${deck.id}/deck/doc`)).status, 404);
 });
+
+test("hosted: a design made from a whiteboard another instance holds: under its Related at once, and said as made from it; someone else's whiteboard is never named", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), bob = w.person("bob"), one = w.newHost(), two = w.newHost();
+  const as = (who, h, method, url, body, more = {}) => h.handle({ method, url, headers: { ...(body ? { "content-type": "application/json" } : {}), ...more }, body: body ? Buffer.from(JSON.stringify(body)) : null }, who.ctx)
+    .then((r) => ({ status: r.status, body: JSON.parse(r.body.toString() || "null") }));
+  const talk = { "x-openrender-session": "token-ann", "x-openrender-made-in": "mtalkboard1", "x-openrender-agent": "Claude" };
+  const board = (await as(ann, one, "POST", "/api/artifacts", { type: "whiteboard", title: "Sign-up flow" })).body;
+  assert.deepEqual((await as(ann, one, "GET", `/api/artifacts/${board.id}/related`)).body.made, []);
+  const since = (await as(ann, one, "GET", "/api/made")).body.now;
+  const d = (await as(ann, two, "POST", "/api/artifacts", { type: "design", title: "Sign-up screens", from: board.id }, talk)).body;
+  assert.equal(d.origin?.duplicatedFrom, board.id);
+  // asked fresh, the instance that read it a moment ago has it too
+  assert.deepEqual(titles((await as(ann, one, "GET", `/api/artifacts/${board.id}/related?fresh=1`)).body.made), ["Sign-up screens"]);
+  assert.deepEqual((await as(ann, one, "GET", `/api/made?since=${encodeURIComponent(since)}`)).body.made.map((a) => [a.title, a.from]), [["Sign-up screens", board.id]]);
+  assert.equal((await as(ann, one, "GET", `/api/artifacts/${d.id}/related`)).body.from?.title, "Sign-up flow");
+  // Bob names Ann's whiteboard: his design is made, from nothing
+  const his = await as(bob, two, "POST", "/api/artifacts", { type: "design", title: "Bob's", from: board.id });
+  assert.equal(his.status, 201);
+  assert.equal(his.body.origin, undefined);
+  assert.deepEqual(titles((await as(ann, one, "GET", `/api/artifacts/${board.id}/related?fresh=1`)).body.made), ["Sign-up screens"]);
+});
