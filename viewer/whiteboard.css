@@ -197,7 +197,8 @@ body.is-whiteboard .toasts { bottom: 78px; }      /* above the tool bar */
 }
 .link-pop input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
-.wb-item.editing { z-index: 400000 !important; }
+/* (A section being named stays where it is in the order: on top, its fill would hide what it holds until Enter.) */
+.wb-item.editing:not(.wb-section) { z-index: 400000 !important; }
 .wb-item.editing .wb-txt { cursor: text; }
 
 /* ---------- marks over a selection */
