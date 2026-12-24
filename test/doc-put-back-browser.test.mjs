@@ -18,12 +18,12 @@ test("from an older version: the table, then the list, then a paragraph put back
     await J.call(`${doc}/tabs/t1/edits?as=agent&name=Claude`, { edits: [
       { find: "| Loaf | Price |\n| --- | --- |\n| Rye | 3.50 |\n| Spelt | 4.20 |\n\n", replace: "" },
       { find: "- Monday\n- Thursday\n\n", replace: "" },
-      { find: "Rye is 3.50 a loaf.", replace: "Rye costs more now." },
+      { find: "Rye is 3.50 a loaf.", replace: "Rye is 3.80 a loaf from May." },
     ] });
     const tab = async () => (await J.call(`${doc}/tabs/t1`)).markdown;
-    assert.equal(await tab(), "## Prices\n\nRye costs more now.\n\nWe bake on:\n\nThe end.\n");
+    assert.equal(await tab(), "## Prices\n\nRye is 3.80 a loaf from May.\n\nWe bake on:\n\nThe end.\n");
     await J.open(a.url);
-    await J.until(`/Rye costs more now/.test(document.querySelector(".doc-editor")?.textContent || "")`, "the doc is open");
+    await J.until(`/Rye is 3\\.80 a loaf from May/.test(document.querySelector(".doc-editor")?.textContent || "")`, "the doc is open");
     await J.click(`[...document.querySelectorAll(".doc-editor .blk")].pop()`, "the last line");
     await J.key("End");
     await J.key("Enter");
@@ -41,11 +41,11 @@ test("from an older version: the table, then the list, then a paragraph put back
     // The table: after "Rye ...", where it was.
     await J.run(`[...document.querySelectorAll(".doc-version .blk")].find((b) => b.querySelector("table")).querySelector(".vb-put").click()`);
     await J.toast(/The table is back where it was/, "said, with Undo");
-    await J.server(tab, (v) => v === "## Prices\n\nRye costs more now.\n\n| Loaf | Price |\n| --- | --- |\n| Rye | 3.50 |\n| Spelt | 4.20 |\n\nWe bake on:\n\nThe end.\n\nAsk the mill.\n", "the table where it was, his line kept");
+    await J.server(tab, (v) => v === "## Prices\n\nRye is 3.80 a loaf from May.\n\n| Loaf | Price |\n| --- | --- |\n| Rye | 3.50 |\n| Spelt | 4.20 |\n\nWe bake on:\n\nThe end.\n\nAsk the mill.\n", "the table where it was, his line kept");
     assert.equal(await J.run(`!!document.querySelector(".doc-version:not([hidden])")`), false, "today's doc is shown again");
     // ⌘Z takes it out again, nothing else.
     await J.key("meta+z");
-    await J.server(tab, (v) => v === "## Prices\n\nRye costs more now.\n\nWe bake on:\n\nThe end.\n\nAsk the mill.\n", "one ⌘Z, the table out again");
+    await J.server(tab, (v) => v === "## Prices\n\nRye is 3.80 a loaf from May.\n\nWe bake on:\n\nThe end.\n\nAsk the mill.\n", "one ⌘Z, the table out again");
 
     // The list, from one of its items: both items, under "We bake on:".
     await J.menu("Version history");
@@ -53,7 +53,7 @@ test("from an older version: the table, then the list, then a paragraph put back
     await J.until(`!!document.querySelector(".doc-version .vb-put")`, "Put back again");
     await J.run(`[...document.querySelectorAll(".doc-version .blk")].find((b) => /Thursday/.test(b.textContent)).querySelector(".vb-put").click()`);
     await J.toast(/The list is back where it was/, "said");
-    await J.server(tab, (v) => v === "## Prices\n\nRye costs more now.\n\nWe bake on:\n\n- Monday\n- Thursday\n\nThe end.\n\nAsk the mill.\n", "the whole list, under its line");
+    await J.server(tab, (v) => v === "## Prices\n\nRye is 3.80 a loaf from May.\n\nWe bake on:\n\n- Monday\n- Thursday\n\nThe end.\n\nAsk the mill.\n", "the whole list, under its line");
 
     // The first line as it was: over the line it became.
     await J.menu("Version history");

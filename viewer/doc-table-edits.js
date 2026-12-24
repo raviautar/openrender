@@ -227,7 +227,7 @@ const where = (s) => {
 // For the card: [label, words] pairs.
 export function tableCard(s) {
   if (s.kind === "text") return [...(s.quote ? [["Delete", s.quote]] : []), ...(s.text ? [["Add", s.text]] : [])];
-  if (s.kind === "row") return s.del ? [["Delete the row", s.quote || ""]] : s.rows.map((r) => [s.rows.length > 1 ? "Add rows" : "Add a row", rowSaid(r)]).slice(0, 1).concat(s.rows.slice(1).map((r) => ["", rowSaid(r)]));
+  if (s.kind === "row") return s.del ? [["Delete the row", s.quote || ""]] : [[s.rows.length > 1 ? "Add rows" : "Add a row", s.rows.map(rowSaid).join("\n")]];
   if (s.del) return [["Delete the column", s.quote || `column ${s.col + 1}`]];
   return s.cols.map((c) => ["Add a column", [plainRuns(c.head || []).trim(), ...c.cells.map(([, r]) => plainRuns(r || []).trim())].filter(Boolean).join(" · ")]);
 }

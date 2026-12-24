@@ -17,6 +17,12 @@ test("a tab deleted here comes back with ⌘Z and with Undo; one an agent delete
     await J.call(`${doc}/tabs/${notes}`, { markdown: "Call the mill.\n" }, "PUT");
     await J.call(`/api/artifacts/${a.id}/comments`, { text: "Too cheap?", anchor: { tab: prices, quote: "3.50" }, page: prices });
     await J.call(`${doc}/tabs/${prices}/edits?as=agent&name=Claude`, { edits: [{ find: "3.50", replace: "3.80" }], suggest: true });
+    // The focus on a tab in the list of tabs (opened by its button when it isn't open).
+    const onTab = async (tid) => {
+      if (!(await J.run(`!!document.querySelector('.ol-tab[data-tab="${tid}"] .ol-name')`))) await J.click(`document.querySelector("#doc-outline-btn")`, "the tabs button");
+      await J.until(`!!document.querySelector('.ol-tab[data-tab="${tid}"] .ol-name')`, "the tab in the list");
+      await J.run(`document.querySelector('.ol-tab[data-tab="${tid}"] .ol-name').focus()`);
+    };
     const order = async () => (await J.call(doc)).tabs.map((t) => t.title).join(",");
     assert.equal(await order(), "Tab 1,Prices,Notes");
 
@@ -24,8 +30,7 @@ test("a tab deleted here comes back with ⌘Z and with Undo; one an agent delete
     await J.until(`/Rye is 3\\.50/.test(document.querySelector(".doc-editor")?.textContent || "")`, "the Prices tab is open");
     await J.until(`!!document.querySelector(".dm.cm") && !!document.querySelector("ins.sg")`, "its comment and its suggestion show");
     // Deleted from the tab list with the Delete key: no question, a line with Undo.
-    await J.click(`document.querySelector("#doc-outline-btn")`, "the tabs button");
-    await J.run(`document.querySelector('.ol-tab[data-tab="${prices}"] .ol-name').focus()`);
+    await onTab(prices);
     await J.key("Delete");
     await J.toast(/“Prices” deleted/, "the line says it went");
     assert.equal(await J.run(`!!document.querySelector("dialog[open]")`), false, "nothing asked first");
@@ -38,16 +43,14 @@ test("a tab deleted here comes back with ⌘Z and with Undo; one an agent delete
     await J.toast(/“Prices” is back/, "said");
 
     // Deleted again, then Undo on the line.
-    await J.click(`document.querySelector("#doc-outline-btn")`, "the tabs button");
-    await J.run(`document.querySelector('.ol-tab[data-tab="${prices}"] .ol-name').focus()`);
+    await onTab(prices);
     await J.key("Delete");
     await J.toast(/“Prices” deleted/, "the line again");
     await J.toastAction(/“Prices” deleted/, "Undo on the line");
     await J.server(order, (v) => v === "Tab 1,Prices,Notes", "Undo brings it back in its place");
 
     // Typed in another tab after a deletion, ⌘Z takes the typing back first, then the tab.
-    await J.click(`document.querySelector("#doc-outline-btn")`, "the tabs button");
-    await J.run(`document.querySelector('.ol-tab[data-tab="${notes}"] .ol-name').focus()`);
+    await onTab(notes);
     await J.key("Delete");
     await J.server(order, (v) => v === "Tab 1,Prices", "Notes is gone");
     await J.click(`[...document.querySelectorAll(".doc-editor .blk")].pop()`, "the words");
