@@ -126,3 +126,23 @@ test("⌘P on an animation prints each scene once its things have come in, with 
     await J.until(`!document.querySelector(".mo-print")`, "the print page goes after printing");
   });
 });
+
+// Its name on the timeline clicked, then Return: the words open to type in, as Return does on the stage (it picked it
+// again, and the words never opened). Typed and Return with ⌘: saved.
+test("an animation's words picked on the timeline open with Return", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "motion", title: "Words motion" });
+    const words = { id: "title", type: "text", text: "Fresh bread", x: 960, y: 540, size: 140, in: { type: "slide", by: "word" } };
+    await J.call(`/api/artifacts/${a.id}/motion`, { motion: { ...MOTION, scenes: [{ id: "a", length: 4, elements: [words, MOTION.scenes[0].elements[1]] }] } }, "PUT");
+    await J.open(a.url);
+    await J.until(`!!document.querySelector(".mo-paper") && !!document.querySelector('.mt-el[data-el="title"]')`, "the animation is shown");
+    await J.click(`document.querySelector('.mt-el[data-el="title"]')`, "the words' name on the timeline");
+    await J.until(`document.querySelector(".mo-props")?.textContent.startsWith("Fresh bread")`, "the words are picked");
+    await J.key("Enter");
+    await J.until(`document.activeElement?.matches("textarea.mo-text")`, "Return opens the words to type in");
+    await J.key("meta+a");
+    await J.type("Warm rolls");
+    await J.key("meta+Enter");
+    await J.server(async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion.scenes[0].elements[0].text, (t) => t === "Warm rolls", "the words are saved");
+  });
+});

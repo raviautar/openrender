@@ -700,7 +700,10 @@ export async function startMotion(A, ctx = {}) {
     if (is.has("copy") && S.sel.kind === "scene") return go(() => copyScene(S.sel.id));
     if (is.has("front")) return go(() => act("front"));
     if (is.has("back")) return go(() => act("back"));
-    if (is.has("in") && !e.target.closest?.("button, a")) return go(() => words(S.sel));
+    // Return: its words open, from the stage, or from its name on the timeline once that is the one picked (a click on
+    // the name picks it; Return there picked it again, and the words never opened)
+    const named = e.target.closest?.(".mt-el");
+    if (is.has("in") && (!e.target.closest?.("button, a") || (named && S.sel.kind === "el" && named.dataset.el === S.sel.id))) return go(() => words(S.sel));
   });
   // By keyboard (keyboard.js): Tab goes along the things of the scene in the order they come in, with what is over and
   // under them all; one that isn't in the picture yet is gone to in time.
