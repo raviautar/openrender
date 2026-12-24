@@ -38,3 +38,23 @@ test("an animation's shape is copied and pasted with ⌘C and ⌘V", { skip, tim
     if (after.length !== 2) throw new Error(`words copied elsewhere pasted a shape: ${after.length}`);
   });
 });
+
+test("an animation's scene is copied with ⌘C and pasted with ⌘V right after the scene shown, one Undo", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "motion", title: "Copy scenes" });
+    await J.call(`/api/artifacts/${a.id}/motion`, { motion: { ...MOTION, scenes: [MOTION.scenes[0], { id: "b", name: "Closing", length: 3, elements: [] }] } }, "PUT");
+    const scenes = async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion.scenes;
+    await J.open(a.url);
+    await J.until(`!!document.querySelector(".mo-paper") && document.querySelectorAll(".mo-time .mt-row").length > 0`, "the animation is shown");
+    // the first scene's bar on the timeline, clicked: the scene is picked
+    await J.click(`document.querySelector('.mo-time [data-scene="a"]')`, "the first scene on the timeline");
+    await J.until(`/^Scene/.test(document.querySelector(".mo-props")?.textContent || "")`, "the scene is picked");
+    await J.key("meta+c");
+    await J.wait(200);
+    await J.key("meta+v");
+    const l = await J.server(scenes, (l) => l.length === 3, "⌘V pastes a copy of the scene");
+    if (l[1].id === "a" || l[1].id === "b" || l[1].elements.length !== 2 || l[2].id !== "b") throw new Error(`the copy is right after the scene, with its things: ${JSON.stringify(l.map((s) => [s.id, s.elements.length]))}`);
+    await J.key("meta+z");
+    await J.server(scenes, (l) => l.length === 2, "one Undo takes it back");
+  });
+});

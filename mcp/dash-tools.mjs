@@ -251,7 +251,9 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       const cut = (v) => (n > 1 && typeof v === "string" && v.length > LONG ? `${v.slice(0, LONG)}… (${v.length} characters; limit 1 shows it whole)` : v);
       const out = { status: r.status, ...(r.message ? { message: r.message } : {}), columns: r.columns, rows: r.rows.length, truncated: r.truncated };
       if (r.status === "ok") {
-        out[skip ? `from_row_${skip + 1}` : "first"] = r.rows.slice(skip, skip + n).map((x) => (Array.isArray(x) ? x.map(cut) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cut(v)])) : cut(x)));
+        // Rows of the columns' fields, each a list in their order: a row a line, at half the words of its fields named.
+        const cols = Array.isArray(r.columns) ? r.columns : [], flat = cols.length > 0 && r.rows.every((x) => x && typeof x === "object" && !Array.isArray(x) && Object.keys(x).every((k) => cols.includes(k)));
+        out[skip ? `from_row_${skip + 1}` : "first"] = r.rows.slice(skip, skip + n).map((x) => (flat ? cols.map((c) => cut(x[c] ?? null)) : Array.isArray(x) ? x.map(cut) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, cut(v)])) : cut(x)));
         if (Number(limit) > 500) out.note = "at most 500 rows at a time: offset shows the next, export_artifact with format csv saves them all";
         const odd = oddNumbers(r.columns, r.rows);
         if (odd.length) out.numbers = odd;

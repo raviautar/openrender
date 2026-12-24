@@ -58,6 +58,7 @@ A page people look at gets a direction before its first line: its colours, fonts
 - Ask another server for anything: `fetch`, XHR and WebSocket are blocked. Put the data in the code.
 - Keep things in `localStorage`, `sessionStorage` or cookies. `window.storage` does that: see below.
 - Use `alert`, `confirm`, `prompt` or `print`: they do nothing. Show the question on the page.
+- Read a sheet. Numbers that follow a sheet live go in a dashboard (a dataset from the sheet).
 - Send a form to a server. Handle `onSubmit` and call `preventDefault()`.
 - Open a link or save a file by itself: the user is asked first, each time.
 - Go to another page of its own: it is one page. `#anchors` work, and `/a/<id>#prices` opens it at the element with that id.
