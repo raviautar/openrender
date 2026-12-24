@@ -91,3 +91,19 @@ test("Claude Code runs the hooks: UserPromptSubmit says asked, Stop says done", 
   assert.match(h.Stop[0].hooks[0].command, /bin\/at-work\.mjs" done$/);
   assert.match(fs.readFileSync(new URL("../mcp/server.mjs", import.meta.url), "utf8"), /"x-openrender-asker": ASKER/);
 });
+
+test("a server started again still knows which pages a session worked on", async () => {
+  const { createApp } = await import("../lib/http.mjs");
+  const a = await (await fetch(S.url + "/api/artifacts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "sheet", title: "Kept" }) })).json();
+  const asker = askerOf("session-across-a-restart");
+  await fetch(`${S.url}/api/artifacts/${a.id}/sheet`, { headers: { "x-openrender-session": "s-mcp-9", "x-openrender-agent": "Claude", "x-openrender-asker": asker } });
+  await wait(3300);
+  assert.ok(fs.existsSync(`${S.dataDir}/.at-work.json`));
+  // the same data folder, a new server
+  const app = createApp({ root: new URL("..", import.meta.url).pathname, dataDir: S.dataDir, canvasesDir: S.canvasesDir, watch: false, browser: null });
+  await new Promise((r) => app.server.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${app.server.address().port}`;
+  const r = await (await fetch(`${url}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ asker, state: "asked" }) })).json();
+  await app.close();
+  assert.equal(r.pages, 1);
+});
