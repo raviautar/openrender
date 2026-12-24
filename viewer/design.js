@@ -212,9 +212,17 @@ function fromHash(first) {
   if (first || !S.pageId) go(null, false);
 }
 
+// The page a design opens on: its launch page, unless nothing is on it and another page has something (an agent
+// that drew on pages of its own leaves the first, empty page as the launch page).
+function firstPage(pages) {
+  const launch = pages.find((p) => p.id === S.shown.launch?.page) || pages[0];
+  const filled = (p) => boardsFor(p.id).length > 0 || Object.values(S.shown.notes || {}).some((n) => pageOf(n) === p.id);
+  return !launch || filled(launch) ? launch : pages.find(filled) || launch;
+}
+
 function go(pageId, push = true, keepHash = false) {
   const pages = S.shown.pages;
-  const page = pages.find((p) => p.id === pageId) || pages.find((p) => p.id === S.shown.launch?.page) || pages[0];
+  const page = pages.find((p) => p.id === pageId) || firstPage(pages);
   if (!page) { showPage(null); return; }
   if (!keepHash) {
     const hash = `#page-${page.id}`;

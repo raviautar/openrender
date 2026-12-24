@@ -133,3 +133,23 @@ test("a double-click on a board's name renames it (the press holds the pointer f
     assert.equal(title, "Start");
   } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
+
+test("a design whose boards are all on pages of their own opens on the first page with something, not on an empty first page", { skip, timeout: 120000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-heading-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const call = async (p, body) => (await fetch(s.url + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
+  try {
+    const d = await call("/api/artifacts", { type: "design", title: "Pages" });
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Agent", ops: [{ op: "page.add", page: { id: "app", name: "App" } }, { op: "page.add", page: { id: "site", name: "Site" } }] });
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Agent", ops: [{ op: "board.add", file: "home.dc.html", entry: { page: "app", x: 0, y: 0, w: 390, h: 600, title: "Home" }, html: "<!doctype html><html><body><h1>Grow food</h1></body></html>" }] });
+    const empty = await call("/api/artifacts", { type: "design", title: "Empty" });
+    const { sessionId: S } = await b.page(1280, 800);
+    const run = async (e) => (await b.send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true }, S)).result?.value;
+    const opened = async (url) => { await b.load(S, "about:blank", { settle: 0 }); await b.load(S, `${s.url}${url}`, { settle: 800 }); for (let i = 0; i < 50; i++) { const v = await run(`window.openRender?.view?.page`); if (v) return [v]; await wait(100); } return null; };
+    assert.equal((await opened(d.url))[0], "app", "the agent's page, not the empty first one");
+    assert.equal((await opened(`${d.url}#page-p1`))[0], "p1", "asked for by name, the empty page opens");
+    assert.ok((await opened(empty.url))[0], "an empty design opens its own page");
+  } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});
