@@ -20,7 +20,7 @@
 // for one that was still on its way can come in with the old page's name on it.
 
 import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView } from "./sheet-ops.js";
+import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView, takeInRows } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
 export class Lost extends Error {}      // the edit can't be placed; its message says why, for the person
@@ -30,7 +30,7 @@ const MEANWHILE = { rows: "rows", cols: "columns" };
 const isShift = (m) => m.axis != null;
 const isSort = (m) => m.order != null;
 const isRename = (m) => m.axis == null && m.order == null && m.to != null;
-const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
+const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.grew ? { grew: true } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
 
 const inverse = (order) => { const to = []; order.forEach((from, i) => { to[from] = i; }); return to; };
 // What takes these moves back.
@@ -246,7 +246,8 @@ function followOp(op, { m, names, idOf, gone }) {
     return step.undo;
   }
   const sid = op.sheet != null ? idOf(op.sheet) : [...names.keys()][0], here = names.get(sid) ?? "";
-  const formula = (f, at = here) => (isRename(m) ? renameSheetIn(f, name, m.to) : shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, to: m.to, here: at }));
+  // (rows put in over a total that counted them: a range that ends right over them takes them in, takeInRows)
+  const formula = (f, at = here) => (isRename(m) ? renameSheetIn(f, name, m.to) : m.grew && m.axis === "rows" && m.count > 0 && m.to == null ? takeInRows(shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, here: at }), name, at, m.at, m.count) : shiftFormula(f, { sheet: name, axis: m.axis, at: m.at, count: m.count, to: m.to, here: at }));
   // Cells named in an op, as in "A1:B4" or "Data!A1:A9,Data!C1:C9": what a formula with them would become.
   const refs = (t, at = here) => { const r = formula(`=${t}`, at).slice(1); if (r.includes("#REF!") && !String(t).includes("#REF!")) lost(`the cells it was about were deleted meanwhile`); return r; };
   const value = (v) => (typeof v === "string" && v.startsWith("=") && v.length > 1 ? formula(v) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: formula(v.f) } : v);

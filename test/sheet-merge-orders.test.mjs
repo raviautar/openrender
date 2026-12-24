@@ -195,10 +195,9 @@ function formulasRight(m) {
     const got = val("s1", `${amount}${total}`);
     if (got !== want) bad.push(`the total ${amount}${total} ${S.cells[`${amount}${total}`].f} shows ${JSON.stringify(got)}, its cells add up to ${want}`);
   }
-  // the named range and the chart's range take in every row of the list (its own four and what was put in between them;
-  // a row put in under it, over the total, is the total's and not the list's: so it is when one person does it alone),
-  // and the name the amounts
-  const own = ["Rent", "Food", "Fuel", "Gym"].map((n) => rowOf(m, n)).filter(Boolean), list = rows.filter((r) => r >= Math.min(...own) && r <= Math.max(...own));
+  // the named range and the chart's range take in every row of the list, also one put in or typed over the total, and
+  // the name the amounts
+  const list = rows.filter((r) => r < (total || 1e9));
   const inside = (text, what) => {
     const g = parseRange(String(text).replace(/^.*!/, "").replace(/\$/g, ""));
     if (!g) return;

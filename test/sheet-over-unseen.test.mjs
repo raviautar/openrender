@@ -81,6 +81,7 @@ test("a row moved away and moved back by Undo, while another tab put a row in ri
   app.sheets.ops(id, [{ op: "undo.move", sheet: "s1", axis: "rows", at: 1, count: 1, to: 5 }], { client: "page", batch: "b2", on });
   const m = app.sheets.live(id).model;
   assert.deepEqual([2, 3, 4, 5, 6, 7].map((r) => m.sheets.s1.cells[`A${r}`].v), ["Rent", "Food", "Fuel", "Gym", "Bike", "Total"]);
-  assert.equal(m.book.names.Amounts, "Sheet1!$B$2:$B$5");
-  assert.equal(m.sheets.s1.charts[0].range, "A1:B5");
+  // (the name and the chart took in Bike, put in over the total, with the sum)
+  assert.equal(m.book.names.Amounts, "Sheet1!$B$2:$B$6");
+  assert.equal(m.sheets.s1.charts[0].range, "A1:B6");
 });

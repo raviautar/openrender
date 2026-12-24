@@ -353,6 +353,9 @@ export async function startSheet(A, ctx) {
     lastStep = entry;
     out.batch = send(sortedOps(ops, out.results), entry);
     if (record) growStep(out.results);
+    // rows put in right over a total: what took them in with it is said, and the toast's Undo takes back all of it
+    const put = record ? out.results.filter((r, i) => ops[i]?.op === "rows.insert" && r?.grew?.length) : [];
+    if (put.length) undoToast(grewText(put));
     return out;
   }
   // Rows written right under the data: the sums, charts, colours, pivots, tables and names over all of it take them in,
