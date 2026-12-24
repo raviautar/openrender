@@ -167,6 +167,29 @@ def("INDIRECT", "reference_text, [a1]", "The cells a text names: =INDIRECT(\"B\"
   }
   return ref ? X.uses(ref) : E.REF;
 });
+// Google Sheets' own two that people bring along. ARRAYFORMULA: every formula here works on whole ranges already, so it gives
+// back what it is given (=ARRAYFORMULA(C2:C5*2) spills four numbers).
+def("ARRAYFORMULA", "array_formula", "Works a formula out over whole ranges (every formula here does that already).", (a) => a[0]);
+// SPARKLINE: a small chart in the cell, written in block letters: a line or columns of the numbers (▁▃▅█), or a bar of the
+// first number out of max ({"charttype","bar";"max",500}: ███████░░░, how much of a budget is gone).
+const BLOCKS = "▁▂▃▄▅▆▇█";
+def("SPARKLINE", "data, [options]", "A small chart in the cell, in block letters: the numbers as columns, or {\"charttype\",\"bar\";\"max\",n} a bar out of n.", (a, X) => {
+  if (isErr(a[0])) return a[0];
+  const nums = toArr(a[0], X).flat().filter((v) => typeof v === "number" && Number.isFinite(v));
+  const opt = {};
+  if (a[1] != null) for (const row of toArr(a[1], X)) if (row.length >= 2 && typeof row[0] === "string") opt[row[0].toLowerCase()] = row[1];
+  const kind = String(opt.charttype ?? "line").toLowerCase();
+  if (!["line", "column", "bar", "winloss"].includes(kind)) return E.VALUE;
+  if (!nums.length) return "";
+  if (kind === "bar") {
+    const max = typeof opt.max === "number" && opt.max > 0 ? opt.max : nums.reduce((s, v) => s + Math.max(0, v), 0) || 1;
+    const k = Math.max(0, Math.min(10, Math.round((Math.max(0, nums[0]) / max) * 10)));
+    return "█".repeat(k) + "░".repeat(10 - k);
+  }
+  if (kind === "winloss") return nums.map((v) => (v > 0 ? "▀" : v < 0 ? "▄" : "·")).join("");
+  const lo = typeof opt.ymin === "number" ? opt.ymin : Math.min(...nums), hi = typeof opt.ymax === "number" ? opt.ymax : Math.max(...nums);
+  return nums.slice(-60).map((v) => BLOCKS[hi === lo ? 3 : Math.max(0, Math.min(7, Math.round(((v - lo) / (hi - lo)) * 7)))]).join("");
+});
 def("FORMULATEXT", "reference", "The formula in a cell, as text.", (a, X) => (isRef(a[0]) ? X.formulaAt(a[0].sheet, a[0].r1, a[0].c1) ?? E.NA : isErr(a[0]) ? a[0] : E.VALUE));
 def("ISFORMULA", "reference", "TRUE when the cell holds a formula.", (a, X) => {
   const g = a[0]; if (!isRef(g)) return isErr(g) ? g : E.VALUE;
