@@ -327,11 +327,11 @@ function phoneView({ boards, vw = 390, vh = 844, exporting = false, coarse = tru
     bounds, () => null, 0, 0, zoomFor);
   return { ...api, calls };
 }
-// Ravani Mobile's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.
-const RAVANI = [["home.dc.html", -536, 42, 390, 844], ["main.dc.html", 859, 42, 6334, 6400], ["piece.dc.html", -2937, 1332, 1800, 1374]];
+// A phone app's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.
+const TALL_ROW = [["home.dc.html", -536, 42, 390, 844], ["main.dc.html", 859, 42, 6334, 6400], ["piece.dc.html", -2937, 1332, 1800, 1374]];
 
 test("design on a phone: the first board is the top row's leftmost, though a very tall board sits beside it", () => {
-  const { firstBoard } = phoneView({ boards: RAVANI });
+  const { firstBoard } = phoneView({ boards: TALL_ROW });
   assert.equal(firstBoard().file, "home.dc.html", "not Piece, which is further left but a row down");
   // A board that starts a little lower but beside the top one is in the top row.
   assert.equal(phoneView({ boards: [["b.dc.html", 0, 0, 400, 800], ["a.dc.html", -500, 100, 400, 800]] }).firstBoard().file, "a.dc.html");
@@ -341,7 +341,7 @@ test("design on a phone: the first board is the top row's leftmost, though a ver
 });
 
 test("design on a phone: it opens on that board, fitted to the screen with a margin, with its name in view", () => {
-  const { openView, calls } = phoneView({ boards: RAVANI });
+  const { openView, calls } = phoneView({ boards: TALL_ROW });
   openView();
   assert.equal(calls.fit, 0);
   const { z, tx, ty } = calls.view;
@@ -365,15 +365,15 @@ test("design on a wide screen, a short one or a narrow desktop window: the whole
   low.openView();
   assert.equal(low.calls.fit, 0);
   assert.ok(low.calls.view.z >= 140 / 390 - 1e-9, `${low.calls.view.z}`);
-  // Ravani Mobile's page is 10,000 px wide: whole it would be a few per cent, so it opens on its top row (Home and Main),
+  // That page is 10,000 px wide: whole it would be a few per cent, so it opens on its top row (Home and Main),
   // Home's left edge in view.
-  const wide = phoneView({ boards: RAVANI, vw: 1280, vh: 800 });
+  const wide = phoneView({ boards: TALL_ROW, vw: 1280, vh: 800 });
   wide.openView();
   assert.equal(wide.calls.fit, 0);
   const { z, tx } = wide.calls.view;
   assert.ok(z >= 140 / 390 - 1e-9 || z > 0.2, `at a size the names read: ${z}`);
   assert.ok(-536 * z + tx >= 0 && -536 * z + tx < 1280, "Home's left edge on screen");
-  const out = phoneView({ boards: RAVANI, exporting: true });
+  const out = phoneView({ boards: TALL_ROW, exporting: true });
   out.openView();
   assert.deepEqual([out.calls.fit, out.calls.view], [1, null], "an export fits the whole page");
 });
