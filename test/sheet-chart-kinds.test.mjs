@@ -1,7 +1,7 @@
 // Sheets: a donut, bars and a line (combo), a waterfall, a histogram and a radar, drawn, said in words, and out to Excel and back as themselves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
+import { applySheetOps, emptyBook, emptySheet, sheetText, normalizeSheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
 import { chartData, chartSvg, chartWords } from "../viewer/sheet-chart.js";
 import { waterfallSteps, WATERFALL, histogramBins } from "../viewer/chart-draw.js";
@@ -90,4 +90,18 @@ test("out to Excel and back: a doughnut, bars with a line, the waterfall as stac
   assert.match(xml, /<c:radarChart><c:radarStyle val="marker"\/>/);
   assert.match(xml, /<c:gapWidth val="0"\/>/);
   assert.match(xml, /<c:pt idx="1"><c:v>10–20<\/c:v><\/c:pt>/);
+});
+
+test("saved beside a type the live version knows, so a write there keeps them; read with the kind first", () => {
+  const m = book(), file = JSON.parse(sheetText(m.sheets.s1));
+  assert.deepEqual(file.charts.map((c) => [c.type, c.kind]), [["pie", "donut"], ["bar", "combo"], ["bar", "waterfall"], ["bar", "histogram"], ["line", "radar"]]);
+  // the live version (800bb081) reads a type it knows as itself, any other as bar, and keeps fields it doesn't know
+  const OLD = ["bar", "line", "stacked", "column", "area", "pie", "scatter"];
+  const there = { ...file, charts: file.charts.map((c) => ({ ...c, type: OLD.includes(c.type) ? c.type : "bar" })), cells: { ...file.cells, B2: { v: 999 } } };
+  assert.deepEqual(normalizeSheet(there).charts.map((c) => c.type), ["donut", "combo", "waterfall", "histogram", "radar"]);
+  assert.ok(normalizeSheet(there).charts.every((c) => !("kind" in c)), "the kind is only how it is saved");
+  // saved the first way (by loop before this): as it was
+  assert.deepEqual(normalizeSheet({ charts: [{ id: "a", type: "donut", range: "A1:B4" }, { id: "b", type: "radar", range: "A1:B4" }] }).charts.map((c) => c.type), ["donut", "radar"]);
+  // changed there to another type: that type
+  assert.deepEqual(normalizeSheet({ charts: [{ id: "a", type: "line", kind: "donut", range: "A1:B4" }, { id: "b", type: "stacked", kind: "combo", range: "A1:B4" }] }).charts.map((c) => c.type), ["line", "stacked"]);
 });
