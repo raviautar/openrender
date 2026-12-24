@@ -881,7 +881,11 @@ export function createEditor(root, opts = {}) {
       reconcile();
       caret(prev.id, at);
     } else if (prev.type === "table") {
-      if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); const r = prev.rows.length - 1, c = prev.rows[r].length - 1; caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]); }
+      // An empty line under a table goes; a line with words stays as it is and the caret goes up into the last cell,
+      // as in Google Docs and Word (the key did nothing).
+      if (!textOf(b).length) { E.blocks.splice(i, 1); reconcile(); }
+      const r = prev.rows.length - 1, c = prev.rows[r].length - 1;
+      caret(prev.id, plainRuns(prev.rows[r][c]).length, [r, c]);
     } else if (isArt(prev)) {
       // A chart or a diagram is picked first, so one press too many doesn't take it away (an empty line under it goes).
       const nx = E.blocks[i + 1];
@@ -1087,6 +1091,21 @@ export function createEditor(root, opts = {}) {
       return true;
     }
     return false;
+  }
+
+  // A straight quote typed into words becomes a curly one, as in Google Docs and Word: an opening one at the line's
+  // start or after a space or a bracket, a closing one (and an apostrophe: it’s) after anything else. Not in code. ⌘Z
+  // right after gives the straight one back, as there.
+  function smartQuote(b, off) {
+    if (!isText(b) || !b.inl) return false;
+    const t = textOf(b), q = t[off - 1];
+    if ((q !== '"' && q !== "'") || hasMark(b.inl, off - 1, off, "code")) return false;
+    const prev = t[off - 2] || "", open = !prev || /[\s([{\u2014\u2013\u201c\u2018-]/.test(prev);
+    remember(true);
+    b.inl = spliceRuns(b.inl, off - 1, off, q === '"' ? (open ? "\u201c" : "\u201d") : (open ? "\u2018" : "\u2019"));
+    dirty(b); draw(b); caret(b.id, off);
+    remember(true);
+    return true;
   }
 
   // A web address typed into the words becomes a link when the space or Return after it is typed (www. ones too).
@@ -1355,6 +1374,7 @@ export function createEditor(root, opts = {}) {
     if (e.inputType === "insertText" && !sel.a.cell && shortcut(b, sel.a.off)) return;
     if (e.inputType === "insertText" && /[*_`~]$/.test(e.data || "") && !sel.a.cell && inlineShortcut(b, sel.a.off)) { changed("type"); return; }
     if (e.inputType === "insertText" && e.data === " " && !sel.a.cell && autoLink(b, sel.a.off - 1, sel.a.off)) { changed("type"); return; }
+    if (e.inputType === "insertText" && (e.data === '"' || e.data === "'") && !sel.a.cell && smartQuote(b, sel.a.off)) { changed("type"); return; }
     emptyState();
     if (e.inputType === "insertText" && e.data === "/" && isText(b)) {
       const before = textOf(b).slice(0, sel.a.off - 1);
@@ -1365,6 +1385,11 @@ export function createEditor(root, opts = {}) {
   }
 
   root.addEventListener("keydown", (e) => {
+    // "``` " typed from the habit of "# " and "- ": the code block came on the third `, and its space isn't code.
+    if (e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey && fresh && fresh === fenced && !E.readOnly) {
+      const s0 = getSel(), fb = byId(fresh);
+      if (s0?.collapsed && s0.a.bid === fresh && fb?.type === "code" && !fb.text) { e.preventDefault(); return; }
+    }
     if (e.key !== "Enter") fresh = null;
     if (E.readOnly) { if (!opts.onReadingKey?.(e)) readingKey(e); return; }
     if (e.target.closest?.(".pd-x") && pendingKey(e)) return;
@@ -1455,6 +1480,12 @@ export function createEditor(root, opts = {}) {
           caret(t.id, 0, [t.rows.length - 1, 0]);
           return;
         }
+      }
+      // Down from the last line of a code block that ends the doc: a line to write on after it, as after a table (a
+      // caret in the code could leave it only by Return on an empty line or a click under it).
+      if (s?.collapsed && !s.a.cell && e.key === "ArrowDown" && !E.readOnly && !opts.suggesting?.()) {
+        const b = byId(s.a.bid);
+        if (b?.type === "code" && !seenFrom(indexOf(b.id), 1) && !(b.text || "").slice(s.a.off).includes("\n")) { e.preventDefault(); toEnd(); return; }
       }
       // Up from a line's first row or Down from its last, to a placeholder: its x takes the focus (see pendingKey).
       if (s?.collapsed && !s.a.cell) {
@@ -2002,14 +2033,22 @@ export function createEditor(root, opts = {}) {
       else insertInline([{ text: url, link: url }]);
       return;
     }
-    let md = cd.getData("application/x-oa-doc");
-    if (!md) { const html = cd.getData("text/html"); if (html && !/^\s*$/.test(html)) md = htmlToMarkdown(html); }
+    let md = cd.getData("application/x-oa-doc"), away = 0;
+    if (!md) {
+      const html = cd.getData("text/html");
+      if (html && !/^\s*$/.test(html)) {
+        md = htmlToMarkdown(html);
+        // Pictures on a web page (or in Google Docs) are addresses elsewhere, not fetched: said, not dropped unseen.
+        away = (html.match(/<img\b[^>]*\bsrc\s*=\s*["']?(https?:|\/\/)/gi) || []).length;
+      }
+    }
     // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
     if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
     if (!md?.length) return;
     // Words that start with a space, pasted right after a word, keep one there ("Fresh rye" + " and spelt")
     const lead = /^[ \t]/.test(plain) && isText(b) && sel.collapsed && sel.a.off > 0 && /\S/.test(textOf(b).slice(sel.a.off - 1, sel.a.off));
     pasteMarkdown(md, sel, { lead });
+    if (away) opts.onToast?.(`${away === 1 ? "A picture" : `${away} pictures`} on what you copied didn't come along: right-click ${away === 1 ? "it" : "one"}, Copy Image, and paste it here`);
   });
 
   function pasteGrid(b, sel, grid) {
@@ -2138,10 +2177,32 @@ export function createEditor(root, opts = {}) {
     ref.classList.add("flash"); setTimeout(() => ref.classList.remove("flash"), 1200);
   });
 
+  // Where a file dropped at (x, y) goes: between lines, never into the middle of one (a word cut in two). Before the
+  // line under the pointer when it is in that line's top half, else after it; an empty line is taken. As a caret
+  // insertBlocks reads that way: at the start of a line's words, at their end, or on a block without words (after it).
+  function dropSpot(x, y) {
+    const els = [...root.querySelectorAll(":scope > .blk:not(.hidden)")];
+    let best = null, gap = Infinity;
+    for (const el of els) {
+      const r = el.getBoundingClientRect(), d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (d < gap) { gap = d; best = { el, r }; }
+      if (!d) break;
+    }
+    const b = best && byId(best.el.dataset.bid);
+    if (!b) return null;
+    const before = y < best.r.top + best.r.height / 2, i = indexOf(b.id);
+    const len = (x) => (x.type === "code" ? (x.text || "").length : textOf(x).length);
+    if (isText(b)) return { bid: b.id, off: before && len(b) ? 0 : len(b) };
+    // Before a picture, a table or a rule: at the end of the line above it (the top of the doc: after it).
+    const up = before && E.blocks[i - 1];
+    return up && isText(up) ? { bid: up.id, off: len(up) } : { bid: b.id, off: 0 };
+  }
+
   root.addEventListener("drop", (e) => {
     const all = [...(e.dataTransfer?.files || [])], files = all.filter(isMedia);
     if (!all.length) return;
     e.preventDefault();          // (Any other file too: the browser would leave the doc to open it.)
+    if (opts.onDropFiles) { opts.onDropFiles(all, e.clientX, e.clientY); return; }
     if (E.readOnly) return;
     if (!files.length) { opts.onToast?.("Only pictures and videos can be added to a doc"); return; }
     if (opts.suggesting?.()) { opts.onToast?.("Switch to Editing to add pictures"); return; }
@@ -2381,8 +2442,12 @@ export function createEditor(root, opts = {}) {
     get readOnly() { return E.readOnly; },
     get lastSel() { return E.lastSel; }, get lastTable() { return E.lastTable || null; },
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
+    // For a toast's Undo, made right after the change it is about: it takes back that step only, and is false (doing
+    // nothing) once another step came after it (words typed since would be taken back instead).
+    // (Its Undo goes through api.undo, held while suggesting as ⌘Z is.)
+    undoOnly() { const step = E.hist.last; return () => { if (!step || E.hist.last !== step) return false; api.undo(); return true; }; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
-    markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
+    markdown: () => serializeDoc(E.blocks), toEnd, dropSpot, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, sealTyping, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, selMarkdown, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
@@ -2429,6 +2494,9 @@ export function gridOf(html, plain) {
 // ---------- HTML from elsewhere (pasted from a web page or another app) to Markdown
 
 export function htmlToMarkdown(html) {
+  // Word's list marks sit between <![if !supportLists]> and <![endif]>, for other programs to skip: read as its marks
+  // to ignore (below), also when Word didn't say so inside.
+  html = String(html).replace(/<!\[if !supportLists\]>([\s\S]*?)<!\[endif\]>/gi, '<span style="mso-list:Ignore">$1</span>');
   const doc = new DOMParser().parseFromString(html, "text/html");
   const blocks = [];
   // Word's list marks (· o 1.) are words in spans it says to ignore: they go, and say what kind of list it is.
