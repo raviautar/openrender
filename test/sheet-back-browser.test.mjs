@@ -45,8 +45,10 @@ test("her Excel file comes back onto the open sheet: said without moving it, loo
     await J.key("meta+z");
     await J.server(cells, (c) => c.C3.v === -164.2 && !c.E1, "one ⌘Z takes all of it back");
 
-    // another one left: nothing taken
-    await fetch(`${J.s.url}/api/artifacts/${id}/sheet/import?format=xlsx&name=again.xlsx`, { method: "POST", body: bookkeeper(sent) });
+    // her file again, dropped on the sheet: no question where it goes; left, nothing taken
+    await J.run(`(() => { const f = new File([new Uint8Array(${JSON.stringify([...bookkeeper(sent)])})], "Café bank (Mira).xlsx"), dt = new DataTransfer(); dt.items.add(f); const at = document.querySelector(".sg-scroll"); for (const type of ["dragenter", "dragover", "drop"]) at.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: 400, clientY: 300 })); return true; })()`);
+    await J.wait(600);
+    assert.equal(await J.run(`!!document.querySelector("dialog[open]")`), false, "nothing asked");
     await J.until(`!document.querySelector(".sx-back-chip").hidden`, "it waits");
     await J.click(`document.querySelector(".sx-back-chip")`, "her changes");
     await J.click(`document.querySelector(".sx-version .sx-back-leave")`, "Leave it");
