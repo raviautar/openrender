@@ -20,6 +20,8 @@ const dbl = (x, y) => fire(stage, "dblclick", at(x, y));
 const type = (text) => { const t = open(); assert.ok(t, "something is being typed in"); t.textContent = text; fire(t, "input"); return t; };
 const saved = async () => { await until(() => JSON.stringify(net.board.items) === JSON.stringify(shown().items)); await sleep(20); };
 
+const bare = ({ was, ...o }) => o;
+
 test("a sticky, a text, a title and a cell still open when the page closes are saved as they stand", async () => {
   for (const [x, y, id, field] of [[20, 20, "st", "text"], [320, 5, "tx", "text"], [10, 390, "se", "title"]]) {
     net.posts.length = 0;
@@ -28,7 +30,9 @@ test("a sticky, a text, a title and a cell still open when the page closes are s
     assert.equal(net.posts.length, 0);
     tell("pagehide");
     const sent = net.posts.find((p) => p.keepalive);
-    assert.deepEqual(sent.batches.map((b) => b.ops), [[{ op: "item.update", id, set: { [field]: `typed in ${id}` } }]]);
+    // was: the words it showed when the typing began, so words written meanwhile are kept beside these (board-ops.js)
+    assert.deepEqual(sent.batches.map((b) => b.ops.map(bare)), [[{ op: "item.update", id, set: { [field]: `typed in ${id}` } }]]);
+    assert.equal(typeof sent.batches[0].ops[0].was?.[field], "string");
     await saved();
     assert.equal(net.board.items[id][field], `typed in ${id}`);
   }
@@ -46,7 +50,7 @@ test("a page put away while typing keeps the words in this browser, the typing l
   document.visibilityState = "hidden";
   fire(document, "visibilitychange");
   const kept = JSON.parse(localStorage.getItem([...Array(localStorage.length).keys()].map((i) => localStorage.key(i)).find((k) => k.startsWith("oa-unsaved:x1:"))));
-  assert.deepEqual(kept.batches.map((b) => b.ops), [[{ op: "item.update", id: "st", set: { text: "half a tho" } }]]);
+  assert.deepEqual(kept.batches.map((b) => b.ops.map(bare)), [[{ op: "item.update", id: "st", set: { text: "half a tho" } }]]);
   assert.equal(open(), t);
   document.visibilityState = "visible";
   fire(document, "visibilitychange");
