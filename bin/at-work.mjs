@@ -1,20 +1,53 @@
 #!/usr/bin/env node
-// Claude Code's hooks (hooks/hooks.json): the moment the person sends the agent a message (asked) and the moment it stops
-// (done), told to OpenRender, so the pages the agent was working on show it at work at once, not from its first call.
-// Reads the hook's JSON on stdin (session_id). Says nothing and never fails: Claude goes on either way, within 2 s.
-// The server: OPENRENDER_URL, else http://127.0.0.1:PORT (4321), as the MCP server finds it (mcp/server.mjs).
-import { askerOf } from "../lib/asker.mjs";
+// Claude Code's hooks (hooks/hooks.json, run in the background: Claude never waits for them): the moment the person sends
+// the agent a message (asked) and the moment it stops (done), told to OpenRender, so the pages the agent was working on
+// show it at work at once, not from its first call. What is sent: that this session is at work or done, as a hash of
+// its id. Nothing of what the person typed.
+// It does nothing at all unless this very session has used an OpenRender on this computer in the last day (the MCP server
+// leaves a mark for it, lib/asker.mjs), and it sends only to that one, never elsewhere, whatever OPENRENDER_URL says.
+// OPENRENDER_AT_WORK=off turns it off.
+// The hook's input holds the prompt: this reads only as far as the session's id, keeps nothing else, writes nothing, says
+// nothing, and goes; the message itself goes from a process of its own.
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { askerOf, atWorkOff, marked, localServer } from "../lib/asker.mjs";
 
-const state = process.argv[2] === "done" ? "done" : "asked";
-const quit = setTimeout(() => process.exit(0), 2000);
-let input = "";
-process.stdin.on("data", (d) => { input += d; if (input.length > 1e6) process.exit(0); });
-process.stdin.on("end", async () => {
-  try {
-    const asker = askerOf(JSON.parse(input || "{}").session_id);
-    if (!asker) return;
-    const base = (process.env.OPENRENDER_URL || `http://127.0.0.1:${Number(process.env.PORT) > 0 ? Number(process.env.PORT) : 4321}`).replace(/\/+$/, "");
-    const token = (process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
-    await fetch(`${base}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ asker, state }), signal: AbortSignal.timeout(1500) });
-  } catch {} finally { clearTimeout(quit); process.exit(0); }
-});
+const [mode, ...rest] = process.argv.slice(2);
+
+if (mode === "--send") {
+  const [state, asker, url] = rest;
+  const base = localServer(url);
+  const token = (process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
+  if (base && /^[0-9a-f]{32}$/.test(asker || "") && (state === "asked" || state === "done")) {
+    fetch(`${base}/api/agent/at-work`, { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ asker, state }), signal: AbortSignal.timeout(1500) })
+      .catch(() => {}).finally(() => process.exit(0));
+  } else process.exit(0);
+} else {
+  const state = mode === "done" ? "done" : "asked";
+  if (atWorkOff()) process.exit(0);
+  setTimeout(() => process.exit(0), 2000).unref();
+  // The key "session_id" outside any string: inside one, its quotes would be escaped. Only a short tail is kept between
+  // chunks, so a long prompt read on the way is never held whole.
+  const ID = /(?<!\\)"session_id"\s*:\s*"([^"\\]{1,200})"/;
+  let tail = "", seen = 0;
+  const found = (id) => {
+    process.stdin.destroy();
+    const asker = askerOf(id);
+    const base = asker && marked(asker);
+    if (base) {
+      try { spawn(process.execPath, [fileURLToPath(import.meta.url), "--send", state, asker, base], { detached: true, stdio: "ignore", windowsHide: true }).unref(); } catch {}
+    }
+    process.exit(0);
+  };
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (d) => {
+    const text = tail + d;
+    const m = ID.exec(text);
+    if (m && (m.index > 0 || seen === 0)) return found(m[1]);
+    seen += d.length;
+    if (seen > 4e6) process.exit(0);
+    tail = text.slice(-256);
+  });
+  process.stdin.on("end", () => process.exit(0));
+  process.stdin.on("error", () => process.exit(0));
+}
