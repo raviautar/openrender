@@ -987,6 +987,8 @@ export async function startSheet(A, ctx) {
     edText.value = start;
     inputEl.value = start;
     ed.hidden = false;
+    // a cell half under the left edge (or the column that stays) comes into view whole: typed there it would show nothing
+    { const sc = grid.scroller || null, was = sc && [sc.scrollLeft, sc.scrollTop]; grid.reveal(r, c); if (sc && (sc.scrollLeft !== was[0] || sc.scrollTop !== was[1])) grid.layout(); }
     if (touchOnly()) aboveKeyboard(r, c);
     placeEditor();
     inKeyboardView();

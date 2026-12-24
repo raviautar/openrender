@@ -634,6 +634,22 @@ test("a drag with Cmd held adds a second range and keeps the first, as in Google
   await done();
 });
 
+test("a cell half under the left edge comes into view whole when it is typed in, not left showing nothing", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Name", "Type", "Fee", "Note", "More", "Even more", "Far", "Farther", "Last"], ["Ada", "Adult", 60, "x", "y", "z", "f", "g", "h"]] }]);
+  const sc = $(".sg-scroll"), at = (c, r) => ({ pointerType: "mouse", pointerId: 1, button: 0, clientX: HW + c * 92 + 46, clientY: HH + r * 23 + 11, target: sc, preventDefault() {}, stopPropagation() {} });
+  sc.scrollTop = 0; sc.scrollLeft = 92 * 2 + 46;      // C is half under the row numbers
+  hooks.X.grid.layout();
+  const p0 = { ...at(0, 1), clientX: HW + 20 };
+  sc.dispatchEvent({ type: "pointerdown", ...p0 }); fire("pointerup", p0);
+  assert.deepEqual([hooks.X.G.sel.r, hooks.X.G.sel.c], [1, 2]);
+  key($(".sx-sink"), "Enter");
+  assert.equal($(".sx-editor").hidden, false);
+  assert.ok(sc.scrollLeft <= 92 * 2, `scrolled to ${sc.scrollLeft}`);
+  assert.ok(parseFloat($(".sx-editor").style.left) >= HW, $(".sx-editor").style.left);
+  key($(".sx-editor textarea"), "Escape");
+  await done();
+});
+
 test("a cell opened with Enter and left for the name box is finished, and what is typed next lands where the name box went", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Club budget"]] }]);
   const name = $(".sx-name"), sink = $(".sx-sink");
