@@ -516,7 +516,10 @@ export async function startSheet(A, ctx) {
   }
   // The server said no to an edit: it is taken off the screen, and off the undo list.
   function onRefused(message, batches, { gaveUp = false, status = 0 } = {}) {
-    toast(`Not saved (${batches.map((b) => editName(b.ops)).join("; ")}): ${message}`, { error: true, ms: 15000 });
+    // a reading by itself of a range someone changed meanwhile (sheet-source.js): its quiet line, not an error
+    const auto = batches.flatMap((b) => b.ops || []).find((o) => o.op === "source.fill" && o.auto);
+    if (auto && /no longer refreshes by itself/.test(message)) X.sources?.kept(auto.sheet, auto.source, message);
+    else toast(`Not saved (${batches.map((b) => editName(b.ops)).join("; ")}): ${message}`, { error: true, ms: 15000 });
     ctx.threads.load?.();       // the comments went along with it here
     // The sheet there never heard of it (the server failed on it, or it was too big to take in): what came after it is
     // put right here.
