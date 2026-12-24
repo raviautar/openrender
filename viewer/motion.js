@@ -686,6 +686,7 @@ export async function startMotion(A, ctx = {}) {
     if (is.has("zoomIn")) return go(() => tl.zoom(1.5));
     if (is.has("zoomOut")) return go(() => tl.zoom(1 / 1.5));
     if (is.has("fit")) return go(() => tl.zoom("fit"));
+    if (is.has("print")) return go(() => printScenes());
     if (is.has("cancel")) { if (S.full) return go(() => full(false)); if (S.key) return go(() => select(S.sel)); if (S.sel) return go(() => { const p = S.sel.kind === "el" && thing(S.sel)?.parent; select(p ? { kind: "el", id: p } : null); }); return; }
     if (ro()) return;
     if (is.has("undo")) return go(undo);
@@ -794,12 +795,39 @@ export async function startMotion(A, ctx = {}) {
     } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); }
   }
   const video = (kind) => { pause(); const was = m(); hold(true); openExport({ kind, m: was, name: A.title, scene: shownScene(), picture, sound, show: (x) => post({ type: "load", motion: x, vars: sync.info.vars || {}, fonts: S.fonts, k: scale(), out: true }) }).addEventListener("close", () => hold(false)); };
+  // ⌘P, or Export > Print the scenes: a page with a picture of each scene once its things have come in (the frame at
+  // the start is often still empty: Chrome printed a black box), its name and when it plays; the print takes only that.
+  let printing = false;
+  async function printScenes() {
+    if (printing || !L.scenes.length) return;
+    printing = true; pause();
+    const busy = toast("Getting the scenes ready to print…", { ms: 60000 }), sheet = document.createElement("div");
+    sheet.className = "mo-print";
+    try {
+      const [W, H] = m().size, w = Math.min(1200, W), h = Math.round((w * H) / W);
+      sheet.innerHTML = `<h1>${esc(A.title || "Animation")}</h1>`;
+      for (const s of L.scenes) {
+        const t = s.start + Math.max(0, Math.min(s.length * 0.7, s.length - 0.3)), bmp = await picture(t, { w, h }), c = document.createElement("canvas");
+        c.width = w; c.height = h; c.getContext("2d").drawImage(bmp, 0, 0, w, h); bmp.close?.();
+        const name = s.scene.name || `Scene ${s.i + 1}`, fig = document.createElement("figure");
+        fig.innerHTML = `<img alt="${esc(name)}" src="${c.toDataURL("image/png")}"><figcaption>${esc(name)} · ${clock(s.start)} to ${clock(s.start + s.length)}</figcaption>`;
+        sheet.append(fig);
+      }
+      document.body.append(sheet);
+      document.body.classList.add("mo-printing");
+      await Promise.race([Promise.all([...sheet.querySelectorAll("img")].map((i) => i.complete || new Promise((r) => { i.onload = i.onerror = r; }))), new Promise((r) => setTimeout(r, 3000))]);
+      busy.remove();
+      addEventListener("afterprint", () => { sheet.remove(); document.body.classList.remove("mo-printing"); }, { once: true });
+      window.print();
+    } catch (e) { busy.remove(); sheet.remove(); document.body.classList.remove("mo-printing"); toast(`That didn't work: ${e.message}`, { error: true }); } finally { printing = false; }
+  }
   const exportItems = () => [
     { label: "Video (MP4)", icon: "video", onSelect: () => video("mp4") }, { label: "GIF", icon: "image", onSelect: () => video("gif") },
     { label: "This frame (PNG)", icon: "image", onSelect: async () => { pause(); try { saveBlob(await makePng({ m: m(), t: shownT(), picture }), `${safeName(A.title)} ${clock(S.t, { part: true }).replace(/[:.]/g, "-")}.png`); } catch (e) { toast(`That didn't work: ${e.message}`, { error: true }); } } },
     { label: "Web page that plays by itself (HTML)", icon: "globe", onSelect: () => take("html") },
     ...(m().captions.length ? [{ label: "Captions (SRT)", icon: "caption", onSelect: () => take("srt") }, { label: "Captions (VTT)", icon: "caption", onSelect: () => take("vtt") }] : []),
-    { label: "Its file (JSON)", icon: "code", onSelect: () => take("json") },
+    { label: "Its file (JSON)", icon: "code", onSelect: () => take("json") }, "-",
+    { label: "Print the scenes", icon: "image", hint: K("⌘P"), onSelect: () => printScenes() },
   ];
   function moreMenu(anchor, H) {
     const when = relTime(A.updatedAt);

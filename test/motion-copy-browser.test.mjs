@@ -104,3 +104,25 @@ test("a picture dropped on an animation's frame lands where it was let go, not o
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// ⌘P on an animation: Chrome printed the frame at the start, often still empty (a black box); now a page with a
+// picture of each scene once its things have come in, its name and when it plays.
+test("⌘P on an animation prints each scene once its things have come in, with its name and time", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "motion", title: "Print motion" });
+    const words = { id: "title", type: "text", text: "Fresh bread", x: 960, y: 540, size: 160, color: "#ffffff", in: { type: "slide", by: "word" } };
+    await J.call(`/api/artifacts/${a.id}/motion`, { motion: { ...MOTION, background: "#000000", scenes: [{ id: "a", name: "Opening", length: 4, elements: [words] }, { id: "b", name: "Closing", length: 3, elements: [] }] } }, "PUT");
+    await J.open(a.url);
+    await J.until(`!!document.querySelector(".mo-paper") && document.querySelectorAll(".mo-time .mt-row").length > 0`, "the animation is shown");
+    await J.run(`(window.print = () => { window.__printed = [...document.querySelectorAll(".mo-print figure")].map((f) => f.querySelector("figcaption").textContent); }, 1)`);
+    await J.key("meta+p");
+    await J.until(`!!window.__printed`, "⌘P prints");
+    const said = await J.run("window.__printed");
+    if (said.join(" / ") !== "Opening · 0:00 to 0:04 / Closing · 0:04 to 0:07") throw new Error(`a picture per scene, named, with its time: ${said}`);
+    // the first scene's picture shows its words: light pixels on the dark frame
+    const light = await J.run(`(async () => { const i = document.querySelector(".mo-print img"); const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext("2d"); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let p = 0; p < d.length; p += 4) if (d[p] > 200 && d[p + 1] > 200 && d[p + 2] > 200) n++; return n; })()`);
+    if (light < 500) throw new Error(`the scene's words are in its picture, not the empty start: ${light} light pixels`);
+    await J.run(`dispatchEvent(new Event("afterprint")), 1`);
+    await J.until(`!document.querySelector(".mo-print")`, "the print page goes after printing");
+  });
+});

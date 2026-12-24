@@ -177,3 +177,13 @@ body.mo-filled .mo-seek { display: block; }
 @media (hover: none) and (pointer: coarse) { .mt-eye { opacity: 1; } .mt-g { width: 14px; } }
 @media (prefers-reduced-motion: reduce) { body.mo-filled .mo-bar { transition: none; } }
 @media print { .mo-bar, .mo-time, .mo-props { display: none !important; } }
+/* ⌘P: the scenes, one picture each (motion.js printScenes) */
+.mo-print { display: none; }
+@media print {
+  body.mo-printing > :not(.mo-print) { display: none !important; }
+  body.mo-printing .mo-print { display: block; color: #000; background: #fff; font: 12px/1.4 system-ui, sans-serif; }
+  .mo-print h1 { font-size: 18px; margin: 0 0 12px; }
+  .mo-print figure { margin: 0 0 18px; break-inside: avoid; }
+  .mo-print img { display: block; width: 100%; height: auto; border: 1px solid #ccc; }
+  .mo-print figcaption { margin-top: 4px; }
+}
