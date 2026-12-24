@@ -64,8 +64,13 @@ test("the proxy: our app with the secret, the public web without it, everything 
 test("a browser's flags: several --disable-features become one, since Chrome takes only the last", () => {
   const env = { OPENRENDER_BROWSER_ARGS: "--no-sandbox --disable-features=A,B" };
   const LIGHT = "--blink-settings=preferredColorScheme=1";       // whatever the computer is set to
-  assert.deepEqual(launchArgs(["--x", "--disable-features=B,C", "http://u"], ["--p"], env), ["--disable-features=A,B,C", LIGHT, "--no-sandbox", "--p", "--x", "http://u"]);
-  assert.deepEqual(launchArgs(["--x"], [], {}), [LIGHT, "--x"]);
+  // and nothing fetched for itself (no component updates, no Optimization Guide models: 50 MB a profile)
+  const QUIET = ["--disable-component-update", "--disable-background-networking", "--disable-default-apps", "--disable-domain-reliability", "--disable-client-side-phishing-detection", "--safebrowsing-disable-auto-update"];
+  const OFF = "OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints";
+  assert.deepEqual(launchArgs(["--x", "--disable-features=B,C", "http://u"], ["--p"], env), [`--disable-features=${OFF},A,B,C`, LIGHT, ...QUIET, "--no-sandbox", "--p", "--x", "http://u"]);
+  assert.deepEqual(launchArgs(["--x"], [], {}), [`--disable-features=${OFF}`, LIGHT, ...QUIET, "--x"]);
+  // a flag the caller gives is there once
+  assert.equal(launchArgs(["--disable-background-networking"], [], {}).filter((a) => a === "--disable-background-networking").length, 1);
 });
 
 // A stand-in for Chrome: loads what its page "names" through the proxy on its command line, notes the answers, and
