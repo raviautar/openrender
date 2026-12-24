@@ -340,7 +340,8 @@ export async function startSheet(A, ctx) {
   const GROWS = new Set(["cells.set", "cells.fill", "cells.copy"]);
   let lastStep = null;       // the step the last apply made, if it made one
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
-  function apply(ops, { record = true, sel = null, refused = "" } = {}) {
+  // tell: false leaves what rows put in took in (out.grewSaid) to the caller's own line, so one step has one Undo toast
+  function apply(ops, { record = true, sel = null, refused = "", tell = true } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
     ops = withIds(ops);
     // what the cells written under the data make grow is a step of its own, after them (growStep)
@@ -358,7 +359,7 @@ export async function startSheet(A, ctx) {
     if (record) growStep(out.results);
     // rows put in right over a total: what took them in with it is said, and the toast's Undo takes back all of it
     const put = record ? out.results.filter((r, i) => ops[i]?.op === "rows.insert" && r?.grew?.length) : [];
-    if (put.length) undoToast(grewText(put));
+    if (put.length) { if (tell) undoToast(grewText(put)); else out.grewSaid = grewText(put); }
     return out;
   }
   // Rows written right under the data: the sums, charts, colours, pivots, tables and names over all of it take them in,

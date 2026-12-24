@@ -81,6 +81,10 @@ test("read by itself: the same rows write nothing; more rows go in over the Tota
     assert.deepEqual([val("A4").v, val("A5").v, val("A6").v, val("B6").f], ["Fuel", "Gym", "Total", "=SUM(B2:B5)"]);
     assert.deepEqual([S.tables[0].range, S.charts[0].range, X().G.model.book.names.Amounts, src().range], ["A1:B5", "A1:B5", "Sheet1!$B$2:$B$5", "A1:B5"]);
     assert.match(toasts(), /4 rows from 127\.0\.0\.1/);
+    // one step, one line with one Undo: the reading and what the Total took in with it (0w11b5)
+    const undos = [...document.querySelectorAll(".toast")].filter((t) => [...t.querySelectorAll("button")].some((b) => b.textContent === "Undo"));
+    assert.equal(undos.length, 1, toasts());
+    assert.match(undos[0].textContent, /^4 rows from 127\.0\.0\.1.*\. .*counts? /);
     assert.equal(val("D2").v, "paid", "what was typed beside its rows stays");
     await sleep(300);
     X().undo();
