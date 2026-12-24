@@ -67,9 +67,9 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
     // A date field takes its value set (typing reaches none); words it can't take, and a list's missing option, are said.
     assert.match(keys[1].text, /Step 6: nothing was set: a date field takes words like "2027-01-02"/);
     assert.match(keys[1].text, /Step 7: the list has no "Huge"; it has "Small", "Large"/);
-    // A link: where it goes, and that one to another render is refused.
+    // A link: where it goes, and that one to another of his renders opens only on his own click.
     assert.match(keys[1].text, /Step 8: It opens https:\/\/example\.com\/menu in a new tab, once the person says yes/);
-    assert.match(keys[1].text, /Step 9: The render tried to open an address of OpenRender itself/);
+    assert.match(keys[1].text, /Step 9: It would open another of the person.s renders, on their own click/);
     // What the person keeps: as it was.
     assert.deepEqual(JSON.parse(await T.call("render_storage", { id, scope: "shared", key: "people" })), ["Bo (Small)"]);
     // Steps that can't be: refused before anything runs.

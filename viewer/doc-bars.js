@@ -9,6 +9,7 @@ import { isArt, isPicture } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
 import { iso, listAt } from "./doc-at.js";
+import { renderOf, followRender } from "./tabs.js";
 
 const svg = (d, s = 16) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 export const DI = {
@@ -462,6 +463,8 @@ export function initDocBars(ctx) {
     if (href.startsWith("#")) { page.follow?.(href); return; }
     // A link to a heading or tab of this same doc (a heading's Copy link) stays in this page.
     try { const u = new URL(href, location.href); if ((u.origin === location.origin || u.origin === page.origin?.()) && u.pathname === page.docPath && u.hash && page.follow?.(u.hash)) return; } catch {}
+    // Another render of his: here, in the tab row (Cmd: beside), and Back comes back (viewer/tabs.js).
+    if (renderOf(href)) { followRender(href).then((r) => { if (r === "not yours") toast("That render isn't one of yours, or it's gone."); }); return; }
     window.open(href, "_blank", "noopener");
   }
   // A click on a link while writing: where it goes, with Open, Copy, Edit and Remove. The caret stays where it was put.

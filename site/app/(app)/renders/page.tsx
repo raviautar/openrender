@@ -14,7 +14,7 @@ type Query = Promise<Record<string, string | string[] | undefined>>;
 function Skeleton() {
   return (
     <div aria-busy="true" aria-label="Loading your renders">
-      <div className="app-stats app-skel" />
+      <div className="app-tools"><h1 className="app-head-title">Your renders</h1></div>
       <ul className="app-list">
         {[0, 1, 2].map((i) => <li key={i} className="app-row"><span className="app-skel app-skel-row" /></li>)}
       </ul>
@@ -51,6 +51,14 @@ async function List({ searchParams }: { searchParams: Query }) {
       {/* A link from OpenRender on a computer, to a folder or the archive: said, and all of them shown. */}
       {(q.folder !== undefined || q.archive !== undefined || q.archived !== undefined) && <p className="app-note" role="status">Folders and the archive aren&apos;t on the hosted site yet. These are all your renders.</p>}
       {q.deleted && <p className="app-note" role="status">Moved to the Trash. It waits there for {TRASH_DAYS} days: <a href="/trash" className="app-side-link">open the Trash</a>.</p>}
+      {/* The welcome only while there is nothing yet: after that his renders come first. */}
+      {!renders.length && <Banner
+        before="Everything you and your agent"
+        italic="make."
+        body="Only you can see these. Open one to go on with it, or start something new."
+        primary={{ label: "New design", kind: "design" }}
+        chips={[{ label: "New doc", kind: "doc" }]}
+      />}
       <RendersList initial={renders} now={Date.now()} />
     </>
   );
@@ -59,14 +67,6 @@ async function List({ searchParams }: { searchParams: Query }) {
 export default function RendersPage({ searchParams }: { searchParams: Query }) {
   return (
     <main className="app-main">
-      <Banner
-        before="Everything you and your agent"
-        italic="make."
-        body="Only you can see these. Open one to go on with it, or start something new."
-        primary={{ label: "New design", kind: "design" }}
-        chips={[{ label: "New doc", kind: "doc" }]}
-      />
-      <h2 className="app-h2">Your renders</h2>
       <Suspense fallback={<Skeleton />}>
         <List searchParams={searchParams} />
       </Suspense>

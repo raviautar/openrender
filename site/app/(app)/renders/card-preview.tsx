@@ -3,7 +3,7 @@
 // first lines, a sheet's top left, a dashboard's outline, a design system's colours, or the board set as its
 // thumbnail, live and scaled down. Nothing to draw: null, and the list shows the kind's own picture.
 
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "./previews.css";
 
 type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string; d?: string };
@@ -16,7 +16,8 @@ type Preview = {
   dash?: boolean; lede?: string; figures?: number; charts?: number; tables?: number;
   colors?: string[];
 };
-export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null };
+// job: the agent's session that made it; by: the agent whose change is its last write (host.mjs cardOf).
+export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null; job?: string; by?: { name: string; at: string } };
 
 // Sticky fills: the design's own colours (viewer/design.js), so a card looks like its design.
 const FILL: Record<string, string> = {
@@ -121,9 +122,27 @@ function cover(t: NonNullable<Card["thumbnail"]>, width: number): ReactNode {
   const s = width / t.w;
   return (
     <span className="app-prev-sheet app-prev-cover">
-      <iframe src={`/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`} tabIndex={-1} aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin" loading="lazy" title="" />
+      <ThumbFrame src={`/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`} />
     </span>
   );
+}
+
+// The live picture loads only once it is shown: a phone's list hides the pictures, and Chrome loads a hidden frame even
+// when it is lazy (each one a page with its boards in frames of their own, some 200 pages for 30 designs). Shown later
+// (the grid picked, a wider window), it loads then.
+function ThumbFrame({ src }: { src: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const f = ref.current;
+    if (!f || on) return;
+    const see = new ResizeObserver(() => { if (f.getClientRects().length) setOn(true); });
+    see.observe(f);
+    return () => see.disconnect();
+  }, [on]);
+  // Until then a plain box: an empty frame in the page held back its first paint on a slow phone (30 of them).
+  if (!on) return <span ref={ref} style={{ display: "block", width: "100%", height: "100%" }} />;
+  return <iframe src={src} tabIndex={-1} aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin" loading="lazy" title="" />;
 }
 
 export function CardPreview({ type, card }: { type: string; card: Card | null }): ReactNode {

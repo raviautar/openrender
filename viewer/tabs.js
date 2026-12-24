@@ -39,14 +39,15 @@ const card = (a) => ({ id: a.id, type: a.type, title: String(a.title || "Untitle
 const at = (s, id) => s.list.findIndex((t) => t.id === id);
 const trim = (s) => { while (s.list.length > MOST) s.list.splice(s.list[0].id === s.cur ? 1 : 0, 1); return s; };
 
-// The page of render a was opened, by a link, Back or a reload (how). Only what he opens as a tab makes tabs (Open,
-// Cmd+click, "Open them all in tabs", or by themselves): a render reached any other way takes the place of the one
-// render open, or, with tabs open, is a page outside them, with no row, and the tabs wait as they were.
+// The page of render a was opened, by a link, Back or a reload (how). Without tabs, it takes the place of the one render
+// open (no row). With tabs open, one he opens (from home, the palette, a link) joins them after the one in front and is
+// in front, so the row stays in sight; Back or a reload to one that isn't among them (closed) leaves the tabs as they were.
 export function land(s, a, how = "navigate") {
   s = { list: [...(s?.list || [])], cur: s?.cur ?? null, jobs: [...(s?.jobs || [])] };
   const i = at(s, a.id);
   if (i >= 0) { s.list[i] = { ...s.list[i], ...card(a) }; s.cur = a.id; }
   else if (s.list.length <= 1) { s.list = [card(a)]; s.cur = a.id; }
+  else if (how === "navigate") { const c = at(s, s.cur); s.list.splice(c >= 0 ? c + 1 : s.list.length, 0, card(a)); s.cur = a.id; }
   return trim(s);
 }
 // Others put in beside the one in front (Cmd+click), or after the last of their own job when it has tabs already.
@@ -132,6 +133,28 @@ export function openRender(a) {
   if (!a?.url) return;
   if (wantsBeside() && document.body.classList.contains("has-tabs-page")) { save(beside(inTabs(load()), [a])); draw(); return; }
   location.href = a.url;
+}
+// A link in a doc or a page to another render of his (/a/<id> on this site): it opens here, in the same browser tab
+// (Back comes back), with this page and it in the tab row; with Cmd or Ctrl, in the row beside this one. Only his own:
+// one the server doesn't give him as his own (someone else's, read only, gone) isn't followed. False: not such a link.
+export const renderOf = (href, base = globalThis.location?.href) => {
+  let u;
+  try { u = new URL(String(href), base); } catch { return null; }
+  if (!globalThis.location || u.origin !== location.origin || u.username || u.password) return null;
+  const m = /^\/(?:v\/[^/]+\/)?a\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})\/?$/.exec(u.pathname);
+  return m ? { id: m[1], hash: u.hash } : null;
+};
+export async function followRender(href, { aside = wantsBeside() } = {}) {
+  const r = renderOf(href);
+  if (!r) return false;
+  if (A && r.id === A.id) { if (r.hash) location.hash = r.hash; return true; }
+  const a = await fetch(`/api/artifacts/${enc(r.id)}`, { headers: { accept: "application/json" } }).then((x) => (x.ok ? x.json() : null), () => null);
+  if (!a || a.readOnly || typeof a.type !== "string") return "not yours";
+  const url = `/a/${enc(r.id)}${r.hash || ""}`;
+  save(beside(inTabs(load()), [{ ...a, id: r.id }]));
+  if (aside) { draw(); return true; }
+  location.href = url;
+  return true;
 }
 // Tabs made from a page that isn't one yet: it is the first of them.
 const inTabs = (s) => (A && !s.list.some((t) => t.id === A.id) ? { ...s, list: [...s.list, card(A)], cur: A.id } : s);

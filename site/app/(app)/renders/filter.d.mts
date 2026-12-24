@@ -3,8 +3,9 @@
 export type Sort = "recent" | "opened" | "name" | "oldest";
 export type Changed = "any" | "today" | "week" | "month";
 export type View = "grid" | "list";
-export type Choice = { types: string[]; pinned: boolean; changed: Changed; sort: Sort; view: View | null };
-type Item = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null };
+export type Choice = { types: string[]; pinned: boolean; agent?: boolean; changed: Changed; sort: Sort; view: View | null };
+type Item = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: { by?: { name: string; at: string } } | null };
+export function byAgent(r: Item): boolean;
 
 export const KIND_LABEL: Record<string, string>;
 export const SORTS: Record<Sort, string>;
