@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ONE_AT_A_TIME, lanes } from "./run.mjs";
+import { ONE_AT_A_TIME, lanes, withJourneys } from "./run.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const files = fs.readdirSync(HERE).filter((f) => f.endsWith(".test.mjs"));
@@ -15,9 +15,18 @@ test("every file in the browsers' lane is there, once", () => {
 });
 
 test("a test file that starts a browser of its own runs in the browsers' lane", () => {
-  const own = files.filter((f) => /\bopenCdp\(/.test(fs.readFileSync(path.join(HERE, f), "utf8")));
+  const own = files.filter((f) => /\bopenCdp\(|from "\.\/journey-kit\.mjs"/.test(fs.readFileSync(path.join(HERE, f), "utf8")));       // the journeys start theirs in test/journey-kit.mjs
   assert.ok(own.length > 3);
   assert.deepEqual(own.filter((f) => !ONE_AT_A_TIME.includes(f)), []);
+});
+
+test("the whole suite leaves the journeys out unless JOURNEYS=1, and they run one at a time when they do", () => {
+  const all = ["test/api.test.mjs", "test/journey-doc.test.mjs", "test/journey-sheet.test.mjs"];
+  assert.deepEqual(withJourneys(all, {}), ["test/api.test.mjs"]);
+  assert.deepEqual(withJourneys(all, { JOURNEYS: "1" }), all);
+  const journeys = files.filter((f) => f.startsWith("journey-"));
+  assert.ok(journeys.length >= 8);
+  assert.deepEqual(journeys.filter((f) => !ONE_AT_A_TIME.includes(f)), []);
 });
 
 test("the files named are split into the two lanes, none lost, the browsers' lane longest first", () => {

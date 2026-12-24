@@ -192,6 +192,8 @@ npm test
 
 Node's own test runner, no packages: the store, every type's operations and file formats, the exports, the HTTP API, the CLI and the MCP server over stdio.
 
+`JOURNEYS=1 npm test` also walks each kind the way a person does, in Chrome on a Mac, one kind at a time (about 7 minutes more).
+
 ## License
 
 [MIT](LICENSE). OpenRender isn't made by or affiliated with Anthropic. Claude Artifacts is named only to say what this is an alternative to.
