@@ -55,7 +55,7 @@ const LINK_DEF = /^ {0,3}\[((?:[^\]\\]|\\.){1,200})\]:[ \t]*<?([^\s<>]+)>?(?:[ \
 const BLOCK_ATTRS = ["align", "spacing", "indent", "style"];
 // A paragraph's style from Word that the doc shows and gives back: {style=subtitle} or {style=caption}.
 export const PARA_STYLES = ["subtitle", "caption"];
-const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
+const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"], total: ["on", "off"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
 const PUNCT = /[!-/:-@[-`{-~]/;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#].*)?$/i;
 const PICTURE = /\.(png|jpe?g|jfif|gif|webp|svg|avif|apng|bmp|ico|hei[cf]|tiff?)([?#].*)?$/i;
@@ -1171,7 +1171,7 @@ const startsItem = (l, ordered = false) => LIST_RE.test(l) && (ordered || !/^ *\
 function startsBlock(get, i, to) {
   const line = get(i);
   return /^ {0,3}(#{1,6}\s|#{1,6}$|>|<details|<img\s[^>]*>\s*$|\[\[toc(?::\s*[1-6])?\s*\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
-    || DIVIDER.test(line) || PAGE_BREAK.test(line) || WORD_SECTION.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
+    || DIVIDER.test(line) || PAGE_BREAK.test(line) || WORD_SECTION.test(line) || /^\s*\{(header|borders|width|total)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
 }
 
 // Where <details> in the lines from at ends: {line, from, to} of its </details>, or null. Code and escaped tags don't count.
@@ -1397,11 +1397,15 @@ function parseLines(lines, from, to, base, top) {
       }
       const width = Math.max(n, ...rows.map((r) => r.length));
       const cells = rows.map((r) => Array.from({ length: width }, (_, k) => endRuns(parseInline(r[k] ?? ""), "")));
-      block({
+      const tb = {
         type: "table", rows: cells, aligns: Array.from({ length: width }, (_, k) => aligns[k] || ""),
         header: attrs.header !== "off", borders: ["rows", "none"].includes(attrs.borders) ? attrs.borders : "all", width: attrs.width === "full" ? "full" : "",
+        ...(attrs.total === "on" ? { total: true } : {}),
         ...(lenient ? { codePipes: true } : {}),
-      }, z);
+      };
+      // (a total row is added up again on every read: what an agent or another app wrote under it follows its cells)
+      if (tb.total && sumRow(tb)) tb.dirty = true;
+      block(tb, z);
       continue;
     }
     // Code by its indentation: four spaces more than the words around it, after an empty line.
@@ -1550,7 +1554,7 @@ const cellText = (md) => md.replace(/\|/g, "\\|");
 function guardLine(s, later = false) {
   if (/^ *\d{1,9}[.)](\s|$)/.test(s)) return s.replace(/^( *\d{1,9})([.)])/, "$1\\$2");
   if (/^ *\[\^[A-Za-z0-9_-]{1,32}\]:/.test(s)) return s.replace("]:", "]\\:");
-  if (/^( *)(#{1,6}(\s|$)|[-+*](\s|$)|>|~~~|\|)/.test(s) || DIVIDER.test(s) || /^\s*\{(header|borders|width)=/.test(s) || (later && (/^ *=+ *$/.test(s) || (SEPARATOR.test(s) && s.includes("-"))))) {
+  if (/^( *)(#{1,6}(\s|$)|[-+*](\s|$)|>|~~~|\|)/.test(s) || DIVIDER.test(s) || /^\s*\{(header|borders|width|total)=/.test(s) || (later && (/^ *=+ *$/.test(s) || (SEPARATOR.test(s) && s.includes("-"))))) {
     const k = s.search(/\S/);
     return s.slice(0, k) + "\\" + s.slice(k);
   }
@@ -1650,7 +1654,7 @@ function writeBlock(b, { rel, number, lead, paren = false }) {
       const line = (row) => `| ${Array.from({ length: w }, (_, k) => cell(row[k])).join(" | ")} |`.replace(/ {2}\|/g, " |");
       const al = Array.from({ length: w }, (_, k) => ({ center: ":---:", right: "---:", left: ":---" }[b.aligns?.[k]] || "---"));
       const out = [line(b.rows[0] || []), `| ${al.join(" | ")} |`, ...b.rows.slice(1).map(line)];
-      const a = attrText({ header: b.header === false ? "off" : null, borders: b.borders && b.borders !== "all" ? b.borders : null, width: b.width === "full" ? "full" : null }, TABLE_ATTRS);
+      const a = attrText({ header: b.header === false ? "off" : null, borders: b.borders && b.borders !== "all" ? b.borders : null, width: b.width === "full" ? "full" : null, total: b.total ? "on" : null }, TABLE_ATTRS);
       if (a && !b.bare) out.push(`{${a}}`);
       return out.join("\n");
     }
@@ -2054,4 +2058,55 @@ ${docHtml(blocks, { assetUrl, page: true, math, pages, art: { pageWidth: wide ? 
 
 function unescHtml(s) {
   return String(s).replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'" })[e]);
+}
+
+// ---------- a table's total row (its {total=on}): the last row, each column of amounts added up
+
+// An amount as people write it in a table: 1,200 · 1.200,50 · £40 · 12.5% · (30) · −4 · 3 k€. null when it isn't one.
+export function amountOf(t) {
+  const m = /^\s*([-+−(]?)\s*([€$£¥]?)\s*(\d[\d.,\s\u00a0\u202f]*)\s*(%|€|\$|£|k€|k|m|bn)?\s*(\)?)\s*$/i.exec(String(t || ""));
+  if (!m) return null;
+  let d = m[3].replace(/[\s\u00a0\u202f]/g, ""), dec = 0, group = false;
+  const lc = d.lastIndexOf(","), ld = d.lastIndexOf(".");
+  const decAt = lc > ld ? (/,\d{3}$/.test(d) && !d.includes(".") ? -1 : lc) : (ld >= 0 && !(/\.\d{3}$/.test(d) && lc < 0 && (d.match(/\./g) || []).length > 1) ? ld : -1);
+  const sep = decAt >= 0 ? d[decAt] : null;
+  group = /[.,]/.test(sep ? d.slice(0, decAt) : d);
+  if (sep) { dec = d.length - decAt - 1; d = d.slice(0, decAt).replace(/[.,]/g, "") + "." + d.slice(decAt + 1); }
+  else d = d.replace(/[.,]/g, "");
+  const v = Number(d);
+  if (!Number.isFinite(v)) return null;
+  const neg = (m[1] === "-" || m[1] === "−" || (m[1] === "(" && m[5]));
+  return { v: neg ? -v : v, dec, group, pre: m[2] || "", post: m[4] || "", comma: sep === "," };
+}
+// The amount written the way the column writes its own: the first one's sign and unit, the most decimals any has.
+function amountText(v, like) {
+  const dec = Math.max(...like.map((a) => a.dec)), group = like.some((a) => a.group), comma = like.some((a) => a.comma), f = like[0];
+  let t = Math.abs(v).toFixed(dec);
+  let [i, fr] = t.split(".");
+  if (group) i = i.replace(/\B(?=(\d{3})+(?!\d))/g, comma ? "." : ",");
+  t = fr ? `${i}${comma ? "," : "."}${fr}` : i;
+  return `${v < 0 ? "-" : ""}${f.pre}${t}${f.post && f.post.length > 1 ? " " : ""}${f.post}`;
+}
+// A table with a total row: in its last row, each column whose cells above (under the header) are all amounts, one at
+// least, gets their sum; other cells of that row stay as written (its label: "Total"). Which columns: sumCols(b).
+export function sumCols(b) {
+  if (!b?.total || b.rows.length < 2) return [];
+  const body = b.rows.slice(b.header === false ? 0 : 1, -1), w = Math.max(...b.rows.map((r) => r.length));
+  return Array.from({ length: w }, (_, c) => c).filter((c) => {
+    const ts = body.map((r) => plainRuns(r[c] || []).trim()).filter(Boolean);
+    return ts.length > 0 && ts.every((t) => amountOf(t));
+  });
+}
+export function sumRow(b) {
+  const cols = sumCols(b);
+  if (!cols.length) return false;
+  const body = b.rows.slice(b.header === false ? 0 : 1, -1), last = b.rows[b.rows.length - 1];
+  let changed = false;
+  for (const c of cols) {
+    const all = body.map((r) => amountOf(plainRuns(r[c] || []).trim())).filter(Boolean);
+    const sum = Math.round(all.reduce((n, a) => n + a.v, 0) * 1e9) / 1e9;
+    const text = amountText(sum, all);
+    if (plainRuns(last[c] || []) !== text) { last[c] = [{ text, b: true }]; changed = true; }
+  }
+  return changed;
 }

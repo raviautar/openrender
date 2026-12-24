@@ -299,6 +299,9 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc 
 .doc-blocks th { background: var(--surface-2); font-weight: 600; color: var(--ink); }
 .doc-blocks :is(th, td) { font-variant-numeric: tabular-nums; }
 .doc-blocks :is(th, td).num { text-align: right; }
+/* A total row: a line over it, its added-up cells in bold and not typed in. */
+.doc-blocks tr.total > td { border-top: 2px solid var(--text-3, #8a93a3); font-weight: 600; }
+.doc-blocks .tx.cell.sum { cursor: default; font-variant-numeric: tabular-nums; }
 .doc-blocks table.borders-rows th, .doc-blocks table.borders-rows td { border-width: 0 0 1px; }
 .doc-blocks table.borders-none th, .doc-blocks table.borders-none td { border: 0; }
 .doc-blocks .cell { padding: 6px 9px; min-height: 1.5em; outline: 0; }

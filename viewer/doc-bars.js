@@ -890,6 +890,14 @@ export function initDocBars(ctx) {
         { label: "No borders", checked: b.borders === "none", onSelect: () => upd((x) => { x.borders = "none"; }) },
         "-",
         { label: "Header row", checked: b.header !== false, onSelect: () => upd((x) => { x.header = x.header === false; }) },
+        // A total row: the last row adds up each column of amounts and follows them. Its last row is taken when it
+        // already says Total; else a row is put in for it. Off: the row stays with its last figures, as words.
+        { label: "Total row", checked: !!b.total, onSelect: () => upd((x) => {
+          if (x.total) { x.total = false; return; }
+          x.total = true;
+          const last = x.rows[x.rows.length - 1], label = plainRuns(last?.[0] || []).trim();
+          if (!(x.rows.length > (x.header === false ? 1 : 2) && /^(total|totals|sum|grand total|totaal|summe|gesamt)\b/i.test(label))) x.rows.push(x.rows[0].map((_, k) => (k ? [] : [{ text: "Total", b: true }])));
+        }) },
         { label: "Add row", icon: "plus", onSelect: () => E.tableAct(id, "rowAdd", cell) },
         { label: "Add column", icon: "plus", onSelect: () => E.tableAct(id, "colAdd", cell) },
         { label: cell ? "Delete this row" : "Delete the last row", icon: "minus", disabled: b.rows.length < 2, onSelect: () => E.tableAct(id, "rowDel", cell) },

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Docs: a list changes kind as a whole: with the caret in one item, ⇧⌘7, 8 or 9 (or the bar's list buttons) turn the whole list at that level into numbers, bullets or checks, its deeper items as they were, as in Google Docs; with some items picked, only those. One Undo takes it back.
+- Docs: a table can have a total row, from its menu (Total row): its last row adds up each column of amounts, written as the column writes them (£1,160.50, 1.203,50), and follows the cells as they are typed or as an agent changes them. Tab or Return past the last row of figures adds a row above the total. Kept in the Markdown as {total=on}.
+- Version history: the first version's bar says Compared with "Nothing: the first one", not "The version before".
 - Version history on a phone: a doc's and a sheet's bar of an older version has Changes beside the date, a line shorter.
 - Docs: Find and replace: ⇧⌘H opens it, as in Google Docs, and Tab goes from what to find to what to put instead (it went to the Previous button, the words typed were lost, and All then took every match out).
 - Docs: a file dropped on the words or beside them goes between lines, never into the middle of one (a picture cut a word in two), and the page never leaves the doc: a .csv comes in as a table, a Word file as its words, a .md or .txt as its words; a PDF or anything else says in one line why it isn't added.
