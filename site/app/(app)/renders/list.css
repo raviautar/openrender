@@ -53,6 +53,16 @@
 /* A card's kind, with its pin when pinned: one line, the pin beside the word. */
 .app-renders .app-kind { display: inline-flex; align-items: center; white-space: nowrap; }
 
+/* An agent asks him something: one quiet line over the list (straight to the question), and "Asks you" on its card,
+   in the agent's colour as the question mark on a render's comment pin. */
+.app-asking { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0 0 14px; font-size: 14px; color: var(--ink-2); }
+.app-asking a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
+.app-asking a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.app-asking b { font-weight: 600; color: var(--ink); }
+.app-asking-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #7b61ff; color: #fff; font: 700 12px/1 system-ui, sans-serif; }
+.app-asking-more { flex: none; padding: 0; border: 0; background: none; color: #6a4ff0; font: inherit; font-weight: 600; cursor: pointer; }
+.app-asks { color: #6a4ff0; font-weight: 600; }
+
 /* Changed last by his agent: its name before the time, quietly. */
 .app-by { color: var(--ink-2); }
 
@@ -69,6 +79,8 @@
 .app-made-x:hover { background: var(--soft); color: var(--ink); }
 .app-made-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
 .app-main:has(.app-pickbar) ~ .app-made, .app-picking ~ .app-made { bottom: 88px; }
+/* While the line shows, the list ends above it, so its last row can be reached (on a phone it covered it). */
+.app-sheet:has(.app-made) .app-renders { margin-bottom: 76px; }
 .app-filter { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; }
 .app-chip {
   height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--hair); background: var(--paper);

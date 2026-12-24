@@ -53,6 +53,12 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar :is(#type-ma
 .tabs-job:hover, .tabs-job:active { background: var(--hover); color: var(--ink); }
 .tabs-row .tabs-job.in-row { height: 25px; margin: 0 0 -1px 8px; line-height: 25px; border-radius: 7px 7px 0 0; }
 .title-wrap.has-more .tabs-job { max-width: 44vw; overflow: hidden; text-overflow: ellipsis; }
+/* Two lines in the bar, not cut at its top: a little smaller each */
+@media (max-width: 640px) {
+  .title-wrap.has-more { min-width: 0; gap: 0; }
+  .title-wrap.has-more .title-btn, .title-wrap.has-more .title-text { height: 20px; line-height: 20px; }
+  .title-wrap.has-more .tabs-job { height: 16px; line-height: 16px; padding: 0 4px; margin-left: -4px; font-size: 11.5px; }
+}
 
 /* The line: one a job; on the home page at the bottom right, clear of its header */
 .made-lines {

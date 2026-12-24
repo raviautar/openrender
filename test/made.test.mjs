@@ -109,3 +109,30 @@ test("hosted: an agent that only lists the renders puts no name on a card it did
   assert.ok(!(await row(mine.id)).card?.by, `no agent on Ann's own: ${JSON.stringify((await row(mine.id)).card)}`);
   assert.equal((await row(its.id)).card?.by?.name, "Claude", "the one it saved keeps its name");
 });
+
+test("hosted: a card says an agent asks him something, with the newest question, and says nothing once he has answered", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), h = w.host();
+  const as = (method, url, body, more = {}) => h.handle({ method, url, headers: { ...(body ? { "content-type": "application/json" } : {}), ...more }, body: body ? Buffer.from(JSON.stringify(body)) : null }, ann.ctx)
+    .then((r) => ({ status: r.status, body: JSON.parse(r.body.toString() || "null") }));
+  const agent = { "x-openrender-session": "token-ann", "x-openrender-agent": "Claude" };
+  const doc = (await as("POST", "/api/artifacts", { type: "doc", title: "Pricing page v2" })).body;
+  const row = async () => (await h.list(ann.ctx.supabase, ann.ctx.user)).find((r) => r.id === doc.id);
+  assert.ok(!(await row()).card?.asks, "nothing asked yet");
+  // the agent asks: a thread it opened
+  const q = (await as("POST", `/api/artifacts/${doc.id}/comments`, { text: "Should the yearly plan show the monthly price too?", as: "agent", name: "Claude" }, agent)).body;
+  assert.ok(q.thread?.id || q.id, JSON.stringify(q));
+  const tid = q.thread?.id || q.id;
+  let r = await row();
+  assert.deepEqual({ n: r.card?.asks?.n, thread: r.card?.asks?.thread, by: r.card?.asks?.by }, { n: 1, thread: tid, by: "Claude" });
+  assert.match(r.card.asks.text, /yearly plan/);
+  // Ann answers: no longer waiting
+  assert.equal((await as("POST", `/api/artifacts/${doc.id}/comments/${tid}/messages`, { text: "Yes, both." })).status < 300, true);
+  r = await row();
+  assert.ok(!r.card?.asks, `answered: ${JSON.stringify(r.card?.asks)}`);
+  // a card from before cards said it (shape 3) gets it from its comments alone
+  await as("POST", `/api/artifacts/${doc.id}/comments`, { text: "And the student price?", as: "agent", name: "Claude" }, agent);
+  await ann.ctx.supabase.from("renders").update({ card: { ...(await row()).card, v: 3, asks: undefined } }).eq("id", doc.id);
+  r = await row();
+  assert.equal(r.card?.asks?.n, 1);
+  assert.equal(r.card?.v, 4);
+});

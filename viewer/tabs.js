@@ -393,7 +393,10 @@ function drawMore() {
   moreBtn.classList.toggle("in-row", !!inRow);
   wrap.classList.toggle("has-more", phone());
   const fromJob = A?.session && others.every((t) => t.session === A.session);
-  moreBtn.textContent = saying && Date.now() < saying.until ? saying.text : `${others.length} more ${fromJob ? "from this job" : "open"}`;
+  // On a phone, under the title in a bar that also holds Page 1 and the tools: only "4 more" (the whole, read out and on hover).
+  const whole = `${others.length} more ${fromJob ? "from this job" : "open"}`;
+  moreBtn.textContent = saying && Date.now() < saying.until ? saying.text : phone() ? `${others.length} more` : whole;
+  moreBtn.setAttribute("aria-label", whole);
 }
 
 export function initTabs(a) {

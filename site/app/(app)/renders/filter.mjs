@@ -21,7 +21,7 @@ const DAY = 86400000;
 
 // What's picked: types ([]: all), only pinned ones, changed within, the order, and grid or list (null: whichever suits
 // the screen).
-export const FRESH = { types: [], pinned: false, agent: false, changed: "any", sort: "recent", view: null };
+export const FRESH = { types: [], pinned: false, agent: false, asks: false, changed: "any", sort: "recent", view: null };
 
 // What this browser kept last time, as JSON; anything unreadable falls back to the default.
 export function readChoice(text, oldSort = null) {
@@ -33,6 +33,7 @@ export function readChoice(text, oldSort = null) {
     types: Array.isArray(c.types) ? [...new Set(c.types.filter((t) => typeof t === "string"))] : [],
     pinned: c.pinned === true,
     agent: c.agent === true,
+    asks: c.asks === true,
     changed: one(CHANGED, c.changed, "any"),
     sort: one(SORTS, c.sort, "recent"),
     view: one(VIEWS, c.view, null),
@@ -43,14 +44,14 @@ export const toggleType = (types, t) => (types.includes(t) ? types.filter((x) =>
 // The picked types that are still among the renders: one whose last render went hides nothing.
 export const typesOn = (choice, kinds) => choice.types.filter((t) => kinds.includes(t));
 // How many filters narrow the list (order and view don't).
-export const filtersOn = (choice, kinds) => typesOn(choice, kinds).length + Number(choice.pinned) + Number(!!choice.agent) + Number(choice.changed !== "any");
+export const filtersOn = (choice, kinds) => typesOn(choice, kinds).length + Number(choice.pinned) + Number(!!choice.agent) + Number(!!choice.asks) + Number(choice.changed !== "any");
 
 // The filters in words: "docs and sheets, pinned, changed in the last 7 days".
 export function inWords(choice, kinds) {
   const names = kinds.filter((k) => choice.types.includes(k)).map((k) => own(KIND_MANY, k) || kindLabel(k).toLowerCase());
   const types = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
   const changed = { today: "changed today", week: "changed in the last 7 days", month: "changed in the last 30 days" }[choice.changed];
-  return [types, choice.pinned && "pinned", choice.agent && "changed last by an agent", changed].filter(Boolean).join(", ");
+  return [types, choice.pinned && "pinned", choice.agent && "changed last by an agent", choice.asks && "where an agent asks you something", changed].filter(Boolean).join(", ");
 }
 
 // Case and accents aside, as the search inside renders does.
@@ -59,6 +60,8 @@ const time = (iso) => new Date(iso || 0).getTime() || 0;
 // Changed last by an agent: its change is the render's last write. host.mjs puts it in the card, which every save
 // writes again, so a person's edit after it takes it off.
 export const byAgent = (r) => !!r.card?.by?.name;
+// An agent asks him something there and waits for his answer (host.mjs: the card's asks, gone once he answers).
+export const asksYou = (r) => (r.card?.asks?.n || 0) > 0;
 
 function changedSince(changed, now) {
   if (changed === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
@@ -70,7 +73,7 @@ function changedSince(changed, now) {
 export function filterRenders(items, { choice, q = "", inside = null, now = Date.now() }) {
   const types = typesOn(choice, kindsOf(items)), since = changedSince(choice.changed, now);
   const words = fold(q).split(/\s+/).filter(Boolean);
-  return items.filter((r) => (!types.length || types.includes(r.type)) && (!choice.pinned || r.pinned) && (!choice.agent || byAgent(r)) && time(r.updatedAt) >= since
+  return items.filter((r) => (!types.length || types.includes(r.type)) && (!choice.pinned || r.pinned) && (!choice.agent || byAgent(r)) && (!choice.asks || asksYou(r)) && time(r.updatedAt) >= since
     && (words.every((w) => fold(`${r.title} ${r.summary || ""} ${kindLabel(r.type)}`).includes(w)) || !!inside?.has(r.id)));
 }
 

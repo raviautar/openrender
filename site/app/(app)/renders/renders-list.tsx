@@ -5,7 +5,7 @@ import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import {
-  CHANGED, FRESH, SORTS, VIEWS, byAgent, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
@@ -142,7 +142,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setClock(Date.now());
     try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch {}
   };
-  const clearFilters = () => pick({ types: [], pinned: false, agent: false, changed: "any" });
+  const clearFilters = () => pick({ types: [], pinned: false, agent: false, asks: false, changed: "any" });
 
   // On a phone everything but the search waits behind one button.
   const [opts, setOpts] = useState(false);
@@ -209,6 +209,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   }, []);
 
   const kinds = useMemo(() => kindsOf(items), [items]);
+  // Where an agent asks him something, the newest first.
+  const waiting = useMemo(() => items.filter(asksYou).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [items]);
   const shown = useMemo(() => sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort), [items, choice, term, found, clock]);
   const on = filtersOn(choice, kinds), types = typesOn(choice, kinds);
   const menuFor = menu && shown.find((r) => r.id === menu.id);
@@ -405,6 +407,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
               <svg className="app-pin" viewBox="0 0 16 16" aria-hidden="true"><path d={PIN} /></svg>Pinned
             </button>
             {items.some(byAgent) && <button type="button" className="app-chip" aria-pressed={!!choice.agent} onClick={() => pick({ agent: !choice.agent })}>By an agent</button>}
+            {items.some(asksYou) && <button type="button" className="app-chip" aria-pressed={!!choice.asks} onClick={() => pick({ asks: !choice.asks })}>Asks you</button>}
           </div>
           <label className="app-sort">
             <span>Changed</span>
@@ -431,6 +434,19 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         </div>
         <NewMenu />
       </div>}
+      {/* An agent waits for his answer: one quiet line, straight to the question; none when nothing waits. */}
+      {waiting.length > 0 && !choice.asks && (() => {
+        const r = waiting[0], a = r.card!.asks!, more = waiting.length - 1;
+        return (
+          <p className="app-asking" role="status">
+            <span className="app-asking-mark" aria-hidden="true">?</span>
+            <a href={`/a/${encodeURIComponent(r.id)}#comment-${encodeURIComponent(a.thread)}`} title={a.text || undefined}>
+              {a.by} asks you {a.n > 1 ? `${a.n} things` : "something"} in <b>{name(r, local)}</b>
+            </a>
+            {more > 0 && <button type="button" className="app-asking-more" onClick={() => pick({ asks: true })}>{more} more</button>}
+          </p>
+        );
+      })()}
       {shown.length === 0 ? (
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -481,8 +497,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 {opened
-                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>Opened {when(opened, clock)}</time>
-                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now)}</time>}
+                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Opened {when(opened, clock)}</time>
+                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now)}</time>}
               </a>
               <button type="button" className="app-dots" data-menu={r.id} aria-label={`More for ${name(r, local)}`} aria-haspopup="menu" aria-expanded={menu?.id === r.id}
                 onClick={(e) => setMenu(menu?.id === r.id ? null : { id: r.id, anchor: e.currentTarget })}

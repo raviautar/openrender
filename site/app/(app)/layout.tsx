@@ -9,6 +9,7 @@ import { NewRender } from "./new-render";
 import { FreshOnBack } from "./fresh-on-back";
 import { PaletteKey } from "./palette-key";
 import { ConnectCard } from "./connect-card";
+import { AppBack } from "./app-back";
 import "./app.css";
 import "./wide.css";
 
@@ -22,6 +23,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
   return (
     <div className={`app-shell ${serif.variable}`}>
       <header className="app-top">
+        <AppBack />
         <Link href="/" className="brand app-brand"><Mark /> OpenRender</Link>
         <div className="app-top-right">
           <Suspense fallback={<span className="app-avatar app-avatar-ghost" aria-hidden="true" />}>
