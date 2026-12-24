@@ -97,5 +97,6 @@ test("an agent given the file (import_file, no id): onto the sheet it was sent f
   await agentCall("POST", `/api/artifacts/${made.body.id}/sheet/ops`, { ops: edit.ops });
   const now = (await call("GET", `/api/artifacts/${made.body.id}/sheet`)).body, c = now.sheets[now.book.sheets[0].id].cells;
   assert.deepEqual([c.C3.v, c.D5.v, c.E1.v, c.E5.v], [-146.2, "Coffee beans", "VAT code", "L"]);
+  assert.deepEqual((await call("GET", `/api/artifacts/${made.body.id}/sheet/back`)).body, [], "all of it in: nothing waits any more");
   fs.rmSync(dir, { recursive: true, force: true });
 });

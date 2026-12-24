@@ -549,7 +549,10 @@ export async function startSheet(A, ctx) {
   }
 
   // Another writer's change: read what it touched and take it in, once our own sends are done.
+  let backSoon = null;
   function onChange(path, evt = {}) {
+    // someone else's write, while an Excel file's changes wait: taken that way? (the button goes)
+    if (backs.length && evt.client !== CLIENT) { clearTimeout(backSoon); backSoon = setTimeout(() => loadBacks(), 600); }
     if (evt.client === CLIENT) return;
     if (evt.run && evt.run !== SY.run) newRun(evt.run);
     if (evt.seq && evt.seq <= SY.seq) return;
