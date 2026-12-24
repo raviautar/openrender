@@ -33,14 +33,14 @@ const whoText = (v) => authorsOf(v).map(shown).map((a) => (a.name || "someone") 
 const COLORS = ["#3d6df2", "#7b61ff", "#d0405a", "#0e8a6a", "#c26a12", "#1d8fcf", "#a03fb5"];
 const avatarColor = (a) => (a?.kind === "agent" ? "var(--agent)" : COLORS[[...String(shown(a)?.name || "?")].reduce((s, c) => s + c.charCodeAt(0), 0) % COLORS.length]);
 
-// "Compared with" in a version's bar, the same on a doc, a sheet and a deck: the version before (value ""), now (the
-// current version, value its id), or another he picks. list: the versions, newest first; v: the one shown.
+// "Compared with" in a version's bar, the same on a doc, a sheet and a deck: the version before (value ""), now (value
+// "now": whatever is current when it is picked, also after someone wrote while the bar was open), or another he picks. list: the versions, newest first; v: the one shown.
 // labelOf(x): how a version is named. Returns the HTML; the select's change gives the value picked.
 export function compareSelect(list, v, value, labelOf) {
   const cur = list.find((x) => x.current && x.id !== v.id);
   const rest = list.filter((x) => x.id !== v.id && x !== cur);
   const opt = (id, label) => `<option value="${esc(id)}"${id === (value || "") ? " selected" : ""}>${esc(label)}</option>`;
-  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", "The version before")}${cur ? opt(cur.id, "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
+  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
 }
 
 // A: the artifact; onPanel(which): the page closes its other panels; where(): what the version's address ends with
@@ -117,7 +117,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
     const frame = document.createElement("iframe");
     frame.className = "vh-frame";
     frame.title = `The version from ${whenIn(v.at)}`;
-    const cmp = against ? `&compare=${S.list.find((x) => x.id === against)?.current ? "now" : enc(against)}` : "";
+    const cmp = against ? `&compare=${against === "now" || S.list.find((x) => x.id === against)?.current ? "now" : enc(against)}` : "";
     frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${cmp}${where() || ""}`;
     view.append(frame);
     // The keys go to the version shown (it scrolls), not to the design under it.
