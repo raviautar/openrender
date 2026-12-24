@@ -40,7 +40,9 @@ export function compareSelect(list, v, value, labelOf) {
   const cur = list.find((x) => x.current && x.id !== v.id);
   const rest = list.filter((x) => x.id !== v.id && x !== cur);
   const opt = (id, label) => `<option value="${esc(id)}"${id === (value || "") ? " selected" : ""}>${esc(label)}</option>`;
-  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
+  // (the first version has none before it: that row says so, as its Changes do)
+  const first = !!Date.parse(v.at) && !list.some((x) => x.id !== v.id && !(Date.parse(x.at) >= Date.parse(v.at)));
+  return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", first ? "Nothing: the first one" : "The version before")}${cur ? opt("now", "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
 }
 
 // "Changes" in a version's bar: what changed between the two versions, and what the colours mean, behind one word, so
