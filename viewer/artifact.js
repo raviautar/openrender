@@ -675,7 +675,7 @@ window.addEventListener("keydown", (e) => {
 
 // ⌘S where the page's own keys didn't take it (the Code editor saves on it): what is made here is saved as it is made,
 // so it isn't Chrome's "Save page as", a copy of the app's page that isn't the render; one line says so.
-const SAVED_AS_MADE = new Set(["data", "motion", "code", "design-system"]);
+const SAVED_AS_MADE = new Set(["motion", "code", "design-system"]);      // (a dashboard says it itself: dash.js)
 window.addEventListener("keydown", (e) => {
   if (!A || !SAVED_AS_MADE.has(A.type) || e.defaultPrevented || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s" || !(IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
   e.preventDefault();

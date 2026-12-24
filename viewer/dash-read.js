@@ -344,7 +344,7 @@
     if (/^[a-z]$/.test(k.keys[0])) return key.toLowerCase() === k.keys[0] || ((e.altKey || foreign) && code === `Key${k.keys[0].toUpperCase()}`);
     return k.keys.includes(key);
   }
-  const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar"], TOOLS = ["undo", "redo", "select", "pencil", "sources", "comment"];
+  const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "save", "toolbar"], TOOLS = ["undo", "redo", "select", "pencil", "sources", "comment"];
   const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]), textarea, select, .oa-edit, [contenteditable=true]";
   // the words typed in since they got the focus (their own ⌘Z takes that back)
   let typedIn = null;
@@ -388,8 +388,6 @@
     }
     if (e.key === "Enter" && plain && !e.shiftKey && (stop || (t === cell && tableCells.has(t)))) { e.preventDefault(); if (stop) goIn(t); else openBar(t); return; }
     if (STATIC) return;
-    // ⌘S: the page says it is saved, not Chrome's "Save page as" for the frame
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") { tell(e); return; }
     if (PAGES.some((id) => is.has(id))) { tell(e); return; }
     // ⌘Z in words nothing was typed in since they got the focus (the page drawn again after an Undo leaves the focus in
     // them): the browser has nothing to take back there, so it is the page's Undo, as it is outside them.

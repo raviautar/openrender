@@ -1904,6 +1904,8 @@ export async function startDash(A, ctx = {}) {
   }
   addEventListener("keydown", (e) => {
     if (pressed("data", e).has("print") && !bare) { e.preventDefault(); print(); }
+    // ⌘S: what is made here is saved as it is made; not Chrome's "Save page as", a copy of the app's page
+    else if (pressed("data", e).has("save") && !bare && !e.defaultPrevented) { e.preventDefault(); toast(A.readOnly || document.body.classList.contains("vh-viewing") ? "Nothing to save: this can't be changed here" : "Saved. Changes are saved as you make them"); }
   });
 
   // ---------- the title menu, as for docs: what Claude's has, but no desktop app, browser shortcut or Move to
