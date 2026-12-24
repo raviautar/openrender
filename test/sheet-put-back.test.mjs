@@ -53,3 +53,25 @@ test("a row put in above since: it says which row is another one now, and puts b
   assert.equal(G.model.sheets.s1.cells.B2.v, 2);
   assert.equal(G.model.sheets.s1.cells.A2.v, "ann");
 });
+
+test("put back with a filter hiding rows of the selection: the rows it hides keep today's cells, and the line says how many", async () => {
+  await p?.stop();
+  document.querySelectorAll(".toast").forEach((t) => t.remove());
+  p = await openSheet([
+    { op: "cells.set", at: "A1", values: [["Who", "Region", "Paid"], ["ann", "North", 10], ["bob", "South", 20], ["cat", "North", 30], ["dan", "South", 40], ["eve", "North", 50]] },
+    { op: "table.add", id: "t1", range: "A1:C6" },
+    // the filter everyone sees: only North, there in the older version too
+    { op: "filter.set", sheet: "s1", table: "t1", col: "B", values: ["North"] },
+  ]);
+  const { X } = hooks, G = X.G;
+  const old = JSON.parse(JSON.stringify({ book: G.model.book, sheets: G.model.sheets }));
+  X.apply([{ op: "cells.set", sheet: "s1", at: "C2", values: [[11], [21], [31], [41], [51]] }]);
+  await settle();
+  await X.showVersion({ id: "v1", at: Date.now() - 60000, author: "You" }, old);
+  X.setSel(1, 2); X.setSel(5, 2, { extend: true });      // C2 to C6 as shown: ann, cat, eve
+  await X.putBack();
+  await settle();
+  const c = await p.cells();
+  assert.deepEqual([c.C2, c.C3, c.C4, c.C5, c.C6], [10, 21, 30, 41, 50]);
+  assert.ok(toasts().some((t) => /Put back 3 cells as they were on .*\. 2 rows a filter hides were left as they are\./.test(t)), toasts().join(" | "));
+});

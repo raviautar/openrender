@@ -2167,7 +2167,10 @@ export async function startSheet(A, ctx) {
     if (!live) { toast("This tab isn't in the sheet any more. Restore the whole version to get it back.", { error: true }); return; }
     const cells = {}, rows = new Set(), cols = new Set();
     let n = 0;
-    for (const g of G.sel.ranges.map(X.clip)) {
+    // rows a filter hides stay as they are now, as Delete leaves them; how many is said
+    const hidden = new Set();
+    for (const x of G.sel.ranges.map(X.clip)) { const shown = new Set(shownRuns(x).flatMap((g) => Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => g.r1 + i))); for (let r = x.r1; r <= x.r2; r++) if (!shown.has(r)) hidden.add(r); }
+    for (const g of G.sel.ranges.flatMap((x) => shownRuns(X.clip(x)))) {
       if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 50000) { toast("That's too many cells to put back at once. Select fewer, or restore the whole version.", { error: true }); return; }
       for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) {
         const a = addr(r, c), was = old.cells[a] || null;
@@ -2176,7 +2179,8 @@ export async function startSheet(A, ctx) {
       }
     }
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    if (!n) { toast(`These cells are the same now as in the version of ${when}.`); return; }
+    const left = hidden.size ? ` ${hidden.size === 1 ? "1 row" : `${hidden.size} rows`} a filter hides ${hidden.size === 1 ? "was" : "were"} left as ${hidden.size === 1 ? "it is" : "they are"}.` : "";
+    if (!n) { toast(`These cells are the same now as in the version of ${when}.${left}`); return; }
     // the row's name: its first cell of words outside the selection, there and now
     const name = (S, r) => { for (let c = 0; c < 200; c++) { if (cols.has(c)) continue; const x = S.cells[addr(r, c)]; if (x && !x.f && typeof x.v === "string" && x.v.trim()) return { c, v: x.v }; } return null; };
     const moved = [...rows].sort((a, b) => a - b).filter((r) => { const was = name(old, r); return was && live.cells[addr(r, was.c)]?.v !== was.v; });
@@ -2187,7 +2191,7 @@ export async function startSheet(A, ctx) {
     }
     closeVersion();
     setSel(Math.min(...rows), Math.min(...cols));
-    if (apply([{ op: "cells.put", sheet: sid, cells }])) undoToast(`Put back ${n === 1 ? "1 cell" : `${n} cells`} as ${n === 1 ? "it was" : "they were"} on ${when}.`);
+    if (apply([{ op: "cells.put", sheet: sid, cells }])) undoToast(`Put back ${n === 1 ? "1 cell" : `${n} cells`} as ${n === 1 ? "it was" : "they were"} on ${when}.${left}`);
   }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
