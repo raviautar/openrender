@@ -997,7 +997,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
     if (!wordsOf(q).length) return { q, total: 0, results: [] };
     const day = dayIn(q, Date.now(), offset ?? 0);
-    if (!day) return searchWords(supabase, q, { types, limit, user });
+    if (!day) return searchWords(supabase, q, { types, limit, user, near: true });
     let query = supabase.from("renders").select("id, kind, title, pinned, created_at, updated_at, opened_at, days:activity->days").is("deleted_at", null);
     if (types?.length) query = query.in("kind", types);
     const { data, error } = await query.order("updated_at", { ascending: false });
@@ -1019,9 +1019,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };
   }
 
-  // only: the ids it may find (a day's renders).
-  async function searchWords(supabase, q, { types = null, limit = 50, user = null, only = null } = {}) {
-    const { wordsOf, fold, passagesOf, commentPassages, searchPassages } = await loadSearch();
+  // only: the ids it may find (a day's renders). near: when nothing has the words as typed, names a slip away
+  // ("sordough", "croisant", "loaves" for "loaf"), each said as near, as on the laptop.
+  async function searchWords(supabase, q, { types = null, limit = 50, user = null, only = null, near = false } = {}) {
+    const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName } = await loadSearch();
     const want = wordsOf(q);
     if (!want.length) return { q, total: 0, results: [] };
     const typed = q.split(" ");
@@ -1104,6 +1105,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const hit = searchPassages(as(r), known.get(r.id) || [], q);
       if (hit) found.push({ r, hit });
     }
+    if (!found.length && near) for (const r of rows) if (nearName(r.title || "", want)) found.push({ r, hit: { rank: 0, near: true, titleMarks: [], hits: [], more: 0 } });
     found.sort((a, b) => b.hit.rank - a.hit.rank);          // rows are newest first, and sort keeps that
     return {
       q, total: found.length,

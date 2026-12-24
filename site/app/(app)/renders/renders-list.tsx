@@ -110,7 +110,7 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false, near: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
@@ -124,6 +124,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
+  // The search stays in the address (?q=), so a reload, or Back from a render, finds it again, as on the laptop.
+  const askedRead = useRef(false);
+  useEffect(() => {
+    const asked = new URLSearchParams(location.search).get("q");
+    if (asked) setQ(asked);
+    askedRead.current = true;
+  }, []);
   // The filters, the order and the view picked last time, on this browser (read once in the browser, so the first paint
   // matches the server's).
   const [choice, setChoice] = useState<Choice>(FRESH);
@@ -162,6 +169,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [answer, setAnswer] = useState(NOTHING_FOUND);
   const term = q.trim().replace(/\s+/g, " ");
   useEffect(() => {
+    if (!askedRead.current) return;
+    const u = new URL(location.href);
+    if (term) u.searchParams.set("q", term); else u.searchParams.delete("q");
+    if (u.href !== location.href) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  }, [term]);
+  useEffect(() => {
     if (term.length < 2) return;
     const ctl = new AbortController();
     // tz: this browser's clock, so "yesterday" and "tuesday" are its days, not the server's.
@@ -169,7 +182,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))));
     const t = setTimeout(() => {
       // Past the newest renders: asked again while it gets further (search-on.mjs).
-      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: !!j.results[0]?.day }), () => ctl.signal.aborted)
+      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: !!j.results[0]?.day, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
         .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
@@ -454,6 +467,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
         const on = /^(today|yesterday|last week|this week)$/.test(found.day) ? found.day : `on ${found.day}`;
         return <p className="app-trash-foot app-found-day">{found.inDay ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`}</p>;
       })()}
+      {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
+      {answered && !found.day && found.near && shown.length > 0 && <p className="app-trash-foot app-found-day">Nothing has “{term}”. Names close to it:</p>}
       {shown.length === 0 ? (
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}

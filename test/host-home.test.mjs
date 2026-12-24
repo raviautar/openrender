@@ -162,6 +162,20 @@ test("hosted search: a day in the words (yesterday, a day's name, last week) on 
   assert.equal((await ann.call("GET", `/api/search?q=today&tz=abc`)).status, 200);
 });
 
+test("hosted search: a name with a slip in it is found when nothing has the words as typed, said as near", async (t) => {
+  const ann = setup(t).person("ann");
+  const a = await ann.doc("Croissant recipe trials", "# Croissant recipe trials\n\nbutter");
+  const b = await ann.doc("Sourdough loaves", "# Sourdough loaves\n\nrye");
+  await ann.doc("Shop sign ideas", "# Shop sign ideas\n\nblue");
+  const c = await ann.find("croisant");
+  assert.deepEqual([ids(c), c.results[0].near], [[a], true]);
+  assert.deepEqual(ids(await ann.find("sordough")), [b]);
+  assert.deepEqual(ids(await ann.find("loaf")), [b], "one for many");
+  const typed = await ann.find("butter");
+  assert.deepEqual([ids(typed), typed.results[0].near], [[a], undefined], "found as typed: not near");
+  assert.equal((await ann.find("zebra")).total, 0);
+});
+
 test("hosted search: typing on reads no render twice, and a changed one is read again", async (t) => {
   const { db, person } = setup(t), ann = person("ann");
   const id = await ann.doc("Notes", "# Notes\n\nzebra crossing");
