@@ -61,3 +61,35 @@ test("a pin dragged on a design, a whiteboard and a slide moves the comment, and
     }
   } finally { b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
+
+test("zoomed out, a pin that hangs below its point by a board's name stays under the pointer when let go", { skip, timeout: 120000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-comment-drag-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const call = async (p, body) => (await fetch(s.url + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
+    const a = await call("/api/artifacts", { type: "design", title: "Pins zoomed out" });
+    await call(`/api/artifacts/${a.id}/canvas/ops`, { ops: [{ op: "board.add", file: "today.dc.html", entry: { x: 0, y: 0, w: 600, h: 800, title: "Today" }, html: "<!doctype html><html><body><h1>Today</h1><p>Clean swell</p></body></html>" }] });
+    const t = await call(`/api/artifacts/${a.id}/comments`, { text: "Near the top", anchor: { board: "today.dc.html", x: 80, y: 60 }, page: "p1" });
+    const { sessionId: S } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
+    const pinAt = `(() => { const p = document.querySelector('.pin[data-thread="${t.id}"]'); const r = p?.getBoundingClientRect(); return r?.width ? [r.left + r.width / 2, r.top + r.height / 2, p.classList.contains("below")] : null; })()`;
+    const look = async () => { await run(`window.openRender.centerOn(300, 400, 0.25)`); await wait(900); return run(pinAt); };
+    await b.load(S, `${s.url}${a.url}`, { settle: 1000 });
+    const at = await look();
+    assert.ok(at?.[2], "near the board's name, zoomed out, the pin hangs below its point");
+    const mouse = (type, x, y) => b.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, S);
+    await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1], button: "none" }, S);
+    await mouse("mousePressed", at[0], at[1]);
+    for (let k = 1; k <= 8; k++) { await mouse("mouseMoved", at[0] + 7 * k, at[1] + 5 * k); await wait(16); }
+    await mouse("mouseReleased", at[0] + 56, at[1] + 40);
+    for (let i = 0; i < 40; i++) { if ((await call(`/api/artifacts/${a.id}/comments`)).threads[0].anchor.x !== 80) break; await wait(100); }
+    await wait(400);
+    for (const when of ["let go", "after a reload"]) {
+      if (when !== "let go") await b.load(S, `${s.url}${a.url}`, { settle: 1000 });
+      const now = when === "let go" ? await run(pinAt) : await look();
+      assert.ok(Math.abs(now[0] - (at[0] + 56)) <= 4 && Math.abs(now[1] - (at[1] + 40)) <= 4, `${when}: the pin is where it was let go (${now} for ${[at[0] + 56, at[1] + 40]})`);
+    }
+  } finally { b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});

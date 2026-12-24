@@ -164,7 +164,7 @@ async function start() {
     startTalk(host);
     design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
     design.hooks.commentAt = (w) => talk.then((c) => c.commentAt(w));
-    design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
+    design.hooks.ask = (what) => chat.open(typeof what === "string" ? what : aboutText(what, host));
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
     design.hooks.setThumbnail = (file) => setThumbnail(file);

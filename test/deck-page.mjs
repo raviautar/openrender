@@ -44,12 +44,14 @@ let current = null;            // the page shown: what the globals are
 const bus = (set) => ({ addEventListener: (t, fn) => { (set[t] ||= []).push(fn); }, removeEventListener: (t, fn) => { set[t] = (set[t] || []).filter((x) => x !== fn); } });
 
 class SVGElement0 {}
+// A live stream that never says anything (talk.js opens one for the deck's talk; a page in a browser has it).
+class EventSource0 { constructor(url) { this.url = url; this.readyState = 0; } addEventListener() {} removeEventListener() {} close() { this.readyState = 2; } }
 // An observer keeps what it watches: resized(el) tells those watching el that its size changed.
 const watching = new Set();
 class Observer { constructor(fn) { this.fn = fn; this.els = new Set(); } observe(el) { this.els.add(el); watching.add(this); } unobserve(el) { this.els.delete(el); } disconnect() { watching.delete(this); } }
 export const resized = (el) => { for (const o of watching) if (o.els.has(el)) o.fn([{ target: el }], o); };
 Object.assign(globalThis, {
-  ResizeObserver: Observer, IntersectionObserver: Observer, SVGElement: SVGElement0,
+  ResizeObserver: Observer, IntersectionObserver: Observer, SVGElement: SVGElement0, EventSource: EventSource0,
   CSS: { escape: (s) => String(s), supports: () => true },
   innerWidth: 1200, innerHeight: 800, matchMedia: (q) => ({ matches: !!current?.media?.(q), addEventListener() {} }),
   requestAnimationFrame: (fn) => setTimeout(fn, 0), cancelAnimationFrame: (t) => clearTimeout(t), getComputedStyle: () => ({ flexDirection: "column", getPropertyValue: () => "" }),

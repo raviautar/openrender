@@ -78,8 +78,8 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
     }
   }
   const i0 = head ? 1 : 0;
-  // total rows at the bottom go, each sheet's own
-  if (!byRows) {
+  // total rows at the bottom go, each sheet's own (a waterfall keeps them: they stand on zero)
+  if (!byRows && chart.type !== "waterfall") {
     for (const id of new Set(vecs.map((v) => v.sid))) {
       const S = id === sid ? sheet : sheets?.[id], mine = vecs.filter((v) => v.sid === id);
       if (!S) continue;
@@ -93,7 +93,8 @@ export function chartData(engine, sid, range, hidden = null, sheet = null, sheet
   if (!byRows && sheet && vecs.every((v) => v.sid === sid && v.at.length === vecs[0].at.length)) {
     const c1 = Math.min(...vecs.map((v) => v.k)), c2 = Math.max(...vecs.map((v) => v.k));
     const blank = (r) => vecs.every((v) => { const x = engine.value(sid, r, v.k); return x == null || x === ""; });
-    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || totalsRow(sheet, r, c1, c2)));
+    // (a waterfall draws its totals: they stand on zero)
+    const keep = vecs[0].at.map((r, i) => i < i0 || !(blank(r) || (chart.type !== "waterfall" && totalsRow(sheet, r, c1, c2))));
     if (keep.some((k, i) => k && i >= i0)) for (const v of vecs) v.at = v.at.filter((_, i) => keep[i]);
   }
   const n = Math.max(...vecs.map((v) => v.at.length));
@@ -210,7 +211,9 @@ export function chartWords(chart, d) {
   const ys = d.xNumbers && chart.type === "scatter" ? d.series.slice(1) : d.series;
   const over = d.labelCol ? `${d.labels.length} label${d.labels.length === 1 ? "" : "s"} (${d.labels.length > 1 ? `${d.labels[0]} … ${d.labels.at(-1)}` : d.labels[0]})` : `${d.labels.length} point${d.labels.length === 1 ? "" : "s"} without labels`;
   const unnamed = d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "";
-  if (chart.type === "pie") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}${manyRows(chart, d)}`;
+  if (chart.type === "waterfall") return `${d.labels.length} steps of ${d.series[0].name} (${some(d.labels, 4)}), each from where the one before ended; a row named Total, Net or End stands on zero${d.series.length > 1 ? `; a waterfall shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}`;
+  if (chart.type === "combo" && d.series.length > 1) return `${d.series.length - 1} series as bars (${some(d.series.slice(0, -1).map((s) => s.name), 5)}) and ${d.series.at(-1).name} as a line over them, one a ${d.byRows ? "row" : "column"}, over ${over}${unnamed}${manyRows(chart, d)}`;
+  if (chart.type === "pie" || chart.type === "donut") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}${manyRows(chart, d)}`;
   return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}${unnamed}${manyRows(chart, d)}`;
 }
 // A chart of every row where the rows are a few labels again and again (a bar per order): how to sum them instead.
@@ -218,7 +221,7 @@ function manyRows(chart, d) {
   if (chart.group || d.group || !d.labelCol || d.byRows || d.labels.length <= 40 || chart.type === "scatter") return "";
   if (d.labels.every((l) => /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(l))) return `; that is one a day: group: "month" sums them by month`;
   const different = new Set(d.labels.filter((l) => l !== "")).size;
-  return different * 4 <= d.labels.length ? `; the labels repeat (${different} different): group: "label" draws one ${chart.type === "pie" ? "slice" : chart.type === "line" || chart.type === "area" ? "point" : "bar"} each, summed` : "";
+  return different * 4 <= d.labels.length ? `; the labels repeat (${different} different): group: "label" draws one ${chart.type === "pie" || chart.type === "donut" ? "slice" : chart.type === "line" || chart.type === "area" ? "point" : "bar"} each, summed` : "";
 }
 
 // The legend's items in lines that fit w: [[{i, name, x}]]. At most as many lines as leave the plot most of h. Names stand
@@ -255,8 +258,8 @@ export function chartSvg(chart, d, o) {
   if (chart.auto) chart = { ...chart, title: titleOf(chart, d) };      // a title that follows the data
   if (!d.series.length) return drawChart(chart, { ...d, empty: emptyWords(chart, d) }, o);
   const w = Number(o.w) > 0 ? Number(o.w) : 400, h = Number(o.h) > 0 ? Number(o.h) : 240;
-  const pie = chart.type === "pie", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0);      // a scatter's x is no series; the others keep their colours
-  if (chart.legend === false || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
+  const pie = chart.type === "pie" || chart.type === "donut", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0);      // a scatter's x is no series; the others keep their colours
+  if (chart.legend === false || chart.type === "waterfall" || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
   const lines = legendLines(names, w, h), room = 8 + lines.length * LEGEND_LINE;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const muted = esc(o.muted ?? "#5b6886"), bg = o.bg && o.bg !== "transparent" ? `<rect width="${w}" height="${h}" fill="${esc(o.bg)}"/>` : "";

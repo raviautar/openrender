@@ -584,8 +584,6 @@ body.doc-reading .doc-handle { display: none; }
 .v-key.del { background: var(--doc-rem-bg); box-shadow: inset 3px 0 0 var(--doc-del); }
 .v-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; margin-right: 6px; }
 .v-said::before { content: "·"; margin-right: 5px; }
-.vb-cmp { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
-.vb-cmp select { max-width: 150px; font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
 .ver-name { font-weight: 600; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-sub { padding: 0 14px 6px; font-size: 12.5px; }
 .doc-version .blk.v-chg { box-shadow: -8px 0 0 var(--surface), -11px 0 0 var(--doc-ins); }

@@ -398,6 +398,24 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     place();
   }
 
+  // A pin that would stand on an artboard's name (its point near the board's top, zoomed out) hangs below its
+  // point instead, inside the board, so the name stays readable. s: the point on the layer.
+  const nameBoxes = () => [...document.querySelectorAll(".board-label")].filter((l) => l.style.display !== "none").map((l) => l.getBoundingClientRect());
+  const hangs = (s, names, origin) => {
+    const x = Math.round(s.x), top = Math.round(s.y - PIN);
+    return names.some((r) => x + origin.left < r.right && x + origin.left + PIN > r.left && top + origin.top < r.bottom && top + origin.top + PIN > r.top);
+  };
+  // A pin let go where it would turn the other way (hanging below its point near a board's name, standing on it
+  // elsewhere) has its point there moved by its height, so it stays where it was let go instead of jumping.
+  function sameSide(m, w) {
+    const names = nameBoxes();
+    if (!names.length) return w;
+    const origin = layer.getBoundingClientRect(), s = host.toScreen(w.x, w.y), d = PIN / host.z();
+    if (m.below && !hangs({ x: s.x, y: s.y + PIN }, names, origin)) return { x: w.x, y: w.y + d };
+    if (!m.below && hangs(s, names, origin) && hangs({ x: s.x, y: s.y - PIN }, names, origin)) return { x: w.x, y: w.y - d };
+    return w;
+  }
+
   function place() {
     // Where every pin goes first (a pin on a sticky reads the sticky's height), then they move: a read between the
     // moves would lay the page out again for each pin, on every frame of a pan.
@@ -409,14 +427,12 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     }
     const at = C.draft && draftPoint(), ds = at && host.toScreen(at.x, at.y);
     if (ds) spots.push([C.draft.pin, ds]);
-    // A pin that would stand on an artboard's name (its point near the board's top, zoomed out) hangs below its
-    // point instead, inside the board, so the name stays readable.
-    const names = spots.length ? [...document.querySelectorAll(".board-label")].filter((l) => l.style.display !== "none").map((l) => l.getBoundingClientRect()) : [];
+    const names = spots.length ? nameBoxes() : [];
     const origin = names.length ? layer.getBoundingClientRect() : null;
     for (const [el, s] of spots) {
       const x = Math.round(s.x), top = Math.round(s.y - PIN);
       // (A pin being dragged keeps the side it started on, so it stays under the pointer.)
-      const below = el === C.moving?.pin ? C.moving.below : names.some((r) => x + origin.left < r.right && x + origin.left + PIN > r.left && top + origin.top < r.bottom && top + origin.top + PIN > r.top);
+      const below = el === C.moving?.pin ? C.moving.below : hangs(s, names, origin);
       el.classList.toggle("below", below);
       el.style.transform = `translate(${x}px, ${below ? Math.round(s.y) : top}px)`;
     }
@@ -567,7 +583,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     setHover(null);
     const t = threads.thread(m.tid);
     const was = t?.anchor;
-    const { w, hit, off } = drop && t ? dropOn(m.w, was) : { off: true };
+    const { w, hit, off } = drop && t ? dropOn(sameSide(m, m.w), was) : { off: true };
     if (off) { place(); return; }
     const { anchor } = anchorFor(w, hit);
     if (was.w > 0 && was.h > 0) Object.assign(anchor, { w: was.w, h: was.h });

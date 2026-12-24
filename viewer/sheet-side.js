@@ -725,7 +725,7 @@ export function createSide(X) {
         ${v.changes ? `<div class="dp-n ver-what">Changed ${esc(v.changes)}</div>` : ""}`;
       it.addEventListener("click", async () => {
         if (v.current) { panel.open = null; X.closeVersion(); renderHistory(); return; }
-        try { const data = await X.req("GET", `${X.base}/versions/${enc(v.id)}`); panel.open = v.id; renderHistory(); X.showVersion(v, data); } catch (e) { toast(e.message, { error: true }); }
+        try { const data = await X.req("GET", `${X.base}/versions/${enc(v.id)}`); panel.open = v.id; renderHistory(); X.showVersion(v, data, panel.versions); } catch (e) { toast(e.message, { error: true }); }
       });
       box.append(it);
       // its change taken back, whoever made it, keeping what came after
