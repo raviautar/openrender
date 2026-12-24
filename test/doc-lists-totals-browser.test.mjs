@@ -4,6 +4,8 @@
 //   A table's total row, from its menu (F6 in a cell opens it): its last row adds up each column of amounts, in the
 //   column's own way of writing them, and follows the cells as they are typed; a row put in from the last cell goes
 //   above it; it is in the Markdown as {total=on}, and added up again when another writer changes a figure.
+//   Undo right after Tab put in a row takes only that row. A figure made words: its column's total goes.
+//   A picture picked by keys: Return describes it, and then it is picked again; ⌘↓ from it goes to the doc's end.
 // Made-up words. Needs a Mac and Chrome (skipped without them).
 import { test } from "node:test";
 import { journey, skip } from "./journey-kit.mjs";
@@ -62,6 +64,21 @@ test("a list changes kind as a whole; a table's total row follows its cells", { 
     await J.key("Enter");
     await J.type("Done.");
     await J.server(md, (m) => m.includes("| Fence | £80 | |\n| **Total** | **£1,600.50** | |\n{total=on}\n\nDone."), "Return twice leaves the table under it, its total last");
+    // Undo right after Tab put in a row: only that row goes, not the words typed in the row before it.
+    await J.click(`[...document.querySelectorAll(".doc-editor td .tx")].find((c) => c.textContent === "£80")`, "Fence's figure");
+    await J.key("Tab");
+    await J.type("posts");
+    await J.key("Tab");
+    await J.server(md, (m) => /\| Fence \| £80 \| posts \|\n\| \| \| \|\n\| \*\*Total/.test(m), "Tab from the last cell put in a row");
+    await J.key("meta+z");
+    await J.server(md, (m) => m.includes("| Fence | £80 | posts |\n| **Total** | **£1,600.50** | |"), "one Undo takes away the new row, and only it");
+    // A figure made words: that column's total goes (it isn't left at the sum of figures no longer there).
+    await J.click(`[...document.querySelectorAll(".doc-editor td .tx")].find((c) => c.textContent === "£80")`, "Fence's figure");
+    await J.key("End");
+    await J.type(" or so");
+    await J.until(`!document.querySelector(".doc-editor tr.total .tx.sum") && [...document.querySelectorAll(".doc-editor tr.total .tx")][1]?.textContent === "" && [...document.querySelectorAll(".doc-editor tr.total .tx")][1]?.isContentEditable`, "the total of a column with words in it goes, and the cell can be typed in");
+    await J.key("Backspace", { times: 6 });
+    await J.until(`[...document.querySelectorAll(".doc-editor tr.total .tx.sum")].some((c) => c.textContent === "£1,600.50")`, "a figure again: the total is back");
     // The total's cells aren't typed in.
     await J.until(`document.querySelector(".doc-editor tr.total .tx.sum")?.isContentEditable === false`, "the added-up cell isn't editable");
     // Another writer changes a figure: added up again when read.
@@ -70,5 +87,23 @@ test("a list changes kind as a whole; a table's total row follows its cells", { 
     await J.open(a.url, 1200);
     await J.until(`[...document.querySelectorAll(".doc-editor tr.total .tx.sum")].some((c) => c.textContent === "£1,610.50")`, "an agent's new figure is added up");
 
+
+    // A picture picked by the arrows: Return describes it; once saved, the picture is picked again, so what is typed
+    // next goes on a line under it (not onto the end of the line above). ⌘↓ from it goes to the doc's end.
+    await J.call(`/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: "Top.\n\n![one](assets/none-1.png)\n\nCap one.\n\n![two](assets/none-2.png)\n\nCap two.\n\nLast.\n" }, "PUT");
+    await J.open(a.url, 1200);
+    await J.click(blk(/^Cap two/), "the second caption", { at: { dx: -3, dy: 10 } });
+    await J.key("ArrowUp");
+    await J.until(`/none-2/.test(document.querySelector(".doc-editor .blk.picked")?.innerHTML || "")`, "the second picture is picked");
+    await J.key("Enter");
+    await J.until(`document.activeElement?.getAttribute("aria-label") === "Description"`, "Return opens its description");
+    await J.type("A wooden shed");
+    await J.key("Enter");
+    await J.type("Under it");
+    await J.server(md, (m) => /!\[A wooden shed\]\(assets\/none-2\.png\)\n\nUnder it\n\nCap two\./.test(m) && m.includes("\nCap one.\n"), "after saving, what is typed goes on a line under the picture");
+    await J.key("ArrowUp");
+    await J.key("meta+ArrowDown");
+    await J.type("!");
+    await J.server(md, (m) => m.endsWith("Last.!\n"), "⌘↓ from a picked picture goes to the doc's end");
   });
 });

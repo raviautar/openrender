@@ -855,13 +855,16 @@ export function initDocBars(ctx) {
     const c = openCard(el.querySelector("figure") || el, `<form class="lk"><input type="text" autocomplete="off" placeholder="What the picture shows" value="${esc(b.alt || "")}" aria-label="Description"><button type="submit" class="btn primary">Save</button></form>`);
     const input = c.querySelector("input");
     input.focus(); input.select();
+    // Saved or left, the picture is picked again: what is typed next goes on a line under it (not onto the line above).
+    const back = () => { closeCard(); page.art?.pickAgain?.(id); };
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); } });
     c.querySelector("form").addEventListener("submit", (e) => {
       e.preventDefault();
       const v = input.value.trim();
       // "video" alone is how the doc marks a video: a picture can't be described by that one word.
       if (/^video$/i.test(v)) { toast("Describe it in a few more words"); return; }
-      closeCard();
       if (v !== (b.alt || "")) E.updateBlock(id, (x) => { x.alt = v; });
+      back();
     });
   }
 

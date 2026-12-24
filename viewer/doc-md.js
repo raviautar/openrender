@@ -2098,10 +2098,12 @@ export function sumCols(b) {
   });
 }
 export function sumRow(b) {
+  if (!b?.total || b.rows.length < 2) return false;
   const cols = sumCols(b);
-  if (!cols.length) return false;
   const body = b.rows.slice(b.header === false ? 0 : 1, -1), last = b.rows[b.rows.length - 1];
   let changed = false;
+  // (a column that has stopped being all amounts: its total was the sum of figures no longer there, and goes)
+  last.forEach((cell, c) => { if (!cols.includes(c) && cell?.length === 1 && cell[0].b && amountOf(cell[0].text || "")) { last[c] = []; changed = true; } });
   for (const c of cols) {
     const all = body.map((r) => amountOf(plainRuns(r[c] || []).trim())).filter(Boolean);
     const sum = Math.round(all.reduce((n, a) => n + a.v, 0) * 1e9) / 1e9;

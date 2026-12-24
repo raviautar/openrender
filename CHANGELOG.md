@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Docs: a picture picked with the arrows and described (Return, then Save or Escape) stays picked, so what is typed next goes on a line under it; it went onto the end of the line above the picture. ⌘↑ and ⌘↓ from a picked picture go to the doc's start and end (they did nothing).
+- Docs: Undo right after Tab or Return put in a table row takes away that row only; it took the words typed in the row before it too and left the empty one.
+- Docs: a table's total row: a column whose figure turns into words loses its total (it stayed at the old sum) and that cell can be typed in; a figure again, and the total is back.
 - Docs: a list changes kind as a whole: with the caret in one item, ⇧⌘7, 8 or 9 (or the bar's list buttons) turn the whole list at that level into numbers, bullets or checks, its deeper items as they were, as in Google Docs; with some items picked, only those. One Undo takes it back.
 - Docs: a table can have a total row, from its menu (Total row): its last row adds up each column of amounts, written as the column writes them (£1,160.50, 1.203,50), and follows the cells as they are typed or as an agent changes them. Tab or Return past the last row of figures adds a row above the total. Kept in the Markdown as {total=on}.
 - Version history: the first version's bar says Compared with "Nothing: the first one", not "The version before".

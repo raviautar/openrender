@@ -115,13 +115,15 @@ export function initDocArt(ctx) {
 
   const shown = (b) => b && !E.els.get(b.id)?.classList.contains("hidden");
   const words = (b) => b && (TEXT_TYPES.includes(b.type) || b.type === "code");
-  function step(id, d) {
-    let i = E.indexOf(id) + d;
-    while (E.blocks[i] && !shown(E.blocks[i])) i += d;
+  // To the block before or after it; with edge, to the doc's first or last (⌘↑ and ⌘↓), its start or end.
+  function step(id, d, edge = false) {
+    let i = edge ? (d < 0 ? 0 : E.blocks.length - 1) : E.indexOf(id) + d;
+    while (E.blocks[i] && !shown(E.blocks[i])) i += edge ? -d : d;
     const b = E.blocks[i];
     if (!b) return false;
-    if (words(b)) E.caret(b.id, d < 0 ? plainOf(b).length : 0);
-    else if (b.type === "table") E.caret(b.id, 0, d < 0 ? [b.rows.length - 1, 0] : [0, 0]);
+    const end = edge ? d > 0 : d < 0;
+    if (words(b)) E.caret(b.id, end ? plainOf(b).length : 0);
+    else if (b.type === "table") E.caret(b.id, 0, end ? [b.rows.length - 1, 0] : [0, 0]);
     else if (pickable(b)) come(b);
     else E.setSel({ bid: b.id, off: 0 });
     return true;
@@ -134,6 +136,7 @@ export function initDocArt(ctx) {
       if ((e.key === "Enter" && !mod && !e.shiftKey) || e.key === "F2") { e.preventDefault(); enter(id); return true; }
       if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); E.removeBlock(id); return true; }
       if (!mod && !e.shiftKey && /^Arrow/.test(e.key)) { e.preventDefault(); step(id, /Up|Left/.test(e.key) ? -1 : 1); return true; }
+      if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && /^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); step(id, e.key === "ArrowUp" ? -1 : 1, true); return true; }
       if (e.key === "Escape") { e.preventDefault(); if (!step(id, 1)) step(id, -1); return true; }
       // A letter typed over a chart must not take it away; on a picture it starts a line under it.
       if (!mod && e.key.length === 1) { e.preventDefault(); if (isPic(E.byId(id))) typeUnder(id, e.key); return true; }
@@ -629,5 +632,6 @@ export function initDocArt(ctx) {
     E.changed("shape");
   }
 
-  return { key, picked, drawn, open, close, insert, duplicate, menuItems, fromSheet, checkSheets, get openId() { return P?.id || null; }, fresh: freshArt, name: (id) => artName(E.byId(id)) };
+  // (picked again once its description is saved or left: the next keys go on from it, not from the line above)
+  return { key, picked, pickAgain: (id) => { if (E.byId(id)) pick(id); }, drawn, open, close, insert, duplicate, menuItems, fromSheet, checkSheets, get openId() { return P?.id || null; }, fresh: freshArt, name: (id) => artName(E.byId(id)) };
 }

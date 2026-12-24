@@ -17,6 +17,8 @@ test("a total row adds up each column of amounts, in the column's own way of wri
   // (without total=on nothing is added up, and the row is kept as written)
   const plain = "| A | B |\n| --- | --- |\n| x | 1 |\n| Total | 9 |\n";
   assert.equal(round(plain), plain);
+  // (a figure that stops being one: that column's total goes, not left at the sum of figures no longer there)
+  assert.match(round("| A | B |\n| --- | --- |\n| x | 9£450 |\n| y | £320 |\n| **Total** | **£770** |\n{total=on}\n"), /\| \*\*Total\*\* \| \|\n\{total=on\}/);
   assert.equal(amountOf("(30)").v, -30);
   assert.equal(amountOf("Seeds"), null);
 });
