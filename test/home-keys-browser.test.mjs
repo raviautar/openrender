@@ -101,7 +101,7 @@ test("Your renders by keys: arrows, Return after Rename, a restored or deleted o
   }
 });
 
-test("New works again after Back from what it made (the page comes back as it was)", { skip, timeout: 120000 }, async () => {
+test("New works again after Back from what it made (the page comes back as it was); a name half typed is kept when the page is left", { skip, timeout: 120000 }, async () => {
   const s = await startServer({ watch: false, browser: null });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-home-new-"));
   const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
@@ -125,6 +125,19 @@ test("New works again after Back from what it made (the page comes back as it wa
     }
     const made = (await (await fetch(`${s.url}/api/artifacts`)).json()).filter((a) => /^Untitled/.test(a.title)).map((a) => a.type).sort();
     assert.deepEqual(made, ["doc", "sheet", "slides"], "each New made one, also after Back");
+    // A name half typed when the page is left (here the Trash link) is kept, as leaving the field keeps it
+    const doc = (await (await fetch(`${s.url}/api/artifacts`)).json()).find((a) => a.type === "doc" && /^Untitled/.test(a.title));
+    await until(`!!document.querySelector('[data-id="${doc.id}"] .more')`, "the doc on the list");
+    await run(`document.querySelector('[data-id="${doc.id}"] .more').click()`);
+    await until(`[...document.querySelectorAll(".menu [role^=menuitem]")].some((b) => b.textContent.trim() === "Rename")`, "its menu");
+    await run(`[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => b.textContent.trim() === "Rename").click()`);
+    await until(`document.activeElement.matches(".rename-input")`, "the name field");
+    await run(`document.activeElement.select()`);
+    await b.send("Input.insertText", { text: "Proving times" }, sessionId);
+    await run(`location.href = "/trash"`);
+    let title = null;
+    for (let i = 0; i < 40 && title !== "Proving times"; i++) { await wait(100); title = (await (await fetch(`${s.url}/api/artifacts/${doc.id}`)).json()).title; }
+    assert.equal(title, "Proving times", "the name typed is kept when the page is left mid-way");
   } finally {
     b.close();
     await wait(800);

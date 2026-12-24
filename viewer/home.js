@@ -864,6 +864,16 @@ function startRename(id) {
   });
   input.addEventListener("blur", () => finish(true));
   input.addEventListener("click", (e) => e.preventDefault());
+  // Back, a link or closing the tab while typing the name: it is kept, as leaving the field keeps it (a request that
+  // outlives the page; the page's own save would be cut off with it).
+  const leave = () => {
+    removeEventListener("pagehide", leave);
+    const v = input.value.trim();
+    if (done || !v || v === a.title) return;
+    done = true;
+    fetch(renderAt(id), { method: "PATCH", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ title: v }) }).catch(() => {});
+  };
+  addEventListener("pagehide", leave);
 }
 
 // ---------- several at once
