@@ -75,7 +75,9 @@ function when(iso: string, now: number, local = true) {
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return (local && dayWord(iso, now)) || d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  // (until the page runs in the browser, the date as UTC has it on both sides, so the server's page and the browser's agree)
+  if (local) return dayWord(iso, now) || d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getUTCFullYear() === new Date(now).getUTCFullYear() ? undefined : "numeric", timeZone: "UTC" });
 }
 
 const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
