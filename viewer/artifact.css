@@ -482,9 +482,12 @@ body.vh-open .vh-view { right: 360px; }
   background: var(--surface); font-size: 13.5px;
 }
 .vh-bar .grow { flex: 1; }
-.vh-text { display: flex; flex-direction: column; min-width: 0; }
-.vh-said { color: var(--muted); font-size: 12px; overflow: hidden; max-width: 620px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.vh-said:empty { display: none; }
+.vh-what { flex: 0 1 auto; min-width: 90px; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vh-bar > :not(.vh-what, .grow) { flex: none; }
+.vh-bar .v-key.chg { background: rgba(232, 166, 20, 0.55); }
+.vh-bar .v-key.add { background: rgba(22, 160, 96, 0.45); }
+.vh-bar .v-key.del { background: rgba(214, 64, 64, 0.4); }
+.vh-bar .v-key.mov { background: rgba(61, 109, 242, 0.45); }
 .vh-bar .btn { height: 30px; }
 .vh-what { min-width: 0; }
 .vh-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--stage); }

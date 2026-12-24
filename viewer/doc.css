@@ -569,21 +569,20 @@ body.doc-reading .doc-handle { display: none; }
 .fthumb { width: 40px; height: 40px; flex: none; border-radius: 6px; object-fit: cover; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); }
 .fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* An older version's bar: the top of the stage, its whole width, above the doc (it stays there as the doc scrolls under
+   it); one line on a desktop, wrapping on a narrow screen. */
 .doc-version-bar {
-  position: sticky; top: 10px; z-index: 6; display: flex; align-items: center; gap: 8px; margin: -36px 0 24px; padding: 10px 12px 10px 14px;
-  border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13.5px;
+  position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 12px 6px 16px;
+  border-bottom: 1px solid var(--line); background: var(--surface); font-size: 13.5px;
 }
 .doc-version-bar[hidden] { display: none; }
-/* Compare and Name beside Back and Restore: the words on a row of their own, the buttons under them. */
-.doc-version-bar.vb-two { flex-wrap: wrap; row-gap: 10px; }
-.doc-version-bar.vb-two > div:first-child { flex: 1 0 100%; }
-.doc-version-bar .btn { white-space: nowrap; }
-.vb-sum { color: var(--muted); font-size: 12px; margin-top: 2px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.doc-version-bar .btn { white-space: nowrap; height: 30px; }
+.vb-what { flex: 0 1 auto; min-width: 90px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-version-bar > :not(.vb-what, .grow) { flex: none; }
 .v-key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .v-key.add { background: var(--doc-add-bg); box-shadow: inset 3px 0 0 var(--doc-ins); }
 .v-key.del { background: var(--doc-rem-bg); box-shadow: inset 3px 0 0 var(--doc-del); }
 .v-leg { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; margin-right: 6px; }
-.v-said::before { content: "·"; margin-right: 5px; }
 .ver-name { font-weight: 600; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-sub { padding: 0 14px 6px; font-size: 12.5px; }
 .doc-version .blk.v-chg { box-shadow: -8px 0 0 var(--surface), -11px 0 0 var(--doc-ins); }
@@ -662,8 +661,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: 50%; }
   /* A version opened from the list shows on its own, with its Back and Restore; the list comes back with Back. */
   body.doc-viewing-version .doc-panel, body.sx-viewing .doc-panel { display: none; }
-  .doc-version-bar { flex-wrap: wrap; }
-  .doc-version-bar > div:first-child { flex: 1 0 100%; }
+  .doc-version-bar .vb-what { flex: 1 0 100%; max-width: none; }
 }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-handle { display: none !important; }
@@ -708,7 +706,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.is-doc :is(.topbar, .subbar), #doc-stage { position: static; }
   #doc-stage { overflow: visible; }
   body.is-doc .doc-page { padding: 12px 12px 80px; }
-  .doc-version-bar { position: static; margin-top: 0; }
+  .doc-version-bar { position: static; }
   .doc-textbar { top: auto !important; bottom: 4px; max-width: calc(100vw - 16px); overflow-x: auto; }
   .doc-dock { bottom: calc(4px + var(--kb, 0px)); }
   body:has(.doc-blocks:focus-within) .doc-dock:not(:focus-within) { opacity: 0; pointer-events: none; }
