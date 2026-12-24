@@ -173,7 +173,8 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true }) {
   }
   // One that moved and changed: the same when most of it is.
   if (moves) {
-    const I = a.map((_, i) => i).filter((i) => !pairs.some((p) => p[0] === i)), J = new Set(x.map((_, j) => j).filter((j) => !pairs.some((p) => p[1] === j)));
+    const pa = new Set(pairs.map((p) => p[0])), px = new Set(pairs.map((p) => p[1]));
+    const I = a.map((_, i) => i).filter((i) => !pa.has(i)), J = new Set(x.map((_, j) => j).filter((j) => !px.has(j)));
     if (I.length * J.size <= 4e4) for (const i of I) {
       let best = -1, top = 0.6;
       for (const j of J) { const v = kin(a[i], x[j]) ? like(a[i], x[j]) : 0; if (v > top) { best = j; top = v; } }

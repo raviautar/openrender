@@ -349,11 +349,11 @@ export const anchorAt = (blocks, at) => (at.cell ? anchorCell(blocks, at.bi, at.
 
 // Where a comment's words are now: {bi, start, bi2, end}, with end an offset in block bi2 (bi2 === bi in one block),
 // or null.
-export function locateSpan(blocks, an) {
+export function locateSpan(blocks, an, plains = null) {
   if (!an) return null;
   if (an.art) return locateArt(blocks, an);
-  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an, true); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
-  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText }, true);
+  if (!an.to || typeof an.head !== "string") { const at = locate(blocks, an, true, plains); return at && { bi: at.bi, start: at.start, bi2: at.bi, end: at.end }; }
+  const h = locate(blocks, { quote: an.head, before: an.before, after: "", hint: an.hint, blockText: an.blockText }, true, plains);
   if (!h) return null;
   // The last block's words: after the first block, where they start a block, nearest where they were.
   const from = h.bi + 1, gap = Number.isInteger(an.to.hint) && Number.isInteger(an.hint) ? an.to.hint - an.hint : 1;
@@ -364,13 +364,53 @@ export function locateSpan(blocks, an) {
 
 // Where an anchor's words are now: {bi, start, end} or null. sure (a comment): in another line than they were, the words
 // around them must match on both sides, or a good many on one.
-export function locate(blocks, an, sure = false) {
+// plains: each block's plainOf, when the caller locates many anchors in the same blocks (the server: a doc's comments and
+// suggestions), so it is worked out once; with joined (all of them, "\n\u0001" between) and starts (where each begins).
+// Bounded: words found where they were with all the words around them are taken at once (no other place can do better);
+// else, when where they were doesn't hold them, only the places that hold them with all the words around them are
+// weighed, when there are such places; the whole doc only when there are none.
+// Each block's words with all of them joined, for locate and locateSpan when many anchors are looked for in the same blocks.
+export function plainsOf(blocks) {
+  const p = blocks.map((b) => (isText(b) ? plainOf(b) : ""));
+  let at = 0;
+  p.starts = p.map((x) => { const s = at; at += x.length + 2; return s; });
+  p.joined = p.join("\n\u0001");
+  return p;
+}
+export function locate(blocks, an, sure = false, plains = null) {
   if (!an) return null;
   const quote = an.quote || "", before = an.before || "", after = an.after || "";
+  const plain = (bi) => (plains ? plains[bi] ?? "" : plainOf(blocks[bi]));
+  const whole = quote ? before + quote + after : "";
+  let only = null;
+  if (whole) {
+    const h = Number.isInteger(an.hint) && blocks[an.hint] && isText(blocks[an.hint]) ? an.hint : -1;
+    const hp = h >= 0 ? plain(h) : "";
+    const k = hp.indexOf(whole);
+    if (k >= 0) return { bi: h, start: k + before.length, end: k + before.length + quote.length, score: Infinity };
+    if (!hp.includes(quote) && blocks.length > 200) {
+      only = new Set();
+      if (plains?.joined != null) {
+        // (one search through all the words at once: plains.joined, each block's words from plains.starts[bi])
+        const st = plains.starts;
+        for (let k = plains.joined.indexOf(whole); k >= 0; k = plains.joined.indexOf(whole, k + 1)) {
+          let lo = 0, hi = st.length - 1;
+          while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (st[mid] <= k) lo = mid; else hi = mid - 1; }
+          if (isText(blocks[lo])) only.add(lo);
+        }
+      } else for (let bi = 0; bi < blocks.length; bi++) if (isText(blocks[bi]) && plain(bi).includes(whole)) only.add(bi);
+      if (!only.size) only = null;
+    }
+  }
+  // An insertion point with words on both sides, still between them where it was.
+  if (!quote && before && after && Number.isInteger(an.hint) && blocks[an.hint] && isText(blocks[an.hint])) {
+    const hp = plain(an.hint), k = hp.indexOf(before + after);
+    if (k >= 0 && hp.indexOf(before + after, k + 1) < 0) return { bi: an.hint, start: k + before.length, end: k + before.length, score: Infinity };
+  }
   let best = null;
-  blocks.forEach((b, bi) => {
+  const look = (b, bi) => {
     if (!isText(b)) return;
-    const p = plainOf(b);
+    const p = plain(bi);
     const near = Number.isInteger(an.hint) ? Math.abs(bi - an.hint) : Infinity;
     const sameBlock = an.blockText ? Math.min(12, prefixMatch(p, an.blockText)) : 0;
     const consider = (start) => {
@@ -409,7 +449,8 @@ export function locate(blocks, an, sure = false) {
       if (after) for (let k = p.indexOf(after); k >= 0; k = p.indexOf(after, k + 1)) consider(k);
       if (!before && !after && (p === (an.blockText || "") || bi === an.hint)) consider(0);
     }
-  });
+  };
+  if (only) for (const bi of only) look(blocks[bi], bi); else blocks.forEach(look);
   // An insertion point with a change on both sides of it since (the suggestions before and after it in the sentence were
   // accepted): where the words right beside it still are.
   if (!best && !quote && (before || after)) blocks.forEach((b, bi) => {
@@ -721,8 +762,8 @@ export function acceptInto(blocks, s) {
 }
 
 // Where a suggestion shows: {bi, start, end} for text, {bi} for del, {afterBi} for add (-1: the top), or null.
-export function placeOf(blocks, s) {
-  if (s.kind === "text") return locate(blocks, s);
+export function placeOf(blocks, s, plains = null) {
+  if (s.kind === "text") return locate(blocks, s, false, plains);
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
@@ -737,7 +778,7 @@ export function placeOf(blocks, s) {
   }
   if (s.kind === "group") {
     // Where its first part still is.
-    for (const p of s.parts || []) { if (p?.kind === "group") continue; const at = placeOf(blocks, p); if (at) return at; }
+    for (const p of s.parts || []) { if (p?.kind === "group") continue; const at = placeOf(blocks, p, plains); if (at) return at; }
     return null;
   }
   return null;
