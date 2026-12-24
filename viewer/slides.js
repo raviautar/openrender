@@ -976,7 +976,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (!b || !s || b.dataset.layout === s.layout) return;
     // Another layout for a slide nobody has written on. Words just typed are written first, and the server has the say:
     // it looks at the slide as it is then, an agent's words too.
-    run([{ op: "slide.layout", slide: s.id, layout: b.dataset.layout }], "Layout", { refused: "Couldn't change the layout" })
+    run([{ op: "slide.layout", slide: s.id, layout: b.dataset.layout, fresh: true }], "Layout", { refused: "Couldn't change the layout" })
       .then((j) => { if (j) selectFirstText(s.file); else { forget(s.file); renderLayoutBar(); } });
   });
   layoutBar.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -2229,6 +2229,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
         fetch(fileUrl("theme.css"), { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).then((css) => { const l = deckLookOf(css, S.deck.background); const sel = lk.tagName === "SELECT" ? lk : lk.querySelector?.("select"); if (sel) sel.value = l ? l.id : ""; }).catch(() => {});
         if (s) {
           const t = ui.section("Slide");
+          // Another layout, also once it has words: they go to their places in it, nothing lost, one Undo.
+          t.append(ui.field("Layout", ui.select([...(s.layout ? [] : [["Its own", ""]]), ...LAYOUTS.map((l) => [l.name, l.id])], s.layout || "", (v) => {
+            if (v && v !== s.layout) run([{ op: "slide.layout", slide: s.id, layout: v }], `Layout: ${layoutOf(v)?.name || v}`, { refused: "Couldn't change the layout" });
+          }, readOnly)));
           t.append(ui.field("Transition", ui.select([["None", "none"], ["Fade", "fade"], ["Push", "push"], ["Magic move", "magic"]], s.transition || "none", (v) => run([{ op: "slide.update", slide: s.id, transition: v }], "Transition"), readOnly)));
         }
         const a = ui.section("Appearance");

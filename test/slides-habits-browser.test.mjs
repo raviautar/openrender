@@ -152,6 +152,26 @@ test("drop, ⌘D, a double-click between slides, Tab on a bullet and ⌘K on a s
     await until(async () => /#f4f6fb/.test(await file("four")), "the chart's words light on the dark slide");
     assert.equal((await deck()).deck.background, "#10162a");
 
+    // 10. A new slide (⌃M) and ⌘Z at once: the slide goes again, in one press, while its heading waits for typing
+    await key("Escape");
+    const before = (await deck()).deck.slides.length;
+    await key("m", { mod: 2 });
+    await until(async () => (await deck()).deck.slides.length === before + 1, "a new slide");
+    await until(() => run(`!!document.querySelector('.inspect-editing')`), "its heading ready to type");
+    await key("z", { mod: CMD });
+    await until(async () => (await deck()).deck.slides.length === before, "the new slide taken back with one ⌘Z");
+
+    // 11. Another layout for a slide with words (Properties, Slide, Layout): its words in their places, one Undo
+    await show("two");
+    await key("Escape");
+    const was2 = await file("two");
+    await until(() => run(`[...document.querySelectorAll('select')].some((x) => [...x.options].some((o) => o.value === "two-columns") && x.closest('.field, label, div'))`), "the Layout field");
+    await run(`(() => { const x = [...document.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === "two-columns")); x.value = "title-body"; x.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await until(async () => /layout-title-body/.test(await file("two")), "the new layout");
+    for (const w of ["What we built", "A paved path", "Lights every 40 metres at night", "Eleven benches"]) assert.ok((await file("two")).includes(w), w);
+    await key("z", { mod: CMD });
+    await until(async () => (await file("two")) === was2, "one Undo puts it back as it was");
+
     // 9. Rehearse, from the Present menu's link: the presenter view opens with the timing running, without an error
     const errs = [];
     await b.load(sessionId, `${s.url}/viewer/presenter.html?id=${a.id}&rehearse=1`, { settle: 800 });

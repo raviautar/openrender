@@ -141,7 +141,7 @@ test("undo of a slide's settings, the sections and the deck keeps what others se
   assert.equal(d.deck.background, "#222222");
 });
 
-test("slide.layout makes an empty slide again from another layout, and never one with words", () => {
+test("slide.layout makes an empty slide again from another layout; one with words gets them in their places, and its Undo puts it back", () => {
   const d = abc();
   d.do([{ op: "slide.update", slide: "b", notes: "keep", skip: true }]);
   const back = d.mine({ op: "slide.layout", slide: "b", layout: "bullets" });
@@ -149,11 +149,16 @@ test("slide.layout makes an empty slide again from another layout, and never one
   assert.deepEqual([d.slide("b").layout, d.slide("b").notes, d.slide("b").skip], ["bullets", "keep", true]);
   assert.equal(d.files["slide-b.html"], layoutHtml("bullets"));
   d.do([{ op: "slide.html", slide: "b", html: layoutHtml("bullets", { title: "Words" }) }]);
-  assert.throws(() => d.do([{ op: "slide.layout", slide: "b", layout: "quote" }]), /not empty any more/);
-  assert.throws(() => d.undo(back), /not empty any more/);
-  assert.match(d.files["slide-b.html"], /Words/);
+  assert.throws(() => d.undo(back), /not empty any more/, "the empty slide's Undo doesn't move words typed since");
+  const words = d.files["slide-b.html"], quote = d.mine({ op: "slide.layout", slide: "b", layout: "quote" });
+  assert.equal(d.slide("b").layout, "quote");
+  assert.match(d.files["slide-b.html"], /<blockquote class="t-h2 oa-quote"[^>]*>Words<\/blockquote>/);
+  d.undo(quote);
+  assert.equal(d.files["slide-b.html"], words);
+  assert.equal(d.slide("b").layout, "bullets");
   d.do([{ op: "slide.add", id: "own", html: "<p>Own</p>" }]);
-  assert.throws(() => d.do([{ op: "slide.layout", slide: "own", layout: "title" }]), /not empty/);
+  d.do([{ op: "slide.layout", slide: "own", layout: "title" }]);
+  assert.match(d.files["slide-own.html"], /<h1 class="t-display" data-oa-placeholder="Presentation title"><\/h1>\s*<p class="t-lead"[^>]*>Own<\/p>/);
 });
 
 // ---------- the page, against a real server

@@ -10,11 +10,13 @@ import { elementEdits, bulletLevel, bulletLevelOf, linkWords } from "../viewer/b
 import { LOOKS, withLook, lookOf, chartsInLook } from "../viewer/deck-looks.js";
 import { lookOf as chartLook } from "../viewer/slide-chart.js";
 import { drawTag } from "../viewer/chart-from.js";
-import { themeCss } from "../viewer/slide-layouts.js";
+import { themeCss, slideParts } from "../viewer/slide-layouts.js";
 import { undoOf } from "../viewer/deck-ops.js";
 
 const slide = (body) => `<!doctype html>\n<html lang="en">\n<head>\n<link rel="stylesheet" href="./theme.css">\n</head>\n<body class="slide">\n${body}\n</body>\n</html>\n`;
 const apply = (text, { edits }) => B.applyEdits(text, edits).text;
+// a slide's words, in any order, and its pictures
+const slideWords = (text) => slideParts(text).map((p) => p.words || p.src || "").filter(Boolean).sort();
 const body = (text) => /<body[^>]*>([\s\S]*)<\/body>/.exec(text)[1].trim();
 
 test("⌘D on a slide: a picture placed by position is copied 40 px down and to the right; words in the flow, and designs, as before", () => {
@@ -118,4 +120,29 @@ test("a look for the whole deck is one change: theme.css and the background, and
   assert.notEqual(deck.body?.deck?.background ?? deck.body?.background, paper.bg);
   // a theme too big, or no text: refused
   assert.equal((await api("POST", `/api/artifacts/${id}/deck/ops`, { ops: [{ op: "deck.theme", css: "x".repeat(210 * 1024) }] })).status, 400);
+});
+
+test("another layout for a slide with words: heading, words and picture to their places, marks and styles kept, nothing lost", async () => {
+  const { relayout, layoutHtml } = await import("../viewer/slide-layouts.js");
+  const t = layoutHtml("bullets", { title: "What we built", points: ["A paved path", "Lights every 40 metres", "Eleven benches"] })
+    .replace("Lights every 40 metres", "Lights <b>every</b> 40 metres")
+    .replace(">Eleven benches<", ' style="margin-left: 2.7em">Eleven benches<')
+    .replace("</body>", `<img src="../assets/a.jpg" alt="The path" style="position: absolute; left: 594px; top: 103px; width: 1230px">\n<svg data-oa-chart="{}" style="position: absolute; left: 10px; top: 900px"></svg>\n</body>`);
+  const words = (x) => slideWords(x);
+  const pic = relayout(t, "image-caption");
+  assert.match(pic, /<body class="slide layout-image-caption">\s*<img class="oa-image" src="..\/assets\/a.jpg" alt="The path">\s*<h2 class="t-h2"[^>]*>What we built<\/h2>\s*<div class="oa-col">/);
+  assert.match(pic, /Lights <b>every<\/b> 40 metres/);
+  assert.match(pic, /style="margin-left: 2.7em">Eleven benches/, "a bullet's level kept");
+  assert.match(pic, /<svg data-oa-chart="\{\}" style="position: absolute; left: 10px; top: 900px"><\/svg>/, "a placed chart stays where it was");
+  assert.deepEqual(words(pic), words(t));
+  const cols = relayout(t, "two-columns");
+  assert.match(cols, /<h3 class="t-h3" data-oa-placeholder="Left"><\/h3>/, "no heading for a column: its place stays empty, not a bullet in it");
+  assert.deepEqual(words(cols), words(t));
+  const back = relayout(pic, "bullets");
+  assert.deepEqual(words(back), words(t));
+  assert.match(back, /<img class="oa-image" src="..\/assets\/a.jpg" alt="The path">/, "the picture stays on the slide");
+  // a slide of its own (no layout), and a blank one: everything stays
+  const own = `<!doctype html><html><head></head><body class="slide"><div style="display:grid"><p>Kept whole</p></div><h2 class="t-h2">Title</h2></body></html>`;
+  assert.match(relayout(own, "title"), /<h1 class="t-display" data-oa-placeholder="Presentation title">Title<\/h1>[\s\S]*<div style="display:grid"><p>Kept whole<\/p><\/div>/);
+  assert.deepEqual(words(relayout(t, "blank")), words(t));
 });
