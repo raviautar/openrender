@@ -1566,9 +1566,14 @@ export function initBoardEdit(D) {
   }
   // A finger's move or delete says so, with Undo: on a phone Undo is otherwise far from the thumb (the ··· menu).
   let said = null;
+  // Its Undo takes back only that step: after another (words typed, an Undo from the menu) it says so and does nothing.
   function sayDone(text) {
     said?.remove();
-    said = toast(text, { action: { label: "Undo", onClick: () => D.undo() } });
+    const step = D.lastStep?.();
+    said = toast(text, { action: { label: "Undo", onClick: () => {
+      if (!step || D.lastStep() === step) D.undo();
+      else toast("Couldn't undo that: something changed since. Undo is in the ··· menu");
+    } } });
   }
   const KIND_WORD = { sticky: "the sticky", section: "the section", text: "the text", shape: "the shape", connector: "the arrow", table: "the table", image: "the picture", sticker: "the sticker", card: "the page card" };
   // ids -> "the sticky", "3 items"
