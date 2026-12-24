@@ -346,6 +346,10 @@
   }
   const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar"], TOOLS = ["undo", "redo", "select", "pencil", "sources", "comment"];
   const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]), textarea, select, .oa-edit, [contenteditable=true]";
+  // the words typed in since they got the focus (their own ⌘Z takes that back)
+  let typedIn = null;
+  doc.addEventListener("input", (e) => { typedIn = e.target.closest?.(TEXT) || null; }, true);
+  doc.addEventListener("focusin", (e) => { if (e.target.closest?.(TEXT) !== typedIn) typedIn = null; }, true);
   const tell = (e) => { e.preventDefault(); post({ t: "key", key: e.key, code: e.code || "", meta: !!e.metaKey, ctrl: !!e.ctrlKey, alt: !!e.altKey, shift: !!e.shiftKey }); };
   doc.addEventListener("keydown", (e) => {
     if (e.isComposing || e.defaultPrevented) return;
@@ -385,6 +389,9 @@
     if (e.key === "Enter" && plain && !e.shiftKey && (stop || (t === cell && tableCells.has(t)))) { e.preventDefault(); if (stop) goIn(t); else openBar(t); return; }
     if (STATIC) return;
     if (PAGES.some((id) => is.has(id))) { tell(e); return; }
+    // ⌘Z in words nothing was typed in since they got the focus (the page drawn again after an Undo leaves the focus in
+    // them): the browser has nothing to take back there, so it is the page's Undo, as it is outside them.
+    if (typing && (is.has("undo") || is.has("redo")) && t.closest?.(".oa-edit") && typedIn !== t.closest(TEXT)) { tell(e); return; }
     if (typing || !TOOLS.some((id) => is.has(id))) return;
     const on = P.selected()?.el || (stop || t === cell ? t : null);
     if (is.has("comment") && on) { e.preventDefault(); act("comment", infoOf(on)); } else tell(e);

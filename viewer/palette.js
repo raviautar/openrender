@@ -62,7 +62,7 @@ export function rowsFor(q, { items = [], found = null, folders = [], here = null
     out.push({ kind: "render", a, url: a.url });
     for (const h of a.hits || []) out.push({ kind: "hit", a, h, url: h.url });
   }
-  if (out.length) out.unshift({ head: "Renders" });
+  if (out.length) out.unshift({ head: list[0]?.near ? `Nothing has “${q.trim()}”; names close to it` : "Renders" });
   const fs = folders.filter((f) => has(f.name)).slice(0, 5).map((f) => ({ kind: "go", icon: "folder", label: f.name, note: "Folder", url: `/?folder=${encodeURIComponent(f.id)}` }));
   const go = places.filter((p) => has(p.label));
   if (fs.length || go.length) out.push({ head: "Go to" }, ...fs, ...go);
@@ -118,6 +118,7 @@ export function open(ctx = {}) {
   const input = d.querySelector("input"), list = d.querySelector(".pal-list"), say = d.querySelector(".pal-say");
 
   let making = false;
+  addEventListener("pagehide", () => { making = false; });         // Back to this page: it makes again
   const make = async (type, kind) => {
     if (making) return;
     making = true;

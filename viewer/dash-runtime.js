@@ -1297,7 +1297,10 @@
     const sx = window.scrollX, sy = window.scrollY;
     selBox.hidden = false;
     Object.assign(selBox.style, { left: `${r.left + sx - 2}px`, top: `${r.top + sy - 2}px`, width: `${r.width + 4}px`, height: `${r.height + 4}px` });
-    const html = mode === "pencil" ? barButton("bold", "Bold") + barButton("italic", "Italic") + barButton("comment", "Comment")
+    // (the pencil on words the page writes from the numbers, which typing doesn't change: said, and the agent offered)
+    const own = mode === "pencil" && !!sel.el.closest && (!sel.el.closest(".oa-edit") || !!sel.el.closest("[data-draw]"));
+    const html = own ? `<span class="oa-said">These words follow the numbers</span>` + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
+      : mode === "pencil" ? barButton("bold", "Bold") + barButton("italic", "Italic") + barButton("comment", "Comment")
       // (a phone: its source covers the page, so it waits to be asked for; by keyboard it is asked for too)
       : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true);
     if (html !== barHtml) bar.innerHTML = barHtml = html;      // the same buttons stay: one of them may have the focus
@@ -1328,8 +1331,10 @@
     if (!started) return false;
     if (e.target.closest && e.target.closest(".oa-ui")) return false;
     if (mode === "pencil") {
-      const ed = e.target.closest && e.target.closest(".oa-edit");
-      if (ed) { if (!sel || sel.el !== ed) select(ed); return true; }
+      const ed = e.target.closest && e.target.closest(".oa-edit"), drawn = e.target.closest && e.target.closest("[data-draw]");
+      // (words drawn from the numbers inside words to type: those are picked, and the bar says so)
+      if (ed && !(drawn && ed.contains(drawn))) { if (!sel || sel.el !== ed) select(ed); return true; }
+      if (drawn) { select(drawn); return true; }
       select(pickTarget(e.target));
       return true;
     }
