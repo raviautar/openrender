@@ -1225,6 +1225,7 @@
   const IC = {
     comment: '<path d="M12 4.5a7.5 7.5 0 1 1-3.6 14.1L4.5 19.5l1-3.7A7.5 7.5 0 0 1 12 4.5z"/>',
     source: '<path d="M12 4 4 8l8 4 8-4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/>',
+    kind: '<path d="M5 19v-7M12 19V5M19 19v-10"/>',
     ask: '<path d="M12 4.5c.6 3.6 1.9 5.9 6.5 7.5-4.6 1.6-5.9 3.9-6.5 7.5-.6-3.6-1.9-5.9-6.5-7.5 4.6-1.6 5.9-3.9 6.5-7.5z"/>',
     bold: '<path d="M7.5 5h5.25a3.25 3.25 0 0 1 0 6.5H7.5zM7.5 11.5h6a3.5 3.5 0 0 1 0 7h-6z"/>',
     italic: '<path d="M10 5h8M6 19h8M14.5 5l-5 14"/>',
@@ -1263,7 +1264,8 @@
       if (el.getAttribute("data-where")) key = whereOfRow(el.getAttribute("data-where")).map(([, v]) => decoded(v));
       return { ...base, kind: "figure", source: src, field: field || null, row, key, value, shown: base.text, ...(value == null && r && r.status === "ok" ? { untied: true } : {}), ...(off ? { off: true } : {}) };
     }
-    if (src) return { ...base, kind: el.tagName === "TABLE" ? "table" : "chart", source: src, field: null, value: null };
+    // a chart: which drawing it is, for Show as (the page changes its kind by hand: dash.js setKind)
+    if (src) return { ...base, kind: el.tagName === "TABLE" ? "table" : "chart", source: src, field: null, value: null, ...(el.tagName !== "TABLE" && el.getAttribute("data-draw") ? { draw: el.getAttribute("data-draw") } : {}) };
     return { ...base, kind: "element", tag: el.tagName.toLowerCase() };
   }
 
@@ -1302,7 +1304,7 @@
     const html = own ? `<span class="oa-said">These words follow the numbers</span>` + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
       : mode === "pencil" ? barButton("bold", "Bold") + barButton("italic", "Italic") + barButton("comment", "Comment")
       // (a phone: its source covers the page, so it waits to be asked for; by keyboard it is asked for too)
-      : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true);
+      : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + (sel.info.kind === "chart" && sel.info.draw ? barButton("kind", "Show as", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true);
     if (html !== barHtml) bar.innerHTML = barHtml = html;      // the same buttons stay: one of them may have the focus
     bar.hidden = false;
     const bw = bar.offsetWidth || 160, bh = bar.offsetHeight || 34;
@@ -1357,6 +1359,16 @@
     if (tapped && Date.now() - tapped < 1000) { tapped = 0; return; }
     pickAt(e);
   }, true);
+  // Right-click on a part of the page: the page's menu for it (Show as for a chart, Source, Comment, Ask agent), not the
+  // browser's. In a field, a link, or with the pencil, the browser's stays.
+  document.addEventListener("contextmenu", (e) => {
+    if (!started || mode === "pencil" || (e.target.closest && e.target.closest(".oa-ui, input, select, textarea, a[href], [contenteditable='true']"))) return;
+    const el = pickTarget(e.target);
+    if (!el) return;
+    e.preventDefault();
+    select(el, { quiet: true });
+    post({ t: "bar", action: "menu", info: { ...sel.info, rect: rectOf(el), at: { x: e.clientX, y: e.clientY } } });
+  });
   window.addEventListener("scroll", () => placeSel(), { passive: true });
   window.addEventListener("resize", () => { placeSel(); rerunAll(); });
 

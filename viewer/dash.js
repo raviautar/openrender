@@ -531,7 +531,7 @@ export async function startDash(A, ctx = {}) {
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
       case "drop": dropped([...(m.files || [])].filter((x) => x instanceof File), !f.version && !f.draft); break;
       case "repick": if (!f.version) onRepick(m.info); break;
-      case "bar": if (!f.version) onBar(m.action, m.info); break;
+      case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
       case "settled": if (f === onShow() && !bare) say(m.text); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
@@ -937,10 +937,52 @@ export async function startDash(A, ctx = {}) {
     const w = (info.text || "").slice(0, 50);
     return w ? `About “${w}${(info.text || "").length > 50 ? "…" : ""}”: ` : "";
   }
-  function onBar(action, info) {
+  function onBar(action, info, f) {
     if (action === "ask") ctx.chat?.()?.open(aboutText(info));
     else if (action === "comment") newComment(info);
     else if (action === "source") showSource(info);
+    else if (action === "kind") kindMenu(info, f);
+    else if (action === "menu") partMenu(info, f);
+  }
+  // A chart's kind by hand (Show as, on its bar and its right-click menu): its line in the page's script,
+  // dash.draw("chart1", (el) => chart(el, "rows", {"type": "bars", ...})), gets the kind; one step for Undo. A chart the
+  // page draws another way is the agent's to change.
+  const KINDS = [["bars", "Bars"], ["columns", "Columns"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
+  function chartCall(text, draw) {
+    if (!/^[\w-]+$/.test(draw || "")) return null;
+    const m = new RegExp(`(dash\\.draw\\(\\s*"${draw}"\\s*,\\s*\\(el\\)\\s*=>\\s*chart\\(el,\\s*"[^"\\n]*",\\s*)(\\{[^\\n]*\\})(\\)\\))`).exec(text);
+    if (!m) return null;
+    try { const o = JSON.parse(m[2]); return o && typeof o === "object" && typeof o.type === "string" ? { o, at: m.index + m[1].length, len: m[2].length } : null; } catch { return null; }
+  }
+  // what Show as offers for a chart, or null when it isn't one the page draws in that way
+  function kindItems(info, f) {
+    const c = info.kind === "chart" ? chartCall(S.docs.files?.["index.html"] || "", info.draw) : null;
+    if (!c) return null;
+    const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
+    return KINDS.map(([k, label]) => ({ label, checked: c.o.type === k, disabled: !can, onSelect: () => setKind(info.draw, k, label) }));
+  }
+  const atOf = (info, below = false) => { const r = (S.frame?.el || stage).getBoundingClientRect(), p = info.at && !below ? info.at : { x: info.rect.x + info.rect.w / 2, y: info.rect.y + info.rect.h }; return { x: r.left + p.x, y: r.top + p.y + (info.at && !below ? 0 : 8) }; };
+  function kindMenu(info, f) {
+    const items = kindItems(info, f);
+    if (!items) { toast("This chart is drawn its own way. Ask your agent to show it differently."); return; }
+    openMenu(null, [{ head: "Show as" }, ...items], atOf(info, true));
+  }
+  function partMenu(info, f) {
+    const kinds = kindItems(info, f);
+    openMenu(null, [
+      ...(kinds ? [{ label: "Show as", icon: "chart", items: kinds }, "-"] : []),
+      ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
+      { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
+      { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
+    ], atOf(info));
+  }
+  async function setKind(draw, kind, label) {
+    const now = S.docs.files?.["index.html"] || "", c = chartCall(now, draw);
+    if (!c || c.o.type === kind) return;
+    const text = now.slice(0, c.at) + JSON.stringify({ ...c.o, type: kind }) + now.slice(c.at + c.len);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `Shown as ${label.toLowerCase()}`);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 
