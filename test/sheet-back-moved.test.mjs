@@ -47,3 +47,11 @@ test("some cells taken first, then Take all: the ones taken already aren't said 
   assert.equal(at(live, "C3"), -146.2);
   assert.deepEqual(takeOps(cmp, file, live, undefined, sent).clash, []);
 });
+
+test("a formula typed in small letters, written in capitals by Excel, is no change", () => {
+  const a = book({ Bank: { ...grid(rows), C6: { f: "=sum(c2:c5)" } } }), b = book({ Bank: { ...grid(rows), C6: { f: "=SUM(C2:C5)" } } });
+  const t = compareValues(a, b).tabs[0];
+  assert.deepEqual([t.cells.length, t.rows.onlyN.length], [0, 0]);
+  const c = book({ Bank: { ...grid(rows), C6: { f: '=IF(C2>0,"yes","no")' } } }), d = book({ Bank: { ...grid(rows), C6: { f: '=IF(C2>0,"Yes","no")' } } });
+  assert.equal(compareValues(c, d).tabs[0].cells.length, 1, "words in quotes still count");
+});

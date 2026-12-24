@@ -18,9 +18,10 @@ import { parseAddr, addr } from "./sheet-formula.js";
 
 const REF = /(\$?)([A-Z]{1,3})(\$?)(\d{1,7})(?![\d(A-Za-z_])/g;
 const colIdx = (s) => { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
-// A formula as offsets from its own cell, outside quoted text: the same formula moved with its row reads the same.
+// A formula as offsets from its own cell, outside quoted text: the same formula moved with its row reads the same. Case
+// doesn't count outside quoted text either (=sum(b2:b4) typed here is =SUM(B2:B4) once Excel or an export wrote it).
 function relative(f, r, c) {
-  return String(f).split('"').map((part, i) => (i % 2 ? part : part.replace(REF, (m, dc, col, dr, row) => {
+  return String(f).split('"').map((part, i) => (i % 2 ? part : part.toUpperCase().replace(REF, (m, dc, col, dr, row) => {
     const cc = colIdx(col), rr = Number(row) - 1;
     return `R${dr ? rr : `[${rr - r}]`}C${dc ? cc : `[${cc - c}]`}`;
   }))).join('"');
