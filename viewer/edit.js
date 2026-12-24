@@ -438,6 +438,73 @@ export function initEdit(D) {
     });
   }
 
+  // A finger held still a moment on a board's name, or on a board already selected, lifts it: a drag then moves it
+  // (with what is selected with it), as the mouse does at once. A finger that moves sooner pans, a lift before then is
+  // a tap, and one held on without moving opens the menu, a little later than elsewhere so the drag can start first.
+  const LIFT_MS = 300, LIFT_MENU_MS = 900;
+  function touchLift(e, k, keys, tap) {
+    if (D.readOnly || keys.every(isLocked)) { touchPan(e, tap); return; }
+    const sx = e.clientX, sy = e.clientY, w = D.toWorld(sx, sy), target = e.target, onName = !!target.closest?.(".board-label");
+    let a = null, lifted = false, timer = 0, menuAt = 0, up = [];      // up: the boards shown lifted
+    const files = new Set(keys.filter((x) => keyType(x) === "board").map(keyName));
+    // Lifted, the phone's own long-press menu waits until the finger lifts (also once the board moves): it opens from
+    // here later if the finger still hasn't moved.
+    const hold = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    const unhold = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener("contextmenu", hold, true);
+      for (const t of ["pointerup", "pointercancel"]) window.removeEventListener(t, unhold, true);
+    };
+    const drop = () => {
+      clearTimeout(timer); clearTimeout(menuAt);
+      for (const el of up) el.classList.remove("lifting");
+      up = [];
+    };
+    const act = {
+      move(ev) {
+        const far = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+        if (lifted) {
+          if (far < TOUCH_SLOP) return;
+          drop();
+          startMove(e, w, k, true, keys);      // the move takes the press over from here
+          E.act.move(ev);
+          return;
+        }
+        if (!a) {
+          const dx = ev.clientX - sx, dy = ev.clientY - sy, f = TOUCH_SLOP / far;
+          if (!(f <= 1)) return;
+          clearTimeout(timer);
+          a = panner.act({ button: 0, clientX: sx + dx * f, clientY: sy + dy * f }, false);
+          if (onName) nameHint(sx, sy, "Hold the name a moment, then drag to move it");
+        }
+        a.move(ev);
+      },
+      up(ev) { drop(); if (a) a.up(ev); else tap?.(); },
+      cancel() { drop(); a?.cancel(); },
+    };
+    begin(e, act);
+    timer = setTimeout(() => {
+      if (E.act !== act || a) return;
+      lifted = true;
+      if (!keys.every((x) => E.sel.has(x))) setSel(keys);
+      up = [...stage.querySelectorAll(".board")].filter((el) => files.has(el.dataset.file));
+      for (const el of up) el.classList.add("lifting");
+      navigator.vibrate?.(8);
+      window.addEventListener("contextmenu", hold, true);
+      for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
+      menuAt = setTimeout(() => {
+        if (E.act !== act) return;
+        drop();
+        unhold();
+        E.act = null;
+        try { stage.releasePointerCapture(e.pointerId); } catch {}
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: window, button: 2, clientX: sx, clientY: sy });
+        ev.held = true;
+        (target.isConnected ? target : stage).dispatchEvent(ev);
+      }, LIFT_MENU_MS - LIFT_MS);
+    }, LIFT_MS);
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // Inside a board (inspect.js): a press on the element selected drags it; on another of the same board's
@@ -453,6 +520,8 @@ export function initEdit(D) {
       // Boards never move under a finger: a phone shows one filling the screen, so every swipe would start on it.
       const movable = !D.readOnly && keys.every((x) => E.sel.has(x)) && [...E.sel].every((x) => keyType(x) !== "board");
       if (movable) { startMove(e, w, k, true, keys); return; }
+      // ...a selected one moves after a hold (touchLift).
+      if (keys.every((x) => E.sel.has(x))) { touchLift(e, k, keys, () => setSel(keys)); return; }
       touchPan(e, () => setSel(keys));
       return;
     }
@@ -560,9 +629,11 @@ export function initEdit(D) {
     if (e.button !== 0 || E.tool !== "select" && E.tool !== "hand") return;
     if (E.editing) finishEdit();
     const k = "b:" + file;
-    if (e.pointerType === "touch") {   // a finger on a board's name pans too; a tap selects the board
+    if (e.pointerType === "touch") {   // a finger on a board's name pans too, held a moment it lifts the board; a tap selects it
       closePop();
-      touchPan(e, () => { D.inside?.exit(); setSel(pick(k, e)); });
+      D.inside?.exit();
+      const keys = pick(k, e);
+      touchLift(e, k, keys, () => setSel(keys));
       return;
     }
     D.inside?.exit();

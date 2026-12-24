@@ -263,6 +263,9 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
   pointer-events: none;
 }
 .board-label.locked::before, #stage.ro .board-label::before { display: none; }
+/* A finger: the name is a bigger target than its letters, and a board held to be moved (edit.js touchLift) lifts. */
+@media (pointer: coarse) { .board-label::after { content: ""; position: absolute; left: -16px; right: -4px; top: -10px; bottom: -6px; } }
+.board.lifting { translate: 0 -3px; box-shadow: 0 0 0 2px var(--accent), 0 14px 32px rgba(21, 32, 56, 0.28); transition: translate 0.12s, box-shadow 0.12s; }
 /* Why a drag inside an artboard or a section moved nothing (name-hint.js): one quiet line by the pointer, once. */
 .name-hint {
   position: fixed; z-index: 70; max-width: 300px; padding: 5px 10px; border-radius: 7px; background: var(--tip-bg); color: var(--tip-ink);

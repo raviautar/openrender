@@ -71,3 +71,55 @@ test("a phone: a comment tapped on a button outlines and names the button, and k
     assert.equal(t.anchor.element, 'Button "Go"', `the comment keeps the element (${JSON.stringify(t.anchor)})`);
   });
 });
+
+test("a phone: an artboard moves by holding its name, then dragging; a swipe pans; a still hold opens the menu", { skip, timeout: 180000 }, async () => {
+  await phone(test, async ({ run, until, touch, drag, rect, wait, call, design, b, S }) => {
+    // iOS: Safari sends no contextmenu on a long press; the page makes one (touch-press.js longPress).
+    await b.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", platform: "iPhone" }, S);
+    await b.load(S, `${(await run("location.href"))}`, { settle: 1200 });
+    await run(`window.openRender.centerOn(150, 200, 0.5)`);
+    await wait(500);
+    const boardAt = async () => (await call(`/api/artifacts/${design.id}/canvas`)).canvas.boards["home.dc.html"];
+    const name = async () => { const r = await rect('.board-label[data-file="home.dc.html"] .name') || await rect('.board-label .name'); return [r.l + 10, r.t + r.h / 2]; };
+    const boardBox = () => rect('.board[data-file="home.dc.html"]');
+
+    // A quick drag on the name pans: the board stays where it is in the design.
+    const before = await boardBox();
+    let n = await name();
+    await drag(n, [n[0] + 80, n[1] + 60]);
+    await wait(300);
+    const after = await boardBox();
+    assert.ok(Math.abs(after.l - before.l - 80) < 12 && Math.abs(after.t - before.t - 60) < 12, `a swipe from the name pans the view (${JSON.stringify([before, after])})`);
+    assert.deepEqual([(await boardAt()).x, (await boardAt()).y], [0, 0], "and moves nothing");
+    assert.equal(await run(`!!document.querySelector(".menu")`), false, "no menu");
+
+    // Held a moment, it lifts; then a drag moves it (half the screen pixels at zoom 0.5 is twice that in the design).
+    n = await name();
+    await touch("touchStart", [n]);
+    await wait(420);
+    assert.equal(await run(`document.querySelector('.board[data-file="home.dc.html"]').classList.contains("lifting")`), true, "held, the board lifts");
+    // A first small step (more than the drag needs, less than the phone's long press allows), past half a second.
+    await touch("touchMove", [[n[0] + 9, n[1]]]);
+    await wait(400);
+    assert.equal(await run(`!!document.querySelector(".menu")`), false, "dragging, the phone's long-press menu doesn't open");
+    for (let i = 1; i <= 8; i++) { await touch("touchMove", [[n[0] + i * 10, n[1] + i * 5]]); await wait(16); }
+    await wait(700);
+    assert.equal(await run(`!!document.querySelector(".menu")`), false, "dragging, no menu opens");
+    await touch("touchEnd", []);
+    let at = null;
+    for (let i = 0; i < 40; i++) { at = await boardAt(); if (at.x !== 0) break; await wait(100); }
+    assert.ok(Math.abs(at.x - 160) <= 4 && Math.abs(at.y - 80) <= 4, `the board moved by the drag (${at.x}, ${at.y})`);
+    assert.equal(await run(`!!document.querySelector(".board.lifting")`), false, "and is put down");
+
+    // Held still: the menu opens, nothing moves.
+    n = await name();
+    await touch("touchStart", [n]);
+    await until(`!!document.querySelector(".menu")`, "a hold without a drag opens the menu", 30);
+    await touch("touchEnd", []);
+    await wait(300);
+    assert.equal(await run(`!!document.querySelector(".menu")`), true, "the menu stays after the finger lifts");
+    assert.equal(await run(`!!document.querySelector(".board.lifting")`), false, "nothing stays lifted");
+    const still = await boardAt();
+    assert.deepEqual([still.x, still.y], [at.x, at.y], "and it didn't move");
+  });
+});
