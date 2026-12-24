@@ -1,0 +1,133 @@
+// On a phone (390 x 844, touch) in a real Chrome, a deck and what came new the last day: the agent's sign and the line of
+// its last change don't lie over each other in the top bar; its card opens above the tool bar, not over the thumbnails
+// and the notes; a PowerPoint come back shows a line as wide as its words with thumb-sized buttons, and the toast after
+// Take it has its own Undo (a phone has no ⌘Z); presenting with notes, the pill stands above the notes with 44 px buttons;
+// a dashboard's Ask agent is as big as the tools beside it. Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0
+// skips it too. Made-up words and people.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startServer } from "./helpers.mjs";
+import { findBrowser, launchArgs } from "../lib/thumbs.mjs";
+import { openCdp } from "../lib/cdp.mjs";
+import { pptx } from "../lib/pptx.mjs";
+import { readZip, zip } from "../lib/zip.mjs";
+import { openDeckBack } from "../lib/deck-back.mjs";
+
+const chrome = findBrowser();
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function phone(fn) {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-phone-deck-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  try {
+    const post = async (p, body, headers = {}) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) })).json();
+    const { sessionId } = await b.page(390, 844);
+    const send = (m, p) => b.send(m, p, sessionId);
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.value;
+    const until = async (expression, what, n = 300) => { for (let i = 0; i < n; i++) { const v = await run(expression); if (v) return v; await sleep(50); } assert.fail(`still waiting for ${what}`); };
+    const box = (sel) => run(`(() => { const e = ${sel.startsWith("[") || sel.includes("(") ? sel : `document.querySelector(${JSON.stringify(sel)})`}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom, r: r.right }; })()`);
+    const tap = async (sel) => { const r = await box(sel); assert.ok(r, `nothing to tap: ${sel}`); const x = r.x + r.w / 2, y = r.y + r.h / 2; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(250); };
+    await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap });
+  } finally {
+    b.close();
+    await s.stop();
+    setTimeout(() => fs.rm(dir, { recursive: true, force: true }, () => {}), 800).unref();
+  }
+}
+
+async function deck(post) {
+  const a = await post("/api/artifacts", { type: "slides", title: "Shed plan" });
+  await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [
+    { op: "slide.add", id: "one", html: `<h2 class="t-h2">A shed for six bikes</h2><p class="t-body">Paying from month 7</p>`, notes: "Say hello. Then the shed: six bikes under one roof, paid back from month seven. ".repeat(6) },
+    { op: "slide.add", id: "two", html: `<h2 class="t-h2">Three risks</h2><p class="t-body">A builder is hard to find</p>`, notes: "The risks, one by one." },
+  ] });
+  return a.id;
+}
+const text = (t, y) => ({ kind: "text", x: 128, y, w: 1600, h: 80, paras: [{ runs: [{ text: t, size: 40, color: "#152038", font: "Arial" }] }] });
+
+test("a deck on a phone: the agent's sign beside its last change's line, never over it; its card above the tool bar", { skip, timeout: 120000 }, () => phone(async ({ s, post, open, run, until, box, tap }) => {
+  const id = await deck(post);
+  const agent = { "x-openrender-session": "s-phone-agent", "x-openrender-agent": "Claude" };
+  // he has the deck open at a slide (as a link opens it); the agent changes slide one
+  await open(`/a/${id}#slide-one`);
+  await until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the deck drawn");
+  const file = (await (await fetch(`${s.url}/api/artifacts/${id}/files/project/slide-one.html`)).text()).replace("Paying from month 7", "First repayment in month 7");
+  await fetch(`${s.url}/api/artifacts/${id}/files/project/slide-one.html?as=agent&name=Claude`, { method: "PUT", headers: { "content-type": "text/html", ...agent }, body: file });
+  // done writing: opened at a slide, the card waits as a line in the top bar
+  await until(`!document.querySelector('.al-chip').hidden`, "the line of its change in the top bar", 400);
+  // it reads again: its sign comes, and the two don't lie over each other (the line waits while it works)
+  await fetch(`${s.url}/api/artifacts/${id}/deck`, { headers: agent });
+  await until(`!document.querySelector('.al-sign').hidden`, "the agent's sign");
+  const sign = await box(".al-sign"), who = await box(".al-sign .al-who");
+  assert.ok(who.r <= sign.r + 1, `the agent's name stays inside its sign (${JSON.stringify({ sign, who })})`);
+  const chip = await box(".al-chip");
+  assert.ok(chip.w === 0 || chip.x >= sign.r - 1 || chip.r <= sign.x + 1, `the line and the sign don't overlap (${JSON.stringify({ sign, chip })})`);
+  // the line opens its card: above the tool bar, clear of the thumbnails and the notes
+  await until(`document.querySelector('.al-sign').hidden`, "the sign gone after its read", 300);
+  await until(`!document.querySelector('.al-chip').hidden`, "the line back");
+  await tap(".al-chip");
+  await until(`!document.querySelector('.al-card').hidden`, "its card");
+  const card = await box(".al-card"), tools = await box("#toolbar"), strip = await box("#slide-strip");
+  assert.ok(card.b <= tools.y + 1, `the card above the tool bar (${JSON.stringify({ card, tools })})`);
+  assert.ok(card.b <= strip.y, "not over the thumbnails");
+  assert.ok((await box(".al-card [data-al=undo]")).h >= 40, "its Undo takes a thumb");
+}));
+
+test("a PowerPoint come back, on a phone: a line as wide as its words, thumb-sized buttons, Take it with Undo on its toast", { skip, timeout: 120000 }, () => phone(async ({ s, post, open, run, until, box, tap }) => {
+  const id = await deck(post);
+  const body = pptx({ title: "Shed plan", slides: [
+    { id: "one", items: [text("A shed for six bikes", 100), text("Paying from month 7", 300)] },
+    { id: "two", items: [text("Three risks", 100), text("A builder is hard to find", 300)] },
+  ], source: `${id} k1` });
+  openDeckBack({ store: s.app.store }).sent(id, body, "k1");
+  const files = readZip(body);
+  for (const f of files) if (f.name.startsWith("ppt/slides/slide")) f.data = Buffer.from(f.data.toString("utf8").replace("Paying from month 7", "First repayment in month 7, paid from the café"));
+  await fetch(`${s.url}/api/artifacts/import?file=${encodeURIComponent("Shed plan JN.pptx")}`, { method: "POST", body: zip(files, { deflate: true }) });
+  await open(`/a/${id}#slide-one`);
+  await until(`/changes this slide/.test(document.querySelector('.deck-back')?.textContent || "")`, "the line over the slide");
+  const line = await box(".deck-back");
+  assert.ok(line.w > 300, `as wide as its words, not half the stage (${line.w} px)`);
+  assert.ok(line.x >= 0 && line.r <= 390, "inside the screen");
+  for (const b of ["[data-take]", "[data-leave]"]) assert.ok((await box(`.deck-back ${b}`)).h >= 40, `${b} takes a thumb`);
+  await tap(".deck-back [data-take]");
+  const slide = () => fetch(`${s.url}/api/artifacts/${id}/files/project/slide-one.html`, { cache: "no-store" }).then((r) => r.text());
+  for (let i = 0; i < 100 && !/paid from the café/.test(await slide()); i++) await sleep(80);
+  assert.match(await slide(), /paid from the café/);
+  const undo = `[...document.querySelectorAll('.toast button')].find((b) => /^Undo$/.test(b.textContent.trim()))`;
+  await until(`!!${undo}`, "Undo on the toast: a phone has no ⌘Z");
+  assert.ok((await box(undo)).h >= 40, "the toast's Undo takes a thumb");
+  await tap(undo);
+  for (let i = 0; i < 100 && !/Paying from month 7/.test(await slide()); i++) await sleep(80);
+  assert.match(await slide(), /Paying from month 7/, "Undo took her words back");
+}));
+
+test("presenting from a phone with the notes: the pill above the notes, not over the lines being read; 44 px buttons", { skip, timeout: 90000 }, () => phone(async ({ post, open, run, until, box, tap }) => {
+  const id = await deck(post);
+  await open(`/a/${id}#slide-one`);
+  await until(`!!document.querySelector('.slide-box iframe.on.ready')`, "the deck drawn");
+  await tap(".topbar [aria-label*=resent]");
+  await until(`!!document.querySelector('.player .pl-count')`, "presenting");
+  await tap(".player [data-a=notes]");
+  await until(`!document.querySelector('.player .pl-notes').hidden`, "the notes");
+  const pill = await box(".player .pl-pill"), notes = await box(".player .pl-notes");
+  assert.ok(pill.b <= notes.y, `the pill stands above the notes (${JSON.stringify({ pill, notes })})`);
+  assert.ok(notes.h >= 300, `the notes have room to read (${notes.h} px)`);
+  for (const w of await run(`[...document.querySelectorAll('.player .pl-btn')].map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))`)) assert.ok(w >= 44, `a button of ${w} px`);
+}));
+
+test("a dashboard on a phone: Ask agent as big as the tools beside it", { skip, timeout: 90000 }, () => phone(async ({ s, post, open, until, box }) => {
+  const sheet = await (await fetch(`${s.url}/api/artifacts/import?file=rooms.csv&title=Rooms`, { method: "POST", body: "Guest,Room,Nights\nAna,Birch,2\nBen,Oak,1\nCleo,Birch,3\n" })).json();
+  const a = await post(`/api/artifacts/${sheet.id}/turn-into`, { to: "data" });
+  await open(`/a/${a.id}`);
+  await until(`!!document.querySelector('#toolbar .ask') && document.querySelector('#toolbar .ask').getBoundingClientRect().width > 0`, "the tool bar");
+  const ask = await box("#toolbar .ask");
+  assert.ok(ask.w >= 40 && ask.h >= 40, `Ask agent is ${ask.w} x ${ask.h}`);
+}));
