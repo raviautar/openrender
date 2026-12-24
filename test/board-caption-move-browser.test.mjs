@@ -1,7 +1,7 @@
 // A screen dragged by its name takes its own note along: a sticky right under it, no wider than it (as each screen of a
 // journey is captioned). A note further down, a wider one, a locked or grouped one, and one under another screen stay;
-// one Undo puts both back (viewer/edit.js captionsOf). Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0
-// skips it too.
+// one Undo puts both back (viewer/edit.js captionsOf). Deleted, the screen takes its note and the arrows tied to it.
+// Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -14,7 +14,7 @@ import { openCdp } from "../lib/cdp.mjs";
 const chrome = findBrowser();
 const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
 
-test("a screen dragged by its name takes the note right under it along, and nothing else", { skip, timeout: 120000 }, async () => {
+test("a screen dragged by its name takes the note right under it along, and nothing else; deleted, that note and its arrows go too", { skip, timeout: 120000 }, async () => {
   const s = await startServer({ watch: false, browser: null });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-caption-"));
   const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
@@ -59,5 +59,29 @@ test("a screen dragged by its name takes the note right under it along, and noth
     for (let i = 0; i < 40; i++) { now = at(await canvas()); if (now.pick[0] === was.pick[0]) break; await wait(100); }
     assert.deepEqual(now.pick, was.pick, "Undo: the screen is back");
     assert.deepEqual(now.cap, was.cap, "and its note too, in the same step");
+
+    // Deleted: its note and the arrows tied to it go too, the rest stays; the toast says so; one Undo brings all back
+    await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [
+      { op: "note.add", id: "to", note: { kind: "arrow", x: 300, y: 250, x2: 400, y2: 250, from: "b:pick.dc.html", to: "b:ask.dc.html" } },
+      { op: "note.add", id: "back", note: { kind: "arrow", x: 400, y: 300, x2: 300, y2: 300, from: "b:ask.dc.html", to: "b:pick.dc.html" } },
+      { op: "note.add", id: "free", note: { kind: "arrow", x: 0, y: 900, x2: 200, y2: 900 } },
+    ] });
+    await wait(800);
+    await run(`window.openRender.select && window.openRender.select(["b:pick.dc.html"])`);
+    const label = await run(`(() => { const r = document.querySelector('.board-label[data-file="pick.dc.html"] .name').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2]; })()`);
+    await mouse("mouseMoved", label[0], label[1], 0); await mouse("mousePressed", label[0], label[1]); await mouse("mouseReleased", label[0], label[1]);
+    await wait(300);
+    await b.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, S);
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, S);
+    let c;
+    for (let i = 0; i < 40; i++) { c = await canvas(); if (!c.boards["pick.dc.html"]) break; await wait(100); }
+    assert.ok(!c.boards["pick.dc.html"], "the screen is gone");
+    assert.deepEqual(["cap", "to", "back"].filter((k) => c.notes[k]), [], "with its note and both arrows tied to it");
+    assert.deepEqual(["low", "wide", "askcap", "held", "free"].filter((k) => !c.notes[k]), [], "the rest stays");
+    assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`), /Deleted “Pick” with its note and 2 arrows/);
+    await b.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, S);
+    await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, S);
+    for (let i = 0; i < 40; i++) { c = await canvas(); if (c.boards["pick.dc.html"]) break; await wait(100); }
+    assert.ok(c.boards["pick.dc.html"] && c.notes.cap && c.notes.to && c.notes.back, "one Undo brings all back");
   } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
