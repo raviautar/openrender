@@ -11,6 +11,7 @@
 // What is shown when is createLive(), with no page around it. Where things are on each kind of page is in outliner().
 
 import { esc, icon, relTime, toast, touchOnly, keyboardUp } from "./ui.js";
+import { diffLines, hunks } from "./code-diff.js";
 
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
 const MARK_MS = 2600;                 // how long an outline stays
@@ -645,6 +646,23 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       if (b.dataset.step) { at += Number(b.dataset.step); draw(); }
       // (On a phone the card would sit over what is shown: it goes, the list in the title's menu still has it.)
       else if (b.dataset.show) { const p = parts[Number(b.dataset.show)]; d.close(); if (innerWidth <= 640 && !card.hidden) { L.dismiss(); render(); } out.go(p); }
+      // A code render: those lines only, back as they were before the change, if they are still as it left them.
+      else if (b.dataset.hunk) {
+        const h = blocks[Number(b.dataset.hunk)];
+        if (!h) return;
+        b.disabled = true;
+        try {
+          const now = await (await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/code`)).json();
+          const all = [];
+          for (let i = now.text.indexOf(h.now); i >= 0 && h.now; i = now.text.indexOf(h.now, i + 1)) all.push(i);
+          const lineOf = (i) => now.text.slice(0, i).split("\n").length, i = all.sort((x, y) => Math.abs(lineOf(x) - h.at) - Math.abs(lineOf(y) - h.at))[0];
+          if (i == null) { toast("Those lines were changed again since, so they weren't put back. Change them by hand.", { error: true }); b.disabled = false; return; }
+          const r = await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/code`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: now.text.slice(0, i) + h.was + now.text.slice(i + h.now.length), base: now.hash }) });
+          if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || "That didn't work. Try again.");
+          b.textContent = "Put back";
+          toast(`Put back line ${h.line} as it was`, { ms: 4000 });
+        } catch (er) { b.disabled = false; toast(er.message, { error: true }); }
+      }
       // That part only: the rest of the change stays, and so does this list, drawn again.
       else if (b.dataset.part) {
         const c = L.changes[at], p = parts[Number(b.dataset.part)];
@@ -661,7 +679,19 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       }
     });
     let parts = [];
+    // A code render's text: the lines that changed, each with a line around it, as the code's own Changes shows them.
+    // undoable: each block has its own Undo, that puts back those lines only (undoLines).
+    let blocks = [];
+    const codeLines = (before, after, undoable) => {
+      const lines = diffLines(before ?? "", after ?? ""), list = hunks(lines, 1);
+      const first = (h) => { const l = h.lines.find((x) => x.op !== " "); return l?.b ?? l?.a ?? h.b; };
+      blocks = list.map((h) => ({ was: h.lines.filter((l) => l.op !== "+").map((l) => l.text).join("\n"), now: h.lines.filter((l) => l.op !== "-").map((l) => l.text).join("\n"), at: h.b, line: first(h) }));
+      let n = 0;
+      const html = list.map((h, i) => (undoable ? `<div class="al-hunk"><span>Line ${first(h)}</span><button type="button" class="text-btn" data-hunk="${i}" title="Put back these lines as they were; the rest of the change stays">Undo these lines</button></div>` : "") + h.lines.map((l) => (++n > 400 ? "" : `<div class="al-cl${l.op === "+" ? " add" : l.op === "-" ? " del" : ""}"><span class="n">${l.op === "-" ? l.a : l.b ?? ""}</span><span class="op">${l.op === "-" ? "−" : l.op === "+" ? "+" : ""}</span><code>${esc(l.text.length > 300 ? `${l.text.slice(0, 300)}…` : l.text)}</code></div>`)).join("")).join(undoable ? "" : `<div class="al-cl gap">⋯</div>`);
+      return `<div class="al-code-diff" role="table" aria-label="Changed lines">${html || `<div class="al-cl">No lines changed</div>`}</div>`;
+    };
     const text = (p) => {
+      if (A.type === "code" && (p.before != null || p.after != null)) { const c = L.changes[at]; return codeLines(p.before, p.after, undo && c && !c.undone && !c.lost && !c.first); }
       // A doc's words as they read (p.shown), not their Markdown; only their look changed: said so.
       const before = p.shown ? p.shown.before : p.before, after = p.shown ? p.shown.after : p.after;
       if (before == null && after == null) return "";
@@ -694,7 +724,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       // A part on its own, where the rest stays: an artboard, a note, an item, a slide; not a doc's words or a sheet's cells.
       const one = undo && ["design", "whiteboard", "slides", "doc"].includes(A.type) && !c.undone && !c.lost && !c.first && parts.length > 1;
       body(`${full.overlaps?.length ? `<p class="al-note">${full.overlaps.length === 1 ? "One part was" : `${full.overlaps.length} parts were`} edited since. Undo asks what to do there.</p>` : ""}
-        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
+        <ul class="al-list">${parts.map((p, i) => `<li><div class="al-p"><span class="al-what" data-what="${esc(p.what)}">${esc(WHAT[p.what] || p.what)}</span><strong>${esc(A.type === "code" ? A.title || p.label : p.label)}</strong>${p.section && p.section !== p.label ? `<span class="al-in">in ${esc(p.section)}</span>` : ""}${out.can(p) ? `<button type="button" class="text-btn" data-show="${i}" aria-label="${esc(`Show ${p.label}`)}">Show</button>` : ""}${one && (/^[bnis]:/.test(p.key || "") || p.tab != null) ? `<button type="button" class="text-btn al-one" data-part="${i}" aria-label="${esc(`Undo ${p.label} only`)}" title="Undo this part only">Undo</button>` : ""}</div>${text(p)}</li>`).join("") || `<li class="al-wait">Nothing of it is left.</li>`}</ul>`);
     }
     d.showModal();
     await draw();
