@@ -966,15 +966,27 @@ const typing = () => { const a = document.activeElement; return !!a && (a.isCont
 // found up to date at. A check skipped because of an edit in progress is made at the next one.
 let seenAt = null;
 export async function refreshIfChanged(at) {
-  const busy = () => S.pending.length || S.previewOps || typing();
+  const busy = () => S.pending.length || S.previewOps || typing() || api.inside?.state?.dragging || api.inside?.state?.editing;
   if (busy()) return;
   if (at != null && at === seenAt) return;
   let j;
   try { j = await fetchCanvas(); } catch { return; }
   if (busy()) return;
-  if (j.rev === S.rev) { seenAt = at ?? null; return; }
-  await refresh();
+  if (j.rev !== S.rev) await refresh();
+  // A board's file written (edit_file, write_file, board.html, a reply's change) moves the render's time, not the canvas:
+  // the boards whose file is another now are drawn again, each as an event would have it.
+  await boardsWritten();
   seenAt = at ?? null;
+}
+// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them.
+let boardHashes = null;
+export async function boardsWritten() {
+  let list;
+  try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch { return; }
+  if (!Array.isArray(list)) return;
+  const was = boardHashes;
+  boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
+  if (was) for (const [p, h] of boardHashes) if (was.has(p) && was.get(p) !== h) boardFileChanged(p);
 }
 
 export async function refresh() {

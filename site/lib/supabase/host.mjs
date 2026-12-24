@@ -142,7 +142,7 @@ const LIGHT_READS = /^\/(?:api\/artifacts|a)\/[^/]+(?:\/(?:canvas(?:\/background
 const lightRead = (method, url) => {
   if (method !== "GET" && method !== "HEAD") return false;
   const u = new URL(url, "http://localhost");
-  return LIGHT_READS.test(u.pathname) || (/^\/api\/artifacts\/[^/]+\/thumbs$/.test(u.pathname) && u.searchParams.has("peek"));
+  return LIGHT_READS.test(u.pathname) || (/^\/api\/artifacts\/[^/]+\/thumbs$/.test(u.pathname) && u.searchParams.has("peek")) || (/^\/api\/artifacts\/[^/]+\/files$/.test(u.pathname) && u.searchParams.has("times"));
 };
 // What may wait for its turn on a light read: a picture, a video, a sound or a font, outside the hidden folders.
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|ico|svg|mp4|webm|mov|m4v|mp3|wav|ogg|m4a|woff2?|ttf|otf)$/i;
