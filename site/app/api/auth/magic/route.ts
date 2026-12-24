@@ -6,7 +6,8 @@ import { codeOf, form, go, notConfigured, safeNext } from "@/lib/supabase/auth";
 
 const MINUTES = 60 * 1000;
 
-// A sign-in link by email (makes the account if there isn't one). Form fields: email, next?
+// A sign-in link by email (makes the account if there isn't one). Form fields: email, next?, app? (1: from the app on a
+// phone's home screen)
 // Only from the card on this site, and only so many per connection and per address: the mail quota is one for everyone.
 export async function POST(request: Request) {
   if (!isConfigured()) return notConfigured(request, "/signin");
@@ -21,12 +22,15 @@ export async function POST(request: Request) {
   const ok = await allow(admin?.storage ?? null, { what: "link-ip", who: ipOf(request.headers), secret, max: 8, windowMs: 15 * MINUTES })
     && await allow(admin?.storage ?? null, { what: "link-email", who: email.toLowerCase(), secret, max: 6, windowMs: 60 * MINUTES });
   if (!ok) return go(request, "/signin", { error: "rate_limited", next: back });
+  // Asked from the app on a phone's home screen (app=1): its link opens in the phone's browser, which can't sign the app
+  // in, so the link ends on a page with a code to type in the app (app/app-code).
+  const land = f.app === "1" ? `/app-code?next=${encodeURIComponent(next)}` : next;
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: `${authOrigin(request)}/api/auth/callback?next=${encodeURIComponent(next)}`, shouldCreateUser: true },
+    options: { emailRedirectTo: `${authOrigin(request)}/api/auth/callback?next=${encodeURIComponent(land)}`, shouldCreateUser: true },
   });
   if (error) return go(request, "/signin", { error: codeOf(error.message), next: back });
   // The card keeps where the person was going, so "Send another" sends a link back there too.
-  return go(request, "/signin", { sent: "1", next: back });
+  return go(request, "/signin", { sent: "1", next: back, ...(f.app === "1" ? { app: "1" } : {}) });
 }
