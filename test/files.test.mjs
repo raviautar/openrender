@@ -95,4 +95,11 @@ test("no module of the server has the disk any other way", () => {
 
 test("a browser starts without the server's secrets", () => {
   assert.deepEqual(launchEnv({ PATH: "/bin", HOME: "/tmp", SUPABASE_SERVICE_ROLE_KEY: "x", CRON_SECRET: "x", VERCEL_OIDC_TOKEN: "x", AWS_SECRET_ACCESS_KEY: "x", PGPASSWORD: "x", LD_LIBRARY_PATH: "/lib" }), { PATH: "/bin", HOME: "/tmp", LD_LIBRARY_PATH: "/lib" });
+  // its own temporary files go into its profile, so they go with it
+  const dir = real.mkdtempSync(path.join(os.tmpdir(), "or-launch-env-"));
+  try {
+    const env = launchEnv({ PATH: "/bin" }, ["--headless", `--user-data-dir=${dir}/profile`]);
+    assert.deepEqual(env, { PATH: "/bin", TMPDIR: `${dir}/profile/.tmp`, MAC_CHROMIUM_TMPDIR: `${dir}/profile/.tmp` });
+    assert.ok(real.statSync(`${dir}/profile/.tmp`).isDirectory());
+  } finally { real.rmSync(dir, { recursive: true, force: true }); }
 });
