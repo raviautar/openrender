@@ -31,7 +31,10 @@ const AGENT = { name: "Agent", kind: "agent" };
 // Money: a name, an amount, twice the amount in its own row, a total; Notes reads Rent's amount from Money.
 const START = [
   { op: "sheet.rename", sheet: "s1", name: "Money" },
-  { op: "cells.set", sheet: "s1", at: "A1", values: [["Name", "Amount", "Double"], ["Rent", 100, "=B2*2"], ["Food", 30, "=B3*2"], ["Fuel", 50, "=B4*2"], ["Gym", 20, "=B5*2"], ["Total", "=SUM(B2:B5)"]] },
+  // (the names and amounts fill from a web address, read again by itself: the "read" write below)
+  { op: "source.add", sheet: "s1", at: "A1", id: "src1", kind: "url", url: "https://example.com/costs.csv", values: [["Name", "Amount"], ["Rent", 100], ["Food", 30], ["Fuel", 50], ["Gym", 20]] },
+  { op: "cells.set", sheet: "s1", at: "C1", values: [["Double"], ["=B2*2"], ["=B3*2"], ["=B4*2"], ["=B5*2"]] },
+  { op: "cells.set", sheet: "s1", at: "A6", values: [["Total", "=SUM(B2:B5)"]] },
   { op: "table.add", sheet: "s1", range: "A1:C5", name: "Costs" },
   { op: "chart.add", sheet: "s1", type: "bar", range: "A1:B5", at: "F2", id: "ch1" },
   { op: "name.set", name: "Costs_amounts", ref: "Money!B2:B5" },
@@ -66,9 +69,11 @@ const WRITES = {
   named: () => (m) => rowOf(m, "Gym") && [{ op: "name.set", name: "Gym_amount", ref: `Money!B${rowOf(m, "Gym")}` }],
   chart: () => (m) => m.sheets.s1?.charts?.length && rowOf(m, "Total") && colOf(m, "Double") && [{ op: "chart.update", sheet: "s1", chart: "ch1", range: `A1:${colOf(m, "Double")}${rowOf(m, "Total") - 1}` }],
   putBack: () => (m) => rowOf(m, "Food") && [{ op: "cells.put", sheet: "s1", cells: { [`B${rowOf(m, "Food")}`]: { v: 30 } } }],
+  // the source read again by itself (sheet-source.js tick: auto), the rent up to 101: only a page does it
+  read: () => (m) => m.sheets.s1?.sources?.some((x) => x.id === "src1") && [{ op: "source.fill", sheet: "s1", source: "src1", values: [["Name", "Amount"], ["Rent", 101], ["Food", 30], ["Fuel", 50], ["Gym", 20]], auto: true }],
 };
 const PERSON = ["type", "typeOver", "amount", "formula", "fill", "paste", "sort", "filter", "rowIn", "rowMove", "rowOut", "colIn", "colMove", "colOut", "merge", "under", "tabName", "tabMove", "tabOut", "named", "chart", "putBack"];
-const OTHER = PERSON;
+const OTHER = [...PERSON, "read"];
 
 // ---------- the page, as viewer/sheet.js keeps it
 
@@ -228,7 +233,8 @@ async function run(pk, ok, kind, events, filtered = false) {
   const pw = `pw${1}`, ow = kind === "tab" ? "qw1" : "aw1";
   const mine = WRITES[pk](pw), theirs = WRITES[ok](ow);
   const acts = [], onServer = new Set();
-  const look = () => { for (const w of wordsOf(app.sheets.live(id).model).keys()) onServer.add(w); };
+  let gym25 = false;
+  const look = () => { const M = app.sheets.live(id).model; for (const w of wordsOf(M).keys()) onServer.add(w); const g = rowOf(M, "Gym"), a = colOf(M, "Amount"); if (g && a && M.sheets.s1.cells[`${a}${g}`]?.v === 25) gym25 = true; };
   let read = null;
   for (const ev of events) {
     if (ev === "read") { if (A) await A.run("get_sheet", { id }); const d = app.sheets.read(id); read = clone({ book: d.book, sheets: d.sheets }); }
@@ -237,7 +243,7 @@ async function run(pk, ok, kind, events, filtered = false) {
     else if (ev === "save") { pageSave(P); look(); }
     else if (ev === "recv") pageRead(P);
     else if (ev === "A" || ev === "As") {
-      if (Q) { pageRead(Q); const view = clone(Q.model), ops = byPage(Q, theirs(Q.model)); if (ops && pageApply(Q, ops)) acts.push({ who: "q", view, ops }); if (ev === "A") pageSave(Q); else Q.late = true; }
+      if (Q) { pageRead(Q); const view = clone(Q.model), ops = byPage(Q, theirs(Q.model)); if (ops && pageApply(Q, ops)) acts.push({ who: "q", view, ops, read: ok === "read" }); if (ev === "A") pageSave(Q); else Q.late = true; }
       else if (kind === "import") { const view = clone(app.sheets.live(id).model); try { app.sheets.importFile(id, Buffer.from(`Item,Amount\naw1 import,${ok.length}\n`), { format: "csv", name: ok.startsWith("tab") ? "Notes" : "Bank", client: "importer" }); acts.push({ who: "a", view, ops: [] }); } catch (e) { told.push(`import: ${e.message}`); } }
       else { const a = await agentWrite(A, id, theirs, ev === "As" ? read : null, told); if (a) acts.push({ who: "a", ...a }); }
       look();
@@ -260,10 +266,12 @@ async function run(pk, ok, kind, events, filtered = false) {
     if (!madeIt || now.has(w)) continue;
     if (!onServer.has(w)) { if (!told.some((t) => /not saved|refused|nothing was written|agent:/.test(t))) bad.push(`${w} never got to the server, and nobody was told`); continue; }
     // taken out by someone who saw it there, or by its own writer's Undo; or said
-    const knew = acts.some((x) => (!x.undo || x.who === who) && x.view && wordsOf(x.view).has(w) && (() => { try { const v = clone(x.view); applySheetOps(v, clone(x.ops)); return !wordsOf(v).has(w); } catch { return false; } })());
+    const knew = acts.some((x) => (!x.undo || x.who === who) && !x.read && x.view && wordsOf(x.view).has(w) && (() => { try { const v = clone(x.view); applySheetOps(v, clone(x.ops)); return !wordsOf(v).has(w); } catch { return false; } })());
     if (!knew && !told.some((t) => t.includes(w))) bad.push(`${w} is gone, and nobody was told`);
   }
   for (const [w, k] of now) if (k > 1 && !/[pq]w1\d/.test(w)) bad.push(`${w} is there ${k} times`);
+  // an amount the person put in, on the server, isn't the feed's again after a reading by itself, unless the person took it back
+  { const g = rowOf(S, "Gym"), a = colOf(S, "Amount"), undone = events.includes("U"); if (ok === "read" && pk === "amount" && gym25 && !undone && g && a && S.sheets.s1.cells[`${a}${g}`]?.v === 20) bad.push("the 25 put in for Gym is the feed's 20 again after a reading by itself"); }
   bad.push(...formulasRight(S));
   // (gone with its run: a server holding thousands of sheets gets slower at each)
   app.sheets.forget(id); app.store.purge(app.store.remove(id).trashId);
@@ -295,6 +303,7 @@ for (const kind of ["agent", "tab", "import"]) for (const undo of [false, true])
     let pair = 0;
     for (const pk of PERSON) for (const ok of OTHER) {
       if (kind === "import" && ok !== OTHER[0] && ok !== "tabName") continue;      // (an import is one write, whatever ok says: its tab's name)
+      if (ok === "read" && kind !== "tab") continue;      // (a reading by itself is a page's)
       const list = orders(undo), step = kind === "agent" ? 2 : 1, k = pair++;
       for (const [i, ev] of list.entries()) for (const filtered of [false, true]) {
       const name = `${pk} / ${ok} / ${ev.join(" ")}${filtered ? " / filtered" : ""}`;
