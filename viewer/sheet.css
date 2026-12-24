@@ -73,21 +73,18 @@ body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage { right: 360px; }
 .sx-sig b { color: var(--ink); background: var(--accent-soft); border-radius: 3px; padding: 0 2px; }
 .sx-sig .desc { margin-top: 3px; font-family: var(--sx-font); color: var(--muted); }
 
-.sx-version { position: absolute; top: 34px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13.5px; white-space: nowrap; }
+/* An older version's bar: above the grid, not over it (the grid is the rest of the stage), one line on a desktop: which
+   version, Changes, Compared with, Put these cells back, Back, Restore; on a narrow screen it wraps, still above. */
+body.sx-viewing #sheet-stage { display: flex; flex-direction: column; }
+body.sx-viewing .sx-grid { position: relative; inset: auto; flex: 1; min-height: 0; }
+.sx-version { flex: none; order: -1; position: relative; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 13.5px; }
 .sx-version[hidden] { display: none; }
 .sx-version .grow { flex: 1; }
-/* with "Compared with" and what changed it wraps to two lines, inside the grid's width */
-.sx-version:has(.sx-vsaid:not(:empty)) { flex-wrap: wrap; row-gap: 6px; width: max-content; max-width: calc(100% - 32px); white-space: normal; }
-.sx-vtext { display: flex; flex-direction: column; min-width: 0; flex: 1 1 360px; }
-.sx-vsaid { display: flex; align-items: flex-start; flex-wrap: wrap; column-gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; }
-.sx-vline { flex: 1 1 100%; }
-.sx-vsaid:empty { display: none; }
-.sx-vline { overflow: hidden; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.sx-vsaid .v-leg { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.sx-vsaid .v-key { width: 10px; height: 10px; border-radius: 3px; }
-.sx-vsaid .v-key.chg { background: rgba(232, 166, 20, 0.55); }
-.sx-vsaid .v-key.add { background: rgba(22, 160, 96, 0.45); }
-.sx-vsaid .v-key.del { background: rgba(214, 64, 64, 0.4); }
+.sx-vwhat { flex: 0 1 auto; min-width: 90px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sx-version > :not(.sx-vwhat, .grow) { flex: none; }
+.sx-version .v-key.chg { background: rgba(232, 166, 20, 0.55); }
+.sx-version .v-key.add { background: rgba(22, 160, 96, 0.45); }
+.sx-version .v-key.del { background: rgba(214, 64, 64, 0.4); }
 .sx-tab.v-chg .nm::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; vertical-align: middle; border-radius: 50%; background: #e8a614; }
 .sx-version .btn { height: 30px; }
 
@@ -328,8 +325,7 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 @media (max-width: 640px) {
   body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage, body.is-sheet.sx-panel-open .subbar, body.is-sheet.chat-open .subbar,
   body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 0; }
-  .sx-version { left: 8px; right: 8px; transform: none; flex-wrap: wrap; white-space: normal; }
-  .sx-version > span:first-child { flex: 1 0 100%; }
+  .sx-vwhat { flex: 1 0 100%; }
 }
 .sx-comment-cell { margin: 0 10px; }
 
@@ -397,6 +393,7 @@ body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); 
 .sx-tidy-done { color: var(--muted); }
 .sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }
 /* the tab's charts are all out of view: a chip at the top right takes you to them */
-.sx-chartchip { position: absolute; top: 32px; right: 14px; z-index: 6; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: 500 12.5px/1 var(--font-ui, inherit); box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); cursor: pointer; }
+/* bottom right, where a tab's own words are least often: at the top it lay over the header row's cells (on a phone, the data) */
+.sx-chartchip { position: absolute; bottom: 76px; right: 14px; z-index: 6; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: 500 12.5px/1 var(--font-ui, inherit); box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); cursor: pointer; }
 .sx-chartchip:hover { background: var(--surface-2); }
 .sx-chartchip[hidden] { display: none; }

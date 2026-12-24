@@ -516,6 +516,11 @@ function applyOne(b, op, i, ctx) {
       if (!isObj(op.item)) fail(i, op, "an item is an object");
       const it = clone(named(i, op, op.item.kind, op.item));
       fitTable(it);
+      // In a section somebody took away since the writer last read the board (a page's paste while an agent deletes
+      // it): it comes in where it was put, in no section, and says so; a writer that is up to date naming a section
+      // that isn't there is still refused, and an item that isn't a section still can't hold it.
+      let gone = null;
+      if (ctx.stale && typeof it.parent === "string" && ID.test(it.parent) && !b.items[it.parent]) { gone = it.parent; delete it.parent; }
       checkItem(i, op, b, it, id);
       if (it.page === undefined && it.parent !== undefined) it.page = pageOfItem(b, b.items[it.parent]);
       if (it.page === undefined) it.page = ctx.defaultPage && b.pages.some((p) => p.id === ctx.defaultPage) ? ctx.defaultPage : firstPage(b);
@@ -523,7 +528,7 @@ function applyOne(b, op, i, ctx) {
       ctx.touched.set(id, i);
       const at = op.at ?? (it.kind === "section" ? 0 : undefined);
       b.order = insertAt(ordered(b).filter((k) => k !== id), id, at);
-      return { id };
+      return { id, ...(gone ? { note: "The section it was put in was deleted meanwhile, so it is in no section" } : {}) };
     }
     case "item.update": {
       const it = b.items[op.id];
@@ -780,11 +785,12 @@ function ungroupIds(b, op, i) {
 
 // Apply ops in order to a copy. All or nothing: the first bad op throws an OpError and the board given is left
 // as it was. Returns {board, results}.
-export function applyBoardOps(board, ops, { defaultPage } = {}) {
+// stale: the board changed since the writer read it (its base isn't the rev written now).
+export function applyBoardOps(board, ops, { defaultPage, stale = false } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new OpError("ops is a list of one or more operations");
   if (ops.length > MAX_OPS) throw new OpError(`at most ${MAX_OPS} ops at once`);
   const b = normalize(clone(board));
-  const ctx = { defaultPage, touched: new Map(), moved: new Map() };
+  const ctx = { defaultPage, stale, touched: new Map(), moved: new Map() };
   const results = ops.map((op, i) => applyOne(b, op, i, ctx));
   onePage(b, ctx, results);
   return { board: b, results };

@@ -260,11 +260,11 @@ const html = (code, title = "Page") => ok("create_code", { kind: "html", title, 
 const saved = async (id) => (await (await fetch(`${S.url}/api/artifacts/${id}/runtime/storage?scope=personal`)).json()).keys;
 
 test("a check watches a render for a few seconds, so an error after it loaded counts", { skip, timeout: 180000 }, async () => {
-  const late = await html("<script>setTimeout(() => { throw new Error('AT-100'); }, 100);</script>");
+  const late = await html("<p>Menu</p><script>setTimeout(() => { throw new Error('AT-100'); }, 100);</script>");
   const r = await ok("check_code", { id: late.id });
   assert.deepEqual([r.ran, r.ok], [true, false]);
   assert.match(r.errors.join(" "), /AT-100/);
-  const later = await html("<script>setTimeout(() => { throw new Error('AT-4000'); }, 4000);</script>");
+  const later = await html("<p>Menu</p><script>setTimeout(() => { throw new Error('AT-4000'); }, 4000);</script>");
   const three = await ok("check_code", { id: later.id });
   assert.equal(three.ok, true);
   assert.match(three.note, /watched for 3 seconds/);
@@ -275,7 +275,7 @@ test("a check watches a render for a few seconds, so an error after it loaded co
 // A busy machine: the page hears late that the render has loaded (here the render keeps its frame busy right after
 // it loaded). The seconds are the render's own, from when it loaded, so an error 4 s in is never inside 3 s of watching.
 test("a check's seconds are counted from when the render loaded, however late its page hears of it", { skip, timeout: 180000 }, async () => {
-  const slow = await html("<script>setTimeout(() => { throw new Error('AT-4000'); }, 4000); addEventListener('load', () => { const t = Date.now(); while (Date.now() - t < 1600); });</script>");
+  const slow = await html("<p>Menu</p><script>setTimeout(() => { throw new Error('AT-4000'); }, 4000); addEventListener('load', () => { const t = Date.now(); while (Date.now() - t < 1600); });</script>");
   const three = await ok("check_code", { id: slow.id });
   assert.equal(three.ok, true, three.errors?.join(" "));
   assert.match(three.note, /watched for 3 seconds/);
