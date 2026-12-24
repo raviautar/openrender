@@ -765,7 +765,7 @@ export function plainError(text) {
   if (s === "this render isn't here any more") s += ". It may be in the Trash.";
   return /^[a-z][a-z']* /.test(s) ? s[0].toUpperCase() + s.slice(1) : s;
 }
-export function toast(text, { error = false, ms = 2600, action = null } = {}) {
+export function toast(text, { error = false, ms = 2600, action = null, also = null } = {}) {
   if (error) text = plainError(text);
   // Signed out on the hosted site (the server says "signed out"): offer to sign in, in a new tab, back to this page.
   if (error && !action && /signed out/i.test(text)) {
@@ -784,14 +784,22 @@ export function toast(text, { error = false, ms = 2600, action = null } = {}) {
     b.textContent = action.label;
     b.addEventListener("click", () => { t.remove(); action.onClick(); });
     t.append(b);
+    // and a second one beside it ("Open as a new one instead")
+    if (also) {
+      const b2 = document.createElement("button");
+      b2.type = "button";
+      b2.className = "toast-action";
+      b2.textContent = also.label;
+      b2.addEventListener("click", () => { t.remove(); also.onClick(); });
+      t.append(b2);
+    }
     // (On a phone the thumb has further to go.)
     ms = Math.max(ms, touchOnly() ? 8000 : 5000);
   }
   box.append(t);
   let timer = setTimeout(() => t.remove(), ms), started = Date.now(), held = false;
   // One that can be acted on stays while the pointer or a finger is on its button, and a moment after.
-  const act = t.querySelector(".toast-action");
-  if (act) {
+  for (const act of t.querySelectorAll(".toast-action")) {
     act.addEventListener("pointerenter", () => { if (held) return; held = true; clearTimeout(timer); ms -= Date.now() - started; });
     act.addEventListener("pointerleave", () => { if (!held) return; held = false; started = Date.now(); ms = Math.max(ms, 2500); timer = setTimeout(() => t.remove(), ms); });
   }

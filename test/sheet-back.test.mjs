@@ -111,3 +111,18 @@ test("the same file brought back twice: one set of changes waits, not two of the
   assert.equal(b.body.back, a.body.back, "the one waiting");
   assert.equal((await call("GET", `/api/artifacts/${id}/sheet/back`)).body.length, 1);
 });
+
+test("sent from Your renders (with the page's retry mark) an Excel file still comes back beside its sheet; new=1 makes a sheet of its own", async () => {
+  const made = await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "till.csv", title: "Till" })}`, CSV, true);
+  const id = made.body.id;
+  const sent = Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=xlsx`)).arrayBuffer());
+  const n = (await call("GET", "/api/artifacts")).body.length;
+  const r = await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "Till (Mira).xlsx", mid: "till-home-0001" })}`, bookkeeper(sent), true);
+  assert.equal(r.body.id, id, "onto the sheet it was sent from");
+  assert.ok(r.body.back);
+  assert.equal((await call("GET", "/api/artifacts")).body.length, n, "no second sheet");
+  const fresh = await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "Till (Mira).xlsx", mid: "till-home-0002", new: "1" })}`, bookkeeper(sent), true);
+  assert.notEqual(fresh.body.id, id);
+  assert.ok(!fresh.body.back);
+  assert.equal((await call("GET", "/api/artifacts")).body.length, n + 1);
+});
