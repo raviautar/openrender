@@ -4,7 +4,8 @@
 // words are on the slide already (taken another way) goes quietly; one whose words changed here since says so, to be done
 // by hand.
 //
-// backLine({stage, id, readOnly, slide() -> {id, file} | null, slides() -> [{id, file}], commit(file, fn, label), go(i), shown()})
+// backLine({stage, id, readOnly, slide() -> {id, file} | null, slides() -> [{id, file}], commit(file, fn, label), go(i), shown(),
+//   undo()}): undo takes the page's last step back (the toast's Undo: a phone has no ⌘Z)
 //   -> {check(), onChange(path)}
 // edited(text, edits) -> {edits: board edits, gone: [{was, now}] that can't be found here}   (exported for tests)
 
@@ -68,7 +69,7 @@ function keepingLook(text, n, was, now) {
   return text.slice(n.start, g.start) + esc(t) + text.slice(g.end, n.end);
 }
 
-export function backLine({ stage, id, readOnly = false, slide, slides, commit, go, shown = () => {} }) {
+export function backLine({ stage, id, readOnly = false, slide, slides, commit, go, shown = () => {}, undo = null }) {
   const line = document.createElement("div");
   line.className = "deck-from-doc deck-back";
   line.setAttribute("role", "status");
@@ -111,7 +112,7 @@ export function backLine({ stage, id, readOnly = false, slide, slides, commit, g
       busy = false;
       await finish(w);
       const whose = w.by ? `${w.by}'s` : "their";
-      toast(left.length ? `Took ${whose} words. ${left.length === 1 ? "One change" : `${left.length} changes`} couldn't be put in: ${left.map(say).join("; ")}. Do ${left.length === 1 ? "it" : "them"} by hand.` : `Took ${whose} words. Undo takes them back.`, { ms: left.length ? 12000 : 5000 });
+      toast(left.length ? `Took ${whose} words. ${left.length === 1 ? "One change" : `${left.length} changes`} couldn't be put in: ${left.map(say).join("; ")}. Do ${left.length === 1 ? "it" : "them"} by hand.` : `Took ${whose} words.`, { ms: left.length ? 12000 : 6000, ...(undo ? { action: { label: "Undo", onClick: () => undo() } } : {}) });
     } catch (e) { busy = false; paint(); toast(`Couldn't take them: ${e.message}`, { error: true }); }
   }
   line.addEventListener("click", (e) => {

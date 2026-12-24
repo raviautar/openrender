@@ -60,7 +60,8 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
    from (deck-follow.js): one quiet line at the top of the stage. */
 .deck-imported, .deck-from-doc {
   position: absolute; left: 50%; top: 10px; z-index: 7; transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
-  max-width: min(760px, calc(100% - 24px)); padding: 5px 6px 5px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
+  width: max-content; max-width: min(760px, calc(100% - 24px)); box-sizing: border-box;      /* (at left: 50% it would wrap at half the stage) */
+  padding: 5px 6px 5px 14px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-pill);
   font-size: 13px; color: var(--ink-2, var(--ink));
 }
 .deck-imported[hidden], .deck-from-doc[hidden] { display: none; }
@@ -71,6 +72,12 @@ body.slides-mode .stage-empty { left: var(--strip-w); right: var(--right-w); }
 .deck-imported-x { flex: none; width: 26px; height: 26px; margin-left: auto; }
 .deck-imported .rest, .deck-from-doc .rest { flex-basis: 100%; margin: 4px 0 2px; padding: 0; list-style: none; display: grid; gap: 4px; }
 .deck-imported .rest li, .deck-from-doc .rest li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+/* a thumb: its buttons as big as the page's others */
+@media (pointer: coarse) {
+  .deck-imported .text-btn, .deck-from-doc .text-btn { height: 40px; padding: 0 10px; font-size: 14px; }
+  .deck-imported-x { width: 40px; height: 40px; }
+  .deck-imported, .deck-from-doc { gap: 0 4px; padding-block: 4px; }
+}
 
 /* ---------- layout cards: a small drawing of each layout's parts */
 
@@ -296,6 +303,18 @@ body.notes-off #slide-notes { display: none; }
   .player .pl-notes { padding: 10px 20px; font-size: 16px; }
   .player.with-notes .pl-pill { bottom: calc(var(--pl-notes) + 8px); }
 }
+/* A phone held upright: the slide needs a quarter of the height, so the notes get more, and the pill floats above them
+   (it lay over the lines being read). */
+@media (max-width: 720px) and (min-height: 501px) {
+  .player { --pl-notes: 44vh; }
+  .player .pl-notes { padding: 14px 20px 20px; font-size: 17px; }
+  .player.with-notes .pl-pill { bottom: calc(var(--pl-notes) + 10px); }
+}
+/* a thumb: the pill's buttons as big as a fingertip */
+@media (pointer: coarse) {
+  .player .pl-pill { height: 52px; border-radius: 26px; }
+  .pl-btn { width: 44px; height: 44px; border-radius: 22px; }
+}
 
 /* ---------- the presenter window */
 
@@ -372,6 +391,9 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   body.slides-mode.no-notes:has(#slide-notes textarea:placeholder-shown:not(:focus)) #slide-notes { padding-block: 6px; }
   body.slides-mode #stage, body.slides-mode #pins { bottom: calc(var(--notes-h) + var(--strip-h)); }
   body.slides-mode .toolbar { bottom: calc(var(--notes-h) + var(--strip-h) + 12px); }
+  /* an agent's card, and a line about what came back: above the tool bar, in the room under the slide, not over the
+     thumbnails and the notes being read */
+  body.slides-mode .al-card.al-card { bottom: calc(var(--notes-h) + var(--strip-h) + 64px); }
   #slide-strip { top: auto; bottom: var(--notes-h); right: var(--right-w); width: auto; height: var(--strip-h);
     border-right: 0; border-top: 1px solid var(--line); overflow: auto hidden; }
   .strip-list { flex-direction: row; align-items: center; height: 100%; box-sizing: border-box; padding: 8px 10px; gap: 8px; }

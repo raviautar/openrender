@@ -122,8 +122,10 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
       writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
       reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS), ...(rd.length === 1 && rd[0][1].where && t - rd[0][1].at < READ_SAY_MS ? { where: rd[0][1].where } : {}) } : null,
       undone,
-      card: waiting[0] || null,
-      more: Math.max(0, waiting.length - 1),
+      // While an agent is still at work on what he asked (its hooks said asked, not done yet), its cards wait till it's
+      // done: between two writes far apart the card came up for a moment and went again at the next write.
+      card: busy.size ? null : waiting[0] || null,
+      more: busy.size ? 0 : Math.max(0, waiting.length - 1),
     };
   }
 
