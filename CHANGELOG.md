@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Docs: Find and replace: ⇧⌘H opens it, as in Google Docs, and Tab goes from what to find to what to put instead (it went to the Previous button, the words typed were lost, and All then took every match out).
+- Docs: a file dropped on the words or beside them goes between lines, never into the middle of one (a picture cut a word in two), and the page never leaves the doc: a .csv comes in as a table, a Word file as its words, a .md or .txt as its words; a PDF or anything else says in one line why it isn't added.
+- Docs: a web page or a Google Doc pasted with pictures says the pictures didn't come along and how to bring them; Word's list marks no longer stay in the words when Word didn't mark them.
+- Docs: "``` " makes a code block without a space starting it; Down from the last line of a code block that ends the doc gives a line under it; Backspace at the start of a line under a table goes into its last cell; quotes typed come out curly (“ ” ’), ⌘Z right after gives the straight one.
+- Docs: Export has Print… (⌘P).
+- Docs: the Undo on a toast (a Word file or a .csv brought in, a block put in or taken out side by side) takes back that step only, and says so when something changed since, instead of taking back the words typed after it.
+- Docs: two rows put in at the same time with the same first cell, one by the person and one by an agent, stay two rows; no cell holds both writers' words.
 - Docs: in Viewing (a doc an agent made opens that way), ⌘⌥M on picked words opens a comment box as the bubble does, and what is typed next goes in it (it did nothing and the words were lost).
 - Decks: Shift-click adds a thing on a slide to what is picked, or takes it out again; ⌘G groups all of it into one thing that moves, sizes, copies, aligns and ungroups (⇧⌘G puts each back where it is now), and goes to PowerPoint as a group.
 - Decks: a chart's editor has From a sheet: pick one of your sheets, its tab and cells, and the chart takes their numbers and stays linked, as an agent's chart from a sheet does (the deck says when the sheet changes and draws it again); typing a number in it unlinks it.

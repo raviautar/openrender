@@ -2559,6 +2559,17 @@ export function htmlToMarkdown(html) {
       else if (/mso-element:\s*footnote-list/.test(c.getAttribute("style") || "")) block(c, indent);
       else if (tag === "HR" && c.closest("[style*='footnote-list']")) continue;
       else if (word && (tag === "P" || /^H[1-6]$/.test(tag))) {
+        // (Its mark as words at the start, when what carried the paste dropped Word's note to skip it: · then spaces)
+        if (c.dataset.mark == null) {
+          const m = /^[\s\u00a0]*([·•▪◦§Øü]|o(?=[\s\u00a0]{2})|\(?(?:[0-9]+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)])[\s\u00a0]+/.exec(c.textContent);
+          if (m) {
+            c.dataset.mark = m[1];
+            // those characters off the front, across the spans they are in
+            let n = m[0].length;
+            const walker = doc.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+            for (let t = walker.nextNode(); t && n > 0; t = walker.nextNode()) { const k = Math.min(n, t.data.length); t.data = t.data.slice(k); n -= k; }
+          }
+        }
         const mark = c.dataset.mark || "";
         const type = /^[☐☒✓✔□■]/.test(mark) ? "check" : /^\(?([0-9]+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]/.test(mark) ? "number" : "bullet";
         blocks.push({ type, ...(type === "check" ? { checked: /^[☒✓✔■]/.test(mark) } : {}), inl: inline(c), indent: indent + Number(word[1]) - 1, attrs: {} });
