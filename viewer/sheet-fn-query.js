@@ -3,7 +3,7 @@
 // like, is null, is not null), group by, order by (asc, desc), limit, offset, label. A column is its letter in the sheet
 // (B for the second column of A1:D9, C for the second of B2:D9) or ColN by its place (Col2), as Google takes them.
 // Dates as date 'yyyy-mm-dd'. pivot and format aren't read: said with #VALUE!, as a query it can't read is.
-import { def, E, isErr, isRef, toArr } from "./sheet-values.js";
+import { def, E, isErr, isRef, toArr, Ref } from "./sheet-values.js";
 import { toSerial } from "./sheet-format.js";
 import { colIndex } from "./sheet-formula.js";
 
@@ -189,6 +189,11 @@ def("QUERY", "data, query, [headers]", "Google Sheets' query over a range: =QUER
     const head = heads > 0 || grouped || Q.labels.length ? [labels.map((l) => l)] : [];
     const all = [...head, ...data];
     if (!all.length || !all[0].length) return E.NA;
+    // each column looks as the one it comes from: its dates as dates (28-02-2025, not 45716), its money as money
+    const fmtCol = (i) => (isRef(a[0]) && X.fmtAt ? X.fmtAt(new Ref(a[0].sheet, a[0].r1 + heads - 1, c1 + i, a[0].r2, c1 + i)) : null);
+    const fmtOf = (e) => (e.t === "col" ? fmtCol(indexOf(e.id)) : e.t === "agg" ? (e.f === "count" ? null : fmtOf(e.a)) : e.t === "neg" || (e.t === "fn" && e.f === "abs") ? fmtOf(e.a) : e.t === "bin" && (e.o === "+" || e.o === "-") ? fmtOf(e.a) || fmtOf(e.b) : null);
+    const colFmt = select.map(fmtOf);
+    if (colFmt.some(Boolean)) all.meta = { colFmt, headFmt: head.length ? colFmt.map(() => null) : colFmt };
     return all;
   } catch (e) { if (e instanceof QueryError) return E.VALUE; throw e; }
 }, { count: [2, 3] });

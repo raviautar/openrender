@@ -420,7 +420,8 @@ test("a date worked out from a date looks like it", () => {
     { op: "cells.set", at: "B1", values: [["=A1"], ["=EDATE(A1,1)"], ["=EDATE(B2,1)"], ["=EOMONTH(A1,0)"], ["=A1+7"], ["=DATE(YEAR(A1),MONTH(A1)+1,1)"], ["=A1-A1"], ["=EDATE(\"2027-04-01\",1)"]] });
   assert.deepEqual([1, 2, 3, 4, 5, 6].map((i) => shown(m, `B${i}`)), ["2027-04-01", "2027-05-01", "2027-06-01", "2027-04-30", "2027-04-08", "2027-05-01"]);
   assert.equal(shown(m, "B7"), "0");
-  assert.equal(shown(m, "B8"), "01/05/2027");
+  // from a text, with no date to look like: as the book's dates look (yyyy-mm-dd here), not as en-GB writes one
+  assert.equal(shown(m, "B8"), "2027-05-01");
 });
 
 test("a legend writes a long name whole when there is room for it", () => {

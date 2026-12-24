@@ -918,11 +918,24 @@ export function createEngine(model, opts = {}) {
     return rec.f ? (rec.arr ? spillFmt(rec, c) : autoFmt(rec)) : null;
   }
   // Cells listed again (SORT, FILTER, UNIQUE, or a range as it is): each column looks as the one it comes from.
+  // Also through TAKE, DROP, SORTBY, VSTACK (as its first), HSTACK (each beside the other) and CHOOSECOLS (by number):
+  // =SORT(HSTACK(Year!A9:A23,Year!O9:O23),2,-1) shows the amounts as Year!O does.
+  const SAME_COLS = new Set(["SORT", "FILTER", "UNIQUE", "SORTBY", "TAKE", "DROP", "VSTACK"]);
+  function colFrom(n, j, o, deep = 0) {
+    if (!n || deep > 8 || j < 0) return undefined;
+    if (["range", "ref", "name"].includes(n.t)) { const g = areaOf(n, o), at = g ? g.c1 + j : 0; return g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) || null : undefined; }
+    if (n.t !== "fn") return undefined;
+    if (SAME_COLS.has(n.name)) return colFrom(n.args[0], j, o, deep + 1);
+    if (n.name === "HSTACK") {
+      for (const a of n.args) { const g = ["range", "ref", "name"].includes(a.t) ? areaOf(a, o) : null; if (!g) return undefined; const w = g.c2 - g.c1 + 1; if (j < w) return colFrom(a, j, o, deep + 1); j -= w; }
+      return undefined;
+    }
+    if (n.name === "CHOOSECOLS") { const k = n.args[j + 1]; return k?.t === "num" && k.v >= 1 ? colFrom(n.args[0], k.v - 1, o, deep + 1) : undefined; }
+    return undefined;
+  }
   function spillFmt(o, c) {
-    let n = o.ast;
-    while (n?.t === "fn" && ["SORT", "FILTER", "UNIQUE"].includes(n.name)) n = n.args[0];
-    const g = n && ["range", "ref", "name"].includes(n.t) ? areaOf(n, o) : null, at = g ? g.c1 + c - o.c : 0;
-    return (g && at <= g.c2 ? fmtAtDep({ ...g, c1: at, c2: at }) : autoFmt(o)) || null;
+    const f = colFrom(o.ast, c - o.c, o);
+    return (f === undefined ? autoFmt(o) : f) || null;
   }
   // a pivot table's formats: its header row, then each column's
   function metaFmt(o, r, c) {
@@ -963,10 +976,10 @@ export function createEngine(model, opts = {}) {
         const list = (FMT_ARGS[n.name] || ((a) => a))(n.args).map(of), f = list.find(isMoney) || blend(list);
         return f && !isPercentFormat(f) && !dateKind(f) ? (/0\.0/.test(f) ? f : f.replace("#,##0", "#,##0.00")) : "#,##0.00";      // cents, as in Excel, also on a loan of $80,000
       }
-      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${loc(X.locale).date} h:mm AM/PM` : loc(X.locale).date;
+      if (typeof shows === "string") return shows === "percent" ? "0.00%" : shows === "time" ? "h:mm AM/PM" : shows === "datetime" ? `${bookDate()} h:mm AM/PM` : bookDate();
       if (shows) return blend(shows.map((i) => of(n.args[i])));
-      if (DATE_FNS.has(n.name)) return dateIn(n, rec, depth) || loc(X.locale).date;
-      if (n.name === "NOW") return `${loc(X.locale).date} h:mm AM/PM`;
+      if (DATE_FNS.has(n.name)) return dateIn(n, rec, depth) || bookDate();
+      if (n.name === "NOW") return `${bookDate()} h:mm AM/PM`;
       if (n.name === "MOD") { const f = of(n.args[0]); return dateKind(f) === "time" ? f : null; }      // a shift past midnight: MOD(end-start,1)
       if (KEEP_FMT_FNS.has(n.name)) {
         const g = lookedUp(n, rec);
@@ -985,6 +998,19 @@ export function createEngine(model, opts = {}) {
       return n.op === "^" ? null : undefined;      // a comparison says nothing about what it is multiplied with
     }
     return undefined;
+  }
+  // A date with none to take its look from (=EOMONTH(DATE(2025,2,1),0), =TODAY()) looks like the dates the book has most
+  // (28-02-2025 in a book of dd-mm-yyyy), else as the book's language writes one.
+  let dateSeen = -1, dateLook = null;
+  function bookDate() {
+    if (dateSeen !== settled) {
+      dateSeen = settled; dateLook = null;
+      const count = new Map();
+      for (const S of Object.values(model.sheets || {})) for (const raw of Object.values(S?.cells || {})) { const f = raw?.fmt; if (f && dateKind(f) === "date") count.set(f, (count.get(f) || 0) + 1); }
+      let most = 0;
+      for (const [f, k] of count) if (k > most) { most = k; dateLook = f; }
+    }
+    return dateLook || loc(X.locale).date;
   }
   // The format of the date a date is worked out from: =EDATE(B3,1), =DATE(YEAR(B3)+1,1,1).
   function dateIn(n, rec, depth) {
