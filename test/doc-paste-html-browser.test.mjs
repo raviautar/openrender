@@ -1,6 +1,6 @@
 // HTML pasted into a doc, read in a real Chrome (htmlToMarkdown needs its DOMParser): Word's lists are lists, not
 // paragraphs starting with · and o; Word's footnotes are the doc's; mc², H₂O and 10⁻⁶ keep being raised or lowered;
-// the paragraphs and items in a table's cell stay lines. Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0
+// the paragraphs and items in a table's cell stay lines; a table pasted into a table's cell is its cells. Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0
 // skips it too.
 
 import { test } from "node:test";
@@ -40,6 +40,14 @@ test("Word's lists, footnotes, raised numbers, and a cell's paragraphs come in a
 
     const cells = parseDoc(await md(CELLS)).find((x) => x.type === "table");
     assert.deepEqual(cells.rows.map((r) => r.map((c) => c.map((x) => x.text ?? "").join(""))), [["H1", "H2"], ["First para\nSecond para", "One\nTwo"], ["x", "item a\nitem b"]]);
+
+    // A web page's table pasted into a table's cell: its cells, a cell each (bold kept); a lone cell or no table is not a grid.
+    const grid = async (html, plain) => (await b.send("Runtime.evaluate", { expression: `import("/viewer/doc-editor.js").then((m) => m.gridOf(${JSON.stringify(html)}, ${JSON.stringify(plain)}))`, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    const g = await grid("<table><tr><td><b>Plums</b></td><td>8</td></tr><tr><td>Limes</td><td>2</td></tr></table>", "Plums 8\nLimes 2");
+    assert.deepEqual(g.map((r) => r.map((c) => c.map((x) => x.text).join(""))), [["Plums", "8"], ["Limes", "2"]]);
+    assert.ok(g[0][0].some((x) => x.b), "bold kept");
+    assert.equal(await grid("<table><tr><td>One</td></tr></table>", "One"), null);
+    assert.equal(await grid("<p>Plain words</p>", "Plain words"), null);
 
     assert.equal(blocks(await md(SCRIPTS))[0], "p:E = mc² and H₂O and 10⁻⁶, the 1ˢᵗ, Acme™ and xⁿ⁺¹");
   } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }

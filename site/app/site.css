@@ -614,6 +614,7 @@ body:has(> .home:not([style*="display: none"])) { background: #faf8f2; }
 .home .gs-trust { max-width: 36em; margin: 0; text-align: center; font-family: var(--hmono); font-size: 13px; color: var(--mute); }
 .home .gs-sent { display: grid; gap: 14px; }
 .home .gs-sent-icon { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 14px; background: #e4ddff; rotate: -6deg; }
+.home .gs-code input { letter-spacing: 0.12em; font-variant-numeric: tabular-nums; }
 .home .gs-sent-actions { display: flex; flex-wrap: wrap; gap: 18px; font-family: var(--hmono); font-size: 13px; }
 .home .gs-card-out { justify-items: start; }
 .home .gs-card-out form { width: 100%; margin: 0; }

@@ -16,8 +16,9 @@ type Preview = {
   dash?: boolean; lede?: string; figures?: number; charts?: number; tables?: number;
   colors?: string[];
 };
-// job: the agent's session that made it; by: the agent whose change is its last write (host.mjs cardOf).
-export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null; job?: string; by?: { name: string; at: string } };
+// job: the agent's session that made it; by: the agent whose change is its last write; asks: the threads where an agent
+// asks him something and waits, the newest named (host.mjs cardOf).
+export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null; job?: string; by?: { name: string; at: string }; asks?: { n: number; thread: string; by: string; text?: string } };
 
 // Sticky fills: the design's own colours (viewer/design.js), so a card looks like its design.
 const FILL: Record<string, string> = {
