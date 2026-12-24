@@ -93,6 +93,9 @@ table("cells found while working out", DATA, [
   ["=INDIRECT(\"Gone!B3\")", "#REF!"],
   ["=INDIRECT(\"hello there\")", "#REF!"],
   ["=INDIRECT(\"R3C2\",FALSE)", 5],
+  ["=SUM(ARRAYFORMULA(B2:B4*2))", 20],                         // (3 + 5 + 2) × 2
+  ["=SPARKLINE(B2:B4)", "▃█▁"],                                  // 3, 5, 2 between 2 and 5
+  ["=SPARKLINE(B3,{\"charttype\",\"bar\";\"max\",10})", "█████░░░░░"],
   ["=SUM(B2:INDEX(B:B,4))", 10],
   ["=SUM(INDEX(B:B,2):INDEX(B:B,4))", 10],
   ["=SUM((B2,C2:C4))", 6.25],

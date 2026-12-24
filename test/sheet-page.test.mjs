@@ -549,6 +549,17 @@ test("a chart's Copy on an address that isn't secure says why nothing was copied
   await done();
 });
 
+test("a chart's right-click menu has Download picture, to send somebody the chart (a sheet's downloads are its cells)", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Region", "Sales"], ["North", 10], ["South", 20]] }]);
+  hooks.X.side.addChart("bar", { r1: 0, c1: 0, r2: 2, c2: 1 });
+  await until(async () => ((await p.model()).sheets.s1.charts || []).length === 1, 5000);
+  await until(() => document.querySelector(".sx-chart"), 5000);
+  document.querySelector(".sx-chart")._listeners.get("contextmenu").forEach((fn) => fn({ clientX: 10, clientY: 10, preventDefault() {}, stopPropagation() {} }));
+  const items = [...document.querySelectorAll(".menu button, .menu [role=menuitem]")].map((b) => (b.querySelector(".label") || b).textContent.trim());
+  assert.ok(items.includes("Download picture"), items.join(" | "));
+  await done();
+});
+
 test("a drag with Cmd held adds a second range and keeps the first, as in Google Sheets", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Name", "Type", "Fee"], ["Ada", "Adult", 60], ["Ben", "Junior", 30], ["Cas", "Adult", 60]] }]);
   const sc = $(".sg-scroll"), mouse = (c, r, more = {}) => ({ pointerType: "mouse", pointerId: 1, button: 0, clientX: HW + c * 92 + 46, clientY: HH + r * 23 + 11, target: sc, preventDefault() {}, stopPropagation() {}, ...more });

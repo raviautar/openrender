@@ -101,3 +101,18 @@ test("remove_board: its own board from an earlier chat goes; one the person chan
   assert.match(await refused(d2("remove_board", { id, name: "back" })), /Nothing was removed: the user changed board back\.dc\.html since you read it/);
   assert.ok((await call("GET", `/api/artifacts/${id}/canvas`)).canvas.boards["back.dc.html"], "the person's board stays");
 });
+
+test("a sheet's cells it wrote in one chat, written over from its next: its own; a cell the person changed since, and another agent, are still asked", async () => {
+  const first = chat("Claude");
+  const id = JSON.parse(await first("create_artifact", { type: "sheet", title: "Household 2025" })).id;
+  await first("set_cells", { id, at: "A1", values: [["Bill", "Paid"], ["Car tax", false], ["School trip", false]] });
+  // the walk's case: next month, a new connection ticks a bill it wrote itself
+  const second = chat("Claude");
+  assert.match(await second("set_cells", { id, at: "B2", values: [[true]] }), /Set B2/);
+  // the person unticks the school trip on the page: the agent's next chat is asked before it writes over that
+  await call("POST", `/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B3", values: [["later"]] }] });
+  assert.match(await refused(chat("Claude")("set_cells", { id, at: "B3", values: [[true]] })), /B3: “later”/);
+  // another agent that never read it is asked about the first agent's cells
+  assert.match(await refused(chat("Codex")("set_cells", { id, at: "A2", values: [["Road tax"]] })), /A2: “Car tax”/);
+  assert.equal((await call("GET", `/api/artifacts/${id}/sheet`)).sheets.s1.cells.B2.v, true);
+});

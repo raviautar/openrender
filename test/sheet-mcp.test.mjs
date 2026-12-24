@@ -137,8 +137,10 @@ test("a person and the agent write different cells at the same time and neither 
   const vs = (await api("GET", `/api/artifacts/${a.id}/sheet/versions`)).data;
   assert.equal(vs.length, 1);
   assert.deepEqual(vs[0].authors.map((x) => x.kind).sort(), ["agent", "person"]);
-  const by = (await C.ok("list_versions", { id: a.id }))[0].by;
+  const listed = (await C.ok("list_versions", { id: a.id }))[0], by = listed.by;
   assert.deepEqual(by.split(", ").map((x) => /\(agent\)$/.test(x)).sort(), [false, true], by);
+  // and its kind says both, so an agent that looks for the person's changes by kind finds this one (it said "agent")
+  assert.deepEqual(listed.kind.split(", ").sort(), ["agent", "person"]);
 });
 
 test("the agent writes over a cell the person just filled: what they had is in the history, and its other cells share their version", async () => {

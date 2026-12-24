@@ -226,7 +226,7 @@ async function start() {
     chat = initChat(threads, { onPanel });
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     find = initFind({
-      search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), placeholder: "Find in the sheet",
+      search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), closed: () => design.refocus?.(), placeholder: "Find in the sheet",
       setup: { scopes: [["all", "All tabs"], ["tab", "This tab"], ["sel", "Selection"]], toggles: [["matchCase", "Match case"], ["whole", "Whole cell"], ["formulas", "In formulas"]] },
     });
   } else if (A.type === "data") {

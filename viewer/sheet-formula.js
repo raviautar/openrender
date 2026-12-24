@@ -89,7 +89,9 @@ const CELL = "\\$?[A-Za-z]{1,3}\\$?[0-9]{1,7}";
 const COLS = "\\$?[A-Za-z]{1,3}:\\$?[A-Za-z]{1,3}";
 const ROWS = "\\$?[0-9]{1,7}:\\$?[0-9]{1,7}";
 const SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!";
-const REF_RE = new RegExp(`(?:${SHEET})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${ROWS}))`, "y");
+// a run of tabs (a 3D reference): Jan:Dec!C2, 'Jan 2025:Dec 2025'!C2
+const SHEETS = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*)(?::([A-Za-z_][A-Za-z0-9_.]*))?)!";
+const REF_RE = new RegExp(`(?:${SHEETS})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${ROWS}))`, "y");
 const SHEET_REF_ERR = new RegExp(`${SHEET}#REF!`, "iy");
 const NUM_RE = /(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
 const IDENT_RE = /[\p{L}_\\][\p{L}\p{N}_.\\]*/uy;
@@ -136,13 +138,15 @@ export function tokenize(text) {
       const end = i + rm[0].length;
       const next = s[end] || "";
       if (!AFTER_REF.test(next)) {
-        const body = rm[3] || rm[4] || rm[5];
+        const body = rm[4] || rm[5] || rm[6];
         const parts = refParts(body);
-        const sheet = rm[1] != null ? rm[1].replace(/''/g, "'") : rm[2] != null ? rm[2] : null;
-        const kind = rm[3] ? (parts.length > 1 ? "range" : "cell") : rm[4] ? "cols" : "rows";
+        const quoted = rm[1] != null ? rm[1].replace(/''/g, "'") : null, cut = quoted?.indexOf(":") ?? -1;
+        const sheet = quoted != null ? (cut > 0 ? quoted.slice(0, cut) : quoted) : rm[2] != null ? rm[2] : null;
+        const sheetTo = cut > 0 ? quoted.slice(cut + 1) : rm[3] != null ? rm[3] : null;
+        const kind = rm[4] ? (parts.length > 1 ? "range" : "cell") : rm[5] ? "cols" : "rows";
         const okCols = parts.every((p) => p.c == null || (p.c >= 0 && p.c < MAX_COLS));
         const okRows = parts.every((p) => p.r == null || (p.r >= 0 && p.r < MAX_ROWS));
-        if (okCols && okRows) { push("ref", i, end, { sheet, kind, parts, quoted: rm[1] != null }); i = end; continue; }
+        if (okCols && okRows) { push("ref", i, end, { sheet, ...(sheetTo != null ? { sheetTo } : {}), kind, parts, quoted: rm[1] != null }); i = end; continue; }
       }
     }
     // A sheet name followed by #REF! (a reference that was deleted)
@@ -283,8 +287,9 @@ export function parse(text) {
     if (t.type === "err") return { t: "err", v: t.value };
     if (t.type === "ref") {
       const g = refRange(t);
-      if (t.kind === "cell") return { t: "ref", sheet: t.sheet, r: g.r1, c: g.c1 };
-      return { t: "range", sheet: t.sheet, ...g };
+      const to = t.sheetTo != null ? { sheetTo: t.sheetTo } : {};
+      if (t.kind === "cell") return { t: "ref", sheet: t.sheet, ...to, r: g.r1, c: g.c1 };
+      return { t: "range", sheet: t.sheet, ...to, ...g };
     }
     if (t.type === "name") return { t: "name", name: t.name };
     if (t.type === "fn") {
@@ -332,7 +337,8 @@ function partText(p) {
   return (p.c != null ? (p.ac ? "$" : "") + colName(p.c) : "") + (p.r != null ? (p.ar ? "$" : "") + (p.r + 1) : "");
 }
 export function refTokenText(tok) {
-  const sheet = tok.sheet != null ? sheetRef(tok.sheet) + "!" : "";
+  const both = tok.sheetTo != null && `${tok.sheet}:${tok.sheetTo}`;
+  const sheet = both ? (sheetRef(tok.sheet) === tok.sheet && sheetRef(tok.sheetTo) === tok.sheetTo ? both : `'${both.replace(/'/g, "''")}'`) + "!" : tok.sheet != null ? sheetRef(tok.sheet) + "!" : "";
   return sheet + tok.parts.map(partText).join(":");
 }
 
@@ -391,8 +397,9 @@ export function moveSpan(lo, hi, at, count, to) {
 // references point there).
 export function shiftFormula(text, { sheet, axis, at, count, to = null, here }) {
   return rewriteRefs(text, (t) => {
+    // (a run of tabs, Jan:Dec!C2, stays as it is: rows put in on one tab don't move what the others hold)
     const target = t.sheet != null ? t.sheet : here;
-    if (String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
+    if (t.sheetTo != null || String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
     const key = axis === "rows" ? "r" : "c";
     if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;   // whole columns don't move on rows
     const parts = t.parts.map((p) => ({ ...p }));
@@ -454,8 +461,9 @@ export function shiftFormulaRun(text, { sheet, axis, here, marks, put = false, i
   const gone = put ? null : new Set(marks), key = axis === "rows" ? "r" : "c", max = key === "r" ? MAX_ROWS : MAX_COLS;
   const kept = (i, step) => { while (gone.has(i)) i += step; return i; };
   return rewriteRefs(text, (t) => {
+    // (a run of tabs, Jan:Dec!C2, stays as it is: rows put in on one tab don't move what the others hold)
     const target = t.sheet != null ? t.sheet : here;
-    if (String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
+    if (t.sheetTo != null || String(target).toLowerCase() !== String(sheet).toLowerCase()) return undefined;
     if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;
     const parts = t.parts.map((p) => ({ ...p }));
     const prefix = t.sheet != null ? sheetRef(t.sheet) + "!" : "";
@@ -479,15 +487,17 @@ export function shiftFormulaRun(text, { sheet, axis, here, marks, put = false, i
 // A sheet renamed: formulas that name it follow.
 export function renameSheetIn(text, from, to) {
   return rewriteRefs(text, (t) => {
-    if (t.sheet == null || t.sheet.toLowerCase() !== String(from).toLowerCase()) return undefined;
-    return refTokenText({ ...t, sheet: to });
+    const low = String(from).toLowerCase(), first = t.sheet?.toLowerCase() === low, last = t.sheetTo?.toLowerCase() === low;
+    if (t.sheet == null || (!first && !last)) return undefined;
+    return refTokenText({ ...t, ...(first ? { sheet: to } : {}), ...(last ? { sheetTo: to } : {}) });
   });
 }
 
 // A sheet deleted: references to it become #REF!.
 export function dropSheetIn(text, name) {
   return rewriteRefs(text, (t) => {
-    if (t.sheet == null || t.sheet.toLowerCase() !== String(name).toLowerCase()) return undefined;
+    const low = String(name).toLowerCase();
+    if (t.sheet == null || (t.sheet.toLowerCase() !== low && t.sheetTo?.toLowerCase() !== low)) return undefined;
     return "#REF!";
   });
 }
