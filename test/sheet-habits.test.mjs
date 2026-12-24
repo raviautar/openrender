@@ -78,3 +78,10 @@ test("money or a long date put on a column by hand widens it, in the same step, 
     assert.equal(X().G.model.sheets.s1.cells.E2.fmt, undefined);
   } finally { await p.stop(); }
 });
+
+test("an option of a dropdown typed in other letters is that option: yes is Yes, with its colour", async () => {
+  const { applySheetOps, emptyBook, emptySheet } = await import("../viewer/sheet-ops.js");
+  const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "Sheet1" }] }, sheets: { s1: emptySheet() } };
+  applySheetOps(m, [{ op: "cells.format", range: "G2:G4", type: "dropdown", options: [{ label: "Yes" }, { label: "No" }] }, { op: "cells.set", at: "G2", values: [["yes"], [" NO "], ["maybe"]] }]);
+  assert.deepEqual(["G2", "G3", "G4"].map((a) => m.sheets.s1.cells[a].v), ["Yes", "No", "maybe"]);
+});

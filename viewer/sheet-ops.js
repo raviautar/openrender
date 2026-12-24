@@ -490,7 +490,9 @@ function cellFromValue(old, val, { raw, locale }) {
   delete c.f;
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
-  if (c.type === "dropdown" || c.type === "person") { c.v = val; return c; }
+  // an option typed in other letters ("yes" for Yes) is that option, so its colour, filters and counts know it
+  if (c.type === "dropdown") { const t = val.trim().toLowerCase(), o = (c.options || []).find((x) => String(x.label).toLowerCase() === t); c.v = o ? o.label : val; return c; }
+  if (c.type === "person") { c.v = val; return c; }
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
   return withRead(c, p);
