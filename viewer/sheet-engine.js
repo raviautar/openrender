@@ -165,9 +165,15 @@ export function createEngine(model, opts = {}) {
   // ---------- who reads what
 
   // the cells a reference or a name stands for, or null
+  // The tabs a run of tabs takes in (Jan:Dec!C2), as they stand in the book, or null when an end is gone.
+  function spanOf(n) {
+    const list = model.book?.sheets || [], i = list.findIndex((s) => String(s.name).toLowerCase() === String(n.sheet).toLowerCase()), j = list.findIndex((s) => String(s.name).toLowerCase() === String(n.sheetTo).toLowerCase());
+    return i < 0 || j < 0 ? null : list.slice(Math.min(i, j), Math.max(i, j) + 1).map((s) => s.id);
+  }
+  const box = (n, sid) => (n.t === "ref" ? { sid, r1: n.r, c1: n.c, r2: n.r, c2: n.c } : { sid, r1: n.r1, c1: n.c1, r2: n.r2, c2: n.c2 });
   function areaOf(n, rec) {
     if (n.t === "name") { const g = names.get(n.name.toLowerCase()); return g && !g.ast ? { ...g } : null; }
-    if (n.t !== "ref" && n.t !== "range") return null;
+    if (n.t !== "ref" && n.t !== "range" || n.sheetTo != null) return null;
     const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
     if (!sid) return null;
     return n.t === "ref" ? { sid, r1: n.r, c1: n.c, r2: n.r, c2: n.c } : { sid, r1: n.r1, c1: n.c1, r2: n.r2, c2: n.c2 };
@@ -185,7 +191,7 @@ export function createEngine(model, opts = {}) {
           if (is?.ast) { if (!seen.has(is)) { seen.add(is); walk(is.ast); } return; }
         }
         // falls through
-        case "ref": case "range": { const g = areaOf(n, rec); if (g) out.push(g); return; }
+        case "ref": case "range": { if (n.sheetTo != null) { for (const sid of spanOf(n) || []) out.push(box(n, sid)); return; } const g = areaOf(n, rec); if (g) out.push(g); return; }
         case "fn": {
           const f = FUNCS[n.name];
           if (f?.volatile) vol = true;
@@ -475,6 +481,14 @@ export function createEngine(model, opts = {}) {
       case "err": return err(n.v);
       case "blank": return null;
       case "ref": case "range": {
+        // a run of tabs (=SUM(Jan:Dec!C2)): the cells of every tab under each other, as a union is
+        if (n.sheetTo != null) {
+          const ids = spanOf(n); if (!ids) return E.REF;
+          const out = [];
+          for (const sid of ids) { const g = box(n, sid), v = n.t === "ref" ? [[valueAt(sid, n.r, n.c)]] : read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)); for (const row of v) for (const x of row) out.push([x]); }
+          out.areas = ids.length;
+          return out;
+        }
         const sid = n.sheet == null ? rec.sid : byName.get(String(n.sheet).toLowerCase());
         if (!sid) return E.REF;
         return n.t === "ref" ? new Ref(sid, n.r, n.c) : new Ref(sid, n.r1, n.c1, n.r2, n.c2);
