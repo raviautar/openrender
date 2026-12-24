@@ -1366,7 +1366,7 @@ export function createEditor(root, opts = {}) {
 
   root.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") fresh = null;
-    if (E.readOnly) { readingKey(e); return; }
+    if (E.readOnly) { if (!opts.onReadingKey?.(e)) readingKey(e); return; }
     if (e.target.closest?.(".pd-x") && pendingKey(e)) return;
     if (opts.onKey?.(e)) return;
     const mod = e.metaKey || e.ctrlKey;

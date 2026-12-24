@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: in Viewing (a doc an agent made opens that way), ⌘⌥M on picked words opens a comment box as the bubble does, and what is typed next goes in it (it did nothing and the words were lost).
 - Decks: Shift-click adds a thing on a slide to what is picked, or takes it out again; ⌘G groups all of it into one thing that moves, sizes, copies, aligns and ungroups (⇧⌘G puts each back where it is now), and goes to PowerPoint as a group.
 - Decks: a chart's editor has From a sheet: pick one of your sheets, its tab and cells, and the chart takes their numbers and stays linked, as an agent's chart from a sheet does (the deck says when the sheet changes and draws it again); typing a number in it unlinks it.
 - Decks: a new chart's series take the deck's colours (its accent first), on the slide and in PowerPoint, and a new Look gives them its colours; colours picked for a chart stay, and charts made before keep theirs until a new Look. A link takes the deck's accent unless it or its words have a colour of their own (new decks, and an older one with a new Look).

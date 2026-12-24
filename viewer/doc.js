@@ -119,6 +119,13 @@ export async function startDoc(A, ctx) {
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
     },
+    // Viewing (or an older version): the doc can't change, but a comment can be started by key as by the bubble.
+    onReadingKey: (e) => {
+      if (!((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === "KeyM")) return false;
+      e.preventDefault();
+      if (D.version) toast("Go back to the current version to comment"); else comment();
+      return true;
+    },
     onAtom: (el, b, atom, replace) => bars.atomCard(el, b, atom, replace),
     onCodeLang: (anchor, b, langs, set) => bars.codeLang(anchor, b, langs, set),
     onCopyCode: (text) => navigator.clipboard?.writeText(text).then(() => toast("Code copied")),
