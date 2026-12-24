@@ -4,7 +4,7 @@
 // ctx: {E (doc-editor.js), page: {fonts(), setFonts(f), comment(), ask(), upload(kind), toast(t), readOnly()}}
 
 import { icon, esc, openMenu, closeMenu, toast, shownBottom, glide, decoded } from "./ui.js";
-import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns, noteNumbers, isCaption } from "./doc-md.js";
+import { COLORS, HIGHLIGHTS, readText, plainOf, TEXT_TYPES, plainRuns, noteNumbers, isCaption, TOTAL_LABEL } from "./doc-md.js";
 import { isArt, isPicture } from "./doc-art.js";
 import { K } from "./keys.js";
 import { safeHref, typedHref } from "./links.js";
@@ -899,7 +899,7 @@ export function initDocBars(ctx) {
           if (x.total) { x.total = false; return; }
           x.total = true;
           const last = x.rows[x.rows.length - 1], label = plainRuns(last?.[0] || []).trim();
-          if (!(x.rows.length > (x.header === false ? 1 : 2) && /^(total|totals|sum|grand total|totaal|summe|gesamt)\b/i.test(label))) x.rows.push(x.rows[0].map((_, k) => (k ? [] : [{ text: "Total", b: true }])));
+          if (!(x.rows.length > (x.header === false ? 1 : 2) && TOTAL_LABEL.test(label))) x.rows.push(x.rows[0].map((_, k) => (k ? [] : [{ text: "Total", b: true }])));
         }) },
         { label: "Add row", icon: "plus", onSelect: () => E.tableAct(id, "rowAdd", cell) },
         { label: "Add column", icon: "plus", onSelect: () => E.tableAct(id, "colAdd", cell) },

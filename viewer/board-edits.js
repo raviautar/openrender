@@ -158,6 +158,19 @@ export function linkWhole(text, at, href, { plain = true } = {}) {
 // colour as written the first time (#E4E7EE and #e4e7ee are one colour; #fff and #ffffff are too).
 const COLOUR = /#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|\b(?:rgba?|hsla?)\([^()]*\)/gi;
 const sameColour = (c) => { const h = c.toLowerCase().replace(/\s+/g, ""); return /^#[0-9a-f]{3,4}$/.test(h) ? "#" + [...h.slice(1)].map((x) => x + x).join("") : h; };
+// A colour written as a var()'s fallback (var(--accent, #2f6bff)) isn't what shows while the design system or a tweak
+// sets that name: it is left out of the colours, and a colour changed everywhere leaves it as it is.
+function outsideVars(st, fn, keep = true) {
+  let out = "", i = 0;
+  for (const m of st.matchAll(/var\(/gi)) {
+    if (m.index < i) continue;
+    let d = 0, j = m.index + 3;
+    for (; j < st.length; j++) { if (st[j] === "(") d++; else if (st[j] === ")" && --d === 0) break; }
+    out += fn(st.slice(i, m.index)) + (keep ? st.slice(m.index, j + 1) : " ");
+    i = j + 1;
+  }
+  return out + fn(st.slice(i));
+}
 function eachStyled(text, fn) {
   const root = B.parse(text);
   const walk = (n, path) => B.kids(n).forEach((k, i) => { const p = path.concat(i), st = B.attrOf(k, "style"); if (st) fn(k, p, st); walk(k, p); });
@@ -165,14 +178,14 @@ function eachStyled(text, fn) {
 }
 export function coloursOf(text) {
   const seen = new Map();
-  eachStyled(text, (n, p, st) => { for (const m of st.match(COLOUR) || []) { const k = sameColour(m), o = seen.get(k); if (o) o.n++; else seen.set(k, { colour: m, n: 1 }); } });
+  eachStyled(text, (n, p, st) => { for (const m of outsideVars(st, (x) => x, false).match(COLOUR) || []) { const k = sameColour(m), o = seen.get(k); if (o) o.n++; else seen.set(k, { colour: m, n: 1 }); } });
   return [...seen.values()].sort((a, b) => b.n - a.n);
 }
 // One colour for another in every element's style, as one change of the file: {edits, select: undefined}.
 export function recolour(text, from, to) {
   const want = sameColour(from), edits = [];
   eachStyled(text, (n, path, st) => {
-    const next = st.replace(COLOUR, (m) => (sameColour(m) === want ? to : m));
+    const next = outsideVars(st, (x) => x.replace(COLOUR, (m) => (sameColour(m) === want ? to : m)));
     if (next !== st) edits.push({ path, tag: n.tag, attrs: { style: next } });
   });
   return { edits };

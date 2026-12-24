@@ -179,7 +179,7 @@
     for (var i = 0; i < as.length && out.length < 200; i++) {
       var href = as[i].getAttribute("href") || "";
       if (!/^#play-.|\.dc\.html(?:[?#].*)?$|^#[^#\s]+$/.test(href) || /^#slide-/.test(href)) continue;
-      var r = as[i].getBoundingClientRect(), inner = as[i].querySelectorAll("img, svg, div, span, button");
+      var r = as[i].getBoundingClientRect(), inner = as[i].querySelectorAll("*");
       var x0 = r.width ? r.left : Infinity, y0 = r.width ? r.top : Infinity, x1 = r.width ? r.right : -Infinity, y1 = r.width ? r.bottom : -Infinity;
       for (var j = 0; j < inner.length && j < 20; j++) { var q = inner[j].getBoundingClientRect(); if (q.width && q.height) { x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom); } }
       var path = pathOf(as[i]);
