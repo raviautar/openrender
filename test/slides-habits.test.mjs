@@ -146,3 +146,45 @@ test("another layout for a slide with words: heading, words and picture to their
   assert.match(relayout(own, "title"), /<h1 class="t-display" data-oa-placeholder="Presentation title">Title<\/h1>[\s\S]*<div style="display:grid"><p>Kept whole<\/p><\/div>/);
   assert.deepEqual(words(relayout(t, "blank")), words(t));
 });
+
+test("a chart's series follow the deck's colours: new ones and a new Look; picked colours stay; an old chart keeps its own until then", async () => {
+  const { deckColours, seriesColours, PALETTE } = await import("../viewer/chart-draw.js");
+  const { chartHtml } = await import("../viewer/slide-chart.js");
+  const { drawCharts, chartTags } = await import("../viewer/chart-from.js");
+  const fs = await import("node:fs");
+  assert.deepEqual(deckColours("#3d6df2"), PALETTE, "a deck in the first look: as before");
+  assert.equal(deckColours("#B4532A")[0], "#b4532a");
+  assert.equal(deckColours("#b4532a").length, PALETTE.length);
+  const paper = { ...chartLook(withLook(themeCss(), LOOKS.find((l) => l.id === "paper")), "#fbf8f2"), slideW: 1920 };
+  assert.equal(paper.accent, "#b4532a");
+  const spec = { type: "column", title: "Walkers", labels: ["2016", "2026"], series: [{ name: "Walkers", values: [40, 640] }] };
+  assert.equal(seriesColours(spec, paper), null, "a chart from before: ours");
+  assert.deepEqual(seriesColours({ ...spec, colours: ["#123456"] }, paper), ["#123456"]);
+  assert.match(chartHtml({ ...spec, deck: true }, { x: 0, y: 0, w: 900, h: 500 }, paper), /#b4532a/);
+  assert.doesNotMatch(chartHtml(spec, { x: 0, y: 0, w: 900, h: 500 }, paper), /#b4532a/);
+  assert.doesNotMatch(chartHtml({ ...spec, deck: true, colours: ["#123456"] }, { x: 0, y: 0, w: 900, h: 500 }, paper), /#b4532a/, "picked by hand: stays");
+  // an agent's new chart (an empty tag drawn): it follows the deck
+  const drawn = await drawCharts(`<svg width="1600" height="700" data-oa-chart='${JSON.stringify(spec)}'></svg>`, { look: paper });
+  assert.equal(chartTags(drawn.html)[0].spec.deck, true);
+  assert.match(drawn.html, /#b4532a/);
+  // a new Look: an old chart takes it from then on, one with its own colours keeps them
+  const old = drawTag('width="1600" height="700"', spec, {}), own = drawTag('width="1600" height="700"', { ...spec, colours: ["#123456"] }, {});
+  const looked = chartsInLook(old + own, paper);
+  assert.equal(chartTags(looked)[0].spec.deck, true);
+  assert.match(looked.slice(0, chartTags(looked)[0].end), /#b4532a/);
+  assert.match(looked.slice(chartTags(looked)[1].at), /#123456/);
+  assert.equal(chartTags(looked)[1].spec.deck, undefined);
+  // PowerPoint out reads the same colours in the slide's frame
+  const measure = fs.readFileSync(new URL("../viewer/measure.js", import.meta.url), "utf8");
+  assert.deepEqual(JSON.parse(/var CHART_PALETTE = (\[[^\]]*\])/.exec(measure)[1].replace(/\s+/g, "")), PALETTE);
+});
+
+test("a link on a slide takes the deck's accent, unless it has a colour of its own: new decks, and an old one with a new Look", () => {
+  const rule = /body\.slide a:not\(\[style\*="color"\]\):not\(\[style\*="color"\] a\) \{ color: var\(--accent\); \}/;
+  assert.match(themeCss(), rule);
+  const old = themeCss().replace(rule, "");
+  assert.doesNotMatch(old, rule);
+  const once = withLook(old, LOOKS[2]);
+  assert.match(once, rule);
+  assert.equal((withLook(once, LOOKS[3]).match(/body\.slide a:not/g) || []).length, 1);
+});

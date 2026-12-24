@@ -165,6 +165,8 @@ div.oa-image { display: grid; place-items: center; }
 [data-oa-shape="arrow-up"] { clip-path: polygon(30% 100%, 30% 38%, 0 38%, 50% 0, 100% 38%, 70% 38%, 70% 100%); }
 [data-oa-shape="arrow-down"] { clip-path: polygon(30% 0, 30% 62%, 0 62%, 50% 100%, 100% 62%, 70% 62%, 70% 0); }
 [data-oa-shape="line"] { background: var(--ink); }
+/* a link: the deck's accent, unless it or the words it is in have a colour of their own */
+body.slide a:not([style*="color"]):not([style*="color"] a) { color: var(--accent); }
 [data-oa-shape="arrow"] { background: var(--ink); clip-path: polygon(0 40%, 88% 40%, 88% 0, 100% 50%, 88% 100%, 88% 60%, 0 60%); }
 
 /* placeholders: grey words while empty; hidden when presenting and in exports */

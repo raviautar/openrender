@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Decks: a new chart's series take the deck's colours (its accent first), on the slide and in PowerPoint, and a new Look gives them its colours; colours picked for a chart stay, and charts made before keep theirs until a new Look. A link takes the deck's accent unless it or its words have a colour of their own (new decks, and an older one with a new Look).
 - Decks: ⌘Z right after a new slide takes it back in one press (its heading was waiting for typing and took the key). A slide with words can get another layout (Properties, Slide, Layout): its heading, words and picture go to their places in the new one, keeping their marks and looks, and what has no place stays on the slide; one Undo. The layouts under a new slide still change only an empty one.
 - Sheets: comparing two versions of very different length (50,000 rows against 100,000, or past 130,000 rows) takes under a second instead of freezing the page or failing.
 - Sheets: an older version of a big sheet is worked out once and kept (48 MB at most), so opening it again, or in three tabs at once, no longer holds up everyone else on the server.

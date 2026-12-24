@@ -1522,7 +1522,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       // The numbers first: Cancel leaves nothing on the slide.
       const w = Math.min(1200, Math.max(480, r?.w || 1100)), h = Math.min(S.h - 40, Math.max(300, r?.h || Math.round(w * 0.55)));
       const p = pos(w, h, true);
-      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, done: (spec) => addToSlide(file, chartHtml(spec, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart") }));
+      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, done: (spec) => addToSlide(file, chartHtml({ ...spec, deck: true }, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart") }));
       return;
     }
     if (tool === "text") {
@@ -1560,7 +1560,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const box = { x: num("left") || 0, y: num("top") || 0, w: num("width") || (r ? r.w / z : 960), h: num("height") || (r ? r.h / z : 540) };
     const look = await chartLook();
     const was = attrs["data-oa-chart"];
-    openChartEditor({ type: now.type, title: now.title, rows: now.rows, look, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }) });
+    openChartEditor({ type: now.type, title: now.title, rows: now.rows, look, keep: { ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }) });
   }
   // As the slide's last element: on top of the others. replace: {path, is(node)}, in the place of that element while it
   // is still the one there (the picture took a while to arrive, and the slide may have changed).

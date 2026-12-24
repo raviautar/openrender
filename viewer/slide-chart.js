@@ -7,7 +7,7 @@
 // chartSpec(rows, {type, title}) -> what data-oa-chart holds; chartHtml(spec, box, look) -> the <svg>; specOf(attr) reads
 // it back. Runs in Node and in the browser; only openChartEditor needs a page.
 
-import { chartSvg } from "./chart-draw.js";
+import { chartSvg, seriesColours } from "./chart-draw.js";
 import { chartNumbers } from "./doc-art.js";
 
 export const SLIDE_CHART_KINDS = [["bar", "Bar"], ["column", "Bars across"], ["stacked", "Stacked bar"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
@@ -60,7 +60,7 @@ export function chartHtml(spec, box, look = {}) {
   const k = Math.max(1, (look.slideW || 1920) / 720);
   const w = Math.round(Math.max(120, box.w)), h = Math.round(Math.max(80, box.h));
   const d = { labels: spec.labels, series: spec.series, unit: spec.unit || "" };
-  const inner = chartSvg({ type: spec.type, title: spec.title, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif" });
+  const inner = chartSvg({ type: spec.type, title: spec.title, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
   const style = `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; width: ${w}px; height: ${h}px`;
   return inner.replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, (m, a) => `<svg ${a}role="img" aria-label="${esc(alt(spec))}" data-oa-chart="${esc(JSON.stringify(spec))}" style="${style}"`);
 }
@@ -71,15 +71,17 @@ export function lookOf(css, bg) {
   const dark = /^#[0-9a-f]{6}$/i.test(bg || "") && (() => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 110; })();
   const hex = (s) => (/^#[0-9a-f]{3,8}$/i.test(s || "") ? s : null);
   // bg: what the chart sits on, for the editor's preview
-  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg }
-    : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined, bg: hex(bg) || hex(v("bg")) || "#ffffff" };
+  // (accent: a chart that follows the deck draws its first series in it)
+  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg, accent: hex(v("accent")) || undefined }
+    : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined, bg: hex(bg) || hex(v("bg")) || "#ffffff", accent: hex(v("accent")) || undefined };
 }
 
 // ---------- the editor (a page only)
 
 // The editor, over the page: kind, title and the table, with the chart drawn as it is typed. done(spec) when Done is
 // pressed with numbers in it; nothing when it is put away.
-export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, look = {}, done }) {
+// keep: what the chart keeps of its own (a new one follows the deck's colours), so the preview is drawn as it will be.
+export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, look = {}, keep = { deck: true }, done }) {
   const dlg = document.createElement("dialog");
   dlg.className = "oa-dialog chart-edit";
   dlg.setAttribute("aria-label", "Chart");
@@ -110,7 +112,7 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
   function drawLook() {
     const spec = chartSpec(R, { type: kind, title: ti.value });
     say.textContent = spec ? "" : "Type a number in it to see the chart.";
-    look_.innerHTML = spec ? chartHtml(spec, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
+    look_.innerHTML = spec ? chartHtml({ ...spec, ...keep }, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
     $('[data-a="done"]').disabled = !spec;
   }
   grid.addEventListener("input", (e) => { const t = e.target; R[+t.dataset.r][+t.dataset.c] = t.value; drawLook(); });

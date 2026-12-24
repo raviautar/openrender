@@ -222,8 +222,17 @@
     if (!c.series.every(function (s) { return s && Array.isArray(s.values) && s.values.every(function (v) { return v == null || typeof v === "number" && isFinite(v); }); })) return null;
     // (a line over bars that are each other's shares: not made as a PowerPoint chart)
     if (c.stacked === "percent" && c.series.some(function (s) { return s.line && !s.hidden; })) return null;
+    // A chart that follows the deck (deck: its colours from the deck's accent, chart-draw.js deckColours): those colours,
+    // so PowerPoint draws it as the slide does.
+    if (c.deck && !(Array.isArray(c.colours) && c.colours.length)) {
+      var acc = String(getComputedStyle(document.documentElement).getPropertyValue("--accent") || "").trim().toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(acc)) c.colours = [acc].concat(CHART_PALETTE.slice(1).filter(function (x) { return x !== acc; }));
+    }
     return c;
   }
+  // chart-draw.js PALETTE (test/slides-habits.test.mjs checks they are the same)
+  var CHART_PALETTE = ["#3d6df2", "#f08c3a", "#1fa67a", "#9b5de5", "#e5484d", "#14a3b8", "#c99a12", "#7c8aa5",
+    "#5a9bd0", "#a5520e", "#7ba428", "#d16ba5", "#8f2438", "#0b6e68", "#8a6a4a", "#5b4a9c"];
 
   // Words, or a whole element, that PowerPoint would not show as they are here.
   function odd(cs) {

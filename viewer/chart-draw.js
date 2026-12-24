@@ -5,6 +5,14 @@
 
 export const PALETTE = ["#3d6df2", "#f08c3a", "#1fa67a", "#9b5de5", "#e5484d", "#14a3b8", "#c99a12", "#7c8aa5",
   "#5a9bd0", "#a5520e", "#7ba428", "#d16ba5", "#8f2438", "#0b6e68", "#8a6a4a", "#5b4a9c"];
+// A deck's colours for a chart's series: its accent first, then ours (a deck in our first look gets PALETTE as it was).
+export function deckColours(accent) {
+  const a = /^#[0-9a-f]{6}$/i.test(String(accent || "").trim()) ? String(accent).trim().toLowerCase() : null;
+  return a ? [a, ...PALETTE.slice(1).filter((c) => c !== a)] : PALETTE.slice();
+}
+// The colours a chart's series are drawn in: its own (somebody picked them), the deck's when it follows the deck (deck:
+// a slide's chart made since charts follow the deck's look, or drawn again in a new look), else ours as they were.
+export const seriesColours = (spec, look = {}) => (Array.isArray(spec?.colours) && spec.colours.length ? spec.colours : spec?.deck && look?.accent ? deckColours(look.accent) : null);
 // How the lines of a line chart are drawn when chart.dashes asks for it, so that they differ by more than their colour.
 export const DASHES = ["", "7 4", "2 3.5", "11 4 2 4"];
 export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter", donut: "Donut", combo: "Bars and a line", waterfall: "Waterfall", histogram: "Histogram", radar: "Radar" };
