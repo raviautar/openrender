@@ -145,6 +145,7 @@ test("a picture, a font or a data file goes in by its path, and nothing else of 
   const shown = await T.run("read_file", { id: d.id, path: "assets/a.png" });
   assert.deepEqual([shown[0].type, shown[0].data], ["image", png.toString("base64")]);
   await refused("write_file", { id: d.id, path: "assets/k.txt", from: put("id_rsa", "secret") }, /takes a picture, a font/);
+  await refused("write_file", { id: d.id, path: "assets/app.js", from: put("app.js", "go()") }, /not app\.js: a text file goes in as its text, in content/);
   fs.mkdirSync(path.join(dir, ".ssh")); fs.writeFileSync(path.join(dir, ".ssh", "k.png"), "secret");
   await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, ".ssh", "k.png") }, /hidden/);
   // A picture look_at gave the agent, kept by its client in a hidden folder of its own: those bytes, and only those, go in.
