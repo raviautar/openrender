@@ -1241,7 +1241,7 @@ export function initInspect(D, { readOnly = false } = {}) {
       if (!live && !I.active) D.pinFrame(null, false);
       const b = D.canvas.boards[file], r = info?.rect;
       if (!r || (b && r.w * r.h >= b.w * b.h * 0.6)) return null;
-      const words = String(info.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      const words = String((info.tag === "img" ? info.attrs?.alt : info.text) || "").replace(/\s+/g, " ").trim().slice(0, 300);      // a picture: its alt
       if (!words) return null;
       // Only words that are found again right there (findWords): a row of two parts reads as their words run together,
       // and would be found as one of them, elsewhere.

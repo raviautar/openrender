@@ -17,6 +17,8 @@ const page = (body) => `<!doctype html><html><head><meta charset="utf-8"><script
 const h1 = (top, words) => `<h1 style="position: absolute; left: 30px; top: ${top}px; margin: 0; font-size: 40px">${words}</h1>`;
 
 // a row of two parts, the point between them: words that can't be found again where they are
+// a picture with what it shows said, at a height, so wide
+const pic = (top, w = 300) => `<img alt="Garden at dawn" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='150'%3E%3Crect width='300' height='150' fill='%23cde'/%3E%3C/svg%3E" style="position: absolute; left: 30px; top: ${top}px; width: ${w}px; height: ${w / 2}px">`;
 const ROW = `<div style="position: absolute; left: 30px; top: 500px; width: 330px; display: flex; justify-content: space-between"><span>Sat</span><span>Harvest radishes</span></div>`;
 
 test("an old comment takes the words at its point when that is sure, follows them, and otherwise stays", { skip, timeout: 120000 }, async () => {
@@ -31,6 +33,7 @@ test("an old comment takes the words at its point when that is sure, follows the
       { op: "board.add", file: "a.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "Same" }, html: page(h1(100, "Welcome") + ROW) },
       { op: "board.add", file: "c.dc.html", entry: { x: 470, y: 0, w: 390, h: 844, title: "Changed" }, html: page(h1(100, "Plans")) },
       { op: "board.add", file: "e.dc.html", entry: { x: 940, y: 0, w: 390, h: 844, title: "Kept" }, html: page(h1(100, "Pricing")) },
+      { op: "board.add", file: "p.dc.html", entry: { x: 1410, y: 0, w: 390, h: 844, title: "Picture" }, html: page(pic(200)) },
     ] });
     await wait(50);
     // comments as a copy of OpenRender from before words made them: x, y and the element in words
@@ -40,6 +43,7 @@ test("an old comment takes the words at its point when that is sure, follows the
     const row = await say("a.dc.html", 100, 512, 'Text "SatHarvest radishes"', "harvest days apart");
     const other = await say("c.dc.html", 60, 120, 'Heading "Plans"', "rename");
     const kept = await say("e.dc.html", 60, 120, 'Heading "Pricing"', "bolder");
+    const onPic = await say("p.dc.html", 60, 260, 'Image "Garden at dawn"', "real people here");
     await wait(50);
     // written since: on c another heading sits at the point now; on e the same one, with something added below it
     await put("c.dc.html", page(h1(100, "Prices for teams")));
@@ -53,6 +57,7 @@ test("an old comment takes the words at its point when that is sure, follows the
     const until = async (fn, what, ms = 15000) => { const t = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error(`waited too long: ${what}`); await wait(100); } };
     await until(async () => (await anchors())[on.id].words === "Welcome", "the words under the comment on an unchanged board");
     await until(async () => (await anchors())[kept.id].words === "Pricing", "the words of the element it named, still there");
+    await until(async () => (await anchors())[onPic.id].words === "Garden at dawn", "a picture: its words are what it shows, said (alt)");
     await wait(1500);
     const a = await anchors();
     assert.equal(a[nothing.id].words, undefined, "a point on nothing stays as it is");
@@ -66,6 +71,10 @@ test("an old comment takes the words at its point when that is sure, follows the
     assert.ok(y0 != null, "its pin is drawn");
     await put("a.dc.html", page(h1(300, "Welcome")), true);
     await until(async () => Math.abs((await pinTop(on.id)) - (y0 + 200 * 0.7)) < 3, "the pin down with its words");
+    // a picture made smaller and moved down: its pin goes with it
+    const p0 = await pinTop(onPic.id);
+    await put("p.dc.html", page(pic(400, 120)), true);
+    await until(async () => Math.abs((await pinTop(onPic.id)) - (p0 + 200 * 0.7)) < 3, "the pin down with its picture");
   } finally {
     b.close();
     await s.stop();
