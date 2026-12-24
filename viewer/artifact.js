@@ -908,6 +908,7 @@ function onEvent(evt) {
   }
   // a version named or its name taken off (a doc's Version history)
   if (evt.type === "versions") { design?.onVersions?.(evt); return; }
+  if (evt.type === "sheet-back") { design?.onBack?.(evt); return; }
   if (evt.type === "renamed" && evt.title) {
     A.title = evt.title;
     if ($("#title-input").hidden) renderBar();

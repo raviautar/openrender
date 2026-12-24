@@ -38,7 +38,7 @@
 /plugin install openrender@openrender
 ```
 
-That adds OpenRender's MCP server and its skills. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running. That OpenRender stops when Claude Code does, and its links with it; to keep them open, run `node server.mjs` from a clone.
+That adds OpenRender's MCP server and its skills, and two hooks: once a Claude session has used OpenRender, they tell the OpenRender on your computer when you send that session a message and when it stops, so its pages show it at work at once. Only that a session is at work, nothing of what you type, and only to your own computer; `OPENRENDER_AT_WORK=off` in the environment you start Claude Code from turns them off. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running. That OpenRender stops when Claude Code does, and its links with it; to keep them open, run `node server.mjs` from a clone.
 
 **From a clone**
 
