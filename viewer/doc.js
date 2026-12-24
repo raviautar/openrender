@@ -188,13 +188,15 @@ export async function startDoc(A, ctx) {
       const sel = getSelection();
       if (!sel.rangeCount || !sel.isCollapsed || !stage.contains(sel.anchorNode)) return;
       const dock = document.querySelector(".doc-dock");
-      if (!dock || !dock.getClientRects().length) return;
       const r = sel.getRangeAt(0);
       let rect = r.getClientRects()[0] || r.getBoundingClientRect();
       if (!rect || (!rect.height && !rect.top)) { const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement; rect = el?.getBoundingClientRect(); }
       if (!rect) return;
-      const top = dock.getBoundingClientRect().top - 16;
-      if (rect.bottom > top && rect.top < innerHeight) stage.scrollTop += rect.bottom - top;
+      // The lowest a line may sit: above the dock when it shows, and above what can be seen (a phone's keyboard takes the
+      // bottom of the screen). A new line from Return that lands under the edge comes up too, before its first word.
+      const vv = window.visualViewport, seen = vv ? vv.offsetTop + vv.height : innerHeight;
+      const top = Math.min(dock?.getClientRects().length ? dock.getBoundingClientRect().top : Infinity, seen) - 16;
+      if (rect.bottom > top && rect.top < seen + 200) stage.scrollTop += rect.bottom - top;
     }, 0);
   }
 

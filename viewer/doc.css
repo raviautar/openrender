@@ -276,12 +276,13 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc 
 .tbl-wrap.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
 .tbl-wrap.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .blk.full .tbl-wrap { width: min(1100px, calc(100vw - 160px)); margin-left: 50%; transform: translateX(-50%); }
-/* Columns size to their words: a word or a number never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the
-   page scrolls sideways in its own box. While a cell is being written in, the columns hold still (.held, set by the editor). */
+/* Columns size to their words (widths set by the editor from the words, so a reload shows the same): a word or a number
+   never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the page scrolls sideways in its own box. While a cell
+   is being written in, the columns hold still. */
 .doc-blocks table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 14px; }
+.doc-blocks table:has(> colgroup) { table-layout: fixed; }
 .doc-blocks th, .doc-blocks td { border: 1px solid var(--line); padding: 0; vertical-align: top; text-align: left; }
 .doc-blocks .cell { word-break: normal; overflow-wrap: break-word; min-width: 30px; }
-.doc-blocks table.held { table-layout: fixed; }
 .doc-blocks th { background: var(--surface-2); font-weight: 500; color: var(--muted); }
 .doc-blocks table.borders-rows th, .doc-blocks table.borders-rows td { border-width: 0 0 1px; }
 .doc-blocks table.borders-none th, .doc-blocks table.borders-none td { border: 0; }

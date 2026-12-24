@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs, minutes taken live: on a phone a new line from Return stays above the keyboard and the bottom bar before its first word; "[ ] " or "- [ ] " typed at the start of a to-do is taken as its mark (and "[x] " ticks it); a web address pasted into a table cell is a link; Cmd+Down and Cmd+Up in a cell go to the doc's end and start; a table's columns take widths from their words, hold still while a cell is typed in and are the same after a reload; a space typed at the end of bold (italic, underlined, struck) words ends the style.
 - Docs: Cmd+Shift+Up and Down (Ctrl+Shift elsewhere) move the line or block one place up or down, a list item with its own items, a table's row within the table; the block menu has Move up and Move down. Side by side lists a related doc once, not twice.
 - Docs, writing fast: a click (or a tap) on the page under a doc's last line puts the caret at its end, on a new line when a table, picture or rule ends it; a key typed with nothing focused goes in there too, and Down from a table's last row at the end gives a line after it. A reopened doc that ended in a table lost what was typed under it, or added it to the table. A new row from Return or the + strip is written from its first cell, and on a phone the + strip under a table is always in sight.
 - Docs to Word: comments brought in from Word go back under the names of who wrote them there (not "You"), resolved comments go too, marked done as Word marks them, and a Word file on A4 keeps A4 in the doc's Word file and its print (it was Letter).

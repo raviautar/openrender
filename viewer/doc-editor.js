@@ -316,7 +316,7 @@ export function createEditor(root, opts = {}) {
           const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
           return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
         }).join("")}</tr>`).join("");
-        el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
+        el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}">${colsHtml(b, n)}<tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
         if (!E.readOnly) nameCells(el, b);
         { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
@@ -1030,7 +1030,8 @@ export function createEditor(root, opts = {}) {
     const before = textOf(b).slice(0, off);
     for (const [re, type, extra] of SHORTCUTS) {
       if (!re.test(before)) continue;
-      if (b.type !== "p" && !(type === "check" && b.type === "bullet")) return false;
+      // A list line takes another list's mark too: "[ ] " or "- [ ] " typed in a to-do (minutes, from habit) is absorbed
+      if (b.type !== "p" && !(LIST_TYPES.includes(b.type) && LIST_TYPES.includes(type))) return false;
       const rest = sliceRuns(b.inl, off);
       const i = indexOf(b.id);
       remember(true);
@@ -1338,6 +1339,7 @@ export function createEditor(root, opts = {}) {
       b.inl = readRuns(tx);
       const n = e.inputType === "insertText" && e.data ? e.data.length : 0;
       if (n && applyPending(b, sel.a.off - n, sel.a.off)) { dirty(b); draw(b); caret(b.id, sel.a.off); }
+      else if (n === 1 && /\s/.test(e.data) && endsStyle(b, sel.a.off)) { dirty(b); draw(b); caret(b.id, sel.a.off); }
       tx.classList.toggle("empty", !textOf(b).length);
       if (!tx.lastChild || tx.lastChild.nodeName !== "BR" && /\n$/.test(textOf(b))) tx.append(document.createElement("br"));
     } else return;
@@ -1389,6 +1391,14 @@ export function createEditor(root, opts = {}) {
       const b = s && byId(s.a.bid);
       if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
       if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !isOpen(b)); return; }
+    }
+    // Cmd+Down and Cmd+Up in a table's cell: the doc's end and start, as elsewhere in the doc (a cell kept them to itself).
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && getSel()?.a.cell) {
+      e.preventDefault();
+      if (e.key === "ArrowDown") { if (opts.suggesting?.()) { const l = E.blocks[E.blocks.length - 1]; if (isText(l)) caret(l.id, textOf(l).length); } else toEnd(); }
+      else { const f = E.blocks.find((x) => isText(x) || x.type === "code"); if (f) caret(f.id, 0); }
+      (getSel() && E.els.get(getSel().a.bid))?.scrollIntoView({ block: "nearest" });
+      return;
     }
     // Cmd+Shift+Up or Down (Ctrl+Shift elsewhere): the line or block one place up or down; in a table, the row.
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey) {
@@ -1564,26 +1574,42 @@ export function createEditor(root, opts = {}) {
     }
   });
 
-  // While a cell is being written in, its table's columns hold the widths they had; they size to the words again after.
-  root.addEventListener("focusin", (e) => {
-    const table = e.target.closest?.(".cell")?.closest("table");
-    if (!table || table.classList.contains("held")) return;
-    const first = table.rows[0];
-    if (!first) return;
-    const ws = [...first.cells].map((c) => c.getBoundingClientRect().width);
-    const cg = document.createElement("colgroup");
-    cg.innerHTML = ws.map((w) => `<col style="width:${w}px">`).join("");
-    table.prepend(cg);
-    table.style.width = table.getBoundingClientRect().width + "px";
-    table.classList.add("held");
-  });
-  root.addEventListener("focusout", (e) => {
-    const table = e.target.closest?.(".cell")?.closest("table");
-    if (!table || (e.relatedTarget && table.contains(e.relatedTarget))) return;
-    table.querySelector(":scope > colgroup")?.remove();
-    table.style.width = "";
-    table.classList.remove("held");
-  });
+  // A table's column widths, from its words alone (not from how the browser happened to lay it out), so they are the
+  // same after a reload: each column as wide as its longest cell up to about 36 letters, never narrower than its
+  // longest word (on a page some 84 letters wide). A table whose words can't fit sizes itself and scrolls, as before.
+  // While the caret is in the table they hold still; they are worked out again when it leaves.
+  const heldCols = new Map();          // table block id -> the widths it shows ("" when it sizes itself)
+  const PAGE_CH = 84;
+  function colWidths(b, n) {
+    const want = [], least = [];
+    for (let c = 0; c < n; c++) {
+      let long = 0, w = 0;
+      for (const row of b.rows) { const t = plainRuns(row[c] || []); long = Math.max(long, t.length); for (const x of t.split(/\s+/)) w = Math.max(w, x.length); }
+      least.push(Math.min(w, 24) + 3); want.push(Math.max(Math.min(long, 36), Math.min(w, 24), 3));
+    }
+    if (least.reduce((a, x) => a + x, 0) > PAGE_CH) return "";
+    const sum = want.reduce((a, x) => a + x, 0);
+    let pct = want.map((x, c) => Math.max(100 * x / sum, 100 * least[c] / PAGE_CH));
+    const tot = pct.reduce((a, x) => a + x, 0);
+    pct = pct.map((x) => (100 * x / tot).toFixed(2) + "%");
+    return pct.join(" ");
+  }
+  function colsHtml(b, n) {
+    const inIt = !E.still && E.lastSel?.a.bid === b.id && E.lastSel.a.cell && heldCols.has(b.id);
+    const ws = inIt ? heldCols.get(b.id) : colWidths(b, n);
+    if (!E.still) heldCols.set(b.id, ws);
+    return ws ? `<colgroup>${ws.split(" ").map((w) => `<col style="width:${w}">`).join("")}</colgroup>` : "";
+  }
+  // The caret has left a table: its widths follow its words again.
+  let tableAt = null;
+  function leftTable(s) {
+    const now = s?.a.cell ? s.a.bid : null;
+    if (now === tableAt) return;
+    const was = tableAt; tableAt = now;
+    const b = was && byId(was);
+    if (!b || b.type !== "table" || !E.els.get(b.id)) return;
+    if (colWidths(b, Math.max(1, ...b.rows.map((r) => r.length))) !== heldCols.get(b.id)) draw(b);
+  }
 
   function replaceAtom(b, atomEl, next) {
     if (held("change it")) return;
@@ -1654,6 +1680,16 @@ export function createEditor(root, opts = {}) {
     E.pending = { bid: b.id, off, marks: { ...marks, [k]: now ? null : value } };
     refocus(sel);
     opts.onPending?.(E.pending);
+  }
+  // A space typed at the end of bold (italic, underlined, struck) words, where the words after aren't: the style ends
+  // there, the space and the words typed next are plain ("Ada Brook" made bold, End, " and Lars"). Cmd+B at the caret
+  // first keeps it going (applyPending).
+  function endsStyle(b, off) {
+    const ks = ["b", "i", "u", "s"].filter((k) => off >= 2 && hasMark(b.inl, off - 2, off - 1, k) && !(off < textOf(b).length && hasMark(b.inl, off, off + 1, k)));
+    if (!ks.length) return false;
+    for (const k of ks) b.inl = markRuns(b.inl, off - 1, off, k, null);
+    E.pending = { bid: b.id, off, marks: Object.fromEntries(ks.map((k) => [k, null])) };
+    return true;
   }
   // Typed words take the marks set for them at the caret.
   function applyPending(b, from, to) {
@@ -1923,6 +1959,12 @@ export function createEditor(root, opts = {}) {
     if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
+    // A web address alone into a table's cell: a link there too (over words picked in the cell, it links them).
+    const url0 = plain.trim();
+    if (sel.a.cell && /^https?:\/\/[^\s<>"]+$/i.test(url0) && sel.a.bid === sel.f.bid && String(sel.a.cell) === String(sel.f.cell)) {
+      if (!sel.collapsed) { setMark("link", url0, sel); setSel(sel.f); } else insertInline([{ text: url0, link: url0 }]);
+      return;
+    }
     if (sel.a.cell || b.type === "code") {
       remember(true);
       if (!sel.collapsed) deleteSelection(trimSel(sel)?.sel || sel);
@@ -2281,6 +2323,7 @@ export function createEditor(root, opts = {}) {
   document.addEventListener("selectionchange", () => {
     const s = getSel();
     if (s) E.lastSel = { a: s.a, f: s.f };
+    if (s) leftTable(s);
     if (E.pending && !(s && s.collapsed && s.a.bid === E.pending.bid && s.a.off === E.pending.off)) E.pending = null;
     opts.onSelection?.(s);
   });
