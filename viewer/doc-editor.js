@@ -1973,6 +1973,12 @@ export function createEditor(root, opts = {}) {
       if (!sel.collapsed) { setMark("link", url0, sel); setSel(sel.f); } else insertInline([{ text: url0, link: url0 }]);
       return;
     }
+    // A grid (cells copied from a sheet or a table, or a web page's table) into a table's cell: a cell each, from that
+    // cell on, with rows and columns put in where it runs past the table, as one Undo step.
+    if (sel.a.cell && b.type === "table") {
+      const grid = gridOf(cd.getData("text/html"), plain);
+      if (grid) { pasteGrid(b, sel, grid); return; }
+    }
     if (sel.a.cell || b.type === "code") {
       remember(true);
       if (!sel.collapsed) deleteSelection(trimSel(sel)?.sel || sel);
@@ -1994,6 +2000,19 @@ export function createEditor(root, opts = {}) {
     if (!md?.length) return;
     pasteMarkdown(md, sel);
   });
+
+  function pasteGrid(b, sel, grid) {
+    const r0 = Math.min(sel.a.cell[0], sel.f.cell?.[0] ?? sel.a.cell[0]), c0 = Math.min(sel.a.cell[1], sel.f.cell?.[1] ?? sel.a.cell[1]);
+    const w = Math.max(...grid.map((r) => r.length));
+    updateBlock(b.id, () => {
+      while (b.rows[0].length < c0 + w) { for (const row of b.rows) row.push([]); b.aligns?.push(""); }
+      while (b.rows.length < r0 + grid.length) b.rows.push(b.rows[0].map(() => []));
+      grid.forEach((row, i) => row.forEach((runs, k) => { b.rows[r0 + i][c0 + k] = runs.map((x) => ({ ...x })); }));
+    });
+    const r = r0 + grid.length - 1, c = c0 + grid[grid.length - 1].length - 1;
+    caret(b.id, plainRuns(b.rows[r][c]).length, [r, c]);
+    say(`${grid.length * w} cells pasted`);
+  }
 
   // md: Markdown, or the blocks themselves.
   function pasteMarkdown(md, sel = getSel()) {
@@ -2154,8 +2173,8 @@ export function createEditor(root, opts = {}) {
     if (i < 0) return false;
     const sel = getSel(), off = sel && sel.a.bid === id ? sel.a.off : 0;
     if (b.type === "table" && cell) {
-      const [r, c] = cell, to = r + dir;
-      if (r < 1 || to < 1 || to >= b.rows.length) return false;          // (the header row stays on top)
+      const [r, c] = cell, to = r + dir, top = b.header === false ? 0 : 1;
+      if (r < top || to < top || to >= b.rows.length) return false;          // (a header row stays on top; with the header off, any row moves)
       updateBlock(id, () => { const [row] = b.rows.splice(r, 1); b.rows.splice(to, 0, row); });
       caret(id, off, [to, c]);
       return true;
@@ -2265,7 +2284,16 @@ export function createEditor(root, opts = {}) {
         // A row put in above the caret's moves it down with its row.
         let [r, c] = p.cell;
         const key = (row) => JSON.stringify(row || null);
-        if (key(b.rows[r]) !== key(rowsWere?.[r])) { const at = b.rows.findIndex((row) => key(row) === key(rowsWere?.[r])); if (at >= 0) r = at; }
+        if (key(b.rows[r]) !== key(rowsWere?.[r])) {
+          const at = b.rows.findIndex((row) => key(row) === key(rowsWere?.[r]));
+          if (at >= 0) r = at;
+          // Its row was taken out (the rows after it moved up): the end of the same cell in the row above, as a line
+          // that went leaves the caret at the end of the one above, so the next key doesn't go into another row.
+          else if (rowsWere && b.rows.length < rowsWere.length && r > 0 && key(b.rows[r]) === key(rowsWere[r + 1])) {
+            r -= 1; c = Math.min(c, b.rows[r].length - 1);
+            return { bid: b.id, off: (cellText(b, [r, c]) || "").length, cell: [r, c] };
+          }
+        }
         r = Math.min(r, b.rows.length - 1); c = Math.min(c, b.rows[r].length - 1);
         return { bid: b.id, off: mapOffset(before.get(p.bid + p.cell), cellText(b, [r, c]) || "", p.off), cell: [r, c] };
       }
@@ -2373,6 +2401,17 @@ export function createEditor(root, opts = {}) {
   }
 
   return api;
+}
+
+// The cells of what was copied, when it is a grid of at least two: a table in its HTML, else lines of tab-separated cells.
+export function gridOf(html, plain) {
+  if (html && /<table[\s>]/i.test(html)) {
+    const t = parseDoc(htmlToMarkdown(html)).filter((x) => x.type === "table");
+    if (t.length === 1 && t[0].rows.length * t[0].rows[0].length > 1) return t[0].rows;
+  }
+  if (!plain.includes("\t")) return null;
+  const lines = plain.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  return lines.map((l) => l.split("\t").map((x) => (x.trim() ? [{ text: x.trim() }] : [])));
 }
 
 // ---------- HTML from elsewhere (pasted from a web page or another app) to Markdown
