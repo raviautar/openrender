@@ -1490,6 +1490,10 @@ export async function startSheet(A, ctx) {
     if (h.area === "leftout") { toLeftOut(h.r, h.c); return; }
     if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
     if (h.area === "fill" && !G.readOnly) {
+      // a double-click on the handle fills down as far as the column beside it goes, as in Sheets and Excel
+      const twice = e.pointerType !== "touch" && e.timeStamp - lastFill < 400;
+      lastFill = twice ? -1e9 : e.timeStamp;
+      if (twice) { const s = G.fillHandle(), t = s && fillDownTo(s); if (t) fill(s, t); focusSink(); return; }
       drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp } : null };
       focusSink();
       return;
@@ -1710,6 +1714,18 @@ export async function startSheet(A, ctx) {
     if (d.kind === "point") { (G.editing?.from === "bar" ? inputEl : edText).focus(); }
   });
 
+  // Where a double-click on the fill handle fills to: down along the column left of the block (else right of it) while
+  // it has something, and not onto a row where the block's columns have something already. null: nowhere.
+  let lastFill = -1e9;
+  function fillDownTo(s) {
+    const has = (p, c) => { const v = G.engine.value(G.sid, G.order.row(p), c); return v != null && v !== ""; };
+    const side = [s.c1 - 1, s.c2 + 1].find((c) => c >= 0 && c <= FULL_C && has(s.r2 + 1, c));
+    if (side == null) return null;
+    let p = s.r2;
+    const free = (q) => { for (let c = s.c1; c <= s.c2; c++) if (has(q, c)) return false; return true; };
+    while (p + 1 <= FULL_R && has(p + 1, side) && free(p + 1)) p++;
+    return p > s.r2 ? { ...s, r2: p } : null;
+  }
   // Fill the block from over to (from made longer one way), both as places on the screen.
   async function fill(from, to) {
     const runs = G.order.rows(to.r1, to.r2).map(([r1, r2]) => ({ ...to, r1, r2 }));

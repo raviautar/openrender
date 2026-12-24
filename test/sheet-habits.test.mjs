@@ -2,7 +2,8 @@
 // cost and signup list from an empty sheet. Made-up words.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { openSheet, sleep, key, $ } from "./sheet-page.mjs";
+import { openSheet, sleep, until, key, fire, $ } from "./sheet-page.mjs";
+import { HW, HH } from "../viewer/sheet-grid.js";
 import { hooks } from "../viewer/sheet.js";
 
 after(() => setTimeout(() => process.exit(), 50));
@@ -38,5 +39,28 @@ test("a row typed with Tab whose last cells are left empty: Enter goes on to the
     assert.ok(X().G.editing);
     key($(".sx-editor textarea"), "Escape");
     await sleep(50);
+  } finally { await p.stop(); }
+});
+
+test("a double-click on the fill handle fills down as far as the column beside it goes, and stops before what is in the way", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [[2], [3], [4], [5], [6]] }, { op: "cells.set", at: "B1", values: [["=A1*2"]] }, { op: "cells.set", at: "C5", values: [["kept"]] }, { op: "cells.set", at: "C1", values: [["=A1+1"]] }]);
+  try {
+    const sc = $(".sg-scroll"), mouse = (x, y, t) => ({ pointerType: "mouse", pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: y, offsetX: x, offsetY: y, timeStamp: t, target: sc, preventDefault() {}, stopPropagation() {} });
+    sc.scrollLeft = sc.scrollTop = 0;
+    const twice = (x, y) => { for (const t of [1000, 1150]) { sc.dispatchEvent({ type: "pointerdown", ...mouse(x, y, t) }); fire("pointerup", mouse(x, y, t + 40)); } };
+    go("B1");
+    twice(HW + 2 * 92 - 1, HH + 23 - 1);
+    await until(async () => (await p.cells()).B5 != null);
+    const c = await p.cells();
+    assert.deepEqual([c.B2, c.B5, c.B6], ["=A2*2", "=A5*2", undefined]);
+    // C: the column left of it (B) goes to row 5 now, but C5 holds something: up to C4
+    go("C1");
+    twice(HW + 3 * 92 - 1, HH + 23 - 1);
+    await until(async () => (await p.cells()).C4 != null);
+    const d = await p.cells();
+    assert.deepEqual([d.C2, d.C4, d.C5], ["=A2+1", "=A4+1", "kept"]);
+    // one Undo takes the fill back
+    X().undo();
+    await until(async () => (await p.cells()).C2 == null);
   } finally { await p.stop(); }
 });
