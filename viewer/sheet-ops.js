@@ -110,7 +110,7 @@ import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-for
 import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
-import { fitColumns } from "./sheet-fit.js";
+import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
 import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
@@ -130,11 +130,7 @@ export const RULE_FILL = { lt: "#fde2e1" }, RULE_FILL_ELSE = "#dcf3e4";
 const NONE = /^(none|transparent)$/i;
 // A table the sheet made by itself from headers typed or pasted, that nobody has filtered or sorted: it works (totals,
 // growing, an agent's reading) but shows nothing, no outline, no filter marks, no button, until somebody asks for it.
-export function quietTable(t, S) {
-  if (!t?.auto || Object.keys(t.filters || {}).length || t.query || t.sort?.length) return false;
-  const m = S?.mine?.tables?.[t.id];
-  return !(m && (Object.keys(m.filters || {}).length || m.query || m.sort?.length));
-}
+export { quietTable };
 export function ruleLook(rule) {
   const color = rule.color || null;
   return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };

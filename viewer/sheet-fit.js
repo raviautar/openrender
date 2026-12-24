@@ -16,6 +16,14 @@
 import { addr, colName, parseRange } from "./sheet-formula.js";
 
 export const FIT_MAX = 280;
+
+// A table typed headers made by themselves (t.auto) shows nothing, no outline or filter marks, until it is filtered or
+// sorted, in the sheet or in one's own view (S.mine). Kept here, where the widths need it too; viewer/sheet-ops.js says it on.
+export function quietTable(t, S) {
+  if (!t?.auto || Object.keys(t.filters || {}).length || t.query || t.sort?.length) return false;
+  const m = S?.mine?.tables?.[t.id];
+  return !(m && (Object.keys(m.filters || {}).length || m.query || m.sort?.length));
+}
 const DEFAULT_W = 92, PAD = 10, MAX_LOOK = 5000;
 
 export function textWidth(s, size, bold = false) {
@@ -26,10 +34,13 @@ export function textWidth(s, size, bold = false) {
 
 // How a cell shows: need(r, c, wide) -> {text, need, room, why} in pixels, or null for one that is never cut (empty, wrapped,
 // merged, a checkbox). wide(c): a column's width. frozen: the frozen columns, at whose edge a text stops too. why: what
-// stops it: "next" (a cell), "frozen", "number" or "cell" (its own edge).
+// stops it: "next" (a cell), "frozen", "table" (the outline of a table it is in: past it the text reads as cut), "number"
+// or "cell" (its own edge).
 function sizesOf({ S, engine, sid, frozen = 0 }) {
   const merges = (S.merges || []).map(parseRange).filter(Boolean);
   const merged = (r, c) => merges.some((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2);
+  const boxes = (S.tables || []).filter((t) => !quietTable(t, S)).map((t) => parseRange(t.range)).filter(Boolean);
+  const edgeOf = (r, c) => boxes.find((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2)?.c2 ?? Infinity;
   const taken = (r, c) => { const x = S.cells[addr(r, c)]; return !!(engine.show(sid, r, c).text || x?.s?.fill || x?.type) || merged(r, c); };
   const need = (r, c, wide) => {
     const shown = engine.show(sid, r, c), cell = S.cells[addr(r, c)], st = cell?.s || {};
@@ -40,7 +51,9 @@ function sizesOf({ S, engine, sid, frozen = 0 }) {
     if (num && !chip && (!shown.fmt || shown.fmt === "General")) text = text.replace(/[.,]\d+$/, "");
     const need = Math.ceil(textWidth(text, ((Number(st.size) || 10) * 4) / 3, st.b || shown.bold)) + (chip ? 34 : PAD);
     if (!num && !chip && !shown.error && typeof shown.value === "string" && (st.al || "left") === "left" && st.wrap !== "clip") {
+      const edge = edgeOf(r, c);
       for (let k = c + 1; k <= c + 10 && room < need; k++) {
+        if (k > edge) { why = "table"; break; }
         if (taken(r, k)) { why = "next"; break; }
         if (k === frozen) { why = "frozen"; break; }
         room += wide(k);

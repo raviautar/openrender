@@ -24,3 +24,16 @@ test("a day is never a short number: without its time, then smaller", () => {
   assert.equal(f.text, "31 december 2026");
   assert.ok(f.scale >= 0.5 && f.scale < 0.75);
 });
+
+test("an agent's Notes column in a table is made wide enough for its words: past the table's outline a text reads as cut; outside a table it runs on as before", async () => {
+  const { applySheetOps, emptyBook, emptySheet } = await import("../viewer/sheet-ops.js");
+  const { createEngine } = await import("../viewer/sheet-engine.js");
+  const rows = [["Name", "Paid", "Notes"], ["Ana", "Yes", "brings a guitar and a tent"], ["Ben", "No", ""], ["Cleo", "Yes", "late arrival on Friday night"]];
+  const widths = (table) => {
+    const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+    applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }, ...(table ? [{ op: "table.add", range: "A1:C4" }] : []), { op: "cols.fit", ranges: ["A1:C4"] }], { engine: createEngine(m) });
+    return m.sheets.s1.cols;
+  };
+  assert.ok(widths(true).C?.w > 150 && widths(true).C.w <= 280, JSON.stringify(widths(true)));
+  assert.equal(widths(false).C, undefined, "runs on over the empty columns beside it");
+});
