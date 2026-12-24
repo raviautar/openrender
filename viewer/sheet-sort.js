@@ -22,7 +22,7 @@ import { headed, TOTAL } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
 
-export function planSort(model, sid, g, c, desc, { value, include = false } = {}) {
+export function planSort(model, sid, g, c, desc, { value, include = false, engine = null } = {}) {
   const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid)?.name;
   const filled = (r) => { let n = 0; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(r, k))) n++; return n; };
   const words = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (empty(v)) continue; if (typeof v !== "string") return null; t.push(v); } return t; };
@@ -30,9 +30,11 @@ export function planSort(model, sid, g, c, desc, { value, include = false } = {}
   const fixed = new Set(), edges = new Set();
 
   // ---- what the formulas of the whole book read in this block
+  const lower = String(name).toLowerCase();
   for (const s of model.book.sheets) {
     for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
       if (!cell?.f) continue;
+      if (s.id !== sid && !cell.f.toLowerCase().includes(lower)) continue;      // another tab's formula that doesn't name this one reads none of it
       let refs; try { refs = refsIn(cell.f); } catch { continue; }
       // here: in the block, its columns too; a total beside the block (across an empty column) reads it from outside
       const p = parseAddr(a), here = s.id === sid && p.r >= g.r1 && p.r <= g.r2 && p.c >= g.c1 && p.c <= g.c2;
@@ -41,7 +43,8 @@ export function planSort(model, sid, g, c, desc, { value, include = false } = {}
         const q = x.range;
         if (q.c2 < g.c1 || q.c1 > g.c2 || q.r2 < g.r1 || q.r1 > g.r2) continue;
         const others = q.r1 !== p.r || q.r2 !== p.r || s.id !== sid;
-        if (here && others) fixed.add(p.r);                                   // a total, a running balance: it stays
+        if (!others && here) continue;                                        // in the block, its own row's cells (=XLOOKUP(…B7…) in row 7): it goes with them
+        if (here) fixed.add(p.r);                                             // a total, a running balance: it stays
         if (q.r1 === q.r2 && others) fixed.add(q.r1);                          // a row read on its own stays
         else { edges.add(Math.max(q.r1, g.r1)); edges.add(Math.min(q.r2, g.r2) + 1); }      // nothing in or out of a range
       }
@@ -103,14 +106,49 @@ export function planSort(model, sid, g, c, desc, { value, include = false } = {}
   const ops = runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by }));
   const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?") })), unsure };
   if (!ops.length) return out;
-  const danger = dryRun(model, sid, g, runs, ops);
+  const danger = dryRun(model, sid, g, runs, ops, engine);
   return danger.length ? { ...out, danger } : out;
+}
+
+// A copy of the book to try ops on. With the live engine: the tabs no op touches and no formula of theirs can feel hold
+// their formulas as the values they show (a plain number, text or yes/no; an error or a list keeps its formula), so the
+// copy's engine works out only what can change: a sort of one month of a year, not the eleven others (200 ms).
+function copyFor(model, ops, live) {
+  const whole = () => JSON.parse(JSON.stringify({ book: model.book, sheets: model.sheets }));
+  if (!live?.sheetsReading) return whole();
+  if (ops.some((o) => !/^(sort|cells\.(set|clear)|rows\.(insert|delete|move))$/.test(o.op))) return whole();      // what a book change reaches, a full copy finds
+  const sid0 = model.book.sheets[0]?.id, named = new Map(model.book.sheets.map((s) => [String(s.name).toLowerCase(), s.id]));
+  const touched = new Set(ops.map((o) => (o.sheet == null ? sid0 : model.sheets[o.sheet] ? o.sheet : named.get(String(o.sheet).toLowerCase()) || o.sheet)));
+  const keep = live.sheetsReading([...touched]);
+  const copy = { book: JSON.parse(JSON.stringify(model.book)), sheets: {} };
+  for (const [id, S] of Object.entries(model.sheets)) {
+    if (keep.has(id)) { copy.sheets[id] = JSON.parse(JSON.stringify(S)); continue; }
+    // the tab's cells as they show (no op reaches them, so nothing of theirs is worked out); the rest of it as it is
+    const cells = {};
+    for (const [a, cell] of Object.entries(S.cells || {})) {
+      if (!cell?.f) { cells[a] = cell; continue; }
+      const p = parseAddr(a), v = p && live.value(id, p.r, p.c);
+      if (!p || live.arrayAt(id, p.r, p.c) || (v != null && typeof v === "object")) { cells[a] = cell; continue; }
+      const { f, ...rest } = cell;
+      cells[a] = { ...rest, v };
+    }
+    copy.sheets[id] = { ...S, cells };
+  }
+  return copy;
+}
+// (the same sum in another order can differ in its last digits: -1254.31 and -1254.3100000000002 are one number)
+const same = (a, b) => a === b || (typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)));
+// The engine of a copy brought up to the ops made on it: only the tabs whose rows moved are worked out again (a second
+// engine for the whole book took as long again: 200 ms on a year of 12 tabs of 400 rows).
+function upTo(e, changed) {
+  e.follow(changed);
+  return e;
 }
 
 // The sort made on a copy of the book: every formula shows what it showed, each row is still whole and there once.
 // What would change, or [].
-export function dryRun(model, sid, g, runs, ops) {
-  const copy = JSON.parse(JSON.stringify({ book: model.book, sheets: model.sheets }));
+export function dryRun(model, sid, g, runs, ops, live = null) {
+  const copy = copyFor(model, ops.map((o) => (o.sheet ? o : { ...o, sheet: sid })), live);
   const before = createEngine(copy);
   const formulas = [];
   for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) formulas.push([s.id, a]);
@@ -123,12 +161,14 @@ export function dryRun(model, sid, g, runs, ops) {
   const shows = (e, r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) if (copy.sheets[sid].cells[addr(r, k)]?.f) t.push(val(e, sid, addr(r, k))); return JSON.stringify(t); };
   const rowsBefore = new Map();
   for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) { const k = print(before, r); rowsBefore.set(k, [...(rowsBefore.get(k) || []), shows(before, r)]); }
-  try { applySheetOps(copy, ops, { engine: before }); } catch (e) { return [{ at: "", was: "", now: e.message }]; }
-  const after = createEngine(copy), danger = [];
+  let changed;
+  // (on its own tab: a plan's ops name none, and the book's first tab isn't this one when a month's tab is sorted)
+  try { ({ changed } = applySheetOps(copy, ops.map((o) => (o.sheet ? o : { ...o, sheet: sid })), { engine: before })); } catch (e) { return [{ at: "", was: "", now: e.message }]; }
+  const after = upTo(before, changed), danger = [];
   for (const [s, a] of formulas) {
     if (s === sid && moving(parseAddr(a).r)) continue;
     const now = copy.sheets[s]?.cells[a]?.f ? val(after, s, a) : undefined;
-    if (now !== was.get(`${s}!${a}`)) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: was.get(`${s}!${a}`), now: now ?? "gone", wasText: wasText.get(`${s}!${a}`), nowText: now === undefined ? "gone" : text(after, s, a) });
+    if (!same(now, was.get(`${s}!${a}`))) danger.push({ at: `${copy.book.sheets.find((x) => x.id === s)?.name}!${a}`, was: was.get(`${s}!${a}`), now: now ?? "gone", wasText: wasText.get(`${s}!${a}`), nowText: now === undefined ? "gone" : text(after, s, a) });
   }
   for (const [r1, r2] of runs) for (let r = r1; r <= r2; r++) {
     const k = print(after, r), list = rowsBefore.get(k);
@@ -146,8 +186,8 @@ export function dryRun(model, sid, g, runs, ops) {
 // Any change tried on a copy first (Remove duplicates, Split into columns, a fix after an import): every formula in the
 // book followed through rows and columns that shift, by a mark on its cell. What would show another value after, as
 // [{sheet, at (its address before), label, was, now}]; a formula in a row that goes goes with it and isn't counted.
-export function valueChanges(model, ops) {
-  const copy = JSON.parse(JSON.stringify({ book: model.book, sheets: model.sheets }));
+export function valueChanges(model, ops, live = null) {
+  const copy = copyFor(model, ops, live);
   const before = createEngine(copy), was = new Map(), wasText = new Map();
   const val = (e, s, a) => { const p = parseAddr(a), v = e.value(s, p.r, p.c); return v && typeof v === "object" ? JSON.stringify(v) : v ?? null; };
   let n = 0;
@@ -155,14 +195,15 @@ export function valueChanges(model, ops) {
   // and what it shows, as the sheet does (€ 584,220, not 584220)
   const shows = (e, s, a) => { const p = parseAddr(a); return e.show(s, p.r, p.c).text; };
   for (const s of copy.book.sheets) for (const [a, cell] of Object.entries(copy.sheets[s.id]?.cells || {})) if (cell?.f) { cell.__k = ++n; was.set(n, val(before, s.id, a)); wasText.set(n, shows(before, s.id, a)); at.set(n, a); }
-  try { applySheetOps(copy, ops, { engine: before }); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
-  const after = createEngine(copy), out = [];
+  let changed;
+  try { ({ changed } = applySheetOps(copy, ops, { engine: before })); } catch (e) { return [{ sheet: "", at: "", label: null, was: "", now: e.message }]; }
+  const after = upTo(before, changed), out = [];
   for (const s of copy.book.sheets) {
     const cells = copy.sheets[s.id]?.cells || {};
     for (const [a, cell] of Object.entries(cells)) {
       if (!cell?.__k || !was.has(cell.__k)) continue;
       const now = cell.f ? val(after, s.id, a) : cell.v ?? null, w = was.get(cell.__k);
-      if (now === w) continue;
+      if (same(now, w)) continue;
       const { r } = parseAddr(a);
       let label = null;
       for (let c = 0; c < 26 && label == null; c++) { const v = cells[addr(r, c)]?.v; if (typeof v === "string" && v.trim()) label = v.trim(); }

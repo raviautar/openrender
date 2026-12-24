@@ -638,7 +638,7 @@ export function createMenus(X) {
   }
   // " from € 584,220 to € 540,060": as the cells show them
   const fromTo = (x) => (x.was != null && x.was !== "" ? ` from ${x.wasText || x.was} to ${x.nowText || x.now}` : "");
-  const changesSaid = (ops) => { const ch = valueChanges(G.model, ops); return ch.length ? ` ${sayChanges(ch)}: a formula reads them.` : ""; };
+  const changesSaid = (ops) => { const ch = valueChanges(G.model, ops, G.engine); return ch.length ? ` ${sayChanges(ch)}: a formula reads them.` : ""; };
   async function removeDuplicates() {
     const { g, rows: whole } = cleanBlock(), value = (r, c) => G.engine.value(G.sid, r, c), S = G.sheet();
     const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
@@ -675,7 +675,7 @@ export function createMenus(X) {
   // click sorts them too. One step that one undo takes back.
   async function sortRows(g, by) {
     const value = (r, cc) => G.engine.value(G.sid, r, cc);
-    let plan = planSort(G.model, G.sid, g, by, false, { value });
+    let plan = planSort(G.model, G.sid, g, by, false, { value, engine: G.engine });
     if (plan.unsure && !plan.danger) {
       const still = X.still(), what = (r) => { const t = []; for (let cc = g.c1; cc <= g.c2 && t.length < 3; cc++) { const x = G.engine.show(G.sid, r, cc).text; if (x) t.push(x); } return `“${t.join(", ")}”`; };
       const WHY = { names: "stays on top as the names", title: "stays on top as a title", total: "stays where it is as a total", heading: "stays on top of its group", note: "stays under the list as a note", formula: "stays: a formula in it reads other rows" };
@@ -686,7 +686,7 @@ export function createMenus(X) {
         confirm: moving ? "Sort" : "OK", other: unsure.length > 1 ? "Sort those rows too" : "Sort that row too",
       });
       if (a === false || !still()) return;
-      if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { value, include: true });
+      if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { value, include: true, engine: G.engine });
       else if (!moving) return;
     }
     if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
@@ -697,7 +697,7 @@ export function createMenus(X) {
   // A range someone selected, sorted as it is: only when no formula would show another value after.
   function sortRange(range, header, by) {
     const g = parseRange(range), r1 = header ? g.r1 + 1 : g.r1, ops = [{ op: "sort", range, header, by }];
-    const danger = g.r2 > r1 ? dryRun(G.model, G.sid, g, [[r1, g.r2]], ops) : [];
+    const danger = g.r2 > r1 ? dryRun(G.model, G.sid, g, [[r1, g.r2]], ops, G.engine) : [];
     if (danger.length) { toast(`Not sorted: it would change ${danger[0].at.replace(/^.*!/, "")}${fromTo(danger[0])}`, { error: true, ms: 12000 }); return; }
     apply(ops);
   }
@@ -969,7 +969,7 @@ export function createMenus(X) {
     const b = t ? { table: t } : sortBlock();
     const g = t ? parseRange(t.range) : b.rows || parseRange(b.range);
     // the names row: the table's, the one the sort keeps on top (under any title), or the selection's first
-    const top = t ? (t.header !== false ? g.r1 : null) : b.rows ? planSort(G.model, G.sid, g, g.c1, false, { value: (r, c) => G.engine.value(G.sid, r, c) }).stays.find((x) => x.why === "names")?.r ?? null : b.header ? g.r1 : null;
+    const top = t ? (t.header !== false ? g.r1 : null) : b.rows ? planSort(G.model, G.sid, g, g.c1, false, { value: (r, c) => G.engine.value(G.sid, r, c), engine: G.engine }).stays.find((x) => x.why === "names")?.r ?? null : b.header ? g.r1 : null;
     const header = top != null;
     const name = (c) => (header ? G.engine.show(G.sid, top, c).text : "") || `Column ${colName(c)}`;
     const cols = []; for (let c = g.c1; c <= g.c2; c++) cols.push(c);
