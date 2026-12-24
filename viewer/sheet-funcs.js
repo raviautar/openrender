@@ -14,6 +14,7 @@ import "./sheet-fn-text.js";
 import "./sheet-fn-dates.js";
 import "./sheet-fn-arrays.js";
 import "./sheet-fn-info.js";
+import "./sheet-fn-query.js";
 
 // Math
 // A range many formulas add up (12,000 sums of one whole column) is added up once: the engine hands each of them the same
@@ -71,6 +72,7 @@ def("PI", "", "The number π.", () => Math.PI);
 const tested = (v, X) => { const t = toArr(v, X); X.step(t.length * (t[0]?.length || 0)); return t; };
 const resized = (to, like) => (isRef(to) && isRef(like) ? new Ref(to.sheet, to.r1, to.c1, to.r1 + like.rows - 1, to.c1 + like.cols - 1) : to);
 def("SUMIF", "range, criterion, [sum_range]", "Adds the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
+  if (isErr(a[0])) return a[0];      // a tab deleted (Gone!A:A is #REF!): said, not 0
   const r = tested(a[0], X), test = criterion(scalar(a[1], X), X.locale), s = a[2] != null ? toArr(resized(a[2], a[0]), X) : r;
   let t = 0;
   for (let i = 0; i < r.length; i++) for (let j = 0; j < r[i].length; j++) if (test(r[i][j])) { const v = s[i]?.[j]; if (isErr(v)) return v; if (typeof v === "number") t += v; }
@@ -84,6 +86,7 @@ def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds 
   return t;
 }));
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
+  if (isErr(a[0])) return a[0];      // a tab deleted (Gone!A:A is #REF!): said, not 0
   const r = tested(a[0], X), test = criterion(scalar(a[1], X), X.locale);
   let k = 0;
   for (const row of r) for (const v of row) if (test(v)) k++;

@@ -125,5 +125,10 @@ test("in a comment box Return posts and Shift+Return is a new line; a draft that
   assert.ok(key("Enter").prevented);
   await until(() => made.length);
   assert.deepEqual(made, ["Late again\ntwice"]);
+  // Cmd+Alt+M again on that cell, which has its thread now: the reply box has the keys, so typing doesn't go into the cell
+  document.activeElement = document.body;
+  X.side.commentOn(1, 1);
+  await until(() => !card().hidden && $(".sx-card .mc-reply textarea"));
+  assert.equal(document.activeElement, $(".sx-card .mc-reply textarea"));
   await p.stop();
 });

@@ -3,7 +3,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { applySheetOps, emptyBook, emptySheet } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
-import { openSheet, shown, until } from "./sheet-page.mjs";
+import { openSheet, shown, until, key, $ } from "./sheet-page.mjs";
 
 function book(values) {
   const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
@@ -68,7 +68,11 @@ test("the page: one by one and all, what a filter hides left alone, with what an
   assert.equal(await page.replaceIn("tea", "cake", true, null, opts), 2);
   await until(async () => (await p.cells("s2")).B2 === "iced cake");
   assert.deepEqual(await p.cells(), { A1: "Item", B1: "Shop", A2: "cake", B2: "North", A3: "tea", B3: "South", A4: "cake jam", B4: "North" });
-  page.history.undo();
+  // Escape closes the find bar with the focus in it: the grid has the keys again, and Cmd+Z takes the Replace all back
+  document.activeElement = document.body;
+  page.refocus();
+  assert.equal(document.activeElement, $(".sx-sink"));
+  key($(".sx-sink"), "z", { metaKey: true });
   await until(async () => (await p.cells("s2")).B2 === "iced tea");
   assert.equal((await p.cells()).A4, "tea jam");
   assert.equal((await p.cells()).A2, "cake");

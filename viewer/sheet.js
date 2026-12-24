@@ -2144,6 +2144,8 @@ export async function startSheet(A, ctx) {
     closePanels() { side.closePanel(); },
     renamed: () => {},
     findIn: (q, opts) => side.findIn(q, opts), findOpened: () => side.findOpened(), replaceIn: side.replaceIn, findAfter: side.findAfter,
+    // the find bar closed (Escape, its ×): the keys go to the grid again, so Cmd+Z takes back a Replace all at once
+    refocus: () => X.focusSink(),
     exportItems: () => side.exportItems(),
     moreMenu: (anchor, H) => menus.titleMenu(anchor, H),
     // What agent-live.js outlines an agent's cells with.

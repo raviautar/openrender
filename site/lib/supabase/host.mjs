@@ -1135,7 +1135,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (error) throw new HostError(502, error.message);
       return { now: data[0]?.created_at || new Date(0).toISOString(), made: [] };
     }
-    const at = new Date(t).toISOString();
+    // The time as the page was given it (Postgres keeps microseconds; a Date has milliseconds, and the render made at
+    // "…22.916185" would be after "…22.916" and said again as new), else as a Date writes it.
+    const at = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)$/.test(since) ? since : new Date(t).toISOString();
     const { data, error } = await supabase.from("renders").select('id, kind, title, created_at, meta:content->files->>"artifact.json"')
       .eq("owner_id", user.id).is("deleted_at", null).gt("created_at", at).ilike('content->files->>"artifact.json"', '%"session": "%')
       .order("created_at", { ascending: true }).limit(MADE_MAX);
@@ -1172,12 +1174,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const r of rows.slice(0, CARD_FILL)) {
       if (Date.now() > until) return;
       try {
-        let card = INDEX_OF[r.kind] ? await cardFromIndex(supabase, user, r) : undefined;
-        if (card === undefined) {
-          p ||= await personOf(user);
-          card = await serial(`${user.id}/${r.id}`, async () => ((await ensureLoaded(supabase, user, p, r.id, { full: false })) ? cardOf(p, r.id) : null));
-        }
+        // Made again for a list, not for a save: whoever lists them (an agent too) didn't change them, so the card keeps the
+        // name of the agent that last saved it, if one did, and gets no new one.
+        let card = await savedBy.run(null, async () => {
+          let c = INDEX_OF[r.kind] ? await cardFromIndex(supabase, user, r) : undefined;
+          if (c === undefined) {
+            p ||= await personOf(user);
+            c = await serial(`${user.id}/${r.id}`, async () => ((await ensureLoaded(supabase, user, p, r.id, { full: false })) ? cardOf(p, r.id) : null));
+          }
+          return c;
+        });
         if (!card) continue;
+        if (r.card?.by && typeof r.card.by.name === "string") card = { ...card, by: r.card.by };
         r.card = card;
         const { error } = await supabase.from("renders").update({ card }).eq("id", r.id);
         if (error) throw new Error(error.message);

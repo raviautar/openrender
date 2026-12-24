@@ -198,6 +198,8 @@ export function createSide(X) {
         { label: "Go to cells", icon: "table", onSelect: () => { const ch = chartsOf().find((c) => c.id === id); const at = chartParts(ch?.range); if (at) X.goTo(partsText(at.slice(0, 1))); } },
         { label: "Ask agent", icon: "sparkle", onSelect: () => askChart(id) },
         { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copyChart(id) },
+        // a picture of it to send somebody (a sheet's own downloads are its cells)
+        { label: "Download picture", icon: "download", onSelect: () => { const o = els.get(id); if (o) saveChart(o, chartsOf().find((c) => c.id === id)); } },
         { label: "Settings", icon: "sliders", onSelect: () => chartSettings(id) },
         "-",
         { label: "Delete chart", icon: "trash", danger: true, onSelect: () => removeChart(id) },
@@ -564,7 +566,8 @@ export function createSide(X) {
     const g = G.sel?.ranges?.length === 1 ? G.sel.ranges[0] : null;
     const area = g && (g.r2 > g.r1 || g.c2 > g.c1) && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2 && g.r2 - g.r1 < 100000 && g.c2 - g.c1 < 16384 ? g : null;
     const th = area ? null : threadAt(r, c);
-    if (th) { openThread(th.id); return; }
+    // a cell that has a thread: its reply box takes the keys, as a new comment's would (typing went into the cell)
+    if (th) { openThread(th.id); card.querySelector(".mc-reply textarea")?.focus(); return; }
     cardFor = { new: area ? { sid: G.sid, a: addr(area.r1, area.c1), to: addr(area.r2, area.c2) } : { sid: G.sid, a: addr(r, c) } };
     renderCard();
   }

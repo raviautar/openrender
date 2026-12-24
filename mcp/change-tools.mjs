@@ -76,11 +76,13 @@ export function makeChangeTools({ client, artifactLink, agent, ToolError }) {
         const path = `${base(aid)}/changes/${enc(change || "latest")}`;
         // Another agent's change is taken back only when the user asks (the words alone said it, and were trimmed from the
         // list): without asked: true it is refused with that rule. Said in the call, so it holds where each call is new
-        // (the hosted connector, other instances). One by this agent's name is its own, also from an earlier chat or a
-        // second connection.
+        // (the hosted connector, other instances). One by this agent's name is its own when the server says so (mine:
+        // its session, or one of the same name that was done before this one began); another chat of the name at work
+        // meanwhile is another agent.
         if (change && change !== "latest" && asked !== true) {
           const c = (await client.call("GET", base(aid)).catch(() => null))?.changes?.find((x) => x.id === change), me = agent() || "Agent";
-          if (c && !sameAgent(c.agent?.name, me)) throw new ToolError(`Nothing was undone: that change is ${c.agent?.name || "another agent"}'s. Take back another agent's change only when the user asks you to; if they did, call undo_change again with asked: true.`);
+          const same = c && sameAgent(c.agent?.name, me);
+          if (c && (!same || c.mine === false)) throw new ToolError(`Nothing was undone: that change is ${same ? `from another chat named ${c.agent.name}, at work while you were` : `${c.agent?.name || "another agent"}'s`}. Take back another agent's change only when the user asks you to; if they did, call undo_change again with asked: true.`);
         }
         try {
           const r = await client.call("POST", `${path}/undo`, { as: "agent", name: agent() || "Agent", ...(overlaps != null ? { overlaps } : {}), ...(writes != null ? { writes } : {}), ...(only != null ? { only } : {}) });

@@ -497,8 +497,11 @@ export function parseInput(text, locale = reading) {
     return { v: neg ? -Math.abs(n) : n, fmt: `${m[2]}${m[3] ? " " : ""}#,##0${cents(m[4])}` };
   }
   if ((m = /^(-?[\d.,\s]+)\s*([€£])$/.exec(t)) && (n = parseNumber(m[1], locale)) != null) return { v: n, fmt: `#,##0${cents(m[1])} ${m[2]}` };
-  const d = parseDate(t, locale);
+  // as the sheet's language reads a date; the other way only when that can't be a day (14-3-2025 typed in English)
+  const d = parseDate(t, locale), o = !d && DAYLIKE.test(t) && parseDate(t, locale, !L.dmy);
   if (d) return d;
+  if (o) { const [a, b, y] = t.split(/[/.-]/), sep = t.match(/[/.-]/)[0], two = (x) => (x.length > 1 && x[0] === "0" ? "dd" : "d");
+    return { ...o, fmt: L.dmy ? `${two(a).replace(/d/g, "m")}${sep}${two(b)}${sep}${y.length > 2 ? "yyyy" : "yy"}` : `${two(a)}${sep}${two(b).replace(/d/g, "m")}${sep}${y.length > 2 ? "yyyy" : "yy"}` }; }
   // an amount in brackets is a negative one, as in bookkeeping: (500), ($1,200.50), $(40). (1) is a note and (020) an area code.
   if (/^\((\d|0\d+)\)$/.test(t) && t !== "(0)") return { v: s };
   if ((m = /^([$€£¥]?)\s*\(([^()+-]*\d[^()+-]*)\)\s*([€£]?)$/.exec(t))) {
@@ -539,6 +542,8 @@ export function editText(cell, locale = "en-US") {
 // A date typed as text ("28-03-2026", "2026-03-28") as the day it is (a serial), or null: read the way its column writes
 // dates (dmy true or false), else as the sheet's language does, the other way only when that can't be a day.
 const DAYLIKE = /^\s*\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}\s*$/;
+// a date as the sheet's language reads it, not only the other way round
+export const readsAsDay = (t, locale) => !!parseDate(String(t).trim(), locale);
 export function textDay(v, locale = "en-US", dmy = null) {
   if (typeof v !== "string" || !DAYLIKE.test(v)) return null;
   // the way its column writes dates (dmy), else the sheet's language; the other way only when that can't be a day (28-03-2026)

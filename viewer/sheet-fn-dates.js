@@ -18,7 +18,12 @@ const monthOf = (s) => MONTHS.indexOf(s.slice(0, 3).toLowerCase()) + 1;
 function dayIn(s, X) {
   let m;
   if ((m = /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(s))) return serialOf(+m[1], +m[3], +m[4]);
-  if ((m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d{2})$/.exec(s))) return loc(X.locale).dmy ? serialOf(year(m[4], X), +m[3], +m[1]) : serialOf(year(m[4], X), +m[1], +m[3]);
+  if ((m = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4}|\d{2})$/.exec(s))) {
+    // as the sheet's language reads it; the other way only when that can't be a day (14-3-2025 in English)
+    let [d, mo] = loc(X.locale).dmy ? [+m[1], +m[3]] : [+m[3], +m[1]];
+    if (mo > 12 && d <= 12) [d, mo] = [mo, d];
+    return serialOf(year(m[4], X), mo, d);
+  }
   if ((m = /^(\d{1,2})[-/](\d{4})$/.exec(s))) return serialOf(+m[2], +m[1], 1);
   if ((m = /^(\d{1,2})[-/](\d{1,2})$/.exec(s))) return loc(X.locale).dmy ? serialOf(year(null, X), +m[2], +m[1]) : serialOf(year(null, X), +m[1], +m[2]);
   if ((m = DAY_MONTH.exec(s))) return serialOf(year(m[3], X), monthOf(m[2]), +m[1]);
