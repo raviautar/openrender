@@ -86,6 +86,7 @@ const S = {
   thumbs: {},                   // board file -> thumbnail url
   thumbsAvailable: null,        // whether the server takes thumbnails (null: not asked yet)
   idle: false,                  // the view has rested for IDLE_MS
+  openPics: null,               // the view a first open on a row put (viewOn): its boards with a picture stay pictures until he moves
   thumbsFor: null,              // the page whose pictures the server last answered
   thumbsSlow: false,            // this page's pictures were asked for THUMBS_SLOW_MS ago and haven't come
   scripted: {},                 // board file -> true: it runs code of its own (its name strip gets ↻)
@@ -269,6 +270,7 @@ function boardsFor(pageId, c = S.shown) {
 function showPage(page) {
   if (S.pageId) S.views[S.pageId] = { z: S.z, tx: S.tx, ty: S.ty, ...sizeNow() };
   S.pageId = page?.id ?? null;
+  S.openPics = null;
   world.replaceChildren();
   labelsEl.replaceChildren();
   S.frames.clear();
@@ -572,7 +574,12 @@ const idleFill = (it) => S.idle && noPicture(it);
 const pictureIn = (it) => !!S.thumbs[it.file] && !!it.img?.complete && it.img.naturalWidth > 0;
 const liveAt = (it) => (S.thumbs[it.file] ? THUMB_LIVE_PX : LIVE_PX);
 const dropAt = (it) => (it.idleFrame && !pictureIn(it) ? IDLE_PX - 1 : S.thumbs[it.file] ? THUMB_DROP_PX : DROP_PX);
-const wantsFrame = (it) => !it.away && (EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR))
+// Right after a first open on a row (viewOn), a board with a picture shows the picture until he has moved the view and it
+// rests (or goes into it, which pins it): live frames there made the browser paint them again at his first pan or Fit,
+// a stall of 0.1 to 0.6 s while the Mac is busy (round 22); a page opened whole has none live, as before.
+// (Its picture may still be on its way then: held too, until the pictures are answered.)
+const heldPicture = (it) => !!S.openPics && (!!S.thumbs[it.file] || !(S.thumbsAvailable === false || S.thumbsFor === S.pageId || S.thumbsSlow));
+const wantsFrame = (it) => !it.away && (EXPORTING || it.playing || it.pinned || (it.b.w * S.z >= liveAt(it) && within(it.b, NEAR) && !heldPicture(it))
   || (idleFill(it) && it.b.w * S.z >= IDLE_PX && within(it.b, 0)));
 
 function updateLive() {
@@ -586,7 +593,7 @@ function updateLiveNow() {
   for (const it of S.boardsOnPage) {
     if (it.playing || it.pinned || EXPORTING) { if (!it.frame && !S.waiting.has(it.file)) want.push(it); if (it.frame) live++; continue; }
     const tiny = it.b.w * S.z < dropAt(it);
-    if (it.frame && (tiny || !within(it.b, FAR))) unload(it);
+    if (it.frame && (tiny || !within(it.b, FAR) || (heldPicture(it) && pictureIn(it)))) unload(it);
     else if (!it.frame && wantsFrame(it) && !S.waiting.has(it.file)) want.push(it);
     if (it.frame) live++;
   }
@@ -1261,7 +1268,13 @@ function setView(z, tx, ty, now = false) {
   S.ty = ty;
   S.idle = false;
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { S.idle = true; thumbsNear(); if (S.boardsOnPage.some(noPicture)) updateLive(); }, IDLE_MS);
+  idleTimer = setTimeout(() => {
+    S.idle = true;
+    thumbsNear();
+    const o = S.openPics, moved = o && (o.z !== S.z || o.tx !== S.tx || o.ty !== S.ty);
+    if (moved) S.openPics = null;
+    if (moved || S.boardsOnPage.some(noPicture)) updateLive();
+  }, IDLE_MS);
   world.style.transform = `translate(${S.tx}px, ${S.ty}px) scale(${S.z})`;
   labelsEl.style.transform = `translate(${S.tx}px, ${S.ty}px)`;
   frame(now);
@@ -1500,6 +1513,8 @@ function viewOn(r, minW = 390, phone = false) {
   const z = Math.min(1, zoomFor(Math.max(1, r.w), Math.max(1, r.h), vw, vh - top, pad, 1, MIN_Z));
   if (z >= read) setView(z, (vw - r.w * z) / 2 - r.x * z, top + (vh - top - r.h * z) / 2 - r.y * z, true);
   else setView(read, pad - r.x * read, top - r.y * read, true);
+  S.openPics = EXPORTING ? null : { z: S.z, tx: S.tx, ty: S.ty };
+  updateLive();
 }
 
 // The page's first row: its top boards, with what stands in that band (its title above, its cards, the notes under
