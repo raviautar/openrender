@@ -260,9 +260,34 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
   const followed = new Map();    // thread id -> {x, y, gone?, key: the anchor it was found for}
   const keyOf = (a) => JSON.stringify([a.board, a.words, a.x, a.y, a.ex, a.ey]);
   let following = 0;
+  // A comment from before words were kept with it takes them once, the first time its artboard is live, from the element
+  // still at its point, and follows them from then on. Never a guess: on a board written since the comment, only when the
+  // element it named is there with the same words; a point on nothing, or anything else, and it stays where it is.
+  const adoptTried = new Set();
+  const plainWords = (w) => String(w || "").replace(/…$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+  async function adopt(cur) {
+    if (!host.boardWrittenAt || host.readOnly) return;
+    for (const t of threads.comments()) {
+      const a = t.anchor;
+      if (!a?.board || a.words || a.w > 0 || adoptTried.has(t.id) || String(t.id).startsWith("w") || pageOfThread(t) !== cur || C.moving?.tid === t.id) continue;
+      const w = await host.wordsAt(a.board, a.x, a.y, { live: true }).catch(() => null);
+      if (w === undefined) continue;          // not live yet: looked at when it is
+      adoptTried.add(t.id);
+      if (!w) continue;
+      const named = plainWords(/"(.+)"$/.exec(a.element || "")?.[1]), here = plainWords(w.words);
+      const same = !!named && (here.startsWith(named) || named.startsWith(here));
+      const at = await host.boardWrittenAt(a.board), made = Date.parse(t.createdAt || t.messages?.[0]?.at || "");
+      if (!same && !(at != null && Number.isFinite(made) && at <= made)) continue;
+      const now = threads.thread(t.id);
+      if (!now || now.anchor !== a) continue;          // moved meanwhile
+      await threads.moveAnchor(t.id, { ...a, words: w.words, ex: w.ex, ey: w.ey }).catch(() => {});
+    }
+  }
   async function follow() {
     if (!host.findWords) return;
     const run = ++following, cur = host.pageId();
+    await adopt(cur);
+    if (run !== following) return;
     const list = threads.comments().filter((t) => t.anchor?.board && t.anchor.words && !(t.anchor.w > 0) && pageOfThread(t) === cur && C.moving?.tid !== t.id);
     let changed = false;
     for (const t of list) {
