@@ -19,7 +19,7 @@
 // after. also: {batch id: [moves]}, edits of an earlier visit that its page took over, as they are on its sheet: a request
 // for one that was still on its way can come in with the old page's name on it.
 
-import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parseAddr, parseRange, addr, colName, colIndex, rangeText, shiftFormula, moveFormula, renameSheetIn, rewriteRefs, refTokenText, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { shiftIndex, shiftRangeText, shiftSteps, carryShift, carrySort, carryHeld, isOrder, widthOf, carryRuns, movedPieces, moveBack, shiftView } from "./sheet-ops.js";
 import { partsOf } from "./save-queue.js";
 
@@ -423,9 +423,20 @@ function followSort(op, m, idOf, names) {
   const { at, count, c1, c2 } = m, to = inverse(m.order);
   const on = (ref) => idOf(ref ?? names.keys().next().value) === m.sheet;
   const carried = (o, after) => (o.held ? { ...o, held: carryHeld(o.held, [m], after, op, names) } : o);
-  if (op.op !== "cells.copy" && !on(op.sheet)) return [carried(op, [m])];
   const inRows = (r) => r >= at && r < at + count, inside = (r, c) => inRows(r) && c >= c1 && c <= c2;
   const goes = (r) => (inRows(r) ? at + to[r - at] : r);
+  // A tab put back by an undo: a cell of the sorted rows that its formulas read alone is read where that row went (it
+  // wasn't there to stop the sort, as a formula reading it would have); a range keeps its cells.
+  if (op.op === "undo.deleted" && op.data?.cells && names.get(m.sheet) != null) {
+    const name = String(names.get(m.sheet)).toLowerCase();
+    const follow = (f) => rewriteRefs(f, (t) => {
+      if (t.kind !== "cell" || t.sheetTo != null || String(t.sheet ?? "").toLowerCase() !== name || !inside(t.parts[0].r, t.parts[0].c) || goes(t.parts[0].r) === t.parts[0].r) return undefined;
+      return refTokenText({ ...t, parts: [{ ...t.parts[0], r: goes(t.parts[0].r) }] });
+    });
+    const cells = Object.fromEntries(Object.entries(op.data.cells).map(([a, c]) => [a, typeof c?.f === "string" ? { ...c, f: follow(c.f) } : c]));
+    return [{ ...op, data: { ...op.data, cells } }];
+  }
+  if (op.op !== "cells.copy" && !on(op.sheet)) return [carried(op, [m])];
   const moved = (v, d) => (!d ? v : typeof v === "string" && v.startsWith("=") && v.length > 1 ? moveFormula(v, d, 0) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: moveFormula(v.f, d, 0) } : v);
   const placed = (cells) => Object.fromEntries(Object.entries(cells).map(([a, v]) => { const p = parseAddr(a); return p && inside(p.r, p.c) ? [addr(goes(p.r), p.c), moved(v, goes(p.r) - p.r)] : [a, v]; }));
   // Some of the sorted rows are in the range, and some are not.

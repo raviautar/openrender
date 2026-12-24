@@ -36,3 +36,32 @@ test("a tab both gave a name: the page that named it last is told the other name
   const now = app.sheets.read(id);
   assert.equal(page(id, { seq: now.seq, run: now.run, by: ["page"] }, [{ op: "sheet.rename", sheet: "s2", name: "Notes again" }]).over, undefined);
 });
+
+test("a tab deleted, rows it read sorted meanwhile, and the tab put back by Undo: it reads the row it read before", () => {
+  const id = app.store.create({ type: "sheet", title: "Back" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [["Name", "Amount"], ["Rent", 100], ["Food", 30], ["Gym", 20]] }, { op: "sheet.add", id: "s2", name: "Notes" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["Rent is", "=Sheet1!B2"]] }]);
+  const r0 = app.sheets.read(id), on = { seq: r0.seq, run: r0.run, by: ["page"] };
+  app.sheets.ops(id, [{ op: "sheet.delete", sheet: "s2" }], { client: "page", batch: "b1", on });
+  // the other tab sorts the rows by amount: nothing reads them now
+  const r1 = app.sheets.read(id);
+  app.sheets.ops(id, [{ op: "sort", sheet: "s1", at: 1, c1: 0, c2: 1, order: [2, 1, 0] }], { client: "page2", batch: "c1", on: { seq: r1.seq, run: r1.run, by: ["page2"] } });
+  // the page that deleted it puts it back, as it had it, not having heard of the sort
+  app.sheets.ops(id, [{ op: "undo.deleted", sheet: "s2", entry: { id: "s2", name: "Notes" }, after: "s1", data: { cells: { A1: { v: "Rent is" }, B1: { f: "=Sheet1!B2" } } } }], { client: "page", batch: "b2", on: { seq: r1.seq, run: r1.run, by: ["page"] } });
+  const m = app.sheets.live(id).model;
+  assert.equal(m.sheets.s1.cells.A4.v, "Rent");
+  assert.equal(m.sheets.s2.cells.B1.f, "=Sheet1!B4");
+});
+
+test("a sort a page planned on the sheet before a tab that reads those rows came back is tried again here, and refused", () => {
+  const id = app.store.create({ type: "sheet", title: "Late sort" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [["Name", "Amount"], ["Rent", 100], ["Food", 30], ["Gym", 20]] }, { op: "sheet.add", id: "s2", name: "Notes" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["Rent is", "=Sheet1!B2"]] }]);
+  app.sheets.ops(id, [{ op: "sheet.delete", sheet: "s2" }], { client: "page", batch: "b1", on: (({ seq, run }) => ({ seq, run, by: ["page"] }))(app.sheets.read(id)) });
+  const r1 = app.sheets.read(id), late = { seq: r1.seq, run: r1.run, by: ["page2"] };
+  // the tab comes back before the other tab's sort, planned without it, gets there
+  app.sheets.ops(id, [{ op: "undo.deleted", sheet: "s2", entry: { id: "s2", name: "Notes" }, after: "s1", data: { cells: { A1: { v: "Rent is" }, B1: { f: "=Sheet1!B2" } } } }], { client: "page", batch: "b2", on: { seq: r1.seq, run: r1.run, by: ["page"] } });
+  assert.throws(() => app.sheets.ops(id, [{ op: "sort", sheet: "s1", at: 1, c1: 0, c2: 1, order: [2, 1, 0] }], { client: "page2", batch: "c1", on: late }), /Not sorted: it would change .*Notes/);
+  assert.equal(app.sheets.live(id).model.sheets.s1.cells.A2.v, "Rent");
+  // one planned on the sheet as it is goes as it is
+  const r2 = app.sheets.read(id);
+  assert.doesNotThrow(() => app.sheets.ops(id, [{ op: "sort", sheet: "s1", at: 2, c1: 0, c2: 1, order: [1, 0] }], { client: "page2", batch: "c2", on: { seq: r2.seq, run: r2.run, by: ["page2"] } }));
+});
