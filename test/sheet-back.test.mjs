@@ -39,7 +39,7 @@ test("an Excel file of this sheet comes back beside it as the bookkeeper's chang
   assert.deepEqual(r.body.cells.filter((c) => c.at[0] !== "E").map((c) => [c.at, c.was, c.now]).sort(), [["C3", "-164.2", "-146.2"], ["D5", "Coffee", "Coffee beans"]].sort(), "her two figures, not his 515.40 since");
   assert.deepEqual(r.body.cells.filter((c) => c.at[0] === "E").map((c) => c.now), ["VAT code", "H", "L", "H", "L"], "and her column, where it goes");
   // what an agent is handed, to take all of it when the user says so: edit_sheet's own ops
-  assert.deepEqual(r.body.plan.filter((o) => o.at === "C3" || o.at === "E1"), [{ op: "cells.set", sheet: "Sheet1", at: "C3", values: [[-146.2]] }, { op: "cells.set", sheet: "Sheet1", at: "E1", values: [["VAT code"]] }]);
+  assert.deepEqual(r.body.plan.filter((o) => o.at === "C3" || o.at === "E1"), [{ op: "cells.set", sheet: "Sheet1", at: "C3", values: [[-146.2]] }, { op: "cells.set", sheet: "Sheet1", at: "E1", values: [["VAT code"], ["H"], ["L"], ["H"], ["L"]] }], "her column as one write");
   assert.deepEqual(r.body.tabs.map((t) => [t.cells, t.cols, t.colNames]), [[2, 1, ["E"]]], "and a column put in");
   assert.equal(r.body.comments, 2);
   const after = (await call("GET", `/api/artifacts/${id}/sheet`)).body;
