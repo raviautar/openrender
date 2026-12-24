@@ -46,7 +46,7 @@ export const FILE_TOOLS = [
       draft: { type: "string" },
       times: { type: "array", items: {}, description: "Animation frames, in seconds; 12 at most." },
       dark: { type: "boolean" },
-      steps: { type: "array", description: "First: {click}, {type, into}, {press}, {wait}. With board: its links open the next board, as in play." },
+      steps: { type: "array", description: "First: {click}, {type, into}, {press}, {wait}" },
     }, ["id"]),
   },
   {
