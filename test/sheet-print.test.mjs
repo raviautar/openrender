@@ -86,3 +86,23 @@ test("a tab printed as somebody sees it: a saved view, or the rows they see in t
   assert.deepEqual(rowsOf(view), ["Bill|Amount|Paid", "Dentist|74|☐"]);
   assert.match(view, /<span>To pay<\/span><span>·<\/span><span>the view “Open bills”<\/span>/);
 });
+
+test("whole columns given a format print to the end of the list, not to where the format runs: empty cells with only a format show nothing", () => {
+  const { m, e } = book([
+    { op: "cells.set", at: "A1", values: [["Name", "Cost"], ["Ana", 90], ["Ben", 45], ["Total", "=SUM(B2:B3)"]] },
+    { op: "cells.format", range: "B1:B100", fmt: "$#,##0.00" },
+    { op: "cells.format", range: "C1:C100", fmt: "0%" },
+  ]);
+  const p = printPage(m, e, "s1");
+  assert.equal([...p.html.matchAll(/<tr/g)].length, 4, "the four rows of the list");
+  assert.equal([...p.html.matchAll(/<col /g)].length, 2, "two columns: C shows nothing");
+  assert.match(p.html, /\$135\.00/);
+});
+
+test("a CSV of a tab whose whole columns have a format ends with the list, without empty lines", async () => {
+  const post = (p, b) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  const { id } = await post("/api/artifacts", { type: "sheet", title: "Weekend" });
+  await post(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Name", "Cost"], ["Ana", 90], ["Ben", 45]] }, { op: "cells.format", range: "B1:C100", fmt: "$#,##0.00" }] });
+  const csv = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=csv`)).text();
+  assert.deepEqual(csv.replace(/^\uFEFF/, "").trim().split(/\r?\n/), ["Name,Cost", "Ana,$90.00", "Ben,$45.00"]);
+});

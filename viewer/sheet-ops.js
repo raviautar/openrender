@@ -90,8 +90,9 @@
 //   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?, group?: week | month | quarter | year}], cols?:
 //                                                  [field | {field, order?, group?}], values: [{field, by,
 //                                                  sort?, heading?}], filters?: [{field, keep? | match?}], at?, after?,
-//                                                  name?, id?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
-//                                                  sheet "Pivot table" after the data's (or at a cell); fields by header
+//                                                  name?, id?, sheet?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
+//                                                  sheet "Pivot table" after the data's (or at a cell, or in A1 of sheet
+//                                                  when that is an empty tab other than the data's); fields by header
 //   pivot.update {sheet, at?, from?, rows?, cols?, values?, filters?}   rewrites that formula; what is left out stays
 //
 // applySheetOps(model, ops, opts) changes model ({book, sheets: {id: sheet}}) in place and returns {results, undo,
@@ -284,6 +285,23 @@ function colOf(v, what = "at") {
   if (typeof v === "string" && /^\d+$/.test(v)) return Number(v) - 1;
   const c = colIndex(String(v || ""));
   if (c < 0 || c >= MAX_COLS) fail(`${what} ${JSON.stringify(v)} is not a column like C or 3`);
+  return c;
+}
+// A column of g (a table's or a range's) by its letter or number, else by its header in g's first row, as a person says
+// it: {col: "Arrives"}. A header that is also a column's letters (Day) goes by the header when that column isn't in g.
+function colIn(model, sid, g, v, what = "col", where = rangeText(g)) {
+  const t = typeof v === "string" && !/^\s*\d+\s*$/.test(v) ? v.trim().toLowerCase() : null, at = t && /^[a-z]{1,3}$/.test(t) ? colIndex(t.toUpperCase()) : -1;
+  if (t && !(at >= g.c1 && at <= g.c2)) {
+    const heads = [];
+    for (let c = g.c1; c <= g.c2; c++) {
+      const h = model.sheets[sid].cells[addr(g.r1, c)]?.v;
+      if (h != null && String(h).trim().toLowerCase() === t) return c;
+      if (h != null && h !== "") heads.push(String(h));
+    }
+    if (at < 0) fail(`${what} ${JSON.stringify(v)} is not a column of ${where} (a letter like C, a number like 3${heads.length ? `, or a header: ${heads.slice(0, 12).join(", ")}` : ""})`);
+  }
+  const c = colOf(v, what);
+  if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${where}`);
   return c;
 }
 function rowOf(v, what = "at") {
@@ -490,7 +508,9 @@ function cellFromValue(old, val, { raw, locale }) {
   delete c.f;
   if (raw || c.fmt === "@") { c.v = val; return c; }
   if (c.type === "checkbox") { c.v = /^(true|1|yes|x|✓)$/i.test(val.trim()); return c; }
-  if (c.type === "dropdown" || c.type === "person") { c.v = val; return c; }
+  // an option typed in other letters ("yes" for Yes) is that option, so its colour, filters and counts know it
+  if (c.type === "dropdown") { const t = val.trim().toLowerCase(), o = (c.options || []).find((x) => String(x.label).toLowerCase() === t); c.v = o ? o.label : val; return c; }
+  if (c.type === "person") { c.v = val; return c; }
   const p = parseInput(val, locale);
   if (p.f) { c.f = p.f; return c; }
   return withRead(c, p);
@@ -1253,6 +1273,27 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false) {
   }));
   R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order });
   R.sorted({ sheet: sid, at, count: order.length, c1, c2, order });
+}
+
+// follow: a formula outside the sorted rows that reads a cell of one of them (=Other!A4, or a row of its cells) goes with
+// that row to where it went, as when a row is dragged, so what it shows stays. A range over several rows stays as it is.
+function followSorted(model, sid, at, c1, c2, order, R) {
+  const low = String(model.book.sheets.find((x) => x.id === sid)?.name).toLowerCase(), n = order.length, to = [];
+  order.forEach((from, i) => { to[from] = i; });
+  for (const s of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
+    if (!cell?.f) continue;
+    if (s.id !== sid && !cell.f.toLowerCase().includes(low)) continue;
+    const p = parseAddr(a);
+    if (s.id === sid && p.r >= at && p.r < at + n && p.c >= c1 && p.c <= c2) continue;      // in the rows: moved with its own
+    const f = rewriteRefs(cell.f, (t) => {
+      if (t.sheetTo != null || String(t.sheet ?? s.name).toLowerCase() !== low) return undefined;
+      const ps = t.parts, r = ps[0]?.r;
+      if (r == null || r < at || r >= at + n || !ps.every((q) => q.r === r && q.c != null && q.c >= c1 && q.c <= c2)) return undefined;
+      const nr = at + to[r - at];
+      return nr === r ? undefined : refTokenText({ ...t, parts: ps.map((q) => ({ ...q, r: nr })) });
+    });
+    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+  }
 }
 
 // Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
@@ -2073,7 +2114,8 @@ const OPS = {
       if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !isOrder(order)) fail("a sort with an order has at, c1 and c2 with it");
       fitsSort(at, c1, c2, order.length);
       orderRows(model, s.id, at, c1, c2, order, R);
-      return { at, c1, c2, order };
+      if (op.follow) followSorted(model, s.id, at, c1, c2, order, R);
+      return { at, c1, c2, order, ...(op.follow ? { follow: true } : {}) };
     }
     let g, header, first = null;
     if (op.table) { const t = tableOp(model, op).t; g = parseRange(t.range); header = t.header !== false; }
@@ -2081,8 +2123,7 @@ const OPS = {
     const by = Array.isArray(op.by) ? op.by : op.col != null ? [{ col: op.col, desc: !!op.desc }] : null;
     if (!by || !by.length || !by.every((k) => k && typeof k === "object")) fail("by is a list of sort keys: [{col: \"B\", desc: false}]");
     const keys = by.map((k) => {
-      const c = colOf(k.col, "col");
-      if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${rangeText(g)}`);
+      const c = colIn(model, s.id, g, k.col);
       return { c, desc: !!k.desc };
     });
     const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
@@ -2092,7 +2133,8 @@ const OPS = {
     if (r1 > g.r2) return;
     const order = sortedRows(upTo(r1, g.r2), keys, (r, c) => value(s.id, r, c)).map((r) => r - r1);
     orderRows(model, s.id, r1, g.c1, g.c2, order, R);
-    return { at: r1, c1: g.c1, c2: g.c2, order, ...(first && first !== "no" ? { first, row: g.r1 + 1 } : {}) };
+    if (op.follow) followSorted(model, s.id, r1, g.c1, g.c2, order, R);
+    return { at: r1, c1: g.c1, c2: g.c2, order, ...(op.follow ? { follow: true } : {}), ...(first && first !== "no" ? { first, row: g.r1 + 1 } : {}) };
   },
 
   "source.add"(model, op, R) {
@@ -2166,8 +2208,7 @@ const OPS = {
     R.meta(s.id);
     if (op.query !== undefined) { if (op.query) t.query = String(op.query).slice(0, 200); else delete t.query; }
     if (op.col != null) {
-      const c = colOf(op.col, "col");
-      if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in the table`);
+      const c = colIn(model, s.id, g, op.col, "col", "the table");
       const f = filterFrom(op);
       t.filters = { ...(t.filters || {}) };
       if (!Object.keys(f).length) delete t.filters[c - g.c1]; else t.filters[c - g.c1] = f;
@@ -2177,7 +2218,7 @@ const OPS = {
   "filter.clear"(model, op, R) {
     const { t, s, g } = tableOp(model, op, true);
     R.meta(s.id);
-    if (op.col != null) { const c = colOf(op.col, "col"); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
+    if (op.col != null) { const c = colIn(model, s.id, g, op.col, "col", "the table"); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
     else { delete t.filters; delete t.query; }
     for (let r = g.r1; r <= g.r2; r++) if (model.sheets[s.id].rows?.[r + 1]?.hidden === "filter") { const { hidden, ...o } = model.sheets[s.id].rows[r + 1]; if (Object.keys(o).length) model.sheets[s.id].rows[r + 1] = o; else delete model.sheets[s.id].rows[r + 1]; }
   },
@@ -2344,11 +2385,16 @@ const OPS = {
 
   // ---------- pivot tables: one PIVOT formula, written from fields named by their headers
   "pivot.add"(model, op, R, opts) {
-    const src = pivotFromText(model, op.from ?? op.range, op.sheet);
+    // sheet: the data's tab when from names none; but an empty tab that isn't the data's is where it goes (an agent's "a
+    // tab Per room with the cost per room"), the data then on from's tab or the first.
+    const named = op.sheet != null && op.sheet !== "" && !op.at ? sheetOf(model, op.sheet) : null;
+    const onto = named && !Object.keys(model.sheets[named.id].cells || {}).length ? named : null;
+    const src = pivotFromText(model, op.from ?? op.range, onto ? null : op.sheet);
     const names = pivotNames(model, opts, src.s.id, src.g);
     const spec = pivotSpecFromFields(op, names, src, { values: [] });
     let sid, a;
-    if (op.at) {
+    if (onto && onto.id !== src.s.id) { sid = onto.id; a = "A1"; }
+    else if (op.at) {
       const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(String(op.at));
       const s2 = m ? sheetOf(model, m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : src.s;
       const p = addrOf(m ? m[3] : op.at);
@@ -2720,6 +2766,9 @@ function fillOp(model, s, op, x, R, was = null) {
   // a new one has no cell of its own yet: what stands where it starts counts too
   // a reading that started by itself writes over nothing somebody changed in the range since the last one (the server
   // decides, as it writes: two tabs in any order); a person's Refresh now does
+  // since: when it was last read as the page that read it by itself saw it. Read meanwhile by another page (the hosted
+  // site's one reading for all is kept per server): that reading is in, and this one goes with its rows put in, all of it.
+  if (op.auto && was && op.since !== undefined && (was.at ?? null) !== op.since) fail("it was read meanwhile, by another page that has the sheet open");
   if (op.auto && was) { const changed = changedSince(S, was, values); if (changed.length) fail(changedText(changed)); }
   const g = parseRange(x.range), own = was ? g : { ...g, r2: g.r1 - 1 }, { to, hit } = fillOver(S, values, own);
   if (to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) fail("that runs off the sheet");
@@ -2768,8 +2817,8 @@ function viewTables(model, op, was) {
     return clone(op.tables);
   }
   if (op.filters == null && op.query == null && op.sort == null) return was;
-  const { t, g } = tableOp(model, op, true), x = { ...was[t.id] };
-  const col = (v) => { const c = colOf(v, "col"); if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in the table`); return colName(c); };
+  const { t, s, g } = tableOp(model, op, true), x = { ...was[t.id] };
+  const col = (v) => colName(colIn(model, s.id, g, v, "col", "the table"));
   if (op.filters != null) {
     if (!Array.isArray(op.filters)) fail("filters is a list: [{col: \"B\", values: [\"Open\"]}]");
     x.filters = Object.fromEntries(op.filters.map((f) => [col(f?.col), filterFrom(f)]));
@@ -2894,7 +2943,8 @@ function sizeOp(model, op, R, axis, field) {
     const o = { ...(bag[k] || {}) };
     const key = field === "hidden" ? "hidden" : field;
     if (val == null || val === false) delete o[key]; else o[key] = val;
-    if (key === "w") delete o.fit;
+    // a height or width typing or an agent gave (fit) follows what is in it later; one set by hand stays
+    if (key === "w" || key === "h") { if (op.fit && val != null) o.fit = true; else delete o.fit; }
     if (Object.keys(o).length) bag[k] = o; else delete bag[k];
   }
 }

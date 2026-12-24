@@ -89,7 +89,7 @@ export const pages: Record<string, Page> = {
       { type: "faq", items: [
         { q: "I can't sign in.", a: "Ask for a new sign-in link and use the newest one: a link works once, within the hour. Still stuck? Open an issue on GitHub. There's no password." },
         { q: "My agent can't see OpenRender.", a: "Hosted: check that the token in your agent's config is one from Connect your agent. Local: check that OpenRender runs on port 4321, or let the Claude Code plugin start it. Then restart your agent." },
-        { q: "Can I move renders between hosted and local?", a: "Designs and slides: export a design as a .zip or slides as PowerPoint, then import the file on the other side. A sheet goes by Excel or CSV. The other kinds stay where you made them." },
+        { q: "Can I move renders between hosted and local?", a: "Designs and slides: export a design as a .zip or slides as PowerPoint, then import the file on the other side. A sheet goes by Excel or CSV, a doc by Word or Markdown. The other kinds stay where you made them." },
         { q: "I deleted something by accident.", a: `Deleted renders stay in the Trash for ${TRASH_DAYS} days. Open the Trash in the sidebar of Your renders and press Restore.` },
       ] },
     ],

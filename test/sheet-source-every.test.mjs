@@ -81,6 +81,10 @@ test("read by itself: the same rows write nothing; more rows go in over the Tota
     assert.deepEqual([val("A4").v, val("A5").v, val("A6").v, val("B6").f], ["Fuel", "Gym", "Total", "=SUM(B2:B5)"]);
     assert.deepEqual([S.tables[0].range, S.charts[0].range, X().G.model.book.names.Amounts, src().range], ["A1:B5", "A1:B5", "Sheet1!$B$2:$B$5", "A1:B5"]);
     assert.match(toasts(), /4 rows from 127\.0\.0\.1/);
+    // one step, one line with one Undo: the reading and what the Total took in with it (0w11b5)
+    const undos = [...document.querySelectorAll(".toast")].filter((t) => [...t.querySelectorAll("button")].some((b) => b.textContent === "Undo"));
+    assert.equal(undos.length, 1, toasts());
+    assert.match(undos[0].textContent, /^4 rows from 127\.0\.0\.1.*\. .*counts? /);
     assert.equal(val("D2").v, "paid", "what was typed beside its rows stays");
     await sleep(300);
     X().undo();
@@ -307,5 +311,21 @@ test("an agent's refresh right after a page's reading kept what was there (fewer
     const r2 = await p.post(`${at}/sources/${source}/refresh`, { as: "agent", name: "A", client: "agent", over: true });
     assert.notEqual(r2.unchanged, true, JSON.stringify(r2));
     assert.equal((await p.cells()).C2, "yes");
+  } finally { await p.stop(); }
+});
+
+test("two pages on two servers read it by themselves at once (the hosted site): the rows go in once, the Total stays right under them (0h16a4)", async () => {
+  const p = await open();
+  try {
+    const m = await p.model(), x = m.sheets.s1.sources[0], now = new Date().toISOString();
+    const values = [["Name", "Amount"], ["Rent", 100], ["Food", 30], ["Fuel", 50], ["Gym", 20]];
+    // what each page sends for the same reading: two rows in over the Total, then the fill, since the reading both saw
+    const batch = () => [{ op: "rows.insert", sheet: "s1", at: 4, count: 2, widen: true }, { op: "source.fill", sheet: "s1", source: x.id, values, time: now, auto: true, since: x.at }];
+    const a = await p.post(`${p.at}/ops`, { ops: batch(), client: "page-a" });
+    assert.ok(!a.error, a.error);
+    const b = await p.post(`${p.at}/ops`, { ops: batch(), client: "page-b" });
+    assert.match(String(b.error), /read meanwhile, by another page/);
+    const cells = await p.cells();
+    assert.deepEqual([cells.A4, cells.A5, cells.A6, cells.B6, cells.A7, cells.A8], ["Fuel", "Gym", "Total", "=SUM(B2:B5)", undefined, undefined], "no blank rows over the Total");
   } finally { await p.stop(); }
 });

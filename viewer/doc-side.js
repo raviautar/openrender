@@ -1468,12 +1468,13 @@ export function initDocSide(ctx) {
     if (v.current && !against) { P.open = null; ctx.closeVersion(); renderHistory(); return; }
     try {
       const data = await req("GET", `${base}/versions/${enc(v.id)}`);
-      const other = against ? P.versions.find((x) => x.id === against) : null;
+      const other = against === "now" ? P.versions.find((x) => x.current && x.id !== v.id) : against ? P.versions.find((x) => x.id === against) : null;
       const odata = other ? await req("GET", `${base}/versions/${enc(other.id)}`) : null;
       P.open = v.id;
       renderHistory();
-      // P.versions is newest first.
-      const vNewer = !other || P.versions.indexOf(v) < P.versions.indexOf(other);
+      // P.versions is newest first (by id: the list may have been read again since v was picked from it).
+      const at = (x) => P.versions.findIndex((y) => y.id === x.id);
+      const vNewer = !other || at(v) < at(other);
       const newer = vNewer ? data : odata, older = other ? (vNewer ? odata : data) : data.previous;
       const tab = newer.tabs.find((t) => t.id === ctx.tab()) || newer.tabs.find((t) => t.id === data.tabs[0]?.id) || newer.tabs[0];
       const now = parseDoc(newer.md[tab.id] || "");
