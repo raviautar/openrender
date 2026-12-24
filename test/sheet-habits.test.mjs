@@ -342,3 +342,28 @@ test("a new dropdown under a header like Paid starts as Yes / No; under Priority
     assert.deepEqual([...d.querySelectorAll("input")].map((i) => i.value).filter(Boolean), ["Yes", "No"]);
   } finally { await p.stop(); }
 });
+
+test("lines with commas pasted into one column: one line offers to split them, and its button splits them into columns", async () => {
+  const p = await openSheet([]);
+  try {
+    document.activeElement = sink();
+    X().setSel(0, 0);
+    const board = { "text/plain": "Ana Lopez,45,Oak\nBen Okafor,30,Pine\nCleo Berg,55,Birch\n" };
+    document._listeners.get("paste").forEach((fn) => fn({ preventDefault() {}, clipboardData: { getData: (t) => board[t] || "" } }));
+    await until(() => [...document.querySelectorAll(".toast")].some((t) => /^Pasted in one column\. Split it at the commas\?/.test(t.textContent)));
+    assert.equal(X().G.model.sheets.s1.cells.A1.v, "Ana Lopez,45,Oak");
+    const t = [...document.querySelectorAll(".toast")].find((x) => /^Pasted in one column/.test(x.textContent));
+    t.querySelector("button").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    await until(() => X().G.model.sheets.s1.cells.B1);
+    const c = X().G.model.sheets.s1.cells;
+    assert.deepEqual([c.A1.v, c.B1.v, c.C1.v, c.A3.v, c.B3.v, c.C3.v], ["Ana Lopez", 45, "Oak", "Cleo Berg", 55, "Birch"]);
+    // a list of names alone: nothing offered
+    document.querySelectorAll(".toast").forEach((x) => x.remove());
+    X().setSel(0, 5);
+    board["text/plain"] = "Ana\nBen\nCleo";
+    document._listeners.get("paste").forEach((fn) => fn({ preventDefault() {}, clipboardData: { getData: (t) => board[t] || "" } }));
+    await until(() => X().G.model.sheets.s1.cells.F3);
+    await sleep(20);
+    assert.ok(![...document.querySelectorAll(".toast")].some((x) => /^Pasted in one column/.test(x.textContent)));
+  } finally { await p.stop(); }
+});

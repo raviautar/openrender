@@ -2160,6 +2160,16 @@ export async function startSheet(A, ctx) {
     if (apply([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }])) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
+      // lines with commas (or semicolons) in them, put in one column: a split offered, as a spreadsheet does
+      const sep = !html && w === 1 && rows.length > 1 ? [",", ";"].find((x) => rows.filter((r) => String(r[0] ?? "").includes(x)).length >= Math.max(2, rows.length * 0.8)) : null;
+      if (sep) {
+        const sid = G.sid, top = U.undo.at(-1);
+        toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
+          if (G.sid !== sid || U.undo.at(-1) !== top) return;
+          setSel(at.r, at.c, { ranges: to.gs });
+          menus.splitColumn(sep);
+        } } });
+      }
     }
   }
   // The cells a sheet here put on the clipboard with what it shows (copySelection): {c1, rows, cells}, or null for a

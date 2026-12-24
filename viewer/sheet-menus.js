@@ -1224,7 +1224,7 @@ export function createMenus(X) {
 
   updateDock();
   return {
-    updateDock, showStrip, place, toggleStyle, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu,
+    updateDock, showStrip, place, toggleStyle, atMenu, pickOption, datePicker, headerMenu, cellMenu, tabMenu, sheetList, nameMenu, newMenu, titleMenu, splitColumn,
     tableMenu, tableMenuAt, filterColumn, closePop, editOptions,
   };
 }
