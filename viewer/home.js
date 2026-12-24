@@ -593,6 +593,8 @@ async function openMade(a) {
 }
 
 let creating = false;
+// Gone to what was made: Back brings this page back as it was (the browser keeps it), and New works again.
+addEventListener("pagehide", () => { creating = false; });
 async function createAndOpen(type, kind) {
   if (creating) return;
   creating = true;

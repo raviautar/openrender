@@ -118,6 +118,7 @@ export function open(ctx = {}) {
   const input = d.querySelector("input"), list = d.querySelector(".pal-list"), say = d.querySelector(".pal-say");
 
   let making = false;
+  addEventListener("pagehide", () => { making = false; });         // Back to this page: it makes again
   const make = async (type, kind) => {
     if (making) return;
     making = true;

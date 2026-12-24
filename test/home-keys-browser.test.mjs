@@ -100,3 +100,35 @@ test("Your renders by keys: arrows, Return after Rename, a restored or deleted o
     await s.stop();
   }
 });
+
+test("New works again after Back from what it made (the page comes back as it was)", { skip, timeout: 120000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-home-new-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    const { sessionId } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    const until = async (js, what) => { for (let i = 0; i < 80; i++) { if (await run(js)) return; await wait(100); } assert.fail(`waited for ${what}`); };
+    const click = async (sel) => {
+      const [x, y] = await run(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }, sessionId);
+    };
+    await b.load(sessionId, `${s.url}/`, { settle: 0 });
+    await until(`!!document.querySelector('[aria-label="New doc"]')`, "the New buttons");
+    for (const kind of ["doc", "slides", "sheet"]) {
+      await click(`[aria-label="New ${kind}"]`);
+      await until(`location.pathname.startsWith("/a/")`, `the new ${kind} opened`);
+      await run(`history.back()`);
+      await until(`location.pathname === "/" && !!document.querySelector('[aria-label="New doc"]')`, "Your renders again");
+      await wait(300);
+    }
+    const made = (await (await fetch(`${s.url}/api/artifacts`)).json()).filter((a) => /^Untitled/.test(a.title)).map((a) => a.type).sort();
+    assert.deepEqual(made, ["doc", "sheet", "slides"], "each New made one, also after Back");
+  } finally {
+    b.close();
+    await wait(800);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    await s.stop();
+  }
+});
