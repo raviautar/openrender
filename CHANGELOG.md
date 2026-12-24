@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dashboards on the hosted site: a part moved or made wider while an agent wrote the page is moved on what it wrote; the move was refused as "changed since" and lost.
 - Word and Excel files that come back from somebody else, dropped on Your renders, now go back onto their own doc or sheet as suggestions or changes with the comments, as a PowerPoint did; they came in as a second render. The line that says so has Open and "Open as a new one instead".
 - Agents at work: a page shows an agent from its first read, not only from its first write: "Claude is reading", then "Claude is working" while it thinks, then "is writing in …". In a walk a person waited 10 to 36 s with nothing on the page after asking. Once it has written or sent something (a suggestion, a reply), it doesn't stay on "working".
 - Docs: an agent's change above where you are (a paragraph cut short, a list made a table) leaves your line where it was on the screen; it moved up to 256 px. Your caret goes with its words when your line is split or made into a list (it landed mid-word in another item).
