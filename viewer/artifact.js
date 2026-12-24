@@ -28,7 +28,7 @@ import { initTabs, initMaking } from "./tabs.js";
 import { ownIcon, ownIconUrl } from "./render-icon.js";
 import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
-import { hereNow } from "./said.js";
+import { hereNow, signFrom, askedHere } from "./said.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decoded(location.pathname.split("/")[2] || "");
@@ -551,9 +551,13 @@ async function listenSigns(id, fn) {
     // (and an agent's instance asking where he is: answered from what this page last said, viewer/said.js)
     const link = realtimeLink({ url: n.url, key: n.key, topic: n.topic, track: true });
     link.on((e) => {
-      if (e?.type === "agent" && e.id === id) fn(e);
-      else if (e?.type === "where" && typeof e.q === "string") link.send({ type: "here", q: e.q, ...hereNow() });
+      // The channel is public: its name is the lock. Only what the server sends is taken, rebuilt, never passed on as it came.
+      const sign = signFrom(e, id);
+      if (sign) fn(sign);
+      else if (askedHere(e)) link.send({ type: "here", q: e.q, ...hereNow() });
     });
+    // the name is a day's: the next day's is asked for when it runs out
+    if (Number.isFinite(n.ttl) && n.ttl > 0) setTimeout(() => { link.close(); listenSigns(id, fn); }, Math.min(n.ttl, 86400000) + 2000 + Math.random() * 3000);
   } catch {}
 }
 
