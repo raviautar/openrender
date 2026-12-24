@@ -2006,8 +2006,8 @@ export function initBoardEdit(D) {
     let near = at;
     for (const f of files) {
       if (/\.(csv|tsv)$/i.test(f.name) && f.size < 200000) {
-        const { parseDelimited } = await import("./sheet-io.js");
-        const rows = parseDelimited(await f.text(), /\.tsv$/i.test(f.name) ? "\t" : null).filter((r) => r.some((c) => String(c).trim()));
+        const [{ parseDelimited }, { decodeText }] = await Promise.all([import("./sheet-io.js"), import("./dash-page.js")]);
+        const rows = parseDelimited(decodeText(await f.arrayBuffer()), /\.tsv$/i.test(f.name) ? "\t" : null, {}).filter((r) => r.some((c) => String(c).trim()));
         const n = Math.max(0, ...rows.map((r) => r.length));
         if (rows.length && rows.length <= TABLE_MAX.rows && n <= TABLE_MAX.cols) {
           const cut = (t) => (t.length > TABLE_MAX.cell ? t.slice(0, TABLE_MAX.cell - 1) + "…" : t);

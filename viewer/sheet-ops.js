@@ -1667,10 +1667,12 @@ const OPS = {
     const p = addrOf(op.at);
     if (!Array.isArray(op.values) || !op.values.every(Array.isArray)) fail("values is a list of rows, e.g. [[\"Day\", \"Run km\"], [\"Mon\", 5]]");
     if (op.values.length * widthOf(op.values) > 500000) fail("at most 500,000 cells at once");
-    const S = model.sheets[s.id], rows = rowList(op.rows, "rows");
+    // file: a file's rows brought in: as the file has them, nothing taken from the cells around them (a 7 under 12%, 5% and
+    // 3% is 7, not 700%; a cell the file leaves empty stays so)
+    const S = model.sheets[s.id], rows = rowList(op.rows, "rows"), file = op.file === true;
     if (rows && rows.length !== op.values.length) fail("rows names one row for each row of values");
-    const under = op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
-    const before = op.values.length <= 5000 && !op.raw ? rowsBefore(S, op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))) : new Map();
+    const under = !file && op.values.length <= 5000 ? underData(S, op.values.flatMap((row, i) => row.map((v, j) => (v == null || v === "" ? null : [rows ? rows[i] : p.r + i, p.c + j])).filter(Boolean))) : null;
+    const before = op.values.length <= 5000 && !op.raw && !file ? rowsBefore(S, op.values.flatMap((row, i) => (row.some((v) => v != null && v !== "") ? [rows ? rows[i] : p.r + i] : []))) : new Map();
     op.values.forEach((row, i) => row.forEach((val, j) => {
       const r = rows ? rows[i] : p.r + i, c = p.c + j;
       if (r >= MAX_ROWS || c >= MAX_COLS) fail("the values run off the sheet");
@@ -1678,7 +1680,7 @@ const OPS = {
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
       if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
-      if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
+      if (!op.raw && !file && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
     const filled = fillWritten(model, s.id, before, R);
