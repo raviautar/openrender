@@ -20,7 +20,7 @@
 // once per frame. ?perf shows the numbers.
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
-import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy } from "./canvas-ops.js";
+import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
 import { drawNote, place, noteBox, kindOf } from "./notes.js";
@@ -951,6 +951,7 @@ const MERGE_MS = 1000;
 // step: the undo step an undo or redo is taking (ops are its undo.step, canvas-undo.js): its refusal says nothing here.
 function commit(ops, { record = true, html = {}, label, merge = null, step = null } = {}) {
   if (S.readOnly || !ops.length) return false;
+  if (!step) ops = ops.map((o) => withWas(S.data, o));       // (canvas-ops.js: words someone wrote meanwhile stay)
   let out, inverse = null;
   try {
     out = applyEdits(S.data, ops, { defaultPage: S.pageId });      // arrows keep hold of what they stick to (connectors.js)

@@ -18,6 +18,7 @@
 import { applyOps, applyInPlace, normalize, pageOfItem, siblingIndex, siblingsOf, OpError, BLANK_BOARD } from "./canvas-ops.js";
 import { followOps, isLine } from "./connectors.js";
 import { textHash } from "./board-source.js";
+import { words3 } from "./words3.js";
 
 const PLACE = ["x", "y", "w", "h", "x2", "y2", "d", "maxW", "from", "to", "page"];
 const CHANGED = "it was changed since";
@@ -150,7 +151,12 @@ function expandStep(c, op, ctx, { defaultPage, hashOf }) {
         const set = { ...o.set };
         const place = Object.keys(set).filter((f) => PLACE.includes(f));
         if (placeKept(it, set, was)) { for (const f of place) delete set[f]; kept.add(k); }
-        for (const f of Object.keys(set)) if (!place.includes(f) && theirs(f)) { delete set[f]; kept.add(k); }
+        for (const f of Object.keys(set)) {
+          if (place.includes(f) || !theirs(f)) continue;
+          // Words someone wrote since: only the step's own come out, theirs stay (words3.js).
+          const back = (f === "text" || f === "label") && typeof it[f] === "string" && typeof was[f] === "string" ? words3(was[f], set[f] ?? "", it[f]) : null;
+          if (back != null) set[f] = back; else { delete set[f]; kept.add(k); }
+        }
         // Back to a page that is gone: it stays on the one it is on.
         if (set.page != null && !hasPage(set.page)) { delete set.page; kept.add(k); }
         if (o.op === "note.update" && isLine(it)) for (const [end, ...at] of [["from", "x", "y"], ["to", "x2", "y2"]]) {
