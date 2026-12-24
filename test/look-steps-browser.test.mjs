@@ -76,7 +76,7 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
     await assert.rejects(T.call("look_at", { id, steps: [{ click: "a", press: "b" }] }), /step 1: one of click, type \(with into\), press or wait/);
     await assert.rejects(T.call("look_at", { id, steps: [{ press: "NoSuchKey" }] }), /step 1: press is one key/);
     const d = JSON.parse(await T.call("create_artifact", { type: "doc" })).id;
-    await assert.rejects(T.call("look_at", { id: d, steps: [{ click: "x" }] }), /steps go with a web page, a React component or a dashboard; .* is a doc/);
+    await assert.rejects(T.call("look_at", { id: d, steps: [{ click: "x" }] }), /steps go with a web page, a React component, a dashboard or a design's board \(with board\); .* is a doc/);
     // A dashboard too: a row it saves meanwhile is kept in the look, and the saved rows stay as they were.
     const b = JSON.parse(await T.call("create_artifact", { type: "dashboard", title: "Orders" })).id;
     await T.call("edit_dashboard", { id: b, writes: [
@@ -90,5 +90,32 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
     assert.match(o[1].text, /kept in this look only[^\n]*add orders\/look-1 = \{"bread":"Rye"\}/, o[1].text);
     assert.doesNotMatch(o[1].text, /Step \d/, o[1].text);
     assert.doesNotMatch(JSON.stringify(await T.call("query_source", { id: b, dataset: "orders" })), /Rye/);
+  } finally { await s.stop(); }
+});
+
+test("steps on a design's board: its links open the next board, as in play, and the picture is where they ended", { skip, timeout: 120000 }, async () => {
+  const s = await startServer({ watch: false });
+  const client = { async call(method, p, body, { raw = false, type } = {}) {
+    const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
+    if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new ToolError(j?.error || String(r.status)), { status: r.status, data: j }); }
+    return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
+  } };
+  const T = makeTools({ client, link: (p) => p, agent: () => "Tester" });
+  try {
+    const d = JSON.parse(await T.call("create_artifact", { type: "design", title: "Plant swap" })).id;
+    await T.call("design_ops", { id: d, ops: [
+      { op: "board.add", name: "Pick", w: 390, h: 845, html: `<h1>Pick a plant</h1><a href="Ask.dc.html">Fern</a> <a href="Gone.dc.html">Cactus</a>` },
+      { op: "board.add", name: "Ask", x: 500, w: 390, h: 845, html: `<h1>Ask for the fern</h1><button onclick="this.textContent='Asked'">Send</button> <a href="#play-Done">Next</a>` },
+      { op: "board.add", name: "Done", x: 1000, w: 600, h: 400, html: `<h1>All set</h1>` },
+    ] });
+    const r = await T.run("look_at", { id: d, board: "Pick", steps: [{ click: "Fern" }, { click: "Send" }, { wait: "Asked" }, { click: "Next" }] });
+    assert.equal(r[0].type, "image");
+    const text = r[1].text;
+    assert.match(text, /^Artboard Pick\.dc\.html after 4 steps, then Ask, then Done where the steps left it, 600 × 400/, text);
+    assert.doesNotMatch(text, /Step \d/, text);
+    // A link to a board that isn't there: said, and the board stays.
+    const gone = await T.run("look_at", { id: d, board: "Pick", steps: [{ click: "Cactus" }] });
+    assert.match(gone[1].text, /Step 1: its link goes to "Gone\.dc\.html", which is no board of this design, so it stayed/, gone[1].text);
+    assert.match(gone[1].text, /390 × 845/, gone[1].text);
   } finally { await s.stop(); }
 });
