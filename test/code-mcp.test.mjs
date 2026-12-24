@@ -2,6 +2,7 @@
 // parts of it, ask how it ran on the open page, compare versions, and read comments on it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { startServer, ROOT } from "./helpers.mjs";
@@ -301,27 +302,32 @@ test("an agent's first web page says how a page keeps data, with update for what
     assert.doesNotMatch(await said({ kind: "svg", title: "Dot", code: SVG }), /storage/);
     const first = await said({ kind: "html", title: "Slots", code: PAGE });
     assert.match(first, /storage\.update\(key, \(now\) => next, shared\?\)/);
-    assert.match(first, /Everything shared \(a list, bookings, votes\) changes with update, never get then set/);
+    assert.match(first, /all that is shared \(a list, bookings, votes\) changes with update, never get then set/);
     assert.doesNotMatch(await said({ kind: "react", title: "Counter", code: APP }), /storage\.update/, "said once on a connection");
   } finally { await D.end(); }
 });
 
-test("before its first call an agent knows how a first draft becomes the person's and not a template's, and what is never made up", async () => {
+test("before its first call an agent knows a first draft is the person's, nothing made up and never an empty chart, in no more words than before; the openrender skill has the rest", async () => {
   const D = mcp({ OPENRENDER_URL: S.url, OPENRENDER_DATA: S.dataDir, OPENRENDER_AGENT: "Test agent" });
   try {
     const { instructions } = (await D.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } })).result;
-    for (const re of [/never Her Name, Lorem ipsum or Your Company/, /mark on the render itself one that would do harm/, /Never make up numbers that could be taken as theirs: results, percentages, customers, reviews, quotes, logos, "trusted by", or figures in a report, a deck or a page that goes out/,
-      /a claim about what they sell or do/, /never an empty frame: where the picture is the point \(a mock-up, a design, a sheet they will fill in\), plainly marked sample numbers/,
-      /where the numbers are the point \(a report, a deck, their results\), ask for them/, /you make the rest anyway; after it, say in your answer what's missing/, /choose a direction from the subject/, /not the usual blue, indigo or purple/, /One thing leads/,
-      /15 px or more on a page, 28 px or more on a slide/, /rather than centring everything/, /not a row of equal cards/, /No emoji or clip art in place of a picture/, /as an art director would/]) assert.match(instructions, re);
+    for (const re of [/A first draft is this person's, not a template's/, /nothing made up that could pass as theirs \(results, customers, reviews, logos\)/, /never an empty chart \(marked sample numbers, or ask for theirs\)/, /the openrender skill has the rest/, /as an art director would/]) assert.match(instructions, re);
+    assert.ok(instructions.length <= 1312, `${instructions.length} characters: no more than the release before`);
+    const skill = fs.readFileSync(path.join(ROOT, "skills/openrender/SKILL.md"), "utf8");
+    for (const re of [/Lorem ipsum/, /trusted by/, /Never an empty frame/, /A direction before the first line/]) assert.match(skill, re);
   } finally { await D.end(); }
 });
 
-test("before its first call an agent knows what a web page can use: storage's calls, update for what is shared, Claude, a design system, no dialogs, a sheet through a dashboard, storage no other render reaches, and steps to try it", async () => {
+test("an agent's first web page says what a page can use: storage's calls, update for what is shared, Claude, a design system, storage no other render reaches, steps to try it; the code skill has dialogs and sheets", async () => {
   const D = mcp({ OPENRENDER_URL: S.url, OPENRENDER_DATA: S.dataDir, OPENRENDER_AGENT: "Test agent" });
+  await D.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+  D.notify("notifications/initialized");
   try {
-    const { instructions } = (await D.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } })).result;
-    for (const re of [/storage\.get\(key, shared\) gives \{value\} and throws when nothing is saved/, /storage\.update\(key, \(now\) => next, shared\)/, /how anything shared changes \(a list, bookings, scores\), never get then set/,
-      /storage\.onChange\(fn\)/, /claude\.complete\(prompt\)/, /use_design_system/, /can't open alert, confirm or prompt/, /numbers that follow a sheet live go in a dashboard/, /look_at with steps/, /no other render reads or writes it, so pages that share data[^.]* are one page with views/]) assert.match(instructions, re);
+    const m = await D.request("tools/call", { name: "create_code", arguments: { kind: "html", title: "Slots", code: PAGE } });
+    const how = JSON.parse(m.result.content.map((c) => c.text).join("\n")).how;
+    for (const re of [/storage\.get\(key, shared\?\) -> \{value\}; it throws when nothing is saved/, /storage\.update\(key, \(now\) => next, shared\?\)/, /storage\.onChange\(fn\)/, /claude\.complete\(prompt\)/, /use_design_system/, /look_at with steps/, /this render's alone \(pages that share data are one page with views\)/, /a direction from the subject/]) assert.match(how, re);
+    assert.ok(how.length <= 1060, `${how.length} characters: no more than the release before`);
+    const skill = fs.readFileSync(path.join(ROOT, "skills/code/SKILL.md"), "utf8");
+    for (const re of [/`alert`, `confirm`, `prompt` or `print`: they do nothing/, /Numbers that follow a sheet live go in a dashboard/]) assert.match(skill, re);
   } finally { await D.end(); }
 });
