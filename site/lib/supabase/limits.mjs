@@ -43,7 +43,7 @@ export async function allow(storage, { what, who, secret, max, windowMs, now = D
 export async function sweepLimits(storage, { now = Date.now(), until = Infinity } = {}) {
   const bucket = storage.from(BUCKET);
   let gone = 0;
-  for (const what of ["link-ip", "link-email"]) {
+  for (const what of ["link-ip", "link-email", "code-ip", "code-email"]) {
     const dirs = [];
     for (let offset = 0; ; offset += 1000) {
       const { data, error } = await bucket.list(`.limits/${what}`, { limit: 1000, offset });
@@ -67,8 +67,17 @@ async function times(bucket, dir, max) {
 }
 
 // The address a request came from, as Vercel's proxy says (it overwrites both headers, so they can't be made up).
+// An IPv6 address counts by its /64, the block one connection is given, so a person can't take a new address per try.
 export function ipOf(headers) {
-  return (headers.get("x-real-ip") || headers.get("x-forwarded-for") || "").split(",")[0].trim() || "unknown";
+  const ip = (headers.get("x-real-ip") || headers.get("x-forwarded-for") || "").split(",")[0].trim().toLowerCase();
+  if (!ip) return "unknown";
+  if (!ip.includes(":")) return ip;
+  const v4 = /::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
+  if (v4) return v4[1];
+  const [h, t] = ip.replace(/^\[|\]$/g, "").replace(/%.*$/, "").split("::");
+  const head = h ? h.split(":") : [], tail = t ? t.split(":") : [];
+  const all = t === undefined ? head : [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail];
+  return all.slice(0, 4).map((x) => (parseInt(x, 16) || 0).toString(16)).join(":") + "::/64";
 }
 
 // Whether a form was posted from one of this site's own pages: the browser's Origin names the host the request came to.
