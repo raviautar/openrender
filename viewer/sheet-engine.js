@@ -27,6 +27,7 @@
 
 import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
+import { criterion } from "./sheet-values.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
 import { formatValue, nowIn, toSerial, dateKind, elapsedFormat, finer, readAs, isPercentFormat, loc } from "./sheet-format.js";
 
@@ -809,7 +810,9 @@ export function createEngine(model, opts = {}) {
   function giveUp() {
     for (const rec of pend || []) if (!doneNow.has(rec)) { rec.late = "now"; evaluate(rec, null); rec.late = true; }
   }
+  let settled = 0;      // how many times values were worked out: what leftOut() found holds until the next
   function settle(dirty, positions) {
+    settled++;
     all = ALL_STEPS;
     hides = new Map(); folds = new Map();
     let forced = new Set();
@@ -1039,6 +1042,100 @@ export function createEngine(model, opts = {}) {
     return out || (percent && !plain ? percent : percent || plain ? null : undefined);
   }
 
+  // ---------- what a total leaves out without a word
+
+  // A sum leaves out text in the cells it adds up ("85 cash" under the amounts: from a column's first number on), and a
+  // conditional one (SUMIF by category) nets an amount of the other sign from the most it picks (a refund in groceries,
+  // income with no rule in Other). Said at every total over them: its own and those of the formulas it reads.
+  // -> {text: [{sid, r, c, t}], signs: [{sid, r, c, v, rest}]} (rest: the sign of the most, 1 or -1), or null
+  const LO_FNS = new Set(["SUM", "SUMIF", "SUMIFS", "AVERAGE", "AVERAGEIF", "AVERAGEIFS"]);
+  const LO_MOST = 40;
+  let loMemo = new Map(), loSeen = -1;
+  function loRefs(n, rec, out) {
+    if (n.sheetTo != null) { for (const sid of spanOf(n) || []) { const g = box(n, sid); out.push(new Ref(sid, g.r1, g.c1, g.r2, g.c2)); } return; }
+    const v = ev(n, rec);
+    if (isRef(v)) out.push(v);
+    else if (Array.isArray(v) && v.refs) for (const row of v) for (const x of row) if (isRef(x)) out.push(x);
+  }
+  function loCells(g, fn) {
+    const S = sheets.get(g.sheet);
+    if (!S) return;
+    const r2 = Math.min(g.r2, S.maxR), c2 = Math.min(g.c2, S.maxC);
+    for (let c = g.c1; c <= c2; c++) for (let r = g.r1; r <= r2; r++) fn(r, c, valueAt(g.sheet, r, c), r - g.r1, c - g.c1);
+  }
+  const loText = (v) => typeof v === "string" && v.trim() !== "";
+  function leftOut(sid, r, c, busy = new Set()) {
+    if (loSeen !== settled) { loMemo = new Map(); loSeen = settled; }
+    const k = sid + " " + r + " " + c;
+    if (loMemo.has(k)) return loMemo.get(k);
+    const rec = sheets.get(sid)?.cells.get(KEY(r, c));
+    if (!rec?.ast || busy.has(k)) return null;
+    busy.add(k);
+    const text = new Map(), signs = new Map(), kids = [];
+    const was = [left, depth, calls, X.here, reading];
+    X.here = { sheet: sid, r, c }; reading = null;
+    try {
+      const walk = (n) => {
+        if (!n || typeof n !== "object") return;
+        if (n.t === "ref" || n.t === "range") { if (n.sheetTo == null) { const g = areaOf(n, rec); if (g) kids.push(new Ref(g.sid, g.r1, g.c1, g.r2, g.c2)); } else loRefs(n, rec, kids); return; }
+        if (n.t === "fn" && LO_FNS.has(n.name)) {
+          left = FEW_STEPS * 4; depth = 0; calls = 0;
+          const one = (a) => { const out = []; if (a && a.t !== "blank") loRefs(a, rec, out); return out; };
+          if (n.name === "SUM" || n.name === "AVERAGE") {
+            for (const a of n.args) for (const g of one(a)) {
+              kids.push(g);
+              const seen = new Set();
+              loCells(g, (rr, cc, v) => { if (typeof v === "number") seen.add(cc); else if (seen.has(cc) && loText(v)) text.set(g.sheet + " " + rr + " " + cc, { sid: g.sheet, r: rr, c: cc, t: v }); });
+            }
+          } else {
+            const ifs = n.name.endsWith("IFS"), sum = one(ifs ? n.args[0] : n.args[2] || n.args[0])[0];
+            const pairs = [];
+            for (let i = ifs ? 1 : 0; i + 1 < n.args.length && (ifs || i === 0); i += 2) {
+              const g = one(n.args[i])[0], cv = ev(n.args[i + 1], rec);
+              if (!g) return;
+              const crit = isRef(cv) ? valueAt(cv.sheet, cv.r1, cv.c1) : scalar(cv, X);
+              pairs.push({ g, test: criterion(crit, X.locale) });
+            }
+            if (!sum || !pairs.length) return;
+            const at = new Ref(sum.sheet, sum.r1, sum.c1, sum.r1 + pairs[0].g.rows - 1, sum.c1 + pairs[0].g.cols - 1);
+            const nums = [], S = sheets.get(at.sheet);
+            loCells(at, (rr, cc, v, i, j) => {
+              if (v == null || (typeof v !== "number" && !loText(v))) return;
+              if (!pairs.every((p) => p.test(valueAt(p.g.sheet, p.g.r1 + i, p.g.c1 + j)))) return;
+              if (S.cells.get(KEY(rr, cc))?.ast) kids.push(new Ref(at.sheet, rr, cc));      // only the ones it picks
+              if (typeof v === "number") { if (v) nums.push({ sid: at.sheet, r: rr, c: cc, v }); }
+              else text.set(at.sheet + " " + rr + " " + cc, { sid: at.sheet, r: rr, c: cc, t: v });
+            });
+            const plus = nums.filter((x) => x.v > 0), minus = nums.filter((x) => x.v < 0);
+            const few = plus.length < minus.length ? plus : minus.length < plus.length ? minus : [];
+            for (const x of few) signs.set(x.sid + " " + x.r + " " + x.c, { ...x, rest: few === plus ? -1 : 1 });
+          }
+          for (const a of n.args) if (a && a.t !== "ref" && a.t !== "range") walk(a);
+          return;
+        }
+        for (const v of Object.values(n)) if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object" && v.t) walk(v);
+      };
+      walk(rec.ast);
+      // the totals it reads say theirs here too
+      for (const g of kids) {
+        const S = sheets.get(g.sheet);
+        if (!S) continue;
+        const r2 = Math.min(g.r2, S.maxR), c2 = Math.min(g.c2, S.maxC);
+        if ((r2 - g.r1 + 1) * (c2 - g.c1 + 1) > 20000) continue;
+        for (let rr = g.r1; rr <= r2; rr++) for (let cc = g.c1; cc <= c2; cc++) {
+          if (!S.cells.get(KEY(rr, cc))?.ast) continue;
+          const o = leftOut(g.sheet, rr, cc, busy);
+          if (!o) continue;
+          for (const x of o.text) if (text.size < LO_MOST) text.set(x.sid + " " + x.r + " " + x.c, x);
+          for (const x of o.signs) if (signs.size < LO_MOST) signs.set(x.sid + " " + x.r + " " + x.c, x);
+        }
+      }
+    } catch (e) { if (e instanceof Stop && left >= 0 && until) throw e; } finally { [left, depth, calls, X.here, reading] = was; busy.delete(k); }
+    const out = text.size || signs.size ? { text: [...text.values()].slice(0, LO_MOST), signs: [...signs.values()].slice(0, LO_MOST) } : null;
+    loMemo.set(k, out);
+    return out;
+  }
+
   function show(sid, r, c) {
     const v = valueAt(sid, r, c);
     const fmt = fmtOf(sid, r, c);
@@ -1067,7 +1164,7 @@ export function createEngine(model, opts = {}) {
 
   rebuild();
   return {
-    rebuild, touch, show, bounds, apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
+    rebuild, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
