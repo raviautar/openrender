@@ -17,7 +17,7 @@ import { createEngine } from "./sheet-engine.js";
 import { asViewed } from "./sheet-order.js";
 import { editText, dateKind } from "./sheet-format.js";
 import { toDelimited, csvDay } from "./sheet-io.js";
-import { draftStore } from "./comment-drafts.js";
+import { draftStore, leftOver } from "./comment-drafts.js";
 import { createTidyLine } from "./sheet-tidy-line.js";
 import { leadScore } from "./sheet-lead.js";
 import { paneClip, chartZoom, HW, HH } from "./sheet-grid.js";
@@ -542,6 +542,28 @@ export function createSide(X) {
     // Return posts, as in a doc and a design; Shift+Return is a new line
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target.matches?.("textarea")) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
   });
+  // The box typed in is never emptied by the answer of the post before it: what was typed while the
+  // comment or reply was on its way waits in the reply box, with the caret.
+  let sending = false;
+  function keepIn(rest, typing) {
+    const box = card.querySelector(".mc-reply textarea");
+    if (!box || !(rest || typing)) return;
+    if (rest) { box.value = rest; drafts.set(draftKey(), rest); }
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+  async function postNew(text) {
+    // the server has to have the rows we put in or moved before it hears of a cell among them
+    await X.settled();
+    if (!cardFor?.new) return;
+    const { sid, a, to } = cardFor.new;
+    const t = await threads.create({ text, anchor: { sheet: sid, cell: a, ...(to ? { to } : {}) }, page: sid });
+    drafts.delete(cellKey(sid, a + (to ? `:${to}` : "")));
+    const box = card.querySelector(".mc-compose textarea"), typing = !!box && document.activeElement === box, rest = leftOver(box?.value ?? "", text);
+    cardFor = { thread: t.id };
+    rebuildMarks(); renderCard();
+    keepIn(rest, typing);
+  }
   card.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-k]");
     if (!b) return;
@@ -551,19 +573,22 @@ export function createSide(X) {
       if (k === "close") { closeCard(); X.focusSink(); return; }
       if (k === "post") {
         const text = card.querySelector("textarea").value.trim();
-        if (!text) return;
-        // the server has to have the rows we put in or moved before it hears of a cell among them
-        await X.settled();
-        if (!cardFor?.new) return;
-        const { sid, a, to } = cardFor.new;
-        const t = await threads.create({ text, anchor: { sheet: sid, cell: a, ...(to ? { to } : {}) }, page: sid });
-        drafts.delete(cellKey(sid, a + (to ? `:${to}` : "")));
-        cardFor = { thread: t.id };
-        rebuildMarks(); renderCard();
+        if (!text || sending) return;
+        sending = true;
+        try { await postNew(text); } finally { sending = false; }
         return;
       }
       const t = threads.thread(cardFor.thread);
-      if (k === "reply") { const text = card.querySelector(".mc-reply textarea").value.trim(); if (text) { await threads.reply(t.id, text); drafts.delete(t.id); renderCard(); } }
+      if (k === "reply") {
+        const text = card.querySelector(".mc-reply textarea").value.trim();
+        if (!text || sending) return;
+        sending = true;
+        try { await threads.reply(t.id, text); } finally { sending = false; }
+        drafts.delete(t.id);
+        const box = card.querySelector(".mc-reply textarea"), typing = !!box && document.activeElement === box, rest = leftOver(box?.value ?? "", text);
+        renderCard();
+        keepIn(rest, typing);
+      }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
       if (k === "more") openMenu(b, [
         { label: "Copy link", icon: "link", onSelect: () => navigator.clipboard?.writeText(`${location.origin}/a/${enc(X.A.id)}#comment-${t.id}`).then(() => toast("Link copied")) },
