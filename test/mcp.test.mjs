@@ -370,9 +370,10 @@ test("tweaks: set_tweaks defines them, get_tweaks reads them with the user's val
   assert.match(bad.text, /type/);
 });
 
-test("boardHtml wraps a fragment and keeps a whole file", () => {
-  const whole = "<!doctype html><html><body><x-dc>A</x-dc></body></html>";
+test("boardHtml wraps a fragment and keeps a whole file, the board shim added when it has none", () => {
+  const whole = '<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc>A</x-dc></body></html>';
   assert.equal(boardHtml(whole, 390, 844), whole);
+  assert.equal(boardHtml("<!doctype html><html><body><x-dc>A</x-dc></body></html>", 390, 844), '<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc>A</x-dc></body></html>');
   const wrapped = boardHtml("<x-dc><p>B</p></x-dc>", 100, 50);
   assert.match(wrapped, /<script src="\.\/support\.js">/);
   assert.equal(wrapped.match(/<x-dc>/g).length, 1, "an x-dc fragment is not wrapped twice");

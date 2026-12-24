@@ -60,6 +60,7 @@ export async function startWhiteboard(artifact, { user } = {}) {
   S.readOnly = !!artifact.readOnly;
   if (user) S.user = user;
   stage.classList.add("whiteboard", "wb");
+  stage.classList.toggle("ro", S.readOnly);      // (no grip on the section titles: nothing moves)
   document.body.classList.add("is-whiteboard");
   stage.setAttribute("aria-label", "Whiteboard");      // (the page's own word is a design's)
   $("#zoom").hidden = false;

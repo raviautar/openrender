@@ -106,6 +106,7 @@ export async function startDesign(artifact) {
   noPageZoom();   // first, so a pinch while it loads doesn't zoom the page (pinch.js)
   S.a = artifact;
   S.readOnly = !!artifact.readOnly;
+  stage.classList.toggle("ro", S.readOnly);      // (no grip on the names: nothing moves)
   S.index = artifact.index || "project/canvas.json";
   S.boardDir = S.index.includes("/") ? S.index.slice(0, S.index.lastIndexOf("/") + 1) : "";
   $("#zoom").hidden = false;
@@ -436,7 +437,7 @@ function connectHere(el) {
 
 function makeLabel(file, b) {
   const el = document.createElement("div");
-  el.className = "board-label";
+  el.className = "board-label" + (b.locked ? " locked" : "");
   el.dataset.file = file;
   el.title = b.title || file;
   // As on Claude: a prototype (is_interactive) shows download, reload, play and full window; a static board expand
@@ -672,8 +673,38 @@ async function loadThumbs(pageId = S.pageId, { more = 0 } = {}) {
     if (was !== j.available || Object.keys(j.thumbs).length) scheduleLive();
     // Pictures still being taken: ask again in a while (the hosted site has no live events to say they're done).
     if (j.pending > 0 && pageId === S.pageId) thumbsSoon(4000);
-    else if (j.left > 0 && pageId === S.pageId) moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS);
+    // This page's all there: the next page's next (aheadNext), then a few more at a time.
+    else if (j.left > 0 && pageId === S.pageId) moreTimer = setTimeout(aheadNext() ? thumbsAhead : thumbsMore, aheadNext() ? AHEAD_MS : MORE_THUMBS_MS);
   } catch {} finally { clearTimeout(slow); }
+}
+
+// The pages next to this one, all their pictures taken while this one is left alone (the next before the one before),
+// so going on finds them there: shown at once, and no live frames loaded for boards that small. The server is only
+// asked once this page's own pictures are all in and the view rests, so this page doesn't wait on them. Their
+// addresses come with a look (peek, which takes nothing), and the pictures are fetched ahead into the browser's cache.
+const AHEAD_MS = 1000, AHEAD_MAX = 24;
+const aheadDone = new Set();      // pages whose pictures are all there (seen with a look)
+function aheadNext() {
+  const pages = S.shown?.pages || [], i = pages.findIndex((p) => p.id === S.pageId);
+  if (i < 0) return null;
+  return [pages[i + 1], pages[i - 1]].find((p) => p && !aheadDone.has(p.id) && boardsFor(p.id).length) || null;
+}
+let aheadFor = null;
+async function thumbsAhead() {
+  if (!S.pageId || S.thumbsFor !== S.pageId || S.thumbsAvailable === false) return;
+  if (!S.idle || S.active > 0 || document.visibilityState === "hidden") { moreTimer = setTimeout(thumbsAhead, AHEAD_MS); return; }
+  const page = aheadNext(), here = S.pageId;
+  if (!page) { moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS); return; }
+  const n = Math.min(AHEAD_MAX, boardsFor(page.id).length), base = `/api/artifacts/${encodeURIComponent(S.a.id)}/thumbs`;
+  try {
+    // From this page (its own are there): the extras are the next page's first (lib/thumbs.mjs forPage).
+    if (aheadFor !== page.id) { aheadFor = page.id; await fetch(`${base}?page=${encodeURIComponent(here)}&boards=&more=${n}`); }
+    const j = await (await fetch(`${base}?page=${encodeURIComponent(page.id)}&peek=1`)).json();
+    if (S.pageId !== here) return;
+    for (const [f, url] of Object.entries(j.thumbs || {})) if (S.thumbs[f] !== url) { S.thumbs[f] = url; const im = new Image(); im.decoding = "async"; im.src = url; }
+    if (!(j.pending > 0)) { aheadDone.add(page.id); aheadFor = null; }
+    moreTimer = setTimeout(aheadNext() ? thumbsAhead : thumbsMore, j.pending > 0 ? 2000 : aheadNext() ? AHEAD_MS : MORE_THUMBS_MS);
+  } catch { moreTimer = setTimeout(thumbsMore, MORE_THUMBS_MS); }
 }
 // A few more pictures while the page is left alone: not while the view moves, frames load or the tab is hidden.
 function thumbsMore() {

@@ -5,8 +5,12 @@
 //   await saveName(url, {title}) -> the server's answer, or null when a newer name took its place. Throws what the
 //                                   server says no with.
 //   withName(url, thing)         -> the thing with the name on its way there, for a list that was read meanwhile
+//   renamed(now, back)           -> says "Renamed to “now”" with an Undo that calls back (as a resolve's toast)
 
 import { keepTrying, isLater } from "./save-wait.js";
+import { toast } from "./ui.js";
+
+export const renamed = (now, back) => toast(`Renamed to “${now}”`, { action: { label: "Undo", onClick: back } });
 
 const going = new Map();      // url -> the name on its way, {title} or {name}
 
