@@ -7,6 +7,29 @@
 - Docs: ⌘⇧↑ and ⌘⇧↓ on a heading move its whole section, subsections too, past the section next to it, as Word's navigation pane does (the heading alone went into the words of the section above).
 - Docs: a Word file sent out from a doc and changed in Word comes back onto that doc: its tracked changes as suggestions by who made them, its new comments as comments, the words as they are until you accept. By an agent's import or by dropping it on the doc. It came in as a second doc, and an agent worked the changes in itself, deciding a colleague's question for you. The Word file says which doc it is from in its properties.
 - Agents: times in OpenRender's answers are in this computer's zone (an agent told someone at 18:38 that it changed things "at 17:38 UTC"). After looking at its work an agent says in a few lines what changed. What an agent reads before its first call stays at 33,693 characters or less (a test holds it).
+
+## 0.17.0, 25 December 2026
+
+- Two new kinds of render. Code: a web page, a React component, an SVG, a Mermaid diagram or a code file, with Preview and Code side by side. Animations: short pieces made from code, up to 5 minutes, exported to MP4, GIF and PNG in your own browser.
+- Hosted renders: sign in with Google or a link by email (no password) and open your renders from any device, private to your account. Connect your agent with a token of its own and one command. Deleted renders stay in the Trash for 30 days.
+- Home takes many files or a whole folder at once, dropped or picked: Word, Excel, CSV, PowerPoint, Markdown, text, pictures and design .zips. One report says what came in and what didn't, and one Undo takes it all back.
+- Word files come in as docs with their headings, lists, tables, pictures, footnotes, comments and equations, and go back out with them.
+- Docs: LaTeX equations, find and replace (⇧⌘H), a total row in tables, lists that change kind as a whole, two docs side by side, comments on a table row or a picture, and an agent's change taken back one paragraph at a time.
+- Versions: open an older version of a doc, a sheet or a deck and compare it with the one before, with now, or with any other.
+- Sheets: five more chart kinds (donut, bars with a line, waterfall, histogram and radar), a range read again from a web address or a file every minute to every day, comments on a range, a line after an import that says what looks off, and two fingers to zoom on a phone or an iPad.
+- Slides: charts by hand or from a sheet's range, numbers that follow their sheet, Big numbers and Image + caption layouts, a Look for the whole deck, and your phone as the talk's notes and clicker. PowerPoint out is up to four times quicker, with lists and charts that stay editable.
+- Dashboards: a comment on any area of the page, a headline that leads with the figure you would lead with, and totals counted once.
+- A file or a link let go on a render is never opened by the browser over your work: a file is taken or kept aside, a link dropped on a doc's words is a link there, and anywhere else one line says what to do.
+- For agents: `look_at` gives a picture of any render, or of a page on your own computer, and says what is cut off or leads nowhere. Tools are described in fewer words. The local MCP server no longer writes into another OpenRender that answers on port 4321.
+- Install: the Claude Code line for the hosted server adds it in every folder (`--scope user`), and the install guide says how to update and remove OpenRender. The browsers OpenRender starts fetch nothing for themselves.
+- The plugin is at 0.17.0. With the plugin from GitHub, `claude plugin marketplace update openrender`, then `claude plugin update openrender@openrender`, brings it in; Claude Code uses it from its next session.
+
+The changes one by one:
+
+- A link dragged in from another page and let go on a render or on Your renders is never opened in place of it, in a new tab or in one of its frames: on a doc's words it is a link there, anywhere else one line says to copy and paste it.
+- A long doc (over 1,500 lines, such as a whole web page pasted in) has the browser lay out only the lines near the view: a 5 MB page pasted holds the page 3.4 s at most (was 5.3) and opens again in 2.5 s (was 4.2). It prints whole.
+- The browsers OpenRender starts (pictures, exports, look_at) fetch nothing for themselves: no component updates and no Optimization Guide models, so a browser profile is 2.6 MB instead of 54 MB, and their temporary files stay in their profile.
+- The install guide: the hosted Claude Code line has `--scope user`, so OpenRender is there in every folder, not only the one it was typed in. It says to leave `node server.mjs` running, that the plugin's own OpenRender stops when Claude Code does, how to update and remove, and where Grok Build and Cursor read an MCP server.
 - Decks: a file dropped anywhere on a deck's page (the bar above, beside the slide, the strip, the words being typed) is the deck's, not opened by Chrome in place of it: a picture or a video goes on the slide in view (on a picture it takes its place), a PowerPoint, Word, Excel or CSV file becomes a render of its own with one line that says so (the deck stays open), a PDF says why it can't come in; while presenting, and in the presenter view, a drop does nothing.
 - Docs: a picture picked with the arrows and described (Return, then Save or Escape) stays picked, so what is typed next goes on a line under it; it went onto the end of the line above the picture. ⌘↑ and ⌘↓ from a picked picture go to the doc's start and end (they did nothing).
 - Docs: Undo right after Tab or Return put in a table row takes away that row only; it took the words typed in the row before it too and left the empty one.

@@ -338,6 +338,7 @@ export async function startDoc(A, ctx) {
   let looking = Promise.resolve();
   const titles = new Map();
   const reloadInfo = () => (looking = looking.then(lookAgain, lookAgain));
+  const deletedHere = new Set();     // tabs deleted in this window: nothing more is said when they go
   const tabAt = (tid) => `${base}/tabs/${enc(tid)}`;
   async function goOn(title, say) {
     try {
@@ -356,7 +357,12 @@ export async function startDoc(A, ctx) {
     // A tab someone deleted while words were being written in it: they go on in a new tab of that name.
     await sync.keepTabs(D.info.tabs.map((t) => t.id), (tid) => goOn(titles.get(tid), (t) => `“${t}” was deleted while you wrote in it. Your text is in a new tab.`));
     if (D.tab !== was) noteTab();
-    if (!D.info.tabs.some((t) => t.id === D.tab)) await openTab(D.info.tabs[0].id);
+    if (!D.info.tabs.some((t) => t.id === D.tab)) {
+      // the tab open here is gone: deleted in another window, or by an agent. Said, with the way back.
+      const gone = D.tab, name = titles.get(gone);
+      await openTab(D.info.tabs[0].id);
+      if (!deletedHere.delete(gone)) toast(`“${name || "The tab"}” was deleted somewhere else. Version history has it.`, { ms: 10000, action: { label: "Version history", onClick: () => side.openHistory() } });
+    }
     renderOutline();
   }
 
@@ -826,6 +832,7 @@ export async function startDoc(A, ctx) {
     const ok = await confirmDialog({ title: `Delete “${D.info.tabs.find((x) => x.id === tid).title}”?`, body: "The tab and its text go. To get them back, restore an earlier version.", confirm: "Delete", danger: true });
     if (!ok) return;
     sync.deleting(tid);
+    deletedHere.add(tid);
     try { await req("DELETE", `${base}/tabs/${enc(tid)}`); await reloadInfo(); toast("Tab deleted"); } catch (e) { sync.deleting(tid, false); toast(e.message, { error: true }); }
   }
   function renameTab(tid) {

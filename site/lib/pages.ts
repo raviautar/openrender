@@ -11,7 +11,7 @@ const local = { label: "Run it locally", href: "/local" };
 
 const MCP_URL = "https://openrender-site.vercel.app/api/mcp";
 // Each command here was run as written from an empty folder with a throwaway config (Claude Code, Codex).
-const claudeAdd = `claude mcp add --transport http \\
+const claudeAdd = `claude mcp add --scope user --transport http \\
   openrender \\
   ${MCP_URL} \\
   -H "Authorization: Bearer ort_your_token"`;
@@ -29,6 +29,30 @@ const mcpJson = `{
   }
 }`;
 
+const localJson = `{
+  "mcpServers": {
+    "openrender": {
+      "command": "node",
+      "args": ["/path/to/openrender/mcp/server.mjs"]
+    }
+  }
+}`;
+const updateLines = `# a clone: pull, then stop node server.mjs (Ctrl+C) and start it again
+git pull
+
+# the plugin without a clone
+claude plugin marketplace update openrender
+claude plugin update openrender@openrender`;
+const removeLines = `# Claude Code, hosted
+claude mcp remove --scope user openrender
+
+# Claude Code, the plugin
+claude plugin uninstall openrender@openrender
+claude plugin marketplace remove openrender
+
+# Codex
+codex mcp remove openrender`;
+
 export const pages: Record<string, Page> = {
   /* ---------------- Get started ---------------- */
   install: {
@@ -39,13 +63,16 @@ export const pages: Record<string, Page> = {
     blocks: [
       { type: "rows", rows: [
         { eyebrow: "Hosted · 1", title: "Make a token", body: "Sign in and open Connect your agent. The token acts as you and reaches only your renders.", link: { label: "Open Connect your agent", href: "/signup?next=/connect" } },
-        { eyebrow: "Hosted · 2", title: "Claude Code", body: "Put your token in place of ort_your_token.", code: claudeAdd },
+        { eyebrow: "Hosted · 2", title: "Claude Code", body: "Put your token in place of ort_your_token. --scope user makes it there in every folder you open Claude Code in.", code: claudeAdd },
         { eyebrow: "Hosted · 2", title: "Codex", body: "Codex reads the token from an environment variable, so set OPENRENDER_TOKEN wherever Codex runs.", code: codexAdd },
-        { eyebrow: "Hosted · 2", title: "Other MCP clients", body: "An HTTP server at this address with this header. Most clients take it in this shape.", code: mcpJson },
-        { eyebrow: "Local", title: "Run it on your machine", body: "One Node process, plain files, no account. Then open localhost:4321. Your renders are kept in ~/.openrender/data.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs" },
-        { eyebrow: "Local · Claude Code", title: "Connect Claude Code from your clone", body: "In the same folder. It adds the MCP server and the skills, read straight from your clone, so a git pull counts from the next session. In a folder you have opened Claude Code in, claude mcp list then shows plugin:openrender:openrender ✔ Connected.", code: 'claude plugin marketplace add "$PWD"\nclaude plugin install openrender@openrender' },
-        { eyebrow: "Local · Codex", title: "Connect Codex from your clone", body: "In the same folder.", code: 'codex mcp add openrender -- node "$PWD/mcp/server.mjs"' },
-        { eyebrow: "Local · without a clone", title: "Or the plugin", body: "In Claude Code. It starts OpenRender on port 4321 when it isn't running, and keeps your renders in ~/.openrender/data too.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
+        { eyebrow: "Hosted · 2", title: "Other MCP clients", body: "An HTTP server at this address with this header. Most clients take it in this shape. Grok Build and Cursor read it from ~/.cursor/mcp.json, or .cursor/mcp.json in a project.", code: mcpJson },
+        { eyebrow: "Local", title: "Run it on your machine", body: "One Node process, plain files, no account. Then open localhost:4321 and leave that terminal running. Your renders are kept in ~/.openrender/data.", code: "git clone https://github.com/raviautar/openrender\ncd openrender\nnode server.mjs" },
+        { eyebrow: "Local · Claude Code", title: "Connect Claude Code from your clone", body: "In another terminal, in the same folder. It adds the MCP server and the skills, read straight from your clone, so a git pull counts from the next session. In a folder you have opened Claude Code in, claude mcp list then shows plugin:openrender:openrender ✔ Connected.", code: 'claude plugin marketplace add "$PWD"\nclaude plugin install openrender@openrender' },
+        { eyebrow: "Local · Codex", title: "Connect Codex from your clone", body: "In another terminal, in the same folder.", code: 'codex mcp add openrender -- node "$PWD/mcp/server.mjs"' },
+        { eyebrow: "Local · other MCP clients", title: "Grok Build, Cursor and others", body: "The client starts the MCP server itself. Put the full path to your clone in place of /path/to/openrender. Grok Build and Cursor read this from ~/.cursor/mcp.json.", code: localJson },
+        { eyebrow: "Local · without a clone", title: "Or the plugin", body: "In Claude Code. It starts OpenRender on port 4321 when it isn't running, and keeps your renders in ~/.openrender/data too. That OpenRender stops when Claude Code does, and its links with it; to keep them open, run node server.mjs from a clone.", code: "/plugin marketplace add raviautar/openrender\n/plugin install openrender@openrender" },
+        { eyebrow: "Update", title: "Get the new version", body: "Your agent uses it from its next session.", code: updateLines },
+        { eyebrow: "Remove", title: "Take it out", body: "Then delete the clone. Your renders stay in ~/.openrender/data until you delete that folder, and hosted ones in your account until you delete them or the account.", code: removeLines },
         { eyebrow: "Then", title: "Ask for something", body: "Your agent sends you the link. Open it to watch it fill in, edit it yourself, or pin a comment where something is off and ask your agent to read your comments.", code: "Make a sign-up flow for a running app in OpenRender." },
         { eyebrow: "Asking", title: "What helps", steps: [
           "Name the kind: design, whiteboard, doc, slides, sheet or dashboard.",
@@ -117,7 +144,7 @@ export const pages: Record<string, Page> = {
   privacy: {
     title: "Privacy",
     description: "What the hosted OpenRender service keeps, and what it never does.",
-    hero: { title: "Privacy", sub: "Last updated 17 December 2026. The short version comes first, and each part has a plain note beside it." },
+    hero: { title: "Privacy", sub: "Last updated 24 December 2026. The short version comes first, and each part has a plain note beside it." },
     blocks: [
       { type: "legal", short: "Only you can see your renders. Nothing is sold or tracked, and the only cookies keep you signed in and load your own pictures.", clauses: [
         { title: "What we keep", html: "<p>We store your email address so you can sign in with a link. If you sign in with Google or GitHub, we receive your email address and name from them. We store the renders you make so we can show them back to you.</p>", means: "Your email, maybe your name, and your work." },
@@ -125,7 +152,7 @@ export const pages: Record<string, Page> = {
         { title: "What we don't do", html: "<p>This site runs no analytics, advertising or third-party tracking scripts. It sets cookies to keep you signed in and to let your own renders load their pictures, and no others. We don't sell or share your data.</p>", means: "No tracking, no ads, only the cookies your account needs." },
         { title: "Who processes it", html: "<p>Vercel hosts the site and runs its code. Supabase stores accounts and renders and sends the sign-in emails.</p>", means: "Two companies help run it, and they only touch what that needs." },
         { title: "Open code", html: `<p>The code that runs this site is public on <a href="${GITHUB}">GitHub</a> under the MIT licence.</p>`, means: "You can check all of the above in the code." },
-        { title: "Your choices", html: `<p>Every render exports to its own formats. Deleted renders stay in the Trash for ${TRASH_DAYS} days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href="/local">Run it locally</a>: it binds to 127.0.0.1 and sends your renders nowhere; its pages only fetch their fonts from Google Fonts.</p>`, means: "Take your work with you or delete it, any time." },
+        { title: "Your choices", html: `<p>Every render exports to its own formats. Deleted renders stay in the Trash for ${TRASH_DAYS} days, then they're gone. Delete your account and your renders go with it. Rather keep everything on your own machine? <a href="/local">Run it locally</a>: it binds to 127.0.0.1 and sends your renders nowhere; its own pages fetch only their fonts, from Google Fonts.</p>`, means: "Take your work with you or delete it, any time." },
       ] },
     ],
   },

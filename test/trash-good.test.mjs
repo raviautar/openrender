@@ -11,6 +11,7 @@ import { openHome, until, button } from "./home-harness.mjs";
 let P;
 const NAMES = ["One", "Two", "Three", "Four", "Five", "Six"];
 before(async () => {
+  globalThis.OA_LEAVING_MS = 0;      // (deleted for good at once: the few seconds of Undo are in trash-empty-undo-browser)
   P = await openHome("/trash", async (call) => {
     const made = [];
     for (const t of NAMES) { const a = await call("POST", "/api/artifacts", { type: "doc", title: t }); await call("DELETE", `/api/artifacts/${a.id}`); made.push(a); }

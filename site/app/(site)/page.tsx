@@ -53,7 +53,8 @@ export default function Home() {
           <code>
             <span className="hm-code-note"># Claude Code, with a token from</span>
             <span className="hm-code-note"># your Connect page</span>
-            <span className="hm-cmd">claude mcp add --transport http \</span>
+            <span className="hm-cmd">claude mcp add --scope user \</span>
+            <span>{"  "}--transport http \</span>
             <span>{"  "}openrender \</span>
             <span>{"  "}{MCP_URL} \</span>
             <span>{"  "}-H &quot;Authorization: Bearer ort_your_token&quot;</span>

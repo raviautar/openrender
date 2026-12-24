@@ -49,4 +49,7 @@ test("a long paste: a line says it takes a few seconds before the work holds the
   for (let i = 0; i < 100 && d.E.blocks.length < 12000; i++) await wait(20);
   assert.equal(d.words(d.E.blocks.length - 1), lines.at(-1));
   assert.ok(d.E.blocks.length >= 12000, String(d.E.blocks.length));
+  // the browser lays out only the lines near the view (doc.css .long); a short doc is drawn whole
+  assert.ok(d.root.classList.contains("long"), "a long doc");
+  assert.ok(!openDoc("Start\n").root.classList.contains("long"), "a short one isn't");
 });

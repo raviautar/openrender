@@ -38,7 +38,7 @@
 /plugin install openrender@openrender
 ```
 
-That adds OpenRender's MCP server and its skills. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running.
+That adds OpenRender's MCP server and its skills. Then ask for something: *"Make a sign-up flow for a running app in OpenRender."* The agent answers with a link like `http://localhost:4321/a/5fKq2...`. The MCP server starts OpenRender on port 4321 when none is running. That OpenRender stops when Claude Code does, and its links with it; to keep them open, run `node server.mjs` from a clone.
 
 **From a clone**
 
@@ -65,7 +65,9 @@ In a folder Claude Code doesn't trust yet it says "Not checked" instead. For the
 
 **Where your renders are.** In `~/.openrender/data`, however you installed it, so the plugin, a clone and the CLI all see the same renders. A clone that already kept renders in its own `data/` keeps using that; nothing is ever moved. `node server.mjs` prints the folder it uses and names any other folder that holds renders, and so does the home page. `OPENRENDER_DATA` picks a folder.
 
-**In any other MCP client** (Claude Desktop, Cursor, Codex and others that run local servers):
+**Codex**, in the clone: `codex mcp add openrender -- node "$PWD/mcp/server.mjs"`.
+
+**In any other MCP client** that runs local servers (Claude Desktop; Grok Build and Cursor read it from `~/.cursor/mcp.json`):
 
 ```json
 {
@@ -74,6 +76,15 @@ In a folder Claude Code doesn't trust yet it says "Not checked" instead. For the
   }
 }
 ```
+
+**Update.** From a clone: `git pull`, then stop `node server.mjs` (Ctrl+C) and start it again; agents use the new code from their next session. The plugin without a clone:
+
+```sh
+claude plugin marketplace update openrender
+claude plugin update openrender@openrender
+```
+
+**Remove.** The plugin: `claude plugin uninstall openrender@openrender`, then `claude plugin marketplace remove openrender`. Codex: `codex mcp remove openrender`. Then delete the clone. Your renders stay in `~/.openrender/data` until you delete that folder.
 
 ## What you can make
 

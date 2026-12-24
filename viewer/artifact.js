@@ -5,6 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
+import { guardLinkDrops } from "./link-drop.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
@@ -266,6 +267,8 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
+  // A page's own line can open it ("Version history has it"): oa-versions.
+  document.addEventListener("oa-versions", () => versions?.open());
   if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
@@ -553,7 +556,7 @@ function renderSystem() {
   if (!u && !s) { el?.remove(); return; }
   if (!el) { el = document.createElement("span"); el.id = "uses-system"; el.className = "based-on"; ($("#based-on") || $(".title-wrap")).after(el); }
   el.innerHTML = u ? `Uses <a href="${esc(u.url)}">${esc(u.title)}</a>` : `Synced from ${esc(s.name)}`;
-  el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : `${relTime(s.at)} ago`}` : ""}. Your edits here stay when it's synced again.`;
+  el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : relTime(s.at)}` : ""}. Your edits here stay when it's synced again.`;
 }
 
 function bindBar() {
@@ -672,6 +675,9 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
+
+// A link dragged in from another page and let go where nothing takes it: not opened over the render; one line says what to do.
+guardLinkDrops((t) => toast(t, { ms: 8000 }));
 
 // ⌘S where the page's own keys didn't take it (the Code editor saves on it): what is made here is saved as it is made,
 // so it isn't Chrome's "Save page as", a copy of the app's page that isn't the render; one line says so.

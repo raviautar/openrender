@@ -228,3 +228,16 @@ test("sign-in by a code is off unless NEXT_PUBLIC_APP_CODE is on (off on the hos
     process.env.NEXT_PUBLIC_APP_CODE = "on"; assert.equal(appCodesOn(), true);
   } finally { if (was === undefined) delete process.env.NEXT_PUBLIC_APP_CODE; else process.env.NEXT_PUBLIC_APP_CODE = was; }
 });
+
+test("the lines that add OpenRender to Claude Code do it for every folder, and the install guide says how to update and remove it", () => {
+  const read = (...p) => fs.readFileSync(path.join(ROOT, "site", ...p), "utf8");
+  // Without --scope user, claude mcp add keeps the server for the folder it was typed in only.
+  for (const f of [["lib", "pages.ts"], ["app", "(site)", "page.tsx"], ["app", "llms.txt", "route.ts"], ["app", "(app)", "connect", "commands.ts"]]) {
+    const words = read(...f), adds = words.match(/claude mcp add\b[^\n]*/g) || [];
+    assert.ok(adds.length, f.join("/"));
+    for (const a of adds) assert.match(a, /--scope user/, `${f.join("/")}: ${a}`);
+  }
+  const install = read("lib", "pages.ts");
+  for (const line of ["claude plugin marketplace update openrender", "claude plugin update openrender@openrender", "claude plugin uninstall openrender@openrender", "claude plugin marketplace remove openrender", "claude mcp remove --scope user openrender", "codex mcp remove openrender"]) assert.ok(install.includes(line), line);
+  assert.match(install, /stops when Claude Code does/);
+});

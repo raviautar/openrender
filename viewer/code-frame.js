@@ -135,6 +135,23 @@
       }, { once: true });
     }, true);
   });
+  // A link dragged in from another page and let go where the render doesn't take it: not opened (in a new tab, or in
+  // place of the render); the page says to paste it. A drag that started in the render is its own.
+  var dragHere = false;
+  document.addEventListener("dragstart", function () { dragHere = true; }, true);
+  document.addEventListener("dragend", function () { dragHere = false; }, true);
+  var outsideLink = function (ev) { var t = ev.dataTransfer && ev.dataTransfer.types; return !dragHere && !!t && Array.prototype.indexOf.call(t, "text/uri-list") >= 0 && Array.prototype.indexOf.call(t, "Files") < 0; };
+  ["dragover", "drop"].forEach(function (type) {
+    window.addEventListener(type, function (ev) {
+      if (!outsideLink(ev)) return;
+      window.addEventListener(type, function (e2) {
+        if (e2 !== ev || ev.defaultPrevented) return;
+        ev.preventDefault();
+        if (type === "dragover") ev.dataTransfer.dropEffect = "copy";
+        else say("link-drop", {});
+      }, { once: true });
+    }, true);
+  });
   var click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { if (this.isConnected || !leave(this)) click.call(this); };
   window.open = function (u) { if (u) { var a = document.createElement("a"); a.setAttribute("href", String(u)); leave(a); } return null; };

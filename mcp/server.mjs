@@ -27,7 +27,7 @@ import { downloaded } from "./file-tools.mjs";
 console.log = console.info = console.debug = (...a) => console.error(...a);
 const log = (...a) => console.error("[openrender]", ...a);
 
-const VERSION = "0.16.0";
+const VERSION = "0.17.0";
 const PROTOCOL = "2025-06-18";
 const KNOWN_PROTOCOLS = [PROTOCOL, "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = "OpenRender keeps designs, whiteboards, docs, slides, sheets, dashboards, design systems, code and animations on the user's machine and shows them in their browser, live. "

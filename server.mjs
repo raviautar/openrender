@@ -210,7 +210,7 @@ export function start({
       let started = new Date().toISOString();
       try { started = readLock(dataDir)?.started || started; } catch {}
       try { writeLock(lock, { pid: process.pid, port: actual, url, started }); } catch {}
-      log(`OpenRender on ${publicUrl}  (${own} artifact${own === 1 ? "" : "s"}, ${pulled} pulled canvas${pulled === 1 ? "" : "es"}; data in ${dataDir})`);
+      log(`OpenRender on ${publicUrl}  (${own} render${own === 1 ? "" : "s"}${pulled ? `, ${pulled} pulled canvas${pulled === 1 ? "" : "es"}` : ""}; data in ${dataDir})`);
       if (folders?.others.length) log(othersLine(folders.others));
       const enough = keepTidy({ dataDir });
       const close = () => { enough(); return app.close().finally(() => dropLock(lock)); };
