@@ -415,6 +415,14 @@ dialog.chart-edit h2 { margin: 0 0 12px; font-size: 16px; }
 .chart-edit .ce-hint { margin: 8px 0 6px; color: var(--muted); font-size: 12px; }
 .chart-edit .ce-more { display: flex; align-items: center; gap: 8px; }
 .chart-edit .ce-say { color: var(--muted); font-size: 13px; }
+/* From a sheet: which sheet, tab and cells; then the link it has */
+.chart-edit .ce-from { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2); }
+.chart-edit .ce-from[hidden], .chart-edit .ce-linked[hidden] { display: none; }
+.chart-edit .ce-from label { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.chart-edit .ce-from select, .chart-edit .ce-from input { min-width: 0; max-width: 220px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.chart-edit .ce-from input { width: 130px; font-variant-numeric: tabular-nums; }
+.chart-edit .ce-linked { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
+.chart-edit .ce-linked button { border: 0; background: none; padding: 0 0 0 6px; color: var(--accent); font: inherit; cursor: pointer; }
 .chart-edit .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 @media (max-width: 640px) { .chart-edit .ce-body { grid-template-columns: 1fr; } }
 

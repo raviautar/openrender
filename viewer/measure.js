@@ -265,7 +265,7 @@
   }
 
   function measure() {
-    var items = [], shots = [], n = 0, asPictures = [];
+    var items = [], shots = [], n = 0, asPictures = [], groups = [];
     var de = document.documentElement, W = de.clientWidth, H = de.clientHeight, page = { x: 0, y: 0, w: W, h: H };
     var order = function (el) {
       var z = 0, pos = 0;
@@ -288,6 +288,9 @@
       // a deck's master or layout shape (a logo, a band): PowerPoint out keeps it there once (lib/pptx.mjs)
       var dm = el.closest ? el.closest("[data-oa-master]") : null;
       if (dm) it.master = dm.getAttribute("data-oa-master");
+      // what was grouped on the slide (data-oa-group, viewer/board-edits.js groupMany) is one group in PowerPoint too
+      var dg = el.closest ? el.closest("[data-oa-group]") : null;
+      if (dg) { var gi = groups.indexOf(dg); if (gi < 0) gi = groups.push(dg) - 1; it.group = gi + 1; }
       items.push(it);
       return it;
     };

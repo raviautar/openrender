@@ -26,7 +26,8 @@ import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { docLine } from "./deck-follow.js";
-import { chartLine } from "./chart-line.js";
+import { chartLine, sheetRows } from "./chart-line.js";
+import { readFrom } from "./chart-from.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
@@ -1361,6 +1362,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // it), and a tap does what a click does once the finger lifts.
     if (e.pointerType === "touch" && !S.fit && !inside.active) { fingerPan(e, () => { if (!onSlide) inside.exit(); else if (curFile() === file) holdKeysFor(inside.enter(file, w)); }); return; }
     if (!onSlide) { inside.exit(); return; }
+    // Shift-click: one more picked, or one taken out of what is picked (⌘G groups them, ⌫ deletes them)
+    if (e.shiftKey && inside.active && inside.state.file === file && !inside.state.editing) { inside.togglePick(file, w); return; }
     if (inside.active && inside.state.file === file) {
       if (inside.down(e, file, w)) { if (inside.state.picking) holdKeysFor(inside.state.picking); return; }
     }
@@ -1522,7 +1525,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       // The numbers first: Cancel leaves nothing on the slide.
       const w = Math.min(1200, Math.max(480, r?.w || 1100)), h = Math.min(S.h - 40, Math.max(300, r?.h || Math.round(w * 0.55)));
       const p = pos(w, h, true);
-      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, done: (spec) => addToSlide(file, chartHtml({ ...spec, deck: true }, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart") }));
+      chartLook().then((look) => openChartEditor({ rows: START_ROWS, look, sheets: chartSheets, done: (spec) => addToSlide(file, chartHtml({ ...spec, deck: true }, { x: Math.min(p.x, S.w - w), y: Math.min(p.y, S.h - h), w, h }, look), "Add chart").then(() => spec.from && behind.check(true)) }));
       return;
     }
     if (tool === "text") {
@@ -1550,6 +1553,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     return { ...lookOf(css, S.deck.background), slideW: S.w };
   }
   // The selected chart, in the editor; Done draws it again in its place, the same size.
+  // His sheets for a chart's From a sheet (slide-chart.js): the link is the one an agent's chart from a sheet has.
+  const chartSheets = readOnly ? null : {
+    list: async () => (await (await fetch("/api/artifacts")).json()).filter((x) => x.type === "sheet").map((x) => ({ id: x.id, title: x.title || x.name || "Sheet" })),
+    tabs: async (sid) => (await (await fetch(`/api/artifacts/${encodeURIComponent(sid)}/sheet/info`)).json()).sheets || [],
+    link: (sheet, tab, range) => readFrom({ sheet, ...(tab ? { tab } : {}), range }, (t, r, at) => sheetRows(sheet, t, r, at)),
+  };
   async function editChart() {
     const st = inside.state, file = st.file, at = st.src, attrs = st.info?.attrs || {};
     if (readOnly || !file || !at || attrs["data-oa-chart"] == null) return;
@@ -1560,7 +1569,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const box = { x: num("left") || 0, y: num("top") || 0, w: num("width") || (r ? r.w / z : 960), h: num("height") || (r ? r.h / z : 540) };
     const look = await chartLook();
     const was = attrs["data-oa-chart"];
-    openChartEditor({ type: now.type, title: now.title, rows: now.rows, look, keep: { ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }) });
+    openChartEditor({ type: now.type, title: now.title, rows: now.rows, look, sheets: chartSheets, from: now.kept.from || null, keep: { ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, done: (spec) => addToSlide(file, chartHtml({ ...spec, ...(now.kept.colours ? { colours: now.kept.colours } : {}), ...(now.kept.deck ? { deck: true } : {}) }, box, look), "Edit chart", { replace: { path: at, is: (n) => B.attrOf(n, "data-oa-chart") === was } }).then(() => behind.check(true)) });
   }
   // As the slide's last element: on top of the others. replace: {path, is(node)}, in the place of that element while it
   // is still the one there (the picture took a while to arrive, and the slide may have changed).

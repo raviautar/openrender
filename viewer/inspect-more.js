@@ -374,6 +374,13 @@ export function initInspectMore(X) {
       if (res && !res.same && away) saidGone(all.length);
       return;
     }
+    // Several picked (Shift-click, or a box drawn over them): Group takes them all, as one thing (T.groupMany).
+    if (action === "group" && I.also?.length) {
+      const all = [{ path: src, rect: I.info?.rect }, ...I.also.map((o) => ({ path: o.src, rect: o.rect }))];
+      if (all.some((p) => !p.path)) { toast("A script made one of them: ask your agent to change it"); return; }
+      await X.commitEdits(I.file, (text) => T.groupMany(text, all), `Group ${all.length}`);
+      return;
+    }
     if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("Select something inside it first"); return; }
     const res = await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
     if (res && !res.same && away) saidGone(1);

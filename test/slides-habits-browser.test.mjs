@@ -12,7 +12,7 @@ import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { findBrowser, launchArgs } from "../lib/thumbs.mjs";
 import { openCdp } from "../lib/cdp.mjs";
-import { drawTag } from "../viewer/chart-from.js";
+import { drawTag, chartTags } from "../viewer/chart-from.js";
 
 const chrome = findBrowser();
 const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
@@ -171,6 +171,63 @@ test("drop, ⌘D, a double-click between slides, Tab on a bullet and ⌘K on a s
     for (const w of ["What we built", "A paved path", "Lights every 40 metres at night", "Eleven benches"]) assert.ok((await file("two")).includes(w), w);
     await key("z", { mod: CMD });
     await until(async () => (await file("two")) === was2, "one Undo puts it back as it was");
+
+    // 12. Shift-click picks one more on a slide, ⌘G groups them: one thing to move (an arrow), in PowerPoint a group
+    // too, and ⇧⌘G puts each back on the slide where it is now
+    await post(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "five", html: `<h2 class="t-h2">The coast</h2><img src="../assets/old.png" alt="" style="position: absolute; left: 200px; top: 300px; width: 400px; height: 200px"><p class="t-body" style="position: absolute; left: 700px; top: 300px; width: 300px; margin: 0">Harbour at dawn</p>` }] });
+    const nSlides = (await deck()).deck.slides.length;
+    await until(() => run(`document.querySelectorAll('.strip-item').length === ${nSlides}`), "the new slide in the strip");
+    await show("five");
+    await key("Escape");
+    await click(await on(400, 400));
+    await click(await on(800, 320), 1, 8);
+    await wait(300);
+    await key("g", { mod: CMD });
+    await until(async () => /<div data-oa-group style="position: absolute; left: 200px; top: 300px; width: 800px; height: 200px">\s*<img[^>]*left: 0%[^>]*>\s*<p[^>]*left: 62\.5%[^>]*>Harbour at dawn<\/p>\s*<\/div>/.test(await file("five")), "the picture and its words in one group");
+    await key("ArrowRight", { code: "ArrowRight", vk: 39 });
+    await until(async () => /data-oa-group style="position: absolute; left: 201px; top: 300px/.test(await file("five")), "the group moved as one");
+    // what the PowerPoint export reads off the slide (viewer/measure.js): the picture and its words in one group, the
+    // title in none (lib/pptx.mjs writes them as a p:grpSp: test/slides-group)
+    const measured = await run(`new Promise((done) => { const u = new URL(document.querySelector('.slide-box iframe.on').src); u.searchParams.set("measure", "");
+      const f = document.createElement("iframe"); f.style.cssText = "position: fixed; left: -4000px; top: 0; width: 1920px; height: 1080px; border: 0";
+      addEventListener("message", function got(e) { if (e.source !== f.contentWindow || e.data?.type !== "measure") return; removeEventListener("message", got); f.remove();
+        done((e.data.data?.items || []).map((it) => ({ kind: it.kind, group: it.group || 0, words: (it.paras || []).map((p) => p.runs.map((r) => r.text).join("")).join(" ") }))); });
+      f.src = u.href; document.body.append(f); })`);
+    const gOf = (fn) => measured.find(fn)?.group;
+    assert.ok(gOf((it) => it.kind === "pic") > 0, JSON.stringify(measured));
+    assert.equal(gOf((it) => /Harbour at dawn/.test(it.words)), gOf((it) => it.kind === "pic"));
+    assert.equal(gOf((it) => /The coast/.test(it.words)), 0);
+    await key("g", { mod: CMD | 8 });
+    await until(async () => !/data-oa-group/.test(await file("five")), "ungrouped");
+    t = await file("five");
+    assert.match(t, /<img [^>]*left: 201px; top: 300px; width: 400px; height: 200px/);
+    assert.match(t, /<p [^>]*left: 701px; top: 300px; width: 300px[^>]*>Harbour at dawn/);
+
+    // 13. A chart from one of his sheets (the chart editor's From a sheet: a sheet and its cells): linked as an agent's
+    // chart from a sheet is, so when the sheet changes the deck says so and draws it again from there
+    const sh = await post("/api/artifacts", { type: "sheet", title: "Made-up path counts" });
+    await post(`/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Year", "Walkers"], ["2016", 40], ["2026", 120]] }] });
+    await show("two");
+    await key("Escape");
+    const charts = async () => chartTags(await file("two")).map((c) => c.spec);
+    const had = (await charts()).length;
+    await run(`document.querySelector('[data-tool="chart"]').click()`);
+    await until(() => run(`!!document.querySelector('dialog.chart-edit [data-a="from"]')`), "the chart editor, with From a sheet");
+    await run(`document.querySelector('dialog.chart-edit [data-a="from"]').click()`);
+    await until(() => run(`[...(document.querySelector('dialog.chart-edit select[name="sheet"]')?.options || [])].some((o) => o.value === "${sh.id}")`), "his sheets to pick from");
+    await run(`(() => { const x = document.querySelector('dialog.chart-edit select[name="sheet"]'); x.value = "${sh.id}"; x.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await until(() => run(`document.querySelector('dialog.chart-edit input[name="range"]').value === "A1:B3"`), "the cells it has, filled in");
+    await run(`document.querySelector('dialog.chart-edit [data-a="link"]').click()`);
+    await until(() => run(`/Linked to Made-up path counts/.test(document.querySelector('dialog.chart-edit .ce-linked').textContent)`), "linked to the sheet");
+    assert.deepEqual(await run(`[...document.querySelectorAll('dialog.chart-edit .ce-grid input')].map((i) => i.value)`), ["Year", "Walkers", "2016", "40", "2026", "120"]);
+    await run(`document.querySelector('dialog.chart-edit [data-a="done"]').click()`);
+    await until(async () => (await charts()).length === had + 1, "the chart on the slide");
+    let made = (await charts()).at(-1);
+    assert.deepEqual([made.from.sheet, made.from.range, made.series[0].values], [sh.id, "A1:B3", [40, 120]]);
+    await post(`/api/artifacts/${sh.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B3", values: [[150]] }] });
+    await until(() => run(`!!document.querySelector('.chart-behind:not([hidden]) [data-redraw]')`), "the deck says the sheet has new numbers", 30000);
+    await run(`document.querySelector('.chart-behind [data-redraw]').click()`);
+    await until(async () => JSON.stringify((await charts()).at(-1).series[0].values) === "[40,150]", "drawn again from the sheet");
 
     // 9. Rehearse, from the Present menu's link: the presenter view opens with the timing running, without an error
     const errs = [];
