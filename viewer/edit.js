@@ -678,8 +678,23 @@ export function initEdit(D) {
     return ops;
   }
 
+  // A screen's own note: a sticky right under the board (within 64 px), no wider than it, as each screen of a journey
+  // is captioned. It comes along when the board is moved; one that is locked, grouped or picked itself moves as it is.
+  function captionsOf(keys) {
+    const c = cur(), have = new Set(keys);
+    const boards = keys.filter((k) => keyType(k) === "board").map((k) => itemOf(k)).filter(Boolean);
+    if (!boards.length) return [];
+    return noteIdsOnPage().filter((id) => {
+      const n = c.notes[id];
+      if (have.has(`n:${id}`) || n.locked || n.group || kindOf(n) !== "sticky" || ![n.x, n.y].every(Number.isFinite)) return false;
+      const w = Number(n.w) || 240;
+      return boards.some((b) => n.y >= b.y + b.h - 4 && n.y <= b.y + b.h + 64 && n.x >= b.x - 8 && n.x + w <= b.x + b.w + 8);
+    }).map((id) => `n:${id}`);
+  }
+
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
+    keys.push(...captionsOf(keys));
     // From where they were when taken, so another person's move of the same thing meanwhile isn't added to this one.
     const from = S.data;
     let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
