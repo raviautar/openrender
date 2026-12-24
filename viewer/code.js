@@ -414,8 +414,10 @@ export async function startCode(A, ctx = {}) {
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
         if (S.frame !== f) show(f);
-        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
+        return addError({ kind: ["blocked", "compile", "load", "promise", "empty"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
       }
+      // what of it shows nothing, a while after it loaded: for lib/look.mjs to say beside its picture
+      case "drawn": if (bare && S.frame === f) window.openRenderChecked = Array.isArray(m.problems) ? m.problems.map((t) => words(t, 400)) : []; return;
       case "scroll": {
         const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
         if (S.frame !== f) return;

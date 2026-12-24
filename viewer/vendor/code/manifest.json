@@ -601,6 +601,18 @@
    "version": "0.20.3",
    "licence": "Apache-2.0",
    "needs": []
+  },
+  "plotly.js-gl3d-dist-min": {
+   "file": "plotly-gl3d.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
+  },
+  "plotly.js-geo-dist-min": {
+   "file": "plotly-geo.js",
+   "version": "2.35.3",
+   "licence": "MIT",
+   "needs": []
   }
  },
  "files": {
@@ -739,6 +751,18 @@
    "sha256": "cc60f7abfaa5a4e29d0193a1cd05c34e4da9d4c8a4ce56a11d55c228ba385e5a",
    "version": "0.20.3",
    "licence": "Apache-2.0"
+  },
+  "plotly-gl3d.js": {
+   "bytes": 1696044,
+   "sha256": "01caf4ab21a6caebc8127b5186a5eb12b61b21e1c8edeefd5d1b0701e29dc654",
+   "version": "2.35.3",
+   "licence": "MIT"
+  },
+  "plotly-geo.js": {
+   "bytes": 1598071,
+   "sha256": "b08957e80939080f4c1d075bb2ec4c6ce458ccf6c406287fe81efbb96701fb51",
+   "version": "2.35.3",
+   "licence": "MIT"
   }
  }
 }

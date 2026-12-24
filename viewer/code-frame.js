@@ -344,11 +344,97 @@
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(text);
   }
 
+  // ---------- nothing shown: a page, or a chart without its size or its data, is said (a check never takes it for ok)
+
+  var EMPTY_AT = 2400;      // after load: data that comes a little later still counts
+  var tagOf = function (e) { var t = String(e.tagName).toLowerCase(), c = String(e.getAttribute("class") || "").trim().split(/\s+/)[0]; return "<" + t + (e.id ? ' id="' + e.id + '"' : c ? ' class="' + c + '"' : "") + ">"; };
+  function drawnProblems() {
+    var out = [], shown = function (e) { return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; };
+    var box = function (e) { var r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
+    var sized = function (e) { var b = box(e); return b[0] > 1 && b[1] > 1; };
+    var flat = function (what, e) {
+      if (sized(e)) return false;
+      var b = box(e);
+      out.push(what + " " + tagOf(e) + " is " + b[0] + " × " + b[1] + " px, so none of it shows: its container has no " + (b[1] <= 1 ? "height" : "width") + ". Give the container one (height: 320px, or h-80).");
+      return true;
+    };
+    var inChart = ".recharts-wrapper, .recharts-responsive-container, .js-plotly-plot";
+    // Recharts: the props of the chart, for the fields its rows have and the dataKeys it names
+    var fiberOf = function (e) { for (var k in e) if (k.indexOf("__reactFiber$") === 0) return e[k]; return null; };
+    var keysOf = function (kids, into) { (Array.isArray(kids) ? kids : [kids]).forEach(function (k) { if (!k || typeof k !== "object") return; if (Array.isArray(k)) return keysOf(k, into); var p = k.props || {}; if (typeof p.dataKey === "string") into.push(p.dataKey); if (p.children) keysOf(p.children, into); }); return into; };
+    document.querySelectorAll(".recharts-responsive-container").forEach(function (e) { if (shown(e)) flat("A Recharts ResponsiveContainer", e); });
+    document.querySelectorAll(".recharts-wrapper").forEach(function (e) {
+      if (!shown(e) || flat("A Recharts chart", e)) return;
+      var marks = e.querySelectorAll(".recharts-bar-rectangle, .recharts-line-curve, .recharts-area-area, .recharts-pie-sector, .recharts-scatter-symbol, .recharts-radar-polygon, .recharts-radial-bar-sector, .recharts-funnel-trapezoid, .recharts-treemap-depth-1, .recharts-sankey-node, .recharts-rectangle");
+      if ([].some.call(marks, function (m) { var b = m.getBoundingClientRect(); return (b.width > 0 || b.height > 0) && (m.tagName !== "path" || (m.getAttribute("d") || "").length > 2); })) return;
+      var why = "its data is empty, or a dataKey names a field its rows don't have";
+      try {
+        for (var f = fiberOf(e), i = 0; f && i < 20; f = f.return, i++) {
+          var pr = f.memoizedProps || {};
+          if (Array.isArray(pr.data)) {
+            var fields = pr.data.length && pr.data[0] && typeof pr.data[0] === "object" ? Object.keys(pr.data[0]) : [];
+            var missing = keysOf(pr.children, []).filter(function (k) { return fields.length && fields.indexOf(k) < 0; });
+            why = !pr.data.length ? "its data has no rows (yet)" : missing.length ? "its dataKey " + missing.map(function (k) { return "“" + k + "”"; }).join(", ") + " isn't a field of its rows, which have " + fields.join(", ") : why;
+            break;
+          }
+        }
+      } catch (x) {}
+      out.push("A Recharts chart " + tagOf(e) + " draws no data: " + why + ".");
+    });
+    // Chart.js, as the page's own script or a React render's import
+    var CJ = window.Chart; try { if (!CJ && window.__orRequire) CJ = window.__orRequire("chart.js").Chart; } catch (x) {}
+    var charts = CJ && CJ.instances ? Object.keys(CJ.instances).map(function (k) { return CJ.instances[k]; }) : [];
+    charts.forEach(function (c) {
+      if (!c.canvas || !shown(c.canvas) || flat("A Chart.js chart", c.canvas)) return;
+      // maintainAspectRatio: false takes the container's height; a container without one leaves the canvas's 150 px
+      if (c.options && c.options.maintainAspectRatio === false && Math.round(c.canvas.getBoundingClientRect().height) === 150 && box(c.canvas.parentElement)[1] <= 150) return out.push("A Chart.js chart " + tagOf(c.canvas) + " is squashed to the canvas's default 150 px: with maintainAspectRatio: false it takes its container's height, and the container has none. Give the container one (height: 320px, or h-80).");
+      var n = 0; (c.data && c.data.datasets || []).forEach(function (d) { (d.data || []).forEach(function (v) { var y = v && typeof v === "object" ? (v.y != null ? v.y : v.r != null ? v.r : v.x) : v; if (y != null && isFinite(y)) n++; }); });
+      if (!n) out.push("A Chart.js chart " + tagOf(c.canvas) + " draws no data: every value in its datasets is empty (a field its rows don't have?).");
+    });
+    // Plotly: a kind this build lacks is drawn as something else, or not at all
+    document.querySelectorAll(".js-plotly-plot").forEach(function (gd) {
+      if (!shown(gd) || flat("A Plotly chart", gd)) return;
+      var asked = (gd.data || []).map(function (t) { return t && t.type; }), got = (gd._fullData || []).map(function (t) { return t && t.type; });
+      var lacks = asked.filter(function (t, i) { return t && got[i] && t !== got[i]; });
+      if (lacks.length) {
+        var P = window.Plotly, has = []; try { if (!P && window.__orRequire) P = window.__orRequire("plotly.js-dist"); has = Object.keys(P.PlotSchema.get().traces); } catch (x) {}
+        var apart = has.indexOf("bar") < 0 ? "3D charts and maps go in a render of their own, with no other kinds than scatter beside them" : "3D (scatter3d, surface, mesh3d) and maps (scattergeo, choropleth) come when a React render imports Plotly; for other kinds, Recharts or D3";
+        return out.push("Plotly here has no “" + lacks[0] + "” chart, so it drew " + (got[asked.indexOf(lacks[0])] || "nothing") + " in its place." + (has.length ? " It has " + has.join(", ") + ". " : " ") + apart + ".");
+      }
+      if ((gd._fullData || []).length && gd._fullData.every(function (t) { return t.visible === false || t._length === 0; })) return out.push("A Plotly chart " + tagOf(gd) + " draws no data: its traces have no values (a field its rows don't have?).");
+      var geo = gd.querySelector(".geo");
+      if (geo && !geo.querySelector(".layer.land path[d], .layer.countries path[d], .choroplethlocation")) out.push("A Plotly map " + tagOf(gd) + " has no countries under it: their outlines come from cdn.plot.ly, which a render can't reach. In a React render that imports Plotly, maps have them.");
+    });
+    // A drawing of its own (D3, plain SVG): nothing in it with a size
+    document.querySelectorAll("svg").forEach(function (e) {
+      if (!shown(e) || e.closest(inChart) || e.parentElement && e.parentElement.closest("svg")) return;
+      var b = box(e);
+      if (b[0] < 80 || b[1] < 60) return;
+      var parts = e.querySelectorAll("rect, circle, ellipse, line, path, polygon, polyline, text, image, use, foreignObject");
+      if ([].some.call(parts, function (m) { var r = m.getBoundingClientRect(); return r.width > 0.5 && r.height > 0.5 || (m.tagName === "line" || m.tagName === "path") && (r.width > 0.5 || r.height > 0.5); })) return;
+      out.push("An " + tagOf(e) + " of " + b[0] + " × " + b[1] + " px is empty: nothing in it has a size" + (parts.length ? " (its " + parts.length + " shapes got NaN or 0: a field its rows don't have?)" : ", so nothing was drawn in it (drawn before it was on the page? In React, draw in useEffect with a ref)") + ".");
+    });
+    // A canvas of its own (three.js, a game): without its size
+    document.querySelectorAll("canvas").forEach(function (e) { if (shown(e) && !e.closest(inChart) && !charts.some(function (c) { return c.canvas === e; })) flat("A drawing", e); });
+    // The page as a whole
+    if (!out.length) {
+      var root = document.getElementById("root"), media = [].some.call(document.querySelectorAll("img, svg, canvas, video, iframe, input, button, select, textarea"), function (m) { return shown(m) && sized(m); });
+      if (!media && !String(document.body.innerText || "").trim()) out.push(R.kind === "react" && root && !root.childElementCount ? "The component rendered nothing: it returned null or an empty fragment, so the page is blank." : "The page shows nothing: no words, pictures or drawings in it.");
+    }
+    return out;
+  }
+  function checkDrawn() {
+    var said;
+    try { said = drawnProblems(); } catch (e) { said = []; }
+    said.slice(0, 4).forEach(function (m) { say("error", { kind: "empty", message: m }); });
+    say("drawn", { problems: said.slice(0, 4) });
+  }
+
   // ---------- drawn: said once
 
   var told = false;
   // at: when it loaded, on the render's own clock; the page may hear of it much later on a busy machine.
-  function ready() { if (told) return; told = true; var at = Math.round(performance.now()); requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash, at: at }); scrolled(); }, 0); }); }
+  function ready() { if (told) return; told = true; var at = Math.round(performance.now()); requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash, at: at }); scrolled(); }, 0); }); setTimeout(checkDrawn, EMPTY_AT); }
   say("hello", { hash: R.hash });
   if (R.kind === "html" || R.kind === "react") window.addEventListener("load", ready);
 
