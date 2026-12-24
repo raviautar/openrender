@@ -163,14 +163,17 @@ export function lift(fn, argc = 1) {
 }
 // The same for a function that takes ranges and one value side by side: an array where at(i) holds gives one result per
 // item (=SUMIF(A:A,{"x","y"},B:B), =LARGE(A:A,{1,2,3})).
-export const spread = (at, fn) => (args, X) => {
-  const lifted = args.map((a, i) => at(i) && many(a) && toArr(a, X)), arrs = lifted.filter(Boolean);
+// A list of references (INDIRECT of several texts: =SUMPRODUCT(SUMIF(INDIRECT({"Jan","Feb"}&"!D:D"),"Rent",…))) gives one
+// result per reference too, wherever it stands; elsewhere each one is its cell's value (the engine's run()).
+export const isRefList = (a) => isArr(a) && a.refs === true;
+export const spread = (at, fn) => Object.assign((args, X) => {
+  const lifted = args.map((a, i) => (isRefList(a) ? a : at(i) && many(a) && toArr(a, X))), arrs = lifted.filter(Boolean);
   if (!arrs.length) return fn(args, X);
   const R = Math.max(...arrs.map((a) => a.length)), C = Math.max(...arrs.map((a) => a[0]?.length || 0));
   // every item goes through the arrays that are no reference again
   const each = 10 + args.reduce((n, a, i) => n + (!lifted[i] && isArr(a) ? a.length * (a[0]?.length || 0) : 0), 0) / 2;
-  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => { X.step(each); return scalar(fn(args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), X), X); }));
-};
+  return Array.from({ length: R }, (_, r) => Array.from({ length: C }, (_, c) => { X.step(each); const vs = args.map((a, i) => (lifted[i] ? pick(lifted[i], r, c) : a)), bad = vs.find((v, i) => isRefList(args[i]) && isErr(v)); return bad || scalar(fn(vs, X), X); }));
+}, { refLists: true });
 export const firstErr = (...v) => v.find(isErr);
 export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); return isErr(n) ? n : fn(n); });
 export const finite = (n) => (Number.isFinite(n) ? n : E.NUM);

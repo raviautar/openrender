@@ -149,6 +149,11 @@ def("OFFSET", "reference, rows, columns, [height], [width]", "The cells a number
 });
 const R1C1 = /^(?:(?:'((?:[^']|'')+)'|([^!']+))!)?R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?(?::R(\[-?\d+\]|\d+)?C(\[-?\d+\]|\d+)?)?$/i;
 def("INDIRECT", "reference_text, [a1]", "The cells a text names: =INDIRECT(\"B\"&5) is B5.", (a, X) => {
+  // several texts: a list of references, one per text (SUMIF and the like give one result for each; it used to be the first alone)
+  if (many(a[0]) && a[1] == null) {
+    const list = toArr(a[0], X).map((row) => row.map((x) => { if (isErr(x)) return x; const g = x == null || x === "" ? null : X.refOf(toStr(x, X.locale), X.here.sheet); return g ? X.uses(g) : E.REF; }));
+    if (list.length * (list[0]?.length || 0) > 1) return Object.assign(list, { refs: true });
+  }
   const t = toStr(scalar(a[0], X), X.locale), a1 = a[1] == null ? true : toBool(scalar(a[1], X)); if (firstErr(t, a1)) return firstErr(t, a1);
   let ref = null;
   if (a1 || a[1] === undefined) ref = X.refOf(t, X.here.sheet);
