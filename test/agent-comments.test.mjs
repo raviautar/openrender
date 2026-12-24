@@ -38,7 +38,7 @@ test("a comment on a board, a note, a spot and an area of a design", async () =>
   const n = await ok("add_note", { id, kind: "sticky", x: 500, y: 0, text: "Why?" });
   let t = await sits(id, { board: "Home", x: 40, y: 60 });
   assert.deepEqual([t.anchor.board, t.anchor.x, t.anchor.y, t.anchor.gone], ["Home.dc.html", 40, 60, undefined]);
-  assert.equal(t.status, "answered");       // it waits on the person, not on the agent
+  assert.equal(t.status, "asked");       // the agent opened it with a question: it waits on the person, not on the agent
   assert.equal(t.messages[0].from, "Tester");
   t = await sits(id, { board: "the home", x: 0, y: 0, w: 390, h: 200 });
   assert.deepEqual(t.anchor.area, { w: 390, h: 200 });
@@ -167,7 +167,7 @@ test("a thread is resolved and opened again", async () => {
   assert.match(await T.call("resolve_comment", { id, thread }), /^Resolved/);
   assert.equal(await state(), "resolved");
   assert.match(await T.call("resolve_comment", { id, thread, resolved: false }), /^Opened .* again/);
-  assert.equal(await state(), "answered");
+  assert.equal(await state(), "asked");      // (the agent opened it: the user's turn)
 });
 
 test("the trash: what is in it, and back out of it, with no way to delete for good", async () => {

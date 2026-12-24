@@ -270,6 +270,7 @@ body.ds-viewing .ds-ask { display: none; }
 /* comment pins on rows */
 .ds-pin { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 6px; border: 0; border-radius: 11px 11px 11px 3px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; }
 .ds-pin.agent { background: var(--purple); }
+.ds-pin.asks { background: var(--purple); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--purple); }
 body.hide-pins .ds-pin { display: none; }
 
 /* ---------- narrow windows */
