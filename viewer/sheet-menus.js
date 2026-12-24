@@ -154,13 +154,19 @@ export function createMenus(X) {
   const curStyle = () => curCell()?.s || {};
   async function fmtRanges(patch) {
     if (!(await X.guard())) return;
-    const gs = shownSel();
+    const gs = formatSel();
     // a format that shows more (a long date, money with cents) widens columns nobody sized, in the same step, as for
     // an agent's cells: it isn't drawn small or cut
     apply([...gs.map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })), ...("fmt" in patch && gs.length ? [{ op: "cols.fit", sheet: G.sid, ranges: gs.map((g) => rangeText(X.clip(g))) }] : [])]);
   }
   // What is selected, without the rows a filter hides: those are left as they are.
   const shownSel = () => X.selRanges().flatMap((g) => X.shownRuns(clipFormat(g)));
+  // for a format: whole columns go as they are (nothing hidden in them), so the column keeps it for cells written there
+  // later, however far down (viewer/sheet-ops.js cells.format); the rest as shownSel
+  const formatSel = () => X.selRanges().flatMap((g) => {
+    const runs = X.shownRuns(clipFormat(g));
+    return g.r1 === 0 && g.r2 >= FULL_R && runs.length === 1 ? [{ ...g, c2: clipFormat(g).c2 }] : runs;
+  });
   // formats go on whole columns and rows as far as the used part, plus a little
   function clipFormat(g) {
     const b = G.engine.bounds(G.sid);

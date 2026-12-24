@@ -515,7 +515,7 @@ export function createGrid(G, stage) {
   function fillOf(S, cell, r, c, cfs, tables) {
     const cf = cfs.length ? cfOf(cfs, r, c) : null;
     if (cf?.fill) return cf.fill;
-    const f = cell?.s?.fill;
+    const f = cell ? cell.s?.fill : S.cols?.[colName(c)]?.look?.s?.fill;      // an empty cell: its column's look
     if (f) return f;
     for (const { t, g } of tables) if (t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2) return theme.head;
     return null;

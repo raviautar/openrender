@@ -2,7 +2,7 @@
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
-//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
+//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit, look?: {fmt?, s?}}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
 //                              groups: [group], views: [view], sources: [source]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
@@ -524,6 +524,17 @@ function withRead(c, p) {
   // the cell keeps its format, but $9.50 in $#,##0 has cents, and 25:30 in a cell for a clock's time is no 01:30
   if (p.fmt && (!c.fmt || c.fmt === "General" || finer(c.fmt, p.fmt) || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
   return c;
+}
+
+// A whole column's format ({fmt, s}, set by cells.format on the whole column), or null; a new cell there takes it, its own
+// format and style first.
+export const colLook = (S, c) => S.cols?.[colName(c)]?.look || null;
+function withLook(nc, lk) {
+  if (!lk) return nc;
+  const out = { ...nc };
+  if (lk.fmt && !out.fmt) out.fmt = lk.fmt;
+  if (lk.s) out.s = { ...lk.s, ...(out.s || {}) };
+  return out;
 }
 
 // The format a plain number typed into an empty cell takes from the column above, as in any spreadsheet: the last three
@@ -1652,6 +1663,7 @@ const OPS = {
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
       if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
@@ -1727,9 +1739,25 @@ const OPS = {
       if (op.protected !== undefined) { if (op.protected) nc.protected = true; else delete nc.protected; }
       setCell(model, s.id, a, nc, R);
     };
-    // A whole column or row formats the cells there are (the rest take it from the column when typed into).
+    // A whole column or row formats the cells there are; a whole column keeps it as its look too, which a cell written
+    // there later takes, however far down (colLook)
     if (op.type !== undefined || (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200000) forRange(g, each);
     else forUsed(S, g, each);
+    if (g.r1 === 0 && g.r2 >= MAX_ROWS - 1 && (op.fmt !== undefined || Object.keys(style).length)) {
+      R.meta(s.id);
+      S.cols ||= {};
+      for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 199); c++) {
+        const k = colName(c), col = { ...(S.cols[k] || {}) }, lk = { ...(col.look || {}) };
+        if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete lk.fmt; else lk.fmt = op.fmt; }
+        if (Object.keys(style).length) {
+          const st = { ...(lk.s || {}) };
+          for (const [x, v] of Object.entries(style)) { if (v === null || v === false || v === "") delete st[x]; else st[x] = v; }
+          if (Object.keys(st).length) lk.s = st; else delete lk.s;
+        }
+        if (Object.keys(lk).length) col.look = lk; else delete col.look;
+        if (Object.keys(col).length) S.cols[k] = col; else delete S.cols[k];
+      }
+    }
   },
 
   "cells.borders"(model, op, R) {

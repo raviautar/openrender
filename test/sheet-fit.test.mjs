@@ -37,3 +37,29 @@ test("an agent's Notes column in a table is made wide enough for its words: past
   assert.ok(widths(true).C?.w > 150 && widths(true).C.w <= 280, JSON.stringify(widths(true)));
   assert.equal(widths(false).C, undefined, "runs on over the empty columns beside it");
 });
+
+test("a whole column given a format keeps it for the whole column: a number written at row 500 shows it, Undo takes it off, nothing is stored for the empty rows", async () => {
+  const { applySheetOps, emptyBook, emptySheet, normalizeSheet } = await import("../viewer/sheet-ops.js");
+  const { createEngine } = await import("../viewer/sheet-engine.js");
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  const run = (ops) => applySheetOps(m, ops, { engine: createEngine(m) });
+  run([{ op: "cells.set", at: "A1", values: [["Name", "Cost"], ["Ana", 90]] }]);
+  const out = run([{ op: "cells.format", range: "B1:B1048576", fmt: "$#,##0.00", style: { fill: "#fde68a" } }]);
+  assert.equal(Object.keys(m.sheets.s1.cells).length, 4, "only the cells there are");
+  run([{ op: "cells.set", at: "B500", values: [[12]] }, { op: "cells.set", at: "A500", values: [["Ben"]] }]);
+  assert.equal(createEngine(m).show("s1", 499, 1).text, "$12.00");
+  assert.equal(m.sheets.s1.cells.B500.s.fill, "#fde68a");
+  assert.equal(m.sheets.s1.cells.A500.fmt, undefined, "A keeps its own");
+  // kept through a save and a load
+  assert.deepEqual(normalizeSheet(JSON.parse(JSON.stringify(m.sheets.s1))).cols.B.look, { fmt: "$#,##0.00", s: { fill: "#fde68a" } });
+  // a format of its own wins; General takes the column's off
+  run([{ op: "cells.set", at: "B501", values: [[{ v: 3, fmt: "0%" }]] }]);
+  assert.equal(m.sheets.s1.cells.B501.fmt, "0%");
+  run([{ op: "cells.format", range: "B1:B1048576", fmt: "General", style: { fill: null } }]);
+  assert.equal(m.sheets.s1.cols.B, undefined);
+  const m2 = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  const o = applySheetOps(m2, [{ op: "cells.format", range: "C1:C1048576", fmt: "0.0" }], { engine: createEngine(m2) });
+  applySheetOps(m2, o.undo, { engine: createEngine(m2) });
+  assert.equal(m2.sheets.s1.cols.C, undefined, "Undo takes it off");
+  void out;
+});
