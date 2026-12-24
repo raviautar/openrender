@@ -326,3 +326,19 @@ test("the title's ··· menu has Print with ⌘P under Export, where a spreadsh
     assert.match([...document.querySelectorAll(".menu button")][i + 1].textContent, /P/);
   } finally { await p.stop(); }
 });
+
+test("a new dropdown under a header like Paid starts as Yes / No; under Priority as High, Medium, Low; else Status as before", async () => {
+  const { presetFor } = await import("../viewer/sheet-menus.js");
+  assert.deepEqual(["Paid", "paid?", "Coming", "Confirmed", "Priority", "Room", ""].map((h) => presetFor(h).map((o) => o.label).join("/")),
+    ["Yes/No", "Yes/No", "Yes/No", "Yes/No", "High/Medium/Low", "Not started/In progress/Done/Blocked", "Not started/In progress/Done/Blocked"]);
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Name", "Paid"], ["Ana", null], ["Ben", null]] }]);
+  try {
+    go("B2");
+    await sleep(20);
+    $('[data-a="dropdown"]').dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    await sleep(10);
+    const d = document.querySelector("dialog[open], dialog");
+    assert.ok(d, "the options dialog");
+    assert.deepEqual([...d.querySelectorAll("input")].map((i) => i.value).filter(Boolean), ["Yes", "No"]);
+  } finally { await p.stop(); }
+});

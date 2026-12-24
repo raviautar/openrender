@@ -76,6 +76,13 @@ export const PRESETS = {
   "Yes / No": [{ label: "Yes", color: CHIP.green }, { label: "No", color: CHIP.red }],
 };
 const SIZES = [8, 9, 10, 11, 12, 14, 18, 24, 36];
+// The preset a new dropdown starts with, by its column's header: Paid, Done or Coming are a yes or a no.
+export function presetFor(header) {
+  const h = String(header ?? "").trim();
+  if (/^(paid|done|ok|yes|confirmed|coming|attending|rsvp|booked|sent|signed|approved|present|checked|betaald|bezahlt|payé|pagado)\b|\?$/i.test(h)) return PRESETS["Yes / No"];
+  if (/^prio(rity)?\b/i.test(h)) return PRESETS.Priority;
+  return PRESETS.Status;
+}
 
 export function createMenus(X) {
   const { G, grid, apply } = X;
@@ -442,13 +449,19 @@ export function createMenus(X) {
 
   // ---------- cell types
 
+  // The words on top of the filled cells over (r, c) in its column: its header ("Paid"), or "" with nothing over it.
+  function headerOver(r, c) {
+    let top = r;
+    while (top > 0 && G.engine.show(G.sid, top - 1, c).text !== "") top--;
+    return top < r ? G.engine.show(G.sid, top, c).text : "";
+  }
   async function setType(type) {
     const g = X.clip(sel());
     if (type === "dropdown") {
       // options from the values already there
       const seen = new Map();
       for (let r = g.r1; r <= Math.min(g.r2, g.r1 + 500); r++) for (let c = g.c1; c <= g.c2; c++) { const t = G.engine.show(G.sid, r, c).text; if (t && !seen.has(t) && seen.size < 12) seen.set(t, { label: t, color: Object.values(CHIP)[seen.size % 8] }); }
-      const opts = curCell()?.options || (seen.size ? [...seen.values()] : PRESETS.Status);
+      const opts = curCell()?.options || (seen.size ? [...seen.values()] : presetFor(headerOver(g.r1, g.c1)));
       editOptions(opts, (o) => fmtRanges({ type: "dropdown", options: o }));
       return;
     }
@@ -586,7 +599,7 @@ export function createMenus(X) {
       { label: "Tomorrow's date", iconHtml: si("calendar"), onSelect: () => put({ v: today + 1, fmt: "mmm d, yyyy" }, { type: "date" }) },
       { label: "Yesterday's date", iconHtml: si("calendar"), onSelect: () => put({ v: today - 1, fmt: "mmm d, yyyy" }, { type: "date" }) },
       { head: "Dropdowns" },
-      { label: "Dropdown", iconHtml: si("dropdown"), onSelect: () => editOptions(PRESETS.Status, (o) => put(undefined, { type: "dropdown", options: o })) },
+      { label: "Dropdown", iconHtml: si("dropdown"), onSelect: () => editOptions(presetFor(headerOver(r, c)), (o) => put(undefined, { type: "dropdown", options: o })) },
       ...Object.keys(PRESETS).map((k) => ({ label: k, iconHtml: `<span class="sx-chip" style="--c:${PRESETS[k][1].color}"></span>`, hint: PRESETS[k].map((o) => o.label).join(" · "), onSelect: () => put(undefined, { type: "dropdown", options: PRESETS[k] }).then(() => setTimeout(() => pickOption(r, c), 0)) })),
       { head: "Controls" },
       { label: "Checkbox", iconHtml: si("checkbox"), onSelect: () => put({ v: false }, { type: "checkbox" }) },
