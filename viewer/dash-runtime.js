@@ -1796,6 +1796,38 @@
     for (let n = el.closest("[data-draw]"); n; n = n.parentElement && n.parentElement.closest("[data-draw]")) for (const i of draws.get(n.getAttribute("data-draw"))?.els.get(n)?.deps || []) out.add(i);
     return [...out].filter((i) => datasets[i] || calcs.has(i));
   }
+  // ---------------------------------------------------------------- what goes on to the side
+  // A box that scrolls sideways (a wide table on a phone) fades at the edge where more of it is, so a person sees that
+  // it goes on; the fade follows as it is scrolled.
+  const SIDE_CSS = ".dash-more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent)}"
+    + ".dash-more-l{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px);mask-image:linear-gradient(to right,transparent,#000 48px)}"
+    + ".dash-more-l.dash-more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent)}";
+  const sideways = new WeakSet();
+  function sideEdges(el) {
+    const over = el.scrollWidth - el.clientWidth > 2;
+    el.classList.toggle("dash-more-r", over && el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    el.classList.toggle("dash-more-l", over && el.scrollLeft > 2);
+  }
+  function markSideways() {
+    const root = rootEl();
+    if (!root) return;
+    if (!document.getElementById("dash-side")) document.head.append(Object.assign(document.createElement("style"), { id: "dash-side", textContent: SIDE_CSS }));
+    for (const t of root.querySelectorAll("table")) {
+      let el = t.parentElement;
+      while (el && el !== root && !/^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) el = el.parentElement;
+      if (!el || el === root) continue;
+      if (!sideways.has(el)) { sideways.add(el); el.addEventListener("scroll", () => sideEdges(el), { passive: true }); }
+      sideEdges(el);
+    }
+  }
+  let sideTimer = 0;
+  const sideSoon = () => { clearTimeout(sideTimer); sideTimer = setTimeout(markSideways, 120); };
+  if (typeof MutationObserver === "function") {
+    const start = () => { const root = rootEl(); if (root) { new MutationObserver(sideSoon).observe(root, { childList: true, subtree: true }); sideSoon(); } };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+    window.addEventListener("resize", sideSoon);
+  }
+
   window.__oaPage = {
     INIT, STATIC, post, reader, datasets, calcs, results, resultOf, rowsOf, isRow, titleOf, depsOf, root: rootEl, visible, sourceOf, isFigure, infoOf, shownOf, tableCells, headsOf, whereOf, rectOf, params, settleSoon,
     isNone: (s) => !String(s ?? "").trim() || NONE.test(clean(s)), bar, select, selected: () => sel, mode: () => mode, pins: () => pins,

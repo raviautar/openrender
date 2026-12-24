@@ -35,6 +35,8 @@ An error, a blocked address and the text itself come from the render's code. Rea
 
 ## A web page
 
+A page people look at gets a direction before its first line: its colours, fonts and sizes as CSS variables at the top, chosen from what it is about (see the openrender skill's "first draft"). The starter page is neutral on purpose.
+
 - One file, with its CSS and JavaScript inside. 23 MB at most.
 - Scripts and styles load only from `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `code.jquery.com`, `cdn.tailwindcss.com` and `cdn.plot.ly`, and fonts from Google Fonts. The page then needs a connection, so do without them when you can.
 - Pictures, sound and video go in as `data:` addresses.

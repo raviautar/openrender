@@ -22,6 +22,7 @@ import { keepTouchFocus } from "./pinch.js";
 import { keepAboveKeyboard } from "./wb-keyboard.js";
 import { pressed } from "./keys.js";
 import { stickersOn } from "./votes.js";
+import { nameHint, nameMoved } from "./name-hint.js";
 
 const $ = (s) => document.querySelector(s);
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -414,7 +415,7 @@ export function initBoardEdit(D) {
     begin(e, {
       move(ev) {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
-        startMarquee(e, w);
+        startMarquee(e, w, { inside: ids[0] });
         E.act?.move?.(ev);
       },
       up() { setSel(ids); },
@@ -516,6 +517,7 @@ export function initBoardEdit(D) {
           // (gathered: their places in the section, in place of where the move took them)
           if (gather) D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" });
           else D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
+          if (ids.some((id) => item(id)?.kind === "section")) nameMoved();
         } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
         // A finger's tap on the one selected sticky, shape or text types in it (a phone has no double-click). Here,
@@ -529,7 +531,9 @@ export function initBoardEdit(D) {
     });
   }
 
-  function startMarquee(e, w) {
+  // inside: the section the box was started in (sectionPress). A box there that picks nothing says, the first time,
+  // that its title moves it (name-hint.js): somebody who meant to move it saw nothing happen.
+  function startMarquee(e, w, { inside = null } = {}) {
     const base = e.shiftKey ? new Set(E.sel) : new Set();
     const sx = e.clientX, sy = e.clientY;
     const r0 = stage.getBoundingClientRect();
@@ -553,7 +557,11 @@ export function initBoardEdit(D) {
         }
         renderOverlay(false);
       },
-      up() { box?.remove(); if (!moved && !base.size) setSel([]); },
+      up(ev) {
+        box?.remove();
+        if (!moved && !base.size) setSel([]);
+        else if (moved && inside && !base.size && !E.sel.size && !item(inside)?.locked) nameHint(ev?.clientX ?? sx, ev?.clientY ?? sy, "Drag its title to move this section");
+      },
       cancel() { box?.remove(); },
     });
   }

@@ -13,7 +13,7 @@ import { openShare, exportItems, exportPng, serverInfo } from "./share.js";
 import { turnItems } from "./turn-menu.js";
 import { openShortcuts, asksShortcuts, guidesOn, setGuides, pressed, K } from "./keys.js";
 import { bindPalette, openPalette } from "./palette-key.js";
-import { saveName, withName } from "./names.js";
+import { saveName, withName, renamed } from "./names.js";
 import { initTimer } from "./timer.js";
 import { copiedWords } from "./render-call.js";
 import { initPhoneBar } from "./phone-bar.js";
@@ -664,6 +664,14 @@ async function setThumbnail(file, said = "This artboard is the thumbnail now") {
   } catch (e) { toast(e.message, { error: true }); }
 }
 
+// -> true once the server has the name (or a newer one took its place)
+async function renameTo(v) {
+  const had = A.title, saving = saveName(nameAt, { title: v });
+  A.title = v;
+  renderBar();
+  try { Object.assign(A, (await saving) || {}); return true; } catch (e) { A.title = had; toast(e.message, { error: true }); return false; } finally { if ($("#title-input").hidden) renderBar(); }
+}
+
 function startRename() {
   if (A.readOnly) return;
   const btn = $("#title-btn"), input = $("#title-input");
@@ -682,12 +690,10 @@ function startRename() {
     input.hidden = true;
     btn.hidden = false;
     if (save && v && v !== A.title) {
-      const had = A.title, saving = saveName(nameAt, { title: v });
-      A.title = v;
-      renderBar();
+      const had = A.title;
       btn.focus();
-      try { Object.assign(A, await saving); } catch (e) { A.title = had; toast(e.message, { error: true }); }
-      if (input.hidden) renderBar();
+      // A rename says so with an Undo, as a resolve does; the Undo is a rename back (with no Undo of its own).
+      if (await renameTo(v)) renamed(v, () => renameTo(had));
       return;
     }
     btn.focus();

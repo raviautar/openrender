@@ -24,7 +24,7 @@ import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
 import { detailsItems, handoffItem } from "./details.js";
 import { pinchPage, noPageZoom } from "./pinch.js";
-import { saveName, withName } from "./names.js";
+import { saveName, withName, renamed } from "./names.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -188,13 +188,15 @@ export async function startDoc(A, ctx) {
       const sel = getSelection();
       if (!sel.rangeCount || !sel.isCollapsed || !stage.contains(sel.anchorNode)) return;
       const dock = document.querySelector(".doc-dock");
-      if (!dock || !dock.getClientRects().length) return;
       const r = sel.getRangeAt(0);
       let rect = r.getClientRects()[0] || r.getBoundingClientRect();
       if (!rect || (!rect.height && !rect.top)) { const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement; rect = el?.getBoundingClientRect(); }
       if (!rect) return;
-      const top = dock.getBoundingClientRect().top - 16;
-      if (rect.bottom > top && rect.top < innerHeight) stage.scrollTop += rect.bottom - top;
+      // The lowest a line may sit: above the dock when it shows, and above what can be seen (a phone's keyboard takes the
+      // bottom of the screen). A new line from Return that lands under the edge comes up too, before its first word.
+      const vv = window.visualViewport, seen = vv ? vv.offsetTop + vv.height : innerHeight;
+      const top = Math.min(dock?.getClientRects().length ? dock.getBoundingClientRect().top : Infinity, seen) - 16;
+      if (rect.bottom > top && rect.top < seen + 200) stage.scrollTop += rect.bottom - top;
     }, 0);
   }
 
@@ -210,7 +212,25 @@ export async function startDoc(A, ctx) {
 
   // ---------- a wide page: kept with the doc, so it is wide for everyone and in print
 
-  const applyWide = () => document.body.classList.toggle("doc-wide", !!D.info.wide);
+  const applyWide = () => { document.body.classList.toggle("doc-wide", !!D.info.wide); applyHeadNum(); };
+  // A doc that came in from a Word file whose headings were numbered shows them numbered the same ("%1.%2" a level), as
+  // its Word file will have them again (lib/docx.mjs).
+  function applyHeadNum() {
+    const f = Array.isArray(D.info.word?.headNum) ? D.info.word.headNum.slice(0, 6) : [];
+    let el = document.getElementById("doc-head-num");
+    if (!f.some(Boolean)) { el?.remove(); return; }
+    if (!el) { el = document.createElement("style"); el.id = "doc-head-num"; document.head.append(el); }
+    const q = (t) => JSON.stringify(t);
+    const content = (t) => t.split(/(%[1-6])/).filter(Boolean).map((p) => (/^%[1-6]$/.test(p) ? `counter(dh${p[1]})` : q(p))).join(" ");
+    let css = `.doc-blocks { counter-reset: dh1 dh2 dh3 dh4 dh5 dh6; }\n`;
+    f.forEach((t, k) => {
+      if (!t) return;
+      const lower = [2, 3, 4, 5, 6].filter((n) => n > k + 1).map((n) => `dh${n}`).join(" ");
+      css += `.doc-blocks .blk[data-type="h${k + 1}"] { counter-increment: dh${k + 1};${lower ? ` counter-reset: ${lower};` : ""} }\n`;
+      css += `.doc-blocks .blk[data-type="h${k + 1}"] > .tx:not(.empty)::before { content: ${content(t)} " "; color: var(--muted); font-weight: 500; user-select: none; }\n`;
+    });
+    el.textContent = css;
+  }
   applyWide();
   async function setWide(wide) {
     if (A.readOnly) { toast("Read-only. Duplicate to edit."); return; }
@@ -528,6 +548,8 @@ export async function startDoc(A, ctx) {
   }
   // The tabs are one list and the headings of a tab another; to the eye each tab's headings stand under it (order, doc.css).
   // Each list is one stop for Tab, the arrows go along it.
+  // A doc of one tab still called "Tab 1": its outline is headed by the doc's title.
+  const shownName = (t) => (D.info.tabs.length === 1 && /^Tab 1$/.test(t.title) ? titleEl.textContent.trim() || t.title : t.title);
   function outlineHtml(inCard) {
     let heads = "";
     const rows = D.info.tabs.map((t, k) => {
@@ -537,7 +559,7 @@ export async function startDoc(A, ctx) {
       if (open && hs.length) heads += `<ul role="list" aria-label="Headings in ${esc(t.title)}" style="order:${k}">${hs.map((h, n) => `<li><button type="button" class="ol-h l${h.level}" tabindex="${n ? -1 : 0}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}" aria-label="${esc(h.text || "Untitled")}, level ${h.level}" title="${esc(h.text || "")}">${esc(h.text || "Untitled")}</button></li>`).join("")}</ul>`;
       return `<div class="ol-tab${cur ? " cur" : ""}" role="none" style="order:${k}" data-tab="${esc(t.id)}">
           <button type="button" class="ol-exp${open ? " open" : ""}" tabindex="-1" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
-          <button type="button" class="ol-name" role="tab" aria-selected="${cur}" tabindex="${cur ? 0 : -1}" title="${esc(t.title)}">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
+          <button type="button" class="ol-name" role="tab" aria-selected="${cur}" tabindex="${cur ? 0 : -1}" title="${esc(t.title)}">${esc(shownName(t))}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
           <button type="button" class="icon-btn ol-more" tabindex="-1" aria-label="Options for ${esc(t.title)}" aria-haspopup="menu">${icon("more", 14)}</button>
         </div>`;
     }).join("");
@@ -730,10 +752,13 @@ export async function startDoc(A, ctx) {
       renaming = null;
       const v = input.value.trim();
       if (ok && v && v !== t.title) {
-        const had = t.title, saving = saveName(tabAt(tid), { title: v });
-        t.title = v;
-        renderOutline();
-        try { await saving; } catch (e) { t.title = had; toast(e.message, { error: true }); }
+        const had = t.title, to = async (name) => {
+          const saving = saveName(tabAt(tid), { title: name }), was = t.title;
+          t.title = name;
+          renderOutline();
+          try { await saving; return true; } catch (e) { t.title = was; renderOutline(); toast(e.message, { error: true }); return false; }
+        };
+        if (await to(v)) renamed(v, async () => { await to(had); await reloadInfo(); });
       }
       await reloadInfo();
     };

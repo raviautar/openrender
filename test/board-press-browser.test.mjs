@@ -56,6 +56,9 @@ test("a press-drag inside a board or section that isn't selected never moves it"
     await drag(at(400, 300), [60, 40]);
     assert.deepEqual(await boardAt(), home, "a drag on a blank spot leaves the board where it is");
     assert.deepEqual(await selection(), [], "and the box over part of it picks nothing");
+    // the first time in this browser, one line by the pointer says what moves it
+    await until(`document.querySelector(".name-hint")?.textContent === "Drag its name to move this artboard"`, "the first empty drag says the name moves it");
+    assert.notEqual(await run(`getComputedStyle(document.querySelector('.board-label[data-file="b.dc.html"]'), "::before").content`), "none", "a grip by the name, before any hover");
 
     // a layer: picks that layer, the board stays
     await until(`!!document.querySelector('.board[data-file="b.dc.html"] iframe')`, "the board's frame is there");
@@ -91,6 +94,13 @@ test("a press-drag inside a board or section that isn't selected never moves it"
     for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, S);
     assert.deepEqual(await settle(boardAt, moved), home, "one Undo puts it back");
 
+    // the line went by itself, and an empty drag doesn't bring it back in this browser
+    await until(`!document.querySelector(".name-hint")`, "the line goes after a few seconds");
+    await escape(); await wait(150);
+    await drag(at(400, 300), [60, 40]);
+    await wait(800);
+    assert.equal(await run(`document.querySelectorAll(".name-hint").length`), 0, "once per browser");
+
     // its name moves it at once, from nothing selected
     await escape(); await wait(150);
     r = await rect('.board[data-file="b.dc.html"]');
@@ -99,6 +109,20 @@ test("a press-drag inside a board or section that isn't selected never moves it"
     assert.equal(await run(`getComputedStyle(document.querySelector('.board-label[data-file="b.dc.html"] .name')).cursor`), "move", "the name says it moves the board");
     await drag([name.l + 8, name.t + name.h / 2], [40, 30]);
     assert.notDeepEqual(await settle(boardAt, home), home, "a drag on its name moves it at once");
+
+    // a quick drag let go before the board says what is under the pointer (a board without the shim never says): it is
+    // still a box, so it says what moves the board instead of nothing happening at all
+    await call(`/api/artifacts/${design.id}/canvas/ops`, { ops: [{ op: "board.add", file: "q.dc.html", entry: { x: 900, y: 0, w: 400, h: 400, title: "Quick" }, html: "<!doctype html><html><body style='margin:0'><p>Plain</p></body></html>" }] });
+    await b.load(S, `${s.url}${design.url}`, { settle: 900 });
+    await run(`window.openRender.centerOn(1100, 200, 1)`);
+    await wait(400);
+    await run(`localStorage.removeItem("oa-name-moves")`);
+    const q = await rect('.board[data-file="q.dc.html"]');
+    await mouse("mouseMoved", q.l + 200, q.t + 300, 0);
+    await mouse("mousePressed", q.l + 200, q.t + 300);
+    for (let k = 1; k <= 3; k++) await mouse("mouseMoved", q.l + 200 + k * 10, q.t + 300 + k * 6);
+    await mouse("mouseReleased", q.l + 230, q.t + 318);
+    await until(`document.querySelector(".name-hint")?.textContent === "Drag its name to move this artboard"`, "a quick drag says it too");
 
     // ---------- a whiteboard: a section with a sticky in it
     const wb = await call("/api/artifacts", { type: "whiteboard", title: "Pressing a section" });
@@ -114,9 +138,21 @@ test("a press-drag inside a board or section that isn't selected never moves it"
     const inSec = (x, y) => [sec.l + x, sec.t + y];
     const secHome = await itemAt("s");
 
+    await run(`localStorage.removeItem("oa-name-moves")`);      // (as a browser that never saw the line)
     await drag(inSec(60, 240), [80, 40]);
     assert.deepEqual(await itemAt("s"), secHome, "a drag on a section's body that isn't selected leaves it where it is");
     assert.ok(!(await selection()).includes("s"), "and the box over part of it doesn't pick it");
+    await until(`document.querySelector(".name-hint")?.textContent === "Drag its title to move this section"`, "the first empty drag in a section says its title moves it");
+    assert.match(await run(`getComputedStyle(document.querySelector(".wb-sec-title")).backgroundImage`), /svg/, "a grip before the title");
+    // its title moves it, and the line goes at once
+    const t0 = await rect(".wb-section .wb-sec-title");
+    await drag([t0.l + 20, t0.t + t0.h / 2], [10, 0]);
+    const secHome2 = await settle(() => itemAt("s"), secHome);
+    assert.notDeepEqual(secHome2, secHome, "its title moves it");
+    assert.equal(await run(`document.querySelectorAll(".name-hint").length`), 0, "the line goes at the first move");
+    for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, S);
+    assert.deepEqual(await settle(() => itemAt("s"), secHome2), secHome, "one Undo puts it back");
+    await escape(); await wait(150);
 
     await click(inSec(60, 240));
     assert.deepEqual(await selection(), ["s"], "a click on its body selects it");

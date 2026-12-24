@@ -687,7 +687,7 @@ export function initDocBars(ctx) {
     if (Math.abs(dy) < 8) return;
     lastTop = top;
     const atEnd = top + stage.clientHeight > stage.scrollHeight - 80;
-    dock.classList.toggle("tucked", phone.matches && dy > 0 && !atEnd);
+    dock.classList.toggle("tucked", (phone.matches || !!page.reading?.()) && dy > 0 && !atEnd);
   }, { passive: true });
   dock.addEventListener("mousedown", (e) => e.preventDefault());
   dock.addEventListener("click", (e) => {
@@ -931,6 +931,8 @@ export function initDocBars(ctx) {
         items.push(...art.menuItems(id));
       }
       if (b.type === "callout") items.push({ label: "Callout type", icon: "palette", items: ["note", "tip", "important", "warning", "caution"].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), checked: (b.kind || "note") === k, onSelect: () => upd((x) => { x.kind = k; }) })) });
+      // Move up and down, as Cmd+Shift+Up and Down do (art moves by its own panel)
+      if (!art) { const i = E.indexOf(id); items.push("-", { label: "Move up", icon: "up", hint: "⌘⇧↑", disabled: i <= 0, onSelect: () => E.moveBy(id, -1) }, { label: "Move down", icon: "down", hint: "⌘⇧↓", disabled: i >= E.blocks.length - 1, onSelect: () => E.moveBy(id, 1) }); }
       items.push("-", { label: "Duplicate", icon: "copy", onSelect: () => { if (art) { art.duplicate(id); return; } if (E.held("duplicate it")) return; const i = E.indexOf(id); const c = JSON.parse(JSON.stringify({ ...b, id: undefined, fromSrc: undefined })); c.raw = null; E.remember(true); E.blocks.splice(i + 1, 0, ...[c].map((x) => { delete x.id; return x; })); E.setBlocks(E.blocks, { keepHistory: true }); E.changed("shape"); } },
         { label: "Delete", icon: "trash", danger: true, onSelect: () => E.removeBlock(id) });
     }
