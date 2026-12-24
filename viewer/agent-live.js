@@ -339,6 +339,14 @@ export function outliner(type, design) {
         return true;
       },
       can: (p) => p.what !== "removed" && (!!boxOf(p) || (p.noun === "page" && !!p.page)),
+      onView: (fn) => host.onView(fn),
+      // What it made or changed is all out of his view (or on another page): the card says so, with Go there.
+      away(places) {
+        const bs = places.filter((p) => p.what !== "removed").map(boxOf).filter(Boolean);
+        if (!bs.length || host.focusOpen()) return false;
+        const r = host.stage.getBoundingClientRect(), a = host.toWorld(r.left, r.top), z = host.toWorld(r.right, r.bottom);
+        return bs.every((b) => b.page !== host.pageId() || b.x > z.x || b.x + b.w < a.x || b.y > z.y || b.y + b.h < a.y);
+      },
       go(p) {
         const b = boxOf(p);
         if (!b) { if (p.page) host.go(p.page); return; }
@@ -460,6 +468,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   const L = createLive({ seen });
   const out = outliner(A.type, design);
   let busy = false, timer = null, undoneTimer = null, drawn = "";
+  // He moved the view: whether what the card is about is in view now (Go there comes or goes).
+  let viewTimer = null;
+  out.onView?.(() => { clearTimeout(viewTimer); viewTimer = setTimeout(() => { if (!card.hidden) render(); }, 250); });
 
   const req = async (method, path, body) => {
     const r = await fetch(base + path, { method, headers: body ? { "content-type": "application/json" } : {}, ...(body ? { body: JSON.stringify(body) } : {}) });
@@ -560,8 +571,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       const c = v.card;
       // ...and the comment it answered or asked on meanwhile, which the card would otherwise leave unsaid.
       const talk = !c.again && comments?.(c);
-      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}</span>${talk ? `<span class="al-talk">${talk.asks ? "It asks you something in a comment." : "It answered a comment."}</span>` : ""}</div>${close}
-        <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${BTN("look", "See what changed", "text-btn")}${talk ? BTN("talk", "Open comment", "text-btn") : ""}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
+      const away = !!out.away?.(c.places || []) && (c.places || []).some((p) => out.can(p));
+      html = `<div class="al-t"><strong>${esc(c.again ? `${nameOf(c.agent)}'s change is back` : `${nameOf(c.agent)} changed this`)}</strong><span>${esc(c.summary || "")}${away ? ". Not in view." : ""}</span>${talk ? `<span class="al-talk">${talk.asks ? "It asks you something in a comment." : "It answered a comment."}</span>` : ""}</div>${close}
+        <div class="al-b">${undo && !c.lost ? BTN("undo", busy ? "Undoing…" : "Undo", "btn") : ""}${away ? BTN("go", "Go there", "text-btn") : ""}${BTN("look", "See what changed", "text-btn")}${talk ? BTN("talk", "Open comment", "text-btn") : ""}${v.more ? `<span class="al-more">${BTN("look", `${v.more} more`, "text-btn")}</span>` : ""}</div>`;
     }
     const inBar = !!(placed && v.card && !v.undone);
     chip.hidden = !inBar;
@@ -591,6 +603,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     else if (b.dataset.al === "undo" && v.card) takeBack(v.card);
     else if (b.dataset.al === "back" && v.undone) putBack(v.undone.change);
     else if (b.dataset.al === "look") openChanges(v.card?.id);
+    else if (b.dataset.al === "go" && v.card) { const p = (v.card.places || []).find((x) => out.can(x)); if (p) out.go(p); render(); }
     else if (b.dataset.al === "talk" && v.card) { const t = comments?.(v.card); L.dismiss(); render(); t?.open(); }
   });
   card.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { L.dismiss(); render(); } });
