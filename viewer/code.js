@@ -414,7 +414,9 @@ export async function startCode(A, ctx = {}) {
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
         if (S.frame !== f) show(f);
-        return addError({ kind: ["blocked", "compile", "load", "promise", "empty"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
+        // find: a bit of the render's own text, for a line the frame can't know (a page's <style>)
+        const found = !n(m.line) && typeof m.find === "string" && m.find && S.c.text ? S.c.text.indexOf(m.find) : -1;
+        return addError({ kind: ["blocked", "compile", "load", "promise", "empty"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: found >= 0 ? S.c.text.slice(0, found).split("\n").length : n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
       }
       // what of it shows nothing, a while after it loaded: for lib/look.mjs to say beside its picture
       case "drawn": if (bare && S.frame === f) window.openRenderChecked = Array.isArray(m.problems) ? m.problems.map((t) => words(t, 400)) : []; return;

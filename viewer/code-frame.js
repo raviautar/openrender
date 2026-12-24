@@ -43,7 +43,7 @@
     if (++errors > 20) return;
     var stack = str(e.stack, 4000), at = e.line ? { line: e.line, col: e.col } : where(stack);
     // at: when, on the render's own clock, so a check can tell whether it came within the seconds it watches
-    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col, at: Math.round(performance.now()) });
+    say("error", { kind: e.kind || "runtime", message: plain(str(e.message, 2000)) || "The render stopped.", stack: stack, line: at.line, col: at.col, find: e.find, at: Math.round(performance.now()) });
   }
   window.addEventListener("error", function (ev) {
     var t = ev.target;
@@ -219,7 +219,68 @@
       Guard.prototype.render = function () { return this.state.broke ? null : this.props.children; };
       client.createRoot(document.getElementById("root")).render(React.createElement(Guard, null, React.isValidElement(C) ? C : React.createElement(C)));
     } catch (e) { error({ message: (e && e.name && e.name !== "Error" ? e.name + ": " : "") + str(e), stack: e && e.stack }); }
-    try { window.__orTailwind.start({ preflight: true }); } catch (e) { error({ kind: "load", message: "The Tailwind classes didn't load: " + str(e) }); }
+    try { window.__orTailwind.start({ preflight: true }); applyAll(); } catch (e) { error({ kind: "load", message: "The Tailwind classes didn't load: " + str(e) }); }
+  }
+
+  // ---------- @apply in a React render's own <style>: the classes' rules under its selector, in a <style> of ours
+  // in the head (React keeps the text of its own), redone when that text changes. A page has no Tailwind of ours:
+  // there @apply works only in Tailwind's <style type="text/tailwindcss">, and a plain <style> with it is said.
+  var made = [];
+  function applyAll() {
+    var run = function () {
+      made = made.filter(function (m) { if (m.src.isConnected) return true; m.out.remove(); return false; });
+      [].forEach.call(document.querySelectorAll("style"), function (el) { if (!el.hasAttribute("data-tailwind") && !el.hasAttribute("data-or-apply") && el.textContent.indexOf("@apply") >= 0) applyOne(el); });
+    };
+    run();
+    new MutationObserver(function (rs) {
+      if (rs.some(function (r) { var t = r.target.nodeType === 3 ? r.target.parentNode : r.target; return t && t.tagName === "STYLE" || [].some.call(r.addedNodes, function (n) { return n.nodeType === 1 && (n.tagName === "STYLE" || n.querySelector("style")); }) || r.removedNodes.length; })) run();
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  }
+  function applyOne(el) {
+    var text = el.textContent, m = made.filter(function (x) { return x.src === el; })[0];
+    if (m && m.text === text) return;
+    if (!m) { m = { src: el, out: document.createElement("style") }; m.out.setAttribute("data-or-apply", ""); document.head.appendChild(m.out); made.push(m); }
+    m.text = text;
+    var uses = [], all = {};
+    text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/([^{}]+)\{([^{}]*@apply[^{}]*)\}/g, function (x, sel, body) {
+      body.replace(/@apply\s+([^;}]+)/g, function (y, list) {
+        var imp = /\s!important\s*$/.test(list), cls = list.replace(/\s!important\s*$/, "").trim().split(/\s+/);
+        cls.forEach(function (c) { all[c] = 1; });
+        uses.push({ sel: sel.trim(), cls: cls, imp: imp });
+      });
+    });
+    var sheet = new CSSStyleSheet(), out = [], bad = [];
+    try { sheet.replaceSync(window.__orTailwind.compile(Object.keys(all), { preflight: false })); } catch (e) { return; }
+    uses.forEach(function (u) {
+      var sel = u.sel.indexOf(",") >= 0 ? ":is(" + u.sel + ")" : u.sel, plain = [];
+      u.cls.forEach(function (c) {
+        var dot = "." + CSS.escape(c), hit = false;
+        var walk = function (rules, wrap) {
+          [].forEach.call(rules, function (r) {
+            if (r.cssRules && !r.selectorText) return walk(r.cssRules, wrap.concat(r.cssText.slice(0, r.cssText.indexOf("{")).trim()));
+            if (!r.selectorText) return;
+            var parts = r.selectorText.split(dot);
+            if (parts.length < 2 || parts.slice(1).some(function (p) { return /^[\w-]/.test(p) || p.charAt(0) === "\\"; })) return;
+            hit = true;
+            var body = u.imp ? r.style.cssText.replace(/;/g, " !important;") : r.style.cssText, s2 = parts.join(sel);
+            if (s2 === sel && !wrap.length) plain.push(body);
+            else out.push(wrap.reduceRight(function (inner, w) { return w + "{" + inner + "}"; }, s2 + "{" + body + "}"));
+          });
+        };
+        walk(sheet.cssRules, []);
+        if (!hit) bad.push(c);
+      });
+      if (plain.length) out.unshift(sel + "{" + plain.join("") + "}");
+    });
+    m.out.textContent = out.join("\n");
+    if (bad.length) error({ message: "@apply: " + bad.map(function (c) { return "“" + c + "”"; }).join(", ") + (bad.length > 1 ? " aren't Tailwind classes" : " isn't a Tailwind class") + ", so it does nothing.", find: bad[0] });
+  }
+  function applyUnseen() {
+    [].forEach.call(document.querySelectorAll("style"), function (el) {
+      var t = el.textContent, i = t.indexOf("@apply");
+      if (i < 0 || /^text\/tailwindcss$/i.test(el.type || "")) return;
+      error({ message: "@apply does nothing in a plain <style>: the browser skips it. With Tailwind's script (cdn.tailwindcss.com) on the page, put it in <style type=\"text/tailwindcss\">; or write the CSS out, or put the classes on the elements.", find: t.slice(i, i + 80).split("\n")[0] });
+    });
   }
 
   // ---------- a picture: an SVG or a Mermaid diagram, moved and zoomed
@@ -419,7 +480,18 @@
     // The page as a whole
     if (!out.length) {
       var root = document.getElementById("root"), media = [].some.call(document.querySelectorAll("img, svg, canvas, video, iframe, input, button, select, textarea"), function (m) { return shown(m) && sized(m); });
-      if (!media && !String(document.body.innerText || "").trim()) out.push(R.kind === "react" && root && !root.childElementCount ? "The component rendered nothing: it returned null or an empty fragment, so the page is blank." : "The page shows nothing: no words, pictures or drawings in it.");
+      // a shape made of CSS (a colour, a gradient, a border, a shadow) shows too
+      var painted = function () {
+        var all = document.body.getElementsByTagName("*"), bodyBg = getComputedStyle(document.body).backgroundColor;
+        if ([document.documentElement, document.body].some(function (e) { return getComputedStyle(e).backgroundImage !== "none"; })) return true;
+        for (var i = 0; i < all.length && i < 3000; i++) {
+          var c = getComputedStyle(all[i]);
+          if (!sized(all[i]) || c.visibility === "hidden" || c.opacity === "0") continue;
+          if (c.backgroundImage !== "none" || c.boxShadow !== "none" || parseFloat(c.borderTopWidth) + parseFloat(c.borderLeftWidth) > 0 && !/^rgba\(.*, 0\)$|transparent/.test(c.borderTopColor) || !/^rgba\(.*, 0\)$|transparent/.test(c.backgroundColor) && c.backgroundColor !== bodyBg) return true;
+        }
+        return false;
+      };
+      if (!media && !String(document.body.innerText || "").trim() && !painted()) out.push(R.kind === "react" && root && !root.childElementCount ? "The component rendered nothing: it returned null or an empty fragment, so the page is blank." : "The page shows nothing: no words, pictures or drawings in it.");
     }
     return out;
   }
@@ -434,7 +506,7 @@
 
   var told = false;
   // at: when it loaded, on the render's own clock; the page may hear of it much later on a busy machine.
-  function ready() { if (told) return; told = true; var at = Math.round(performance.now()); requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash, at: at }); scrolled(); }, 0); }); setTimeout(checkDrawn, EMPTY_AT); }
+  function ready() { if (told) return; told = true; var at = Math.round(performance.now()); requestAnimationFrame(function () { setTimeout(function () { say("ready", { hash: R.hash, at: at }); scrolled(); }, 0); }); setTimeout(checkDrawn, EMPTY_AT); if (R.kind === "html") applyUnseen(); }
   say("hello", { hash: R.hash });
   if (R.kind === "html" || R.kind === "react") window.addEventListener("load", ready);
 
