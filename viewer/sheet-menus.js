@@ -1176,6 +1176,8 @@ export function createMenus(X) {
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
       { label: "Export", icon: "download", onSelect: () => X.side.openExport() },
+      // Print where somebody looks for it in a spreadsheet's File menu (and ⌘P), as the Share menu has it
+      X.side.exportItems().at(-1),
       "-",
       { label: "Edit", icon: "undo", items: [
         { label: "Undo", hint: K("⌘Z"), onSelect: () => X.undo() },

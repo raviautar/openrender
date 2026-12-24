@@ -313,3 +313,16 @@ test("Conditional formatting: Is equal to… colours the cells that say No, in a
     assert.deepEqual(["Yes", "No", "no", "Nope"].map((v, i) => ruleHolds(f.rule, v, i + 1, 0, { evalAt: () => null, text: v })), [false, true, true, false]);
   } finally { await p.stop(); }
 });
+
+test("the title's ··· menu has Print with ⌘P under Export, where a spreadsheet's File menu has it", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+  try {
+    p.page.moreMenu(document.body, {});
+    await sleep(10);
+    const words = [...document.querySelectorAll(".menu button")].map((b) => (b.querySelector(".label") || b).textContent.trim());
+    const i = words.indexOf("Export");
+    assert.ok(i >= 0);
+    assert.equal(words[i + 1], "Print (Sheet1)");
+    assert.match([...document.querySelectorAll(".menu button")][i + 1].textContent, /P/);
+  } finally { await p.stop(); }
+});
