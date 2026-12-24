@@ -198,6 +198,8 @@ export function createSide(X) {
         { label: "Go to cells", icon: "table", onSelect: () => { const ch = chartsOf().find((c) => c.id === id); const at = chartParts(ch?.range); if (at) X.goTo(partsText(at.slice(0, 1))); } },
         { label: "Ask agent", icon: "sparkle", onSelect: () => askChart(id) },
         { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => copyChart(id) },
+        // a picture of it to send somebody (a sheet's own downloads are its cells)
+        { label: "Download picture", icon: "download", onSelect: () => { const o = els.get(id); if (o) saveChart(o, chartsOf().find((c) => c.id === id)); } },
         { label: "Settings", icon: "sliders", onSelect: () => chartSettings(id) },
         "-",
         { label: "Delete chart", icon: "trash", danger: true, onSelect: () => removeChart(id) },
