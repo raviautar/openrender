@@ -130,6 +130,10 @@ export async function startDs(A, ctx = {}) {
     failed: (e) => toast(`Not saved: ${said(e)}. Your changes stay here and are saved as soon as it works again.`, { error: true, ms: 6000 }),
     dropped: (e) => toast(`${said(e)}, so your change to it wasn't saved`, { error: true, ms: 6000 }),
     merged: () => toast("You and somebody else changed the same words. Both versions are kept, one under the other.", { ms: 6000 }),
+    keep: A.readOnly ? null : {
+      get: () => JSON.parse(localStorage.getItem(`oa-ds-unsaved:${A.id}`) || "null"),
+      set: (v) => (v ? localStorage.setItem(`oa-ds-unsaved:${A.id}`, JSON.stringify(v)) : localStorage.removeItem(`oa-ds-unsaved:${A.id}`)),
+    },
   });
   // data: the system as it is now, shown with the person's unsaved changes on it; or an old version, as it was.
   function derive(data) {
@@ -150,9 +154,13 @@ export async function startDs(A, ctx = {}) {
     if (!S.theme || !S.model.themes.some((x) => x.id === S.theme)) S.theme = (night && nightOf(S.model)?.id) || S.model.themes[0].id;
     fontsStyle.textContent = compileCss({ ...S.model, colors: [], shadow: null, spacing: [], radius: [], others: [], type: { ...S.model.type, families: {}, groups: [] } }, { fontBase: `/a/${enc(A.id)}/files/project/` }).split("\n").filter((l) => l.startsWith("@font-face")).join("\n");
   }
+  let back = null;
   {
     const d = await req("GET", base);
     saves.take(d);
+    // What a visit before couldn't save (the tab closed while OpenRender was away): put back, and saved once the page
+    // is up (at the end).
+    back = A.readOnly ? null : saves.recover();
     derive(d);
     if (night && nightOf(S.model)) document.body.dataset.night = "1";
     S.seq = d.seq;
@@ -1474,6 +1482,12 @@ export async function startDs(A, ctx = {}) {
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
   else if (h) requestAnimationFrame(() => go(h === "type" || h === "typography" ? "type" : h, { smooth: false }));
   void FAMS; void NAME;
+
+  if (back) saves.save().then((ok) => {
+    if (!ok) return;
+    const at = new Date(back.at), when = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    toast(`What you changed here ${at.toDateString() === new Date().toDateString() ? "at" : `on ${at.toLocaleDateString([], { weekday: "long" })} at`} ${when} wasn't saved then. It is now.`, { ms: 8000 });
+  });
 
   return {
     onChange, refresh, refreshIfChanged, moreMenu, exportItems, findIn,

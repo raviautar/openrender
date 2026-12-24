@@ -57,11 +57,12 @@ function tell(A) {
 // ---------- the server stops, or comes back
 
 const WAIT = 4000;       // a restart takes a moment: nobody is told of that
-let timer = null, bar = null;
+let timer = null, bar = null, toldNewer = false, lookedNewer = 0;
 export function serverState(there) {
   if (there) {
     clearTimeout(timer);
     timer = null;
+    newerApp();
     if (!bar) return;
     bar.remove();
     bar = null;
@@ -83,6 +84,20 @@ export function serverState(there) {
     bar.innerHTML = `<b>${here ? "OpenRender isn't running on this computer." : "This page can't reach OpenRender."}</b> ${here ? "Start it again and this page goes on by itself." : "It goes on by itself when OpenRender answers again."} Until then nothing new shows here.`;
     document.body.append(bar);
   }, WAIT);
+}
+
+// Back after it was gone, or after a night asleep (the stream is made anew, also when nobody saw it go): when the app's
+// files are others than this page was opened with (an update), he is offered a reload, as this page goes on with the
+// ones it has. Nothing reloads by itself: he may be typing.
+async function newerApp() {
+  if (toldNewer || Date.now() - lookedNewer < 20000) return;
+  lookedNewer = Date.now();
+  const { serverInfo } = await import("./share.js");
+  const was = (await serverInfo())?.viewer;
+  const now = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json(), () => null);
+  if (!was || !now?.viewer || now.viewer === was || toldNewer) return;
+  toldNewer = true;
+  toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick: () => location.reload() } });
 }
 
 // ---------- in the app's own window

@@ -99,3 +99,35 @@ test("home: a drop of files and a folder brings in what it can, keeps the folder
     assert.match(await run(`location.pathname`), /^\/a\//);
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
+
+test("home: files OpenRender didn't answer for (the server gone a moment) come in with one Try again, not dropped again", { skip, timeout: 90000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-import-again-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const get = async (p) => (await fetch(s.url + p)).json();
+  try {
+    const { sessionId } = await b.page(1280, 800);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, sessionId)).result?.value;
+    await b.load(sessionId, `${s.url}/`, { settle: 1000 });
+    // the server is gone for the imports: nobody answers them
+    let down = true;
+    await b.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/artifacts/import*" }] }, sessionId);
+    b.on((m) => {
+      if (m.method !== "Fetch.requestPaused" || m.sessionId !== sessionId) return;
+      b.send(down ? "Fetch.failRequest" : "Fetch.continueRequest", { requestId: m.params.requestId, ...(down ? { errorReason: "ConnectionRefused" } : {}) }, sessionId).catch(() => {});
+    });
+    await run(`(() => { const ev = new Event("drop", { bubbles: true, cancelable: true }); const files = [new File(["# Rye\\n\\nA long rest.\\n"], "Rye.md", { lastModified: 3 }), new File(["Month,Loaves\\nJan,120\\n"], "Loaves.csv", { lastModified: 3 })]; Object.defineProperty(ev, "dataTransfer", { value: { types: ["Files"], items: files.map((f) => ({ kind: "file", webkitGetAsEntry: () => ({ isFile: true, isDirectory: false, name: f.name, file: (ok) => ok(f) }) })), files } }); document.dispatchEvent(ev); })()`);
+    for (let i = 0; i < 100 && !(await run(`!!document.querySelector("dialog.import-report")`)); i++) await wait(100);
+    const said = await run(`(() => { const d = document.querySelector("dialog.import-report"); return { title: d.querySelector("h2").textContent, again: d.querySelector(".ir-again")?.textContent || "" }; })()`);
+    assert.equal(said.title, "Nothing could be brought in");
+    assert.equal(said.again, "Try again", "one button brings them in again");
+    down = false;
+    await run(`document.querySelector("dialog.import-report .ir-again").click()`);
+    for (let i = 0; i < 100 && !(await run(`/Brought in 2 files/.test(document.querySelector("dialog.import-report[open] h2")?.textContent || "")`)); i++) await wait(100);
+    assert.equal(await run(`document.querySelector("dialog.import-report[open] h2")?.textContent`), "Brought in 2 files");
+    const titles = (await get("/api/artifacts")).map((a) => a.title);
+    assert.deepEqual(["Loaves", "Rye"].filter((t) => titles.includes(t)), ["Loaves", "Rye"], "both are there, once each");
+    assert.equal(titles.filter((t) => t === "Rye").length, 1);
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});
