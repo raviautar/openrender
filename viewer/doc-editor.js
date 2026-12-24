@@ -2086,21 +2086,29 @@ export function createEditor(root, opts = {}) {
       return;
     }
     let md = cd.getData("application/x-oa-doc"), away = 0;
-    if (!md) {
-      const html = cd.getData("text/html");
-      if (html && !/^\s*$/.test(html)) {
+    const html = md ? "" : cd.getData("text/html") || "", text = md || html || plain;
+    const go = (sel) => {
+      if (!md && html && !/^\s*$/.test(html)) {
         md = htmlToMarkdown(html);
         // Pictures on a web page (or in Google Docs) are addresses elsewhere, not fetched: said, not dropped unseen.
         away = (html.match(/<img\b[^>]*\bsrc\s*=\s*["']?(https?:|\/\/)/gi) || []).length;
       }
-    }
-    // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
-    if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
-    if (!md?.length) return;
-    // Words that start with a space, pasted right after a word, keep one there ("Fresh rye" + " and spelt")
-    const lead = /^[ \t]/.test(plain) && isText(b) && sel.collapsed && sel.a.off > 0 && /\S/.test(textOf(b).slice(sel.a.off - 1, sel.a.off));
-    pasteMarkdown(md, sel, { lead });
-    if (away) opts.onToast?.(`${away === 1 ? "A picture" : `${away} pictures`} on what you copied didn't come along: right-click ${away === 1 ? "it" : "one"}, Copy Image, and paste it here`);
+      // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
+      if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
+      if (!md?.length) return;
+      const b = byId(sel.a.bid);
+      if (!b) return;
+      // Words that start with a space, pasted right after a word, keep one there ("Fresh rye" + " and spelt")
+      const lead = /^[ \t]/.test(plain) && isText(b) && sel.collapsed && sel.a.off > 0 && /\S/.test(textOf(b).slice(sel.a.off - 1, sel.a.off));
+      pasteMarkdown(md, sel, { lead });
+      if (away) opts.onToast?.(`${away === 1 ? "A picture" : `${away} pictures`} on what you copied didn't come along: right-click ${away === 1 ? "it" : "one"}, Copy Image, and paste it here`);
+    };
+    // A long page (a whole article, a report with tables) takes seconds: a line says so first, and is drawn before
+    // the work holds the page.
+    if (text.length < 300000) return go(sel);
+    opts.onToast?.("Bringing in a long page: a few seconds");
+    const later = typeof requestAnimationFrame === "function" ? (f) => requestAnimationFrame(() => setTimeout(f, 0)) : (f) => setTimeout(f, 0);
+    later(() => go(getSel() || sel));
   });
 
   function pasteGrid(b, sel, grid) {
