@@ -221,8 +221,16 @@ function renderResults() {
   box.replaceChildren(...list.map((a) => (TRASH ? trashRow(a) : asking ? foundRow(a) : S.view === "grid" ? card(a) : row(a))));
   S.picks.keep(list.map(keyOf));
   syncPicks();
+  // A day asked for ("tuesday"): which day it is taken to be, above what was made, changed or opened then.
+  if (asking && list.length && S.found?.day) {
+    const day = document.createElement("p");
+    day.className = "found-rest found-near found-day";
+    const on = /^(today|yesterday)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
+    day.textContent = S.found.results?.[0]?.day ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`;
+    box.prepend(day);
+  }
   // Nothing had the words as typed: what came are names close to them, and that is said above them.
-  if (asking && list.length && S.found?.results?.[0]?.near) {
+  else if (asking && list.length && S.found?.results?.[0]?.near) {
     const near = document.createElement("p");
     near.className = "found-rest found-near";
     near.textContent = `Nothing has “${S.query.trim()}”. Names close to it:`;

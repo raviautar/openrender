@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Agents at work: a page shows an agent from its first read, not only from its first write: "Claude is reading", then "Claude is working" while it thinks, then "is writing in …". In a walk a person waited 10 to 36 s with nothing on the page after asking. Once it has written or sent something (a suggestion, a reply), it doesn't stay on "working".
+- Docs: an agent's change above where you are (a paragraph cut short, a list made a table) leaves your line where it was on the screen; it moved up to 256 px. Your caret goes with its words when your line is split or made into a list (it landed mid-word in another item).
+- Docs: ⌘⇧↑ and ⌘⇧↓ on a heading move its whole section, subsections too, past the section next to it, as Word's navigation pane does (the heading alone went into the words of the section above).
+- Docs: a Word file sent out from a doc and changed in Word comes back onto that doc: its tracked changes as suggestions by who made them, its new comments as comments, the words as they are until you accept. By an agent's import or by dropping it on the doc. It came in as a second doc, and an agent worked the changes in itself, deciding a colleague's question for you. The Word file says which doc it is from in its properties.
+- Agents: times in OpenRender's answers are in this computer's zone (an agent told someone at 18:38 that it changed things "at 17:38 UTC"). After looking at its work an agent says in a few lines what changed. What an agent reads before its first call stays at 33,693 characters or less (a test holds it).
+
 ## 0.17.0, 25 December 2026
 
 - Two new kinds of render. Code: a web page, a React component, an SVG, a Mermaid diagram or a code file, with Preview and Code side by side. Animations: short pieces made from code, up to 5 minutes, exported to MP4, GIF and PNG in your own browser.

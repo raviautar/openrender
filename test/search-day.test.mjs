@@ -1,0 +1,54 @@
+// "What did I do on Tuesday": a day in the search words finds the renders made, changed or opened that day, the last
+// first; with other words, those words in what was touched that day (lib/search.mjs dayIn, search).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { dayIn, openSearch } from "../lib/search.mjs";
+
+const NOW = new Date(2026, 11, 24, 18, 0);       // a Thursday, this computer's time
+
+test("dayIn: today, yesterday, a day's name (the last one before today), short names; none, or two days, is null", () => {
+  assert.equal(dayIn("today", NOW).said, "today");
+  assert.equal(dayIn("what did I do yesterday", NOW).said, "yesterday");
+  const tue = dayIn("what did I do on Tuesday", NOW);
+  assert.deepEqual([tue.key, tue.said, tue.rest], ["2026-12-22", "Tuesday, Dec 22", ""]);
+  assert.equal(tue.to - tue.from, 86400000);
+  assert.equal(dayIn("thu", NOW).key, "2026-12-17", "today's name is a week ago");
+  assert.equal(dayIn("rye on tue", NOW).rest, "rye");
+  assert.equal(dayIn("rye bread", NOW), null);
+  assert.equal(dayIn("monday or tuesday", NOW), null);
+});
+
+test("search: a day's renders, by changed, made or opened that day; with words, those words in them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-search-day-"));
+  try {
+    const at = (back, h = 10) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - back, h, 14).toISOString();
+    const items = [
+      { id: "a1", type: "doc", title: "Weekend shift rota", updatedAt: at(2), createdAt: at(9), openedAt: at(2) },
+      { id: "a2", type: "doc", title: "Flour supplier notes", updatedAt: at(0), createdAt: at(9), openedAt: at(0) },
+      { id: "a3", type: "doc", title: "Shop sign ideas", updatedAt: at(5), createdAt: at(5), openedAt: at(5) },
+      { id: "a4", type: "doc", title: "Tuesday stand-up", updatedAt: at(8), createdAt: at(8), openedAt: at(8) },
+    ];
+    // a2 was changed today, and opened two days ago (the activity of that day says so)
+    fs.mkdirSync(path.join(dir, "activity"));
+    const two = new Date(at(2)), key = `${two.getFullYear()}-${String(two.getMonth() + 1).padStart(2, "0")}-${String(two.getDate()).padStart(2, "0")}`;
+    fs.writeFileSync(path.join(dir, "activity", "a2.json"), JSON.stringify({ views: 1, days: { [key]: 1 } }));
+    const store = { list: () => items, rootOf: () => { throw new Error("no folder"); }, get: () => ({}), artifactsDir: path.join(dir, "artifacts") };
+    const s = openSearch({ store, dataDir: dir });
+    const name = new Date(at(2)).toLocaleDateString("en-US", { weekday: "long" }).toLowerCase();
+    items.push({ id: "a5", type: "doc", title: `Ask about ${name} delivery`, updatedAt: at(6), createdAt: at(6), openedAt: at(6) });
+    const r = await s.search(`what did I do on ${name}`);
+    assert.equal(r.day.split(",")[0].toLowerCase(), name);
+    assert.deepEqual(r.results.map((x) => x.title), ["Weekend shift rota", "Flour supplier notes"], "changed that day, and opened that day");
+    assert.ok(r.results.every((x) => x.day));
+    const named = await s.search("tuesday");
+    assert.ok(named.results.some((x) => x.title === "Tuesday stand-up"), "a name with the day's word is still found");
+    const none = await s.search(`sign ${name}`);
+    assert.deepEqual([none.total, none.day.split(",")[0].toLowerCase()], [0, name], "words not in that day's renders: nothing, and the day said");
+    // the day's name only a word: "Saturday delivery" in a comment, nothing from that day has it, so the words as typed
+    const said = await s.search(`${name} delivery`);
+    assert.deepEqual([said.results.map((x) => x.title), said.day], [[`Ask about ${name} delivery`], undefined], "a day's word that is just a word: found anywhere, no day said");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
