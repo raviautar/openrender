@@ -1,5 +1,5 @@
 // A doc only an agent wrote opens in Viewing, in a real Chrome: a link opens with one click, the table has no Add a row,
-// keys change nothing (a toast says how to edit), words can still be commented on; Edit on the bottom bar switches to
+// keys change nothing (a toast says how to edit), words can still be commented on, by the bubble or ⌘⌥M; Edit on the bottom bar switches to
 // Editing, and the doc opens in Editing after that. A doc the person wrote opens in Editing. Needs Chrome (skipped
 // without it); OPENRENDER_TEST_BROWSER=0 skips it too.
 
@@ -61,6 +61,18 @@ test("a doc an agent wrote opens for reading: one click opens a link, nothing ch
     assert.equal((await text()).trim(), md.trim(), "reading changed nothing");
     assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" / ")`), /Viewing\. Choose Edit/);
     assert.equal(await run(`document.querySelectorAll(".toast").length`), 1, "one toast for the keys, not one each");
+    // ⌘⌥M on words picked while reading opens a comment box, as the bubble does, and what is typed next goes in it.
+    const last = await at(".doc-editor .blk:last-child");
+    for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: last.x + 4, y: last.y, button: "left", clickCount: 2 });
+    assert.ok(await until(`getSelection().toString().trim().length > 0`), "a word is picked");
+    for (const t of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type: t, key: "µ", code: "KeyM", windowsVirtualKeyCode: 77, modifiers: 5 });
+    assert.ok(await until(`document.activeElement?.matches("textarea") && !document.activeElement.closest(".doc-editor")`), "⌘⌥M opens a comment box while reading");
+    for (const ch of "Why two?") { await send("Input.dispatchKeyEvent", { type: "keyDown", text: ch, key: ch }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch }); }
+    assert.equal(await run(`document.activeElement.value`), "Why two?", "the words typed after it are in the box");
+    for (const t of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type: t, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 4 });
+    for (let i = 0; i < 60 && !(await call(`/api/artifacts/${agents.id}/comments`, null, "GET")).threads?.length; i++) await wait(100);
+    assert.equal((await call(`/api/artifacts/${agents.id}/comments`, null, "GET")).threads[0]?.messages[0].text, "Why two?", "the comment is kept");
+    assert.equal((await text()).trim(), md.trim(), "commenting changed no words");
     // Edit, on the bottom bar.
     const edit = await at('.doc-dock [data-d="edit"]');
     assert.ok(edit && (await run(`!!document.querySelector('.doc-dock [data-d="edit"]').offsetParent`)), "Edit shows on the bar");

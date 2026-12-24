@@ -1555,7 +1555,12 @@ export function initEdit(D) {
     // (The boards' files took a moment: what was selected meanwhile stays.)
     if (ops.length && D.commit(ops, { html, label })) {
       setSel([...E.sel].filter((k) => !gone.includes(k)));
-      if (away.length || with_) toast(`Deleted ${what}${with_}${away.length ? ", out of sight" : ""}`, { action: { label: "Undo", onClick: () => D.undo() } });
+      // Its Undo takes back only this delete: after another step (words typed, an Undo meanwhile) it says so and does nothing.
+      const step = D.lastStep?.();
+      if (away.length || with_) toast(`Deleted ${what}${with_}${away.length ? ", out of sight" : ""}`, { action: { label: "Undo", onClick: () => {
+        if (!step || D.lastStep() === step) D.undo();
+        else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} undoes the latest`);
+      } } });
     }
   }
 

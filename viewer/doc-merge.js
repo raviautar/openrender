@@ -585,7 +585,23 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   // (by the first cell only in a table whose first cells name one row each: where they repeat, as months over regions
   // do, two rows put in with the same first cell are two rows)
   const keyed = [A, C, P].every((b) => { const f = rows(b).map((r) => r.split("\t")[0]).filter((x) => x.trim()); return new Set(f).size === f.length; });
-  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : same(rowText(C, jc), rowText(P, jp)) || (keyed && rowLike(rows(C)[jc], rows(P)[jp]) >= 0.5));
+  // Two rows put in new, one by each writer, are one row only where no cell would hold both writers' words: in each
+  // cell the same words, or one side's words all in the other's (a row put back, and written in by the other since),
+  // or words on one side only. Else they are two rows, also with the same first cell. An Undo's row put back and the
+  // agent's write from before it are one row, the agent's figures in it (by its first cell, where those name one row
+  // each).
+  const wordsIn = (x, y) => { const have = new Set(y.split(/\s+/)); return x.split(/\s+/).every((w) => have.has(w)); };
+  // (cell for cell by the columns both sides still have, one taken out or put in on a side left out)
+  const agree = (jc, jp) => {
+    let both = false;
+    for (let a = 0; a < wide(A); a++) {
+      if (!cc.has(a) || !cp.has(a)) continue;
+      const x = plainRuns(C.rows[jc][cc.get(a)] || []).trim(), y = plainRuns(P.rows[jp][cp.get(a)] || []).trim();
+      if (x && y) { if (x !== y && !wordsIn(x, y) && !wordsIn(y, x)) return false; both = true; }
+    }
+    return both;
+  };
+  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : undo ? same(rowText(C, jc), rowText(P, jp)) || (keyed && rowLike(rows(C)[jc], rows(P)[jp]) >= 0.5) : agree(jc, jp));
   const colTwin = (jc, jp, exact) => (exact ? cols(C)[jc] === cols(P)[jp] : same(cols(C)[jc], cols(P)[jp]));
   const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)) || addedColsC.some((cj) => words(C.rows[j]?.[cj])), keepRowP, rowTwin);
   const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)) || addedRowsC.some((rj) => words(C.rows[rj]?.[j])), keepColP, colTwin);

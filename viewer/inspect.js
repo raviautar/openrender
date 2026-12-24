@@ -456,7 +456,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   });
   D.on("page", () => { exit(); models.clear(); });
 
-  const textual = () => I.node && (TEXT_ROLES.has(I.node.role) || I.node.role === "Shape" || I.info?.tag === "td" || I.info?.tag === "th") && I.info?.leaf;
+  const textual = () => I.node && (TEXT_ROLES.has(I.node.role) || I.node.role === "Shape" || I.info?.tag === "td" || I.info?.tag === "th") && (I.info?.leaf || I.info?.inline);
   const cs = () => I.info?.cs || {};
 
   function textStyleNow() {
@@ -1033,6 +1033,8 @@ export function initInspect(D, { readOnly = false } = {}) {
             try { now = B.inverseChange(text, { path, tag: node.tag, text: "" }).text; } catch {}
             if (now !== was.text) path = B.findByWords(text, node.tag, was.text) || path;
           }
+          // Words with marks (an <em> in a heading): its words and marks as typed (dc-shim.js inlineHtml).
+          if (typeof m.html === "string") return [{ path, tag: node.tag, html: m.html }];
           return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
         });
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");

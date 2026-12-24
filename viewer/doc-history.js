@@ -90,6 +90,7 @@ export function createHistory({ steps = 200, chars = 2e7 } = {}) {
   return {
     capture,
     get canUndo() { return undo.length > 0; }, get canRedo() { return redo.length > 0; },
+    get last() { return undo[undo.length - 1] || null; },      // the step an Undo now takes back
     get typing() { return typing; }, get stayed() { return stayed; },
     // A change is about to be made (now: the text as it is, sel: where the caret is). While typing, it is the same step.
     begin(now, sel) {

@@ -36,10 +36,10 @@ const LENIENT = new Set(["board", "page", "slide", "fonts"]);
 export const FILE_TOOLS = [
   {
     name: "look_at",
-    description: "See an artifact as the user does, before calling it done; on boards and slides also words cut off or overlapping, and dead links.",
+    description: "See an artifact or a local page (url) as the user does, before calling it done; on boards and slides also cut-off or overlapping words, dead links.",
     inputSchema: obj({
-      id: { type: "string" }, board: str("Else the whole page."),
-      slide: str("Else the first; \"all\": every slide, with what is wrong on each."), page: { type: "string" }, sheet: { type: "string" },
+      id: { type: "string" }, url: { type: "string" }, board: str("Else the whole page."),
+      slide: str("Else the first; \"all\": every slide, what is wrong on each."), page: { type: "string" }, sheet: { type: "string" },
       tweaks: { type: "object", description: "With board: at other values." },
       part: { description: "Of a big one, from 1." }, width: { description: "1280; a phone 390." },
       params: { type: "object" },
@@ -47,7 +47,7 @@ export const FILE_TOOLS = [
       times: { type: "array", items: {}, description: "Animation frames, in seconds; 12 at most." },
       dark: { type: "boolean" },
       steps: { type: "array", description: "First: {click}, {type, into}, {press}, {wait}" },
-    }, ["id"]),
+    }, []),
   },
   {
     name: "export_artifact",
@@ -179,10 +179,22 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
     else if (picture && !opt.board && !opt.boards && c.pages.length > 1) more.push(`Only one page of ${c.pages.length}: page takes another.`);
     return more;
   }
+  // A look's answer, for the agent: the picture, then what it is and what to put right.
+  function picture(r) {
+    const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.aside ? [r.aside] : []), ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
+    gaveOut(r.image);
+    return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };
+  }
   return {
     handlers: {
-      async look_at({ id, board, slide, page, sheet, part, width, dark, tweaks, params, times, draft, steps }) {
-        if (!id) throw new ToolError("id is needed");
+      async look_at({ id, url, board, slide, page, sheet, part, width, dark, tweaks, params, times, draft, steps }) {
+        if (url != null) {
+          if (hosted) throw new ToolError("url works with OpenRender on your own computer, not on the hosted site");
+          if (id) throw new ToolError("id or url, not both");
+          const q = new URLSearchParams(Object.entries({ url, part, width, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
+          return picture(await client.call("GET", `/api/look?${q}`));
+        }
+        if (!id) throw new ToolError("id is needed, or url: a page on this computer");
         if (times?.length) {
           const { type } = await client.call("GET", `/api/artifacts/${enc(id)}`);
           if (type !== "motion") throw new ToolError(`times go with an animation; ${id} is a ${type}`);
@@ -190,10 +202,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
-        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`);
-        const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.aside ? [r.aside] : []), ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
-        gaveOut(r.image);
-        return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };
+        return picture(await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`));
       },
       async export_artifact({ id, path: to, ...opt }) {
         if (!id) throw new ToolError("id is needed");

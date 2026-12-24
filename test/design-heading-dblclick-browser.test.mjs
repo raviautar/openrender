@@ -42,10 +42,15 @@ test("a double-click on a heading picks the word; End and the arrows stay in it;
       ["End a moment later, then typed", ["End", ..."XY"], -1, "Fresh breadXY"],
       ["⌘A, then typed", ["SelectAll", ..."XY"], 0, "XY"],
       ["⌘A a moment later, then typed", ["SelectAll", ..."XY"], -1, "XY"],
+      // a heading with an emphasised word: its plain words open too, the mark stays on its word
+      ["with a mark, typed at once", "XY", 0, "XY <em>bread</em> today", true],
+      ["with a mark, End, then typed", ["End", ..."XY"], 0, "Fresh <em>bread</em> todayXY", true],
+      ["with a mark, typed a moment later", "XY", -1, "XY <em>bread</em> today", true],
     ];
-    for (const [label, keys, delay, want] of cases) {
+    const marked = html.replace("Fresh bread</h1>", "Fresh <em>bread</em> today</h1>");
+    for (const [label, keys, delay, want, em] of cases) {
       const d = await call("/api/artifacts", { type: "design", title: "Heading" });
-      await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "home.dc.html", entry: { x: 0, y: 0, w: 600, h: 400, title: "Home" }, html }] });
+      await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "home.dc.html", entry: { x: 0, y: 0, w: 600, h: 400, title: "Home" }, html: em ? marked : html }] });
       await b.load(S, `${s.url}${d.url}`, { settle: 1000 });
       await run(`localStorage.setItem("oa-asked-agent:${d.id}", "1")`);
       await run(`window.openRender.centerOn(300, 200, 1)`);

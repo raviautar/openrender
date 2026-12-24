@@ -13,7 +13,7 @@ import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } fr
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
 import { createSync } from "./doc-sync.js";
-import { webPicture } from "./doc-pictures.js";
+import { webPicture, isMedia } from "./doc-pictures.js";
 import { initDocBars, DI } from "./doc-bars.js";
 import { initDocSide, wordsAtPress } from "./doc-side.js";
 import { initBeside } from "./doc-beside.js";
@@ -119,6 +119,13 @@ export async function startDoc(A, ctx) {
       if (e.key === "Escape") { bars.hideBar(); return false; }
       return false;
     },
+    // Viewing (or an older version): the doc can't change, but a comment can be started by key as by the bubble.
+    onReadingKey: (e) => {
+      if (!((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === "KeyM")) return false;
+      e.preventDefault();
+      if (D.version) toast("Go back to the current version to comment"); else comment();
+      return true;
+    },
     onAtom: (el, b, atom, replace) => bars.atomCard(el, b, atom, replace),
     onCodeLang: (anchor, b, langs, set) => bars.codeLang(anchor, b, langs, set),
     onCopyCode: (text) => navigator.clipboard?.writeText(text).then(() => toast("Code copied")),
@@ -132,6 +139,7 @@ export async function startDoc(A, ctx) {
     openLink: (href) => bars.openLink(href),
     onToast: (t, err) => toast(t, { error: !!err }),
     uploadFile: (file) => upload(file),
+    onDropFiles: (files, x, y) => dropIn(files, x, y),
     suggesting: () => D.mode === "suggest",
     onSuggestInput: (e, sel) => side.onSuggestInput(e, sel),
     onSuggestTyped: (sel) => side.onSuggestTyped(sel),
@@ -491,25 +499,87 @@ export async function startDoc(A, ctx) {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".docx,.docm,.dotx,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    input.addEventListener("change", async () => {
-      const file = input.files[0];
-      if (!file) return;
-      const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
-      try {
-        const res = await fetch(`${base}/word`, { method: "POST", body: file });
-        const r = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(r?.error || res.statusText);
-        const list = parseDoc(r.markdown || "");
-        if (!list.length) { busy.remove(); toast(`${file.name} has no words to bring in`); return; }
-        if (E.held("bring in a Word file")) { busy.remove(); return; }
-        if (where === "end") { const last = E.blocks[E.blocks.length - 1]; E.root.focus({ preventScroll: true }); if (last) E.caret(last.id, last.type === "code" ? (last.text || "").length : plainOf(last).length); }
-        E.insertBlocks(list);
-        busy.remove();
-        const more = [r.comments ? `its ${r.comments === 1 ? "comment" : `${r.comments} comments`} came only with As a new doc` : "", ...(r.notes || []).slice(0, 2)].filter(Boolean);
-        toast(`${file.name}: ${r.words.toLocaleString("en-US")} word${r.words === 1 ? "" : "s"} put in${more.length ? `; ${more.join("; ")}` : ""}.`, { ms: 8000, action: { label: "Undo", onClick: () => E.undo() } });
-      } catch (e) { busy.remove(); toast(`Couldn't bring in ${file.name}: ${e.message}`, { error: true }); }
-    });
+    input.addEventListener("change", () => { if (input.files[0]) bringWord(input.files[0], where); });
     input.click();
+  }
+  // A Word file's words, where the caret is (where: "end", at the doc's end). spot: the caret to put them at once read.
+  async function bringWord(file, where, spot = null) {
+    const busy = toast(`Bringing in ${file.name}…`, { ms: 60000 });
+    try {
+      const res = await fetch(`${base}/word`, { method: "POST", body: file });
+      const r = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(r?.error || res.statusText);
+      const list = parseDoc(r.markdown || "");
+      if (!list.length) { busy.remove(); toast(`${file.name} has no words to bring in`); return; }
+      if (E.held("bring in a Word file")) { busy.remove(); return; }
+      if (where === "end") { const last = E.blocks[E.blocks.length - 1]; E.root.focus({ preventScroll: true }); if (last) E.caret(last.id, last.type === "code" ? (last.text || "").length : plainOf(last).length); }
+      else if (spot) atSpot(spot);
+      E.insertBlocks(list);
+      busy.remove();
+      const more = [r.comments ? `its ${r.comments === 1 ? "comment" : `${r.comments} comments`} came only with As a new doc` : "", ...(r.notes || []).slice(0, 2)].filter(Boolean);
+      toast(`${file.name}: ${r.words.toLocaleString("en-US")} word${r.words === 1 ? "" : "s"} put in${more.length ? `; ${more.join("; ")}` : ""}.`, { ms: 8000, action: undoAction() });
+    } catch (e) { busy.remove(); toast(`Couldn't bring in ${file.name}: ${e.message}`, { error: true }); }
+  }
+  // A toast's Undo: only the step just made, else it says why it does nothing (doc-editor.js undoOnly).
+  const undoAction = () => { const back = E.undoOnly(); return { label: "Undo", onClick: () => { if (!back()) toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } }; };
+  // The caret at a place dropSpot gave, if that line is still there.
+  const atSpot = (spot) => { if (!spot || !E.blocks.some((b) => b.id === spot.bid)) return; E.root.focus({ preventScroll: true }); E.setSel(spot); };
+
+  // Files dropped on the doc, on its words or beside them (doc-editor.js dropSpot: between lines, never in one). Each
+  // goes in as what it is, or one line says why it can't: nothing is thrown out, and the page never leaves the doc.
+  //   a picture or a video: itself; a Word file: its words; a .csv or .tsv: a table; a .md or .txt: its words.
+  const ending = (f) => (/\.([a-z0-9]+)$/i.exec(f.name || "")?.[1] || "").toLowerCase();
+  const CSV_ROWS = 500;
+  function csvRows(text, sep) {
+    const rows = [];
+    let row = [], cell = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; continue; }
+      if (c === '"' && !cell) q = true;
+      else if (c === sep) { row.push(cell); cell = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+      else cell += c;
+    }
+    if (cell || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter((r) => r.some((x) => x.trim()));
+  }
+  async function dropIn(files, x, y) {
+    if (E.readOnly) { toast(D.version ? "Go back to the current version to add files" : D.mode === "view" ? "Viewing. Choose Edit to add files" : "Read-only. Duplicate to edit."); return; }
+    if (D.mode === "suggest") { toast("Switch to Editing to add files"); return; }
+    const spot = E.dropSpot(x, y);
+    const media = files.filter(isMedia), rest = files.filter((f) => !isMedia(f));
+    if (media.length) { atSpot(spot); await E.insertMediaAll(media); }
+    const no = [];
+    for (const f of rest) {
+      const k = ending(f);
+      if (/^(docx|docm|dotx)$/.test(k)) { await bringWord(f, "here", spot); continue; }
+      if (k === "csv" || k === "tsv") {
+        // (A list made with a comma for the decimals, as in much of Europe, separates with ;)
+        const text = (await f.text()).replace(/^\uFEFF/, ""), head = text.split("\n", 1)[0];
+        const all = csvRows(text, k === "tsv" ? "\t" : head.includes(";") && !head.includes(",") ? ";" : ",");
+        if (!all.length) { toast(`${f.name} has nothing in it`); continue; }
+        const rows = all.slice(0, CSV_ROWS + 1), w = Math.max(...rows.map((r) => r.length));
+        const cell = (v) => String(v ?? "").trim().replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+        const line = (r) => `| ${Array.from({ length: w }, (_, i) => cell(r[i])).join(" | ")} |`;
+        const md = [line(rows[0]), `| ${Array(w).fill("---").join(" | ")} |`, ...rows.slice(1).map(line)].join("\n");
+        atSpot(spot);
+        E.insertBlocks(parseDoc(md));
+        const left = all.length - rows.length;
+        toast(`${f.name}: a table of ${rows.length} row${rows.length === 1 ? "" : "s"} put in${left ? `; the other ${left.toLocaleString("en-US")} rows were left out (a sheet holds them all: Import it from Home)` : ""}.`, { ms: 8000, action: undoAction() });
+        continue;
+      }
+      if (/^(md|markdown|txt|text)$/.test(k)) {
+        const list = parseDoc((await f.text()).replace(/^\uFEFF/, ""));
+        if (!list.length) { toast(`${f.name} has no words to bring in`); continue; }
+        atSpot(spot);
+        E.insertBlocks(list);
+        toast(`${f.name}: its words put in.`, { ms: 6000, action: undoAction() });
+        continue;
+      }
+      no.push(f.name);
+    }
+    if (no.length) toast(`${no.length === 1 ? no[0] : `${no.length} files`} not added: a doc takes pictures, videos, Word files, .csv tables and .md or .txt words${no.some((n) => /\.pdf$/i.test(n)) ? " (a PDF: copy its words and paste them)" : ""}.`, { ms: 8000 });
   }
 
   function pickFile(kind) {
@@ -880,6 +950,16 @@ export async function startDoc(A, ctx) {
     if (D.mode !== "view" || D.version || A.readOnly || e.metaKey || e.ctrlKey || e.altKey || e.key === "?" || e.key === "/") return;
     if (e.target !== document.body && !page.contains(e.target) || e.target.closest?.("input, textarea, select, button, .mcard, [contenteditable=true]")) return;
     if (e.key.length === 1 && e.key !== " " || e.key === "Backspace" || e.key === "Delete" || e.key === "Enter" && !e.target.closest?.("a, .hfold, .mk")) viewingSaid();
+  });
+  // A file dropped anywhere on the page but the words (beside them, on the margin, on a bar) goes to the line at that
+  // height, as on the words: without this the browser leaves the doc to open the file.
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragover", (e) => { if (e.defaultPrevented || !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  document.addEventListener("drop", (e) => {
+    if (e.defaultPrevented || !hasFiles(e)) return;
+    e.preventDefault();
+    const files = [...(e.dataTransfer.files || [])];
+    if (files.length && !e.target.closest?.("input, textarea, dialog, .c-composer")) dropIn(files, e.clientX, e.clientY);
   });
   // Writing: a press on the page under the doc's last line (where a reopened doc has no line) puts the caret at its end,
   // and a key typed with nothing focused goes in there too, not nowhere.

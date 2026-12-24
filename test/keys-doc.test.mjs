@@ -38,6 +38,6 @@ test("every key of the list does something in a doc, and no other key does", asy
     "editArt ↵", "editArt F2", "deleteArt ⌫ (Backspace)", "deleteArt ⌫ (Delete)",   // a chart picked: doc-art.test.mjs
     "moveTab ↑", "moveTab ↓", "openTab ↵", "moveTab Home", "moveTab End", "renameTab F2", "tabMenu ⇧F10", "deleteTab ⌫ (Backspace)", "deleteTab ⌫ (Delete)",          // in the list of tabs: doc-reader.test.mjs
     "comment ⌥⌘M", "link ⌘K", "post ↵", "postLine ⇧↵", "close Esc",   // the page's bar and a comment's box: doc.js, doc-side.js
-    "find ⌘F", "search ⇧⌘K", "toolbar ⌥⌘.", "full ⇧⌘F",                      // the page's round it: keys.test.mjs
+    "find ⌘F", "replace ⇧⌘H", "search ⇧⌘K", "toolbar ⌥⌘.", "full ⇧⌘F",                      // the page's round it: keys.test.mjs
   ], "listed and silent");
 });
