@@ -38,6 +38,7 @@ test("search: a day's renders, by changed, made or opened that day; with words, 
     const store = { list: () => items, rootOf: () => { throw new Error("no folder"); }, get: () => ({}), artifactsDir: path.join(dir, "artifacts") };
     const s = openSearch({ store, dataDir: dir });
     const name = new Date(at(2)).toLocaleDateString("en-US", { weekday: "long" }).toLowerCase();
+    items.push({ id: "a5", type: "doc", title: `Ask about ${name} delivery`, updatedAt: at(6), createdAt: at(6), openedAt: at(6) });
     const r = await s.search(`what did I do on ${name}`);
     assert.equal(r.day.split(",")[0].toLowerCase(), name);
     assert.deepEqual(r.results.map((x) => x.title), ["Weekend shift rota", "Flour supplier notes"], "changed that day, and opened that day");
@@ -46,5 +47,8 @@ test("search: a day's renders, by changed, made or opened that day; with words, 
     assert.ok(named.results.some((x) => x.title === "Tuesday stand-up"), "a name with the day's word is still found");
     const none = await s.search(`sign ${name}`);
     assert.deepEqual([none.total, none.day.split(",")[0].toLowerCase()], [0, name], "words not in that day's renders: nothing, and the day said");
+    // the day's name only a word: "Saturday delivery" in a comment, nothing from that day has it, so the words as typed
+    const said = await s.search(`${name} delivery`);
+    assert.deepEqual([said.results.map((x) => x.title), said.day], [[`Ask about ${name} delivery`], undefined], "a day's word that is just a word: found anywhere, no day said");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
