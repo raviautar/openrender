@@ -509,6 +509,13 @@ export async function startDoc(A, ctx) {
       const res = await fetch(`${base}/word`, { method: "POST", body: file });
       const r = await res.json().catch(() => null);
       if (!res.ok) throw new Error(r?.error || res.statusText);
+      // This doc's own Word file, come back: its tracked changes are suggestions here, its new comments comments.
+      if (r.back) {
+        busy.remove();
+        const what = [r.suggestions ? `${r.suggestions} tracked change${r.suggestions === 1 ? "" : "s"} as suggestions${r.by?.length ? ` by ${r.by.join(", ")}` : ""}` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
+        toast(`${file.name} came back onto this doc: ${what}. Accept or reject them here.`, { ms: 9000 });
+        return;
+      }
       const list = parseDoc(r.markdown || "");
       if (!list.length) { busy.remove(); toast(`${file.name} has no words to bring in`); return; }
       if (E.held("bring in a Word file")) { busy.remove(); return; }

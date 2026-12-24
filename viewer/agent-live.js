@@ -13,6 +13,8 @@
 import { esc, icon, relTime, toast, touchOnly, keyboardUp } from "./ui.js";
 
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
+export const READING_MS = 45000;      // how long after its last read an agent still counts as at work (it can think half a minute)
+const READ_SAY_MS = 6000;             // "is reading" this long after a read, then "is working"
 const MARK_MS = 2600;                 // how long an outline stays
 const FRESH_MS = 24 * 3600 * 1000;    // a change older than this gets no card when the page opens
 const SEEN_MS = 3000;                 // a card this long on the screen has been seen: it doesn't come again on the next open
@@ -35,6 +37,9 @@ export const writingIn = (where) => (!where ? "" : /^Slide \d+$/.test(where) ? `
 export function createLive({ now = () => Date.now(), seen = { get: () => null, set: () => {} } } = {}) {
   let changes = [];                   // newest first, as the server lists them
   const writing = new Map();          // change id -> {agent, places, until}
+  const reading = new Map();          // agent name -> {agent, at, short}: read here and hasn't written since
+  const wrote = new Map();            // agent name -> when it last wrote here
+  const readUntil = (r) => r.until || r.at + (r.short ? READ_SAY_MS : READING_MS);
   const fresh = new Set();            // the changes whose card may show
   let loaded = false;
   let undone = null;                  // {change, by, mine}: the undo just seen, shown instead of the card
@@ -75,8 +80,14 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   }
 
   function event(evt, { mine = false } = {}) {
+    // An agent read this: at work here, before any write of its own.
+    // (Once it has written, a read is it looking at what it did, or about to end: "is reading" for a moment, not "working".)
+    // (It sent something: a write's own event comes a moment later, so "working" holds a second and a half, then goes.)
+    if (evt.state === "did") { const k = nameOf(evt.agent); if (reading.has(k)) reading.set(k, { ...reading.get(k), at: now() - READ_SAY_MS, short: true, until: now() + 1500 }); wrote.set(k, now()); return; }
+    if (evt.state === "reading") { const k = nameOf(evt.agent); reading.set(k, { agent: evt.agent, at: now(), short: now() - (wrote.get(k) || -Infinity) < 120000 }); return; }
     const c = evt.change;
     if (!c?.id) return;
+    if (evt.state === "wrote" || evt.state === "again") { const k = nameOf(evt.agent || c.agent); reading.delete(k); wrote.set(k, now()); }
     if (evt.state === "undone") {
       put(c);
       writing.delete(c.id);
@@ -93,10 +104,13 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
   function view() {
     const t = now();
     for (const [id, w] of writing) if (w.until <= t) writing.delete(id);
+    for (const [k, r] of reading) if (readUntil(r) <= t) reading.delete(k);
     const at = [...writing.values()];
     const waiting = changes.filter((c) => fresh.has(c.id) && open(c) && !writing.has(c.id));
+    const rd = [...reading.entries()].filter(([k]) => !at.some((w) => nameOf(w.agent) === k));
     return {
       writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
+      reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS) } : null,
       undone,
       card: waiting[0] || null,
       more: Math.max(0, waiting.length - 1),
@@ -107,7 +121,11 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     load, event, view, put,
     get changes() { return changes.filter(byAgent); },
     // When view() next changes by itself, in ms, or null.
-    next() { const t = now(); const until = [...writing.values()].map((w) => w.until - t); return until.length ? Math.max(0, Math.min(...until)) : null; },
+    next() {
+      const t = now(), until = [...writing.values()].map((w) => w.until - t);
+      for (const r of reading.values()) until.push(t - r.at < READ_SAY_MS ? r.at + READ_SAY_MS - t : readUntil(r) - t);
+      return until.length ? Math.max(0, Math.min(...until)) : null;
+    },
     shown(ids) { keep("shown", ids); },
     // The card was closed: it and the ones waiting behind it stay away until they grow.
     dismiss() { const ids = [...fresh]; if (ids.length) keep("gone", ids); fresh.clear(); undone = null; },
@@ -497,15 +515,24 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     clearTimeout(timer);
     const next = L.next();
     if (next != null) timer = setTimeout(render, next + 20);
-    sign.hidden = !v.writing;
+    sign.hidden = !v.writing && !v.reading;
     document.body.classList.toggle("al-writing", !!v.writing);
+    if (!v.writing && v.reading) {
+      // Read and not written yet: "Claude is reading", then "is working" while it thinks.
+      const who = listOf(v.reading.names), are = v.reading.names.length > 1 ? "are" : "is", what = v.reading.fresh ? "reading" : "working";
+      sign.querySelector(".al-who").textContent = who;
+      sign.querySelector(".al-where").textContent = `${are} ${what}`;
+      sign.setAttribute("aria-label", `${who} ${are} ${what}`);
+      sign.classList.add("al-reading");
+      if (said.dataset.who !== who + what) { said.dataset.who = who + what; said.textContent = `${who} ${are} ${what}`; }
+    } else sign.classList.remove("al-reading");
     if (v.writing) {
       const who = listOf(v.writing.names);
       sign.querySelector(".al-who").textContent = who;
       sign.querySelector(".al-where").textContent = `${v.writing.names.length > 1 ? "are" : "is"} writing${writingIn(v.writing.where)}`;
       sign.setAttribute("aria-label", `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing${writingIn(v.writing.where)}. Show where`);
       if (said.dataset.who !== who) { said.dataset.who = who; said.textContent = `${who} ${v.writing.names.length > 1 ? "are" : "is"} writing`; }
-    } else if (said.dataset.who) { said.dataset.who = ""; said.textContent = v.card ? `${nameOf(v.card.agent)} changed this: ${v.card.summary}` : ""; }
+    } else if (said.dataset.who && !v.reading) { said.dataset.who = ""; said.textContent = v.card ? `${nameOf(v.card.agent)} changed this: ${v.card.summary}` : ""; }
     renderCard(v);
   }
 
