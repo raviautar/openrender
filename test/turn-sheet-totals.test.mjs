@@ -163,7 +163,7 @@ test("numbers kept as text read by the sheet's language and what the column show
   assert.ok(made.left.some((x) => /a number in “Amount” on “.+” that can be read two ways \(“1,500”: a thousand and more, or one and a bit\), kept as text/.test(x)), JSON.stringify(made.left));
 });
 
-test("the last row the sum of every plain row above it is a total whatever its name, and said; with two above, the name decides and the doubt is said", async () => {
+test("the last row the sum of every plain row above it is a total whatever its name, and said; with two above, the name decides and nothing is asked", async () => {
   const one = async (rows, ms) => { const p = await read({ title: "Sheet", rows }); return { ...figuresOf(p, ms), notes: p.notes }; };
   // by hand: 40 + 25 + 30 + 15 + 20 + 10 = 140
   const a = await one([["Region", "Item", "Sold"], ["Coast", "Bread", 40], ["Coast", "Cake", 25], ["Coast", "Subtotal", 65], ["Hills", "Bread", 30], ["Hills", "Subtotal", 30], ["Lakes", "Bread", 15], ["Lakes", "Cake", 20], ["Lakes", "Pie", 10], ["Lakes", "Subtotal", 45], ["All regions", "", 140]], ["Sold"]);
@@ -177,10 +177,14 @@ test("the last row the sum of every plain row above it is a total whatever its n
   assert.deepEqual(c.figures, { Orders: 1995 });
   // a real last row, large, not the sum: a row; by hand 120 + 80 + 100 + 900 = 1,200
   assert.deepEqual((await one([["Shop", "Sales"], ["North", 120], ["South", 80], ["East", 100], ["West", 900]], ["Sales"])).figures, { Sales: 1200 });
-  // Mar is Jan + Feb, two above: a month, said, with one click; by hand 100 + 200 + 300 = 600
+  // Mar is Jan + Feb, two above: a month, and nothing asked (a sheet this small doesn't ask); by hand 100 + 200 + 300 = 600
   const d = await one([["Month", "Sales"], ["Jan", 100], ["Feb", 200], ["Mar", 300]], ["Sales"]);
   assert.deepEqual(d.figures, { Sales: 600 });
-  assert.ok(d.notes.includes("“Mar” 300 is counted as a row. Leave it out as a total 3 rows counted."), d.notes.join(" | "));
+  assert.ok(!d.notes.some((x) => /Leave it out|Count it as a row/.test(x)), d.notes.join(" | "));
+  // a sign-up sheet of three: Priya's 3 is Maya's 2 and Tom's 1, a person all the same, and nothing asked; by hand 2 + 1 + 3 = 6
+  const e = await one([["Name", "Brings", "Hours"], ["Maya", "Tables", 2], ["Tom", "Cake", 1], ["Priya", "Speakers", 3]], ["Hours"]);
+  assert.deepEqual(e.figures, { Hours: 6 });
+  assert.ok(!e.notes.some((x) => /Leave it out|Count it as a row|total/.test(x)), e.notes.join(" | "));
   // Apr is Jan to Mar, and a running total beside it says it is a month; by hand 10 + 20 + 30 + 60 = 120
   assert.deepEqual((await one([["Month", "Amount", "Running total"], ["Jan", 10, 10], ["Feb", 20, 30], ["Mar", 30, 60], ["Apr", 60, 120]], ["Amount"])).figures, { Amount: 120 });
 });
