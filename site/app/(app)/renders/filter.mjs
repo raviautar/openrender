@@ -103,6 +103,13 @@ export function sortRenders(items, sort) {
   return [...items].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || by[sort](a, b));
 }
 
+// A day in the search ("tuesday"): what was made, changed or opened then first (the server marks it then), in the order
+// chosen, then what only has the words ("Tuesday staff rota"), which came first when it was changed since.
+export function dayFirst(list, hits) {
+  const then = (r) => !!hits?.get(r.id)?.then;
+  return [...list.filter(then), ...list.filter((r) => !then(r))];
+}
+
 // A found text as pieces, matched or not, to show without any markup in it: [{text, match}].
 export function segments(text, marks) {
   const out = [];

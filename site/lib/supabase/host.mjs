@@ -1015,14 +1015,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       // those words in that day's renders; after them any that has all the words as typed ("Monday delivery plan")
       if (within.total) {
         const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
-        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results, ...more].slice(0, Math.max(1, limit)) };
+        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results.map((x) => ({ ...x, then: true })), ...more].slice(0, Math.max(1, limit)) };
       }
       return anywhere.total ? anywhere : { ...within, q, day: day.said };
     }
     const words = await searchWords(supabase, q, { types, limit, user });
     const had = new Set(touched.map((r) => r.id));
     const both = [
-      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said })),
+      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
     return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };

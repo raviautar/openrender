@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Your renders, hosted: a search for a day ("tuesday") keeps what was made, changed or opened that day first; a render with the word in its name changed since came first, under the line that says the day.
 - On the hosted site a page left open offers a reload when a new version was put up since, as on a laptop; it never did there. It looks once in ten minutes.
 - Dashboards on the hosted site: a part moved or made wider while an agent wrote the page is moved on what it wrote; the move was refused as "changed since" and lost.
 - Word and Excel files that come back from somebody else, dropped on Your renders, now go back onto their own doc or sheet as suggestions or changes with the comments, as a PowerPoint did; they came in as a second render. The line that says so has Open and "Open as a new one instead".

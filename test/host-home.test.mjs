@@ -140,7 +140,16 @@ test("hosted search: a day in the words (yesterday, a day's name, last week) on 
   assert.deepEqual(new Set(ids(y).slice(0, 3)), new Set([a, b, c]));
   assert.ok(y.results.slice(0, 3).every((x) => x.day === "yesterday"));
   assert.equal(y.total, 3);
-  assert.deepEqual(ids(await ann.find("yesterday", `&tz=${tz}`)).slice(3), [d], "then a name with the word itself");
+  const yw = await ann.find("yesterday", `&tz=${tz}`);
+  assert.deepEqual(ids(yw).slice(3), [d], "then a name with the word itself");
+  // Your renders sorts by when changed; the day's stay first all the same, the name changed since after them
+  Object.assign(row(d), { updated_at: new Date().toISOString() });
+  const list = F.sortRenders([a, b, c, d].map((id) => ({ id, title: "", updatedAt: row(id).updated_at, createdAt: row(id).created_at, pinned: false })), "recent");
+  assert.equal(list[0].id, d, "by date alone, the name made today would come first");
+  const hits = new Map(yw.results.map((x) => [x.id, x]));
+  assert.deepEqual(F.dayFirst(list, hits).map((r) => r.id).slice(3), [d], "the day's first");
+  const rye2 = await ann.find("rye yesterday", `&tz=${tz}`);
+  assert.ok(rye2.results.every((x) => x.then), "with other words, the day's are marked too");
   const name = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - 1)).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
   const named = await ann.find(name.toLowerCase(), `&tz=${tz}`);
   assert.equal(named.day, "yesterday", "yesterday's name is said as yesterday");
