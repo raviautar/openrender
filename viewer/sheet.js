@@ -12,7 +12,7 @@
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
+import { editText, displayGeneral, formatValue, isDateFormat, todayIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
@@ -1198,6 +1198,14 @@ export async function startSheet(A, ctx) {
     if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
+    if ((e.metaKey || e.ctrlKey) && e.key === ";" && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      const p = el.selectionStart, t = today();
+      el.value = el.value.slice(0, p) + t + el.value.slice(el.selectionEnd);
+      el.setSelectionRange(p + t.length, p + t.length);
+      onEditInput(el);
+      return;
+    }
     if (e.key === "F4" && E.formula) {
       e.preventDefault();
       const got = cycleRef(el.value, el.selectionStart);
@@ -1266,6 +1274,11 @@ export async function startSheet(A, ctx) {
     updateBars();
     focusSink();
     return ok;
+  }
+  // Today as the sheet's language writes a date (3/12/2027), where the sheet is.
+  function today() {
+    const locale = G.model.book.locale || "en-US";
+    return formatValue(todayIn(G.model.book.timeZone), (LOCALES[locale] || LOCALES["en-US"]).date, locale).text;
   }
   // What is being typed, put in every cell of the picked ranges (⌘Enter); the rows a filter hides are left as they are.
   async function fillTyped() {
@@ -1503,6 +1516,8 @@ export async function startSheet(A, ctx) {
     if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }
     if (h.area === "leftout") { toLeftOut(h.r, h.c); return; }
     if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
+    // the selection's edge: its cells go where it is dropped
+    if (h.area === "selEdge" && !G.readOnly && !e.shiftKey && !add) { const src = G.fillHandle(); if (src) { drag = { kind: "move", src, p0: h.place ?? 0, c0: h.c }; focusSink(); return; } }
     if (h.area === "fill" && !G.readOnly) {
       // a double-click on the handle fills down as far as the column beside it goes, as in Sheets and Excel
       const twice = e.pointerType !== "touch" && e.timeStamp - lastFill < 400;
@@ -1583,7 +1598,7 @@ export async function startSheet(A, ctx) {
     if (!drag && e.pointerType === "touch") return;
     const h = grid.hit(e.clientX, e.clientY);
     if (!drag) {
-      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
+      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "selEdge" && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
       errTip(h, e);
       return;
@@ -1686,6 +1701,11 @@ export async function startSheet(A, ctx) {
     if (drag.kind === "cells" && h.r != null) { if (G.sel.end.r !== r || G.sel.end.c !== c) setSel(r, c, { extend: true, end: { r, c } }); }
     else if (drag.kind === "cols" && h.c != null) setSel(0, drag.c0, { extend: true, end: { r: FULL_R, c } });
     else if (drag.kind === "rows" && h.r != null) setSel(drag.r0, 0, { extend: true, end: { r, c: FULL_C } });
+    else if (drag.kind === "move" && h.r != null) {
+      const s = drag.src, dr = Math.max(-s.r1, (h.place ?? 0) - drag.p0), dc = Math.max(-s.c1, c - drag.c0);
+      G.fillTo = dr || dc ? { r1: s.r1 + dr, r2: s.r2 + dr, c1: s.c1 + dc, c2: s.c2 + dc } : null;
+      grid.schedule();
+    }
     else if (drag.kind === "fill" && h.r != null) {
       const s = drag.src, r = Math.max(0, h.place ?? 0);       // places on the screen, not rows of the sheet
       const dDown = r - s.r2, dUp = s.r1 - r, dRight = c - s.c2, dLeft = s.c1 - c;
@@ -1717,6 +1737,7 @@ export async function startSheet(A, ctx) {
     if (!drag) return;
     const d = drag;
     drag = null;
+    if (d.kind === "move") { const t = G.fillTo; G.fillTo = null; grid.schedule(); if (t) moveCells(d.src, t); return; }
     if (d.kind === "fill") {
       const t = G.fillTo;
       G.fillTo = null;
@@ -1728,6 +1749,20 @@ export async function startSheet(A, ctx) {
     if (d.kind === "point") { (G.editing?.from === "bar" ? inputEl : edText).focus(); }
   });
 
+  // The block from moved to to (places on the screen), as a cut and paste: formulas that read it follow it. What is
+  // there already is asked about first, as in Excel.
+  async function moveCells(from, to) {
+    if (G.order.on) { toast("Cells move in the sheet's own order: go back to what everyone sees first"); return; }
+    let taken = 0;
+    for (let r = to.r1; r <= to.r2; r++) for (let c = to.c1; c <= to.c2; c++) {
+      if (r >= from.r1 && r <= from.r2 && c >= from.c1 && c <= from.c2) continue;
+      const v = G.engine.value(G.sid, r, c); if (v != null && v !== "") taken++;
+    }
+    const still = X.still();
+    if (taken && !(await confirmDialog({ title: "Replace what's there?", body: `${taken === 1 ? "A cell" : `${taken} cells`} where these go ${taken === 1 ? "holds" : "hold"} something already.`, confirm: "Replace" }))) return;
+    if (!still() || !(await guard([from, to]))) return;
+    if (apply([{ op: "cells.copy", from: rangeText(from), to: addr(to.r1, to.c1), cut: true }])) setSel(to.r1, to.c1, { range: to });
+  }
   // Where a double-click on the fill handle fills to: down along the column left of the block (else right of it) while
   // it has something, and not onto a row where the block's columns have something already. null: nowhere.
   let lastFill = -1e9;
@@ -1905,6 +1940,8 @@ export async function startSheet(A, ctx) {
       const key = k.toLowerCase();
       if (key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (key === "y") { e.preventDefault(); redo(); return; }
+      // ⌘; today's date, typed into the cell as in Sheets and Excel (Enter keeps it)
+      if (key === ";" && !e.shiftKey && !G.readOnly) { e.preventDefault(); startEdit({ text: today(), origin: "type" }); return; }
       if (key === "a") { e.preventDefault(); setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); return; }
       if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
       if (key === "v" && e.shiftKey) { pasteValues = true; return; }   // the paste event follows
