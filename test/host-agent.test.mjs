@@ -137,7 +137,9 @@ test("hosted: a file comes in with the call: a CSV or an Excel file into a sheet
   const doc = await call(mcp, ctx, "import_file", { name: "plan.md", content: "# The plan\n\nBake on Friday.\n" });
   assert.ok(!doc.error, doc.text);
   assert.match(doc.text, /^Made the doc "The plan"/);
-  for (const [args, said] of [[{ path: "/Users/someone/units.csv" }, /can't be read from here: send it in the call, as content [^]* or base64 [^]*with name/], [{ content: csv }, /name is the file's name with its ending/],
+  // A path: an address to send that file to (test/host-upload.test.mjs); a site without its secret says how instead.
+  assert.match((await call(mcp, ctx, "import_file", { path: "/Users/someone/units.csv" })).text, /can't take a file sent to it: send it in the call, as content [^]* or base64, with name/);
+  for (const [args, said] of [[{ content: csv }, /name is the file's name with its ending/],
     [{ name: "units.csv", content: csv, base64: "AAAA" }, /not both/], [{ name: "a.png", base64: "AAAA" }, /takes \.pptx, \.md, \.docx, \.xlsx/]]) {
     const r = await call(mcp, ctx, "import_file", args);
     assert.ok(r.error, JSON.stringify(args));

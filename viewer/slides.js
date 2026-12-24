@@ -11,6 +11,7 @@ import { icon, typeMark, esc, decoded, openMenu, toast, promptDialog, SHOWN_VERS
 import { wheelZoom, recentred } from "./view.js";
 import { initInspect } from "./inspect.js";
 import * as B from "./board-source.js";
+import { said as here } from "./said.js";
 import { applyDeckOps, undoOf, normalizeDeck, sectionRuns, MAX_NOTES } from "./deck-ops.js";
 import { LAYOUTS, layoutOf, FIRST_LAYOUTS, SWITCH_LAYOUTS, TEXT_STYLES, styleOfClass, withStyleClass, SIZES, sizeOf, untouched, decorOf, themeCss } from "./slide-layouts.js";
 import { LOOKS, withLook, lookOf as deckLookOf, chartsInLook } from "./deck-looks.js";
@@ -232,6 +233,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       const s = current();
       if (readOnly || !s || document.hidden || S.presenting) return;
       said = s.id; at = Date.now();
+      here.viewing = { slide: s.id, at, did: did || (here.viewing?.slide === s.id ? here.viewing.did : null), didAt: did ? at : here.viewing?.didAt };
       fetch(`/api/artifacts/${enc(A.id)}/viewing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slide: s.id, ...(did ? { did } : {}), ...(keep ? { keep: true } : {}) }) }).catch(() => {});
     };
     setInterval(() => { if (Date.now() - at > 55000) send(null, true); }, 60000)?.unref?.();     // (in a test's node, it keeps nothing running)
