@@ -89,7 +89,9 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (path != null) return handlers.read_design_system_file({ id: aid, path });
       const a = await dsOf(aid);
       const text = (await client.call("GET", `${base(aid)}/summary`, null, { raw: true })).toString("utf8");
-      return `Design system “${a.title}” (${aid}) · ${artifactLink(aid)}\n\n${text}`;
+      // The README is in it whole, at the top: read here, it can be written over.
+      const readme = await now(aid, "README.md").catch(() => null), whole = readme?.length && text.startsWith(readme.toString("utf8").trim());
+      return `Design system “${a.title}” (${aid}) · ${artifactLink(aid)}${whole ? `\nREADME.md's base: ${seen.note(aid, "project/README.md", contentHash(readme))}` : ""}\n\n${text}`;
     },
     async read_design_system_file({ id: aid, path }) {
       await dsOf(aid);
@@ -190,6 +192,8 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (platform === "hosted") throw new ToolError("a code folder can't be read from here; the user runs this on the computer that has it: openrender ds-sync <folder>");
       let r;
       try { r = await syncFolder({ call: (m, p, b) => client.call(m, p, b), folder, title, id: aid, edits, who: as() }); } catch (e) { throw e instanceof ToolError ? e : new ToolError(e.message); }
+      // What it wrote is this agent's own: it can go on from there without reading each file first.
+      for (const [p, h] of Object.entries(r.hashes || {})) if (r.wrote?.includes(p)) seen.wrote(r.id, `project/${p}`, h);
       return syncLines(r, artifactLink(r.id), { again: "sync_design_system with the same folder" }).join("\n");
     },
   };
