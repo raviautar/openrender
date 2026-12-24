@@ -270,7 +270,7 @@ export const TOOLS = [
   ...COMMENT_TOOLS,
   {
     name: "list_comments",
-    description: "Comments and chat messages: where each sits, its messages, status (open; answered: your reply was last; resolved), a link. When asked: read where each sits, make the change, reply_to_comment, and leave the thread for the user to resolve.",
+    description: "Comments and chat messages: where each sits, its messages, status (open; answered; asked: the user's turn; resolved), a link. When asked: read where each sits, make the change, reply_to_comment, and leave the thread for the user to resolve.",
     inputSchema: obj({ id: str("Only this artifact."), status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default): not resolved, and chat not answered yet." } }),
   },
   {
