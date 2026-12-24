@@ -125,6 +125,22 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     await click(await button("link"));
     await click(await run(`(() => { const b = [...document.querySelectorAll(".pop [role=menuitemradio]")].find((b) => b.textContent.includes("List")); const r = b.getBoundingClientRect(); return [r.left + 20, r.top + r.height / 2]; })()`));
     await until(async () => (await file("w.dc.html")).includes(`<a href="#play-l.dc.html" style="color: inherit; text-decoration: none">Join</a>`), "the link");
+    // its arrow to the List screen shows while it (or its artboard, or List) is picked, and not otherwise; ⇧K shows all
+    const arrows = () => run(`document.querySelector(".link-arrows")?.dataset.links || ""`);
+    const drawn = () => run(`document.querySelectorAll(".link-arrows g path").length`);
+    await until(async () => /^w\.dc\.html\|[\d,]+\|l\.dc\.html$/.test(await arrows()), "the arrow from the picked button");
+    assert.equal(await drawn(), 1);
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await click([1300, 450]);
+    await until(async () => (await arrows()) === "", "no arrow with nothing picked");
+    await click(await run(`(() => { const r = document.querySelector('.board-label[data-file="l.dc.html"]').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2]; })()`));
+    await until(async () => /l\.dc\.html$/.test(await arrows()), "the arrow into the screen picked");
+    await click([1300, 450]);
+    await until(async () => (await arrows()) === "", "none again");
+    await key("K", SHIFT);
+    await until(async () => /l\.dc\.html$/.test(await arrows()), "every link with ⇧K");
+    await key("K", SHIFT);
+    await until(async () => (await arrows()) === "", "and off again");
 
     // 5. A picture let go on the picture takes its place: still one picture
     await key("Escape"); await key("Escape"); await key("Escape");

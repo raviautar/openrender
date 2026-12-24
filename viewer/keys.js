@@ -50,7 +50,7 @@ const DESIGN = [
   ["Inside an artboard", ELEMENT],
   ["View", [["zoomIn", "Zoom in", "⌘+", "+"], ["zoomOut", "Zoom out", "⌘-", "-"], ["fit", "Fit artboards", "⇧1"], ["zoomSel", "Zoom to selection", "⇧2"],
     ["zoom100", "Zoom to 100%", "⌘0", "⇧0"], ["zoomHold", "Hold, then click or drag to zoom", "Z"], ["pan", "Hold to move the view", "Space"],
-    ["guides", "Layout guides", "⇧G"], ["play", "Play (the selected artboard, if any)", "⌘↵"], ["playStep", "Next or previous screen while playing", "→", "←"],
+    ["guides", "Layout guides", "⇧G"], ["links", "Show every link between artboards", "⇧K"], ["play", "Play (the selected artboard, if any)", "⌘↵"], ["playStep", "Next or previous screen while playing", "→", "←"],
     FULL, ["panels", "Show or hide panels", "⌘\\"], ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],
 ];
 const WHITEBOARD = [
