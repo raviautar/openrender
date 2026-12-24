@@ -101,19 +101,24 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
   }
 
   // The version over the live page: a bar that says which, and the page as it was, read-only.
-  function show(v) {
+  // A deck's version is marked against another (deck-versions.js in the frame): the one before, now, or one picked.
+  const compares = A.type === "slides";
+  const labelOf = (x) => (x.current ? "Now" : whenText(x.at));
+  function show(v, against = "") {
     if (v.current) { closeVersion(); render(); return; }
     S.open = v.id;
     render();
     closeVersion(false);
     const view = document.createElement("div");
     view.className = "vh-view";
-    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what">Viewing the version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}</span><span class="grow"></span>
-      <button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore">Restore this version</button>`}</div>`;
+    view.innerHTML = `<div class="vh-bar" role="status"><div class="vh-text"><span class="vh-what">Viewing the version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}</span>${compares ? `<span class="vh-said"></span>` : ""}</div><span class="grow"></span>
+      ${compares && S.list.length > 1 ? compareSelect(S.list, v, against, labelOf) : ""}<button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore">Restore this version</button>`}</div>`;
+    view.querySelector(".vb-cmp select")?.addEventListener("change", (e) => show(v, e.target.value));
     const frame = document.createElement("iframe");
     frame.className = "vh-frame";
     frame.title = `The version from ${whenIn(v.at)}`;
-    frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${where() || ""}`;
+    const cmp = against ? `&compare=${S.list.find((x) => x.id === against)?.current ? "now" : enc(against)}` : "";
+    frame.src = `/a/${enc(A.id)}?version=${enc(v.id)}${cmp}${where() || ""}`;
     view.append(frame);
     // The keys go to the version shown (it scrolls), not to the design under it.
     // Escape there goes back to the current version, as it does from this page.
@@ -169,6 +174,13 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
     clearTimeout(S.timer);
     S.timer = setTimeout(load, 400);
   }
+
+  // What the version shown changed, as its frame says it.
+  addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.data?.oa !== "vh-said" || !S.view || e.data.version !== S.open) return;
+    const said = S.view.querySelector(".vh-said");
+    if (said) { said.textContent = String(e.data.text || ""); said.title = said.textContent; }
+  });
 
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.target.closest?.("input, textarea, [contenteditable], dialog, .menu")) return;
