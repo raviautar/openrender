@@ -110,6 +110,20 @@ test("a press-drag inside a board or section that isn't selected never moves it"
     await drag([name.l + 8, name.t + name.h / 2], [40, 30]);
     assert.notDeepEqual(await settle(boardAt, home), home, "a drag on its name moves it at once");
 
+    // a quick drag let go before the board says what is under the pointer (a board without the shim never says): it is
+    // still a box, so it says what moves the board instead of nothing happening at all
+    await call(`/api/artifacts/${design.id}/canvas/ops`, { ops: [{ op: "board.add", file: "q.dc.html", entry: { x: 900, y: 0, w: 400, h: 400, title: "Quick" }, html: "<!doctype html><html><body style='margin:0'><p>Plain</p></body></html>" }] });
+    await b.load(S, `${s.url}${design.url}`, { settle: 900 });
+    await run(`window.openRender.centerOn(1100, 200, 1)`);
+    await wait(400);
+    await run(`localStorage.removeItem("oa-name-moves")`);
+    const q = await rect('.board[data-file="q.dc.html"]');
+    await mouse("mouseMoved", q.l + 200, q.t + 300, 0);
+    await mouse("mousePressed", q.l + 200, q.t + 300);
+    for (let k = 1; k <= 3; k++) await mouse("mouseMoved", q.l + 200 + k * 10, q.t + 300 + k * 6);
+    await mouse("mouseReleased", q.l + 230, q.t + 318);
+    await until(`document.querySelector(".name-hint")?.textContent === "Drag its name to move this artboard"`, "a quick drag says it too");
+
     // ---------- a whiteboard: a section with a sticky in it
     const wb = await call("/api/artifacts", { type: "whiteboard", title: "Pressing a section" });
     await call(`/api/artifacts/${wb.id}/board/ops`, { ops: [

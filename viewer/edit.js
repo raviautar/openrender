@@ -506,7 +506,21 @@ export function initEdit(D) {
         if (layer === undefined) { waiting = ev; return; }
         take(ev);
       },
-      up() { if (!act.moved) setSel(keys); },
+      up(ev) {
+        if (!act.moved) { setSel(keys); return; }
+        // Let go before the board said what is at the press (it has 400 ms; a board without the shim never says): the
+        // drag is a box after all, drawn and done at once, so it picks what it covers or says what moves the board,
+        // instead of nothing happening at all.
+        if (layer === undefined) {
+          startMarquee(e, w, { inside: "b:" + file });
+          const m = E.act;
+          E.act = null;
+          try { stage.releasePointerCapture(act.id); } catch {}
+          m?.move?.(ev);
+          m?.up?.(ev);
+          renderOverlay();
+        }
+      },
     };
     begin(e, act);
   }
@@ -672,9 +686,12 @@ export function initEdit(D) {
         else if (moved && inside && last && !base.size && !E.sel.size) {
           const b = boundsOf(inside), file = inside.slice(2), x = ev?.clientX ?? sx, y = ev?.clientY ?? sy;
           if (!b || S.data.boards[file]?.locked) return;
-          const none = () => nameHint(x, y, "Drag its name to move this artboard");
-          if (D.inside?.pickIn) D.inside.pickIn(file, { x: last.x - b.x, y: last.y - b.y, w: last.w, h: last.h }).then((n) => { if (!n) none(); }, none);
-          else none();
+          // (said when the box picked nothing, or the board hasn't answered by then: a board still loading can take long)
+          let said = false;
+          const none = () => { if (!said) { said = true; nameHint(x, y, "Drag its name to move this artboard"); } };
+          if (!D.inside?.pickIn) { none(); return; }
+          const slow = setTimeout(none, 800);
+          D.inside.pickIn(file, { x: last.x - b.x, y: last.y - b.y, w: last.w, h: last.h }).then((n) => { if (n) said = true; clearTimeout(slow); if (!n) none(); }, none);
         }
       },
       cancel() { box?.remove(); E.sel = before; },      // called off: what was selected before it
