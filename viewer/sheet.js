@@ -1859,6 +1859,9 @@ export async function startSheet(A, ctx) {
     if (k === "Enter" && !mod) {
       e.preventDefault();
       if (e.shiftKey) { move(-1, 0); return; }
+      // in a row typed with Tab, Enter on a cell left as it is (the last ones empty) goes on to the next row, under
+      // where the row began, as it does after typing; elsewhere it opens the cell
+      if (G.run) { const run = G.run; setSel(G.sel.r, run.c); move(1, 0); return; }
       startEdit();
       return;
     }
