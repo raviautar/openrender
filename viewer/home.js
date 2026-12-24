@@ -15,7 +15,7 @@ import { bindPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
 import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
-import { createPicks, eachOf, count, named, outcome } from "./home-select.js";
+import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
 import { initMade } from "./tabs.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
@@ -1055,9 +1055,9 @@ async function restoreMany(list) {
 // which the line at the bottom can undo it (as Gmail's Undo send): the wrong one emptied too early comes back with one
 // click. Leaving the page meanwhile deletes them then. (The server deletes at once when asked: the wait is here, so
 // it is the same on the hosted site.)
-const LEAVING_MS = 10000;
+const leavingMs = () => globalThis.OA_LEAVING_MS ?? 10000;     // (a test without a browser makes it 0)
 const leaving = new Map();          // trashId -> the Trash's row, deleted for good when its few seconds are up
-let leavingTimer = null;
+let leavingTimer = null, leavingAll = false;
 addEventListener("pagehide", () => {
   for (const id of leaving.keys()) fetch(`/api/trash/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }).catch(() => {});
   leaving.clear();
@@ -1081,20 +1081,22 @@ async function purgeMany(list, { all = false } = {}) {
     toast(one ? `“${list[0].title}” is back in the Trash` : `The ${list.length} renders are back in the Trash`);
     refresh();
   };
-  toast(all ? (one ? `Emptied the Trash: “${list[0].title}” is deleted for good` : `Emptied the Trash: ${list.length} renders deleted for good`) : one ? `Deleted “${list[0].title}” for good` : `Deleted ${list.length} renders for good`, { ms: LEAVING_MS, action: { label: "Undo", onClick: undo } });
+  leavingAll ||= all;
+  toast(all ? `Emptying the Trash: ${one ? `“${list[0].title}”` : `${list.length} renders`}…` : `Deleting ${one ? `“${list[0].title}”` : `${list.length} renders`}…`, { ms: Math.max(leavingMs(), 1), action: { label: "Undo", onClick: undo } });
   clearTimeout(leavingTimer);
-  leavingTimer = setTimeout(goForGood, LEAVING_MS);
+  leavingTimer = setTimeout(goForGood, leavingMs());
 }
-// The few seconds are up: what is still waiting goes for good. Said only when some couldn't be deleted.
+// The few seconds are up: what is still waiting goes for good. What is said comes from the Trash read again: exactly
+// what went, what's still there, what came in meanwhile.
 async function goForGood() {
-  const list = [...leaving.values()];
+  const list = [...leaving.values()], all = leavingAll;
   leaving.clear();
+  leavingAll = false;
   if (!list.length) return;
   await batch(async () => {
     const r = await eachOf(list, (a) => api.purge(a.trashId));
     for (const x of r.done) if (!S.items.some((i) => i.id === x.item.id)) dropUnsaved(x.item.id);
-    await refresh();
-    if (r.failed.length) tell(outcome("Deleted", r, " for good"));
+    tell(await refresh() ? afterGood(list, S.trash, r, { all }) : outcome("Deleted", r, " for good"));
   });
 }
 

@@ -13,14 +13,14 @@ test("the Trash emptied too early: Undo brings it back; left alone, it goes for 
       await J.click(`document.querySelector("#empty-trash")`, "Empty the Trash");
       await J.until(`/Once the line at the bottom goes, this can't be undone/.test(document.querySelector("dialog[open]")?.textContent || "")`, "it asks first, and says how long Undo lasts");
       await J.click(`[...document.querySelectorAll("dialog[open] button")].find((b) => /^Empty trash$/.test(b.textContent.trim()))`, "the question's Empty trash button");
-      await J.toast(/Emptied the Trash: “Bakery opening plan” is deleted for good/, "a line says so, with Undo");
+      await J.toast(/Emptying the Trash: “Bakery opening plan”…/, "a line says so, with Undo");
     };
     await J.open("/trash");
     await J.until(`!!document.querySelector('[data-id="${trashId}"]')`, "the Trash shows it");
 
     await empty();
     assert.ok(!(await J.run(`!!document.querySelector('[data-id="${trashId}"]')`)), "gone from the list at once");
-    await J.toastAction(/Emptied the Trash/, "Undo on the line");
+    await J.toastAction(/Emptying the Trash/, "Undo on the line");
     await J.toast(/“Bakery opening plan” is back in the Trash/, "it's back");
     await J.until(`!!document.querySelector('[data-id="${trashId}"]')`, "the Trash shows it again");
     await J.wait(11000);
@@ -29,5 +29,6 @@ test("the Trash emptied too early: Undo brings it back; left alone, it goes for 
     await empty();
     assert.equal(await inTrash(), 1, "not deleted yet while Undo is there");
     await J.server(inTrash, (n) => n === 0, "deleted for good once the few seconds are up", 15000);
+    await J.toast(/Deleted 1 render for good/, "and then a line says it is gone", 5000);
   });
 });
