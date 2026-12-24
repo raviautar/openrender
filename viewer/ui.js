@@ -335,6 +335,10 @@ export function relTime(iso) {
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))}m ago`;
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   const d = new Date(t), n = new Date();
+  // within the week, the day as it is said ("what did I do on Tuesday"): yesterday, or the day's name; then the date
+  const days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (days === 1) return "yesterday";
+  if (days > 1 && days < 7) return d.toLocaleDateString("en-US", { weekday: "long" });
   const opts = d.getFullYear() === n.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" };
   return d.toLocaleDateString("en-US", opts);
 }

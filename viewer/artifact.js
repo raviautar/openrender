@@ -555,7 +555,7 @@ function renderSystem() {
   if (!u && !s) { el?.remove(); return; }
   if (!el) { el = document.createElement("span"); el.id = "uses-system"; el.className = "based-on"; ($("#based-on") || $(".title-wrap")).after(el); }
   el.innerHTML = u ? `Uses <a href="${esc(u.url)}">${esc(u.title)}</a>` : `Synced from ${esc(s.name)}`;
-  el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : `${relTime(s.at)} ago`}` : ""}. Your edits here stay when it's synced again.`;
+  el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : relTime(s.at)}` : ""}. Your edits here stay when it's synced again.`;
 }
 
 function bindBar() {
