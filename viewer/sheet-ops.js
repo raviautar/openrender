@@ -128,6 +128,13 @@ export { CELL_TYPES, CHART_TYPES };
 // red for too low, else green.
 export const RULE_FILL = { lt: "#fde2e1" }, RULE_FILL_ELSE = "#dcf3e4";
 const NONE = /^(none|transparent)$/i;
+// A table the sheet made by itself from headers typed or pasted, that nobody has filtered or sorted: it works (totals,
+// growing, an agent's reading) but shows nothing, no outline, no filter marks, no button, until somebody asks for it.
+export function quietTable(t, S) {
+  if (!t?.auto || Object.keys(t.filters || {}).length || t.query || t.sort?.length) return false;
+  const m = S?.mine?.tables?.[t.id];
+  return !(m && (Object.keys(m.filters || {}).length || m.query || m.sort?.length));
+}
 export function ruleLook(rule) {
   const color = rule.color || null;
   return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };

@@ -432,3 +432,27 @@ test("the dropdown options dialog opens at a set height with room for four optio
   assert.match(css, /dialog\.sx-options\[open\]\s*\{[^}]*margin-top:\s*14vh/);
   assert.match(css, /\.sx-options \.sx-opts\s*\{[^}]*min-height:\s*138px/);
 });
+
+test("headers typed make a table that shows nothing (no button, no filter marks) until it is filtered or sorted; one made on purpose shows as before", async () => {
+  const { quietTable } = await import("../viewer/sheet-ops.js");
+  assert.equal(quietTable({ auto: true }, {}), true);
+  assert.equal(quietTable({ auto: true, filters: { 0: { values: ["x"] } } }, {}), false);
+  assert.equal(quietTable({ id: "t", auto: true }, { mine: { tables: { t: { sort: [{ col: "A" }] } } } }), false);
+  assert.equal(quietTable({ own: true }, {}), false);
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Name", "Paid"], ["Ana", "Yes"], ["Ben", "No"]] }, { op: "table.add", range: "A1:B3", auto: true, id: "ta" }, { op: "cells.set", at: "E1", values: [["Room", "Cost"], ["Oak", 45]] }, { op: "table.add", range: "E1:F2", own: true, id: "tb" }]);
+  try {
+    X().grid.layout?.(); X().updateBars?.();
+    await sleep(30);
+    const btn = (id) => document.querySelector(`.sx-tbtn[data-t="${id}"]`);
+    assert.equal(btn("ta").hidden, true, "no button on a typed table");
+    assert.equal(btn("tb").hidden, false, "a table made on purpose has its button");
+    // a click on the right end of a typed header opens no filter
+    X().side.cellClicked(0, 1, { vx: HW + 2 * 92 - 5 });
+    assert.ok(!document.querySelector("dialog[open]"), "nothing opened");
+    // filtered from the menu: it shows
+    X().apply([{ op: "filter.set", table: "ta", col: "B", values: ["Yes"] }]);
+    X().grid.layout?.(); X().updateBars?.();
+    await sleep(30);
+    assert.equal(btn("ta").hidden, false);
+  } finally { await p.stop(); }
+});

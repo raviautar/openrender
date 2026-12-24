@@ -10,7 +10,7 @@ import { chartData, chartSvg, autoTitle, CHART_LABELS } from "./sheet-chart.js";
 import { chartParts, partsText } from "./sheet-chart-range.js";
 import { listDialog, sentence } from "./design-files.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
-import { CHART_TYPES, followAnchor, replacements, shiftRangeText } from "./sheet-ops.js";
+import { CHART_TYPES, followAnchor, replacements, shiftRangeText, quietTable } from "./sheet-ops.js";
 import { sameName } from "./sheet-table.js";
 import { serverInfo } from "./share.js";
 import { createEngine } from "./sheet-engine.js";
@@ -380,7 +380,7 @@ export function createSide(X) {
       // never hides a header written there.
       const r = g.r1, c = g.c2 + 1, cell = X.cell(r, c);
       const busy = (cell && (cell.v != null && cell.v !== "" || cell.f)) || (G.sel.r === r && G.sel.c === c) || (G.editing && G.editing.r === r && G.editing.c === c);
-      b.hidden = box.y < 22 || box.x + box.w < 46 || !!busy;
+      b.hidden = box.y < 22 || box.x + box.w < 46 || !!busy || quietTable(t, S);
       const now = X.mine.seen(t);
       b.classList.toggle("on", !!(now.query || now.sort?.length || Object.keys(now.filters || {}).length));
       b.style.transform = `translate(${box.x + box.w + 6}px, ${box.y + (box.h - 22) / 2}px)`;
@@ -400,7 +400,7 @@ export function createSide(X) {
     const S = G.sheet();
     for (const t of S.tables || []) {
       const g = parseRange(t.range);
-      if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2) continue;
+      if (!g || t.header === false || r !== g.r1 || c < g.c1 || c > g.c2 || quietTable(t, S)) continue;
       const b = grid.cellBox(r, c);
       if ((h || lastHover)?.vx > b.x + b.w - 22) { X.menus.filterColumn(t, c - g.c1); return true; }
     }

@@ -10,7 +10,7 @@
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
 import { parseRange, parseAddr, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow, quietTable } from "./sheet-ops.js";
 import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
@@ -390,7 +390,7 @@ export function createGrid(G, stage) {
       // tables: an outline and a filter mark in each header cell
       for (const { t, g } of tables) {
         // (a table's places are its rows: only the order in it is one's own)
-        if (g.r2 < p1 || g.r1 > p2 || g.c2 < c1 || g.c1 > c2) continue;
+        if (g.r2 < p1 || g.r1 > p2 || g.c2 < c1 || g.c1 > c2 || quietTable(t, S)) continue;
         const x = X(g.c1), y = Y(g.r1), w = L.colX[g.c2 + 1] - L.colX[g.c1], h = L.rowY[g.r2 + 1] - L.rowY[g.r1];
         ctx.strokeStyle = theme.lineStrong; ctx.lineWidth = 1;
         ctx.strokeRect(x - 0.5, y - 0.5, w, h);
