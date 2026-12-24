@@ -150,6 +150,25 @@ const tableSize = (it) => (it.size > 0 ? it.size : 14);
 const hasCols = (it, n) => Array.isArray(it.cols) && it.cols.length === n && it.cols.every((w) => isNum(w) && w > 0);
 // A table as drawn: {size, cols: [width], rows: [height], h, wraps, cut: ["row,column" whose words are cut or, where they
 // wrap, broken inside a word]}.
+// Words pasted from outside onto a board, read as what they most look like: cells (two or more columns split by tabs,
+// as a sheet or a web page's table copies them) are a table; a bulleted or numbered list is a sticky an item; anything
+// else is one text with its lines. Each kept within what a board holds.
+export function pastedWords(plain) {
+  const lines = String(plain ?? "").replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n");
+  while (lines.length && !lines.at(-1).trim()) lines.pop();
+  while (lines.length && !lines[0].trim()) lines.shift();
+  if (!lines.length) return null;
+  const cut = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+  if (lines.length >= 1 && lines.some((l) => l.includes("\t"))) {
+    const rows = lines.slice(0, TABLE_MAX.rows).map((l) => l.split("\t").slice(0, TABLE_MAX.cols).map((c) => cut(c.trim(), TABLE_MAX.cell)));
+    const n = Math.max(...rows.map((r) => r.length));
+    if (n >= 2) return { kind: "table", rows: rows.map((r) => [...r, ...Array(n - r.length).fill("")]) };
+  }
+  const MARK = /^\s*(?:[-*•◦▪‣–]|\d{1,3}[.)]|[a-z][.)])\s+(?=\S)/i, filled = lines.filter((l) => l.trim());
+  if (filled.length >= 2 && filled.every((l) => MARK.test(l))) return { kind: "list", items: filled.slice(0, 60).map((l) => cut(l.replace(MARK, "").trim(), 400)) };
+  return { kind: "text", text: cut(lines.map((l) => l.replace(/\s+$/, "")).join("\n"), 5000) };
+}
+
 export function tableGrid(it) {
   const rows = tableRows(it), n = Math.max(...rows.map((r) => r.length)), size = tableSize(it), head = it.header !== false;
   const wraps = hasCols(it, n), sum = wraps ? it.cols.reduce((a, b) => a + b, 0) : n, w = it.w || sum, cut = [];

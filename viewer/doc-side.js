@@ -1508,10 +1508,9 @@ export function initDocSide(ctx) {
       }
       const from = other ? (vNewer ? other : v) : null, to = other ? (vNewer ? v : other) : v;
       const summary = !older ? "The first version" : other ? `From ${verLabel(from)} to ${verLabel(to)}: ${saidOf(n).toLowerCase()}` : `${saidOf(n)} since the version before`;
-      const options = P.versions.filter((x) => x.id !== v.id).map((x) => ({ id: x.id, label: verLabel(x) }));
       ctx.openVersion({
         v, tab, html, summary, label: verLabel(v),
-        compare: { value: against || "", options, pick: (to) => showVersion(v, to || null) },
+        compare: { value: against || "", list: P.versions, labelOf: verLabel, pick: (to) => showVersion(v, to || null) },
         name: !ctx.canName?.() ? null : async () => { const r = await nameVersion(v); if (r) showVersion(v, against); },
         restore: v.current ? null : async () => {
           try { await ctx.flush?.(); await own(async (made) => { await req("POST", `${base}/versions/${enc(v.id)}/restore`, {}); made(hashText(data.md[ctx.tab()] ?? "")); }); P.open = null; ctx.closeVersion(); toast("Restored. The text before is kept as a version too."); loadHistory(); }

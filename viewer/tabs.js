@@ -368,7 +368,7 @@ function drawMore() {
   const tabs = phone() && s.list.some((t) => t.id === A?.id) ? s.list.filter((t) => t.id !== A.id) : [];
   const others = [...tabs, ...job.filter((t) => !tabs.some((x) => x.id === t.id))];
   const wrap = document.querySelector(".topbar .title-wrap");
-  if (!others.length || !wrap) { wrap?.classList.remove("has-more"); moreBtn?.remove(); moreBtn = null; return; }
+  if (!others.length || !wrap) { moreBtn?.remove(); moreBtn = null; return; }
   if (!moreBtn) {
     moreBtn = document.createElement("button");
     moreBtn.type = "button";
@@ -387,16 +387,19 @@ function drawMore() {
     });
     wrap.append(moreBtn);
   }
-  // with a row, at its end, out of the bar; else beside the title, on a phone under it
+  // with a row, at its end, out of the bar; else quietly beside the title; on a phone a small count right of the title
+  // and its Page 1, so the bar keeps two lines at most
   const inRow = !phone() && document.querySelector(".tabs-row");
-  if (inRow) inRow.append(moreBtn); else if (moreBtn.parentNode !== wrap) wrap.append(moreBtn);
+  if (inRow) inRow.append(moreBtn);
+  else if (phone()) { if (moreBtn.previousElementSibling !== wrap) wrap.after(moreBtn); }
+  else if (moreBtn.parentNode !== wrap) wrap.append(moreBtn);
   moreBtn.classList.toggle("in-row", !!inRow);
-  wrap.classList.toggle("has-more", phone());
+  moreBtn.classList.toggle("count", phone());
   const fromJob = A?.session && others.every((t) => t.session === A.session);
-  // On a phone, under the title in a bar that also holds Page 1 and the tools: only "4 more" (the whole, read out and on hover).
   const whole = `${others.length} more ${fromJob ? "from this job" : "open"}`;
-  moreBtn.textContent = saying && Date.now() < saying.until ? saying.text : phone() ? `${others.length} more` : whole;
+  moreBtn.textContent = phone() ? `+${others.length}` : saying && Date.now() < saying.until ? saying.text : whole;
   moreBtn.setAttribute("aria-label", whole);
+  moreBtn.dataset.tip = phone() ? "" : whole;
 }
 
 export function initTabs(a) {

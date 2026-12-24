@@ -10,7 +10,7 @@
 import { parseAddr, addr, colIndex, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { own } from "./own.js";
 
-export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "scatter"];
+export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "scatter", "donut", "combo", "waterfall"];
 export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
 const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br"];
 

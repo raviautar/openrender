@@ -52,6 +52,9 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
   const errors = [];
   try {
     const { sessionId: S } = await b.page(width, height);
+    // A dialog the page opens (alert, confirm, leave this page?) would stop every call to it: dismissed, and a failure
+    await b.send("Page.enable", {}, S);
+    b.on?.((m) => { if (m.method === "Page.javascriptDialogOpening" && m.sessionId === S) { errors.push(`a dialog opened: ${m.params.type} "${m.params.message}"`); b.send("Page.handleJavaScriptDialog", { accept: m.params.type === "beforeunload" }, S).catch(() => {}); } });
     // errors on the page: kept in the page (read before each new page and at the end), so this runs on any lib/cdp.mjs
     await b.send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__jErr = []; addEventListener("error", (e) => __jErr.push(String(e.message))); addEventListener("unhandledrejection", (e) => __jErr.push(String(e.reason && e.reason.message || e.reason)));` }, S);
     const takeErrors = async () => { try { const r = await b.send("Runtime.evaluate", { expression: "(window.__jErr || []).splice(0)", returnByValue: true }, S); errors.push(...(r.result?.value || [])); } catch {} };
@@ -85,16 +88,18 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
     const click = async (js, what, opts = {}) => { await until(`(() => { const el = ${js}; return !!el && el.getClientRects().length > 0; })()`, `${what}: it is on the page`); const at = await spot(js, opts.at); await clickAt(at, opts); return at; };
     const drag = async ([x, y], [x2, y2], steps = 8) => { await mouse("mouseMoved", x, y); await mouse("mousePressed", x, y); for (let k = 1; k <= steps; k++) { await mouse("mouseMoved", x + ((x2 - x) * k) / steps, y + ((y2 - y) * k) / steps, { buttons: 1 }); await wait(16); } await mouse("mouseReleased", x2, y2); await wait(150); };
 
+    // A key Chrome never answers (sent while the frame that had focus was being replaced) fails, rather than waits forever
+    const sent = async (what, method, params, sid) => { let t; try { return await Promise.race([b.send(method, params, sid), new Promise((_, no) => { t = setTimeout(() => no(new Error(`the page didn't take ${what} in 10 s (sent while a frame was being replaced?)`)), 10000); })]); } finally { clearTimeout(t); } };
     // one key, with any of meta, shift, alt, ctrl: "meta+shift+z", "Enter", "a"
     const key = async (combo, { times = 1 } = {}) => {
       const parts = combo.split("+"), k = parts.pop();
       const mods = (parts.includes("alt") ? 1 : 0) | (parts.includes("ctrl") ? 2 : 0) | (parts.includes("meta") ? 4 : 0) | (parts.includes("shift") ? 8 : 0);
       const [code, vk] = CODES[k] || (k.length === 1 ? keyOf(k) : [k, 0]);
       const cmd = COMMANDS[[...parts, k.toLowerCase()].join("+")];
-      const plain = !(mods & 7) && k.length === 1;
+      const plain = !(mods & 7) && (k.length === 1 || k === "Enter");      // a key that types (Return types a line break)
       for (let i = 0; i < times; i++) {
-        await b.send("Input.dispatchKeyEvent", { type: plain ? "keyDown" : "rawKeyDown", key: (mods & 8) && k.length === 1 ? k.toUpperCase() : k, code, windowsVirtualKeyCode: vk, modifiers: mods, ...(plain ? { text: k } : {}), ...(k === "Enter" && !(mods & 7) ? { text: "\r" } : {}), ...(cmd ? { commands: [cmd] } : {}) }, S);
-        await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }, S);
+        await sent(combo, "Input.dispatchKeyEvent", { type: plain ? "keyDown" : "rawKeyDown", key: (mods & 8) && k.length === 1 ? k.toUpperCase() : k, code, windowsVirtualKeyCode: vk, modifiers: mods, ...(plain ? { text: k === "Enter" ? "\r" : k } : {}), ...(cmd ? { commands: [cmd] } : {}) }, S);
+        await sent(combo, "Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk, modifiers: mods }, S);
       }
       await wait(60);
     };
@@ -105,7 +110,7 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
         if (ch === "\n") { await key("Enter"); continue; }
         const [code, vk] = keyOf(ch);
         await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, code, windowsVirtualKeyCode: vk, text: ch, unmodifiedText: ch }, S);
-        await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch, code, windowsVirtualKeyCode: vk }, S);
+        await sent(JSON.stringify(ch), "Input.dispatchKeyEvent", { type: "keyUp", key: ch, code, windowsVirtualKeyCode: vk }, S);
       }
       await wait(80);
     };
@@ -208,12 +213,10 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
       await key("meta+Enter");
       const threads = async () => (await call(`/api/artifacts/${id}/comments`)).threads;
       const [t] = await server(threads, (l) => l.length === 1 && l[0].messages[0].text === text, "the comment is kept");
-      await wait(1000);         // a person reads the card a moment before replying (typed at once, the first word is lost: on main too)
       await click(`[...document.querySelectorAll('textarea[placeholder="Reply"]')].find((x) => x.offsetParent)`, "the comment's card has a reply box");
       await type(reply);
-      await key("meta+Enter");          // sends a reply in every kind (plain Enter sends in some, a new line on a dashboard)
+      await key("Enter");          // Return sends a reply in every kind
       await server(threads, (l) => l[0].messages.length === 2 && l[0].messages[1].text === reply, "the reply is kept");
-      await wait(600);
       await click(`[...document.querySelectorAll('button[aria-label="Resolve"]')].find((b) => b.offsetParent)`, "the card's Resolve");
       await server(threads, (l) => l[0].resolved === true, "Resolve is kept");
       await toastAction("/resolved/i", "the resolve says so with an Undo");
@@ -282,7 +285,7 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
     // a picture of the page now, only when JOURNEY_SHOTS names a folder (for looking at a failure)
     const shot = async (name) => { if (!process.env.JOURNEY_SHOTS) return; const r = await b.send("Page.captureScreenshot", { format: "png" }, S); fs.writeFileSync(path.join(process.env.JOURNEY_SHOTS, `${name}.png`), Buffer.from(r.data, "base64")); };
     const J = { frameSpot, frameTexts, commentFlow, exportsAll, menuPass, closeMenus, shot, s, b, S, run, until, call, server, clickAt, click, spot, drag, key, type, clipboard, readClipboard, paste, open, toasts, toast, toastAction, menu, menuRows, download, reimport, rename, duplicate, trashAndBack, errors, wait, mouse, downloads };
-    const t0 = Date.now(); J.mark = (what) => { if (process.env.JOURNEY_TIMES) console.log(`  ${((Date.now() - t0) / 1000).toFixed(1)}s ${what}`); };
+    const t0 = Date.now(); J.mark = (what) => { const line = `  ${((Date.now() - t0) / 1000).toFixed(1)}s ${what}`; if (process.env.JOURNEY_LOG) fs.appendFileSync(process.env.JOURNEY_LOG, line + "\n"); else if (process.env.JOURNEY_TIMES) console.log(line); };
     await fn(J);
     await takeErrors();
     assert.deepEqual(errors, [], "no errors on the page");

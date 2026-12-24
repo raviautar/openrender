@@ -8,6 +8,7 @@
 // Undo.
 
 import { api, icon, esc, toast, say, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
+import { compareSelect } from "./versions.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -19,6 +20,7 @@ import { initBeside } from "./doc-beside.js";
 import { initDocArt } from "./doc-art-panel.js";
 import { initDocKeys } from "./doc-keys.js";
 import { initDocAt } from "./doc-at.js";
+import { askText } from "./doc-ask.js";
 import { K } from "./keys.js";
 import { tellLeft, importItems } from "./design-files.js";
 import { fetchExport, picturesFor, tabTexts } from "./doc-send.js";
@@ -966,7 +968,7 @@ export async function startDoc(A, ctx) {
     bar.hidden = false;
     bar.classList.toggle("vb-two", !!(compare || name));
     const when = label || new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const pick = compare ? `<label class="vb-cmp"><span>Compare</span><select>${[{ id: "", label: "The version before" }, ...compare.options].map((o) => `<option value="${esc(o.id)}"${o.id === compare.value ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>` : "";
+    const pick = compare ? compareSelect(compare.list, v, compare.value, compare.labelOf) : "";
     bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-leg"><span class="v-key add"></span>added</span><span class="v-leg"><span class="v-key del"></span>removed</span><span class="v-said">${esc(summary)}</span></div></div>
       <span class="grow"></span>${pick}${name ? `<button type="button" class="btn vb-name">${v.name ? "Rename" : "Name"}</button>` : ""}<button type="button" class="btn vb-back">Back to current</button>${restore ? `<button type="button" class="btn primary vb-restore">Restore this version</button>` : ""}`;
     bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
@@ -994,13 +996,9 @@ export async function startDoc(A, ctx) {
   // ---------- asking the agent
 
   function askAgent() {
-    const sel = E.getSel();
-    let text = `About this doc${D.info.tabs.length > 1 ? `, tab “${D.info.tabs.find((t) => t.id === D.tab)?.title}”` : ""}: `;
-    if (sel && !sel.collapsed && sel.a.bid === sel.f.bid) {
-      const words = plainOf(E.byId(sel.a.bid)).slice(sel.a.off, sel.f.off).trim();
-      if (words) text = `About “${words.length > 80 ? words.slice(0, 80) + "…" : words}”: `;
-    }
-    ctx.chat()?.open(text);
+    const sel = E.getSel() || E.lastSel;
+    const tab = D.info.tabs.length > 1 ? D.info.tabs.find((t) => t.id === D.tab)?.title || "" : "";
+    ctx.chat()?.open(askText(sel && !sel.collapsed ? E.selMarkdown(sel) : "", tab));
   }
 
   // ---------- the first tab to show

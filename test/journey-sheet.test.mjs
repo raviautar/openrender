@@ -93,12 +93,10 @@ test("a sheet, the whole way through as a person goes", { skip, timeout: 180000 
     const threads = async () => (await J.call(`/api/artifacts/${a.id}/comments`)).threads;
     const [t] = await J.server(threads, (l) => l.length === 1 && l[0].messages[0].text === "Is seven right?", "the comment is kept");
     assert.equal(t.anchor.cell, "B3", "on the cell it was made on");
-    await J.wait(1000);
     await J.click(`[...document.querySelectorAll('textarea[placeholder="Reply"]')].find((x) => x.offsetParent)`, "the comment's card has a reply box");
     await J.type("Yes, seven.");
     await J.key("Enter");
     await J.server(threads, (l) => l[0].messages.length === 2 && l[0].messages[1].text === "Yes, seven.", "the reply is kept");
-    await J.wait(600);
     await J.click(`[...document.querySelectorAll('button[aria-label="Resolve"]')].find((b) => b.offsetParent)`, "the card's Resolve");
     await J.server(threads, (l) => l[0].resolved === true, "Resolve is kept");
     await J.toastAction("/resolved/i", "the resolve says so with an Undo");

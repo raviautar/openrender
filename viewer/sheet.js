@@ -30,6 +30,8 @@ import { createSources } from "./sheet-source.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
+import { compareBooks, marksFor, cellText } from "./sheet-compare.js";
+import { compareSelect } from "./versions.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -201,7 +203,8 @@ export async function startSheet(A, ctx) {
     for (const s of G.model.book.sheets) {
       if (s.hidden) continue;
       const b = document.createElement("div");
-      b.className = "sx-tab" + (s.id === G.sid ? " on" : "");
+      const vt = G.viewing?.cmp?.tabs.get(s.id), vm = G.versionMarks?.get(s.id);
+      b.className = "sx-tab" + (s.id === G.sid ? " on" : "") + (vt && (vt.only || vm?.cells.size || vm?.rows.size || vm?.cols.size || vm?.gapRows.size || vm?.gapCols.size || vt.sorted || vt.was !== s.name) ? " v-chg" : "");
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", String(s.id === G.sid));
       b.dataset.sid = s.id;
@@ -1613,6 +1616,14 @@ export async function startSheet(A, ctx) {
     toast(all.length > 1 ? `${i + 1} of ${all.length}: ${what}. The ring takes you to the next.` : `${what}.`, { ms: 6000 });
   }
   function errTip(h, e) {
+    const vt = h && !G.editing && G.versionMarks ? versionTip(h) : null;
+    if (vt) {
+      if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
+      errTipEl.replaceChildren(...vt.map((t) => { const d = document.createElement("div"); d.textContent = t; return d; }));
+      errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
+      errTipEl.style.top = (e.clientY + 18) + "px";
+      return;
+    }
     const v = h && h.area === "cell" && !G.editing ? G.engine.value(G.sid, h.r, h.c) : null;
     const code = v && typeof v === "object" && v.error;
     const lo = !code && h && (h.area === "cell" || h.area === "leftout") && !G.editing ? G.engine.leftOutKnown?.(G.sid, h.r, h.c) : null;
@@ -2125,10 +2136,15 @@ export async function startSheet(A, ctx) {
 
   // ---------- versions: an older one shown read-only
 
-  async function showVersion(v, data) {
+  // list: the versions, newest first, so it can be compared with the one before, now, or another.
+  async function showVersion(v, data, list = []) {
     if (G.editing) commitEdit();
-    if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine };
+    if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     G.viewing.v = v;
+    G.viewing.data = data;
+    G.viewing.list = list;
+    G.viewing.against = "";
+    G.versionMarks = null;
     G.model = { book: data.book, sheets: data.sheets };
     G.engine = createEngine(G.model);
     if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
@@ -2136,7 +2152,8 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    bar.innerHTML = `<span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="grow"></span><button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.innerHTML = `<div class="sx-vtext"><span>Viewing the version of ${esc(when)} by ${esc(shown(v.author)?.name || "someone")}</span><span class="sx-vsaid"></span></div><span class="grow"></span>${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore">Restore this version</button>`;
+    bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compareWith(e.target.value));
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
@@ -2146,9 +2163,66 @@ export async function startSheet(A, ctx) {
     seeRows({ sort: true });
     grid.layout(); renderTabs(); updateBars(); mine.draw();
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+    compareWith("");
+  }
+  const verLabel = (x) => (x.current ? "Now" : new Date(x.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+  // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
+  // put in or taken out (sheet-compare.js), said in the bar; a cell's old and new words on hover.
+  async function compareWith(against) {
+    const V = G.viewing;
+    if (!V) return;
+    V.against = against;
+    const i = V.list.findIndex((x) => x.id === V.v.id);
+    const o = against ? V.list.find((x) => x.id === against) : V.list[i + 1];
+    const said = stage.querySelector(".sx-vsaid");
+    let other = null;
+    try {
+      if (o?.current) other = V.liveModel;
+      else if (o) other = V.cache.get(o.id) || V.cache.set(o.id, await req("GET", `${base}/versions/${enc(o.id)}`)).get(o.id);
+    } catch (e) { toast(e.message, { error: true }); }
+    if (G.viewing !== V || V.against !== against) return;
+    if (!other) { G.versionMarks = null; V.cmp = null; if (said) said.textContent = o ? "" : "The first version"; grid.draw(); renderTabs(); return; }
+    const vNewer = V.list.indexOf(o) > i;
+    const t0 = performance.now();
+    const c = compareBooks(vNewer ? other : V.data, vNewer ? V.data : other);
+    V.cmp = { older: verLabel(vNewer ? o : V.v), newer: verLabel(vNewer ? V.v : o), side: vNewer ? "newer" : "older", other: verLabel(o), tabs: new Map(c.tabs.map((t) => [t.sid, t])) };
+    G.versionMarks = new Map(c.tabs.filter((t) => t.rows).map((t) => [t.sid, marksFor(t, V.cmp.side)]));
+    V.ms = performance.now() - t0;
+    if (said) {
+      const text = `${c.said[0].toUpperCase()}${c.said.slice(1)}, from ${V.cmp.older} to ${V.cmp.newer}`;
+      said.innerHTML = `<span class="v-leg"><span class="v-key chg"></span>changed</span><span class="v-leg"><span class="v-key add"></span>put in</span><span class="v-leg"><span class="v-key del"></span>taken out</span><span class="sx-vline"></span>`;
+      said.querySelector(".sx-vline").textContent = text;
+      said.title = text;
+      say(text);
+    }
+    grid.draw(); renderTabs();
+  }
+  // What a mark means, under the pointer: a cell's words in both versions, a line only one has, lines only the other has.
+  function versionTip(h) {
+    const VM = G.versionMarks?.get(G.sid), C = G.viewing?.cmp;
+    if (!VM || !C) return null;
+    const n = (k, one, more) => (k === 1 ? `1 ${one}` : `${k} ${more}`);
+    if (h.area === "cell") {
+      const d = VM.cells.get(addr(h.r, h.c));
+      if (d) return cellText(d.was) === cellText(d.now) ? [`Only its look changed, from ${C.older} to ${C.newer}`] : [`${C.older}: ${cellText(d.was)}`, `${C.newer}: ${cellText(d.now)}`];
+      const k = VM.rows.get(h.r) || VM.cols.get(h.c);
+      if (k) return [`${VM.rows.get(h.r) ? "This row" : "This column"} isn't in ${k === "new" ? C.older : C.newer}`];
+    }
+    if (h.area === "rowhead") {
+      const k = VM.rows.get(h.r), g = VM.gapRows.get(h.r);
+      if (k) return [`This row isn't in ${k === "new" ? C.older : C.newer}`];
+      if (g) return [`${n(g.n, "row", "rows")} above this one ${g.n === 1 ? "is" : "are"} only in ${C.other}`];
+    }
+    if (h.area === "colhead") {
+      const k = VM.cols.get(h.c), g = VM.gapCols.get(h.c);
+      if (k) return [`This column isn't in ${k === "new" ? C.older : C.newer}`];
+      if (g) return [`${n(g.n, "column", "columns")} left of this one ${g.n === 1 ? "is" : "are"} only in ${C.other}`];
+    }
+    return null;
   }
   function closeVersion() {
     if (!G.viewing) return;
+    G.versionMarks = null;
     G.model = G.viewing.liveModel;
     G.engine = G.viewing.liveEngine;
     G.viewing = null;

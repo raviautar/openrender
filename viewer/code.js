@@ -14,6 +14,7 @@ import { LANGUAGES, languageOf } from "./code-langs.js";
 import { renderOf, followRender } from "./tabs.js";
 import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
+import { parseDoc, docHtml } from "./doc-md.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -63,6 +64,9 @@ export async function startCode(A, ctx = {}) {
     scroll: { x: 0, y: 0, z: 1 }, full: false, comment: false, asks: new Map(), refused: 0, asking: false, ran: null, stopped: false, reloads: [], hidden: new Set(),
   };
   const kind = () => S.c.kind, K1 = () => KINDS[S.c.kind];
+  // A Markdown file is read as a page (Preview, drawn here as a doc draws it, no script), and changed in Code.
+  const md = () => kind() === "code" && S.c.language === "markdown";
+  const plain = () => kind() === "code" && !md();          // a code file with no page of its own
   const ro = () => !!(A.readOnly || version || S.c.readOnly);
   const on = { view: new Set(), render: new Set() };
   const fire = (what, arg) => { for (const fn of on[what]) fn(arg); };
@@ -103,7 +107,7 @@ export async function startCode(A, ctx = {}) {
 
   function bar() {
     if (bare) return;
-    const views = [...(kind() === "code" ? [] : [["preview", "Preview", CI.eye]]), ["code", "Code", CI.code], ...(version ? [["changes", "Changes", CI.diff]] : [])];
+    const views = [...(plain() ? [] : [["preview", "Preview", CI.eye]]), ["code", "Code", CI.code], ...(version ? [["changes", "Changes", CI.diff]] : [])];
     $(".cv-seg", left).innerHTML = views.map(([v, label, ic]) => `<button type="button" data-view="${v}" aria-pressed="${S.view === v}">${svg(ic, 15)}<span>${label}</span></button>`).join("");
     const lang = $(".cv-lang", left);
     lang.hidden = !(S.view === "code" && kind() === "code");
@@ -135,7 +139,7 @@ export async function startCode(A, ctx = {}) {
   // ---------- views
 
   async function setView(v, { focus = true } = {}) {
-    if (kind() === "code" && v === "preview") v = "code";
+    if (plain() && v === "preview") v = "code";
     S.view = v;
     stage.dataset.view = v;
     pv.classList.toggle("off", v !== "preview");
@@ -264,7 +268,26 @@ export async function startCode(A, ctx = {}) {
   async function setKind(k, language) {
     await flush();
     try { took({ ...S.c, ...clean(await req("PUT", base, { kind: k, language, base: S.c.hash, client: CLIENT })), text: S.c.text }); ctx.renamed?.({ kind: S.c.kind, language: S.c.language }); } catch (e) { toast(e.message, { error: true }); }
-    if (kind() === "code" && S.view === "preview") setView("code");
+    if (plain() && S.view === "preview") setView("code");
+  }
+
+  // ---------- Preview of a Markdown file: the page, as a doc draws it (links that run a script stay words)
+
+  function page() {
+    drop(S.next); drop(S.frame); S.next = S.frame = null;
+    S.ran = S.c.hash;
+    let art = pv.querySelector(".cv-md");
+    const y = art?.scrollTop || 0;
+    if (!art) {
+      art = document.createElement("article");
+      art.className = "cv-md";
+      art.addEventListener("scroll", () => { S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 }; fire("view"); }, { passive: true });
+      pv.replaceChildren(art);
+    }
+    art.innerHTML = docHtml(parseDoc(S.c.text || "")) || `<p class="cv-md-empty">Nothing written yet.</p>`;
+    art.scrollTop = y;
+    S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 };
+    fire("render");
   }
 
   // ---------- Preview: the frame
@@ -300,6 +323,7 @@ export async function startCode(A, ctx = {}) {
 
   function run({ again = false } = {}) {
     free++; clearTimeout(S.wait); S.outside = false;
+    if (md()) return page();
     if (kind() === "code") return;
     if (S.stopped) return paused("This render didn't finish starting the last time, so it waits for you.");
     if (!S.conflict) note.hidden = true;
@@ -656,9 +680,9 @@ export async function startCode(A, ctx = {}) {
     toWorld(x, y) { if (inCode() && cm()) return { x: x - codeLeft(), y: y - cm().documentTop }; const r = rect(), s = S.scroll; return { x: (x - r.left + s.x) / s.z, y: (y - r.top + s.y) / s.z }; },
     toScreen(x, y) { const r = rect(); if (inCode() && cm()) return { x: x + codeLeft() - r.left, y: y + cm().documentTop - r.top }; const s = S.scroll; return { x: x * s.z - s.x, y: y * s.z - s.y }; },
     z: () => (inCode() ? 1 : S.scroll.z),
-    pageId: () => S.view, pages: () => (kind() === "code" ? [{ id: "code", name: "Code" }] : [{ id: "preview", name: "Preview" }, { id: "code", name: "Code" }]),
+    pageId: () => S.view, pages: () => (plain() ? [{ id: "code", name: "Code" }] : [{ id: "preview", name: "Preview" }, { id: "code", name: "Code" }]),
     go: (p) => setView(p === "code" ? "code" : "preview", { focus: false }),
-    centerOn(x, y) { const r = rect(); if (inCode()) { if (cm()) cm().scrollDOM.scrollTop += cm().documentTop + y - r.top - r.height / 2; } else tell("scrollTo", { x: Math.max(0, x * S.scroll.z - r.width / 2), y: Math.max(0, y * S.scroll.z - r.height / 2) }); },
+    centerOn(x, y) { const r = rect(), art = md() && pv.querySelector(".cv-md"); if (inCode()) { if (cm()) cm().scrollDOM.scrollTop += cm().documentTop + y - r.top - r.height / 2; } else if (art) art.scrollTo({ left: Math.max(0, x - r.width / 2), top: Math.max(0, y - r.height / 2) }); else tell("scrollTo", { x: Math.max(0, x * S.scroll.z - r.width / 2), y: Math.max(0, y * S.scroll.z - r.height / 2) }); },
     board: (f) => (f === "preview" ? { x: 0, y: 0, w: rect().width, h: rect().height, title: "Preview", page: "preview" } : null),
     note: () => null,
     item(name) {
@@ -759,7 +783,7 @@ export async function startCode(A, ctx = {}) {
   if (bare) { pv.inert = false; stage.dataset.view = "preview"; run(); }
   else {
     await serverInfo();
-    await setView(want === "changes" && !version ? "code" : want || (kind() === "code" ? "code" : "preview"), { focus: false });
+    await setView(want === "changes" && !version ? "code" : want || (plain() ? "code" : "preview"), { focus: false });
   }
 
   return {

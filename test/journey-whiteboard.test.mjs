@@ -45,7 +45,7 @@ test("a whiteboard, the whole way through as a person goes", { skip, timeout: 18
     await J.key("meta+z");
     await J.server(async () => (await board()).items.s2?.text, (t) => t === "Spelt", "and Undo once more");
 
-    // a picture pasted from outside onto an empty spot (plain words pasted do nothing here: on main too)
+    // a picture pasted from outside onto an empty spot, then words
     J.mark("paste a picture");
     await J.clickAt(await at(100, 400));
     await J.key("Escape");
@@ -55,6 +55,12 @@ test("a whiteboard, the whole way through as a person goes", { skip, timeout: 18
     await J.key("Escape");
     await J.key("meta+z");
     await J.server(count, (n) => n === 2, "Undo takes them back");
+    await J.clipboard({ text: "Bake at dawn" });
+    await J.paste();
+    await J.server(board, (b) => Object.values(b.items).some((it) => it.kind === "text" && it.text === "Bake at dawn"), "pasted words come in as a text");
+    await J.key("Escape");
+    await J.key("meta+z");
+    await J.server(count, (n) => n === 2, "Undo takes it back");
 
     // a sticky duplicated with Cmd+D, and Undo
     J.mark("duplicate a sticky");

@@ -7,7 +7,13 @@ export const PALETTE = ["#3d6df2", "#f08c3a", "#1fa67a", "#9b5de5", "#e5484d", "
   "#5a9bd0", "#a5520e", "#7ba428", "#d16ba5", "#8f2438", "#0b6e68", "#8a6a4a", "#5b4a9c"];
 // How the lines of a line chart are drawn when chart.dashes asks for it, so that they differ by more than their colour.
 export const DASHES = ["", "7 4", "2 3.5", "11 4 2 4"];
-export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter" };
+export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter", donut: "Donut", combo: "Bars and a line", waterfall: "Waterfall" };
+// The colours of a waterfall: what goes up, what goes down, and a total.
+export const WATERFALL = { up: "#1fa67a", down: "#e5484d", total: "#3d6df2" };
+// A row of a waterfall that is a total, by its name.
+const TOTAL = /^\s*(total|totals|net|end|ending|closing|balance|result|sum|totaal|eind|saldo|gesamt|summe)\b/i;
+// The first row of a waterfall named as where it starts (Start, Opening...) is a level too, not a step up.
+const START = /^\s*(start|starting|opening|begin|beginning|carried|brought|b\/f|begin(saldo)?|anfang)\b/i;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -116,17 +122,33 @@ const SLANT = (35 * Math.PI) / 180;
 // each part as a share of its bar. d: {labels, series: [{name, values, unit, line?, hidden? (keeps its place in a stack and
 // isn't drawn)}], unit, xNumbers?, xDays? (they are days, counted as a sheet counts them)}. chart.quiet: the words about what a
 // pie leaves out stand beside it, not in it. chart.dashes: the lines of a line chart differ in their dashes too.
+// A waterfall's steps from the first series: [{from, to, total?} | null], null where there is no number.
+export function waterfallSteps(d) {
+  const s = d.series[0];
+  if (!s) return [];
+  let at = 0;
+  return s.values.map((v, i) => {
+    const total = TOTAL.test(String(d.labels[i] ?? ""));
+    if (total) { if (v != null && Math.abs(v - at) > 1e-9 * Math.max(1, Math.abs(at))) at = v; return { from: 0, to: at, total: true }; }
+    if (v == null) return null;
+    if (i === 0 && START.test(String(d.labels[i] ?? ""))) { at = v; return { from: 0, to: v, total: true }; }
+    const from = at;
+    at += v;
+    return { from, to: at };
+  });
+}
+
 export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
   // What goes into the SVG as it is (the page puts it in with innerHTML) is a number or escaped.
   w = Number(w) > 0 ? Number(w) : 400; h = Number(h) > 0 ? Number(h) : 240;
   [ink, muted, line, bg] = [ink, muted, line, bg].map(esc);
-  const type = chart.type || "bar";
-  const piled = type === "area" && !!chart.stacked, stacked = type === "stacked" || (!!chart.stacked && !["line", "area", "pie", "scatter"].includes(type));
+  const type = chart.type || "bar", round = type === "pie" || type === "donut";
+  const piled = type === "area" && !!chart.stacked, stacked = type === "stacked" || (!!chart.stacked && !["line", "area", "pie", "donut", "scatter", "waterfall"].includes(type));
   if (chart.stacked === "percent" && (stacked || piled)) d = shares(d);
   // a tip: in its own series' unit, and for a share the value it is of
   const sv = (s, n) => withUnit(n, s?.unit ?? d.unit);
   const said = (s, i) => (s.of ? `${sv(s.of, s.of.values[i])} (${Math.round(s.values[i] * 1000) / 10}%)` : sv(s, s.values[i]));
-  const legend = chart.legend !== false && (d.series.length > 1 || type === "pie");
+  const legend = chart.legend !== false && type !== "waterfall" && (d.series.length > 1 || round);
   const title = chart.title ?? "";
   const top = title ? 34 : 12;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${esc(font)}">`];
@@ -140,7 +162,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
   const color = (i) => esc(colours?.[i % colours.length] || PALETTE[i % PALETTE.length]);
   // the legend: one row along the bottom
   if (legend) {
-    const names = type === "pie" ? d.labels : d.series.map((s) => s.name);
+    const names = round ? d.labels : d.series.map((s) => s.name);
     let x = 14;
     const y = h - 12;
     names.forEach((n, i) => {
@@ -150,7 +172,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       x += 24 + t.length * 6.2;
     });
   }
-  if (type === "pie") {
+  if (round) {
     const s = d.series[0];
     const vals = s.values.map((v) => (v != null && v > 0 ? v : 0));
     const total = vals.reduce((a, b) => a + b, 0) || 1;
@@ -162,24 +184,37 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
       out.push(`<text x="${cx}" y="${h - legH - 5}" text-anchor="middle" font-size="10.5" fill="${muted}">${esc(words.length > fits ? whole(words.slice(0, fits - 1)) + "…" : words)}</text>`);
     }
     let a0 = -Math.PI / 2;
+    // A donut: the slices are a ring, its total in the middle.
+    const hole = type === "donut" ? rr * 0.58 : 0, cut = bg === "transparent" ? "#fff" : bg;
     vals.forEach((v, i) => {
       if (!v) return;
       const a1 = a0 + (v / total) * Math.PI * 2;
       const large = a1 - a0 > Math.PI ? 1 : 0;
-      const p = (a) => `${(cx + rr * Math.cos(a)).toFixed(2)},${(cy + rr * Math.sin(a)).toFixed(2)}`;
+      const p = (a, r = rr) => `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`;
       const tip = `<title>${esc(d.labels[i])}: ${esc(sv(s, v))}</title>`;
       // (A slice that all but fills the pie starts and ends on one point: a circle.)
-      out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : large && p(a0) === p(a1) ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}">${tip}</circle>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${bg === "transparent" ? "#fff" : bg}" stroke-width="1.5">${tip}</path>`);
-      const mid = (a0 + a1) / 2;
-      if (v / total > 0.06) out.push(`<text x="${(cx + rr * 0.62 * Math.cos(mid)).toFixed(1)}" y="${(cy + rr * 0.62 * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${Math.round((v / total) * 100)}%</text>`);
+      const whole = v === total || (large && p(a0) === p(a1));
+      if (hole) out.push(whole ? `<circle cx="${cx}" cy="${cy}" r="${((rr + hole) / 2).toFixed(2)}" fill="none" stroke="${color(i)}" stroke-width="${(rr - hole).toFixed(2)}">${tip}</circle>`
+        : `<path d="M${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} L${p(a1, hole)} A${hole},${hole} 0 ${large} 0 ${p(a0, hole)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
+      else out.push(v === total ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}"/>` : whole ? `<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${color(i)}">${tip}</circle>` : `<path d="M${cx},${cy} L${p(a0)} A${rr},${rr} 0 ${large} 1 ${p(a1)} Z" fill="${color(i)}" stroke="${cut}" stroke-width="1.5">${tip}</path>`);
+      const mid = (a0 + a1) / 2, at = hole ? (rr + hole) / 2 : rr * 0.62;
+      if (v / total > 0.06) out.push(`<text x="${(cx + at * Math.cos(mid)).toFixed(1)}" y="${(cy + at * Math.sin(mid) + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="${inkOn(color(i))}">${Math.round((v / total) * 100)}%</text>`);
       a0 = a1;
     });
+    if (hole && hole > 22) {
+      const sum = vals.reduce((a, b) => a + b, 0), t = sv(s, sum), big = Math.max(11, Math.min(22, hole * 0.42, (hole * 1.7) / Math.max(3, t.length) * 1.6));
+      out.push(`<text x="${cx}" y="${(cy + big * 0.35).toFixed(1)}" text-anchor="middle" font-size="${big.toFixed(1)}" font-weight="650" fill="${ink}">${esc(t)}</text>`);
+      if (hole > 40) out.push(`<text x="${cx}" y="${(cy + big * 0.35 + 15).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="${muted}">${esc(whole(String(s.name || "Total").slice(0, 22)))}</text>`);
+    }
     out.push("</svg>");
     return out.join("");
   }
 
   const horizontal = type === "column";
   const n = d.labels.length;
+  // A waterfall: the first series, each value a step from where the one before ended, a row named as a total (Total, Net,
+  // End...) standing on zero with the sum so far (its own number, when it has one, is what it shows).
+  const steps = type === "waterfall" ? waterfallSteps(d) : null;
   // the value range
   let lo = 0, hi = 0;
   if (type === "scatter") {
@@ -192,7 +227,8 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
   } else if (stacked) {
     for (const s of d.series) if (s.line) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
     for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of d.series) { if (s.line) continue; const v = s.values[i] || 0; if (v >= 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
-  } else for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  } else if (steps) for (const st of steps) { if (!st) continue; lo = Math.min(lo, st.from, st.to); hi = Math.max(hi, st.from, st.to); }
+  else for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const sc = niceScale(lo, hi, Math.max(2, Math.round((horizontal ? w : h) / 70)));
   const num = (t) => withUnit(t, d.unit, sc.step);
   const labW = horizontal ? Math.min(110, 12 + d.labels.reduce((n, l) => Math.max(n, String(l).length), 0) * 6.2) : Math.max(28, 12 + Math.max(...sc.ticks.map((t) => num(t).length)) * 6.4);
@@ -265,8 +301,23 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     });
   };
   if (type === "line" || type === "area") lines(() => true);
-  else {
-    const over = (s) => !!s.line && !horizontal, bars = d.series.filter((s) => !over(s));
+  else if (steps) {
+    const s = d.series[0], inner = band * 0.62;
+    let last = null;
+    steps.forEach((st, i) => {
+      if (!st) return;
+      const p1 = valPos(st.from), p2 = valPos(st.to), x = catPos(i) - inner / 2;
+      const fill = esc(st.total ? WATERFALL.total : st.to >= st.from ? WATERFALL.up : WATERFALL.down);
+      const tip = `<title>${esc(d.labels[i])}: ${st.total ? esc(sv(s, st.to)) : `${st.to >= st.from ? "+" : "-"}${esc(sv(s, Math.abs(st.to - st.from)))}, to ${esc(sv(s, st.to))}`}</title>`;
+      // a thin line from the end of the step before
+      if (last != null) out.push(`<line x1="${(last.x + inner).toFixed(1)}" y1="${valPos(last.to).toFixed(1)}" x2="${x.toFixed(1)}" y2="${valPos(last.to).toFixed(1)}" stroke="${muted}" stroke-opacity="0.55" stroke-dasharray="2 2"/>`);
+      out.push(`<rect x="${x.toFixed(1)}" y="${Math.min(p1, p2).toFixed(1)}" width="${Math.max(1, inner).toFixed(1)}" height="${Math.max(1, Math.abs(p2 - p1)).toFixed(1)}" rx="2" fill="${fill}">${tip}</rect>`);
+      last = { x, to: st.to };
+    });
+  } else {
+    // bars and a line: the last series is the line, over the bars
+    const combo = type === "combo" && d.series.length > 1 ? d.series.at(-1) : null;
+    const over = (s) => (!!s.line || s === combo) && !horizontal, bars = d.series.filter((s) => !over(s));
     const k = stacked ? 1 : Math.max(1, bars.length);
     const inner = band * 0.72, bw = inner / k;
     const pos = new Array(n).fill(0), neg = new Array(n).fill(0);

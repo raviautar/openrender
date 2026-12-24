@@ -11,7 +11,7 @@
 // Stickies stay square when resized; shapes keep their proportions with Shift; pictures keep theirs unless Shift.
 
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
-import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps } from "./board-ops.js";
+import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW } from "./board-ops.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
@@ -1691,8 +1691,13 @@ export function initBoardEdit(D) {
     const ids = [...E.sel];
     if (!ids.length) return;
     const clip = clipOf(ids);
+    // Their words go on the system clipboard too: another app gets them, and a paste here knows its own copy from
+    // words copied elsewhere since (those come in as words)
+    clip.text = clip.items.map((c) => (typeof c.item?.text === "string" ? c.item.text : "")).filter((t) => t.trim()).join("\n") || "\u200b";
     E.clip = clip;
-    try { localStorage.setItem("oa-board-clip", JSON.stringify(clip)); } catch {}
+    const keep = () => { try { localStorage.setItem("oa-board-clip", JSON.stringify(clip)); } catch {} };
+    keep();
+    Promise.resolve(navigator.clipboard?.writeText(clip.text)).catch(() => { clip.text = null; keep(); });
     toast(`Copied ${clip.items.length} item${clip.items.length === 1 ? "" : "s"}`);
   }
 
@@ -1797,8 +1802,39 @@ export function initBoardEdit(D) {
     if (files.some((f) => /^image\//.test(f.type))) { e.preventDefault(); addImages(files); return; }
     if (files.some((f) => /^video\//.test(f.type))) { e.preventDefault(); more.addVideos(files); return; }
     e.preventDefault();
+    const plain = e.clipboardData?.getData("text/plain") || "", own = readClip();
+    // words copied outside since the board's own copy (or with none): they come in as words where the pointer is
+    if (plain.trim() && (own?.text == null ? !own : own.text !== plain)) { pasteWords(plain); return; }
     paste();
   });
+  // where the pointer was last over the board, for words pasted in
+  stage.addEventListener("pointermove", (e) => { E.hover = { x: e.clientX, y: e.clientY }; }, { passive: true });
+  stage.addEventListener("pointerleave", () => { E.hover = null; });
+
+  // Words pasted from outside (board-ops.js pastedWords): one text, a sticky for each item of a list, or a table, at
+  // the pointer (else the middle of the view), picked, as one Undo step.
+  function pasteWords(plain) {
+    if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; }
+    const got = pastedWords(plain);
+    if (!got) return;
+    const r = stage.getBoundingClientRect(), p = E.hover || { x: r.left + r.width / 2, y: r.top + r.height / 2 }, at = D.toWorld(p.x, p.y);
+    const add = [];
+    if (got.kind === "table") {
+      const n = got.rows[0].length, w = n * TABLE_COL, h = got.rows.length * TABLE_ROW;
+      add.push({ kind: "table", page: S.pageId, x: round(at.x - w / 2), y: round(at.y - h / 2), w, h, rows: got.rows });
+    } else if (got.kind === "list") {
+      const cols = Math.ceil(Math.sqrt(got.items.length)), s = STICKY_SIZE, gap = 24, fill = personFill();
+      const rows = Math.ceil(got.items.length / cols), x0 = at.x - (cols * s + (cols - 1) * gap) / 2, y0 = at.y - (rows * s + (rows - 1) * gap) / 2;
+      got.items.forEach((text, i) => add.push({ kind: "sticky", page: S.pageId, x: round(x0 + (i % cols) * (s + gap)), y: round(y0 + Math.floor(i / cols) * (s + gap)), w: s, h: s, text, fill, author: D.user }));
+    } else {
+      const longest = Math.max(...got.text.split("\n").map((l) => l.length));
+      const w = Math.max(160, Math.min(560, Math.round(longest * 9) + 24));
+      add.push({ kind: "text", page: S.pageId, x: round(at.x - w / 2), y: round(at.y - 12), w, text: got.text, size: 16 });
+    }
+    const ids = add.map(() => newId());
+    const ops = add.map((item, i) => { const parent = item.kind !== "table" && parentAt({ x: item.x, y: item.y, w: 40, h: 24 }); return { op: "item.add", id: ids[i], item: parent ? { ...item, parent } : item }; });
+    if (D.commit(ops, { label: "Paste" })) setSel(ids);
+  }
 
   // ---------- menus
 

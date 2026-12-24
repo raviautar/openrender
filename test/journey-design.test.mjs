@@ -23,22 +23,22 @@ test("a design, the whole way through as a person goes", { skip, timeout: 180000
     await J.run(`window.openRender.centerOn(300, 200, 1), 1`);
     await J.wait(800);
 
-    // a double click on the heading picks its words whole, ready to type over (End and the arrows don't free them:
-    // on main too, and an arrow then types into the next paragraph): the heading typed anew
-    J.mark("type over the heading");
+    // a double click on the heading picks the word under the pointer, as anywhere; End goes to the line's end, and
+    // words typed at any pace are kept
+    J.mark("type at the end of the heading");
     await J.clickAt(await onBoard(200, 64), { count: 2 });
-    await J.wait(500);
-    await J.type("Fresh bread today", { delay: 90 });     // at a person's pace: faster, the second letter is lost (on main too)
-    await J.wait(1000);
+    await J.wait(300);
+    await J.key("End");
+    await J.type(" today");
     await J.key("Escape");
-    await J.server(() => boardText(), (t) => t.includes("Fresh bread today Baked"), "the heading typed over is kept");
+    await J.server(() => boardText(), (t) => t.includes("Fresh bread today Baked"), "words typed at the heading's end are kept");
 
     // shorter again, then undo and redo
     J.mark("delete, undo, redo");
     await J.clickAt(await onBoard(200, 64), { count: 2 });
-    await J.wait(500);
-    await J.type("Fresh bread", { delay: 90 });
-    await J.wait(1000);
+    await J.wait(300);
+    await J.key("End");
+    await J.key("Backspace", { times: 6 });
     await J.key("Escape"); await J.key("Escape");
     await J.server(() => boardText(), (t) => t.includes("Fresh bread Baked"), "the shorter heading is kept");
     await J.key("meta+z");

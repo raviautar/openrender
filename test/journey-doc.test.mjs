@@ -48,7 +48,7 @@ test("a doc, the whole way through as a person goes", { skip, timeout: 180000 },
     await J.key("End");
     await J.clipboard({ text: " Pasted words." });
     await J.paste();
-    await J.server(md, (m) => /Typed here\. ?Pasted words\./.test(m), "plain words pasted go in where the cursor is");
+    await J.server(md, (m) => m.includes("Typed here. Pasted words."), "plain words pasted go in where the cursor is, their space kept");
 
     // find
     J.mark('find');
@@ -68,12 +68,10 @@ test("a doc, the whole way through as a person goes", { skip, timeout: 180000 },
     const threads = async () => (await J.call(`/api/artifacts/${a.id}/comments`)).threads;
     const [t] = await J.server(threads, (l) => l.length === 1 && l[0].messages[0].text === "Is this the right loaf?", "the comment is kept");
     assert.match(JSON.stringify(t.anchor), /Beta/, "on the word it was made on");
-    await J.wait(1000);         // a person reads the card a moment before replying
     await J.click(`document.querySelector('textarea[placeholder="Reply"]')`, "the comment's card has a reply box");
     await J.type("Yes, the rye.");
     await J.key("Enter");
     await J.server(threads, (l) => l[0].messages.length === 2 && l[0].messages[1].text === "Yes, the rye.", "the reply is kept");
-    await J.wait(600);
     await J.click(`[...document.querySelectorAll('button[aria-label="Resolve"]')].find((b) => b.offsetParent)`, "the card's Resolve");
     await J.server(threads, (l) => l[0].resolved === true, "Resolve is kept");
     await J.toastAction("/resolved/i", "the resolve says so with an Undo");

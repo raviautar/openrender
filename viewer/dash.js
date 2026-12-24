@@ -153,7 +153,7 @@ export async function startDash(A, ctx = {}) {
   const S = {
     docs: await req("GET", base),
     setVals: {}, tool: "select", panel: null, frame: null, next: null, versionFrame: null, cache: new Map(), results: new Map(), panelAsked: new Map(),
-    calcs: [], report: null, pick: null, undo: [], printing: false, finds: new Map(), embed: null, pinsHidden: false,
+    calcs: [], report: null, pick: null, undo: [], redo: [], printing: false, finds: new Map(), embed: null, pinsHidden: false,
   };
   let [d3, runtime, formats, bridge] = await libs();
   async function followSystem(send = true) {
@@ -359,6 +359,7 @@ export async function startDash(A, ctx = {}) {
   function rebuild() {
     if (!cardWords()) closeCard();
     S.undo = [];
+    S.redo = [];
     showUndo();
     const f = makeFrame(drafted ? draftDocs(S.docs.drafts?.[drafted] || {}) : S.docs);
     if (!bare && !S.embed) checking(f.seq);
@@ -779,6 +780,7 @@ export async function startDash(A, ctx = {}) {
     if (is.has("select")) setTool("select");
     else if (is.has("pencil")) setTool("pencil");
     else if (is.has("undo") && S.undo.length) { e.preventDefault(); undoPencil(); }
+    else if (is.has("redo") && !A.readOnly) { e.preventDefault(); redoPencil(); }      // after an Undo still on its way, too: it waits its turn
     else if (is.has("sources")) { if (S.panel?.kind === "sources") closePanel(); else openSources({ into: true }); }
     else if (is.has("comment")) { e.preventDefault(); newComment(S.pick); }
     else if (is.has("cancel")) { if (!card.hidden) closeCard(); else if (S.tool === "pencil") setTool("select"); }
@@ -838,6 +840,7 @@ export async function startDash(A, ctx = {}) {
     const ours = !!f.drawn && !kept.length && !!r && (r.unchanged || r.before?.[PAGE] === f.drawn.files[PAGE]);
     if (ours && !r.unchanged) {
       S.undo.push({ before: was, base: r.bases[PAGE] });
+      S.redo = [];
       f.drawn.files[PAGE] = r.bases[PAGE];
       if (f === S.frame) {
         S.docs.files = { ...S.docs.files, "index.html": view.now };
@@ -855,26 +858,43 @@ export async function startDash(A, ctx = {}) {
     if (S.frame) await flush(S.frame);
     return (pencilQ = pencilQ.then(takeBack).catch((e) => toast(e.message, { error: true })));
   }
+  async function redoPencil() {
+    if (S.frame) await flush(S.frame);
+    return (pencilQ = pencilQ.then(putBack).catch((e) => toast(e.message, { error: true })));
+  }
+  // Undo writes the page as it was before the last edit, and keeps the page it took back for Redo; Redo writes that
+  // again. Either is refused when somebody changed the page since (its base).
+  async function swapPage(text, base, what) {
+    try { return await postDash("write", { writes: [{ op: "set", path: PAGE, data: { text }, base }] }); } catch (e) {
+      if (e.status !== 409 || !e.data?.changed) { toast(e.message, { error: true }); return null; }
+      S.undo = []; S.redo = [];
+      showUndo();
+      toast(`Couldn't ${what} it: the page changed since. Version history has the earlier page.`);
+      catchUp();
+      return null;
+    }
+  }
+  async function showPage(text, undo, redo, said) {
+    S.docs.files = { ...S.docs.files, "index.html": text };
+    try { S.docs = await req("GET", base); } catch {}
+    rebuild();
+    S.undo = undo; S.redo = redo;
+    showUndo();
+    toast(said);
+  }
   async function takeBack() {
     const u = S.undo.at(-1);
     if (!u) return;
-    try {
-      await postDash("write", { writes: [{ op: "set", path: PAGE, data: { text: u.before }, base: u.base }] });
-    } catch (e) {
-      if (e.status !== 409 || !e.data?.changed) { toast(e.message, { error: true }); return; }
-      S.undo = [];
-      showUndo();
-      toast("Couldn't undo it: the page changed since. Version history has the earlier page.");
-      catchUp();
-      return;
-    }
-    const keep = S.undo.slice(0, -1);
-    S.docs.files = { ...S.docs.files, "index.html": u.before };
-    try { S.docs = await req("GET", base); } catch {}
-    rebuild();
-    S.undo = keep;
-    showUndo();
-    toast("Undone");
+    const now = S.docs.files["index.html"], r = await swapPage(u.before, u.base, "undo");
+    if (!r) return;
+    await showPage(u.before, S.undo.slice(0, -1), [...(S.redo || []), { after: now, base: r.bases?.[PAGE] }], "Undone");
+  }
+  async function putBack() {
+    const u = S.redo?.at(-1);
+    if (!u) return;
+    const now = S.docs.files["index.html"], r = await swapPage(u.after, u.base, "redo");
+    if (!r) return;
+    await showPage(u.after, [...S.undo, { before: now, base: r.bases?.[PAGE] }], S.redo.slice(0, -1), "Redone");
   }
   // Words that aren't on the server yet: leaving asks first.
   addEventListener("beforeunload", (e) => { if (S.unsaved || pencilBusy || S.frame?.typing || boxWords()) e.preventDefault(); });
@@ -970,7 +990,8 @@ export async function startDash(A, ctx = {}) {
   card.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") closeCard();
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
+    // Return sends, as in every other kind's comments (⌘Return too); Shift+Return is a new line
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && e.target.matches?.("textarea")) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
   });
   // One post at a time from the card (a second Return while one is on its way does nothing); after it, the caret
   // goes on in the reply box.
@@ -1869,6 +1890,10 @@ export async function startDash(A, ctx = {}) {
       { label: "Export", icon: "download", items: exportItems() },
       handoffItem(A),
       "-",
+      ...(A.readOnly ? [] : [{ label: "Edit", icon: "undo", items: [
+        { label: "Undo", hint: K("⌘Z"), disabled: !S.undo.length, onSelect: () => undoPencil() },
+        { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.redo.length, onSelect: () => redoPencil() },
+      ] }]),
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
       ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
@@ -1919,7 +1944,7 @@ export async function startDash(A, ctx = {}) {
 
   return {
     onChange, onOther, refresh, refreshIfChanged,
-    history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return false; }, undo: undoPencil, redo: () => {} },
+    history: { get canUndo() { return S.undo.length > 0; }, get canRedo() { return S.redo?.length > 0; }, undo: undoPencil, redo: redoPencil },
     closePanels() { closePanel(); },
     renamed: () => {},
     findIn,

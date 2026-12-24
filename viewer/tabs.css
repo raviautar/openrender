@@ -41,23 +41,18 @@ body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .tabs-row {
    tab, brings the field back in its place; Related is in Details) */
 body.has-tabs:not(.oa-full):not(.picture):not(.oa-noheader) .topbar :is(#type-mark, #title-btn, #together-btn) { display: none; }
 
-/* "3 more from this job": quiet, beside the title; on a phone under it */
+/* "3 more from this job": quiet, beside the title; on a phone a small count (+3) */
 .title-wrap { align-items: center; }
-.title-wrap.has-more { flex-direction: column; align-items: flex-start; justify-content: center; }
-.title-wrap.has-more .title-btn, .title-wrap.has-more .title-text { height: 22px; line-height: 22px; }
 .tabs-job {
   flex: none; height: 22px; margin-left: 2px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: var(--muted);
   font: inherit; font-size: 12px; line-height: 22px; white-space: nowrap; cursor: pointer;
 }
-.title-wrap.has-more .tabs-job { height: 18px; line-height: 18px; margin-left: 0; }
 .tabs-job:hover, .tabs-job:active { background: var(--hover); color: var(--ink); }
 .tabs-row .tabs-job.in-row { height: 25px; margin: 0 0 -1px 8px; line-height: 25px; border-radius: 7px 7px 0 0; }
-.title-wrap.has-more .tabs-job { max-width: 44vw; overflow: hidden; text-overflow: ellipsis; }
-/* Two lines in the bar, not cut at its top: a little smaller each */
-@media (max-width: 640px) {
-  .title-wrap.has-more { min-width: 0; gap: 0; }
-  .title-wrap.has-more .title-btn, .title-wrap.has-more .title-text { height: 20px; line-height: 20px; }
-  .title-wrap.has-more .tabs-job { height: 16px; line-height: 16px; padding: 0 4px; margin-left: -4px; font-size: 11.5px; }
+/* On a phone: a small count right of the title (and its Page 1), never a line of its own */
+.tabs-job.count {
+  align-self: center; min-width: 24px; height: 22px; margin: 0 0 0 2px; padding: 0 7px; border-radius: 11px;
+  background: var(--hover); color: var(--ink-2); font-size: 12px; font-weight: 500; line-height: 22px; text-align: center;
 }
 
 /* The line: one a job; on the home page at the bottom right, clear of its header */

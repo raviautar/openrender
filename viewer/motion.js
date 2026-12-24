@@ -16,7 +16,7 @@ import { createProps } from "./motion-props.js";
 import { createSound } from "./motion-sound.js";
 import { layoutOf, momentAt, timeOf, spanOf, windows, placed, anchorOf, soundsOf } from "./motion-time.js";
 import { findEl, placeOf, nameOf, saysOf, readCaptions, resolve, THEME_DEFAULT, LAYERS } from "./motion-ops.js";
-import { setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
+import { setProps, moveOps, toggleKey, newElement, duplicateScene, duplicateElement, copyElements, pasteElements, splitScene, captionOps, freshId, snapFrame, clock, readClock } from "./motion-edit.js";
 import { storeMedia, ACCEPT_PICTURES, ACCEPT_SOUNDS, mimeOf } from "./motion-media.js";
 import { openExport, makePng, saveBlob, safeName } from "./motion-out.js";
 
@@ -537,6 +537,29 @@ export async function startMotion(A, ctx = {}) {
     if (what === "split") split(sel.kind === "scene" ? sel.id : openScene());
     if (sel.kind === "el" && (what === "front" || what === "back")) { const f = findEl(m(), sel.id); edit([{ op: "el.move", el: sel.id, to: what === "front" ? f.list.length : 0 }]); }
   }
+  // ⌘C on a thing: kept here and for other tabs, its words (or what it is) on the system clipboard, so a paste knows
+  // its own copy from words copied elsewhere since. ⌘V (the paste event above) puts it in the scene shown.
+  const CLIP = "oa-motion-clip";
+  function copyThing(id) {
+    const c = copyElements(m(), id), t = thing({ kind: "el", id });
+    const clip = { ...c, at: Date.now(), text: (typeof t?.text === "string" && t.text.trim()) || WORDS[t?.type] || "Thing" };
+    S.clip = clip;
+    const keep = () => { try { localStorage.setItem(CLIP, JSON.stringify(clip)); } catch {} };
+    keep();
+    Promise.resolve(navigator.clipboard?.writeText(clip.text)).catch(() => { clip.text = null; keep(); });
+    toast("Copied");
+  }
+  function readClip() {
+    let ls = null;
+    try { ls = JSON.parse(localStorage.getItem(CLIP) || "null"); } catch {}
+    if (!ls?.items?.length) ls = null;
+    return S.clip && (!ls || ls.at <= S.clip.at) ? S.clip : ls;
+  }
+  function pasteOwn(clip) {
+    const place = (S.sel?.kind === "el" && findEl(m(), S.sel.id)?.place) || openScene();
+    const d = pasteElements(m(), clip, place);
+    if (edit(d.ops)) select({ kind: "el", id: d.id });
+  }
   function split(id) {
     const d = splitScene(m(), id, S.t - placeOf(m(), id).start);
     if (!d) return toast("Put the time somewhere inside the scene first");
@@ -600,7 +623,14 @@ export async function startMotion(A, ctx = {}) {
     root.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
     root.addEventListener("dragleave", (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove("drop"); });
     root.addEventListener("drop", async (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); root.classList.remove("drop"); for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? f.text().then((t) => edit(captionOps(m(), readCaptions(t)))) : bring(f)); });
-    addEventListener("paste", (e) => { if (typingIn(e.target)) return; const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); bring(f); } });
+    addEventListener("paste", (e) => {
+      if (typingIn(e.target)) return;
+      const f = [...(e.clipboardData?.files || [])][0];
+      if (f) { e.preventDefault(); bring(f); return; }
+      // a thing copied here (in this tab or another), unless other words were copied since
+      const own = readClip(), plain = e.clipboardData?.getData("text/plain") || "";
+      if (own && !ro() && (own.text == null || !plain || own.text === plain)) { e.preventDefault(); pasteOwn(own); }
+    });
   }
 
   // ---------- the bar and the keys
@@ -643,6 +673,7 @@ export async function startMotion(A, ctx = {}) {
     if (!S.sel) return;
     if (is.has("delete")) return go(() => act(S.key ? "removeKey" : "remove"));
     if (is.has("duplicate")) return go(() => act("duplicate"));
+    if (is.has("copy") && S.sel.kind === "el") return go(() => copyThing(S.sel.id));
     if (is.has("front")) return go(() => act("front"));
     if (is.has("back")) return go(() => act("back"));
     if (is.has("in") && !e.target.closest?.("button, a")) return go(() => words(S.sel));

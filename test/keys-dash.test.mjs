@@ -45,7 +45,7 @@ test("the frame reads a press as the list does", async () => {
   await dashboard();
   const f = await openFrame('<b data-source="sales" data-field="amount" data-row="0">1</b>');
   await f.send({ sales: ok([{ amount: 1 }]) });
-  const PASSED = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar", "undo", "select", "pencil", "sources", "comment"];
+  const PASSED = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar", "undo", "redo", "select", "pencil", "sources", "comment"];
   const odd = [{ key: "-", code: "Slash", metaKey: true }, { key: "м", code: "KeyV" }, { key: "ы", code: "KeyS" }, { key: "/", code: "Digit7", metaKey: true, shiftKey: true }, { key: "с", code: "KeyC", altKey: true, metaKey: true }];
   for (const p of [...presses.everyPress(), ...odd.map((o) => ({ shiftKey: false, altKey: false, metaKey: false, ctrlKey: false, ...o }))]) {
     const n = f.posted("key").length, is = keys.pressed("data", p), e = pressKey(f.doc, p.key, p, { target: f.doc.body });

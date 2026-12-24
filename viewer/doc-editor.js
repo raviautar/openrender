@@ -1928,6 +1928,15 @@ export function createEditor(root, opts = {}) {
     return out;
   }
 
+  // The selection as Markdown, as a copy gives it (for Ask agent).
+  function selMarkdown(sel = getSel()) {
+    if (!sel || sel.collapsed) return "";
+    const s = trimSel(sel)?.sel || sel, frag = withoutPending(fragment(s));
+    if (!frag.length) return "";
+    const single = frag.length === 1 && (frag[0].type === "p" || (s.a.bid === s.f.bid && isText(frag[0])));
+    return (single ? serializeInline(frag[0].inl || []) : serializeDoc(frag)).trim();
+  }
+
   root.addEventListener("copy", (e) => onCopy(e, false));
   root.addEventListener("cut", (e) => onCopy(e, true));
   function onCopy(e, cut) {
@@ -1998,7 +2007,9 @@ export function createEditor(root, opts = {}) {
     // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
     if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
     if (!md?.length) return;
-    pasteMarkdown(md, sel);
+    // Words that start with a space, pasted right after a word, keep one there ("Fresh rye" + " and spelt")
+    const lead = /^[ \t]/.test(plain) && isText(b) && sel.collapsed && sel.a.off > 0 && /\S/.test(textOf(b).slice(sel.a.off - 1, sel.a.off));
+    pasteMarkdown(md, sel, { lead });
   });
 
   function pasteGrid(b, sel, grid) {
@@ -2015,7 +2026,7 @@ export function createEditor(root, opts = {}) {
   }
 
   // md: Markdown, or the blocks themselves.
-  function pasteMarkdown(md, sel = getSel()) {
+  function pasteMarkdown(md, sel = getSel(), { lead = false } = {}) {
     remember(true);
     // Over a picked chart or diagram: below it, so a paste doesn't take it away.
     const onArt = isArt(byId(sel.a.bid)) && (sel.a.bid === sel.f.bid || (sel.f.off === 0 && !sel.f.cell && indexOf(sel.f.bid) === indexOf(sel.a.bid) + 1));
@@ -2025,6 +2036,7 @@ export function createEditor(root, opts = {}) {
     const list = Array.isArray(md) ? md.map((b) => ({ ...b })) : freshArt(parseDoc(md), E.blocks);
     if (!list.length) return;
     const b = byId(sel.a.bid);
+    if (lead && list[0].type === "p" && !/^\s/.test(list[0].inl?.[0]?.text ?? "")) list[0].inl = [{ text: " " }, ...(list[0].inl || [])];
     if (list.length === 1 && list[0].type === "p" && isText(b)) {
       insertInline(list[0].inl);
       return;
@@ -2373,7 +2385,7 @@ export function createEditor(root, opts = {}) {
     markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
     undo, redo, remember, sealTyping, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
-    selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
+    selectedBlocks, selMarkdown, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
     focus() { root.focus({ preventScroll: true }); if (!restoreSel() && E.blocks[0]) caret(E.blocks[0].id, 0); },
   };
