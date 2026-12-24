@@ -125,6 +125,9 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 body.doc-title-dup .doc-title { display: none; }
 body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child { margin-top: 0; margin-bottom: 10px; }
 body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-size: 34px; line-height: 1.2; letter-spacing: -0.01em; }
+/* Word's Subtitle and Caption, kept from a Word file: a subtitle under the title, a caption over or under its table */
+.blk[data-style="subtitle"] .tx { font-size: 19px; color: var(--ink-2); line-height: 1.4; }
+.blk[data-style="caption"] .tx { font-size: 13.5px; color: var(--muted); font-style: italic; }
 .blk[data-type="h2"] { margin-top: 30px; margin-bottom: 2px; } .blk[data-type="h2"] .tx { font-size: 23px; }
 .blk[data-type="h3"] { margin-top: 20px; } .blk[data-type="h3"] .tx { font-size: 18.5px; font-weight: 600; }
 .blk[data-type="h4"] { margin-top: 14px; } .blk[data-type="h4"] .tx { font-size: 16px; font-weight: 600; }

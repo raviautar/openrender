@@ -20,8 +20,9 @@ const BARS = `<header class="topbar"><div class="title-wrap"></div><button type=
 <div class="subbar"><div class="left"></div><div class="right"><span id="comments-split"><button type="button" id="comments-btn" aria-label="Comment"></button><button type="button" id="comments-more" aria-label="Comment options"></button></span></div></div>
 <main id="stage"></main><div id="toolbar"></div><div class="toasts" role="status"></div><div class="say sr-only" role="status"></div>`;
 
-// md: {tab id: its text}; names: {tab id: its title}; comments: [{id, quote, text, by}]; suggestions as the server has them.
-export async function openPage({ md = { t1: "# One\n" }, names = {}, comments = [], suggestions = [], title = "Plan", readOnly = false } = {}) {
+// md: {tab id: its text}; names: {tab id: its title}; comments: [{id, quote, text, by}]; suggestions as the server has them;
+// word: what a Word file it came in as brought ({headNum}).
+export async function openPage({ md = { t1: "# One\n" }, names = {}, comments = [], suggestions = [], title = "Plan", readOnly = false, word = null } = {}) {
   document._listeners.clear();
   localStorage.removeItem("oa-doc-outline"); localStorage.removeItem("oa-doc-hide-margin"); localStorage.removeItem("oa-doc-tab-x");
   location.hash = "";
@@ -32,7 +33,7 @@ export async function openPage({ md = { t1: "# One\n" }, names = {}, comments = 
     const m = o.method || "GET", u = String(url), b = o.body ? JSON.parse(o.body) : {}, tab = /\/doc\/tabs\/([^/?]+)/.exec(u)?.[1], sg = /suggestions\/([^/]+)\/(accept|reject)/.exec(u);
     if (S.fail && m !== "GET") return { ok: false, status: S.fail, statusText: "no", json: async () => ({ error: "The disk is full" }) };
     if (S.hold) await S.hold;
-    if (/\/doc$/.test(u)) return ok({ tabs: S.tabs.map((t) => ({ ...t })), fonts: {}, wide: false });
+    if (/\/doc$/.test(u)) return ok({ tabs: S.tabs.map((t) => ({ ...t })), fonts: {}, wide: false, ...(word ? { word } : {}) });
     if (/\/doc\/tabs$/.test(u)) { const id = `t${S.tabs.length + 1}`; S.tabs.push({ id, title: b.title || `Tab ${S.tabs.length + 1}`, headings: [] }); S.md[id] = ""; return ok({ tab: id, title: S.tabs.at(-1).title }); }
     if (tab && m === "GET") return ok({ tab, markdown: S.md[tab], hash: hashText(S.md[tab]) });
     if (tab && m === "PUT") { S.md[tab] = b.markdown; return ok({ hash: hashText(b.markdown) }); }

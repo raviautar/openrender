@@ -229,6 +229,7 @@ export function createEditor(root, opts = {}) {
     const ind = b.indent || 0;
     if (ind) el.style.setProperty("--ind", ind);
     const a = b.attrs || {};
+    if (a.style && b.type === "p") el.dataset.style = a.style;  // Word's Subtitle or Caption (doc.css)
     const deco = E.decos.get(b.id);
     if (deco?.blockCls) el.classList.add(...deco.blockCls.split(" "));
     const txStyle = [a.align ? `text-align:${a.align}` : "", a.spacing ? `line-height:${(1.55 * a.spacing).toFixed(2)}` : ""].filter(Boolean).join(";");
@@ -270,7 +271,7 @@ export function createEditor(root, opts = {}) {
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
         break;
       }
-      case "divider": el.contentEditable = "false"; el.innerHTML = b.page ? '<hr class="pagebreak"><span class="pb-label">New page</span>' : "<hr>"; break;
+      case "divider": el.contentEditable = "false"; el.innerHTML = b.page ? `<hr class="pagebreak"><span class="pb-label">${b.section ? "New section in Word (its pages and header come back there)" : "New page"}</span>` : "<hr>"; break;
       case "pending":
         // A part still to come. Other code finds it by .doc-pending and data-intent. (Reading only, doc.css hides the x.)
         el.contentEditable = "false";

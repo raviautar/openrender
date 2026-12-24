@@ -212,7 +212,25 @@ export async function startDoc(A, ctx) {
 
   // ---------- a wide page: kept with the doc, so it is wide for everyone and in print
 
-  const applyWide = () => document.body.classList.toggle("doc-wide", !!D.info.wide);
+  const applyWide = () => { document.body.classList.toggle("doc-wide", !!D.info.wide); applyHeadNum(); };
+  // A doc that came in from a Word file whose headings were numbered shows them numbered the same ("%1.%2" a level), as
+  // its Word file will have them again (lib/docx.mjs).
+  function applyHeadNum() {
+    const f = Array.isArray(D.info.word?.headNum) ? D.info.word.headNum.slice(0, 6) : [];
+    let el = document.getElementById("doc-head-num");
+    if (!f.some(Boolean)) { el?.remove(); return; }
+    if (!el) { el = document.createElement("style"); el.id = "doc-head-num"; document.head.append(el); }
+    const q = (t) => JSON.stringify(t);
+    const content = (t) => t.split(/(%[1-6])/).filter(Boolean).map((p) => (/^%[1-6]$/.test(p) ? `counter(dh${p[1]})` : q(p))).join(" ");
+    let css = `.doc-blocks { counter-reset: dh1 dh2 dh3 dh4 dh5 dh6; }\n`;
+    f.forEach((t, k) => {
+      if (!t) return;
+      const lower = [2, 3, 4, 5, 6].filter((n) => n > k + 1).map((n) => `dh${n}`).join(" ");
+      css += `.doc-blocks .blk[data-type="h${k + 1}"] { counter-increment: dh${k + 1};${lower ? ` counter-reset: ${lower};` : ""} }\n`;
+      css += `.doc-blocks .blk[data-type="h${k + 1}"] > .tx:not(.empty)::before { content: ${content(t)} " "; color: var(--muted); font-weight: 500; user-select: none; }\n`;
+    });
+    el.textContent = css;
+  }
   applyWide();
   async function setWide(wide) {
     if (A.readOnly) { toast("Read-only. Duplicate to edit."); return; }

@@ -200,9 +200,11 @@ test("what can't come along is said in a sentence each: header and footer, track
   });
   const d = readDocx(buf);
   assert.equal(serializeDoc(d.blocks).trim(), "Kept and added\n\n$a+b$");
+  // (Its header and footer, and its tracked changes, are said by whoever brings it in: kept and given back, or
+  // suggestions; lib/docx-in.mjs bring and into, test/docx-word-keep.test.mjs.)
+  assert.ok(d.headFoot);
+  assert.equal(d.counts.tracked, 2);
   assert.deepEqual(d.notes, [
-    "Its header and footer aren't in the doc: a doc has none.",
-    "Its tracked changes came in as they stand: what was added is in, what was taken out isn't.",
     "A chart didn't come in: in Word, copy it as a picture first.",
     "Pictures in a format a browser can't show (EMF) didn't come in.",
   ]);
