@@ -122,7 +122,8 @@ export function bulletLevel(text, at, by) {
 
 // Link (⌘K) on a slide's text: the text as a whole links to href (its words inside <a href>), or the link it is, or
 // holds all its words in, goes there instead; an empty href takes the link off again, its words kept.
-export function linkWords(text, at, href) {
+// plain: the words keep their look (a link to another artboard, as a prototype's: no blue, no underline).
+export function linkWords(text, at, href, { plain = false } = {}) {
   const n = B.nodeAt(B.parse(text), at);
   if (!n) throw new B.ChangeError("that element isn't there any more");
   const q = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -133,7 +134,48 @@ export function linkWords(text, at, href) {
   if (a && a.node === n) return { edits: [{ op: "replace", path: at, html: inner(n) }], select: at.slice(0, -1) };
   if (a) return { edits: [{ op: "replace", path: at, html: text.slice(n.start, n.openEnd) + inner(a.node) + text.slice(n.innerEnd ?? n.end, n.end) }], select: at };
   if (!href) return { edits: [], select: at };
-  return { edits: [{ op: "replace", path: at, html: `${text.slice(n.start, n.openEnd)}<a href="${q(href)}">${inner(n)}</a>${text.slice(n.innerEnd ?? n.end, n.end)}` }], select: at };
+  return { edits: [{ op: "replace", path: at, html: `${text.slice(n.start, n.openEnd)}<a href="${q(href)}"${plain ? PLAIN : ""}>${inner(n)}</a>${text.slice(n.innerEnd ?? n.end, n.end)}` }], select: at };
+}
+const PLAIN = ' style="color: inherit; text-decoration: none"';
+
+// A box, a picture or a group as a link as a whole: inside an <a> (href ""): out of the one it is in). The element keeps
+// its place: an <a> around it has no box of its own, so one placed by position stays where it is.
+export function linkWhole(text, at, href, { plain = true } = {}) {
+  const root = B.parse(text), n = B.nodeAt(root, at);
+  if (!n) throw new B.ChangeError("that element isn't there any more");
+  const q = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const up = at.length > 1 ? B.nodeAt(root, at.slice(0, -1)) : null;
+  if (n.tag === "a") return href ? { edits: [{ path: at, tag: "a", attrs: { href } }], select: at } : { edits: [{ op: "replace", path: at, html: text.slice(n.openEnd, n.innerEnd ?? n.end) }], select: at };
+  if (up?.tag === "a" && B.kids(up).length === 1) {
+    const p = at.slice(0, -1);
+    return href ? { edits: [{ path: p, tag: "a", attrs: { href } }], select: at } : { edits: [{ op: "replace", path: p, html: text.slice(n.start, n.end) }], select: p };
+  }
+  if (!href) return { edits: [], select: at };
+  return { edits: [{ op: "replace", path: at, html: `<a href="${q(href)}"${plain ? PLAIN : ""}>${text.slice(n.start, n.end)}</a>` }], select: at.concat(0) };
+}
+
+// The colours an artboard's elements are given in their style (#hex, rgb(), hsl()), most used first: [{colour, n}], the
+// colour as written the first time (#E4E7EE and #e4e7ee are one colour; #fff and #ffffff are too).
+const COLOUR = /#[0-9a-f]{8}\b|#[0-9a-f]{6}\b|#[0-9a-f]{3,4}\b|\b(?:rgba?|hsla?)\([^()]*\)/gi;
+const sameColour = (c) => { const h = c.toLowerCase().replace(/\s+/g, ""); return /^#[0-9a-f]{3,4}$/.test(h) ? "#" + [...h.slice(1)].map((x) => x + x).join("") : h; };
+function eachStyled(text, fn) {
+  const root = B.parse(text);
+  const walk = (n, path) => B.kids(n).forEach((k, i) => { const p = path.concat(i), st = B.attrOf(k, "style"); if (st) fn(k, p, st); walk(k, p); });
+  walk(B.bodyOf(root), []);
+}
+export function coloursOf(text) {
+  const seen = new Map();
+  eachStyled(text, (n, p, st) => { for (const m of st.match(COLOUR) || []) { const k = sameColour(m), o = seen.get(k); if (o) o.n++; else seen.set(k, { colour: m, n: 1 }); } });
+  return [...seen.values()].sort((a, b) => b.n - a.n);
+}
+// One colour for another in every element's style, as one change of the file: {edits, select: undefined}.
+export function recolour(text, from, to) {
+  const want = sameColour(from), edits = [];
+  eachStyled(text, (n, path, st) => {
+    const next = st.replace(COLOUR, (m) => (sameColour(m) === want ? to : m));
+    if (next !== st) edits.push({ path, tag: n.tag, attrs: { style: next } });
+  });
+  return { edits };
 }
 
 // An element's html with its style patched ({prop: value, or null to take it out}).
@@ -309,16 +351,43 @@ export function elementEdits(text, path, action, arg = {}) {
   switch (action) {
     case "delete": return { edits: [{ op: "remove", path: emptiedUp(root, path) }], select: null };
     case "duplicate": {
-      // Placed by position (a slide's picture or box), with arg.offset: the copy that much down and to the right, so it
-      // shows as a copy rather than hiding on the one it came from.
-      let html = outer;
-      const off = Number(arg.offset) || 0, px = (v) => (/^-?\d+(?:\.\d+)?px$/.test(String(v ?? "").trim()) ? parseFloat(v) : null);
-      if (off && /^(absolute|fixed)$/i.test(st.position || "") && px(st.left) != null && px(st.top) != null) {
-        const open = text.slice(n.start, n.openEnd).replace(/(\sstyle\s*=\s*")([^"]*)"/i, (m, a, css) => `${a}${css
-          .replace(/(^|;)\s*left\s*:[^;]*/i, `$1 left: ${px(st.left) + off}px`).replace(/(^|;)\s*top\s*:[^;]*/i, `$1 top: ${px(st.top) + off}px`).replace(/^ /, "")}"`);
-        html = open + text.slice(n.openEnd, n.end);
+      // Placed by position (a slide's picture or box, a design's card), the copy shows as a copy rather than hiding on the
+      // one it came from: arg.offset, that much down and to the right (a slide); arg.beside, that gap to its right, or
+      // below when the board (arg.room: [w, h]) has no room there (a design, as FigJam and Miro). On the copy again
+      // (arg.last: what the one before placed): the same step, or the one he gave the copy by moving it (Figma's ⌘D); a
+      // step to the right that leaves the board goes on in a row under it, from where the row began (cards in a grid).
+      // placed: {at, step, rowLeft}, for the next ⌘D.
+      let html = outer, placed = null;
+      const px = (v) => (/^-?\d+(?:\.\d+)?px$/.test(String(v ?? "").trim()) ? parseFloat(v) : null);
+      const L = px(st.left), Tp = px(st.top), W = px(st.width) ?? 0, H = px(st.height) ?? 0, [rw, rh] = arg.room || [Infinity, Infinity];
+      let dx = 0, dy = 0, step = null, rowLeft = L;
+      if (/^(absolute|fixed)$/i.test(st.position || "") && L != null && Tp != null) {
+        const last = arg.last;
+        if (last) {
+          const moved = L !== last.at.left || Tp !== last.at.top;
+          step = moved ? { dx: L - last.from.left, dy: Tp - last.from.top } : last.step;
+          rowLeft = moved ? L : last.rowLeft;
+          if (!step.dx && !step.dy) step = null;
+        }
+        if (arg.to) { dx = Math.round(arg.to.left - L); dy = Math.round(arg.to.top - Tp); step = { dx, dy }; }      // ⌥-drag: where it was let go
+        else if (step) {
+          ({ dx, dy } = step);
+          if (dx > 0 && !dy && L + dx + W > rw) { dy = H + Math.max(0, dx - W); dx = rowLeft - L; }
+        } else if (arg.beside != null) {
+          const gap = Number(arg.beside) || 16;
+          if (L + 2 * W + gap <= rw) dx = W + gap;
+          else if (Tp + 2 * H + gap <= rh) dy = H + gap;
+          else dx = dy = gap;
+          step = { dx, dy };
+        } else dx = dy = Number(arg.offset) || 0;
       }
-      return { edits: [{ op: "insert", parent, index: i + 1, html }], select: parent.concat(i + 1) };
+      if (dx || dy) {
+        const open = text.slice(n.start, n.openEnd).replace(/(\sstyle\s*=\s*")([^"]*)"/i, (m, a, css) => `${a}${css
+          .replace(/(^|;)\s*left\s*:[^;]*/i, `$1 left: ${L + dx}px`).replace(/(^|;)\s*top\s*:[^;]*/i, `$1 top: ${Tp + dy}px`).replace(/^ /, "")}"`);
+        html = open + text.slice(n.openEnd, n.end);
+        placed = { from: { left: L, top: Tp }, at: { left: L + dx, top: Tp + dy }, step: step || { dx, dy }, rowLeft: rowLeft ?? L };
+      }
+      return { edits: [{ op: "insert", parent, index: i + 1, html }], select: parent.concat(i + 1), placed };
     }
     case "group": return { edits: [{ op: "replace", path, html: `<div>${outer}</div>` }], select: path };
     case "wrapFlex": return { edits: [{ op: "replace", path, html: `<div style="display: flex; gap: 8px; align-items: flex-start">${outer}</div>` }], select: path };

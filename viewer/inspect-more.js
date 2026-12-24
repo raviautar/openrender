@@ -78,8 +78,11 @@ export function initInspectMore(X) {
   }
 
   // The cells a change goes to when a row or a column is selected.
-  function targets() {
+  // What a change from the bar goes to: a table's row or column; several picked (Shift-click, a box drawn): a look (a
+  // fill, a colour, a size, a lock) goes to all of them as one step, as in Figma, the words only to the one typed in.
+  function targets(patch = null) {
     const t = M.table, s = I.tableSel;
+    if ((!t || !s) && I.also?.length && patch && patch.text == null) return [{ run: I.run, src: I.src, tag: I.info?.tag }, ...I.also.filter((o) => o.src).map((o) => ({ run: o.run, src: o.src }))];
     if (!t || !s) return null;
     const cells = s.kind === "col" ? t.rows.map((row) => row.cells[s.i]).filter(Boolean) : (t.rows[s.i]?.cells || []);
     return cells.map((c) => ({ run: c.path, src: M.srcOf.get(key(c.path)), tag: c.tag })).filter((c) => c.src);
@@ -366,7 +369,12 @@ export function initInspectMore(X) {
   const saidGone = (n) => toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}, out of sight`, { action: undoOnly() });
 
   // On a slide a copy placed by position goes a little down and to the right of its original, as in Keynote.
-  const dupArg = () => (D.kind === "slides" ? { offset: 40 } : {});
+  // ⌘D on a design: beside it, and on the copy again the same step (M.dup: the copy, and where the one it came from was).
+  const dupArg = () => {
+    if (D.kind === "slides") return { offset: 40 };
+    const b = board(), room = b ? [b.w, b.h] : undefined, last = M.dup;
+    return last && last.file === I.file && key(last.path) === key(I.src) ? { last: last.placed, beside: 16, room } : { beside: 16, room };
+  };
   async function run(action, label, arg = {}) {
     if (!guard()) return;
     const src = I.src, away = action === "delete" && ![I.info?.rect, ...(I.also || []).map((o) => o.rect)].some(onScreen);
@@ -387,7 +395,10 @@ export function initInspectMore(X) {
       return;
     }
     if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("Select something inside it first"); return; }
-    const res = await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
+    let made = null;
+    const file = I.file;
+    const res = await X.commitEdits(file, (text) => { const r = T.elementEdits(text, src, action, arg); made = r; return r; }, label);
+    if (action === "duplicate") M.dup = res && !res.same && made?.placed ? { file, path: made.select, placed: made.placed } : null;
     if (res && !res.same && away) saidGone(1);
   }
 
@@ -790,7 +801,7 @@ export function initInspectMore(X) {
   function startDrag(e, w0) {
     const file = I.file, run = I.run, src = I.src, info = I.info, r = info.rect;
     const abs = absolute();
-    let sib = M.sib, moved = false, last = null, slot = null, busy = false, again = null;
+    let sib = M.sib, moved = false, last = null, slot = null, busy = false, again = null, copy = false;
     if (!sib) X.ask(file, "siblings", { path: run }).then((s) => { sib = s; });
     const from = run[run.length - 1];
     const parentBox = () => { const p = sib.parent; return { x: p.rect.x + p.border[1] + p.padding[3], y: p.rect.y + p.border[0] + p.padding[0], w: p.rect.w - p.padding[1] - p.padding[3] - p.border[1] * 2, h: p.rect.h - p.padding[0] - p.padding[2] - p.border[0] * 2 }; };
@@ -811,10 +822,14 @@ export function initInspectMore(X) {
         if (!sib) return;
         if (!moved) { moved = true; I.dragging = true; }
         if (abs) {
+          // ⌥ held when let go: a copy goes there and this one stays (Figma); ⇧: in a straight line; ⌘: no snapping.
+          copy = ev.altKey && !!src;
+          if (ev.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
           const l0 = Number.isFinite(parseFloat(info.cs.left)) ? parseFloat(info.cs.left) : r.x - parentBox().x;
           const t0 = Number.isFinite(parseFloat(info.cs.top)) ? parseFloat(info.cs.top) : r.y - parentBox().y;
           const others = sib.kids.filter((_, i) => i !== sib.index).map((k) => k.rect).concat([parentBox()]);
-          const s = ev.altKey || !guidesOn() ? { dx: 0, dy: 0, guides: [] } : snapOf({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, others, 6 / D.z);
+          const s = ev.metaKey || ev.ctrlKey || !guidesOn() ? { dx: 0, dy: 0, guides: [] } : snapOf({ x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, others, 6 / D.z);
+          if (ev.shiftKey) { if (dx) s.dy = 0; else s.dx = 0; }
           dx += s.dx; dy += s.dy;
           M.guides = s.guides;
           last = { left: Math.round(l0 + dx) + "px", top: Math.round(t0 + dy) + "px" };
@@ -850,6 +865,16 @@ export function initInspectMore(X) {
         I.dragging = false;
         M.guides = []; M.line = null; M.ghost = null;
         if (!wasMoved) { X.draw(); return; }
+        if (abs && last && copy) {
+          // back where it was, and a copy where it was let go (⌘D after it takes the same step again)
+          X.ask(file, "apply", { path: run, change: { style: { left: info.cs.left, top: info.cs.top } } }).then(async () => {
+            let made = null;
+            const res = await X.commitEdits(file, (text) => { made = T.elementEdits(text, src, "duplicate", { to: { left: parseFloat(last.left), top: parseFloat(last.top) } }); return made; }, "Duplicate");
+            M.dup = res && !res.same && made?.placed ? { file, path: made.select, placed: made.placed } : null;
+            if (!res) X.reselect();
+          });
+          return;
+        }
         if (abs) { if (last) X.commit({ style: last }, "Move"); else X.draw(); return; }
         X.draw();
         if (slot != null && slot !== from) {
