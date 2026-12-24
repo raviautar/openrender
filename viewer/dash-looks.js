@@ -190,6 +190,7 @@ html.oa-pencil .oa-edit span[data-draw],html.oa-pencil .oa-edit b[data-draw],htm
 .oa-bar[hidden],.oa-sel[hidden]{display:none}
 .oa-bar button{display:inline-flex;align-items:center;gap:6px;height:28px;min-width:28px;justify-content:center;padding:0 7px;border:0;border-radius:7px;background:none;color:inherit;font:inherit;cursor:pointer}
 .oa-bar button:hover{background:rgba(61,109,242,.1)}
+.oa-bar .oa-said{padding:0 8px;font-size:12px;opacity:.75;white-space:nowrap}
 .oa-pin{position:absolute;z-index:2147482990;width:24px;height:24px;display:grid;place-items:center;border-radius:12px 12px 12px 3px;border:0;background:var(--oa-accent);color:#fff;box-shadow:0 2px 8px rgba(21,32,56,.25);cursor:pointer;padding:0}
 .oa-pin.agent{background:#7b61ff}
 .oa-pin.asks{box-shadow:0 0 0 2px #fff,0 0 0 4px #7b61ff}

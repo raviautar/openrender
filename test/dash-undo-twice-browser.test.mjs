@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { journey, skip } from "./journey-kit.mjs";
 
-test("a dashboard: two edits with the pencil, two Undos and two Redos by keys, each one step", { skip, timeout: 120000 }, async () => {
+test("a dashboard: two edits with the pencil, two Undos and two Redos by keys, each one step; the pencil on words drawn from the numbers says so", { skip, timeout: 120000 }, async () => {
   await journey(async (J) => {
     const made = await J.reimport("buns.csv", Buffer.from("Bun,Count\nCurrant,4\nCinnamon,6\n"), "Sweet buns");
     const a = await J.call(`/api/artifacts/${made.body.id}/turn-into`, { to: "data" });
@@ -39,5 +39,13 @@ test("a dashboard: two edits with the pencil, two Undos and two Redos by keys, e
     await J.wait(800);
     await J.key("meta+shift+z");
     await J.server(heading, (h) => h === "Sweet buns today and tomorrow", "⇧⌘Z again puts back the second");
+
+    // the pencil on the sentence the page writes from the numbers: the bar says typing won't change it, and offers the agent
+    if ((await J.run(`document.querySelector('button[aria-label="Edit words"]').getAttribute("aria-pressed")`)) !== "true") await J.click(`document.querySelector('button[aria-label="Edit words"]')`, "the pencil");
+    await J.wait(1500);
+    await J.clickAt(await onPage(`document.querySelector("#lede[data-draw], #lede [data-draw]")`));
+    await J.wait(500);
+    await J.server(async () => !!(await J.frameSpot(`[...document.querySelectorAll(".oa-bar:not([hidden]) .oa-said")].find((x) => x.textContent === "These words follow the numbers")`)), (v) => v, "the bar says these words follow the numbers");
+    assert.ok(await J.frameSpot(`document.querySelector(".oa-bar:not([hidden]) button[data-a=ask]")`), "and offers Ask agent");
   });
 });
