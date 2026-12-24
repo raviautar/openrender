@@ -402,8 +402,11 @@
     if (e.metaKey || e.ctrlKey || e.isComposing || (e.altKey && e.key.length !== 1)) return false;
     return e.key.length === 1 || !!TYPED[e.key];
   }
+  // The page is about to open words for typing here (a double-click on a design's text): keys that reach the board
+  // before that are kept, as on a slide, and typed in once it is open (expect).
+  var expectUntil = 0;
   document.addEventListener("keydown", function (e) {
-    if (!document.body || !document.body.classList.contains("slide")) return;
+    if (!document.body || !(document.body.classList.contains("slide") || nowAbs() < expectUntil)) return;
     if (editing) {
       // Typing has just started (or keys are still held): this key waits its turn with the others.
       if (!held.length && nowAbs() > settleUntil) return;
@@ -432,7 +435,24 @@
     s.addRange(c);
     return true;
   }
+  // The word a caret is in or next to (letters and digits, not the spaces around), as a range; null on none.
+  function wordAt(c) {
+    var n = c.startContainer, at = c.startOffset;
+    if (!n || n.nodeType !== 3 || typeof Intl === "undefined" || !Intl.Segmenter) return null;
+    var text = n.data, segs = new Intl.Segmenter(undefined, { granularity: "word" }).segment(text), hit = null;
+    for (var seg of segs) {
+      var a = seg.index, b = a + seg.segment.length;
+      if (!seg.isWordLike) continue;
+      if (at >= a && at <= b) { hit = [a, b]; if (at < b) break; }
+    }
+    if (!hit) return null;
+    var r = document.createRange();
+    r.setStart(n, hit[0]);
+    r.setEnd(n, hit[1]);
+    return r;
+  }
   function edit(path, initial, point, since, end) {
+    expectUntil = 0;
     // Tab moves on here at once and the page asks for each of those cells after: an ask for one of them is
     // answered (the typing stays where it is now); the words and the caret are left be.
     var at = tabbed.indexOf(String(path));
@@ -451,10 +471,10 @@
     try {
       var r = document.createRange();
       r.selectNodeContents(el);
-      // A double-click: the caret where it was clicked, inside the words.
+      // A double-click: the word there picked, as a double-click does in any text (else the caret there).
       if (point && document.caretRangeFromPoint) {
         var c = document.caretRangeFromPoint(point.x, point.y);
-        if (c && el.contains(c.startContainer)) { c.collapse(true); r = c; }
+        if (c && el.contains(c.startContainer)) { c.collapse(true); r = wordAt(c) || c; }
       }
       // Tab to a text on a slide: its words stay, the caret after them.
       if (end) r.collapse(false);
@@ -574,8 +594,23 @@
         else if (k === "Delete") document.execCommand("forwardDelete");
         else if (k === "SelectAll") document.execCommand("selectAll");
         else if (k === "ArrowLeft" || k === "ArrowRight" || k === "Home" || k === "End") {
-          var s = getSelection();
-          if (s.modify) s.modify("move", k === "ArrowLeft" || k === "Home" ? "backward" : "forward", k.indexOf("Arrow") === 0 ? "character" : "lineboundary");
+          var s = getSelection(), back = k === "ArrowLeft" || k === "Home";
+          // Words picked: an arrow puts the caret at that end of them, as in any text (Home and End go on to the line's).
+          if (s.rangeCount && !s.isCollapsed) {
+            var pr = s.getRangeAt(0);
+            pr.collapse(back);
+            s.removeAllRanges();
+            s.addRange(pr);
+            if (k.indexOf("Arrow") !== 0 && s.modify) s.modify("move", back ? "backward" : "forward", "lineboundary");
+          } else if (s.modify) s.modify("move", back ? "backward" : "forward", k.indexOf("Arrow") === 0 ? "character" : "lineboundary");
+          // Never out of the words being typed (the next paragraph would get the next letters).
+          if (editing && s.rangeCount && !editing.el.contains(s.getRangeAt(0).startContainer)) {
+            var er = document.createRange();
+            er.selectNodeContents(editing.el);
+            er.collapse(back);
+            s.removeAllRanges();
+            s.addRange(er);
+          }
         } else document.execCommand("insertText", false, k);
       } catch (e) {}
     }
@@ -792,6 +827,7 @@
         case "words": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? words(el, 48) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
         case "edit": softKeys = !!m.keepFocus; out = edit(m.path, m.initial, m.at, m.since, m.end); break;
+        case "expect": expectUntil = nowAbs() + 2000; out = true; break;
         case "type": {
           var keys = m.keys || [], t = m.t != null ? m.t : nowAbs();
           if (editing) for (var ki = 0; ki < keys.length; ki++) hold(keys[ki], t);

@@ -1051,7 +1051,14 @@ export function initEdit(D) {
       return;
     }
     // Double-click inside a board selects the element under the pointer (inspect.js); on its edge it opens it.
-    if (hit?.content && D.inside) { setSel([]); D.inside.enter(hit.content, w); return; }
+    // On words, they open for typing with the word there picked (keys typed meanwhile go in); elsewhere it selects.
+    if (hit?.content && D.inside) {
+      setSel([]);
+      const file = hit.content, since = performance.timeOrigin + e.timeStamp;
+      if (D.readOnly) { D.inside.enter(file, w); return; }
+      D.inside.editAt(file, w, since).then((ok) => { if (!ok && !D.inside.state?.editing) D.inside.enter(file, w); }).catch(() => {});
+      return;
+    }
     const file = hit?.content || (hit?.key && keyName(hit.key));
     if (file) D.openFocus(file);
   });

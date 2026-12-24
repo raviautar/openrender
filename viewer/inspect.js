@@ -933,7 +933,8 @@ export function initInspect(D, { readOnly = false } = {}) {
     // A phone's keyboard raised for this by a tap (pinch.js) stays with the page's catcher until the board's words
     // take the focus: focusing the frame itself first would drop it.
     const touch = touchKeyboard.holding();
-    if (!touch) try { it.frame.focus(); } catch {}
+    // (keys that reach the board before it has the words open are kept there: dc-shim.js expect)
+    if (!touch) { D.frameWindow(I.file)?.postMessage({ source: "oa-host", type: "expect" }, "*"); try { it.frame.focus(); } catch {} }
     // (typed by a phone's keyboard, which is the page's: a tap in the words goes to the page, which moves the caret)
     else it.el.classList.add("inspect-softkeys");
     draw();
@@ -958,7 +959,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // A key that reached the page while an element is being typed in (the board did not have the keyboard yet):
   // typed in the element after what it has. True when it was taken.
   function takeKey(e) {
-    if (!I.editing) return false;
+    if (!I.editing && !opening) return false;
     const mod = e.metaKey || e.ctrlKey;
     let k = null;
     if (mod && !e.altKey && e.key.toLowerCase() === "a") k = "SelectAll";
@@ -967,22 +968,27 @@ export function initInspect(D, { readOnly = false } = {}) {
     else if (e.key.length === 1 || ["Backspace", "Delete", "Enter", "Escape", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) k = e.key;
     if (!k) return false;
     e.preventDefault();
-    D.frameWindow(I.file)?.postMessage({ source: "oa-host", type: "type", keys: [k], t: performance.timeOrigin + e.timeStamp }, "*");
+    D.frameWindow(opening && !I.editing ? opening.file : I.file)?.postMessage({ source: "oa-host", type: "type", keys: [k], t: performance.timeOrigin + e.timeStamp }, "*");
     return true;
   }
 
   // A double-click at a point of a board (w: world): the element there selected, and its words typed in with the
   // caret where it was clicked. A table cell the same.
-  async function editAt(file, w) {
+  // since: when the double-click was; keys typed while the element is still being found go into it (opening).
+  let opening = null;      // {file, since} while a double-click's words are on their way to being typed in
+  async function editAt(file, w, since = null) {
     const b = D.canvas.boards[file];
     if (!b || readOnly || b.locked) return false;
-    const x = w.x - b.x, y = w.y - b.y;
-    const run = await ask(file, "hit", { x, y });
-    if (!run) return false;
-    if (!(I.active && I.file === file && pathKey(run) === pathKey(I.run))) await select(file, run);
-    if (!I.active || I.file !== file || I.editing || !textual()) return false;
-    editText({ at: { x, y } });
-    return true;
+    const mine = since != null ? (opening = { file, since }) : null;
+    try {
+      const x = w.x - b.x, y = w.y - b.y;
+      const run = await ask(file, "hit", { x, y });
+      if (!run) return false;
+      if (!(I.active && I.file === file && pathKey(run) === pathKey(I.run))) await select(file, run);
+      if (!I.active || I.file !== file || I.editing || !textual()) return false;
+      editText({ at: { x, y } }, since ?? undefined);
+      return true;
+    } finally { if (opening === mine) opening = null; }
   }
 
   // The board stopped typing in an element. Each one is taken in turn, written to the element it came from (the
