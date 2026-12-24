@@ -63,3 +63,7 @@ test("a text's number is read in its own workbook's language, whatever another o
     assert.equal(calc(sheet([[t]], then), f), want, `${f} on ${t} in ${then} after ${first}`);
   }
 });
+
+table("an empty cell is day 0 of January 1900, as in Excel, so it is in no December", [[null, DAY], [null, d(2026, 1, 5)]], [
+  ["=MONTH(A1)", 1], ["=YEAR(A1)", 1900], ["=DAY(A1)", 0], ["=SUMPRODUCT(--(MONTH(A1:B2)=12))", 1], ["=TEXT(A1,\"mmmm\")", "January"], ["=TEXT(A1,\"yyyy-mm-dd\")", "1900-01-00"], ["=HOUR(A1)", 0], ["=TEXT(0.75,\"hh:mm\")", "18:00"],
+]);

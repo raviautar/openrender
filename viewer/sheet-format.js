@@ -29,6 +29,9 @@ export function fromSerial(n) {
     H: Math.floor(secs / 3600), M: Math.floor((secs % 3600) / 60), S: secs % 60,
   };
 }
+// The same for what a person reads: day 0, which an empty cell is, is the day before 1 January 1900, as in Excel, so the
+// month of an empty cell is not a December.
+export function dayParts(n) { const t = fromSerial(n); return n >= 0 && n < 1 ? { ...t, y: 1900, m: 1, d: 0 } : t; }
 
 // Today in a time zone, as {y, m, d, H, M, S}.
 export function nowIn(timeZone, at = Date.now()) {
@@ -297,7 +300,7 @@ function datePart(n, s, lang) {
   // with parts of a second in the format it counts those, else whole seconds
   const per = Math.pow(10, (tokens.find((x) => x.k?.startsWith("."))?.k.length || 1) - 1);
   const units = Math.round(n * 86400 * per), secs = Math.floor(units / per);
-  const t = fromSerial(per > 1 ? secs / 86400 : n);
+  const t = dayParts(per > 1 ? secs / 86400 : n);
   for (const tk of tokens) {
     if (tk.lit != null) { out.push(tk.lit); continue; }
     const k = tk.k, lk = k.toLowerCase();

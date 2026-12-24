@@ -3,7 +3,7 @@
 //
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
-import { formatValue, toSerial, fromSerial, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
+import { formatValue, toSerial, fromSerial, dayParts, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
 import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
@@ -301,7 +301,7 @@ def("WEEKDAY", "date, [type]", "The day of the week: 1 (Sunday) to 7 by default.
 def("EDATE", "start_date, months", "The date that many months later, or earlier with a minus.", lift(([s, m], X) => { const a0 = toNum(s, X.locale), k = toNum(m); return firstErr(a0, k, day(a0)) || day(addMonths(a0, Math.trunc(k))); }, 2));
 def("EOMONTH", "start_date, months", "The last day of the month that many months later. 0 is this month.", lift(([s, m], X) => {
   const a0 = toNum(s, X.locale), k = toNum(m); if (firstErr(a0, k, day(a0))) return firstErr(a0, k, day(a0));
-  const t = fromSerial(a0);
+  const t = dayParts(a0);
   const total = t.y * 12 + (t.m - 1) + Math.trunc(k);
   const y = Math.floor(total / 12), mo = total % 12 + 1;
   return day(toSerial(y, mo, new Date(Date.UTC(y, mo, 0)).getUTCDate()));

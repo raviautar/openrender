@@ -18,7 +18,7 @@
 //   {shows: "date" | "time" | "datetime" | "percent" | "currency" | [argument numbers]} how a result without a format of
 //   its own looks: as such, or as those arguments do; {wide: true} takes ranges whole, so an Excel file doesn't mark it
 
-import { formatValue, parseInput, textNumber, readingAs, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, textNumber, readingAs, toSerial, fromSerial, dayParts, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -282,9 +282,9 @@ export function matchAll(pairs, r, c) { return pairs.every(([arr, test]) => test
 
 // a day the sheet has (0 to the end of the year 9999), or #NUM!
 export const day = (n) => (n >= 0 && n < MAX_SERIAL ? n : E.NUM);
-export function dateArgs(v, X) { const n = toNum(v, X.locale); if (isErr(n)) return n; return isErr(day(n)) ? E.NUM : fromSerial(n); }
+export function dateArgs(v, X) { const n = toNum(v, X.locale); if (isErr(n)) return n; return isErr(day(n)) ? E.NUM : dayParts(n); }
 export function addMonths(serial, months) {
-  const t = fromSerial(serial);
+  const t = dayParts(serial);
   const total = t.y * 12 + (t.m - 1) + months;
   const y = Math.floor(total / 12), m = total % 12 + 1;
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
