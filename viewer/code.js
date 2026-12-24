@@ -129,7 +129,7 @@ export async function startCode(A, ctx = {}) {
     if (!nav) return;
     const go = (id, text, tip) => `<a class="cv-file" href="/a/${encodeURIComponent(id)}" data-tip="${esc(tip)}">${esc(text)}</a>`;
     const list = kind() === "html" ? (S.c.files || []).map((f) => f.id ? go(f.id, f.name, `Open ${f.name}`) : `<span class="cv-file missing" data-tip="${esc(`No code file titled ${f.name} in this folder`)}">${esc(f.name)}</span>`)
-      : (S.c.pages || []).map((p) => go(p.id, `In ${p.title}`, `The page that loads this file`).replace("cv-file", "cv-file in"));
+      : [...(S.c.pages || []).map((p) => go(p.id, `In ${p.title}`, `The page that loads this file`).replace("cv-file", "cv-file in")), ...(S.sibs || []).map((f) => go(f.id, f.name, `Open ${f.name}`))];
     nav.innerHTML = list.join("");
     nav.hidden = !list.length;
   }
@@ -780,11 +780,13 @@ export async function startCode(A, ctx = {}) {
       if (version) return [];
       const out = new Map();
       for (const f of S.c.files || []) if (f.id) out.set(f.id, f.name);
+      const sibs = new Map();
       for (const p of S.c.pages || []) {
         out.set(p.id, p.title);
-        try { for (const f of (await req("GET", `/api/artifacts/${enc(p.id)}/code`)).files || []) if (f.id) out.set(f.id, f.name); } catch {}
+        try { for (const f of (await req("GET", `/api/artifacts/${enc(p.id)}/code`)).files || []) if (f.id) { out.set(f.id, f.name); if (f.id !== A.id) sibs.set(f.id, f.name); } } catch {}
       }
       out.delete(A.id);
+      if (sibs.size) { S.sibs = [...sibs].map(([id, name]) => ({ id, name })); files(); }
       group = new Set(out.keys());
       return [...out].map(([id, title]) => ({ id, title }));
     },

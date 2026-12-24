@@ -25,7 +25,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
    - `messages` is the whole thread. Read all of it: later messages change what the first one asked.
 3. Read the artifact again, then make the change with its type's tools, and `look_at` the spot.
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Leave the thread open: the user reads your answer under their comment and resolves it.
-5. When you can't do it, or it needs a decision, reply with the question and leave it open. Two that ask for opposite things: do neither, and ask in both.
+5. When you can't do it, or it needs a decision, reply with the question and leave it open. Two that ask for opposite things: do neither, and ask in both. End such a reply with the question itself: that is how the user's page shows it waits for them.
 
 Several at once, across a page and its files: read them all first, then change each artifact in one write (one `edit_code` with an edit for each comment there), so every file gets one version the user can compare and undo. Then reply to each.
 
