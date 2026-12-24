@@ -7,6 +7,7 @@
 - A render can have an icon of its own, an emoji: click the mark beside its title, or Icon… in the ··· menu. It shows on the browser's tab, on home, in search, in the tabs and on the installed app. An agent sets it with organize_artifact.
 - Sheets: a picked cell that shows an error has a button beside it: what the error means, and Ask agent to fix it. A formula typed in plain words ("=total of north column") offers your agent first, instead of saving #NAME?.
 - Notify me when my agent is done, under Details in the ··· menu: when an agent finishes or answers while you're in another window, your computer says so. Off until you turn it on; the browser asks then.
+- Slides: Export, Web page (.html): the deck as one file that plays in any browser, offline too, with its transitions and links, without your notes and skipped slides. Made without a browser on the server, so the hosted site has it too. Agents: export_artifact with format html.
 - Agents: export_artifact saves a sheet as PDF. Ask agent under a dashboard starts with the part you picked.
 - On the site, an agent sees what you have selected on a sheet, a whiteboard or a design, and the slide you have in view, whichever of the site's servers answers it: the open page is asked, over the channel it already has open.
 - On the site, a Word, Excel or PowerPoint file, a picture or a font handed to an agent goes to an address of its own with one curl command (once, ten minutes, at most 4 MB, yours only), then lands as if you had dropped it: back on the render it came from, or as a new one.

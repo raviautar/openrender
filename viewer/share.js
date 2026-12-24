@@ -48,7 +48,7 @@ export async function exportPng(id, what, fallback = "export.png") {
 // A deck's export from the server (lib/slides-export.mjs): pdf, png (one slide), zip (every slide as PNG), pptx.
 export async function exportDeck(id, query, fallback = "slides") {
   const i = await serverInfo();
-  if (!i.export) { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
+  if (!i.export && query.format !== "html") { toast("Export needs Chrome or Chromium where OpenRender runs", { error: true, ms: 5000 }); return; }
   // (That its own fonts need a computer that has them, the menu says before it starts.)
   await download(id, query, fallback, (res) => { if (!tellLeft(res, "What isn't in the file", "Everything else is in the file. These parts are missing or different:", (l) => l.boards?.length)) toast("Exported"); });
 }
@@ -63,9 +63,10 @@ async function download(id, query, fallback, done) {
   } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
 }
 
-// A deck's export items: PDF, PNG (this slide, or every slide in a .zip), and PowerPoint in three kinds.
+// A deck's export items: PDF, PNG (this slide, or every slide in a .zip), PowerPoint in three kinds, and one web page.
 function deckItems(ctx, i) {
-  if (!i.export) return [{ label: "Export needs Chrome or Chromium where OpenRender runs", icon: "download", disabled: true }];
+  const web = { label: "Web page (.html)", icon: "globe", desc: "One file that plays in any browser, offline too, without your notes", onSelect: () => exportDeck(ctx.id, { format: "html" }, "slides.html") };
+  if (!i.export) return [web, { label: "PDF, PowerPoint and PNG need Chrome or Chromium where OpenRender runs", icon: "download", disabled: true }];
   const s = ctx.slide();
   return [
     { label: "PDF", icon: "download", onSelect: () => exportDeck(ctx.id, { format: "pdf" }, "slides.pdf") },
@@ -78,6 +79,7 @@ function deckItems(ctx, i) {
       { label: "This slide", disabled: !s, onSelect: () => exportDeck(ctx.id, { format: "png", slide: s.id }, "slide.png") },
       { label: "All slides (.zip)", onSelect: () => exportDeck(ctx.id, { format: "zip" }, "slides.zip") },
     ] },
+    web,
   ];
 }
 
