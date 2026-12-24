@@ -46,6 +46,16 @@ test("a dashboard's chart: Show as Line by hand, one Undo; right-click opens the
     await J.wait(800);
     await J.key("meta+z");
     await J.server(wide, (w) => !w, "⌘Z puts it back beside the others");
+
+    // by keys: the chart gone to in the page, ⇧F10 opens the same menu
+    await J.key("Escape");
+    await J.clickAt(await onPage(`document.querySelector("h1")`));
+    await J.wait(300);
+    for (let i = 0; i < 8 && !(await J.frameSpot(`document.activeElement?.matches?.('[data-draw="chart1"], .chart') ? document.activeElement : null`)); i++) await J.key("Tab");
+    assert.ok(await J.frameSpot(`document.activeElement?.matches?.('[data-draw="chart1"], .chart') ? document.activeElement : null`), "Tab goes to the chart");
+    await J.key("shift+F10");
+    await J.until(`!!(${menuRow("Show as")}) && !!(${menuRow("Full width")})`, "⇧F10 on the chart opens its menu");
+    await J.key("Escape");
   });
 });
 
