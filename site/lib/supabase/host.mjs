@@ -64,7 +64,7 @@ function agentOf(headers = {}) {
   n = n.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 60);
   return n || null;
 }
-const CARD_V = 3;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes
+const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
@@ -409,7 +409,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const loadHttp = async () => (httpMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "http.mjs")).href));
   let searchMod = null;
   let storeMod = null;
+  let commentsMod = null;
   const loadStore = async () => (storeMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href));
+  const loadComments = async () => (commentsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "comments.mjs")).href));
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
   const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot });
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
@@ -926,6 +928,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (error && !cardsOff && noCards(error)) { cardsOff = true; ({ data, error } = await read(cols)); }
     if (error) throw new HostError(502, error.message);
     if (user && !cardsOff) await fillCards(supabase, user, data.filter(staleCard));
+    if (user && !cardsOff) await fillAsks(supabase, data.filter((r) => r.card && !staleCard(r) && !(r.card.v >= 4)));
     return data.map((r) => ({ id: r.id, type: r.kind, title: r.title, summary: r.summary || "", pinned: r.pinned, createdAt: r.created_at, updatedAt: r.updated_at, openedAt: r.opened_at, url: `/a/${encodeURIComponent(r.id)}`, card: r.card ?? null }));
   }
 
@@ -1203,7 +1206,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // and the app works it out.
   async function cardFromIndex(supabase, user, r) {
     const want = INDEX_OF[r.kind];
-    const { data, error } = await supabase.from("renders").select(`id, meta:content->files->>"artifact.json", index:content->files->>"${want}"`).eq("id", r.id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
+    const { data, error } = await supabase.from("renders").select(`id, meta:content->files->>"artifact.json", index:content->files->>"${want}", threads:content->files->>"comments.json"`).eq("id", r.id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     if (!data) return null;
     let meta = {}, index = {};
@@ -1214,7 +1217,40 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const card = { v: CARD_V, preview: r.kind === "design" ? computePreview(index) : computePreview(boardAsCanvas(index)), thumbnail: null };
     const file = r.kind === "design" && typeof meta.thumbnail === "string" ? meta.thumbnail : null, b = file && index.boards?.[file];
     if (b) card.thumbnail = { board: file, w: Math.round(b.w), h: Math.round(b.h), src: `/a/${encodeURIComponent(r.id)}/files/${("project/" + file).split("/").map(encodeURIComponent).join("/")}` };
+    const asks = await asksOf(data.threads);
+    if (asks) card.asks = asks;
     return fitCard(card);
+  }
+  // What an agent asks him and waits for his answer (lib/comments.mjs stateOf: asked): how many threads, and the newest
+  // one, with the agent's name and its first words, so Your renders says so and goes straight to it. In the card, which
+  // every save writes again (a comment is a save too), so his answer takes it off; nothing more is read for the list.
+  async function asksOf(text) {
+    let threads = [];
+    try { threads = JSON.parse(text || "{}")?.threads; } catch {}
+    if (!Array.isArray(threads) || !threads.length) return null;
+    const { stateOf } = await loadComments();
+    const asked = threads.filter((t) => t && typeof t.id === "string" && Array.isArray(t.messages) && t.messages.length && stateOf(t) === "asked");
+    if (!asked.length) return null;
+    const when = (t) => Date.parse(t.messages.at(-1)?.at || t.createdAt || "") || 0;
+    const t = asked.reduce((a, b) => (when(b) > when(a) ? b : a));
+    const last = t.messages.at(-1);
+    return { n: asked.length, thread: t.id.slice(0, 64), by: String(last.author?.name || "Your agent").slice(0, 60), text: String(last.text || "").replace(/\s+/g, " ").trim().slice(0, 140) };
+  }
+  // A card from before it said what an agent asks (CARD_V 4): only the comments of those rows are read, once, and put in.
+  async function fillAsks(supabase, rows) {
+    if (!rows.length) return;
+    const { data, error } = await supabase.from("renders").select('id, threads:content->files->>"comments.json"').in("id", rows.map((r) => r.id).slice(0, 200));
+    if (error) { console.error("renders: asks", error.message); return; }
+    const of = new Map(data.map((d) => [d.id, d.threads]));
+    for (const r of rows) {
+      if (!of.has(r.id)) continue;
+      const asks = await asksOf(of.get(r.id));
+      const { asks: _, ...rest } = r.card;
+      const card = { ...rest, v: CARD_V, ...(asks ? { asks } : {}) };
+      const { error: e } = await supabase.from("renders").update({ card }).eq("id", r.id);
+      if (e) { console.error("renders: asks", e.message); return; }
+      r.card = card;
+    }
   }
   // A very busy drawing: every other mark until it fits, rather than no picture.
   function fitCard(card) {
@@ -1319,6 +1355,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (typeof a.session === "string") card.job = a.session;
     const by = savedBy.getStore();
     if (by) card.by = { name: by, at: new Date().toISOString() };
+    let threads = null;
+    try { threads = fs.readFileSync(path.join(p.dataDir, "artifacts", id, "comments.json"), "utf8"); } catch {}
+    const asks = await asksOf(threads);
+    if (asks) card.asks = asks;
     return fitCard(card);
   }
 

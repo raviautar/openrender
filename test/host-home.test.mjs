@@ -284,7 +284,7 @@ test("the page's words for kinds and filters, a new kind included", () => {
 });
 
 test("what the page kept last time: read back, and anything odd is the default", () => {
-  const c = { types: ["doc"], pinned: true, agent: true, changed: "week", sort: "opened", view: "grid" };
+  const c = { types: ["doc"], pinned: true, agent: true, asks: true, changed: "week", sort: "opened", view: "grid" };
   assert.deepEqual(F.readChoice(JSON.stringify(c)), c);
   assert.deepEqual(F.readChoice(null), F.FRESH);
   assert.deepEqual(F.readChoice("{nope"), F.FRESH);
@@ -408,4 +408,18 @@ test("By an agent: only the renders whose last write was an agent's change", () 
   assert.deepEqual(shown.map((r) => r.id), ["a"]);
   assert.equal(F.filtersOn({ ...F.FRESH, agent: true }, ["doc"]), 1);
   assert.match(F.inWords({ ...F.FRESH, agent: true }, ["doc"]), /changed last by an agent/);
+});
+
+test("Asks you: only the renders where an agent waits for his answer", () => {
+  const at = "2026-12-23T10:00:00.000Z";
+  const items = [
+    { id: "a", type: "doc", title: "Pricing page v2", updatedAt: at, card: { asks: { n: 1, thread: "t1", by: "Claude" } } },
+    { id: "b", type: "doc", title: "Notes", updatedAt: at, card: { asks: { n: 0, thread: "t2", by: "Claude" } } },
+    { id: "c", type: "design", title: "Poster", updatedAt: at, card: null },
+  ];
+  assert.deepEqual(F.filterRenders(items, { choice: { ...F.FRESH, asks: true }, now: Date.parse(at) }).map((r) => r.id), ["a"]);
+  assert.equal(F.asksYou(items[0]), true);
+  assert.equal(F.asksYou(items[2]), false);
+  assert.equal(F.filtersOn({ ...F.FRESH, asks: true }, ["doc"]), 1);
+  assert.match(F.inWords({ ...F.FRESH, asks: true }, ["doc"]), /where an agent asks you something/);
 });
