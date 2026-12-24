@@ -456,3 +456,18 @@ test("headers typed make a table that shows nothing (no button, no filter marks)
     assert.equal(btn("ta").hidden, false);
   } finally { await p.stop(); }
 });
+
+test("a cell gone to near the bottom is scrolled up clear of the format toolbar that floats over the grid", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: Array.from({ length: 30 }, (_, i) => [`row ${i + 1}`]) }]);
+  const dock = $(".sx-dock"), grid = $(".sx-grid"), sc = $(".sg-scroll");
+  grid.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 200, width: 600, height: 200, x: 0, y: 0 });
+  dock.getBoundingClientRect = () => ({ left: 100, top: 150, right: 500, bottom: 194, width: 400, height: 44, x: 100, y: 150 });
+  sc.scrollTop = 0;
+  go("A6"); await sleep(20);
+  assert.equal(at(), "A6");
+  // A6 ends at 6 rows down; with the toolbar's 50 px off the view it has to come up from under it
+  assert.ok(sc.scrollTop > 0, `scrollTop ${sc.scrollTop}`);
+  const bottom = HH + 6 * 23 - sc.scrollTop;
+  assert.ok(bottom <= 150, `A6 ends at ${bottom}, under the toolbar at 150`);
+  await p.stop();
+});

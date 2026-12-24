@@ -111,7 +111,7 @@ export function createGrid(G, stage) {
     const merges = (S.merges || []).map(parseRange).filter(Boolean);
     L = { sid: G.sid, nRows, nCols, rowY, colX, fr, fc, frH: rowY[fr], fcW: colX[fc], merges };
     spacer.style.width = (HW + colX[nCols] + 200) * Z + "px";
-    spacer.style.height = (HH + rowY[nRows] + 60) * Z + "px";
+    spacer.style.height = (HH + rowY[nRows] + under()) * Z + "px";
     schedule();
     return L;
   }
@@ -213,12 +213,16 @@ export function createGrid(G, stage) {
     return { top, bottom, count: Math.max(1, bottom - top) };
   }
 
+  // What the page's toolbar covers of the grid's bottom (G.bottomInset, in screen pixels), in the sheet's: a cell gone to
+  // is kept clear of it, and the last rows can always be scrolled up out from under it.
+  const inset = () => Math.max(0, Number(G.bottomInset?.()) || 0) / Z;
+  const under = () => Math.max(60, inset() + 24);
   // Scroll so a cell shows.
   function reveal(r, c) {
     if (r >= L.nRows - 1 || c >= L.nCols - 1) layout();
     r = placeOf(r);
     const box = { y: L.rowY[r], h: heightAt(r), x: L.colX[c], w: colW(c) };
-    const viewH = H - HH - L.frH - 16, viewW = W - HW - L.fcW - 16;
+    const viewH = H - HH - L.frH - 16 - inset(), viewW = W - HW - L.fcW - 16;
     const { sx, sy } = scrolled();
     if (r >= L.fr) {
       const top = sy + L.frH;
@@ -267,7 +271,7 @@ export function createGrid(G, stage) {
     rowY.set(L.rowY.subarray(0, from + 1));
     for (let p = from; p < L.nRows; p++) rowY[p + 1] = rowY[p] + heightOf(S, rowAt(p));
     L.rowY = rowY;
-    spacer.style.height = (HH + rowY[L.nRows] + 60) * Z + "px";
+    spacer.style.height = (HH + rowY[L.nRows] + under()) * Z + "px";
   }
 
   const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px "Public Sans", system-ui, sans-serif`;
@@ -820,7 +824,7 @@ export function createGrid(G, stage) {
     const cx = px / Z - HW + sx, cy = py / Z - HH + sy;      // the sheet's point under it
     Z = z; W = cssW / Z; H = cssH / Z;
     spacer.style.width = (HW + L.colX[L.nCols] + 200) * Z + "px";
-    spacer.style.height = (HH + L.rowY[L.nRows] + 60) * Z + "px";
+    spacer.style.height = (HH + L.rowY[L.nRows] + under()) * Z + "px";
     scroller.scrollLeft = Math.max(0, (HW + cx - px / Z) * Z);
     scroller.scrollTop = Math.max(0, (HH + cy - py / Z) * Z);
     draw();
