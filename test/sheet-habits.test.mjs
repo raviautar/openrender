@@ -85,3 +85,25 @@ test("an option of a dropdown typed in other letters is that option: yes is Yes,
   applySheetOps(m, [{ op: "cells.format", range: "G2:G4", type: "dropdown", options: [{ label: "Yes" }, { label: "No" }] }, { op: "cells.set", at: "G2", values: [["yes"], [" NO "], ["maybe"]] }]);
   assert.deepEqual(["G2", "G3", "G4"].map((a) => m.sheets.s1.cells[a].v), ["Yes", "No", "maybe"]);
 });
+
+test("⌘Enter with a range picked puts what was typed in each of its cells, a formula moved for each, in one step", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A2", values: [[1], [2], [3]] }]);
+  try {
+    go("G2:G4");
+    key(sink(), "n");
+    $(".sx-editor textarea").value = "no";
+    key($(".sx-editor textarea"), "Enter", { metaKey: true });
+    await until(async () => (await p.cells()).G4 != null);
+    go("H2:H4");
+    key(sink(), "=");
+    $(".sx-editor textarea").value = "=A2*10";
+    key($(".sx-editor textarea"), "Enter", { metaKey: true });
+    await until(async () => (await p.cells()).H4 != null);
+    const c = await p.cells();
+    assert.deepEqual([c.G2, c.G3, c.G4, c.H2, c.H3, c.H4], ["no", "no", "no", "=A2*10", "=A3*10", "=A4*10"]);
+    assert.equal($(".sx-name").value, "H2:H4", "the range stays picked");
+    X().undo();
+    await until(async () => (await p.cells()).H3 == null);
+    assert.equal((await p.cells()).G3, "no", "one Undo: the last fill only");
+  } finally { await p.stop(); }
+});

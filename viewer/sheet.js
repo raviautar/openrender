@@ -11,7 +11,7 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
 import { K } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
 import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
@@ -1192,6 +1192,9 @@ export async function startSheet(A, ctx) {
       onEditInput(el);
       return;
     }
+    // ⌘Enter with a range picked: what was typed goes into each of its cells in one step, a formula moved for each as a
+    // copy is (as in Sheets and Excel; Ctrl+Enter elsewhere stays a new line)
+    if (e.key === "Enter" && e.metaKey && MAC && E.sid === G.sid && (G.sel.ranges.length > 1 || G.sel.ranges.some((g) => g.r1 !== g.r2 || g.c1 !== g.c2))) { e.preventDefault(); fillTyped(); return; }
     if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
@@ -1263,6 +1266,17 @@ export async function startSheet(A, ctx) {
     updateBars();
     focusSink();
     return ok;
+  }
+  // What is being typed, put in every cell of the picked ranges (⌘Enter); the rows a filter hides are left as they are.
+  async function fillTyped() {
+    const E = G.editing, text = closeBrackets(edText.value);
+    const runs = G.sel.ranges.flatMap((g) => shownRuns(X.clip(g)));
+    cancelEdit();
+    if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
+    if (!(await guard(runs))) return;
+    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : text);
+    apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
+    focusSink();
   }
   // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes and quoted sheet names
   // ('Q1 (draft)'!A1) do not count.
