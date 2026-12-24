@@ -576,9 +576,10 @@ export function createEngine(model, opts = {}) {
     depth++; calls++;
     try { return ev(fn.body, fn.rec, scope); } finally { depth--; calls--; }
   }
+  // a list of references (INDIRECT of several texts, OFFSET to several places) to what takes no such list: the value of each one
+  const eachValue = (a) => (Array.isArray(a) && a.refs ? a.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : x))) : a);
   function run(name, args) {
-    // a list of references (INDIRECT of several texts) to a function that takes no such list: the value of each one
-    if (!FUNCS[name].fn.refLists) args = args.map((a) => (Array.isArray(a) && a.refs ? a.map((row) => row.map((x) => (isRef(x) ? (x.single ? valueAt(x.sheet, x.r1, x.c1) : E.VALUE) : x))) : a));
+    if (!FUNCS[name].fn.refLists) args = args.map(eachValue);
     if (!PEEK_FNS.has(name)) for (const a of args) if (Array.isArray(a)) step(a.length * (a[0]?.length || 0) / 2);
     try { return FUNCS[name].fn(args, X); } catch (e) { if (e instanceof Stop || e instanceof RangeError) throw e; return E.VALUE; }
   }
@@ -673,7 +674,7 @@ export function createEngine(model, opts = {}) {
   }
   const asRows = (v) => (isRef(v) ? read(v) : Array.isArray(v) ? v : [[v]]);
 
-  const asOperand = (v) => (isRef(v) ? (v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v)) : v);
+  const asOperand = (v) => (isRef(v) ? (v.single ? valueAt(v.sheet, v.r1, v.c1) : read(v)) : eachValue(v));
   function unary(v, fn) {
     v = asOperand(v);
     if (!Array.isArray(v)) return fn(v);

@@ -43,3 +43,30 @@ table("a range that is itself an error (its tab deleted, its name misspelt) is t
   ["=COUNT(#REF!)", 0],
   ["=COUNTA(#REF!)", 1],
 ]);
+
+table("OFFSET to several places is a list of references: one result for each", SALES, [
+  ["=SUBTOTAL(9,OFFSET(B2,{0;1;2},0))", [[100], [250], [-50]]],
+  ["=SUBTOTAL(9,OFFSET(B2,0,0,{1,2,3}))", [[100, 350, 300]]],          // running totals
+  ["=SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A5)-ROW(A2),0))*(A2:A5=\"North\"))", 2],
+  ["=SUM(OFFSET(B2,{0;1},0))", 350],
+  ["=N(OFFSET(B2,{0,2},0))", [[100, -50]]],
+  ["=OFFSET(A2,{0;1},0)=\"North\"", [[true], [false]]],
+  ["=SUMPRODUCT(SUMIF(OFFSET(A2,{0,2},0),\"North\",OFFSET(B2,{0,2},0)))", 50],
+  ["=OFFSET(A2,{0,-9},0)", [["North", "#REF!"]]],
+  ["=OFFSET(A2,{1},1)", 250],
+  ["=OFFSET(A1,1,,2,2)", [["North", 100], ["South", 250]]],
+  ["=OFFSET(A1,1,1,0)", "#REF!"],
+]);
+
+test("the rows a filter leaves, counted by a condition, follow the filter and a changed cell", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } }, sid = "s1";
+  const rows = Array.from({ length: 6000 }, (_, i) => [i % 2 ? "North" : "South", i % 3 ? "open" : "paid"]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: [["Region", "State"], ...rows] }, { op: "table.add", range: "A1:B6001", own: true },
+    { op: "cells.set", at: "E1", values: [['=SUMPRODUCT(SUBTOTAL(103,OFFSET(A2,ROW(A2:A6001)-ROW(A2),0))*(A2:A6001="North"))', '=SUMPRODUCT((OFFSET(A2,ROW(B2:B6001)-ROW(B2),0)="North")*1)']] }]);
+  const e = createEngine(m), both = () => [e.value(sid, 0, 4), e.value(sid, 0, 5)];
+  const run = (...ops) => { e.follow(applySheetOps(m, ops).changed); return both(); };
+  assert.deepEqual(both(), [3000, 3000]);
+  assert.deepEqual(run({ op: "filter.set", col: "B", values: ["paid"] }), [1000, 3000]);
+  assert.deepEqual(run({ op: "cells.set", at: "A6001", values: [["South"]] }), [1000, 2999]);
+  assert.deepEqual(run({ op: "cells.set", at: "A5999", values: [["South"]] }), [999, 2998]);
+});
