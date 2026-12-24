@@ -162,6 +162,29 @@ test("hosted search: a day in the words (yesterday, a day's name, last week) on 
   assert.equal((await ann.call("GET", `/api/search?q=today&tz=abc`)).status, 200);
 });
 
+test("hosted search: a name with a day's word in it is still found when something of that day has the other words", async (t) => {
+  const { person, row } = setup(t), ann = person("ann");
+  const d = new Date(Date.now() - 3 * 86400000), name = d.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  const plan = await ann.doc(`${name} delivery plan`, `# ${name} delivery plan\n\nroutes`);
+  const van = await ann.doc("Van notes", "# Van notes\n\nthe delivery van needs tyres");
+  const old = new Date(Date.now() - 40 * 86400000).toISOString();
+  Object.assign(row(plan), { created_at: old, updated_at: old, opened_at: null, activity: null });
+  Object.assign(row(van), { created_at: old, updated_at: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12)).toISOString(), opened_at: null, activity: null });
+  const r = await ann.find(`${name} delivery`, "&tz=0");
+  assert.deepEqual([ids(r), r.day.split(",")[0], r.total], [[van, plan], name, 2], "that day's first, then the name as typed");
+});
+
+test("hosted search: without the activity column a day word still answers, from when renders were made, changed or opened", async (t) => {
+  const { db, person, row } = setup(t), ann = person("ann");
+  const a = await ann.doc("Rota", "# Rota\n\nshifts");
+  Object.assign(row(a), { updated_at: new Date().toISOString() });
+  db.H.before = (i) => (i.op === "select" && /activity->days/.test(i.cols || "") ? { message: "column renders.activity does not exist", code: "42703" } : null);
+  try {
+    const r = await ann.find("today", "&tz=0");
+    assert.deepEqual([ids(r), r.day], [[a], "today"]);
+  } finally { db.H.before = null; }
+});
+
 test("hosted search: a name with a slip in it is found when nothing has the words as typed, said as near", async (t) => {
   const ann = setup(t).person("ann");
   const a = await ann.doc("Croissant recipe trials", "# Croissant recipe trials\n\nbutter");

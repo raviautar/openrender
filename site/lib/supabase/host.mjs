@@ -998,16 +998,25 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (!wordsOf(q).length) return { q, total: 0, results: [] };
     const day = dayIn(q, Date.now(), offset ?? 0);
     if (!day) return searchWords(supabase, q, { types, limit, user, near: true });
-    let query = supabase.from("renders").select("id, kind, title, pinned, created_at, updated_at, opened_at, days:activity->days").is("deleted_at", null);
-    if (types?.length) query = query.in("kind", types);
-    const { data, error } = await query.order("updated_at", { ascending: false });
+    const touchedRows = (cols) => {
+      let query = supabase.from("renders").select(cols).is("deleted_at", null);
+      if (types?.length) query = query.in("kind", types);
+      return query.order("updated_at", { ascending: false });
+    };
+    let { data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at, days:activity->days");
+    // no activity column (migration 20261218150000 not run): the days opened aren't known, the rest is
+    if (error) ({ data, error } = await touchedRows("id, kind, title, pinned, created_at, updated_at, opened_at"));
     if (error) throw new HostError(502, error.message);
     const on = (t) => { const x = Date.parse(t || ""); return x >= day.from && x < day.to; };
     const touched = data.filter((r) => on(r.updated_at) || on(r.created_at) || on(r.opened_at) || day.keys.some((k) => r.days?.[k]));
     if (wordsOf(day.rest).length) {
       const within = await searchWords(supabase, day.rest, { types, limit, user, only: new Set(touched.map((r) => r.id)) });
-      if (within.total) return { ...within, q, day: day.said };
       const anywhere = await searchWords(supabase, q, { types, limit, user });
+      // those words in that day's renders; after them any that has all the words as typed ("Monday delivery plan")
+      if (within.total) {
+        const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
+        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results, ...more].slice(0, Math.max(1, limit)) };
+      }
       return anywhere.total ? anywhere : { ...within, q, day: day.said };
     }
     const words = await searchWords(supabase, q, { types, limit, user });
