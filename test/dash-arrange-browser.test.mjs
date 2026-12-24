@@ -111,17 +111,20 @@ test("Add by hand: a chart of a column by a sensible one, a figure and a text, t
     await J.click(row("Kind"), "Kind");
     await J.server(page, (p) => p.includes('aria-label="Kind"></select>') && /picked\(rows, \{"pick1":"Kind"\}\)/.test(p), "a Kind list at the top, on the server");
     await J.toast(/A filter by Kind is at the top/, "a line says so");
+    // run in the dashboard's own frame (the one with the Kind list), not another frame on the page
     const inFrame = async (expression) => {
       const { targetInfos } = await J.b.send("Target.getTargets");
       for (const t of targetInfos.filter((x) => x.type === "iframe")) {
-        const { sessionId } = await J.b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
-        const r = await J.b.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
-        await J.b.send("Target.detachFromTarget", { sessionId }).catch(() => {});
-        if (r.result?.value != null) return r.result.value;
+        try {
+          const { sessionId } = await J.b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
+          const r = await J.b.send("Runtime.evaluate", { expression: `document.querySelector('select[aria-label="Kind"]') ? (${expression}) : null`, returnByValue: true }, sessionId);
+          await J.b.send("Target.detachFromTarget", { sessionId }).catch(() => {});
+          if (r.result?.value != null) return r.result.value;
+        } catch {}
       }
       return null;
     };
-    await J.server(() => inFrame(`document.querySelector('select[aria-label="Kind"]')?.options.length`), (n) => n === 4, "All, Box, Cloth, Light");
+    await J.server(() => inFrame(`document.querySelector('select[aria-label="Kind"]').options.length`), (n) => n === 4, "All, Box, Cloth, Light");
     await J.wait(800);
     await inFrame(`(() => { const s = document.querySelector('select[aria-label="Kind"]'); s.value = "Light"; s.dispatchEvent(new Event("change", { bubbles: true })); return 1; })()`);
     await J.server(() => inFrame(`[...document.querySelectorAll("tbody tr")].map((r) => r.cells[0]?.textContent.trim()).join(",")`), (t) => t === "Lantern,Torch", "the rows are Light's only");
