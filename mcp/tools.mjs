@@ -585,7 +585,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         return pretty({ id: a.id, type: a.type, title: a.title, base: seen.wrote(a.id, "project/motion.json", m.hash), ...(file ? { length: m.length, scenes: m.scenes } : {}), ...(m.warnings ? { warnings: warned(m.warnings) } : {}), ...(file ? { look_at_times: timesToSee(file) } : {}), ...(a.designSystem ? { designSystem: a.designSystem, build_with: "Its colours and type come from this design system: var(--ground), var(--ink), var(--muted), var(--accent), fonts heading and body, and every other name get_motion lists." } : {}), url: artifactLink(a.id), tell: `Give the user this link; the page updates live while you work. ${file ? `${m.warnings ? "Put the warnings right, then look" : "Nothing looks wrong on paper. Look"} at it: look_at with these times.` : "Write it with write_motion; the motion skill says how."}` });
       }
       if (system && a.designSystem !== system) a = await client.call("PATCH", `/api/artifacts/${enc(a.id)}`, { designSystem: system });      // a server that makes renders its own way
-      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: a.type === "doc" ? "It uses this design system: its headings and words show in the system's fonts and its links in its accent. Write Markdown as usual." : `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens and type classes.` } : {}), tell: "Give the user this link; the page updates live while you work." });
+      return pretty({ id: a.id, type: a.type, title: a.title, url: artifactLink(a.id), ...(a.designSystem ? { designSystem: a.designSystem, build_with: a.type === "doc" ? "It uses this design system: its headings and words show in the system's fonts and its links in its accent. Write Markdown as usual." : `It uses this design system${system === undefined ? ", the user's default for new ones" : ""}: read it with get_design_system ${a.designSystem} and build with its var(--name) tokens, type classes and components' classes (a component's markup: path api/components/<Comp>.md).` } : {}), tell: "Give the user this link; the page updates live while you work." });
     },
 
     async get_artifact({ id: aid }) {
@@ -949,7 +949,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     if (!a?.designSystem) return "";
     let t = a.designSystem;
     try { t = `“${(await client.call("GET", `/api/artifacts/${enc(a.designSystem)}`)).title}” (${a.designSystem})`; } catch {}
-    return `Uses the design system ${t}: ${artifactLink(a.designSystem)}. Its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}: use var(--name) and its type classes. Read it with get_design_system ${a.designSystem}.`;
+    return `Uses the design system ${t}: ${artifactLink(a.designSystem)}. Its tokens.css loads first in every ${a.type === "slides" ? "slide" : "board"}: use var(--name), its type classes and its components' classes. Read it with get_design_system ${a.designSystem}.`;
   }
 
   // A thread as the agent gets it, with a link people can open.

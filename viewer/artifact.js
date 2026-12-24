@@ -886,7 +886,7 @@ function docSystem(sy) {
   const own = new Set([...(sy.fontFaces || "").matchAll(/font-family:\s*["']?([^"';]+)/g)].map((m) => m[1].trim().toLowerCase()));
   const families = [...new Set(["doc-serif", "doc-sans"].filter((k) => ok(v[k])).map((k) => v[k].split(",")[0].trim().replace(/^["']|["']$/g, "")))]
     .filter((f) => f && !PLAIN_FONTS.test(f) && !own.has(f.toLowerCase()) && /^[A-Za-z0-9 ]+$/.test(f));
-  const google = families.length ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
+  const google = families.length && !/^@import /.test(sy.fontFaces || "") ? `@import url("https://fonts.googleapis.com/css2?${families.map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700`).join("&")}&display=swap");\n` : "";
   const colours = decl(["doc-link", "accent"]);
   el.textContent = `${google}${sy.fontFaces || ""}
 body.is-doc .doc-page { ${decl(["doc-serif", "doc-sans"])} }

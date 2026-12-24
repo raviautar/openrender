@@ -8,6 +8,7 @@
 //          groups: [{name, family, styles: [{name, fontSize, lineHeight, fontWeight, letterSpacing?, fontStyle?, textTransform?,
 //          opticalSize?, family?, sample?, usage?}]}]},
 //   spacing: {tokens: [...]}, radius: {tokens: [...]}, shadow: {note?, tokens: [...]}, <other>: {note?, tokens: [...]}}
+// A token or a style may carry renamedFrom: [names it had]: those go on working wherever the system is used (olds below).
 // A value the grammar refuses drops and is listed in drops ({family, name, field?, reason}); nothing drops silently.
 
 import { DEFAULT_LOOK } from "./dash-looks.js";
@@ -278,7 +279,7 @@ export function parseTokens(input) {
   const drops = [], notes = [];
   const out = {
     name: null, themes: [], colors: [], type: { fonts: [], families: dict({}), groups: [] }, spacing: [], radius: [],
-    shadow: null, others: [], drops, notes, error: null,
+    shadow: null, others: [], olds: [], drops, notes, error: null,
   };
   let t = input;
   if (typeof input === "string") {
@@ -527,8 +528,20 @@ export function parseTokens(input) {
     }
     out.others.push(fam);
   }
+
+  // the names renamed tokens and styles had, for what still says them: not one that something else has by now
+  const live = new Set(out.type.groups.flatMap((g) => g.styles.map((s) => s.name)));
+  const oldOf = (tk, kind, there, taken) => {
+    const to = cleanName(tk?.name);
+    if (!Array.isArray(tk?.renamedFrom) || !there(to)) return;
+    for (const x of tk.renamedFrom.slice(-OLD_NAMES)) { const n = cleanName(x); if (n && n !== to && !taken.has(n)) { taken.add(n); out.olds.push({ name: n, to, kind }); } }
+  };
+  const has = new Set([...out.colors, ...out.spacing, ...out.radius, ...(out.shadow?.tokens || []), ...out.others.flatMap((f) => f.tokens)].map((x) => x.name));
+  for (const [key, f] of Object.entries(t)) if (key !== "type") for (const tk of Array.isArray(f) ? f : Array.isArray(f?.tokens) ? f.tokens : []) oldOf(tk, key === "color" || key === "shadow" ? "themed" : "plain", (n) => has.has(n), used);
+  for (const g of Array.isArray(ty?.groups) ? ty.groups : []) for (const st of Array.isArray(g?.styles) ? g.styles : []) oldOf(st, "style", (n) => out.type.groups.some((x) => x.styles.some((s) => s.name === n)), live);
   return out;
 }
+const OLD_NAMES = 8;
 
 // A style's family: {stack, css, key} from a key of families or a stack of its own.
 export function familyOf(families, fam) {
@@ -558,11 +571,15 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
   const th = model.themes, first = th[0].id;
   const L = [];
   L.push(`/* ${String(title || model.name || "Design system").replace(/\*\//g, "* /")}, generated from tokens.json */`);
+  const web = webFontsUrl(model);
+  if (web) L.push(`@import url("${web}");`);          // (first, or a browser passes it by)
   const val = (e) => (e.alias ? `var(${cssVar(e.alias)})` : e.css);
+  // an old name is the new one's value, in every theme
+  const olds = (kind) => (model.olds || []).filter((o) => o.kind === kind).map((o) => `  ${cssVar(o.name)}: var(${cssVar(o.to)});`);
   const head = [];
   for (const c of model.colors) head.push(`  ${cssVar(c.name)}: ${val(c.values[first])};`);
   for (const s of model.shadow?.tokens || []) head.push(`  ${cssVar(s.name)}: ${s.values[first]};`);
-  L.push(`:root, [data-theme="${first}"] {`, ...head, "}");
+  L.push(`:root, [data-theme="${first}"] {`, ...head, ...olds("themed"), "}");
   for (const t of th.slice(1)) {
     const body = [];
     for (const c of model.colors) {
@@ -572,13 +589,14 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
       else if (isAlias) body.push(`  ${cssVar(c.name)}: ${val(c.values[first])};`);
     }
     for (const s of model.shadow?.tokens || []) if (s.values[t.id]) body.push(`  ${cssVar(s.name)}: ${s.values[t.id]};`);
-    L.push(`[data-theme="${t.id}"] {`, ...body, "}");
+    L.push(`[data-theme="${t.id}"] {`, ...body, ...olds("themed"), "}");
   }
   const root = [];
   for (const s of model.spacing) root.push(`  ${cssVar(s.name)}: ${s.css};`);
   for (const s of model.radius) root.push(`  ${cssVar(s.name)}: ${s.css};`);
   for (const f of model.others) for (const s of f.tokens) root.push(`  ${cssVar(s.name)}: ${s.css};`);
   for (const [k, v] of Object.entries(model.type.families)) root.push(`  --font-${k.replace(/\./g, "\\.")}: ${v};`);
+  root.push(...olds("plain"));
   if (root.length) L.push(":root {", ...root, "}");
   for (const g of model.type.groups) for (const s of g.styles) {
     const d = [];
@@ -590,7 +608,8 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
     if (s.fontStyle) d.push(`font-style: ${s.fontStyle}`);
     if (s.textTransform) d.push(`text-transform: ${s.textTransform}`);
     if (s.opticalSize != null) d.push(`font-variation-settings: 'opsz' ${s.opticalSize}`);
-    L.push(`.${cssIdent(s.name)} { ${d.join("; ")}; }`);
+    const names = [s.name, ...(model.olds || []).filter((o) => o.kind === "style" && o.to === s.name).map((o) => o.name)];
+    L.push(`${names.map((n) => `.${cssIdent(n)}`).join(", ")} { ${d.join("; ")}; }`);
   }
   for (const f of model.type.fonts) {
     const ext = (f.file.split(".").pop() || "").toLowerCase();
@@ -606,6 +625,9 @@ export function compileCss(model, { title = "", fontBase = "" } = {}) {
   }
   return L.join("\n") + "\n";
 }
+
+// What brings a system's fonts in and nothing else: Google Fonts' stylesheet for those it only names, a rule for each file.
+export const fontRules = (model, fontBase = "") => compileCss(model, { fontBase }).split("\n").filter((l) => l.startsWith("@font-face") || WEB_FONTS.test(l)).join("\n");
 
 // The CSS a style shows with, for a sample on the page (no class names that could meet the page's own).
 export function styleCss(s) {
@@ -658,12 +680,26 @@ export function fontsMissing(model) {
   const firsts = Object.values(model.type.families).map((s) => String(s).split(",")[0].trim().replace(/^["']|["']$/g, ""));
   return [...new Set(firsts)].filter((f) => f && !/^var\(/.test(f) && !ON_ANY.test(f) && !have.has(f.toLowerCase()));
 }
+// Those fonts from Google Fonts, for a system that names them and has no file: a stylesheet's address with the weights its
+// styles use, or null. (A name Google doesn't have is left out by it; the next font of the family shows then.)
+export const WEB_FONTS = /^@import url\("https:\/\/fonts\.googleapis\.com\/css2\?[^"\\<>\s]*"\);$/;
+export function webFontsUrl(model) {
+  const names = fontsMissing(model).filter((f) => /^[A-Za-z0-9][A-Za-z0-9 ]{1,59}$/.test(f)).slice(0, 8);
+  if (!names.length) return null;
+  const styles = model.type.groups.flatMap((g) => g.styles), of = (n) => styles.filter((s) => firstFamily(s.stack).toLowerCase() === n.toLowerCase());
+  const family = (n) => {
+    const w = [...new Set(["400", "500", "600", "700", ...of(n).map((s) => String(s.fontWeight || "").trim()).filter((x) => /^[1-9]00$/.test(x))])].sort();
+    const axes = of(n).some((s) => /italic|oblique/.test(s.fontStyle || "")) ? `ital,wght@${["0", "1"].flatMap((i) => w.map((x) => `${i},${x}`)).join(";")}` : `wght@${w.join(";")}`;
+    return `family=${n.trim().replace(/ +/g, "+")}:${axes}`;
+  };
+  return `https://fonts.googleapis.com/css2?${names.map(family).join("&")}&display=swap`;
+}
 export const fmtRatio = (r) => `${(Math.floor(r * 10) / 10).toFixed(1)}:1`;
 
 // ---------- paths a system may hold
 
 const REFUSED_NAMES = new Set(["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lockb", "bun.lock", "bunfig.toml", "tsconfig.json", "jsconfig.json", "deno.json", "deno.jsonc", "deno.lock", "claude.md", "agents.md"]);
-const STYLE_KEYS = new Set(["name", "fontSize", "lineHeight", "fontWeight", "letterSpacing", "fontStyle", "textTransform", "opticalSize", "family", "sample", "usage"]);
+const STYLE_KEYS = new Set(["name", "fontSize", "lineHeight", "fontWeight", "letterSpacing", "fontStyle", "textTransform", "opticalSize", "family", "sample", "usage", "renamedFrom"]);
 export const GENERATED = (p) => p === "tokens.css" || p === "manifest.json" || p.startsWith("api/");
 const JS_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 export const SIZE_CAPS = [
@@ -867,7 +903,7 @@ export function rescueLines(md, was) {
 export function generatedReadme(sys) {
   const { title, namespace, components, fonts, sections, assets, hasBundleCss, hasBundle, libraries } = sys;
   const L = ["## Consuming this system (generated, do not edit)", ""];
-  L.push("- In an OpenRender design or deck: `use_design_system` loads the tokens in every board and slide. Use them as `var(--name)` and the type styles as classes. Components don't load there: write their markup out, styled with the tokens.");
+  L.push(`- In an OpenRender design, deck or web page: \`use_design_system\` loads the tokens in every board and slide. Use them as \`var(--name)\` and the type styles as classes. ${hasBundleCss ? "The components' styles (`components/bundle.css`) load there too: copy a component's markup from its card with its class names, so it follows the system; don't write those styles again. Its scripts don't load." : "Components don't load there: write their markup out, styled with the tokens."}`);
   L.push(`- In code: load \`project/tokens.css\`${hasBundleCss ? " then `project/components/bundle.css`" : ""}; set \`data-theme\` on \`<html>\` to pick a theme.${fonts?.length ? " Fonts are declared in tokens.css with \`@font-face\`." : ""}`);
   if (hasBundle) {
     const libs = (libraries || []).map((l) => `\`project/${l.file}\` (${l.name}${l.version ? ` ${l.version}` : ""})`).join(", ");
@@ -920,6 +956,7 @@ export function tokensCard(model, title = "") {
     for (const s of model.shadow.tokens) L.push(`| \`${s.name}\` | ${th.map((t) => `\`${s.values[t.id] || s.values[th[0].id]}\``).join(" | ")} | ${mdEsc(s.usage)} |`);
     L.push("");
   }
+  if (model.olds?.length) L.push(`Old names that still work, for what was made before a rename (use the new ones): ${model.olds.map((o) => (o.kind === "style" ? `\`.${o.name}\` is \`.${o.to}\`` : `\`${o.name}\` is \`${o.to}\``)).join(", ")}.`, "");
   for (const f of model.others) {
     if (!f.tokens.length) continue;
     L.push(`## ${f.title}`, "", "| Name | Value | Usage |", "|---|---|---|");
@@ -944,7 +981,10 @@ export function propsOf(dts, comp) {
 }
 
 // source: its own file where the system has no bundle (one brought in from code: lib/ds-from-code.mjs); then that is what to use.
-export function componentCard(c, { namespace, dts = "", source = null, bundle = true } = {}) {
+// markup: its preview's text, shown with the card when it is short; bundleCss: the system has components/bundle.css, whose
+// classes a design, deck or web page on the system has too.
+const MARKUP_MAX = 6000;
+export function componentCard(c, { namespace, dts = "", source = null, bundle = true, bundleCss = false, markup = "" } = {}) {
   const ns = namespace || "DS";
   const props = propsOf(dts, c.name);
   const L = [`# ${c.name}`, "", c.summary || "(no usage notes yet)", ""];
@@ -960,6 +1000,8 @@ export function componentCard(c, { namespace, dts = "", source = null, bundle = 
   }
   if (c.readme) L.push("## Guidelines", "", String(c.readme).replace(new RegExp(`^#\\s+${c.name}\\s*\\n+`), "").trim(), "");
   if (c.preview) L.push(`Preview: \`project/${c.preview}\``, "");
+  const html = String(markup || "").replace(/^\s*<!--\s*@dsCard[^\n]*\n/, "").trim();
+  if (html && html.length <= MARKUP_MAX && !/<script\b|```/i.test(html)) L.push("## Markup", "", bundleCss ? "Its classes come with the system wherever `use_design_system` put it (a design, a deck, a web page): copy the part you need with its class names and don't write their styles again." : "Copy the part you need, on a page that has the tokens.", "", "```html", html, "```", "");
   return L.join("\n");
 }
 
@@ -1124,6 +1166,7 @@ export function lookFromSystem(model, { name = "Design system", id = null, fontB
   const look = { system: { name, ...(id ? { designSystem: id } : {}) }, light: L, dark: D };
   if (sans || serif || body?.stack) look.fonts = { sans: body?.stack || sans || serif, serif: serif || body?.stack || sans };
   if (radius?.px != null && radius.px <= 32) look.corners = Math.round(radius.px);
-  if (model.type.fonts.length) look.fontFaces = compileCss({ ...model, colors: [], shadow: null, spacing: [], radius: [], others: [], type: { ...model.type, families: {}, groups: [] } }, { fontBase }).split("\n").filter((l) => l.startsWith("@font-face")).join("\n");
+  const faces = fontRules(model, fontBase);
+  if (faces) look.fontFaces = faces;
   return look;
 }

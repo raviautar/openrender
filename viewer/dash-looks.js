@@ -98,6 +98,7 @@ export function lookName(look) { return look?.system?.name || (look?.light ? "Cu
 // The look's palettes with the person's tweaks on top: {light, dark, font, fonts, corners, textSize, fontFaces}. A look
 // from a design system also carries its own font stacks (fonts: {sans, serif}), its corner radius and its @font-face
 // rules; a Font or Corners tweak still wins over them.
+const WEB_FONTS = /^@import url\("https:\/\/fonts\.googleapis\.com\/css2\?[^"\\<>\s]*"\);$/;      // as ds-compile.js writes it, first
 const STACK = /^[^;{}<>\\]{1,400}$/;
 export function resolveLook(look) {
   // one given by its name only is one of ours
@@ -114,7 +115,7 @@ export function resolveLook(look) {
     ? { sans: look.fonts.sans, serif: typeof look.fonts.serif === "string" && STACK.test(look.fonts.serif) ? look.fonts.serif : look.fonts.sans } : null;
   const lc = Number.isFinite(+look?.corners) && look?.corners !== "" && look?.corners != null ? Math.max(0, Math.min(32, +look.corners)) : 8;
   const corners = Number.isFinite(+t.corners) && t.corners !== "" && t.corners != null ? Math.max(0, Math.min(32, +t.corners)) : lc;
-  const fontFaces = typeof look?.fontFaces === "string" ? look.fontFaces.split("\n").filter((l) => /^@font-face\s*\{[^<]*\}$/.test(l)).join("\n") : "";
+  const fontFaces = typeof look?.fontFaces === "string" ? look.fontFaces.split("\n").filter((l) => /^@font-face\s*\{[^<]*\}$/.test(l) || WEB_FONTS.test(l)).join("\n") : "";
   const textSize = Number.isFinite(+t.textSize) && t.textSize ? Math.max(11, Math.min(20, +t.textSize)) : 14;
   return { light, dark, font, fonts: own || FONTS[font], corners, textSize, fontFaces };
 }
