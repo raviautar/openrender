@@ -27,6 +27,7 @@ test("a double-click on a heading picks the word; End and the arrows stay in it;
     const run = async (e) => (await b.send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true }, S)).result?.value;
     const key = async (k) => {
       if (CODES[k]) { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: CODES[k] }, S); return; }
+      if (k === "SelectAll") { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 4, ...(type === "rawKeyDown" ? { commands: ["selectAll"] } : {}) }, S); return; }
       const code = `Key${k.toUpperCase()}`, vk = k.toUpperCase().charCodeAt(0);
       await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, text: k, windowsVirtualKeyCode: vk }, S);
       await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk }, S);
@@ -39,6 +40,8 @@ test("a double-click on a heading picks the word; End and the arrows stay in it;
       ["Left, then typed", ["ArrowLeft", ..."XY"], 0, "XYFresh bread"],
       ["Home, then typed", ["Home", ..."XY"], 0, "XYFresh bread"],
       ["End a moment later, then typed", ["End", ..."XY"], -1, "Fresh breadXY"],
+      ["⌘A, then typed", ["SelectAll", ..."XY"], 0, "XY"],
+      ["⌘A a moment later, then typed", ["SelectAll", ..."XY"], -1, "XY"],
     ];
     for (const [label, keys, delay, want] of cases) {
       const d = await call("/api/artifacts", { type: "design", title: "Heading" });
