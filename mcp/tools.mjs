@@ -189,7 +189,7 @@ export const TOOLS = [
   },
   {
     name: "add_board", also: "design_ops",
-    description: "Add a board (one screen or web page) to a design, 80 px right of the page's last one unless you give x and y. Give html, w and h, or copy_of.",
+    description: "Add a board (one screen or web page) to a design, 80 px right of the last one unless you give x and y. Give html, w and h, or copy_of.",
     inputSchema: obj({ id, name: str("Its file name, e.g. Home. Other boards link to it with <a href=\"Home.dc.html\">."), ...boardFields, copy_of: str("The board to copy."), from: str("Its design, if another.") }, ["id", "name"]),
   },
   {
@@ -204,7 +204,7 @@ export const TOOLS = [
   },
   {
     name: "add_note", also: "design_ops",
-    description: "Add a note to a design: a sticky, a title (big text above a row of boards), an arrow, a line, a shape, a pen stroke or a picture. design_ops changes and removes them.",
+    description: "Add a note to a design: a sticky, a title (above boards), an arrow, a line, a shape, a pen stroke or a picture. design_ops changes and removes them.",
     inputSchema: obj({ id, kind: { type: "string", enum: NOTE_KINDS }, ...noteFields }, ["id", "kind", "x", "y"]),
   },
   {

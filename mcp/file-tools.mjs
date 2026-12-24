@@ -37,7 +37,7 @@ const LENIENT = new Set(["board", "page", "slide", "fonts"]);
 export const FILE_TOOLS = [
   {
     name: "look_at",
-    description: "See an artifact or a local page (url) as the user does, before calling it done; on boards and slides also cut-off or overlapping words, dead links.",
+    description: "See an artifact or a local page (url) as the user does before calling it done; on boards and slides also cut-off or overlapping words, dead links.",
     inputSchema: obj({
       id: { type: "string" }, url: { type: "string" }, board: str("Else the whole page."),
       slide: str("Else the first; \"all\": every slide, what is wrong on each."), page: { type: "string" }, sheet: { type: "string" },
@@ -52,7 +52,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save an artifact as a file and get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
+    description: "Save as a file, get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string" },
@@ -65,7 +65,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "import_file",
-    description: "Bring a file in as a new artifact: .pptx a deck, .md or .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
+    description: "Bring a file in: .pptx a deck, .md or .docx a doc, .xlsx, .csv, .tsv a sheet (with id: new tabs in it), .zip a design; a file sent from here goes back onto its render. Give its path on this computer, or the file itself as content or base64 with name. Tell the user what didn't come in.",
     inputSchema: obj({ path: { type: "string" }, ...SENT, title: { type: "string" }, id: str("A sheet's."), sheet: str("CSV: an empty tab."), text: { type: "boolean", description: "CSV: 7.50 and =1+2 as text." } }),
   },
   {
