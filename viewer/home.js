@@ -210,7 +210,7 @@ function renderResults() {
   const box = $("#results");
   const asking = !TRASH && !!S.query.trim();
   // (The focus stays on the same render when the page is drawn again: an agent's edit, a pin, the order.)
-  const at = document.activeElement, held = box.contains(at) ? { id: at.closest("[data-id]")?.dataset.id, what: [".pick", ".more", ".restore", "a"].find((s) => at.matches(s)) } : null;
+  const at = document.activeElement, held = box.contains(at) ? { id: at.closest("[data-id]")?.dataset.id, at: [...box.children].indexOf(at.closest("[data-id]")), what: [".pick", ".more", ".restore", "a"].find((s) => at.matches(s)) } : null;
   box.className = TRASH || asking ? "list" : S.view;
   box.classList.toggle("asking", asking);
   const list = visible();
@@ -243,7 +243,12 @@ function renderResults() {
   $("#trash-note").hidden = !TRASH || !list.length;
   if (TRASH) { $("#restore-all").hidden = $("#empty-trash").hidden = !S.trash.length; $("#restore-all").disabled = $("#empty-trash").disabled = S.busy; }
   if (!empty.hidden) empty.innerHTML = emptyText();
-  if (held?.id && held.what && document.activeElement !== at) box.querySelector(`[data-id="${CSS.escape(held.id)}"]`)?.querySelector(held.what)?.focus({ preventScroll: true });
+  if (held?.id && held.what && document.activeElement !== at) {
+    const same = box.querySelector(`[data-id="${CSS.escape(held.id)}"]`);
+    // Gone from the list (restored, deleted, moved out): the one that took its place has the focus, not the page top.
+    const next = same || box.children[Math.min(held.at, box.children.length - 1)];
+    (same ? same.querySelector(held.what) : next?.querySelector(`${held.what}:not(.pick), a, button:not(.pick)`) || (next ? null : box))?.focus({ preventScroll: !!same });
+  }
   // What a search, a filter or another folder left is said as a number, not read out whole.
   const now = JSON.stringify([S.query.trim(), S.show, S.place]);
   if (S.loaded && !(asking && (!S.found || S.asking))) {
@@ -839,6 +844,8 @@ function startRename(id) {
   const finish = async (save) => {
     if (done) return;
     done = true;
+    // Ended by a key (Return, Esc): the render keeps the focus, so the next Tab goes on from it, not from the top.
+    const keys = document.activeElement === input;
     const v = input.value.trim();
     S.renaming = null;
     S.dirty = false;
@@ -847,6 +854,7 @@ function startRename(id) {
       if (await renameRender(a, v)) renamed(v, async () => { await renameRender(a, had); await refresh(); });
     }
     await refresh();
+    if (keys) $("#results").querySelector(`[data-id="${CSS.escape(id)}"] a`)?.focus({ preventScroll: false });
   };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); finish(true); }
@@ -908,9 +916,20 @@ function renderBar() {
     $(".main").append(bar);
   }
   const n = S.picks.size;
+  const lost = !n && S.barKeys && (bar.contains(document.activeElement) || document.activeElement === document.body);
   bar.hidden = !n;
   document.body.classList.toggle("picking", !!n);
-  if (!n) return;
+  // Done with them (moved, archived, deleted, cleared from the bar): the focus goes back to the first of them still
+  // shown, or to the list, not to the top of the page.
+  if (!n) {
+    if (lost) {
+      const box = $("#results"), k = S.barKeys.find((x) => box.querySelector(`[data-id="${CSS.escape(x)}"]`));
+      (k ? box.querySelector(`[data-id="${CSS.escape(k)}"]`).querySelector("a, button:not(.pick)") : box.querySelector("a, button") || box)?.focus();
+    }
+    S.barKeys = null;
+    return;
+  }
+  S.barKeys = S.picks.list();
   const shown = shownKeys().length, had = bar.contains(document.activeElement) ? document.activeElement.dataset.act : null;
   const acts = TRASH ? [["restore", "Restore", "undo"], ["purge", "Delete for good", "trash", true]]
     : [["move", "Move", "folder"], S.place.archive ? ["unarchive", "Take out", "archive"] : ["archive", "Archive", "archive"], ["delete", "Delete", "trash", true]];
@@ -1046,6 +1065,29 @@ function bindTrash() {
   if (!TRASH) return;
   $("#restore-all").addEventListener("click", () => { if (S.trash.length) restoreMany([...S.trash]); });
   $("#empty-trash").addEventListener("click", () => { if (S.trash.length) purgeMany([...S.trash], { all: true }); });
+}
+
+// Arrows from render to render, as in Finder: on the same part (its box, its name, its ···); up and down a row of the
+// grid, or one in the list. Home and End: the first and the last.
+function bindArrows() {
+  $("#results").addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented || e.target.closest("input, textarea, [contenteditable], .hits")) return;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const box = $("#results"), here = e.target.closest("[data-id]");
+    if (!here || here.parentElement !== box) return;
+    const all = [...box.children].filter((x) => x.dataset.id), i = all.indexOf(here);
+    const grid = box.classList.contains("grid") && all.length > 1;
+    const cols = grid ? Math.max(1, all.filter((x) => x.offsetTop === all[0].offsetTop).length) : 1;
+    const by = { ArrowUp: -cols, ArrowDown: cols, ArrowLeft: grid ? -1 : 0, ArrowRight: grid ? 1 : 0 }[e.key];
+    const j = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : i + by;
+    if (!by && e.key.startsWith("Arrow")) return;
+    e.preventDefault();
+    const to = all[Math.max(0, Math.min(all.length - 1, j))];
+    if (!to || to === here) return;
+    const part = [".pick", ".more", ".restore"].find((p) => e.target.matches(p));
+    (part && to.querySelector(part) || to.querySelector("a, .restore, button:not(.pick)"))?.focus();
+    to.scrollIntoView({ block: "nearest" });
+  });
 }
 
 function bindPicks() {
@@ -1219,6 +1261,7 @@ function bind() {
   addEventListener("popstate", () => goPlace(location.href, false));
   bindDrops();
   bindPicks();
+  bindArrows();
   bindTrash();
   bindPalette(() => ({}));
 
