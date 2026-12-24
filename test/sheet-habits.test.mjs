@@ -292,3 +292,24 @@ test("renaming a tab another tab deleted that same moment: one line in words, no
     assert.match(said, /^Not saved \([^)]*\): that tab was deleted meanwhile$/);
   } finally { await p.stop(); }
 });
+
+test("Conditional formatting: Is equal to… colours the cells that say No, in any case, and only those", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Paid"], ["Yes"], ["No"], ["no"], ["Nope"]] }]);
+  try {
+    X().setSel(1, 0); X().setSel(4, 0, { extend: true });
+    click(X().grid.scroller, "contextmenu", { clientX: HW + 40, clientY: HH + 2 * 23 + 10 });      // on A3, in the selection
+    await sleep(10);
+    const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
+    const press = (el) => el.dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    press(item("Conditional formatting")); await sleep(10);
+    press(item("Is equal to…")); await sleep(10);
+    const d = document.querySelector("dialog.sx-cf");
+    d.querySelector(".v1").value = "No";
+    press(d.querySelector('[value="yes"]'));
+    await sleep(10);
+    const [f] = X().G.sheet().cf;
+    assert.deepEqual([f.range, f.rule.kind, f.rule.value], ["A2:A5", "eq", "No"]);
+    const { ruleHolds } = await import("../viewer/sheet-ops.js");
+    assert.deepEqual(["Yes", "No", "no", "Nope"].map((v, i) => ruleHolds(f.rule, v, i + 1, 0, { evalAt: () => null, text: v })), [false, true, true, false]);
+  } finally { await p.stop(); }
+});
