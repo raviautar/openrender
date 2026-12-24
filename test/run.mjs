@@ -25,6 +25,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // with the browsers it started counted: test/run-lanes.test.mjs checks that one that starts its own is here.)
 export const ONE_AT_A_TIME = [
   "render-links-browser.test.mjs",
+  "journey-sheet.test.mjs", "journey-dashboard.test.mjs", "journey-doc.test.mjs", "journey-slides.test.mjs", "journey-page.test.mjs", "journey-design.test.mjs", "journey-whiteboard.test.mjs", "journey-animation.test.mjs",
   "deck-numbers-browser.test.mjs",
   "doc-beside-browser.test.mjs",
   "import-many-browser.test.mjs", "tabs-browser.test.mjs", "note-kind-browser.test.mjs", "parts-late-browser.test.mjs", "comment-gone-browser.test.mjs", "comment-near-pin-browser.test.mjs", "board-press-browser.test.mjs", "layers-move-browser.test.mjs", "rename-undo-browser.test.mjs", "phone-canvas-browser.test.mjs", "agent-card-comment-browser.test.mjs", "design-start-browser.test.mjs", "comment-offline-browser.test.mjs", "comment-thumb-browser.test.mjs", "agent-card-seen-browser.test.mjs",

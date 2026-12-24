@@ -15,7 +15,7 @@ test("every file in the browsers' lane is there, once", () => {
 });
 
 test("a test file that starts a browser of its own runs in the browsers' lane", () => {
-  const own = files.filter((f) => /\bopenCdp\(/.test(fs.readFileSync(path.join(HERE, f), "utf8")));
+  const own = files.filter((f) => /\bopenCdp\(|from "\.\/journey-kit\.mjs"/.test(fs.readFileSync(path.join(HERE, f), "utf8")));       // the journeys start theirs in test/journey-kit.mjs
   assert.ok(own.length > 3);
   assert.deepEqual(own.filter((f) => !ONE_AT_A_TIME.includes(f)), []);
 });
