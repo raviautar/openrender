@@ -48,7 +48,7 @@ test("a doc, the whole way through as a person goes", { skip, timeout: 180000 },
     await J.key("End");
     await J.clipboard({ text: " Pasted words." });
     await J.paste();
-    await J.server(md, (m) => /Typed here\. ?Pasted words\./.test(m), "plain words pasted go in where the cursor is");
+    await J.server(md, (m) => m.includes("Typed here. Pasted words."), "plain words pasted go in where the cursor is, their space kept");
 
     // find
     J.mark('find');
