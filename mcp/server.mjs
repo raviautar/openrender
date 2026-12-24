@@ -22,6 +22,7 @@ import crypto from "node:crypto";
 import { start, publicBase, DEFAULT_PORT, defaultDataDir, dataFolders, othersLine, shortPath, holdsRenders, liveOwner } from "../server.mjs";
 import { makeTools, ToolError } from "./tools.mjs";
 import { downloaded } from "./file-tools.mjs";
+import { askerOf } from "../lib/asker.mjs";
 
 // Nothing but protocol on stdout, whatever a library might print.
 console.log = console.info = console.debug = (...a) => console.error(...a);
@@ -203,6 +204,9 @@ const fresh = (url, { method, headers, body, signal }) => new Promise((resolve, 
 
 // One run of this server is one agent at work: two agents of one name keep their changes apart.
 const SESSION = "s" + crypto.randomBytes(8).toString("hex");
+// Claude Code's session this runs in, as a hash: its hooks (bin/at-work.mjs) say when the person asked it something, and the
+// server shows it at work on the pages it worked on, before its first call.
+const ASKER = askerOf(process.env.CLAUDE_CODE_SESSION_ID);
 const client = {
   async call(method, p, body, { raw = false, type, file = false, ms = CALL_MS } = {}) {
     await whenReady();
@@ -210,7 +214,7 @@ const client = {
     const send = async () => {
       const res = await (method !== "GET" && base.startsWith("http://") && local ? fresh : fetch)(base + p, {
         method,
-        headers: { ...AUTH, "x-openrender-session": SESSION, ...(agentName ? { "x-openrender-agent": encodeURIComponent(agentName) } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) },
+        headers: { ...AUTH, "x-openrender-session": SESSION, ...(ASKER ? { "x-openrender-asker": ASKER } : {}), ...(agentName ? { "x-openrender-agent": encodeURIComponent(agentName) } : {}), ...(body == null ? {} : { "content-type": type || "application/json" }) },
         body: body == null ? undefined : (type ? body : JSON.stringify(body)),
         signal: AbortSignal.timeout(ms),
       });
