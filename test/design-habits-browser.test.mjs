@@ -33,7 +33,7 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     await fetch(`${s.url}/api/artifacts/${d.id}/files/assets/old.png`, { method: "PUT", body: PNG, headers: { "content-type": "image/png" } });
     await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [
       { op: "board.add", file: "w.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "Welcome" }, html: page(`${card(29, 101)}${card(29, 420)}<p style="position: absolute; left: 40px; top: 760px; margin: 0; font-size: 28px; color: #111827">Join</p><img src="../assets/old.png" alt="" style="position: absolute; left: 39px; top: 580px; width: 312px; height: 150px; margin: 0; object-fit: cover">`) },
-      { op: "board.add", file: "l.dc.html", entry: { x: 470, y: 0, w: 390, h: 844, title: "List" }, html: page(card(29, 101)) },
+      { op: "board.add", file: "l.dc.html", entry: { x: 470, y: 0, w: 390, h: 844, title: "List" }, html: page(`${card(29, 101)}<button style="position: absolute; left: 40px; top: 700px; width: 300px; height: 48px; margin: 0; font-size: 20px">Donate a tool</button>`) },
       { op: "board.add", file: "x.dc.html", entry: { x: -470, y: 0, w: 390, h: 844, title: "Extra" }, html: page("") },
     ] });
     const file = async (f) => (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/${f}`, { cache: "no-store" })).text();
@@ -192,6 +192,19 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     const pic = await until(async () => Object.values((await canvas()).notes || {}).find((n) => n.kind === "image"), "the picture on the design");
     const boards = Object.values((await canvas()).boards);
     assert.ok(boards.every((o) => pic.x >= o.x + o.w || o.x >= pic.x + pic.w || pic.y >= o.y + o.h || o.y >= pic.y + pic.h), `on no artboard: ${JSON.stringify(pic)}`);
+
+    // 9. A button's word typed over (the double-click picks it): the spaces stay (Chrome takes a space in a button as a press of it)
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await click(await on("l.dc.html", 190, 724), 2);
+    await wait(500);
+    for (const ch of "Lend or give") {
+      const sp = ch === " ", k = { key: ch, code: sp ? "Space" : `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: sp ? 32 : ch.toUpperCase().charCodeAt(0) };
+      await b.send("Input.dispatchKeyEvent", { type: "keyDown", text: ch, unmodifiedText: ch, ...k }, S);
+      await b.send("Input.dispatchKeyEvent", { type: "keyUp", ...k }, S);
+      await wait(40);
+    }
+    await key("Escape");
+    await until(async () => /<button[^>]*>Lend or give a tool<\/button>/.test(await file("l.dc.html")), "the button's new words, with their spaces").catch(async (e) => { throw new Error(`${e.message}: ${(await file("l.dc.html")).match(/<button[^>]*>[^<]*<\/button>/)?.[0]}`); });
   } finally {
     b.close();
     await s.stop();

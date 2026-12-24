@@ -634,6 +634,8 @@
     // F6: on to the next area of the page (keyboard.js), the words kept.
     else if (e.key === "F6" && !e.altKey) { e.preventDefault(); stopEdit(true); post({ type: "area", back: e.shiftKey }); }
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
+    // A button's words: Chrome takes a space in a button as a press of it and types none, so it is typed here.
+    else if (e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey && editing && editing.el.closest && editing.el.closest("button")) { e.preventDefault(); document.execCommand("insertText", false, " "); }
     // Tab goes cell to cell in a table and text to text on a slide; in a design's other text it is the browser's, so
     // the words are left and kept as before.
     // ⌘Z on a slide's text nothing was typed in yet (a new slide's heading, ready to type): the typing ends and the
