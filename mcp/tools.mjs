@@ -47,6 +47,16 @@ export class ToolError extends Error {}
 const enc = encodeURIComponent;
 // How many versions the artifact keeps (list_versions lists them).
 async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
+// When the user last opened it and what changed after that, version by version (by whom, what), so an agent coming to
+// it later can say what is new to them without guessing a date.
+async function sinceOpened(client, a) {
+  if (!a.openedAt) return { userOpened: "never" };
+  let list = [];
+  try { list = await client.call("GET", `/api/artifacts/${enc(a.id)}/versions?read=0`); } catch { return { userOpened: a.openedAt }; }
+  const after = list.filter((v) => Date.parse(v.at) > Date.parse(a.openedAt));
+  const who = (v) => [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")))].join(", ");
+  return { userOpened: a.openedAt, changedSince: after.length ? [...after.slice(0, 8).map((v) => ({ at: v.at, by: who(v), ...(v.changes ? { changes: v.changes } : {}) })), ...(after.length > 8 ? [`${after.length - 8} more before those: list_versions`] : [])] : "nothing" };
+}
 const encPath = (p) => String(p).split("/").map(enc).join("/");
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).join("");
@@ -719,12 +729,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const versions = a.readOnly ? 0 : await versionCount(client, aid);
       const head = sys ? sys + "\n" : "";
       if (page == null) noteCanvasWords(seen, aid, c.notes);
-      if (page == null) return head + pretty({ versions, base: seen.note(aid, index, contentHash(raw)), ...c });
+      const opened = a.readOnly ? {} : await sinceOpened(client, a);
+      if (page == null) return head + pretty({ versions, ...opened, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
       noteCanvasWords(seen, aid, notes);
-      return head + pretty({ versions, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
+      return head + pretty({ versions, ...opened, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
     },
 
     async add_board(args) {
