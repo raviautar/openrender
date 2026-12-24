@@ -42,3 +42,25 @@ test("get_design_system shows the README and gives its base: a chat that read it
   await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "README.md": "# The user's own words\n" } });
   await assert.rejects(U.call("write_design_system", { id, files: { "README.md": "# Over them\n" } }), /changed since you read it/);
 });
+
+test("a save of its own in between, which stamps the index and writes the README's generated part, leaves the bases it read good", async () => {
+  const id = await synced(chat()), T = chat();
+  const base = async (p) => /base: (\w+)/.exec((await T.run("get_design_system", { id, path: p })).map((x) => x.text).join("\n"))[1];
+  const index = await base("design-system.json"), readme = await base("README.md");
+  await T.call("edit_file", { id, path: "project/tokens.json", edits: [{ find: "#0f7c86", replace: "#0a6a74" }] });
+  await T.call("write_design_system", { id, files: { "components/Button/README.md": "The one action of a screen.\n" } });
+  assert.notEqual(await base("design-system.json"), index, "the save stamped it");
+  // the bases from before, given as they were read
+  assert.match(await T.call("write_design_system", { id, bases: { "design-system.json": index, "README.md": readme }, files: { "design-system.json": { title: "Tides", groups: ["Actions"] }, "README.md": "# Tides\n" } }), /^Wrote \d+ file/);
+  // somebody's own words in between still count
+  const again = await base("README.md");
+  await call("POST", `/api/artifacts/${id}/ds/files`, { files: { "README.md": "# Tides\nThe user's line.\n" } });
+  await assert.rejects(T.call("write_design_system", { id, bases: { "README.md": again }, files: { "README.md": "# Mine\n" } }), /changed since you read it/);
+});
+
+test("tokens.json given as JSON, not as its text, is taken", async () => {
+  const T = chat(), id = JSON.parse(await T.call("create_artifact", { type: "design-system", title: "Rye" })).id;
+  const tokens = { name: "Rye", color: { themes: [{ id: "light", name: "Light" }], tokens: [{ name: "crust", value: "#4a1f13" }] } };
+  assert.match(await T.call("write_design_system", { id, files: { "tokens.json": tokens } }), /Nothing skipped/);
+  assert.deepEqual(JSON.parse((await T.call("get_design_system", { id, path: "tokens.json" })).replace(/\n\nbase: [\s\S]*$|^base: .*\n+/, "")), tokens);
+});
