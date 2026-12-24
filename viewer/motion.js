@@ -634,10 +634,11 @@ export async function startMotion(A, ctx = {}) {
     });
   }
   if (!ro()) {
-    root.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
+    // anywhere on the page, the bar above included: a file let go there isn't opened by the browser in place of the page
+    document.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); root.classList.toggle("drop", root.contains(e.target)); } });
     root.addEventListener("dragleave", (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove("drop"); });
     // a picture dropped on the frame lands where it was let go, the next ones a step down and right of it
-    root.addEventListener("drop", async (e) => {
+    document.addEventListener("drop", async (e) => {
       if (!e.dataTransfer?.files.length) return; e.preventDefault(); root.classList.remove("drop");
       const p = view.contains(e.target) ? toFrame(e.clientX, e.clientY) : null, [W, H] = m().size, on = p && p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H, step = Math.round(Math.min(W, H) * 0.03);
       let n = 0;

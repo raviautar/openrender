@@ -473,7 +473,7 @@ test("a dropped file takes the place of one that is there only when the person s
   const drop = (en) => p.fire(p.$("#ds-stage"), "drop", { dataTransfer: { types: ["Files"], items: [{ webkitGetAsEntry: () => en }], files: [] } });
   drop(entry("Logos", [entry("Mark.svg", null, "<svg>new</svg>"), entry("light", [entry("logo.svg", null, "<svg>light</svg>")]), entry("dark", [entry("logo.svg", null, "<svg>dark</svg>")])]));
   assert.match(await p.dialog("no"), /Replace “mark\.svg”\?/);
-  await until(() => p.toasts().includes("Added 2 files"), "the others to be added");
+  await until(() => p.toasts().some((t) => t.startsWith("Added 2 files to Assets")), "the others to be added");
   assert.deepEqual(fs.readdirSync(path.join(p.dir, "assets/Logos")).sort(), ["dark-logo.svg", "light-logo.svg", "mark.svg"]);
   assert.equal(p.read("assets/Logos/dark-logo.svg"), "<svg>dark</svg>");
   assert.equal(p.read("assets/Logos/mark.svg"), "<svg>old</svg>");

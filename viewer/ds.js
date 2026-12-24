@@ -1358,14 +1358,16 @@ export async function startDs(A, ctx = {}) {
     }
     busy.remove();
     await reload().catch(() => {});
-    if (ok) toast(`Added ${ok} file${ok === 1 ? "" : "s"}`);
+    // where they went, and a way there: a file dropped on the Overview lands out of sight
+    if (ok) toast(`Added ${ok} file${ok === 1 ? "" : "s"}${list.every((x) => /^assets\//.test(x.path)) ? " to Assets" : ""}`, list.every((x) => /^assets\//.test(x.path)) ? { action: { label: "Show", onClick: () => go("assets") } } : undefined);
   }
+  // anywhere on the page, the bar above included: a file let go there isn't opened by the browser in place of the page
   const dropEl = $(".ds-drop", stage);
   let dragDepth = 0;
-  stage.addEventListener("dragenter", (e) => { if (ro() || !e.dataTransfer?.types?.includes("Files")) return; e.preventDefault(); dragDepth++; dropEl.hidden = false; });
-  stage.addEventListener("dragover", (e) => { if (ro() || !e.dataTransfer?.types?.includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
-  stage.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; dropEl.hidden = true; } });
-  stage.addEventListener("drop", async (e) => {
+  document.addEventListener("dragenter", (e) => { if (ro() || !e.dataTransfer?.types?.includes("Files")) return; e.preventDefault(); dragDepth++; dropEl.hidden = false; });
+  document.addEventListener("dragover", (e) => { if (ro() || !e.dataTransfer?.types?.includes("Files")) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+  document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; dropEl.hidden = true; } });
+  document.addEventListener("drop", async (e) => {
     if (ro() || !e.dataTransfer?.types?.includes("Files")) return;
     e.preventDefault();
     dragDepth = 0; dropEl.hidden = true;

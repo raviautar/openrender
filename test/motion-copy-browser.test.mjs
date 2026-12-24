@@ -96,6 +96,11 @@ test("a picture dropped on an animation's frame lands where it was let go, not o
       const l2 = await J.server(els, (l) => l.length === 4, "a second one is added");
       const corner = l2.filter((e) => e.type === "image").find((e) => e.id !== pic.id);
       if (corner.x !== corner.w / 2 || corner.y !== corner.h / 2) throw new Error(`by the corner it stays whole on the frame: ${JSON.stringify(corner)}`);
+
+      // on the bar above the animation: added all the same (in the middle), not opened by the browser in place of the page
+      const bar = await J.run(`(() => { const r = document.querySelector("#more-btn").getBoundingClientRect(); return [r.right + 200, r.top + r.height / 2]; })()`);
+      await drop(bar);
+      await J.server(els, (l) => l.length === 5, "a picture dropped on the bar above is added");
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
