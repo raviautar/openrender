@@ -1012,6 +1012,33 @@ export async function startDash(A, ctx = {}) {
     if (!r) return;
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], later ? "Moved later" : "Moved earlier");
   }
+  // Another filter by hand, on a dashboard made from a sheet that has one (Loaf, say): one of the sheet's other word
+  // columns (Month) gets its list at the top, and the rows it lets through are what the page counts. Three lines of the
+  // page: the list, the column in picked(), and what fills the list.
+  function filterPlan(text) {
+    const pm = /picked\(rows, (\{[^}\n]*\})\)/.exec(text);
+    let map = null, words = [];
+    try { map = pm && JSON.parse(pm[1]); } catch {}
+    const ids = map ? Object.keys(map) : [];
+    if (!ids.length || ids.some((k) => !/^pick\d+$/.test(k))) return null;
+    const draw = new RegExp(`dash\\.draw\\("${ids[0]}", \\(el\\) => choices\\(el, ("[^"\\n]*"), "[^"\\n]*", "${ids[0]}"\\)\\);`).exec(text);
+    const label = new RegExp(`<label>[^<\\n]*<select data-draw="${ids.at(-1)}"[^>]*></select></label>`).exec(text);
+    try { words = JSON.parse(/"words":(\[[^\]\n]*\])/.exec(text)?.[1] || "[]"); } catch {}
+    if (!draw || !label) return null;
+    return { pm, map, draw, label, left: words.filter((w) => typeof w === "string" && w && !Object.values(map).includes(w)) };
+  }
+  async function addFilter(col) {
+    const now = S.docs.files?.["index.html"] || "", p = filterPlan(now);
+    if (!p || !p.left.includes(col)) return;
+    const id = `pick${Math.max(...Object.keys(p.map).map((k) => Number(k.slice(4)))) + 1}`;
+    const text = now
+      .replace(p.label[0], () => `${p.label[0]}\n<label>${esc(col)} <select data-draw="${id}" aria-label="${esc(col)}"></select></label>`)
+      .replace(p.pm[0], () => `picked(rows, ${JSON.stringify({ ...p.map, [id]: col })})`)
+      .replace(p.draw[0], () => `${p.draw[0]}\ndash.draw("${id}", (el) => choices(el, ${p.draw[1]}, ${JSON.stringify(col)}, "${id}"));`);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `A filter by ${col} is at the top`);
+  }
   function partMenu(info, f) {
     const kinds = kindItems(info, f), text = S.docs.files?.["index.html"] || "", card = cardTag(text, info.elId), places = card ? cardPlaces(text, info.elId) : null;
     const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
@@ -1020,6 +1047,7 @@ export async function startDash(A, ctx = {}) {
       ...(card ? [{ label: "Full width", checked: card.wide, disabled: !can, onSelect: () => setWide(info.elId, !card.wide) },
         { label: "Move earlier", disabled: !can || !places?.prev, onSelect: () => moveCard(info.elId, false) }, { label: "Move later", disabled: !can || !places?.next, onSelect: () => moveCard(info.elId, true) }] : []),
       ...(kinds || card ? ["-"] : []),
+      ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => addFilter(col) })) }, "-"] : [])(filterPlan(text)),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },

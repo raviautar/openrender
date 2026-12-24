@@ -90,3 +90,48 @@ test("a dashboard's card moves earlier by hand, one Undo", { skip, timeout: 1200
     await J.server(order, (o) => o === "chart1,chart2", "⌘Z puts it back");
   });
 });
+
+// A dashboard made from a sheet with a filter by Loaf: Filter by Month, from a chart's right-click menu, puts a Month
+// list at the top; one month picked there, the total is that month's. One Undo takes the filter away.
+test("a dashboard gets a filter by another column by hand, and one month picked counts that month", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const csv = "Month,Loaf,Count\nJan,Rye,10\nJan,Spelt,5\nFeb,Rye,20\nFeb,Spelt,7\nMar,Rye,30\nMar,Spelt,9\n";
+    const made = await J.reimport("loaves.csv", Buffer.from(csv), "Loaves by month");
+    const a = await J.call(`/api/artifacts/${made.body.id}/turn-into`, { to: "data" });
+    const page = async () => (await J.call(`/api/artifacts/${a.id}/dash`)).files?.["index.html"] || "";
+    const was = await page();
+    const words = JSON.parse(/"words":(\[[^\]\n]*\])/.exec(was)?.[1] || "[]"), has = JSON.parse(/picked\(rows, (\{[^}\n]*\})\)/.exec(was)?.[1] || "{}");
+    const col = words.find((w) => !Object.values(has).includes(w));
+    assert.ok(Object.keys(has).length && col, `the page has a filter, and a word column without one: ${JSON.stringify({ words, has })}`);
+    await J.open(`/a/${a.id}`);
+    await J.until(`!!document.querySelector(".dx-frame")`, "the dashboard is drawn");
+    await J.server(async () => (await J.frameTexts()).map((f) => f.text).join(" "), (t) => t.includes("Loaves by month"), "its heading shows");
+    const onPage = async (js) => { const f = await J.run(`(() => { const r = document.querySelector(".dx-frame").getBoundingClientRect(); return [r.left, r.top]; })()`), x = await J.frameSpot(js); assert.ok(x, js); return [f[0] + x[0], f[1] + x[1]]; };
+    const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
+
+    await J.clickAt(await onPage(`document.querySelector('[data-draw="chart1"], .chart')`), { button: "right" });
+    await J.click(row("Filter by"), "Filter by");
+    await J.click(row(col), `${col} under Filter by`);
+    await J.server(page, (p) => new RegExp(`picked\\(rows, \\{[^}\\n]*"${col}"`).test(p) && p.includes(`aria-label="${col}"></select>`), `the page filters by ${col} too, on the server`);
+    await J.toast(new RegExp(`A filter by ${col} is at the top`), "a line says so");
+    await J.server(() => J.frameSpot(`document.querySelector('select[aria-label="${col}"]')?.options.length > 1 ? document.querySelector('select[aria-label="${col}"]') : null`), (x) => !!x, `the ${col} list at the top has its values`);
+    await J.wait(800);
+    // one value picked in it (inside the dashboard's own page): the total is that value's rows only
+    const inFrame = async (expression) => {
+      const { targetInfos } = await J.b.send("Target.getTargets");
+      for (const t of targetInfos.filter((x) => x.type === "iframe")) {
+        const { sessionId } = await J.b.send("Target.attachToTarget", { targetId: t.targetId, flatten: true });
+        const r = await J.b.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId);
+        await J.b.send("Target.detachFromTarget", { sessionId }).catch(() => {});
+        if (r.result?.value != null) return r.result.value;
+      }
+      return null;
+    };
+    const one = await inFrame(`(() => { const s = document.querySelector('select[aria-label="${col}"]'); if (!s) return null; s.value = s.options[1].value; s.dispatchEvent(new Event("change", { bubbles: true })); return s.value; })()`);
+    const want = csv.trim().split("\n").slice(1).map((l) => l.split(",")).filter((r) => r[col === "Month" ? 0 : 1] === one).reduce((n, r) => n + Number(r[2]), 0);
+    await J.server(() => inFrame(`document.querySelector('[data-draw="figure0"]')?.textContent.trim()`), (t) => t === String(want), `${col} ${one} picked: the total is ${want}`);
+    await J.wait(800);
+    await J.key("meta+z");
+    await J.server(page, (p) => !p.includes(`aria-label="${col}"></select>`), "⌘Z takes the filter away");
+  });
+});
