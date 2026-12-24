@@ -2204,7 +2204,7 @@ export async function startSheet(A, ctx) {
     const n = (k, one, more) => (k === 1 ? `1 ${one}` : `${k} ${more}`);
     if (h.area === "cell") {
       const d = VM.cells.get(addr(h.r, h.c));
-      if (d) return [`${C.older}: ${cellText(d.was)}`, `${C.newer}: ${cellText(d.now)}`];
+      if (d) return cellText(d.was) === cellText(d.now) ? [`Only its look changed, from ${C.older} to ${C.newer}`] : [`${C.older}: ${cellText(d.was)}`, `${C.newer}: ${cellText(d.now)}`];
       const k = VM.rows.get(h.r) || VM.cols.get(h.c);
       if (k) return [`${VM.rows.get(h.r) ? "This row" : "This column"} isn't in ${k === "new" ? C.older : C.newer}`];
     }
