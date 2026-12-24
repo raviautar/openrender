@@ -28,6 +28,7 @@ import { chartLine } from "./chart-line.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
+import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;
@@ -782,13 +783,15 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // server has them they are what the deck says here, whatever it is read again for.
 
   const NOTES_MS = 500;
-  const typedNotes = new Map();    // slide id -> {value, timer, batch}
+  // base: the notes as the server had them when the typing began, so notes someone else wrote meanwhile are merged in,
+  // not written over (deck-notes.js).
+  const typedNotes = new Map();    // slide id -> {value, base, timer, batch}
   const myNotes = new Map();       // slide id -> the notes this page saved last
   function typeNotes(id, value) {
     const n = typedNotes.get(id) || {};
     clearTimeout(n.timer);
-    typedNotes.set(id, { ...n, value, timer: setTimeout(() => saveNotes(id), NOTES_MS) });
     const s = slides().find((x) => x.id === id);
+    typedNotes.set(id, { ...n, base: "base" in n ? n.base : s?.notes || "", value, timer: setTimeout(() => saveNotes(id), NOTES_MS) });
     if (s) s.notes = value;
   }
   function saveNotes(only = null) {
@@ -797,11 +800,31 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       clearTimeout(n.timer);
       n.timer = null;
       myNotes.set(id, n.value);
-      const b = n.batch = send([{ op: "slide.update", slide: id, notes: n.value }]);
-      b.done.then((j) => {
+      const sent = n.value, b = n.batch = send([notesOp(id, n.base, sent)]);
+      b.done.then(async (j) => {
         const now = typedNotes.get(id);
+        if (j) {
+          if (now) now.base = sent;
+          if (now?.batch === b && now.timer == null) typedNotes.delete(id);
+          took(j); render(); return;
+        }
+        // Someone wrote this slide's notes meanwhile: both, on top of theirs.
+        if (b.meta.refused.status === 409 && now?.batch === b) {
+          const theirs = await fetch(`/api/artifacts/${encodeURIComponent(A.id)}/deck`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d?.deck.slides.find((x) => x.id === id)?.notes ?? null, () => null);
+          if (theirs != null && typedNotes.get(id) === now) {
+            const m = notesAgain(now.base, now.timer == null ? sent : now.value, theirs);
+            if (m.clash) toast(`Someone changed these notes while you typed; yours are kept in place of “${m.clash.length > 60 ? m.clash.slice(0, 59) + "…" : m.clash}”`, { ms: 12000 });
+            clearTimeout(now.timer);
+            if (current()?.id === id && notesTa.value === (now.timer == null ? sent : now.value)) notesTa.value = m.notes;
+            const s = slides().find((x) => x.id === id);
+            if (s) s.notes = m.notes;
+            typedNotes.set(id, { ...now, base: theirs, value: m.notes, timer: 0 });    // (0: to be saved now)
+            saveNotes(id);
+            return;
+          }
+        }
         if (now?.batch === b && now.timer == null) typedNotes.delete(id);
-        if (j) { took(j); render(); } else { toast(`Notes not saved: ${b.meta.refused.message}`, { error: true }); reload(); }
+        toast(`Notes not saved: ${b.meta.refused.message}`, { error: true }); reload();
       });
     }
   }
@@ -1206,20 +1229,24 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   async function deleteSlide(i) {
     const id = slides()[i]?.id;
     if (!id) return;
-    let n = i + 1;
+    let n = i + 1, seen = null;
     const j = await run(async () => {
       const k = indexOf(id), s = slides()[k];
       if (!s) return null;
       n = k + 1;
+      // What this page showed of it, to say so when someone changed it since (deck-notes.js unseenChange).
+      seen = { text: S.known.get(s.file) ?? S.texts.get(s.file) ?? null, notes: s.notes || "", now: null };
       // Deleted only when its words are known, for Undo. A slide whose file is gone has none.
-      try { await textNow(s.file); } catch (e) { if (e.status !== 404) throw e; }
+      try { seen.now = await textNow(s.file); } catch (e) { if (e.status !== 404) throw e; }
       return [{ op: "slide.remove", slide: id }];
     }, "Delete slide", { refused: "Couldn't delete the slide" });
     if (!j) return;
+    const gone = j.results?.[0]?.undo?.[0]?.slide, what = seen && unseenChange(seen, { text: seen.now, notes: gone ? gone.notes || "" : null });
+    const said = what ? `Slide ${n} deleted, with ${what} as someone changed them since you saw it` : `Slide ${n} deleted`;
     // The toast's Undo undoes this delete only, and goes once it is undone (⌘Z); the slide back is the one shown.
     const entry = j.entry;
-    if (!entry) { toast(`Slide ${n} deleted`); return; }
-    if (S.undo.includes(entry)) entry.toast = toast(`Slide ${n} deleted`, { action: { label: "Undo", onClick: () => step("undo", "redo", "undo", entry) } });
+    if (!entry) { toast(said, what ? { ms: 12000 } : {}); return; }
+    if (S.undo.includes(entry)) entry.toast = toast(said, { action: { label: "Undo", onClick: () => step("undo", "redo", "undo", entry) }, ...(what ? { ms: 12000 } : {}) });
   }
   function readClip() { try { return JSON.parse(localStorage.getItem(CLIP) || "null"); } catch { return null; } }
   async function copySlide(i) {

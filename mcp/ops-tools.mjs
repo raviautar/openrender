@@ -354,7 +354,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     try { after = applyDeckOps(d.deck, sent).deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
     // A section whose last slide left it goes: the page shows none of it, and get_deck would go on listing it.
     const inIt = (dk) => new Set(dk.slides.map((s) => s.section).filter(Boolean)), had = inIt(d.deck), has = inIt(after);
-    for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) sent.push({ op: "section.remove", id: s.id });
+    const emptied = [];
+    for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) { sent.push({ op: "section.remove", id: s.id }); emptied.push(s.name || s.id); }
     let r;
     try { r = await deck.ops(aid, sent); } catch (e) {
       if (isStale(e)) { const sid = e.data?.slide, notes = /notes changed/.test(e.message); throw new ToolError(staleText(sid ? `slide ${sid}${notes ? "'s notes" : ""}` : "a slide", `Read ${notes ? "them" : "it"} with get_deck (${notes ? "" : "html: true, "}slide: "${sid}")`, "deck_ops")); }
@@ -365,7 +366,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
       if (touched.html.has(s.id)) bases[s.id] = seen.wrote(aid, `project/${s.file}`, r.bases?.[s.file]);
       if (touched.notes.has(s.id)) notes_bases[s.id] = seen.wrote(aid, `notes/${s.id}`, contentHash(s.notes || ""));
     }
-    return say({ done: list.length, ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
+    return say({ done: list.length, ...(emptied.length ? { sections_gone: `${emptied.map((n) => `“${n}”`).join(", ")} had no other slide, so ${emptied.length === 1 ? "it" : "they"} went` } : {}), ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
   }
 
   return { handlers: { design_ops, deck_ops } };

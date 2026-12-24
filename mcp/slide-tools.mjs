@@ -249,14 +249,19 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       }
       if (Object.keys(op).length === 2) throw new ToolError("give notes, skip, transition or section to change");
       // The section it was the last slide of goes: the page wouldn't show it, and get_deck would go on listing it.
-      if ("section" in op && s.section && s.section !== op.section && !d.deck.slides.some((x) => x !== s && x.section === s.section)) batch.push({ op: "section.remove", id: s.section });
+      let emptied = null;
+      if ("section" in op && s.section && s.section !== op.section && !d.deck.slides.some((x) => x !== s && x.section === s.section)) {
+        batch.push({ op: "section.remove", id: s.section });
+        emptied = d.deck.sections.find((x) => x.id === s.section)?.name || s.section;
+      }
       let r;
       try { r = await ops(aid, batch); } catch (e) {
         if (isStale(e)) throw new ToolError(staleText(`slide ${s.id}'s notes`, how, "update_slide"));
         throw e;
       }
       const base = notes != null ? seen.wrote(aid, notesPath(s.id), contentHash(r.deck.slides.find((x) => x.id === s.id)?.notes || "")) : null;
-      return pretty({ updated: s.id, ...(made ? { new_section: made } : {}), ...(base ? { notes_base: base } : {}) });
+      // (said: a section someone else may have made goes with its last slide)
+      return pretty({ updated: s.id, ...(made ? { new_section: made } : {}), ...(emptied != null ? { section_gone: `“${emptied}” had no other slide, so it went` } : {}), ...(base ? { notes_base: base } : {}) });
     },
 
     async move_slide({ id: aid, slide: ref, after, to }) {
