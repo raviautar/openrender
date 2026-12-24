@@ -11,6 +11,7 @@ import { insertAt, topParent } from "./board-edits.js";
 import { randomId } from "./canvas-ops.js";
 import { keepAside } from "./design-files.js";
 import { isPictureFile } from "./import-kinds.js";
+import { clearSpot } from "./board-geom.js";
 
 export const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif,.png,.jpg,.jpeg,.gif,.webp,.svg,.avif";
 const MAX = 20 << 20, MAX_HOSTED = 4 << 20;     // the hosted site takes requests of 4.5 MB at most
@@ -74,7 +75,7 @@ async function asJpeg(img, max) {
 }
 
 // D: the design page's api (design.js). boardAt(w): the artboard at a point that takes things, or null (edit.js).
-export function initPictures(D, { boardAt, select }) {
+export function initPictures(D, { boardAt, select, boxes = () => [] }) {
   const label = (n) => (n === 1 ? "Add picture" : `Add ${n} pictures`);
 
   // A file made ready and stored: {src, w, h, alt}. Throws a plain message.
@@ -151,15 +152,27 @@ export function initPictures(D, { boardAt, select }) {
       if (res && (!D.inside.active || !seen)) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
       return;
     }
-    const mid = at || middle(), r = D.stage.getBoundingClientRect(), most = Math.min(800, Math.max(200, (r.width * 0.6) / D.z));
-    const sizes = pics.map((p) => fitInto(p, most, most));
-    let x = mid.x - (sizes.reduce((n, s) => n + s.w, 0) + 24 * (sizes.length - 1)) / 2;
-    const ops = pics.map((p, i) => {
-      const s = sizes[i], note = { kind: "image", page, x: Math.round(x), y: Math.round(mid.y - s.h / 2), ...s, src: p.src, ...(p.alt ? { alt: p.alt } : {}) };
-      x += s.w + 24;
+    // On the design between the artboards: the clear spot nearest where it was let go (else the middle of the view), on
+    // no artboard or note; with no room in view, beside what is there, and the view moves only as far as needed.
+    const r = D.stage.getBoundingClientRect(), most = Math.min(800, Math.max(200, (r.width * 0.6) / D.z));
+    const tl = D.toWorld(r.left + 16, r.top + 16), br = D.toWorld(r.right - 16, r.bottom - 16), view = { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
+    const taken = boxes(), placed = [];
+    let near = at || middle();
+    const ops = pics.map((p) => {
+      const s = fitInto(p, most, most), spot = clearSpot(taken, s.w, s.h, near, { view: { ...view, w: Math.max(view.w, s.w), h: Math.max(view.h, s.h) } });
+      const note = { kind: "image", page, x: spot.x, y: spot.y, ...s, src: p.src, ...(p.alt ? { alt: p.alt } : {}) };
+      taken.push({ x: spot.x, y: spot.y, ...s });
+      placed.push({ x: spot.x, y: spot.y, ...s });
+      near = { x: spot.x + s.w + 24 + s.w / 2, y: spot.y + s.h / 2 };
       return { op: "note.add", id: "n" + randomId(), note };
     });
     await D.commit(ops, { label: label(pics.length) });
+    // Out of sight: the view goes as far as it takes to show them.
+    const u = placed.reduce((a, b) => (a ? { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), r: Math.max(a.r, b.x + b.w), b: Math.max(a.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h }), null);
+    if (u && D.pageId === page && (u.x < view.x || u.y < view.y || u.r > view.x + view.w || u.b > view.y + view.h)) {
+      const v = D.S, dx = u.x < view.x ? view.x - u.x : u.r > view.x + view.w ? view.x + view.w - u.r : 0, dy = u.y < view.y ? view.y - u.y : u.b > view.y + view.h ? view.y + view.h - u.b : 0;
+      D.setView(v.z, v.tx + dx * v.z, v.ty + dy * v.z);
+    }
     if (D.pageId === page) select(ops.map((o) => "n:" + o.id));
   }
 

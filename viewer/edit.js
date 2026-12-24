@@ -2337,7 +2337,7 @@ export function initEdit(D) {
     stage.classList.toggle("hand", t === "hand");
   }
 
-  D.pictures = D.exporting ? null : initPictures(D, { boardAt, select: setSel });
+  D.pictures = D.exporting ? null : initPictures(D, { boardAt, select: setSel, boxes: () => allKeysOnPage().filter((k) => !/^(line|arrow)$/.test(itemOf(k)?.kind || "")).map(boundsOf).filter(Boolean) });
   buildToolbar();
 
   return {

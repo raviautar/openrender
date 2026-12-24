@@ -164,6 +164,18 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     const all = Object.entries((await canvas()).boards).filter(([f]) => f !== "x.dc.html").map(([, o]) => o);
     assert.ok(all.every((o) => x.x >= o.x + o.w || o.x >= x.x + x.w || x.y >= o.y + o.h || o.y >= x.y + x.h), `it covers none: ${JSON.stringify(x)}`);
     assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" ")`), /moved to clear space/);
+
+    // 8. A picture let go in the narrow gap between two artboards goes on neither: the nearest clear spot
+    await key("Escape"); await key("Escape");
+    await run("window.openRender.fit()");
+    await wait(800);
+    const [gx, gy] = await run(`(() => { const a = document.querySelector('.board[data-file="w.dc.html"]').getBoundingClientRect(), b = document.querySelector('.board[data-file="l.dc.html"]').getBoundingClientRect(); return [(a.right + b.left) / 2, a.top + a.height / 2]; })()`);
+    await run(`(async () => { const c = document.createElement("canvas"); c.width = 120; c.height = 90; c.getContext("2d").fillRect(0, 0, 120, 90);
+      const f = new File([await new Promise((r) => c.toBlob(r, "image/png"))], "gap.png", { type: "image/png" }), dt = new DataTransfer(); dt.items.add(f);
+      document.elementFromPoint(${gx}, ${gy}).dispatchEvent(new DragEvent("drop", { dataTransfer: dt, clientX: ${gx}, clientY: ${gy}, bubbles: true, cancelable: true })); return true; })()`);
+    const pic = await until(async () => Object.values((await canvas()).notes || {}).find((n) => n.kind === "image"), "the picture on the design");
+    const boards = Object.values((await canvas()).boards);
+    assert.ok(boards.every((o) => pic.x >= o.x + o.w || o.x >= pic.x + pic.w || pic.y >= o.y + o.h || o.y >= pic.y + pic.h), `on no artboard: ${JSON.stringify(pic)}`);
   } finally {
     b.close();
     await s.stop();

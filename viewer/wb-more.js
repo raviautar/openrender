@@ -96,11 +96,10 @@ export function initBoardMore(X) {
   // A new table: three columns, three rows, "Column" across the top; the first cell opens for typing.
   function addTable(at = null) {
     if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; }
-    const view = at || { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
     const cols = 3, rows = [Array(cols).fill("Column"), Array(cols).fill(""), Array(cols).fill("")];
     const w = cols * TABLE_COL, h = rows.length * TABLE_ROW;
-    const id = newId();
-    const it = { kind: "table", page: S.pageId, x: Math.round(view.x - w / 2), y: Math.round(view.y - h / 2), w, h, rows };
+    const id = newId(), spot = X.clearFor(w, h, at);      // in the clear, not on the stickies in the middle of the view
+    const it = { kind: "table", page: S.pageId, x: spot.x, y: spot.y, w, h, rows };
     if (!D.commit([{ op: "item.add", id, item: it }], { label: "New table" })) return;
     setSel([id]);
     editCell(id, 0, 0, true);
@@ -328,10 +327,9 @@ export function initBoardMore(X) {
     const vids = [...files].filter((f) => /^video\//.test(f.type));
     if (!vids.length) return false;
     if (D.readOnly) { toast("Read-only. Duplicate to edit."); return true; }
-    const view = { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
-    const c = at || view, page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
-    const ops = [], ids = [];
-    let x = c.x;
+    const page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
+    const ops = [], ids = [], taken = [];
+    let near = at;
     const busy = toast("Adding the video…", { ms: 120000 });
     for (const f of vids) {
       if (!VIDEO_TYPES[f.type]) { toast(`${f.name}: use an MP4, WebM or MOV file`, { error: true }); continue; }
@@ -345,9 +343,11 @@ export function initBoardMore(X) {
       const scale = Math.min(1, 480 / Math.max(size.w, size.h));
       const w = Math.round(size.w * scale), h = Math.round(size.h * scale);
       const id = newId();
-      ops.push({ op: "item.add", id, item: { kind: "video", page, x: Math.round(x - (vids.length === 1 ? w / 2 : 0)), y: Math.round(c.y - h / 2), w, h, src, ...(poster ? { poster } : {}) } });
+      const spot = X.clearFor(w, h, near, taken);
+      ops.push({ op: "item.add", id, item: { kind: "video", page, x: spot.x, y: spot.y, w, h, src, ...(poster ? { poster } : {}) } });
       ids.push(id);
-      x += w + 24;
+      taken.push({ x: spot.x, y: spot.y, w, h });
+      near = { x: spot.x + w + 24 + w / 2, y: spot.y + h / 2 };
     }
     busy.remove();
     if (ops.length && D.commit(ops, { label: "Video" })) setSel(ids);
