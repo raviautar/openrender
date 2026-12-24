@@ -90,8 +90,9 @@
 //   pivot.add {from: "Sheet1!A1:C9", rows: [field | {field, order?, heading?, group?: week | month | quarter | year}], cols?:
 //                                                  [field | {field, order?, group?}], values: [{field, by,
 //                                                  sort?, heading?}], filters?: [{field, keep? | match?}], at?, after?,
-//                                                  name?, id?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
-//                                                  sheet "Pivot table" after the data's (or at a cell); fields by header
+//                                                  name?, id?, sheet?}   a PIVOT formula (viewer/sheet-pivot.js) in A1 of a new
+//                                                  sheet "Pivot table" after the data's (or at a cell, or in A1 of sheet
+//                                                  when that is an empty tab other than the data's); fields by header
 //   pivot.update {sheet, at?, from?, rows?, cols?, values?, filters?}   rewrites that formula; what is left out stays
 //
 // applySheetOps(model, ops, opts) changes model ({book, sheets: {id: sheet}}) in place and returns {results, undo,
@@ -2346,11 +2347,16 @@ const OPS = {
 
   // ---------- pivot tables: one PIVOT formula, written from fields named by their headers
   "pivot.add"(model, op, R, opts) {
-    const src = pivotFromText(model, op.from ?? op.range, op.sheet);
+    // sheet: the data's tab when from names none; but an empty tab that isn't the data's is where it goes (an agent's "a
+    // tab Per room with the cost per room"), the data then on from's tab or the first.
+    const named = op.sheet != null && op.sheet !== "" && !op.at ? sheetOf(model, op.sheet) : null;
+    const onto = named && !Object.keys(model.sheets[named.id].cells || {}).length ? named : null;
+    const src = pivotFromText(model, op.from ?? op.range, onto ? null : op.sheet);
     const names = pivotNames(model, opts, src.s.id, src.g);
     const spec = pivotSpecFromFields(op, names, src, { values: [] });
     let sid, a;
-    if (op.at) {
+    if (onto && onto.id !== src.s.id) { sid = onto.id; a = "A1"; }
+    else if (op.at) {
       const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(String(op.at));
       const s2 = m ? sheetOf(model, m[1] != null ? m[1].replace(/''/g, "'") : m[2]) : src.s;
       const p = addrOf(m ? m[3] : op.at);
