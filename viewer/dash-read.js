@@ -344,7 +344,7 @@
     if (/^[a-z]$/.test(k.keys[0])) return key.toLowerCase() === k.keys[0] || ((e.altKey || foreign) && code === `Key${k.keys[0].toUpperCase()}`);
     return k.keys.includes(key);
   }
-  const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar"], TOOLS = ["undo", "redo", "select", "pencil", "sources", "comment"];
+  const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "save", "toolbar"], TOOLS = ["undo", "redo", "select", "pencil", "sources", "comment"];
   const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]), textarea, select, .oa-edit, [contenteditable=true]";
   // the words typed in since they got the focus (their own ⌘Z takes that back)
   let typedIn = null;

@@ -97,7 +97,7 @@ const SHEET = [
 ];
 const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
   ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"]];
-const DATA_LOOK = [COMMENT, ["sources", "Sources, and back", "S"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], ["post", "Post the comment you are writing", "⌘↵"], HELP_Q];
+const DATA_LOOK = [COMMENT, ["sources", "Sources, and back", "S"], ...ALWAYS, ["print", "Print or save as PDF", "⌘P"], ["save", "Saved as you make it: says so", "⌘S"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], ["post", "Post the comment you are writing", "⌘↵"], HELP_Q];
 const DATA_SHORT = ["In a Visual short", [["playShort", "Play or pause", "Space", "K"], ["chapter", "Next or previous chapter", "→", "←"]]];
 const DATA = [
   ["Move around", [...DATA_WALK, ["cancel", "Out again, or back to Select", "Esc"]]],
@@ -143,7 +143,7 @@ const MOTION = [
     ["full", "Full screen", "F", "⇧⌘F"], ["mute", "Sound on or off", "M"], ["loop", "Loop", "L"]]],
   ["Change", [...UNDO, ["text", "Add a text", "T"], ["split", "Split the scene here", "S"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"],
     ["front", "Bring to front", "]"], ["back", "Send to back", "["], ["order", "Change the order", "⌥Arrows"]]],
-  ["View", [["zoomIn", "Zoom in on the timeline", "+"], ["zoomOut", "Zoom out on the timeline", "-"], ["fit", "Whole timeline in view", "0"], ["cancel", "Let go, or leave full screen", "Esc"], COMMENT, ...ALWAYS, HELP]],
+  ["View", [["zoomIn", "Zoom in on the timeline", "+"], ["zoomOut", "Zoom out on the timeline", "-"], ["fit", "Whole timeline in view", "0"], ["cancel", "Let go, or leave full screen", "Esc"], ["print", "Print the scenes", "⌘P"], COMMENT, ...ALWAYS, HELP]],
 ];
 const TABLES = { motion: MOTION, design: DESIGN, whiteboard: WHITEBOARD, slides: SLIDES, sheet: SHEET, data: DATA, "design-system": SYSTEM, doc: DOC, code: CODE };
 

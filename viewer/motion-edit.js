@@ -63,15 +63,18 @@ export const canKey = (el, prop) => KEYABLE.includes(prop);
 // ---------- new things
 
 // What a new element starts as: in the middle, arriving softly, from the time shown on.
-export function newElement(m, kind, { lt = 0, media = null } = {}) {
+// `at` is a point on the frame (where a picture was dropped); it is the middle unless given.
+export function newElement(m, kind, { lt = 0, media = null, at = null } = {}) {
   const [W, H] = m.size, unit = Math.min(W, H), soft = { type: "fade" }, from = lt > 0.05 ? { from: snapFrame(lt, m.fps) } : {};
   const id = freshId(m, kind === "rect" || kind === "ellipse" || kind === "line" ? { rect: "box", ellipse: "circle", line: "line" }[kind] : media?.name || kind);
   if (kind === "text") return { id, type: "text", text: "Your words", x: W / 2, y: H / 2, size: Math.round(unit * 0.11), weight: 700, font: "heading", color: "var(--ink)", w: Math.round(W * 0.8), ...from, in: { type: "slide", by: "word" } };
   if (kind === "rect") return { id, type: "shape", shape: "rect", x: W / 2, y: H / 2, w: Math.round(unit * 0.4), h: Math.round(unit * 0.25), radius: Math.round(unit * 0.02), fill: "var(--accent)", ...from, in: { type: "pop" } };
   if (kind === "ellipse") return { id, type: "shape", shape: "ellipse", x: W / 2, y: H / 2, w: Math.round(unit * 0.3), h: Math.round(unit * 0.3), fill: "var(--accent)", ...from, in: { type: "pop" } };
   if (kind === "line") return { id, type: "shape", shape: "line", x: W / 2, y: H / 2, w: Math.round(W * 0.4), stroke: "var(--accent)", strokeWidth: Math.max(4, Math.round(unit * 0.008)), ...from, in: { type: "draw" } };
-  const k = Math.min(1, (W * 0.8) / media.w, (H * 0.8) / media.h);
-  return { id, type: kind, src: media.src, x: W / 2, y: H / 2, w: Math.round(media.w * k), h: Math.round(media.h * k), ...from, ...(kind === "video" ? {} : { in: soft }), ...(media.alt ? { alt: media.alt } : {}) };
+  const k = Math.min(1, (W * 0.8) / media.w, (H * 0.8) / media.h), w = Math.round(media.w * k), h = Math.round(media.h * k);
+  const within = (v, size, half) => Math.round(Math.min(size - half, Math.max(half, v)));
+  const x = at ? within(at.x, W, w / 2) : W / 2, y = at ? within(at.y, H, h / 2) : H / 2;
+  return { id, type: kind, src: media.src, x, y, w, h, ...from, ...(kind === "video" ? {} : { in: soft }), ...(media.alt ? { alt: media.alt } : {}) };
 }
 
 // The things in a scene under new ids; what names another one there names the new one.
