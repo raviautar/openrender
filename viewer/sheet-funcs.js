@@ -4,7 +4,7 @@
 // FUNCS[name] = {args, desc, fn(args, X)}; see sheet-values.js for what a function gets.
 
 import { formatValue, toSerial, fromSerial, roundTo, calendarOrder, isDateFormat, textDay } from "./sheet-format.js";
-import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
+import { F, def, isErr, E, Ref, isRef, toArr, scalar, toNum, toStr, toBool, each, nums, eachNum, least, most, many, lift, spread, firstErr, num1, asRead, finite, compareValues, wild, criterion, size, ifsCollect, matchAll, day, dateArgs, addMonths, lookupIn, textOf, longest } from "./sheet-values.js";
 
 export * from "./sheet-values.js";
 import "./sheet-fn-math.js";
@@ -57,7 +57,7 @@ def("SUMPRODUCT", "array1, [array2, …]", "Multiplies the arrays item by item a
 def("ROUND", "value, [places]", "Rounds to a number of decimal places.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "half"); }, 2));
 def("ROUNDUP", "value, [places]", "Rounds away from zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "up"); }, 2));
 def("ROUNDDOWN", "value, [places]", "Rounds towards zero.", lift(([v, d]) => { const n = toNum(v), k = d == null ? 0 : toNum(d); return firstErr(n, k) || roundTo(n, Math.trunc(k), "down"); }, 2));
-def("INT", "value", "Rounds down to a whole number.", num1((n) => Math.floor(n)));
+def("INT", "value", "Rounds down to a whole number.", num1((n) => Math.floor(asRead(n))));
 def("ABS", "value", "The number without its sign.", num1((n) => Math.abs(n)));
 def("SQRT", "value", "The square root.", num1((n) => (n < 0 ? E.NUM : Math.sqrt(n))));
 def("MOD", "dividend, divisor", "The remainder after dividing.", lift(([a, b]) => { const x = toNum(a), y = toNum(b); if (firstErr(x, y)) return firstErr(x, y); if (y === 0) return E.DIV0; return x - y * Math.floor(x / y); }, 2));

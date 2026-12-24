@@ -176,6 +176,9 @@ export const spread = (at, fn) => Object.assign((args, X) => {
 }, { refLists: true });
 export const firstErr = (...v) => v.find(isErr);
 export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); return isErr(n) ? n : fn(n); });
+// A number as its 15 digits read: 0.29 * 100 is 29 to the person who sees it, not the 28.999999999999996 that binary
+// fractions make of it, so INT gives 29.
+export const asRead = (n) => (Number.isInteger(n) || Math.abs(n) >= 1e14 ? n : Number(n.toPrecision(15)));
 export const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
 
 // ---------- comparison, as spreadsheets order values: numbers < text < booleans; text ignores case
