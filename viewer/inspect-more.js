@@ -485,8 +485,10 @@ export function initInspectMore(X) {
       await X.commitEdits(file, (text) => T.insertAt(text, parent, html, { at }), "Paste");
       return;
     }
-    const src = I.src;
-    await X.commitEdits(file, (text) => T.elementEdits(text, src, "paste", { html }), "Paste");
+    const src = I.src, away = !onScreen(I.info?.rect);
+    const res = await X.commitEdits(file, (text) => T.elementEdits(text, src, "paste", { html }), "Paste");
+    // Into an artboard out of sight (the view moved away from what stayed selected): it says where, with an Undo.
+    if (res && !res.same && away) toast(`Pasted into “${board()?.title || file.replace(/\.dc\.html$/, "")}”, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
   }
 
   const cleanHtml = T.cleanHtml;
