@@ -726,6 +726,8 @@ export function createEditor(root, opts = {}) {
   function aside(fn) { const was = snapshot(); fn(); E.hist.absorb(was, snapshot()); }
   function step(which) {
     if (E.composing || E.readOnly) return false;
+    // Something done on the page since the last step here (a tab deleted) is undone first.
+    if (which === "undo" && opts.undoFirst?.()) return true;
     clearTimeout(histTimer);
     const now = snapshot(), live = new Map(now.blocks.map((b, i) => [b, E.blocks[i]]));
     const to = E.hist[which](now);
