@@ -240,3 +240,22 @@ test("a picture or a Word file dropped on a sheet becomes a render of its own, t
     assert.equal(X().G.model.sheets.s1.cells.A1.v, "kept");
   } finally { await p.stop(); }
 });
+
+test("Sort from the cell menu with another tab reading one row on its own: sorted around that row, and one line says which formula holds it", async () => {
+  const p = await openSheet([
+    { op: "cells.set", at: "A1", values: [["Name", "Amount"], ["Cleo", 3], ["Ana", 1], ["Ben", 2], ["Dee", 4]] },
+    { op: "sheet.add", name: "Other", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!A4"]] },
+  ]);
+  try {
+    go("B3");
+    X().grid.scroller._listeners.get("contextmenu").slice(-1)[0]({ clientX: 200, clientY: 150, preventDefault() {} });
+    await sleep(10);
+    const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
+    item("Sort").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    await sleep(10);
+    item("Sort by column B: Smallest first").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    await until(() => [...document.querySelectorAll(".toast")].length);
+    assert.deepEqual(["A2", "A3", "A4", "A5"].map((a) => X().G.model.sheets.s1.cells[a].v), ["Ana", "Cleo", "Ben", "Dee"], "Ben stays in row 4: Other!A1 shows him still");
+    assert.deepEqual([...document.querySelectorAll(".toast")].map((t) => t.textContent), ["Sorted, but row 4 stays where it is: Other!A1 reads it, and would show another row if it moved"]);
+  } finally { await p.stop(); }
+});

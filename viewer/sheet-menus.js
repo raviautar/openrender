@@ -692,7 +692,7 @@ export function createMenus(X) {
     let plan = planSort(G.model, G.sid, g, by, false, { value, engine: G.engine });
     if (plan.unsure && !plan.danger) {
       const still = X.still(), what = (r) => { const t = []; for (let cc = g.c1; cc <= g.c2 && t.length < 3; cc++) { const x = G.engine.show(G.sid, r, cc).text; if (x) t.push(x); } return `“${t.join(", ")}”`; };
-      const WHY = { names: "stays on top as the names", title: "stays on top as a title", total: "stays where it is as a total", heading: "stays on top of its group", note: "stays under the list as a note", formula: "stays: a formula in it reads other rows" };
+      const WHY = { names: "stays on top as the names", title: "stays on top as a title", total: "stays where it is as a total", heading: "stays on top of its group", note: "stays under the list as a note", formula: "stays: a formula in it reads other rows", read: "stays: a formula reads that row" };
       const unsure = plan.stays.filter((x) => x.unsure), moving = plan.runs.reduce((n, [a, b]) => n + b - a + 1, 0);
       const a = await confirmDialog({
         title: moving ? `Sort ${moving} rows by ${by.map((x) => x.col).join(", ")}?` : "Sort these rows?",
@@ -706,7 +706,11 @@ export function createMenus(X) {
     if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
     if (!plan.ops.length) { toast("There is only one row here that can move: nothing to sort"); return; }
     if (!apply(plan.ops)) return;
-    if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
+    // a row another formula reads on its own (=Other!A4) stays where it is, or that formula would show another row: said,
+    // with who reads it, as a sorted list with one row out of place is otherwise a list that didn't sort
+    const read = plan.stays.filter((x) => x.why === "read");
+    if (read.length) toast(`Sorted, but ${read.length > 1 ? `rows ${read.slice(0, 3).map((x) => x.r + 1).join(", ")}${read.length > 3 ? "…" : ""} stay where they are: ${read[0].by} reads one of them` : `row ${read[0].r + 1} stays where it is: ${read[0].by} reads it`}, and would show another row if it moved`, { ms: 12000 });
+    else if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
   }
   // A range someone selected, sorted as it is: only when no formula would show another value after.
   function sortRange(range, header, by) {

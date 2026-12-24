@@ -27,7 +27,7 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   const filled = (r) => { let n = 0; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(r, k))) n++; return n; };
   const words = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (empty(v)) continue; if (typeof v !== "string") return null; t.push(v); } return t; };
   const stays = new Map();       // row -> why: what stays where it is, and the person is told
-  const fixed = new Set(), edges = new Set();
+  const fixed = new Set(), edges = new Set(), own = new Set(), readBy = new Map();     // readBy: a row read on its own -> who reads it ("Other!A1")
 
   // ---- what the formulas of the whole book read in this block
   const lower = String(name).toLowerCase();
@@ -44,8 +44,8 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
         if (q.c2 < g.c1 || q.c1 > g.c2 || q.r2 < g.r1 || q.r1 > g.r2) continue;
         const others = q.r1 !== p.r || q.r2 !== p.r || s.id !== sid;
         if (!others && here) continue;                                        // in the block, its own row's cells (=XLOOKUP(…B7…) in row 7): it goes with them
-        if (here) fixed.add(p.r);                                             // a total, a running balance: it stays
-        if (q.r1 === q.r2 && others) fixed.add(q.r1);                          // a row read on its own stays
+        if (here) { fixed.add(p.r); own.add(p.r); }                           // a total, a running balance: it stays
+        if (q.r1 === q.r2 && others) { fixed.add(q.r1); if (!readBy.has(q.r1)) readBy.set(q.r1, s.id === sid ? a : `${/^[A-Za-z_][\w.]*$/.test(s.name) ? s.name : `'${s.name.replace(/'/g, "''")}'`}!${a}`); }   // a row read on its own stays
         else { edges.add(Math.max(q.r1, g.r1)); edges.add(Math.min(q.r2, g.r2) + 1); }      // nothing in or out of a range
       }
     }
@@ -77,7 +77,7 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   for (const r of rows) {
     const n = filled(r);
     if (!n) { fixed.add(r); continue; }
-    if (fixed.has(r)) { stays.set(r, "formula"); continue; }
+    if (fixed.has(r)) { stays.set(r, readBy.has(r) && !own.has(r) ? "read" : "formula"); continue; }
     const said = []; let number = false;
     for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (typeof v === "string") said.push(v); else if (typeof v === "number") number = true; }
     if (TOTAL.test(said.join(" ")) && number && n < typical) { stays.set(r, "total?"); continue; }
@@ -104,7 +104,7 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   end();
   const by = Array.isArray(c) ? c : [{ col: colName(c), desc }];
   const ops = runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by }));
-  const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?") })), unsure };
+  const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?"), ...(why === "read" ? { by: readBy.get(r) } : {}) })), unsure };
   if (!ops.length) return out;
   const danger = dryRun(model, sid, g, runs, ops, engine);
   return danger.length ? { ...out, danger } : out;
