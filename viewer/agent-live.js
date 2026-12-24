@@ -465,7 +465,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   (sign.isConnected ? sign : document.querySelector(".topbar .spacer"))?.after(chip);
   chip.addEventListener("click", () => { placed = false; seenFor = null; render(); card.querySelector("[data-al]")?.focus({ preventScroll: true }); });
   const takenTo = () => /[?&]find=/.test(location.search) || /^#(?!page-|tab=|chat$)./.test(location.hash);
-  let placed = takenTo();
+  // A phone's doc or sheet: the card would lie over the words or cells being read or typed, so it waits there too.
+  const reading = () => (A.type === "doc" || A.type === "sheet") && !!globalThis.matchMedia?.("(max-width: 640px)").matches;
+  let placed = takenTo() || reading();
   globalThis.addEventListener?.("hashchange", () => { if (takenTo() && !card.hidden) { placed = true; render(); } });
   // Seen (SEEN_MS on the screen, the page in view): it goes at the next touch, key or scroll elsewhere, or AWAY_MS on.
   let seenFor = null, seenAt = 0, seenTimer = null;
