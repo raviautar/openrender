@@ -1,7 +1,8 @@
 // OpenRender decks: an older version, shown in the version history's frame (slides.js with ?version=), marked against
 // the version before it, now, or another (?compare=<version id>|now, picked in the bar outside: versions.js): its slides
 // in the strip and the grid new, gone, moved or changed, a line where the other has slides this one doesn't; on a slide
-// that changed, a line of what (its words, its boxes) and those boxes outlined. What changed in all is said to the bar.
+// that changed, those boxes outlined. What changed in all, and on the slide shown which words and boxes, is said to
+// the bar outside (behind its "Changes").
 // The deck's slides are compared by their hashes (deck-compare.js), so only the slide shown has its two files read.
 
 import { esc, SHOWN_VERSION } from "./ui.js";
@@ -16,16 +17,16 @@ export function initDeckCompare(host) {
   const id = host.A.id, base = `/api/artifacts/${enc(id)}`;
   const want = new URLSearchParams(location.search).get("compare") || "";
   const C = { ready: false, marks: null, said: "", other: null, side: "newer", labels: null, slide: null, list: null, texts: new Map() };
-  const card = document.createElement("div");
-  card.className = "vc-card";
-  card.hidden = true;
+  // (what changed on the slide shown goes to the bar outside, behind its "Changes": nothing here covers the slide)
   const outlines = document.createElement("div");
   outlines.className = "vc-boxes";
   host.overlay.append(outlines);
-  document.body.append(card);
+  let saidSlide = null;
+  const card = { set hidden(h) { if (h && saidSlide !== "") { saidSlide = ""; tellSlide(""); } } };
 
   const get = async (url) => { const r = await fetch(url, { cache: "no-store" }); const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || r.statusText); return j; };
   const tell = (text) => { try { parent.postMessage({ oa: "vh-said", version: SHOWN_VERSION, text }, location.origin); } catch {} };
+  const tellSlide = (slide) => { try { parent.postMessage({ oa: "vh-said", version: SHOWN_VERSION, slide }, location.origin); } catch {} };
 
   (async () => {
     try {
@@ -95,9 +96,9 @@ export function initDeckCompare(host) {
     return C.texts.get(key);
   }
   function show(words) {
-    card.hidden = false;
-    card.innerHTML = `<span class="vc-dot"></span><span class="vc-words"></span>`;
-    card.querySelector(".vc-words").textContent = words;
+    if (saidSlide === words) return;
+    saidSlide = words;
+    tellSlide(words);
   }
   // The boxes the list names, on this side's slide, outlined where they are now on the screen.
   async function outline() {

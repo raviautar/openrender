@@ -8,7 +8,7 @@
 // Undo.
 
 import { api, icon, esc, toast, say, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
-import { compareSelect } from "./versions.js";
+import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -60,10 +60,10 @@ export async function startDoc(A, ctx) {
   const stage = document.createElement("main");
   stage.id = "doc-stage";
   stage.innerHTML = `
+    <div class="doc-version-bar" hidden></div>
     <nav class="doc-outline-pinned" aria-label="Tabs and outline" hidden></nav>
     <div class="doc-wrap">
       <div class="doc-page">
-        <div class="doc-version-bar" hidden></div>
         <h1 class="doc-title" contenteditable="${!A.readOnly}" spellcheck="true" data-ph="Title" aria-description="The doc’s title"></h1>
         <div class="doc-editor"></div>
         <div class="doc-version" role="document" tabindex="0" aria-label="Earlier version" hidden></div>
@@ -966,15 +966,18 @@ export async function startDoc(A, ctx) {
     for (const [sel, word] of [[".blk.v-add", "Added: "], [".blk.v-del", "Removed: "], [".blk.v-chg", "Changed: "], ["ins.v-w", "added "], ["del.v-w", "removed "]]) for (const el of box.querySelectorAll(sel)) el.insertAdjacentHTML("afterbegin", `<span class="sr-only">${word}</span>`);
     const bar = stage.querySelector(".doc-version-bar");
     bar.hidden = false;
-    bar.classList.toggle("vb-two", !!(compare || name));
     const when = label || new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const pick = compare ? compareSelect(compare.list, v, compare.value, compare.labelOf) : "";
-    bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-leg"><span class="v-key add"></span>added</span><span class="v-leg"><span class="v-key del"></span>removed</span><span class="v-said">${esc(summary)}</span></div></div>
-      <span class="grow"></span>${pick}${name ? `<button type="button" class="btn vb-name">${v.name ? "Rename" : "Name"}</button>` : ""}<button type="button" class="btn vb-back">Back to current</button>${restore ? `<button type="button" class="btn primary vb-restore">Restore this version</button>` : ""}`;
+    const what = `${when} · ${v.author?.name || ""}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${tab.title}` : ""}`;
+    // One line above the doc, not over it: which version, Changes (what changed, and the colours), Compared with, the buttons.
+    bar.innerHTML = `<span class="vb-what" title="${esc(what)}"><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}</span>
+      <span class="grow"></span>${changesButton()}${pick}${name ? `<button type="button" class="btn vb-name">${v.name ? "Rename" : "Name"}</button>` : ""}<button type="button" class="btn vb-back">Back to current</button>${restore ? `<button type="button" class="btn primary vb-restore" title="Restore this version">Restore</button>` : ""}`;
     bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
     bar.querySelector(".vb-restore")?.addEventListener("click", () => { if (D.mode === "suggest") toast("Switch to Editing to restore a version"); else restore(); });
     bar.querySelector(".vb-name")?.addEventListener("click", () => name());
     bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compare.pick(e.target.value));
+    setChanges(bar, `${legend([["add", "added"], ["del", "removed"]])}<p class="vb-said v-said">${esc(summary)}</p>`);
+    wireChanges(bar);
     document.body.classList.add("doc-viewing-version");
     stage.scrollTop = 0;
     say(`${when}. ${summary}`);
