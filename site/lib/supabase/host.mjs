@@ -415,6 +415,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const loadStore = async () => (storeMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href));
   const loadComments = async () => (commentsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "comments.mjs")).href));
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
+  let zipMod = null;
+  const loadZip = async () => (zipMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "zip.mjs")).href));
+  // The render a Word, Excel or PowerPoint file was sent from (its custom properties name it: lib/docx.mjs SOURCE_PROP,
+  // lib/xlsx-back.mjs, lib/pptx.mjs DECK_PROP), or null. Only that one small part of the file is read.
+  async function cameFrom(buf) {
+    if (!buf || buf.length < 4 || buf.readUInt32LE(0) !== 0x04034b50) return null;
+    try {
+      const f = (await loadZip()).openZip(buf).find((x) => x.name.replace(/^\//, "").toLowerCase() === "docprops/custom.xml");
+      const m = f && /name="OpenRender (?:doc|sheet|deck)"[^>]*>\s*<(?:\w+:)?lpwstr>\s*([\w-]{4,64})/.exec(f.read().toString("utf8"));
+      return m && ID_RE.test(m[1]) ? m[1] : null;
+    } catch { return null; }
+  }
   const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot, picture: !!offersExport });
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
@@ -1807,6 +1819,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p === "/api/artifacts/import") {
         const person = await personOf(user);
         await loadMade(supabase, user, person, u.searchParams.get("mid"));
+        // A Word, Excel or PowerPoint file sent from one of the person's renders, come back (dropped on Your renders, or
+        // an agent's import_file): it goes onto that render, so the render is loaded first and saved after, as with any
+        // request about it. Run without it, this instance had no copy (a second render) or a stale one, and what came
+        // back stayed in this instance's copy, never in the row. Not theirs, or gone: brought in as any file is.
+        const from = u.searchParams.get("new") === "1" ? null : await cameFrom(body);
+        if (from) {
+          try { return await forRender(supabase, user, from, method, pathAndQuery, h, body); }
+          catch (e) { if (!(e instanceof HostError && e.status === 404)) throw e; }
+        }
         // A design's .zip whose name inside is one the person has already: the app names it "(imported)". (The app
         // holds only the renders a request needs, so it is told; one small read of an id.)
         const there = !u.searchParams.get("title") && body?.length ? await namedAlready(supabase, user, body) : false;

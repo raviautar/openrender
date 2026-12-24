@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.
 - Agents on the hosted site: deck_ops says to give a slide's base with slide.html (each call there stands alone), so a slide is rewritten at the first try; it was refused once first.
 - Sheets and agents: the cells you have selected reach your agent, so "add vat here" lands on them; it went by the sheet changed last. get_sheet says them.
 - Sheets on the hosted site: its own Excel file dropped on the open sheet says it came back and shows the button over the sheet; it landed but the page showed nothing until a reload.
