@@ -371,6 +371,9 @@ function startTalk(host) {
   chat = initChat(threads, { onPanel });
   const kind = host.kind || "design";
   talk = held(part("comments"), { button: $("#comments-btn"), key: { test: (e) => !e.metaKey && !e.ctrlKey && !e.altKey && pressed(kind, e).has("comment") } }).then(({ v, clicked, keyed }) => {
+    // An agent's answer under a comment on an artboard opens what it changed there (agent-live.js changeFor).
+    host.changeOf = (board, at) => live?.changeFor(`b:${board}`, Date.parse(at)) || null;
+    host.seeChange = (board, at) => { const cid = host.changeOf(board, at); if (cid) live.openChanges(cid, { key: `b:${board}` }); };
     comments = v.initComments(host, threads, { onPanel, title: () => A.title });
     if (clicked || keyed) comments.setMode(true);
     return comments;

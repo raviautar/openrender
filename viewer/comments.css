@@ -136,6 +136,7 @@ body.pin-near #stage, body.pin-near #stage * { cursor: pointer !important; }
 .c-msg:hover .acts .icon-btn.small, .c-msg .acts .icon-btn.small[aria-expanded="true"] { visibility: visible; }
 .c-resolve[aria-pressed="true"] { color: var(--accent); }
 .c-text { padding: 2px 0 0 29px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.c-see { margin: 4px 0 0 29px; font-size: 12.5px; }
 .c-edit { margin: 4px 0 0 29px; width: calc(100% - 29px); padding: 6px 8px; border: 1px solid var(--accent); border-radius: 7px; }
 .c-status { display: flex; align-items: center; gap: 8px; padding: 4px 12px 10px 41px; }
 .c-status[hidden] { display: none; }

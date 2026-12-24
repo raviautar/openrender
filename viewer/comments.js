@@ -1153,6 +1153,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
         <span class="time" title="${esc(new Date(m.at).toLocaleString())}">${m.waiting ? "Waiting for the connection" : esc(shortTime(m.at))}${m.editedAt ? " · edited" : ""}</span>
         <span class="acts">${actions}</span></div>
       ${editing ? `<textarea class="c-edit" aria-label="Edit comment">${esc(m.text)}</textarea>` : `<div class="c-text">${esc(m.text)}</div>`}
+      ${agent && !editing && t.anchor?.board && host.changeOf?.(t.anchor.board, m.at) ? `<button type="button" class="text-btn c-see" data-m="${esc(m.id)}">See what changed</button>` : ""}
     </div>`;
   }
 
@@ -1271,6 +1272,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const b = e.target.closest("button");
     if (!b) return;
     if (b.classList.contains("c-close")) closePop();
+    else if (b.classList.contains("c-see")) { const m = t.messages.find((x) => x.id === b.dataset.m); if (m) host.seeChange?.(t.anchor.board, m.at); }
     else if (b.classList.contains("c-ask-copy")) {
       const words = forAgent.dataset.words || askAgentWords(title());
       Promise.resolve(navigator.clipboard?.writeText(words)).then(() => { b.textContent = "Copied"; }, () => toast(words, { ms: 10000 }));
