@@ -4,9 +4,13 @@
 // Needs Chrome (skipped without it).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { startServer } from "./helpers.mjs";
 import { findBrowser } from "../lib/thumbs.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
+import { downloaded } from "../mcp/file-tools.mjs";
 
 const skip = !findBrowser() ? "no Chrome here" : false;
 const PAGE = `<!doctype html><html><body style="margin:0;font:16px sans-serif">
@@ -43,7 +47,11 @@ document.getElementById("go").onclick = async () => {
 
 test("steps use a page on a copy of what it saves, and say what went wrong", { skip, timeout: 120000 }, async () => {
   const s = await startServer({ watch: false });
-  const client = { async call(method, p, body) { const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) }); if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new ToolError(j?.error || String(r.status)), { status: r.status }); } return r.json(); } };
+  const client = { async call(method, p, body, { raw = false, type, file = false } = {}) {
+    const r = await fetch(s.url + p, { method, headers: body == null ? {} : { "content-type": type || "application/json" }, body: body == null ? undefined : type ? body : JSON.stringify(body) });
+    if (!r.ok) { const j = await r.json().catch(() => null); throw Object.assign(new ToolError(j?.error || String(r.status)), { status: r.status, data: j }); }
+    return file ? { body: Buffer.from(await r.arrayBuffer()), ...downloaded(r.headers) } : raw ? Buffer.from(await r.arrayBuffer()) : r.json();
+  } };
   const T = makeTools({ client, link: (p) => p, agent: () => "Tester" });
   try {
     const { id } = JSON.parse(await T.call("create_code", { kind: "html", title: "Sign-up", code: PAGE.replace("OURS", s.url) }));
@@ -70,6 +78,13 @@ test("steps use a page on a copy of what it saves, and say what went wrong", { s
     // A link: where it goes, and that one to another of his renders opens only on his own click.
     assert.match(keys[1].text, /Step 8: It opens https:\/\/example\.com\/menu in a new tab, once the person says yes/);
     assert.match(keys[1].text, /Step 9: It would open another of the person.s renders, on their own click/);
+    // A web page saves as a png: the picture look_at takes
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), "or-steps-png-"));
+    try {
+      const said = await T.call("export_artifact", { id, format: "png", path: out + "/" });
+      const file = /Saved "Sign-up" as (\S+\.png)/.exec(said)?.[1];
+      assert.ok(file && fs.readFileSync(file).subarray(1, 4).toString() === "PNG", said);
+    } finally { fs.rmSync(out, { recursive: true, force: true }); }
     // What the person keeps: as it was.
     assert.deepEqual(JSON.parse(await T.call("render_storage", { id, scope: "shared", key: "people" })), ["Bo (Small)"]);
     // Steps that can't be: refused before anything runs.

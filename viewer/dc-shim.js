@@ -241,6 +241,38 @@
     for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (c.tagName !== "BR") return false;
     return true;
   }
+  // Words with marks in them (<h1>Fresh <em>bread</em> today</h1>): only inline elements inside, and words.
+  function isInline(el) {
+    if (isLeaf(el)) return false;
+    var ok = function (p) { for (var c = p.firstElementChild; c; c = c.nextElementSibling) if (c.tagName !== "BR" && !(INLINE.test(tagOf(c)) && ok(c))) return false; return true; };
+    return ok(el) && /\S/.test(el.textContent || "");
+  }
+  // Their words with the marks, as the file keeps them (board-source.js takes only these): inline elements with their
+  // own attributes but handlers and ours, line breaks, words; anything else only its words.
+  function inlineHtml(p) {
+    var esc = function (t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;"); };
+    var out = "";
+    for (var c = p.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType === 3) {
+        // The browser types a non-breaking space for a space next to a mark: a plain one, as it was
+        var t = c.nodeValue;
+        if (c.nextSibling && /[^ \u00a0]\u00a0$/.test(t)) t = t.slice(0, -1) + " ";
+        if (c.previousSibling && /^\u00a0[^ \u00a0]/.test(t)) t = " " + t.slice(1);
+        out += esc(t);
+      } else if (c.nodeType !== 1) continue;
+      else if (c.tagName === "BR") out += "<br>";
+      else if (INLINE.test(tagOf(c))) {
+        var at = "";
+        for (var i = 0; i < c.attributes.length; i++) {
+          var a = c.attributes[i];
+          if (/^on/i.test(a.name) || /^(contenteditable|data-oa-)/i.test(a.name)) continue;
+          at += " " + a.name + '="' + a.value.replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '"';
+        }
+        out += "<" + tagOf(c) + at + ">" + inlineHtml(c) + "</" + tagOf(c) + ">";
+      } else out += esc(c.textContent || "");
+    }
+    return out;
+  }
 
   var MAX_NODES = 6000;
   function tree() {
@@ -312,7 +344,7 @@
     var attrs = {};
     ["href", "src", "alt", "aria-label", "type", "role", "target", "data-oa-locked", "class", "id", "data-oa-placeholder", "data-oa-image", "data-oa-shape", "data-oa-chart"].forEach(function (n) { if (el.hasAttribute(n)) attrs[n] = el.getAttribute(n); });
     return {
-      path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el),
+      path: path, tag: tagOf(el), rect: rectOf(el), style: el.getAttribute("style") || "", leaf: isLeaf(el), inline: isInline(el),
       text: isLeaf(el) ? (el.innerText != null ? el.innerText : el.textContent) : words(el, 200), cs: c,
       parent: p && p !== document.body ? { tag: tagOf(p), display: pcs.display, dir: pcs.flexDirection } : null,
       inherited: inherited, attrs: attrs, kids: kids(el).length, near: wordBoxes(el),
@@ -461,12 +493,14 @@
     if (editing && editing.path.join() === String(path)) return true;
     stopEdit(true);
     var el = nodeAt(path);
-    if (!el || !isLeaf(el)) return false;
+    var rich = !!el && isInline(el);
+    if (!el || !(rich || isLeaf(el))) return false;
     var before = el.innerText;
-    try { el.setAttribute("contenteditable", "plaintext-only"); } catch (e) {}
-    if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
+    // Words with marks: typed in place, the marks kept around the words they are on.
+    if (!rich) { try { el.setAttribute("contenteditable", "plaintext-only"); } catch (e) {} }
+    if (rich || el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
     el.setAttribute("data-oa-editing", "");
-    editing = { el: el, path: path, before: before };
+    editing = { el: el, path: path, before: before, rich: rich ? el.innerHTML : null, richBefore: rich ? inlineHtml(el) : null };
     if (!softKeys) el.focus();
     try {
       var r = document.createRange();
@@ -652,9 +686,12 @@
     ed.el.removeAttribute("contenteditable");
     ed.el.removeAttribute("data-oa-editing");
     var text = ed.el.innerText.replace(/\n$/, "");
-    if (!keep) { apply(ed.path, { text: ed.before }); text = ed.before; }
+    var html = ed.rich != null ? inlineHtml(ed.el) : null;
+    if (!keep) { if (ed.rich != null) { ed.el.innerHTML = ed.rich; html = ed.richBefore; } else apply(ed.path, { text: ed.before }); text = ed.before; }
     try { getSelection().removeAllRanges(); } catch (e) {}
-    post({ type: "edited", path: ed.path, text: text, changed: keep && text !== ed.before, nav: nav || null, to: to || null });
+    var said = { type: "edited", path: ed.path, text: text, changed: keep && (html != null ? html !== ed.richBefore : text !== ed.before), nav: nav || null, to: to || null };
+    if (html != null) said.html = html;
+    post(said);
   }
 
   // ---------- changing the tree live, as viewer/board-source.js changes the file (applyEdits)

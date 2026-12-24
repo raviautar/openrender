@@ -358,7 +358,12 @@ export function initInspectMore(X) {
   // Whether a box of the board (its own px) shows on the screen.
   const onScreen = (r) => { if (!r) return true; const p = toScreen(r.x, r.y), z = D.z, s = D.stage.getBoundingClientRect(); return p.x < s.width && p.y < s.height && p.x + r.w * z > 0 && p.y + r.h * z > 0; };
   // A delete of something out of sight (the view moved away from what stayed selected) says so, with an Undo.
-  const saidGone = (n) => toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
+  // A toast's Undo takes back only the step it is about: after another (words typed, an Undo meanwhile) it says so.
+  const undoOnly = () => {
+    const step = D.lastStep?.();
+    return { label: "Undo", onClick: () => { if (!step || D.lastStep() === step) D.undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} undoes the latest`); } };
+  };
+  const saidGone = (n) => toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}, out of sight`, { action: undoOnly() });
 
   // On a slide a copy placed by position goes a little down and to the right of its original, as in Keynote.
   const dupArg = () => (D.kind === "slides" ? { offset: 40 } : {});
@@ -498,7 +503,7 @@ export function initInspectMore(X) {
     const src = I.src, away = !onScreen(I.info?.rect);
     const res = await X.commitEdits(file, (text) => T.elementEdits(text, src, "paste", { html }), "Paste");
     // Into an artboard out of sight (the view moved away from what stayed selected): it says where, with an Undo.
-    if (res && !res.same && away) toast(`Pasted into “${board()?.title || file.replace(/\.dc\.html$/, "")}”, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
+    if (res && !res.same && away) toast(`Pasted into “${board()?.title || file.replace(/\.dc\.html$/, "")}”, out of sight`, { action: undoOnly() });
   }
 
   const cleanHtml = T.cleanHtml;

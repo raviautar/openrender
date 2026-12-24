@@ -12,6 +12,7 @@ const OFFICE = /\.(docx|xlsx|pptx|zip)$/i;       // with the two above, what a r
 const KEYS = /(^|[^a-z])(credentials?|secrets?|passwords?|passwd|api[-_ ]?keys?|private[-_ ]?keys?|tokens?|id_(rsa|ed25519|ecdsa|dsa))([^a-z]|$)|\.(pem|key|p12|pfx|env|keystore)(\.|$)/i;
 const KINDS = { media: [MEDIA, "a picture, a font, sound, video or a PDF"], data: [DATA, "a CSV, TSV, JSON or text file"], sheet: [/\.(xlsx|csv|tsv|txt)$/i, "an Excel (.xlsx), CSV or TSV file"],
   keep: [new RegExp([MEDIA, DATA, OFFICE].map((r) => r.source).join("|"), "i"), "a picture, a PDF, text, data, an Office file, a .zip, sound or video"] };
+const TEXT = /\.(m?js|cjs|jsx|tsx?|css|html?|json|txt|md|xml|csv)$/i;     // what write_file takes as content instead
 const MAX = 100 << 20;
 // What fits in one call to the hosted site (its server takes 4.5 MB a request, and base64 is a third more).
 export const SENT_HOSTED = 3 << 20;
@@ -36,7 +37,7 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   const [ok, takes] = KINDS[kind];
   let hidden = null;
   for (const p of [at, real]) {
-    if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}`);
+    if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}${kind === "media" && TEXT.test(p) ? `: a text file goes in as its text, in content` : ""}`);
     if (kind !== "media" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
     hidden ||= p.split(path.sep).find((x) => x.startsWith(".")) || null;
   }
