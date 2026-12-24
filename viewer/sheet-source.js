@@ -120,14 +120,14 @@ export function createSources(X, { redraw }) {
       const span = x ? { r1: g.r1, c1: g.c1, r2: Math.min(MAX_ROWS - 1, Math.max(g.r2, to.r2)), c2: Math.min(MAX_COLS - 1, Math.max(g.c2, to.c2)) } : to;
       if (auto && locked(sid, span)) return { kept: { kind: "protected" } };
       if (!guarded) { guarded = true; if (!auto && !(await X.guard([span], sid))) return null; continue; }
-      const fillOp = { ...op, ...(at ? { at: addr(at.r, at.c) } : {}), sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}), ...(auto ? { auto: true } : {}) };
-      const out = X.apply([...(room ? [{ op: "rows.insert", sheet: sid, at: g.r2 + 2, count: room, widen: true }] : []), fillOp], { refused: "Nothing changed: " });
+      const fillOp = { ...op, ...(at ? { at: addr(at.r, at.c) } : {}), sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}), ...(auto ? { auto: true, since: x?.at ?? null } : {}) };
+      const out = X.apply([...(room ? [{ op: "rows.insert", sheet: sid, at: g.r2 + 2, count: room, widen: true }] : []), fillOp], { refused: "Nothing changed: ", tell: false });
       if (!out) return null;
       if (sid === G.sid) redraw();
       const done = out.results.at(-1), n = got.values.length - 1, message = [got.message, saidOf(done.said)].filter(Boolean).join(". ");
-      const said = `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} from ${op.url || x?.url ? nameOf({ kind: "url", url: op.url || x.url }) : op.name || x?.name}${got.truncated ? ", the first 50,000" : ""}${message ? `. ${message}` : ""}`;
-      // (read by itself: said with an Undo, as the step it is)
-      if (auto) X.undoToast(said); else toast(said, message ? { ms: 15000 } : {});
+      const said = `${n.toLocaleString("en-US")} row${n === 1 ? "" : "s"} from ${op.url || x?.url ? nameOf({ kind: "url", url: op.url || x.url }) : op.name || x?.name}${got.truncated ? ", the first 50,000" : ""}${message ? `. ${message}` : ""}${out.grewSaid ? `. ${out.grewSaid}` : ""}`;
+      // (read by itself, or rows put in for it: said once with an Undo, as the one step it is)
+      if (auto || out.grewSaid) X.undoToast(said); else toast(said, message ? { ms: 15000 } : {});
       return done;
     }
   }

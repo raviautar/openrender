@@ -1426,6 +1426,13 @@
     dirty.clear();
     if (edits.length) post({ t: "pencil", edits });
   }
+  // A file dropped on the dashboard goes to the app page, which adds it or keeps it aside; the browser doesn't open it in
+  // place of the dashboard. A page that takes drops itself (it stops them first) keeps them.
+  if (parentWin && !STATIC) {
+    const files = (e) => !e.defaultPrevented && Array.from((e.dataTransfer && e.dataTransfer.types) || []).indexOf("Files") >= 0;
+    window.addEventListener("dragover", (e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+    window.addEventListener("drop", (e) => { if (!files(e)) return; e.preventDefault(); post({ t: "drop", files: Array.from(e.dataTransfer.files) }); });
+  }
   document.addEventListener("input", (e) => { const ed = e.target.closest && e.target.closest(".oa-edit"); if (ed && mode === "pencil") { queueSave(ed); placeSel(); } });
   document.addEventListener("keydown", (e) => {
     const ed = e.target.closest && e.target.closest(".oa-edit");

@@ -4,6 +4,21 @@ export type News = { date: string; items: string[] };
 
 export const news: News[] = [
   {
+    date: "24 December 2026",
+    items: [
+      "Versions: open an older version of a doc, a sheet or a deck and compare it with the one before, with now, or with any other. A sheet marks changed cells (both values on hover) and rows and columns put in or taken out; a deck marks slides new, gone, moved and changed.",
+      "Sheets: a range filled from a web address or a file can be read again by itself, every minute to every day, while the sheet is open. The same rows write nothing; fewer rows, other columns or an error keep what is there and say so; one Undo takes a reading back.",
+      "Sheets: five more chart kinds: donut, bars with a line, waterfall, histogram and radar. The agent can make them too, and they go out to Excel and come back as themselves.",
+      "Code renders: Plotly 3D charts and maps draw, and Tailwind's @apply works in a React render. A Markdown file shows as a page in Preview.",
+      "A chart or page in a code render that shows nothing (no height, a field the rows lack, drawn too early) is reported to the agent as not ok, and look_at says why.",
+      "Your renders on the hosted site: your renders first, one row for search, filters, order and view, and New with every kind. What your agents are making shows at the bottom, with a filter for what an agent made.",
+      "A comment where the agent asked you something and you haven't answered comes first under Asks you, with its own count, and a card on Your renders says so.",
+      "Word: a Word file can go into the open doc at the cursor, with one Undo. A doc that came from Word goes back with its headers, footers, sections, heading numbers and comment authors.",
+      "Slides: your phone can be the talk's notes and clicker, with the time, Back and Next.",
+      "Decks: a Look for the whole deck from Properties, its colours on new charts and links, with one Undo. A picture dropped on a slide stays on it; ⌘D, Tab on a bullet and ⌘K work as in Keynote.",
+    ],
+  },
+  {
     date: "23 December 2026",
     items: [
       "Home takes many files or a whole folder at once, dropped or picked: Word, Excel, CSV, PowerPoint, Markdown, text, pictures and design .zips. A folder stays a folder, one report at the end says what came in and what didn't and why, and one Undo takes it all back. Each file keeps its own size limit.",

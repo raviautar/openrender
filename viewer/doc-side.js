@@ -5,6 +5,7 @@
 //       onPanel(which), showVersion}
 
 import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, promptDialog, glide, touchOnly } from "./ui.js";
+import { K } from "./keys.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, plainRuns, readText, hashText, TEXT_TYPES } from "./doc-md.js";
@@ -1467,12 +1468,13 @@ export function initDocSide(ctx) {
     if (v.current && !against) { P.open = null; ctx.closeVersion(); renderHistory(); return; }
     try {
       const data = await req("GET", `${base}/versions/${enc(v.id)}`);
-      const other = against ? P.versions.find((x) => x.id === against) : null;
+      const other = against === "now" ? P.versions.find((x) => x.current && x.id !== v.id) : against ? P.versions.find((x) => x.id === against) : null;
       const odata = other ? await req("GET", `${base}/versions/${enc(other.id)}`) : null;
       P.open = v.id;
       renderHistory();
-      // P.versions is newest first.
-      const vNewer = !other || P.versions.indexOf(v) < P.versions.indexOf(other);
+      // P.versions is newest first (by id: the list may have been read again since v was picked from it).
+      const at = (x) => P.versions.findIndex((y) => y.id === x.id);
+      const vNewer = !other || at(v) < at(other);
       const newer = vNewer ? data : odata, older = other ? (vNewer ? odata : data) : data.previous;
       const tab = newer.tabs.find((t) => t.id === ctx.tab()) || newer.tabs.find((t) => t.id === data.tabs[0]?.id) || newer.tabs[0];
       const now = parseDoc(newer.md[tab.id] || "");
@@ -1553,6 +1555,8 @@ export function initDocSide(ctx) {
     return [
       one("docx", "Word (.docx)"), one("pdf", "PDF", !!info.export), one("md", "Markdown (.md)"), one("html", "HTML"), one("txt", "Plain text"),
       "-", { label: ctx.tabs().length > 1 ? "Paper, every tab…" : "Paper…", onSelect: () => openExport(info) },
+      // (The browser's own print of the tab on screen, as ⌘P does: the page's print styles leave the bars out.)
+      { label: "Print…", hint: K("⌘P"), onSelect: () => setTimeout(() => window.print(), 50) },
     ];
   }
   async function openExport(info) {

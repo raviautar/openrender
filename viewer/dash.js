@@ -18,6 +18,7 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
+import { keepAside } from "./design-files.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
@@ -528,6 +529,7 @@ export async function startDash(A, ctx = {}) {
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
+      case "drop": dropped([...(m.files || [])].filter((x) => x instanceof File), !f.version && !f.draft); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
@@ -786,7 +788,7 @@ export async function startDash(A, ctx = {}) {
     const is = pressed("data", e);
     if (is.has("select")) setTool("select");
     else if (is.has("pencil")) setTool("pencil");
-    else if (is.has("undo") && S.undo.length) { e.preventDefault(); undoPencil(); }
+    else if (is.has("undo") && (S.undo.length || pencilBusy)) { e.preventDefault(); undoPencil(); }      // after a Redo still on its way, too: it waits its turn
     else if (is.has("redo") && !A.readOnly) { e.preventDefault(); redoPencil(); }      // after an Undo still on its way, too: it waits its turn
     else if (is.has("sources")) { if (S.panel?.kind === "sources") closePanel(); else openSources({ into: true }); }
     else if (is.has("comment")) { e.preventDefault(); newComment(S.pick); }
@@ -861,14 +863,17 @@ export async function startDash(A, ctx = {}) {
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
   }
-  async function undoPencil() {
-    if (S.frame) await flush(S.frame);
-    return (pencilQ = pencilQ.then(takeBack).catch((e) => toast(e.message, { error: true })));
+  // An Undo or Redo still on its way (written, the page not yet read again: the frame may already show it from the live
+  // change) counts as words on their way: ⌘Z then waits its turn behind it instead of finding nothing to take back.
+  async function inTurn(step) {
+    pencilBusy++;
+    try {
+      if (S.frame) await flush(S.frame);
+      return await (pencilQ = pencilQ.then(step).catch((e) => toast(e.message, { error: true })));
+    } finally { pencilBusy--; }
   }
-  async function redoPencil() {
-    if (S.frame) await flush(S.frame);
-    return (pencilQ = pencilQ.then(putBack).catch((e) => toast(e.message, { error: true })));
-  }
+  const undoPencil = () => inTurn(takeBack);
+  const redoPencil = () => inTurn(putBack);
   // Undo writes the page as it was before the last edit, and keeps the page it took back for Redo; Redo writes that
   // again. Either is refused when somebody changed the page since (its base).
   async function swapPage(text, base, what) {
@@ -1176,6 +1181,19 @@ export async function startDash(A, ctx = {}) {
     renderSub();
     if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
     else refreshPanel("docs");
+  }
+  // A file dropped on the dashboard (the frame sends its drops here) or on the bars around it. A data file (CSV, TSV,
+  // JSON) is added as a source, as Add file does; on a dashboard that can't be changed here (read-only, a figure shown on
+  // its own, an older version) it becomes a sheet of its own. Any other file becomes a render of its own, or one line says
+  // why it can't come in. The dashboard stays open; one line says what happened.
+  const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragover", (e) => { if (!holdsFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = document.querySelector("dialog[open]") ? "none" : "copy"; });
+  document.addEventListener("drop", (e) => { if (!holdsFiles(e)) return; e.preventDefault(); dropped([...e.dataTransfer.files]); });
+  async function dropped(files, here = true) {
+    if (!files.length || document.querySelector("dialog[open]")) return;
+    const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), data = here && !A.readOnly && !S.embed && !bare ? files.filter(isData) : [];
+    if (data.length) addFiles(data);
+    for (const f of files) if (!data.includes(f)) await keepAside(f);
   }
   // "The page shows 99, but Runs (km) is 41.2"
   function offText(m) {

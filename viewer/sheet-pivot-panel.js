@@ -15,6 +15,35 @@ const SORT = [["", "Don't sort"], ["asc", "Ascending"], ["desc", "Descending"]];
 const DATES = [["", "Each date"], ["week", "By week"], ["month", "By month"], ["quarter", "By quarter"], ["year", "By year"]];
 const opt = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(cur ?? "") === v ? "selected" : ""}>${esc(l)}</option>`).join("");
 
+// A first pivot of block g (its names in its first row): rows by the column of words filled in everywhere that repeats
+// most (Room, not Name, nor Paid with its empty cells),
+// values the sum of the column of amounts that matters most (money, and worked out by a formula: Cost, not Per night),
+// never a sum of dates; the rows counted when there are no amounts. value, fmtOf, cell: (r, c).
+export function guessPivot(g, value, fmtOf, cell) {
+  const head = (c) => { const v = value(g.r1, c); return v == null || v === "" ? null : String(v); };
+  const cols = [];
+  for (let c = g.c1; c <= g.c2; c++) {
+    if (head(c) == null) continue;
+    let nums = 0, words = 0, dates = 0, money = 0, formulas = 0;
+    const seen = new Set();
+    for (let r = g.r1 + 1; r <= g.r2; r++) {
+      const v = value(r, c);
+      if (v == null || v === "") continue;
+      if (typeof v === "number") { nums++; const f = fmtOf(r, c) || ""; if (isDateFormat(f)) dates++; else if (/[$€£¥]/.test(f)) money++; }
+      else { words++; seen.add(String(v).toLowerCase()); }
+      if (cell(r, c)?.f) formulas++;
+    }
+    cols.push({ c, name: head(c), nums, words, dates, money, formulas, distinct: seen.size });
+  }
+  const n = g.r2 - g.r1;
+  const wordy = cols.filter((x) => x.words > x.nums);
+  const grouping = wordy.filter((x) => x.distinct > 1 && x.distinct < x.words).sort((a, b) => (a.words < n * 0.9) - (b.words < n * 0.9) || a.distinct - b.distinct || a.c - b.c)[0] || wordy[0] || cols[0];
+  const amounts = cols.filter((x) => x.nums > x.words && x.dates < x.nums / 2 && x !== grouping).map((x) => ({ ...x, score: (x.money >= x.nums / 2 ? 2 : 0) + (x.formulas >= x.nums / 2 ? 1 : 0) })).sort((a, b) => b.score - a.score || a.c - b.c);
+  const rows = grouping ? [grouping.name] : [];
+  const values = amounts.length ? [{ field: amounts[0].name, by: "sum" }] : grouping && n > 0 ? [{ field: grouping.name, by: "counta" }] : [];
+  return { rows, values };
+}
+
 export function createPivotPanel(X) {
   const { G, apply } = X;
   let el = null;          // the panel
@@ -36,13 +65,7 @@ export function createPivotPanel(X) {
     let g = tableFrom(G.engine, G.sid, S, G.sel.r, G.sel.c) || regionAround(S, G.sel.r, G.sel.c);
     if (g.r2 <= g.r1) { toast("Click a cell in a block of data with a header row to make a pivot table from it"); return; }
     g = { ...g, r2: lastDataRow(S, g, g.r1 + 1) };
-    // the first column for rows; the first other column with numbers for values
-    const val = (r, c) => G.engine.value(G.sid, r, c);
-    let num = -1;
-    for (let c = g.c1 + 1; c <= g.c2 && num < 0; c++) for (let r = g.r1 + 1; r <= g.r2; r++) if (typeof val(r, c) === "number") { num = c; break; }
-    const head = (c) => { const v = val(g.r1, c); return v == null || v === "" ? null : String(v); };
-    const rows = head(g.c1) != null ? [head(g.c1)] : [];
-    const values = num >= 0 && head(num) != null ? [{ field: head(num), by: "sum" }] : [];
+    const { rows, values } = guessPivot(g, (r, c) => G.engine.value(G.sid, r, c), (r, c) => G.engine.fmtOf(G.sid, r, c), (r, c) => S.cells[addr(r, c)]);
     if (!rows.length && !values.length) { toast("The block needs a header row: a name over each column"); return; }
     const out = apply([{ op: "pivot.add", from: `${sheetRef(s.name)}!${rangeText(g)}`, rows, values }]);
     if (!out) return;

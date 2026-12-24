@@ -2,7 +2,7 @@
 // their cells), the table's button, comments on cells (a mark in the cell's corner, the thread beside the cell, the
 // Comments panel), version history and a cell's own history, and import and export.
 
-import { tellLeft, askDateOrder, isSheetFile, canImport, importFile as importOwn } from "./design-files.js";
+import { tellLeft, askDateOrder, isSheetFile, keepAside } from "./design-files.js";
 import { icon, esc, openMenu, closeMenu, toast, confirmDialog, shownBottom, touchOnly } from "./ui.js";
 import { K } from "./keys.js";
 import { parseRange, parseAddr, addr, rangeText } from "./sheet-formula.js";
@@ -869,7 +869,8 @@ export function createSide(X) {
     } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
   }
   // An Excel or CSV file dropped on the sheet: straight in when the sheet is still empty; else asked, a new tab here or a
-  // sheet of its own. Another file that can be imported (a PowerPoint, say) becomes a render of its own.
+  // sheet of its own. Another file (a picture, a Word file, a deck) becomes a render of its own, and
+  // the sheet stays open; one that can't come in at all (a PDF) says why (keepAside).
   const emptyBook = () => G.model.book.sheets.length === 1 && !Object.keys(G.model.sheets[G.model.book.sheets[0].id]?.cells || {}).length;
   const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   const dropSign = document.createElement("div");
@@ -896,11 +897,11 @@ export function createSide(X) {
     if (files.length > 1) { toast("One file at a time", { error: true }); return; }
     const f = files[0];
     if (!f) return;
-    if (!isSheetFile(f)) { if (canImport(f)) importOwn(f); else toast(/\.(xls|xlsm|xlsb|ods|numbers)$/i.test(f.name) ? "Save it as an Excel workbook (.xlsx) or a CSV first, then drop that" : "Only an Excel file (.xlsx) or a CSV can be imported into a sheet", { error: true, ms: 6000 }); return; }
-    if (G.readOnly) { importOwn(f); return; }
+    if (!isSheetFile(f)) { keepAside(f); return; }
+    if (G.readOnly) { keepAside(f); return; }
     if (emptyBook()) { importHere(f); return; }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });
-    if (a === true) importHere(f); else if (a === "other") importOwn(f);
+    if (a === true) importHere(f); else if (a === "other") keepAside(f);
   });
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.

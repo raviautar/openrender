@@ -89,8 +89,8 @@ const SHEET = [
     ["pageDown", "A screen down", "Page Down"], ["pageUp", "A screen up", "Page Up"], ["row", "Select the row", "⇧Space"], ["column", "Select the column", "⌃Space"],
     ["all", "Select all", "⌘A"]]],
   ["Cells", [["edit", "Edit the cell", "↵", "F2"], ["clear", "Empty the cells", "⌫"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"], ["underline", "Underline", "⌘U"],
-    ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
-  ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
+    ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["today", "Today's date", "⌘;"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
+  ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["fillTyped", "Into every selected cell", "⌘↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
     ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["replace", "Find and replace", "⇧⌘H"], ["print", "Print the tab as you see it", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
@@ -112,7 +112,7 @@ const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in"
 const DOC_OUTLINE = ["Tabs and outline", [["moveTab", "Along the tabs or the headings", "↑", "↓", "Home", "End"], ["openTab", "Open the tab, or go to the heading", "↵"], ["renameTab", "Rename the tab", "F2"], ["tabMenu", "The tab’s menu", "⇧F10"], ["deleteTab", "Delete the tab", "⌫"]]];
 const HIDE_COMMENTS = ["hideComments", "Hide or show comments", "⇧⌥⌘M"];
 const DOC = [
-  ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
+  ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"], ["replace", "Find and replace", "⇧⌘H"],
     ["search", "Search every render", "⇧⌘K"], ["area", "Out of the text to the next area; in a table or on a chart, its menu first", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"],
     ["bar", "To the toolbar, and back", "⌥F10"],
     ["close", "Close a menu, a card or a comment", "Esc"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],

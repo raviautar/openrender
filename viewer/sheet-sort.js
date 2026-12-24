@@ -22,12 +22,16 @@ import { headed, TOTAL } from "./sheet-op-parts.js";
 
 const empty = (v) => v == null || v === "";
 
-export function planSort(model, sid, g, c, desc, { value, include = false, engine = null } = {}) {
+// follow: a formula elsewhere reading a cell of one row follows its row (the sort ops carry follow), and one reading a
+// part of the list as a range stops the sort (blocked: {by, range}) unless force.
+export function planSort(model, sid, g, c, desc, { value, include = false, engine = null, follow = false, force = false } = {}) {
   const S = model.sheets[sid], name = model.book.sheets.find((s) => s.id === sid)?.name;
   const filled = (r) => { let n = 0; for (let k = g.c1; k <= g.c2; k++) if (!empty(value(r, k))) n++; return n; };
   const words = (r) => { const t = []; for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (empty(v)) continue; if (typeof v !== "string") return null; t.push(v); } return t; };
   const stays = new Map();       // row -> why: what stays where it is, and the person is told
-  const fixed = new Set(), edges = new Set();
+  const fixed = new Set(), edges = new Set(), own = new Set(), readBy = new Map();     // readBy: a row read on its own -> who reads it ("Other!A1")
+  const follows = [], outside = [];       // with follow: who reads a row on its own, and the ranges read from outside the block
+  const who = (s, a) => (s.id === sid ? a : `${/^[A-Za-z_][\w.]*$/.test(s.name) ? s.name : `'${s.name.replace(/'/g, "''")}'`}!${a}`);
 
   // ---- what the formulas of the whole book read in this block
   const lower = String(name).toLowerCase();
@@ -44,8 +48,14 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
         if (q.c2 < g.c1 || q.c1 > g.c2 || q.r2 < g.r1 || q.r1 > g.r2) continue;
         const others = q.r1 !== p.r || q.r2 !== p.r || s.id !== sid;
         if (!others && here) continue;                                        // in the block, its own row's cells (=XLOOKUP(…B7…) in row 7): it goes with them
-        if (here) fixed.add(p.r);                                             // a total, a running balance: it stays
-        if (q.r1 === q.r2 && others) fixed.add(q.r1);                          // a row read on its own stays
+        if (here) { fixed.add(p.r); own.add(p.r); }                           // a total, a running balance: it stays
+        if (follow && !here) {
+          // from outside: a row's cell follows its row; a range is checked against the rows that move, below
+          if (q.r1 === q.r2) follows.push({ by: who(s, a), r: q.r1 });
+          else outside.push({ by: who(s, a), full: `${s.name}!${a}`, q, text: `${x.sheet != null ? `${x.sheet}!` : ""}${rangeText({ r1: q.r1, r2: q.r2, c1: q.c1, c2: q.c2 })}` });
+          continue;
+        }
+        if (q.r1 === q.r2 && others) { fixed.add(q.r1); if (!readBy.has(q.r1)) readBy.set(q.r1, who(s, a)); }   // a row read on its own stays
         else { edges.add(Math.max(q.r1, g.r1)); edges.add(Math.min(q.r2, g.r2) + 1); }      // nothing in or out of a range
       }
     }
@@ -77,7 +87,7 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   for (const r of rows) {
     const n = filled(r);
     if (!n) { fixed.add(r); continue; }
-    if (fixed.has(r)) { stays.set(r, "formula"); continue; }
+    if (fixed.has(r)) { stays.set(r, readBy.has(r) && !own.has(r) ? "read" : "formula"); continue; }
     const said = []; let number = false;
     for (let k = g.c1; k <= g.c2; k++) { const v = value(r, k); if (typeof v === "string") said.push(v); else if (typeof v === "number") number = true; }
     if (TOTAL.test(said.join(" ")) && number && n < typical) { stays.set(r, "total?"); continue; }
@@ -103,10 +113,16 @@ export function planSort(model, sid, g, c, desc, { value, include = false, engin
   }
   end();
   const by = Array.isArray(c) ? c : [{ col: colName(c), desc }];
-  const ops = runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by }));
-  const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?") })), unsure };
+  const ops = runs.map(([r1, r2]) => ({ op: "sort", range: rangeText({ r1, r2, c1: g.c1, c2: g.c2 }), header: false, by, ...(follow ? { follow: true } : {}) }));
+  const out = { ops, runs, stays: [...stays].filter(([r]) => still(r) || r < start).sort((a, b) => a[0] - b[0]).map(([r, why]) => ({ r, why: why.replace("?", ""), unsure: why.endsWith("?"), ...(why === "read" ? { by: readBy.get(r) } : {}) })), unsure };
+  // a range from outside over part of the rows that move would read other rows after it: no sort, unless forced
+  const part = outside.filter(({ q }) => runs.some(([r1, r2]) => Math.max(q.r1, r1) <= Math.min(q.r2, r2) && (q.r1 > r1 || q.r2 < r2)));
+  if (part.length && !force) return { ...out, ops: [], blocked: { by: part[0].by, range: part[0].text, more: part.length - 1 } };
+  if (follow) out.follows = follows.filter((x) => runs.some(([r1, r2]) => x.r >= r1 && x.r <= r2));
   if (!ops.length) return out;
-  const danger = dryRun(model, sid, g, runs, ops, engine);
+  // forced: what those ranges show after it is what was asked for
+  const skip = new Set(force ? part.map((x) => x.full) : []);
+  const danger = dryRun(model, sid, g, runs, ops, engine).filter((d) => !skip.has(d.at));
   return danger.length ? { ...out, danger } : out;
 }
 

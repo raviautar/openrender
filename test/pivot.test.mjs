@@ -267,3 +267,22 @@ test("grouped by month, a row with no date says so, a date typed as text counts 
   // by hand: Jan 10 + 5 + 4 (15-01-2026, typed as text), Feb 7, no date 3; 29 in all (as the chart and dashboard read it)
   assert.deepEqual(rows.slice(0, 5), ["Day|Sum of Amount", "Jan 2026|19", "Feb 2026|7", "(no date)|3", "Total|29"]);
 });
+
+test("pivot.add with sheet naming an empty tab that isn't the data's: it goes in A1 there, the data from from's tab or the first, no other tab made", () => {
+  const m = book();
+  const e = createEngine(m);
+  const opts = { values: () => e.value };
+  applySheetOps(m, [{ op: "sheet.add", name: "Per day", id: "pd" }], opts);
+  // as an agent says it: a tab, then the pivot on it, from with no tab
+  const r = applySheetOps(m, [{ op: "pivot.add", sheet: "Per day", from: "A1:D6", rows: ["Day"], values: [{ field: "km", by: "sum" }] }], opts);
+  assert.deepEqual(r.results[0], { sheet: "pd", name: "Per day", at: "A1", formula: '=PIVOT(,"rows",Sheet1!$A$1:$A$6,"sum",Sheet1!$C$1:$C$6)' });
+  assert.deepEqual(m.book.sheets.map((s) => s.name), ["Sheet1", "Per day"]);
+  // and with from's tab named
+  applySheetOps(m, [{ op: "sheet.add", name: "Per sport", id: "ps" }], opts);
+  const r2 = applySheetOps(m, [{ op: "pivot.add", sheet: "Per sport", from: "Sheet1!A1:D6", rows: ["Sport"], values: [{ field: "km", by: "sum" }] }], opts);
+  assert.equal(r2.results[0].sheet, "ps");
+  assert.deepEqual(m.book.sheets.map((s) => s.name), ["Sheet1", "Per day", "Per sport"]);
+  // sheet naming the data's own tab: as before, a new tab after it
+  const r3 = applySheetOps(m, [{ op: "pivot.add", sheet: "Sheet1", from: "A1:D6", rows: ["Day"], values: ["Mins"] }], opts);
+  assert.equal(r3.results[0].name, "Pivot table");
+});

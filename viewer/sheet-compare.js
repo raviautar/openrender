@@ -109,7 +109,8 @@ function lineUp(keysA, keysB, { sorts = true, labelsA = null, labelsB = null } =
 // put in or taken out leaves the others paired. Few columns, so the n*m table is small; past 60 a side, by place.
 function columnsOf(A, B) {
   const sets = (G) => Array.from({ length: G.nc }, (_, c) => { const s = new Set(); for (let r = 0; r < G.nr; r++) { const k = valueKey(G.rows[r]?.get(c), r, 0); if (k && !k.startsWith("f")) s.add(k); } return s; });
-  const heads = (G) => Array.from({ length: G.nc }, (_, c) => valueKey(G.rows[0]?.get(c), 0, c));
+  // a column's head: its top cell, wherever the table starts (a title or a blank row over the header is common)
+  const heads = (G) => Array.from({ length: G.nc }, (_, c) => { for (let r = 0; r < G.nr; r++) { const k = valueKey(G.rows[r]?.get(c), r, c); if (k) return k; } return ""; });
   if (A.nc > 60 || B.nc > 60 || (A.nc === B.nc && heads(A).join("\u0001") === heads(B).join("\u0001"))) {
     const n = Math.min(A.nc, B.nc), a2b = new Map(), b2a = new Map();
     for (let c = 0; c < n; c++) { a2b.set(c, c); b2a.set(c, c); }

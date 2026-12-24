@@ -11,8 +11,8 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop } from "./ui.js";
 import { K } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, displayGeneral, formatValue, isDateFormat } from "./sheet-format.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, refRange, shiftFormula, moveFormula, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { editText, displayGeneral, formatValue, isDateFormat, todayIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { createEngine } from "./sheet-engine.js";
 import { applySheetOps, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
@@ -340,7 +340,8 @@ export async function startSheet(A, ctx) {
   const GROWS = new Set(["cells.set", "cells.fill", "cells.copy"]);
   let lastStep = null;       // the step the last apply made, if it made one
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
-  function apply(ops, { record = true, sel = null, refused = "" } = {}) {
+  // tell: false leaves what rows put in took in (out.grewSaid) to the caller's own line, so one step has one Undo toast
+  function apply(ops, { record = true, sel = null, refused = "", tell = true } = {}) {
     if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
     ops = withIds(ops);
     // what the cells written under the data make grow is a step of its own, after them (growStep)
@@ -358,7 +359,7 @@ export async function startSheet(A, ctx) {
     if (record) growStep(out.results);
     // rows put in right over a total: what took them in with it is said, and the toast's Undo takes back all of it
     const put = record ? out.results.filter((r, i) => ops[i]?.op === "rows.insert" && r?.grew?.length) : [];
-    if (put.length) undoToast(grewText(put));
+    if (put.length) { if (tell) undoToast(grewText(put)); else out.grewSaid = grewText(put); }
     return out;
   }
   // Rows written right under the data: the sums, charts, colours, pivots, tables and names over all of it take them in,
@@ -519,7 +520,9 @@ export async function startSheet(A, ctx) {
     // a reading by itself of a range someone changed meanwhile (sheet-source.js): its quiet line, not an error
     const auto = batches.flatMap((b) => b.ops || []).find((o) => o.op === "source.fill" && o.auto);
     if (auto && /no longer refreshes by itself/.test(message)) X.sources?.kept(auto.sheet, auto.source, message);
-    else toast(`Not saved (${batches.map((b) => editName(b.ops)).join("; ")}): ${message}`, { error: true, ms: 15000 });
+    else if (auto && /read meanwhile, by another page/.test(message)) {}      // that page's reading comes in instead: nothing to say
+    // a tab another tab deleted meanwhile: said in words, not the server's list of tab ids
+    else toast(`Not saved (${batches.map((b) => editName(b.ops)).join("; ")}): ${/^no sheet "/i.test(message) ? "that tab was deleted meanwhile" : message}`, { error: true, ms: 15000 });
     ctx.threads.load?.();       // the comments went along with it here
     // The sheet there never heard of it (the server failed on it, or it was too big to take in): what came after it is
     // put right here.
@@ -711,8 +714,12 @@ export async function startSheet(A, ctx) {
       model.sheets[sid] = S;
     }
     if (want.all) for (const sid of Object.keys(model.sheets)) if (!d.sheets[sid]) delete model.sheets[sid];
+    // a tab deleted elsewhere: its cells go here too (only the book says it's gone)
+    if (d.book?.sheets) for (const sid of Object.keys(model.sheets)) if (!d.book.sheets.some((x) => x.id === sid)) delete model.sheets[sid];
     model.book = d.book;
     if (G.viewing) return;
+    // typing in it: the cell closes now, and one line says the words weren't saved, with the words
+    if (G.editing && !model.sheets[G.editing.sid]) commitEdit();
     // (a tab put in, the next month, or most of one changed: only those, and what reads them, are worked out again)
     // (the whole book fetched again too: a tab gone or renamed reads all of it again)
     G.engine.follow({ book: bookChanged || added || !!want.all, structure: big, cells: touched, layout: new Set(structure ? ["meta"] : []) });
@@ -1192,9 +1199,20 @@ export async function startSheet(A, ctx) {
       onEditInput(el);
       return;
     }
+    // ⌘Enter with a range picked: what was typed goes into each of its cells in one step, a formula moved for each as a
+    // copy is (as in Sheets and Excel; Ctrl+Enter elsewhere stays a new line)
+    if (e.key === "Enter" && e.metaKey && MAC && E.sid === G.sid && (G.sel.ranges.length > 1 || G.sel.ranges.some((g) => g.r1 !== g.r2 || g.c1 !== g.c2))) { e.preventDefault(); fillTyped(); return; }
     if (e.key === "Enter") { e.preventDefault(); const run = G.run; if (commitEdit()) { if (run && !e.shiftKey) { setSel(G.sel.r, run.c); move(1, 0); } else move(e.shiftKey ? -1 : 1, 0); } return; }
     if (e.key === "Tab") { e.preventDefault(); const run = G.run || { c: G.sel.c }; if (commitEdit()) { move(0, e.shiftKey ? -1 : 1); if (!e.shiftKey) G.run = run; } return; }
     // F4 in a formula: the reference at the caret goes A1, $A$1, A$1, $A1 and back.
+    if ((e.metaKey || e.ctrlKey) && e.key === ";" && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      const p = el.selectionStart, t = today();
+      el.value = el.value.slice(0, p) + t + el.value.slice(el.selectionEnd);
+      el.setSelectionRange(p + t.length, p + t.length);
+      onEditInput(el);
+      return;
+    }
     if (e.key === "F4" && E.formula) {
       e.preventDefault();
       const got = cycleRef(el.value, el.selectionStart);
@@ -1264,6 +1282,22 @@ export async function startSheet(A, ctx) {
     focusSink();
     return ok;
   }
+  // Today as the sheet's language writes a date (3/12/2027), where the sheet is.
+  function today() {
+    const locale = G.model.book.locale || "en-US";
+    return formatValue(todayIn(G.model.book.timeZone), (LOCALES[locale] || LOCALES["en-US"]).date, locale).text;
+  }
+  // What is being typed, put in every cell of the picked ranges (⌘Enter); the rows a filter hides are left as they are.
+  async function fillTyped() {
+    const E = G.editing, text = closeBrackets(edText.value);
+    const runs = G.sel.ranges.flatMap((g) => shownRuns(X.clip(g)));
+    cancelEdit();
+    if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
+    if (!(await guard(runs))) return;
+    const one = (r, c) => (text.startsWith("=") ? moveFormula(text, r - E.r, c - E.c) : text);
+    apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
+    focusSink();
+  }
   // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes and quoted sheet names
   // ('Q1 (draft)'!A1) do not count.
   function closeBrackets(text) {
@@ -1314,11 +1348,14 @@ export async function startSheet(A, ctx) {
   X.afterTyped = afterTyped;
 
   // Text typed with a line break (Alt+Enter) wraps, in a row high enough for its lines when nobody sized that, as in Excel.
+  // A row it made higher goes back down when its lines go, as in Sheets; one somebody sized stays.
   function showLines(S, r, c) {
-    const a = addr(r, c), cell = S.cells[a];
-    if (typeof cell?.v !== "string" || !cell.v.includes("\n") || cell.s?.wrap) return;
-    applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
-    if (S.rows?.[r + 1]?.h == null) applyMore([{ op: "rows.resize", at: r + 1, size: grid.fitHeight(r) }]);
+    const a = addr(r, c), cell = S.cells[a], row = S.rows?.[r + 1];
+    if (typeof cell?.v === "string" && cell.v.includes("\n") && !cell.s?.wrap) applyMore([{ op: "cells.format", range: a, style: { wrap: "wrap" } }]);
+    if (row?.h != null && !row.fit) return;
+    const h = grid.fitHeight(r);
+    if (h === (row?.h ?? grid.rowH(r))) return;
+    applyMore([{ op: "rows.resize", at: r + 1, size: h > DEFAULT_H ? h : null, ...(h > DEFAULT_H ? { fit: true } : {}) }]);
   }
 
   // A number too wide for its cell shows ###; a column nobody sized grows to show it, as in Excel.
@@ -1428,7 +1465,7 @@ export async function startSheet(A, ctx) {
         }
       }
     }
-    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null, cut: seen > MOST_SUMMED };
+    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null, dateFmt: fmt && isDateFormat(fmt) ? fmt : null, cut: seen > MOST_SUMMED };
   }
   function updateSum() {
     const g = selRange();
@@ -1436,10 +1473,12 @@ export async function startSheet(A, ctx) {
     if (!many) { sumEl.hidden = true; return; }
     const s = stats();
     if (!s.count) { sumEl.hidden = true; return; }
-    const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[sumKind];
-    const val = sumKind === "count" ? s.count : !s.n ? null : s[sumKind];
+    // dates: a sum of them is no date (1,393,749), so their count; the earliest, the latest and the average as dates
+    const kind = sumKind === "sum" && s.dateFmt ? "count" : sumKind;
+    const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[kind];
+    const val = kind === "count" ? s.count : !s.n ? null : s[kind];
     sumEl.hidden = false;
-    sumEl.innerHTML = `${label}${s.cut ? " of the first 2,000,000 cells" : ""} ${val == null ? "–" : esc(sumKind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt))}${icon("down", 12)}`;
+    sumEl.innerHTML = `${label}${s.cut ? " of the first 2,000,000 cells" : ""} ${val == null ? "–" : esc(kind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt || s.dateFmt))}${icon("down", 12)}`;
     sumEl._stats = s;
   }
   // A sum, average, min or max in the cells' own format ($129,200.00, 100%) when they share one.
@@ -1456,8 +1495,8 @@ export async function startSheet(A, ctx) {
   }
   sumEl.addEventListener("click", () => {
     const s = sumEl._stats || stats();
-    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : k === "count" ? fmtThousands(v) : fmtStat(v, s.fmt), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
-    openMenu(sumEl, [it("sum", "Sum", s.n ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
+    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : k === "count" ? fmtThousands(v) : fmtStat(v, s.fmt || s.dateFmt), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
+    openMenu(sumEl, [it("sum", "Sum", s.n && !s.dateFmt ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
   });
 
   // An empty sheet's strip: ask the agent, or import.
@@ -1489,7 +1528,13 @@ export async function startSheet(A, ctx) {
     if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }
     if (h.area === "leftout") { toLeftOut(h.r, h.c); return; }
     if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
+    // the selection's edge: its cells go where it is dropped
+    if (h.edge && e.button === 0 && !G.readOnly && !e.shiftKey && !add && e.pointerType !== "touch") { const src = G.fillHandle(); if (src) { drag = { kind: "move", src, p0: h.place ?? 0, c0: h.c, at: { r: h.r, c: h.c } }; focusSink(); return; } }
     if (h.area === "fill" && !G.readOnly) {
+      // a double-click on the handle fills down as far as the column beside it goes, as in Sheets and Excel
+      const twice = e.pointerType !== "touch" && e.timeStamp - lastFill < 400;
+      lastFill = twice ? -1e9 : e.timeStamp;
+      if (twice) { const s = G.fillHandle(), t = s && fillDownTo(s); if (t) fill(s, t); focusSink(); return; }
       drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp } : null };
       focusSink();
       return;
@@ -1539,7 +1584,8 @@ export async function startSheet(A, ctx) {
     focusSink();
     const cell = X.cell(h.r, h.c);
     if (!e.shiftKey && !add && cell?.type === "checkbox" && onCheckbox(h)) { toggleCheck(h.r, h.c); return; }
-    if (!e.shiftKey && !add && (cell?.type === "dropdown" || cell?.type === "person") && !dbl && G.sel.r === h.r) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22 || cell.type === "dropdown") { /* open on the second click: one click selects */ } }
+    // a dropdown's arrow (the right of the cell): its list at once; elsewhere in it, one click selects and a second opens
+    if (!e.shiftKey && !add && cell?.type === "dropdown" && !dbl && e.pointerType !== "touch" && !G.readOnly) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22) { menus.pickOption(h.r, h.c); return; } }
     if (dbl) {
       if (cell?.type === "dropdown" || cell?.type === "person") { menus.pickOption(h.r, h.c); return; }
       if (cell?.type === "date") { menus.datePicker(h.r, h.c); return; }
@@ -1565,7 +1611,7 @@ export async function startSheet(A, ctx) {
     if (!drag && e.pointerType === "touch") return;
     const h = grid.hit(e.clientX, e.clientY);
     if (!drag) {
-      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
+      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "cell" && h.edge && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
       errTip(h, e);
       return;
@@ -1668,6 +1714,11 @@ export async function startSheet(A, ctx) {
     if (drag.kind === "cells" && h.r != null) { if (G.sel.end.r !== r || G.sel.end.c !== c) setSel(r, c, { extend: true, end: { r, c } }); }
     else if (drag.kind === "cols" && h.c != null) setSel(0, drag.c0, { extend: true, end: { r: FULL_R, c } });
     else if (drag.kind === "rows" && h.r != null) setSel(drag.r0, 0, { extend: true, end: { r, c: FULL_C } });
+    else if (drag.kind === "move" && h.r != null) {
+      const s = drag.src, dr = Math.max(-s.r1, (h.place ?? 0) - drag.p0), dc = Math.max(-s.c1, c - drag.c0);
+      G.fillTo = dr || dc ? { r1: s.r1 + dr, r2: s.r2 + dr, c1: s.c1 + dc, c2: s.c2 + dc } : null;
+      grid.schedule();
+    }
     else if (drag.kind === "fill" && h.r != null) {
       const s = drag.src, r = Math.max(0, h.place ?? 0);       // places on the screen, not rows of the sheet
       const dDown = r - s.r2, dUp = s.r1 - r, dRight = c - s.c2, dLeft = s.c1 - c;
@@ -1699,6 +1750,8 @@ export async function startSheet(A, ctx) {
     if (!drag) return;
     const d = drag;
     drag = null;
+    // not moved: a click on the cell there, as anywhere else
+    if (d.kind === "move") { const t = G.fillTo; G.fillTo = null; grid.schedule(); if (t) moveCells(d.src, t); else setSel(d.at.r, d.at.c); return; }
     if (d.kind === "fill") {
       const t = G.fillTo;
       G.fillTo = null;
@@ -1710,6 +1763,32 @@ export async function startSheet(A, ctx) {
     if (d.kind === "point") { (G.editing?.from === "bar" ? inputEl : edText).focus(); }
   });
 
+  // The block from moved to to (places on the screen), as a cut and paste: formulas that read it follow it. What is
+  // there already is asked about first, as in Excel.
+  async function moveCells(from, to) {
+    if (G.order.on) { toast("Cells move in the sheet's own order: go back to what everyone sees first"); return; }
+    let taken = 0;
+    for (let r = to.r1; r <= to.r2; r++) for (let c = to.c1; c <= to.c2; c++) {
+      if (r >= from.r1 && r <= from.r2 && c >= from.c1 && c <= from.c2) continue;
+      const v = G.engine.value(G.sid, r, c); if (v != null && v !== "") taken++;
+    }
+    const still = X.still();
+    if (taken && !(await confirmDialog({ title: "Replace what's there?", body: `${taken === 1 ? "A cell" : `${taken} cells`} where these go ${taken === 1 ? "holds" : "hold"} something already.`, confirm: "Replace" }))) return;
+    if (!still() || !(await guard([from, to]))) return;
+    if (apply([{ op: "cells.copy", from: rangeText(from), to: addr(to.r1, to.c1), cut: true }])) setSel(to.r1, to.c1, { range: to });
+  }
+  // Where a double-click on the fill handle fills to: down along the column left of the block (else right of it) while
+  // it has something, and not onto a row where the block's columns have something already. null: nowhere.
+  let lastFill = -1e9;
+  function fillDownTo(s) {
+    const has = (p, c) => { const v = G.engine.value(G.sid, G.order.row(p), c); return v != null && v !== ""; };
+    const side = [s.c1 - 1, s.c2 + 1].find((c) => c >= 0 && c <= FULL_C && has(s.r2 + 1, c));
+    if (side == null) return null;
+    let p = s.r2;
+    const free = (q) => { for (let c = s.c1; c <= s.c2; c++) if (has(q, c)) return false; return true; };
+    while (p + 1 <= FULL_R && has(p + 1, side) && free(p + 1)) p++;
+    return p > s.r2 ? { ...s, r2: p } : null;
+  }
   // Fill the block from over to (from made longer one way), both as places on the screen.
   async function fill(from, to) {
     const runs = G.order.rows(to.r1, to.r2).map(([r1, r2]) => ({ ...to, r1, r2 }));
@@ -1859,6 +1938,9 @@ export async function startSheet(A, ctx) {
     if (k === "Enter" && !mod) {
       e.preventDefault();
       if (e.shiftKey) { move(-1, 0); return; }
+      // in a row typed with Tab, Enter on a cell left as it is (the last ones empty) goes on to the next row, under
+      // where the row began, as it does after typing; elsewhere it opens the cell
+      if (G.run) { const run = G.run; setSel(G.sel.r, run.c); move(1, 0); return; }
       startEdit();
       return;
     }
@@ -1872,6 +1954,8 @@ export async function startSheet(A, ctx) {
       const key = k.toLowerCase();
       if (key === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
       if (key === "y") { e.preventDefault(); redo(); return; }
+      // ⌘; today's date, typed into the cell as in Sheets and Excel (Enter keeps it)
+      if (key === ";" && !e.shiftKey && !G.readOnly) { e.preventDefault(); startEdit({ text: today(), origin: "type" }); return; }
       if (key === "a") { e.preventDefault(); setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); return; }
       if (key === "b" || key === "i" || key === "u") { e.preventDefault(); menus.toggleStyle({ b: "b", i: "i", u: "u" }[key]); return; }
       if (key === "v" && e.shiftKey) { pasteValues = true; return; }   // the paste event follows
@@ -2079,6 +2163,16 @@ export async function startSheet(A, ctx) {
     if (apply([{ op: "cells.set", at: addr(at.r, at.c), values: vals, ...(to.plain ? {} : { rows: oneBased(to.rows) }) }])) {
       setSel(at.r, at.c, { ranges: to.gs });
       afterTyped(G.sid, at.r, at.c, regionAround(G.sheet(), at.r, at.c));
+      // lines with commas (or semicolons) in them, put in one column: a split offered, as a spreadsheet does
+      const sep = !html && w === 1 && rows.length > 1 ? [",", ";"].find((x) => rows.filter((r) => String(r[0] ?? "").includes(x)).length >= Math.max(2, rows.length * 0.8)) : null;
+      if (sep) {
+        const sid = G.sid, top = U.undo.at(-1);
+        toast(`Pasted in one column. Split it at the ${sep === "," ? "commas" : "semicolons"}?`, { ms: 12000, action: { label: "Split into columns", onClick: () => {
+          if (G.sid !== sid || U.undo.at(-1) !== top) return;
+          setSel(at.r, at.c, { ranges: to.gs });
+          menus.splitColumn(sep);
+        } } });
+      }
     }
   }
   // The cells a sheet here put on the clipboard with what it shows (copySelection): {c1, rows, cells}, or null for a
@@ -2178,7 +2272,7 @@ export async function startSheet(A, ctx) {
     if (!V) return;
     V.against = against;
     const i = V.list.findIndex((x) => x.id === V.v.id);
-    const o = against ? V.list.find((x) => x.id === against) : V.list[i + 1];
+    const o = against === "now" ? V.list.find((x) => x.current) : against ? V.list.find((x) => x.id === against) : V.list[i + 1];
     const bar = stage.querySelector(".sx-version");
     let other = null;
     try {

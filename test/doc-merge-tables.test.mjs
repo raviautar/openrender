@@ -100,7 +100,11 @@ for (const undo of [false, true]) {
       const say = (what) => bad.push(`person ${pn}${undo ? " + Undo" : ""}, agent ${an}, ${ev.join(" ")}: ${what}\n    ${JSON.stringify(r.E[T(r.E)]?.rows.map((row) => row.map(plain)))}`);
       for (const [w, k] of agentPut) if (!personTook.has(w) && (fin.get(w) || 0) < Math.min(k, 1)) say(`the agent's "${w}" is lost`);
       if (!over) for (const [w, k] of base) if (!agentTook.has(w) && !personTook.has(w) && (fin.get(w) || 0) < k) say(`"${w}" is lost`);
-      for (const [w, k] of fin) if (k > (base.get(w) || 0) + (personPut.get(w) || 0) + (agentPut.get(w) || 0)) say(`"${w}" is there ${k} times`);
+      // (A row the person took out and put back with Undo while the agent wrote it over from a read before: the two are
+      // new rows with one first cell, one from each, and stay two rows, so no cell holds both writers' words. Its
+      // label is there twice, nothing else.)
+      const twoRows = undo && pn === "deletes row 1" && an === "rewrites row 1" ? new Set(r.base[T(r.base)].rows.map((row) => plain(row[0]))) : new Set();
+      for (const [w, k] of fin) if (k > (base.get(w) || 0) + (personPut.get(w) || 0) + (agentPut.get(w) || 0) + (twoRows.has(w) ? 1 : 0)) say(`"${w}" is there ${k} times`);
       if (!undo && !over) for (const [w] of personPut) if (!agentTook.has(w) && !fin.has(w)) say(`the person's "${w}" is lost`);
     }
     assert.ok(runs > 500);
@@ -115,4 +119,16 @@ test("in a table whose first cells repeat (months over regions), a row the perso
   const rows = (out.blocks || out).find((b) => b.type === "table").rows.map((r) => r.map(plain).join(" | "));
   assert.ok(rows.includes("Mar | North | 5") && rows.includes("Mar | South | 7"), JSON.stringify(rows));
   assert.equal(rows.length, 6);
+});
+
+test("in a table whose first cells name one row each, a row the person puts in and one the agent puts in with the same first cell are two rows, no cell holding both writers' words", () => {
+  const t = (rows) => `Intro.\n\n| Fruit | Crates |\n| --- | --- |\n${rows.map((r) => `| ${r.join(" | ")} |`).join("\n")}\n\nEnd.\n`;
+  const had = [["Plum", "3"], ["Pear", "8"]];
+  const out = merge3(parseDoc(t(had)), parseDoc(t([...had, ["Fig", "5"]])), parseDoc(t([...had, ["Fig", "7"]])));
+  const rows = (out.blocks || out).find((b) => b.type === "table").rows.map((r) => r.map(plain).join(" | "));
+  assert.ok(rows.includes("Fig | 5") && rows.includes("Fig | 7"), JSON.stringify(rows));
+  assert.equal(rows.length, 5);
+  // The same row put in by both, word for word, or with a cell only one of them filled: one row.
+  const one = merge3(parseDoc(t(had)), parseDoc(t([...had, ["Fig", "5"]])), parseDoc(t([...had, ["Fig", ""]])));
+  assert.deepEqual((one.blocks || one).find((b) => b.type === "table").rows.map((r) => r.map(plain).join(" | ")).slice(3), ["Fig | 5"]);
 });
