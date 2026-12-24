@@ -851,7 +851,7 @@
     for (var i = 0; i < most; i++) {
       var el = all[i];
       if (SKIP[el.tagName.toUpperCase()] || el.ownerSVGElement || !(isLeaf(el) || /^(P|LI|H[1-6]|TD|TH|BLOCKQUOTE|FIGCAPTION)$/.test(el.tagName))) continue;
-      var t = norm(words(el, 600)).slice(0, 400);
+      var t = norm(el.tagName === "IMG" ? el.getAttribute("alt") || "" : words(el, 600)).slice(0, 400);      // a picture: what it shows, said
       if (!t) continue;
       var s = like(t);
       if (s < 0.5) continue;
