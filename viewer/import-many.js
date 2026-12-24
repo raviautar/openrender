@@ -171,12 +171,12 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
       const k = it.dir.join("/"), pic = isPictureFile(it.file);
       if (pic && designFor.has(k)) {
         const got = await addPicture(designFor.get(k), it.file);
-        if (got.error) left.push({ name: where, why: got.error }); else made.push({ name: where, r: got.r, also: true });
+        if (got.error) left.push({ name: where, why: got.error, again: got.again ? it : null }); else made.push({ name: where, r: got.r, also: true });
         continue;
       }
       const got = await sendOne(it.file, into, pic && picsIn.get(k) > 1 ? (it.dir[it.dir.length - 1] || "Pictures") : null);
       if (pic && got.r) designFor.set(k, got.r);
-      if (got.error) left.push({ name: where, why: got.error });
+      if (got.error) left.push({ name: where, why: got.error, again: got.again ? it : null });
       else made.push({ name: where, r: got.r });
     }
   } finally { bar.remove(); running = false; }
@@ -188,7 +188,9 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
     return;
   }
   done();
-  report({ made, left, unkept: [...unkept], whyOff, madeFolders, folders: folderIds.size - reused, reused }, done);
+  // What didn't come in because nobody answered (the server gone a moment): one button brings those in again.
+  const again = left.map((l) => l.again).filter(Boolean);
+  report({ made, left, unkept: [...unkept], whyOff, madeFolders, folders: folderIds.size - reused, reused }, done, again.length ? () => importMany({ files: again }, { folder, done }) : null);
 }
 
 // One file to the server, as importFile sends it, without leaving the page. -> {r} or {error}
@@ -207,7 +209,7 @@ async function sendOne(file, folder, title = null) {
     if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong on the server")) };
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}
     return { r };
-  } catch { return { error: "OpenRender didn't answer. Bring it in again: it isn't made twice" }; }
+  } catch { return { error: "OpenRender didn't answer. Bring it in again: it isn't made twice", again: true }; }
 }
 // The next picture of a folder, as one more board in the design the first one made. -> {r} or {error}
 async function addPicture(design, file) {
@@ -216,7 +218,7 @@ async function addPicture(design, file) {
     const r = await res.json().catch(() => null);
     if (!res.ok || !r) return { error: lower(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong on the server")) };
     return { r: { ...design, id: design.id, url: `${design.url}#artboard-${enc(r.board)}`, skipped: [], notes: [], made: [] } };
-  } catch { return { error: "OpenRender didn't answer. Bring it in again" }; }
+  } catch { return { error: "OpenRender didn't answer. Bring it in again", again: true }; }
 }
 const lower = (s) => String(s).replace(/\.$/, "").replace(/^[A-Z](?=[a-z ])/, (c) => c.toLowerCase());
 
@@ -231,7 +233,7 @@ function progress(n) {
 }
 
 // At the end, in one place: what came in (each a link, with what it came in without) and what didn't, with why.
-function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, after) {
+function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, after, retry = null) {
   const total = made.length + left.length;
   const title = !made.length ? `Nothing could be brought in` : left.length ? `Brought in ${made.length} of ${plural(total, "file")}` : `Brought in ${plural(made.length, "file")}`;
   const ids = [...new Set(made.flatMap((m) => m.also ? [] : m.r.made?.length ? m.r.made : [m.r.id]))];
@@ -245,10 +247,11 @@ function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, af
     ${left.length ? `<p>${made.length ? "These didn't come in:" : "None of these could come in:"}</p>
     <ul class="ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
     ${unkept.length ? `<p class="ir-note">${esc(whyOff)}, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}
-    <div class="actions">${ids.length ? `<button type="button" class="ir-undo">Undo</button>` : ""}<button type="button" class="primary ir-close" autofocus>Done</button></div>`, title);
+    <div class="actions">${ids.length ? `<button type="button" class="ir-undo">Undo</button>` : ""}${retry ? `<button type="button" class="ir-again">${left.filter((l) => l.again).length === left.length ? "Try again" : `Try the ${plural(left.filter((l) => l.again).length, "file")} OpenRender didn't answer for again`}</button>` : ""}<button type="button" class="primary ir-close" autofocus>Done</button></div>`, title);
   d.classList.add("import-report");
   let undone = false;
   d.querySelector(".ir-close").addEventListener("click", () => d.close());
+  d.querySelector(".ir-again")?.addEventListener("click", () => { d.close(); retry(); });
   d.querySelector(".ir-undo")?.addEventListener("click", () => { undone = true; d.close(); takeBack(ids, madeFolders, after); });
   // Closed without Undo: the same Undo stays a while on a line at the bottom.
   d.addEventListener("close", () => {
