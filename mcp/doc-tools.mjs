@@ -93,6 +93,16 @@ export const DOC_TOOLS = [
   },
 ];
 
+// How long ago, in words an agent maps onto "this morning": "40 min ago", "8 h 5 min ago", "3 days ago".
+export function agoOf(ms) {
+  if (!(ms >= 0)) return "just now";
+  const min = Math.round(ms / 60000), h = Math.floor(min / 60), d = Math.floor(h / 24);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (h < 48) return `${h} h${min % 60 ? ` ${min % 60} min` : ""} ago`;
+  return `${d} days ago`;
+}
+
 export function makeDocTools({ client, artifactLink, agent, ToolError, seen = makeSeen() }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const pretty = say;
@@ -327,7 +337,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
       const list = await client.call("GET", `${b}/versions?read=0`);
-      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: v.at, by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
+      const now = Date.now();
+      return pretty(list.map((v) => ({ version: v.id, ...(v.name ? { name: v.name } : {}), at: v.at, ago: agoOf(now - Date.parse(v.at)), by: (v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")).join(", "), kind: [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.kind))].join(", ") || v.author?.kind, ...(v.changes ? { changes: v.changes } : {}), ...(v.current ? { current: true } : {}), ...(v.restoredFrom ? { restoredFrom: v.restoredFrom } : {}), ...(v.undoOf ? { undid: v.undid ? `${v.undid}'s change` : `the undo of ${v.putBack}'s change` } : {}) })));
     },
 
     async restore_version({ id: aid, version, base: hash }) {

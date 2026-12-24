@@ -7,6 +7,7 @@ import { openHome, until, button } from "./home-harness.mjs";
 
 let P;
 before(async () => {
+  globalThis.OA_LEAVING_MS = 0;      // (deleted for good at once: the few seconds of Undo are in trash-empty-undo-browser)
   P = await openHome("/trash", async (call) => {
     const made = [];
     for (const t of ["One", "Two", "Three", "Four", "Five"]) {

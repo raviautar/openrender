@@ -94,7 +94,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   });
   // Without the op it names ("op 1 (slide.move): ...").
   const plain = (message) => String(message || "OpenRender didn't accept it").replace(/^op \d+ \([^)]*\): /, "");
+  const removedHere = new Set();     // slides deleted from this window: nothing more is said when they go
   function send(ops, meta = {}) {
+    for (const o of ops) if (o?.op === "slide.remove") removedHere.add(o.slide);
     const b = Q.add(ops, meta);
     if (document.visibilityState === "hidden") Q.keep();   // a page put away may be closed without a word
     return b;
@@ -1184,7 +1186,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     return deck;
   }
   function took(j, all = withAhead) {
-    const id = current()?.id;
+    const id = current()?.id, n = S.cur + 1;
     const bg = S.deck?.background;
     S.answers++;
     S.deck = all(normalizeDeck(j.deck));
@@ -1200,6 +1202,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (j.rev) S.deckRev = j.rev;
     const i = id ? indexOf(id) : -1;
     if (i >= 0) S.cur = i;
+    // the slide shown here is gone: deleted in another window, or by an agent. Said, with the way back.
+    else if (id && !removedHere.has(id)) toast(`Slide ${n} was deleted somewhere else. Version history has it.`, { ms: 10000, action: { label: "Version history", onClick: () => document.dispatchEvent(new CustomEvent("oa-versions")) } });
   }
 
   function push(entry) {
