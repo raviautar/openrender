@@ -80,6 +80,12 @@ function namesIn(lang) {
   const month = (i) => Date.UTC(2026, i, 15), day = (i) => Date.UTC(2026, 0, 4 + i);      // 4 January 2026 is a Sunday
   try { return (NAMES[lang] = { months: list(12, { month: "long", day: "numeric" }, month), mmm: list(12, { month: "short", day: "numeric" }, month), days: list(7, { weekday: "long" }, day), ddd: list(7, { weekday: "short" }, day) }); } catch { return NAMES.en; }
 }
+// Without accents, in small letters: how names of months are looked up and texts are put in order.
+export const plainLetters = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u00df\u00e6\u0153\u00f8\u0111\u0142\u0131\u2018\u2019\u201c\u201d\u2010-\u2014\u00a0\u202f]/g, (c) => PLAIN[c]);
+const PLAIN = { "\u00df": "ss", "\u00e6": "ae", "\u0153": "oe", "\u00f8": "o", "\u0111": "d", "\u0142": "l", "\u0131": "i", "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u00a0": " ", "\u202f": " " };
+// a month's name in any of the four languages, in full or short -> 1 to 12
+const MONTH_NO = new Map([["sept", 9], ["mar", 3], ["maa", 3], ["juill", 7], ["janner", 1]]);
+for (const { months, mmm } of Object.values(NAMES)) for (const list of [months, mmm]) list.forEach((m, i) => MONTH_NO.set(plainLetters(m), i + 1));
 
 // ---------- rounding
 
@@ -433,10 +439,6 @@ export function calendarOrder(labels, locale = "en-US") {
 
 // ---------- what a typed value means
 
-// English, and the Dutch and German names that start otherwise: 3 maart, 2 mei, 9 oktober, 1 Mai, 24 Dez
-const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|maa|mrt|mei|okt|m\u00e4r|mai|dez)[a-z]*";
-const OTHER = { maa: 3, mrt: 3, "m\u00e4r": 3, mei: 5, mai: 5, okt: 10, dez: 12 };
-const mon = (s) => { const k = s.slice(0, 3).toLowerCase(); return OTHER[k] || ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(k) + 1; };
 const okDate = (y, m, d) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate() && y >= 1900 && y <= 9999;
 
 export function parseNumber(s, locale = "en-US") {
@@ -453,49 +455,95 @@ export function parseNumber(s, locale = "en-US") {
   return Number.isFinite(n) ? n : null;
 }
 
+// A year in two figures: 00 to 29 are 2000 to 2029, 30 to 99 are 1930 to 1999, as Excel reads them.
+const fullYear = (s) => (s.length > 2 ? +s : +s + (+s < 30 ? 2000 : 1900));
+const pad = (s, k) => (/^0\d/.test(s) ? k + k : k);
+const LETTERS = "([\\p{L}]{3,10})";
+const DAY_FIRST = new RegExp(`^(\\d{1,2})(\\.? |\\.|[-/])${LETTERS}(?:\\.?,? |\\.|[-/])(\\d{4}|\\d{2})$`, "u"), NAME_FIRST = new RegExp(`^${LETTERS}(?:\\.? |-)(\\d{1,2})(?:,? |-)(\\d{4})$`, "u");
+const DAY_NAME = new RegExp(`^(\\d{1,2})\\.?[-/ ]?${LETTERS}\\.?(?:[-/, ]*(\\d{4}|\\d{2}))?$`, "u"), NAME_DAY = new RegExp(`^${LETTERS}\\.?[- ]?(\\d{1,2})$`, "u"), NAME_YEAR = new RegExp(`^${LETTERS}\\.?[-/, ]+(\\d{4})$`, "u");
+const CLOCK = /(?:^|\s|T)(\d{1,2})(?::(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?)?(?:\s*(am|pm))?$/i, ANY_CLOCK = /(?:^|\s|T)(\d{1,4})(?::(\d{1,2})(?::(\d{1,2})(?:[.,](\d{1,9}))?)?)?(?: ?(am|pm))?$/i;
+
+// The day and the time a text says -> {day, time, fmt} (day and time null when it doesn't name one), or null when it says
+// neither. The one reader of dates: for what is typed or pasted, for text in a formula and for DATEVALUE.
 // dmy: whether the day comes before the month, when something else than the locale says so. With points between them it
 // always does, and the year has four figures: 10.1.12 is a version, except where dates are written so.
-export function parseDate(s, locale = "en-US", dmy = null) {
-  const t = String(s).trim();
-  const L = loc(locale);
-  let m, y, mo, d, H = 0, M = 0, S = 0, hasTime = false, hasDate = false, fmt = null;
-  // 24 hours and more is a length of time, not a clock's: 25:30 is a day and an hour and a half
-  if ((m = /^(\d{2,4}):([0-5]\d)(?::([0-5]\d))?$/.exec(t)) && m[1] >= 24) return { v: (m[1] * 3600 + m[2] * 60 + Number(m[3] || 0)) / 86400, fmt: m[3] ? "[h]:mm:ss" : "[h]:mm" };
-  const time = /(?:\s+|T)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(t);
-  let datePart = t;
-  if (time) {
-    H = Number(time[1]); M = Number(time[2]); S = Number(time[3] || 0);
-    if (time[4]) { const pm = time[4].toLowerCase() === "pm"; if (H === 12) H = pm ? 12 : 0; else if (pm) H += 12; }
-    if (H > 23 || M > 59 || S > 59) return null;
-    hasTime = true;
-    datePart = t.slice(0, time.index).trim();
+// loose: in a formula, where a text is asked for its day: also without a year (5-Jul, March 1: this year's), a month with
+// its year (Feb 2011) and without anything between (1March). Typed, those stay text: 1-2, MARCH1 and 3/2026 are codes too.
+export function readDate(text, locale = "en-US", { dmy = null, loose = false } = {}) {
+  let t = String(text).trim();
+  if (t.length > 60 || !/\d/.test(t)) return null;
+  t = t.replace(/\s+/g, " ");
+  const L = loc(locale), month = (s) => MONTH_NO.get(plainLetters(s)) || 0;
+  let m, time = null, hours = "", day = null, fmt = null;
+  const at = (loose ? ANY_CLOCK : CLOCK).exec(t);
+  if (at && (at[2] || at[5])) {
+    const half = (at[5] || "")[0]?.toLowerCase();
+    let H = +at[1];
+    const M = +(at[2] || 0), S = +(at[3] || 0);
+    if (M > 59 || S > 59 || (half ? H > 12 : H > 23 && !loose)) return null;
+    if (half) H = (H % 12) + (half === "p" ? 12 : 0);
+    time = (H * 3600 + M * 60 + S + +`0.${at[4] || 0}`) / 86400;
+    hours = half ? "h:mm AM/PM" : at[3] ? "hh:mm:ss" : "hh:mm";
+    t = t.slice(0, at.index).trim();
   }
-  if (datePart) {
-    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(datePart))) { y = +m[1]; mo = +m[2]; d = +m[3]; fmt = "yyyy-mm-dd"; }
-    else if ((m = /^(\d{1,2})([/.-])(\d{1,2})[/.-](\d{2,4})$/.exec(datePart))) {
-      const points = datePart.includes(".");
+  if (t) {
+    let y, mo, d;
+    if ((m = (loose ? /^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/ : /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})$/).exec(t))) { [y, mo, d] = [+m[1], +m[3], +m[4]]; fmt = m[2] === "/" ? "yyyy/mm/dd" : "yyyy-mm-dd"; }
+    else if ((m = /^(\d{1,2})([/.-])(\d{1,2})[/.-](\d{4}|\d{2})$/.exec(t))) {
+      const points = t.includes(".");
       if (points && m[4].length < 4 && !L.date.includes(".")) return null;
-      m.splice(2, 1);
-      y = +m[3]; if (y < 100) y += y < 50 ? 2000 : 1900;
-      if (points || (dmy ?? L.dmy)) { d = +m[1]; mo = +m[2]; } else { mo = +m[1]; d = +m[2]; }
+      y = fullYear(m[4]); [d, mo] = points || (dmy ?? L.dmy) ? [+m[1], +m[3]] : [+m[3], +m[1]];
+      if (loose && mo > 12 && d <= 12) [d, mo] = [mo, d];
       fmt = L.date;
-    } else if ((m = new RegExp(`^${MONTH_RE}\\.?\\s+(\\d{1,2}),?\\s+(\\d{4})$`, "i").exec(datePart))) { mo = mon(m[1]); d = +m[2]; y = +m[3]; fmt = "mmm d, yyyy"; }
-    else if ((m = new RegExp(`^(\\d{1,2})\\s+${MONTH_RE}\\.?,?\\s+(\\d{4})$`, "i").exec(datePart))) { d = +m[1]; mo = mon(m[2]); y = +m[3]; fmt = "d mmm yyyy"; }
+    } else if ((m = DAY_FIRST.exec(t)) && (mo = month(m[3]))) {
+      const by = m[2][0] === "." ? ". " : m[2] === " " ? " " : m[2];
+      d = +m[1]; y = fullYear(m[4]); fmt = by === "-" || by === "/" ? `${pad(m[1], "d")}${by}mmm${by}${m[4].length > 2 ? "yyyy" : "yy"}` : `d${by}mmm yyyy`;
+    } else if ((m = NAME_FIRST.exec(t)) && (mo = month(m[1]))) { d = +m[2]; y = +m[3]; fmt = "mmm d, yyyy"; }
+    else if (!loose) return null;
+    else if ((m = /^(\d{1,2})[-/](\d{4})$/.exec(t))) [y, mo, d] = [+m[2], +m[1], 1];
+    else if ((m = /^(\d{1,2})[-/](\d{1,2})$/.exec(t))) { y = yearNow(); [d, mo] = L.dmy ? [+m[1], +m[2]] : [+m[2], +m[1]]; }
+    else if ((m = DAY_NAME.exec(t)) && (mo = month(m[2]))) { d = +m[1]; y = m[3] ? fullYear(m[3]) : yearNow(); }
+    else if ((m = NAME_DAY.exec(t)) && (mo = month(m[1]))) { d = +m[2]; y = yearNow(); }
+    else if ((m = NAME_YEAR.exec(t)) && (mo = month(m[1]))) { d = 1; y = +m[2]; }
     else return null;
     if (!okDate(y, mo, d)) return null;
-    hasDate = true;
+    day = toSerial(y, mo, d);
   }
-  if (!hasDate && !hasTime) return null;
-  const v = hasDate ? toSerial(y, mo, d, H, M, S) : (H * 3600 + M * 60 + S) / 86400;
-  if (hasDate && hasTime) fmt = `${fmt} ${time[4] ? "h:mm AM/PM" : "hh:mm"}`;
-  else if (hasTime) fmt = time[4] ? "h:mm AM/PM" : (time[3] ? "hh:mm:ss" : "hh:mm");
-  return { v, fmt };
+  return day == null && time == null ? null : { day, time, fmt: [fmt, day != null && hours === "hh:mm:ss" ? "hh:mm" : hours].filter(Boolean).join(" ") };
+}
+
+export function parseDate(s, locale = "en-US", dmy = null) {
+  const t = String(s).trim();
+  // 24 hours and more is a length of time, not a clock's: 25:30 is a day and an hour and a half
+  const m = /^(\d{2,4}):([0-5]\d)(?::([0-5]\d))?$/.exec(t);
+  if (m && m[1] >= 24) return { v: (m[1] * 3600 + m[2] * 60 + Number(m[3] || 0)) / 86400, fmt: m[3] ? "[h]:mm:ss" : "[h]:mm" };
+  const x = readDate(t, locale, { dmy });
+  return x && { v: (x.day || 0) + (x.time || 0), fmt: x.fmt };
+}
+
+// The number a text stands for in a formula (="05"+1, MONTH("5-Jul"), VALUE("(5)")), or null: what it is when it is typed,
+// and besides that what is kept as typed in a cell for its look, a number with a 0 in front, a day without its year.
+export function textNumber(s, locale = reading) {
+  const t = String(s).trim(), p = parseInput(t.startsWith("=") || t.startsWith("'") ? "" : t, locale);
+  if (typeof p.v === "number") return p.v;
+  if (!/\d/.test(t)) return null;
+  const n = parseNumber(t, locale);
+  if (n != null) return n;
+  let m = /^\((\d+)\)$/.exec(t);
+  if (m) return -m[1];
+  if ((m = /^(-?)(\d{1,9}) (\d{1,5})\/(\d{1,5})$/.exec(t)) && +m[4]) return (m[1] ? -1 : 1) * (+m[2] + m[3] / m[4]);
+  // 3-5 and 1/2 in a sum are more often a score or a half than a day of this year
+  const d = /\p{L}/u.test(t) ? readDate(t, locale, { loose: true }) : null;
+  return d && (d.day || 0) + (d.time || 0);
 }
 
 // What a person typed: {f} for a formula, {v, fmt?} for a value. Text that starts with ' stays text.
 // No locale given: that of the sheet whose formula is being worked out (sheet-engine.js says which).
-let reading = "en-US";
-export const readAs = (locale) => { reading = locale || "en-US"; };
+// clock() gives its day of today, for a date in a formula that leaves out the year.
+let reading = "en-US", clock = null;
+export const readAs = (locale, now = null) => { reading = locale || "en-US"; clock = now; };
+export const readingAs = () => reading;
+const yearNow = () => fromSerial(clock ? clock() : todayIn()).y;
 export function parseInput(text, locale = reading) {
   const s = String(text ?? "");
   if (s === "") return { v: null };

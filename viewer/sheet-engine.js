@@ -477,7 +477,7 @@ export function createEngine(model, opts = {}) {
     get locale() { return model.book?.locale || "en-US"; },
     // the cell whose formula is worked out: text in it reads in this workbook's locale
     get here() { return standing; },
-    set here(v) { standing = v; readAs(X.locale); },
+    set here(v) { standing = v; readAs(X.locale, X.now); },
     // the rows of a pivot table's source (its fields, on one sheet, names in their first row) that add up the others: a
     // "Q1 subtotal", a TOTAL, a SUM of the rows above (sheet-ops.js totalsRow, as charts and dashboards read them).
     // -> Set of indexes into the data under the names, or null

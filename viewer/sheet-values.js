@@ -18,7 +18,7 @@
 //   {shows: "date" | "time" | "datetime" | "percent" | "currency" | [argument numbers]} how a result without a format of
 //   its own looks: as such, or as those arguments do; {wide: true} takes ranges whole, so an Excel file doesn't mark it
 
-import { formatValue, parseInput, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
+import { formatValue, parseInput, textNumber, readingAs, toSerial, fromSerial, MAX_SERIAL, fullNumber, roundTo } from "./sheet-format.js";
 
 export class FErr { constructor(code) { this.error = code; } toString() { return this.error; } }
 const ERRS = new Map();
@@ -55,25 +55,27 @@ export function scalar(v, X) {
 // The number a text reads as when it is typed in a cell (12.5, 1,200, 15%, $40, a date), or null. No number is written
 // in more than LONG characters, so a long text costs nothing to look at.
 // What the texts looked at last read as is kept: a condition looks at the same ones again and again.
-const LONG = 1000, KEPT = 2000, seen = new Map();
-function textNum(s, locale) {
+const LONG = 1000, KEPT = 2000;
+// Kept by the language it was read in, also where none is given: 1.234 in a Dutch book is not 1.234 in the next one.
+const kept = (read, seen = new Map()) => (s, locale = readingAs()) => {
   if (s.length > LONG || !/\d/.test(s)) return null;
   const key = `${locale} ${s}`, had = seen.get(key);
   if (had !== undefined) return had;
-  const v = parseInput(s.trim(), locale).v, n = typeof v === "number" ? v : null;
+  const n = read(s, locale);
   if (seen.size >= KEPT) seen.clear();
   seen.set(key, n);
   return n;
-}
+};
+const textNum = kept((s, locale) => { const v = parseInput(s.trim(), locale).v; return typeof v === "number" ? v : null; });
+// In a sum, and wherever a function asks for a number: also 05 and MARCH 1, which a condition keeps apart from 5 and a day.
+const numberIn = kept(textNumber);
 export function toNum(v, locale) {
   if (typeof v === "number") return v;
   if (v == null) return 0;
   if (typeof v === "boolean") return v ? 1 : 0;
   if (isErr(v)) return v;
   if (typeof v === "string") {
-    const n = textNum(v, locale);
-    if (n != null) return n;
-    return E.VALUE;
+    return numberIn(v, locale) ?? E.VALUE;
   }
   return E.VALUE;
 }

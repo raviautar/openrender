@@ -22,3 +22,44 @@ shows("names of months and days are the workbook's language's, or the one the fo
 table("TEXT writes them in the workbook's language too", [[DAY]], [
   ["=TEXT(A1,\"d mmmm yyyy\")", "10 december 2026"], ["=TEXT(DATE(2026,5,1),\"d mmmm\")", "1 mei"], ["=TEXT(A1,\"[$-409]mmmm\")", "December"], ["=UPPER(TEXT(A1,\"ddd\"))", "DO"],
 ], { locale: "nl-NL" });
+
+// [locale, what is typed, the day or time it is, how it shows]
+const typed = (name, cases) => test(name, () => { for (const [l, t, v, want] of cases) { const p = parseInput(t, l); assert.equal(typeof p.v, "number", `${t}, ${l}`); assert.ok(Math.abs(p.v - v) < 1e-9, `${t}, ${l}: ${p.v}`); assert.equal(formatValue(p.v, p.fmt, l).text, want, `${t}, ${l}`); } });
+typed("dates as they are written in files and by hand are dates, and keep their look", [
+  ["en-US", "10-Dec-2026", DAY, "10-Dec-2026"], ["en-US", "10-Dec-26", DAY, "10-Dec-26"], ["en-US", "10-DEC-2026", DAY, "10-Dec-2026"], ["en-US", "05-Mar-26", d(2026, 3, 5), "05-Mar-26"], ["en-US", "10 Dec 26", DAY, "10 Dec 2026"],
+  ["en-US", "10/Dec/2026", DAY, "10/Dec/2026"], ["en-US", "2026/12/10", DAY, "2026/12/10"], ["en-US", "2026/12/10 15:45", DAY + 0.65625, "2026/12/10 15:45"], ["en-US", "10-Dec-2026 3:45 PM", DAY + 0.65625, "10-Dec-2026 3:45 PM"],
+  ["nl-NL", "10-mei-26", d(2026, 5, 10), "10-mei-26"], ["nl-NL", "3 maart 2026", d(2026, 3, 3), "3 mrt 2026"], ["de-DE", "3. M\u00e4rz 2026", d(2026, 3, 3), "3. Mrz 2026"], ["de-DE", "10. Dezember 2026", DAY, "10. Dez 2026"],
+  ["fr-FR", "3 f\u00e9vrier 2026", d(2026, 2, 3), "3 f\u00e9vr 2026"], ["fr-FR", "1 avril 2026", d(2026, 4, 1), "1 avr 2026"], ["fr-FR", "15 ao\u00fbt 2026", d(2026, 8, 15), "15 ao\u00fbt 2026"], ["fr-FR", "14 juillet 2026", d(2026, 7, 14), "14 juil 2026"],
+  ["en-US", "3 PM", 0.625, "3:00 PM"], ["en-US", "2026-12-10 15:45:30.123", DAY + 56730.123 / 86400, "2026-12-10 15:45"],
+]);
+typed("a year in two figures: 30 to 99 are 1930 to 1999, as Excel reads them", [
+  ["en-US", "3/4/45", d(1945, 3, 4), "3/4/1945"], ["en-US", "7/1/38", d(1938, 7, 1), "7/1/1938"], ["en-US", "3/4/29", d(2029, 3, 4), "3/4/2029"], ["en-US", "3/4/30", d(1930, 3, 4), "3/4/1930"], ["nl-NL", "3-4-45", d(1945, 4, 3), "3-4-1945"],
+]);
+test("codes, versions, scores and half dates stay as they are typed", () => {
+  for (const l of ["en-US", "nl-NL", "de-DE", "fr-FR"]) for (const t of ["1-2", "1/2", "3-5", "3/2026", "Dec-26", "mei 2026", "MARCH1", "MAR-12", "2024.10.1", "4 marathons 2026", "10 marks 26", "A-10-Dec-2026", "10-Dec-2026-B", "30-Feb-2026", "2026/13/45", "12 a", "3 p", "25 PM", "007", "05", "1.2.3", "1 of 2", "Room 3 PM", "2026-W12"]) assert.equal(parseInput(t, l).v, t, `${t}, ${l}`);
+  assert.equal(parseInput("10.1.12", "en-US").v, "10.1.12");
+});
+table("a date in text is a day in every formula and condition", [["10-Dec-2026", 100], ["2026/12/11", 50], ["12/12/2026", 25], ["31-Jan-2026", 7], ["March"]].map((row) => row.map((x) => parseInput(String(x)))), [
+  ["=YEAR(A1)", 2026], ["=A1+1", DAY + 1], ["=EDATE(A4,1)", d(2026, 2, 28)], ["=VALUE(\"1-Mar-2026\")", d(2026, 3, 1)], ["=VALUE(\"3 PM\")", 0.625], ["=TEXT(\"10-Dec-2026\",\"yyyy-mm-dd\")", "2026-12-10"],
+  ["=SUMIFS(B1:B4,A1:A4,\">=2026-12-01\")", 175], ["=SUMIFS(B1:B4,A1:A4,\">=1-Dec-2026\",A1:A4,\"<1-Jan-2027\")", 175], ["=COUNTIF(A1:A5,\">=1-Dec-2026\")", 3], ["=COUNTIF(A1:A5,\"10-Dec-2026\")", 1],
+  // from a month's name to its number, the usual way, and the other ones
+  ["=MONTH(1&A5)", 3], ["=MONTH(A5&1)", 3], ["=MONTH(A5&\" 1\")", 3], ["=MONTH(\"5-Jul\")", 7], ["=DATEVALUE(A5&\" 1, 2026\")", d(2026, 3, 1)], ["=ISDATE(\"10-Dec-2026\")", true],
+  // a score or a half is none
+  ["=\"3-5\"+1", VALUE], ["=\"1/2\"*2", VALUE], ["=MONTH(\"hello 5\")", VALUE],
+]);
+table("a number in text counts with its zeros in front", [["20260503", "05"], ["2026-05-03", "INV-0042"], ["(5)", "1 1/2"], ["5", 5]], [
+  ["=DATE(LEFT(A1,4),MID(A1,5,2),RIGHT(A1,2))", d(2026, 5, 3)], ["=VALUE(B1)", 5], ["=B1+1", 6], ["=--B1", 5], ["=VALUE(MID(A2,6,2))", 5], ["=VALUE(RIGHT(B2,4))", 42], ["=TIME(\"09\",\"05\",\"00\")", 545 / 1440],
+  ["=SUM(--TEXTSPLIT(\"01,02\",\",\"))", 3], ["=TEXT(RIGHT(B2,4)+1,\"0000\")", "0043"], ["=VALUE(A3)", -5], ["=VALUE(B3)", 1.5], ["=VALUE(\"0x1F\")", VALUE], ["=VALUE(\"\")", VALUE],
+  // a condition keeps the code 05 apart from the number 5, and a sum over cells leaves both texts out
+  ["=COUNTIF(B1,5)", 0], ["=COUNTIF(A4:B4,5)", 2], ["=SUM(A1:B4)", 5],
+]);
+for (const [locale, cases] of [
+  ["nl-NL", [["3 maart 2026", d(2026, 3, 3)], ["2 mei 2026", d(2026, 5, 2)], ["9 okt 2026", d(2026, 10, 9)]]], ["de-DE", [["10. Dezember 2026", DAY], ["3. M\u00e4rz 2026", d(2026, 3, 3)], ["1. Mai 2026", d(2026, 5, 1)]]],
+  ["fr-FR", [["10 d\u00e9cembre 2026", DAY], ["15 ao\u00fbt 2026", d(2026, 8, 15)]]],
+]) table(`DATEVALUE reads the month names of ${locale}`, [], cases.map(([t, v]) => [`=DATEVALUE("${t}")`, v]), { locale });
+test("a text's number is read in its own workbook's language, whatever another one read before", () => {
+  for (const [first, then, t, f, want] of [["nl-NL", "en-US", "1.234", "=ROUND(A1,2)", 1.23], ["en-US", "nl-NL", "6.789", "=ROUND(A1,0)", 6789], ["nl-NL", "en-US", "3/4/2026", "=MOD(A1,100000)", d(2026, 3, 4)], ["nl-NL", "en-US", "5.678", "=POWER(A1,1)", 5.678]]) {
+    calc(sheet([[t]], first), f);
+    assert.equal(calc(sheet([[t]], then), f), want, `${f} on ${t} in ${then} after ${first}`);
+  }
+});
