@@ -79,6 +79,14 @@ test("a deck on a phone: the agent's sign beside its last change's line, never o
   assert.ok(card.b <= tools.y + 1, `the card above the tool bar (${JSON.stringify({ card, tools })})`);
   assert.ok(card.b <= strip.y, "not over the thumbnails");
   assert.ok((await box(".al-card [data-al=undo]")).h >= 40, "its Undo takes a thumb");
+  // a toast (the reload offered for a minute after an update): above the card and the tool bar, not over the notes, and
+  // as wide as the screen lets it, not wrapped at half of it
+  await run(`import("/viewer/ui.js").then((m) => { m.toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick() {} } }); return 1; })`);
+  await until(`!!document.querySelector('.toast')`, "the toast");
+  const t = await box(".toast"), cardNow = await box(".al-card");
+  assert.ok(t.b <= cardNow.y + 1, `the toast above the card (${JSON.stringify({ t, cardNow })})`);
+  assert.ok(t.w > 300, `the toast as wide as the screen lets it (${t.w} px)`);
+  assert.ok((await box(".toast button")).h >= 40, "its Reload takes a thumb");
 }));
 
 test("a PowerPoint come back, on a phone: a line as wide as its words, thumb-sized buttons, Take it with Undo on its toast", { skip, timeout: 120000 }, () => phone(async ({ s, post, open, run, until, box, tap }) => {

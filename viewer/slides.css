@@ -394,6 +394,9 @@ body.presenter-page { margin: 0; height: 100vh; height: 100dvh; background: #0d0
   /* an agent's card, and a line about what came back: above the tool bar, in the room under the slide, not over the
      thumbnails and the notes being read */
   body.slides-mode .al-card.al-card { bottom: calc(var(--notes-h) + var(--strip-h) + 64px); }
+  /* toasts too (a reload offered for a minute lay over the notes), and above the card when it is up */
+  html body.slides-mode .toasts { bottom: calc(var(--notes-h) + var(--strip-h) + 64px); }
+  html body.slides-mode:has(.al-card:not([hidden])) .toasts { bottom: calc(var(--notes-h) + var(--strip-h) + 128px); }
   #slide-strip { top: auto; bottom: var(--notes-h); right: var(--right-w); width: auto; height: var(--strip-h);
     border-right: 0; border-top: 1px solid var(--line); overflow: auto hidden; }
   .strip-list { flex-direction: row; align-items: center; height: 100%; box-sizing: border-box; padding: 8px 10px; gap: 8px; }
