@@ -54,7 +54,8 @@ export function makeSeen() {
 export const MEANT = "Your last read's when left out.";
 export const baseArg = (what, read) => ({ type: "string", description: `From ${read}. ${MEANT}` });
 
-// One agent is one by its name: its earlier chats and second connections are it too.
+// One agent is one by its name: its earlier chats and second connections are it too (the server says which: mine on a
+// change); two chats of one name at work at the same time are two.
 export const sameAgent = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 // Who changed the render since this connection read it (since: ms, from seen.when): {own: only this agent did, by:
@@ -67,6 +68,14 @@ export async function whoChanged(client, aid, since, me) {
   if (!authors.length) return { own: false, by: null };
   const others = authors.filter((a) => !(a.kind === "agent" && sameAgent(a.name, me)));
   const names = [...new Set(others.map((a) => (a.kind === "person" ? "the user" : a.name || "another agent")))];
+  if (!others.length) {
+    // Only its name: its own when the server says each such change was this chat's or one done before it began (mine);
+    // another chat of the name at work meanwhile is another agent. A change keeps taking writes a while, so a few minutes
+    // before the read count too. Can't tell: not its own.
+    const ch = await client.call("GET", `/api/artifacts/${encodeURIComponent(aid)}/agent`).catch(() => null);
+    const near = Array.isArray(ch?.changes) ? ch.changes.filter((c) => sameAgent(c.agent?.name, me) && Date.parse(c.at) >= since - 5 * 60 * 1000) : null;
+    if (!near || near.some((c) => c.mine !== true)) return { own: false, by: `another chat named ${me}` };
+  }
   return { own: !others.length, by: names.length ? names.join(" and ") : null };
 }
 

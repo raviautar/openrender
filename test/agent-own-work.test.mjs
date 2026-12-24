@@ -1,6 +1,7 @@
 // An agent's own work is its own, also from an earlier chat or a second connection of the same agent (by its name, as
-// mcp/server.mjs sends it in x-openrender-agent): a rename of a page it made, an undo of its change, a board it changed
-// in its other chat. What somebody else put there and it hasn't seen is still asked about, and the refusal names who.
+// mcp/server.mjs sends it in x-openrender-agent, and done before this chat began): a rename of a page it made, an undo of
+// its change, a board it made. Two chats of one name at work at the same time are two. What somebody else put there and
+// it hasn't seen is still asked about, and the refusal names who.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
@@ -60,15 +61,41 @@ test("undo_change of its own change from another chat goes; another agent's stil
   assert.doesNotMatch(String((await call("GET", `/api/artifacts/${id}/code`)).text), /Bread 4/);
 });
 
-test("remove_board: its own board changed in its other chat goes; one the person changed is asked about, naming the user", async () => {
-  const d1 = chat("Claude"), d2 = chat("Claude");
+test("two chats of one name at work at the same time are two: neither writes over, removes or undoes the other's work unseen", async () => {
+  const A = chat("Claude"), B = chat("Claude");
+  // a whiteboard: B rewrites a sticky A read before; A's words would go over it
+  const w = JSON.parse(await A("create_artifact", { type: "whiteboard", title: "Bake sale" })).id;
+  await A("add_items", { id: w, items: [{ kind: "sticky", text: "Buy flour", ref: "s" }] });
+  const sid = Object.keys((await call("GET", `/api/artifacts/${w}/board`)).board.items)[0];
+  await A("get_whiteboard", { id: w });
+  await B("get_whiteboard", { id: w });
+  await B("update_items", { id: w, items: [{ id: sid, text: "Buy flour and 2 kg sugar" }] });
+  assert.match(await refused(A("update_items", { id: w, items: [{ id: sid, text: "Buy rye flour" }] })), /somebody else put there that you haven't seen/);
+  assert.equal((await call("GET", `/api/artifacts/${w}/board`)).board.items[sid].text, "Buy flour and 2 kg sugar");
+  // a board B changed after A read it: A's remove names the other chat and asks
+  const id = JSON.parse(await A("create_artifact", { type: "design", title: "Flyer" })).id;
+  const dir = ((await call("GET", `/api/artifacts/${id}`)).index || "project/canvas.json").replace(/[^/]*$/, "");
+  await A("add_board", { id, name: "front", w: 400, h: 300, html: "<h1>Front</h1>" });
+  await B("read_file", { id, path: `${dir}front.dc.html` });
+  await A("update_board", { id, name: "front", html: "<h1>Front, new</h1>" });
+  assert.match(await refused(B("remove_board", { id, name: "front" })), /Nothing was removed: another chat named Claude changed board front\.dc\.html since you read it[\s\S]*ask whether it can still go/);
+  // B's change, by its id: A takes it back only when the user asks
+  const c = JSON.parse(await B("create_code", { kind: "html", title: "Price list", code: "<!doctype html><p>Bread 3</p>" })).id;
+  const change = (await call("GET", `/api/artifacts/${c}/agent`)).changes[0].id;
+  assert.match(await refused(A("undo_change", { id: c, change })), /that change is from another chat named Claude, at work while you were\. Take back another agent's change only when the user asks you to/);
+  assert.match(await A("undo_change", { id: c, change, asked: true }), /undone/);
+});
+
+test("remove_board: its own board from an earlier chat goes; one the person changed is asked about, naming the user", async () => {
+  const d1 = chat("Claude");
   const id = JSON.parse(await d1("create_artifact", { type: "design", title: "Flyer" })).id;
   const dir = ((await call("GET", `/api/artifacts/${id}`)).index || "project/canvas.json").replace(/[^/]*$/, "");
   await d1("add_board", { id, name: "front", w: 400, h: 300, html: "<h1>Front</h1>" });
-  await d2("read_file", { id, path: `${dir}front.dc.html` });
-  await d1("update_board", { id, name: "front", html: "<h1>Front, new</h1>" });
-  assert.match(await d2("remove_board", { id, name: "front" }), /Removed front\.dc\.html/);
   await d1("add_board", { id, name: "back", w: 400, h: 300, html: "<h1>Back</h1>" });
+  // the next chat, after the first is done
+  const d2 = chat("Claude");
+  await d2("read_file", { id, path: `${dir}front.dc.html` });
+  assert.match(await d2("remove_board", { id, name: "front" }), /Removed front\.dc\.html/);
   await d2("read_file", { id, path: `${dir}back.dc.html` });
   await call("PUT", `/api/artifacts/${id}/files/${dir}back.dc.html`, "<h1>Back, by hand</h1>", { type: "text/html" });
   assert.match(await refused(d2("remove_board", { id, name: "back" })), /Nothing was removed: the user changed board back\.dc\.html since you read it/);
