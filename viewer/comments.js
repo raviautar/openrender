@@ -219,9 +219,9 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     e.preventDefault();
     stage.dispatchEvent(new WheelEvent("wheel", e));
   }, { passive: false });
-  // A comment being moved: the canvas holds still under it (a trackpad's scroll still coming in would carry the page
+  // A comment pressed or being moved: the canvas holds still under it (a trackpad's scroll still coming in would carry the page
   // off under the finger), so only the comment moves.
-  window.addEventListener("wheel", (e) => { if (C.moving) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
+  window.addEventListener("wheel", (e) => { if (C.moving || pinPress) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
   const C = {
     on: false, draft: null, open: null, pop: null, panel: null, filter: "open", show: "all", hover: null, forced: null,
     drawn: null, peek: null,       // the area being drawn, and the pin the mouse is on
