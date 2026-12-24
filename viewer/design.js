@@ -819,7 +819,7 @@ export function onChange(path, evt = {}) {
   if (path === S.index || path === "" || path === S.boardDir.replace(/\/$/, "")) {
     // Our own edits are drawn already; the files they wrote reload when the server answers (a board changed from
     // inside, by inspect.js, is drawn already too).
-    if (evt.client === CLIENT) { if (evt.files?.length) { thumbsSoon(); for (const f of evt.files) pictureOld(f); } return; }
+    if (evt.client === CLIENT) { if (evt.files?.length) { thumbsSoon(); for (const f of evt.files) { pictureOld(f); if (f.startsWith(S.boardDir)) boardTimesRead?.then((t) => t.set(f.slice(S.boardDir.length), Date.now())); } } return; }
     // A version restored: the steps before it don't apply to what is there now.
     if (evt.restored) { S.undo = []; S.redo = []; fire("undo"); keepHistory(); }
     clearTimeout(dataTimer);
@@ -847,9 +847,17 @@ function tweaksChanged() {
   scheduleLive();
 }
 
+// Each artboard's file and when it was last written (GET files?times=1), read once; a board written since is now.
+let boardTimesRead = null;
+function boardTimes() {
+  boardTimesRead ??= fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => [])
+    .then((list) => new Map((Array.isArray(list) ? list : []).filter((f) => f?.path?.startsWith(S.boardDir) && Number.isFinite(f.at)).map((f) => [f.path.slice(S.boardDir.length), f.at])));
+  return boardTimesRead;
+}
 function boardFileChanged(path) {
   if (!path.startsWith(S.boardDir) || !path.endsWith(".dc.html")) return;
   const file = path.slice(S.boardDir.length);
+  boardTimesRead?.then((t) => t.set(file, Date.now()));
   thumbsSoon();          // its picture is taken again; the old one shows until the new one is in
   pictureOld(path);
   fire("boardfile", file);
@@ -958,15 +966,27 @@ const typing = () => { const a = document.activeElement; return !!a && (a.isCont
 // found up to date at. A check skipped because of an edit in progress is made at the next one.
 let seenAt = null;
 export async function refreshIfChanged(at) {
-  const busy = () => S.pending.length || S.previewOps || typing();
+  const busy = () => S.pending.length || S.previewOps || typing() || api.inside?.state?.dragging || api.inside?.state?.editing;
   if (busy()) return;
   if (at != null && at === seenAt) return;
   let j;
   try { j = await fetchCanvas(); } catch { return; }
   if (busy()) return;
-  if (j.rev === S.rev) { seenAt = at ?? null; return; }
-  await refresh();
+  if (j.rev !== S.rev) await refresh();
+  // A board's file written (edit_file, write_file, board.html, a reply's change) moves the render's time, not the canvas:
+  // the boards whose file is another now are drawn again, each as an event would have it.
+  await boardsWritten();
   seenAt = at ?? null;
+}
+// Each artboard's file by a hash of what it holds (files?times=1), as last read: the first read only learns them.
+let boardHashes = null;
+export async function boardsWritten() {
+  let list;
+  try { list = await fetch(`/api/artifacts/${encodeURIComponent(S.a.id)}/files?times=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)); } catch { return; }
+  if (!Array.isArray(list)) return;
+  const was = boardHashes;
+  boardHashes = new Map(list.filter((f) => f?.hash).map((f) => [f.path, f.hash]));
+  if (was) for (const [p, h] of boardHashes) if (was.has(p) && was.get(p) !== h) boardFileChanged(p);
 }
 
 export async function refresh() {
@@ -1997,7 +2017,10 @@ export function commentHost() {
     // The element a comment at a point of an artboard is on, in words, for the agent.
     describeAt: (file, x, y) => api.inside?.elementAt(file, x, y) ?? Promise.resolve(null),
     // ...and the words it is on, so the comment follows them when an agent moves or rewrites them (as on a slide).
-    wordsAt: (file, x, y) => api.inside?.wordsAt(file, x, y) ?? Promise.resolve(null),
+    wordsAt: (file, x, y, o) => api.inside?.wordsAt(file, x, y, o) ?? Promise.resolve(null),
+    // When an artboard's file was last written (ms), or null when it isn't known: a comment from before words were kept
+    // with it takes them only from a board not written since (comments.js adopt).
+    boardWrittenAt: (file) => boardTimes().then((t) => t.get(file) ?? null),
     findWords: (file, words, x, y) => api.inside?.findWords(file, words, x, y) ?? Promise.resolve(undefined),
     onFrame: (fn) => on("frame", fn),
     // ...and its box on the artboard with that name, to outline it ({ rect, name } or null).

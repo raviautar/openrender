@@ -1232,13 +1232,22 @@ export function initInspect(D, { readOnly = false } = {}) {
     },
     // The words a comment at a point of the board is on, and where on them: {words, ex, ey} from the element's top left,
     // so the comment follows them when they move or change (comments.js follow).
-    async wordsAt(file, x, y) {
-      if (!(await frameReady(file))) return null;
+    // Not a box that holds most of the board (a spot beside the words is on nothing). live: only a board already drawn
+    // live answers (undefined otherwise), none is loaded for it.
+    async wordsAt(file, x, y, { live = false } = {}) {
+      if (live ? !D.frameReady(file) : !(await frameReady(file))) return live ? undefined : null;
       const path = await ask(file, "hit", { x, y }, 1500);
       const info = path ? await ask(file, "info", { path }, 1500) : null;
-      if (!I.active) D.pinFrame(null, false);
-      const words = String(info?.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
-      return words && info.rect ? { words, ex: Math.round((x - info.rect.x) * 10) / 10, ey: Math.round((y - info.rect.y) * 10) / 10 } : null;
+      if (!live && !I.active) D.pinFrame(null, false);
+      const b = D.canvas.boards[file], r = info?.rect;
+      if (!r || (b && r.w * r.h >= b.w * b.h * 0.6)) return null;
+      const words = String(info.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      if (!words) return null;
+      // Only words that are found again right there (findWords): a row of two parts reads as their words run together,
+      // and would be found as one of them, elsewhere.
+      const back = await ask(file, "find", { words, x: r.x, y: r.y }, 1500);
+      if (!back?.found || Math.abs(back.found.x - r.x) > 1 || Math.abs(back.found.y - r.y) > 1) return null;
+      return { words, ex: Math.round((x - r.x) * 10) / 10, ey: Math.round((y - r.y) * 10) / 10 };
     },
     // Where those words are on the board now: {x, y, w, h}, null when they're gone, undefined when it can't be told
     // (a board drawn as a picture).

@@ -13,7 +13,7 @@ Follow the loop in the openrender skill. Read with `get_whiteboard` before each 
 
 `add_items {id, page?, layout?, items: [...]}`, all of a step in one call. The tool's description lists each kind's fields; a field the kind doesn't have is refused, with the ones there are.
 
-- Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
+- Make room in free space, never by moving what the user put down. Leave `x` and `y` out: items are placed clear of the user's work, as `layout` says: `row` (default), `column`, `grid`, or `flow`, which lays out what the call's connectors join, left to right, one column per step.
 - `ref` names an item inside the call, so a connector or a `section` can point at it.
 - `section` puts an item in a section, in a grid under what it holds. A section fits what it holds; leave its `w` and `h` out unless you want room to spare. Its title stands above its box, so with your own `x` and `y` leave 1.3 × the title's `size` + 10 px free there and none inside. One given `x`, `y`, `w` and `h` round things that are there takes them in, as when a person draws it.
 - A picture (`src: "assets/x.png"`, put there with `write_file` first) keeps its own shape, 480 px at most; `w` or `h` alone makes it another size. `alt` says what it shows. A drawing's `d` gets its box by itself.
@@ -75,6 +75,8 @@ To set up a vote, put each option on its own sticky or shape with room between t
 ## Into a doc or slides
 
 `turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, any other a drawing with its steps in words, a page card or a mention a link. `left` in the answer names what didn't come along; the doc doesn't say it. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.
+
+A design, a doc or a deck you make from a whiteboard: `create_artifact` with `made_from` its id, so the whiteboard says so with a link and lists it under Related.
 
 A comment can sit on an item: `anchor.item` (see the comments skill).
 

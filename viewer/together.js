@@ -57,9 +57,9 @@ export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
     }
     btn.setAttribute("aria-label", `Related: ${n} ${n === 1 ? "render" : "renders"}`);
   }
-  async function load() {
+  async function load(fresh = false) {
     let now;
-    try { now = await api.related(A.id); } catch { return; }       // (a server from before this, or no answer: as it was)
+    try { now = await api.related(A.id, fresh); } catch { return; }       // (a server from before this, or no answer: as it was)
     if (!now || typeof now !== "object" || JSON.stringify(now) === JSON.stringify(rel)) return;
     const known = (a) => !!a && typeof a.title === "string";
     rel = { from: known(now.from) ? now.from : null, made: (now.made || []).filter(known), together: (now.together || []).filter(known) };
@@ -67,6 +67,8 @@ export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
     changed();
   }
   load();
+  // something was made from this one (viewer/tabs.js): the hosted site's list is a minute old otherwise
+  addEventListener("or-made-from-here", () => { clearTimeout(timer); timer = setTimeout(() => load(true), 300); });
   return {
     items,
     count: () => relatedCount(rel),

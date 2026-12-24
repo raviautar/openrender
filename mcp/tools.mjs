@@ -116,12 +116,13 @@ export const TOOLS = [
   },
   {
     name: "create_artifact",
-    description: "Make an artifact; give the user its link at once, they watch it fill. A web page, React, SVG, Mermaid or code file: create_code.",
+    description: "Make an artifact; give the user its link at once, they see it fill. A web page, React, SVG, Mermaid, code file: create_code.",
     inputSchema: obj({
       type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "design-system", "motion"] },
       title: { type: "string" },
       motion: { type: "object", description: "Its first file." },
-      design_system: { type: ["string", "null"], description: "design, slides, motion: its id; else the user's default, null for none." },
+      design_system: { type: ["string", "null"], description: "Its id; else the user's default; null: none." },
+      made_from: { type: "string" },
     }, ["type"]),
     reads: { type: { type: "string", enum: ["design", "whiteboard", "doc", "slides", "sheet", "dashboard", "data", "design-system", "code", "html", "react", "svg", "mermaid", "motion"] }, kind: { type: "string", enum: ["html", "react", "svg", "mermaid", "code"] }, language: { type: "string" } },
   },
@@ -532,6 +533,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   }
 
   const has = (name) => typeof name === "string" && Object.hasOwn(handlers, name);
+  // The whiteboard this connection worked on last, while nothing else came after: what a new artifact is made from
+  // when the call names none (create_artifact made_from), so the whiteboard's page and Related list say so. The hosted
+  // site's calls each stand alone: there an agent names it.
+  let onBoard = null;
+  const BOARD_TOOLS = new Set(["get_whiteboard", "add_items", "update_items", "whiteboard_ops"]);
   const handlers = {
     async list_artifacts({ type, folder, limit } = {}) {
       let list = await client.call("GET", "/api/artifacts");
@@ -556,15 +562,16 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       })));
     },
 
-    async create_artifact({ type, title, kind, language, motion, design_system: system }) {
+    async create_artifact({ type, title, kind, language, motion, design_system: system, made_from: from }) {
       need(type, "type");
+      if (from == null && onBoard && Date.now() - onBoard.at < 3600000) from = onBoard.id;
       if (type === "animation") type = "motion";
       if (motion != null && type !== "motion") throw new ToolError("motion goes with type motion");
       const file = motion == null ? null : motionFile(motion, ToolError);      // a file that isn't right makes nothing
       const isCode = type === "code" || !!kindOf(type);
       if (!isCode && (kind != null || language != null)) throw new ToolError("kind and language go with type code");
       if (language != null && !languageOf(language)) throw new ToolError(`unknown language ${JSON.stringify(language)}; give a name or an extension, like python or .py`);
-      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }) });
+      let a = await client.call("POST", "/api/artifacts", { type, ...(title == null ? {} : { title }), ...(kind == null ? {} : { kind }), ...(language == null ? {} : { language }), ...(system === undefined ? {} : { designSystem: system }), ...(from == null ? {} : { from }) });
       if (a.type === "code") {
         const c = await client.call("GET", `/api/artifacts/${enc(a.id)}/code`);
         return pretty({ id: a.id, type: a.type, kind: c.kind, language: c.language, title: a.title, hash: c.hash, url: artifactLink(a.id), tell: "Give the user this link; the page updates live while you work. Write its text with edit_code {code} and this hash as base." });
@@ -1025,6 +1032,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (e instanceof ToolError) e.message = otherType(e.message);
       throw e;
     });
+    if (typeof given.id === "string") onBoard = BOARD_TOOLS.has(name) ? { id: given.id, at: Date.now() } : null;
     const parts = r?.content ? r.content : typeof r === "string" ? [{ type: "text", text: r }] : [{ type: "text", text: r.text }, { type: "text", text: r.note }];
     // How to build this kind, the first time this connection makes or reads one (on the hosted site, where each call
     // stands alone, when it makes one).
@@ -1084,9 +1092,9 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // Each call to the hosted site stands alone, so nothing is remembered of what was read: the base always goes along.
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
-const NOT_HOSTED = [" A web page, React, SVG, Mermaid or code file: create_code.", ", motion: its id; else the user's default, null for none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
+const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", "; else the user's default; null: none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change only if asked.", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
-const FOR_HOSTED = ["", ": its id; null for none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
+const FOR_HOSTED = ["", "; null: none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;

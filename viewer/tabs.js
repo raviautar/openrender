@@ -105,10 +105,14 @@ export function fit(s, width, { min = 124, more = 96 } = {}) {
 }
 
 // What the line says for a job: "Claude Code is making Street party poster", "... and 2 more".
-export function lineOf(made) {
+// here: the page's render ({id, type}); what was made from it is said as made from this one.
+const HERE_IS = { whiteboard: "whiteboard", design: "design", doc: "doc", slides: "deck", sheet: "sheet", data: "dashboard" };
+export function lineOf(made, here = null) {
   const who = made.find((a) => a.agent)?.agent || "Your agent";
-  const last = made.at(-1), title = `“${String(last.title || "Untitled").slice(0, 60)}”`;
-  return `${who} is making ${title}${made.length > 1 ? ` and ${made.length - 1} more` : ""}`;
+  const of = here ? made.filter((a) => a.from === here.id) : [];
+  const last = of.at(-1) || made.at(-1), title = `“${String(last.title || "Untitled").slice(0, 60)}”`;
+  const more = made.length > 1 ? ` and ${made.length - 1} more` : "";
+  return of.length ? `${who} made ${title} from this ${HERE_IS[here.type] || "render"}${more}` : `${who} is making ${title}${more}`;
 }
 
 // ---------- kept in this browser tab
@@ -166,7 +170,7 @@ export const LINE_MS = 30000;          // the line goes this long after the job'
 
 // where: "bar" (a render's top bar, in place, never over the page), "float" (the home page, top right), "none" (a phone's
 // render page: what is made only counts into "N more from this job"). onMade(list): every new one, said or not.
-function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
+function initLine({ here = null, hereType = null, where = "float", onMade = () => {} } = {}) {
   let since = read(sessionStorage, SINCE, null), said = new Set(read(sessionStorage, SAID, []));
   const jobs = new Map();          // session -> {made: [...], el}
   let busy = null, again = false, timer = 0;
@@ -193,6 +197,8 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
       if (!fresh.length) return;
       for (const a of fresh) said.add(a.id);
       write(sessionStorage, SAID, [...said].slice(-300));
+      // made from this one: its Related list is read again (viewer/together.js)
+      if (here && fresh.some((a) => a.from === here)) dispatchEvent(new CustomEvent("or-made-from-here"));
       onMade(fresh);
       if (where === "none") return;
       const quiet = new Set(read(sessionStorage, QUIET, []));
@@ -212,9 +218,10 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
     const el = j.el ||= holder().appendChild(document.createElement("div"));
     el.className = "made-line";
     // put in tabs by themselves only where there is a row: on the home page they wait for Open
-    const auto = autoOpen() && rowHere(), last = j.made.at(-1);
+    const auto = autoOpen() && rowHere(), last = j.made.at(-1), says = lineOf(j.made, here ? { id: here, type: hereType } : null);
+    const fromHere = !!here && j.made.some((a) => a.from === here);
     el.innerHTML = `<span class="type-ink" data-type="${esc(last.type)}">${icon(TYPES[last.type] ? last.type : "copy", 14)}</span>
-      <span class="made-says" title="${esc(lineOf(j.made))}">${esc(lineOf(j.made))}${auto ? `<span class="made-where">, in a tab</span>` : ""}</span>
+      <span class="made-says" title="${esc(says)}">${esc(says)}${auto ? `<span class="made-where">, in a tab</span>` : ""}</span>
       ${auto ? "" : `<button type="button" class="made-open">Open</button>`}
       <button type="button" class="made-more icon-btn" aria-label="More" aria-haspopup="menu">${icon("more", 14)}</button>
       <button type="button" class="made-x icon-btn" aria-label="Don't tell me about this job again">${icon("x", 12)}</button>`;
@@ -244,7 +251,8 @@ function initLine({ here = null, where = "float", onMade = () => {} } = {}) {
       ...j.made.filter((a) => a.url).map((a) => ({ label: a.title, iconHtml: `<span class="type-ink" data-type="${esc(a.type)}">${icon(TYPES[a.type] ? a.type : "copy", 16)}</span>`, hint: oneOf(a), onSelect: () => openRender(a) })),
     ], { align: "right" }));
     // it goes by itself a while after the job's last new one (the time it waits for its turn not counted)
-    j.until = Date.now() + (auto ? 8000 : LINE_MS);
+    // what was made from this page stays until he opens it or says no more
+    j.until = fromHere && !auto ? Infinity : Date.now() + (auto ? 8000 : LINE_MS);
     tick();
   }
   function gone(k) {
@@ -418,7 +426,7 @@ export function initTabs(a) {
   // back to this page from the cache: read the list again
   addEventListener("pageshow", (e) => { if (e.persisted) { save(land(load(), A, "back_forward")); draw(); } });
   const line = initLine({
-    here: a.id, where: phone() ? "none" : "bar",
+    here: a.id, hereType: a.type, where: phone() ? "none" : "bar",
     onMade: (list) => {
       if (autoOpen() && !phone()) { save(beside(inTabs(load()), list)); draw(); return; }
       // the job of this page: counted in "N more from this job"; on a phone every job's
