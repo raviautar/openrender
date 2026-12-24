@@ -229,6 +229,7 @@ export function createEditor(root, opts = {}) {
     const ind = b.indent || 0;
     if (ind) el.style.setProperty("--ind", ind);
     const a = b.attrs || {};
+    if (a.style && b.type === "p") el.dataset.style = a.style;  // Word's Subtitle or Caption (doc.css)
     const deco = E.decos.get(b.id);
     if (deco?.blockCls) el.classList.add(...deco.blockCls.split(" "));
     const txStyle = [a.align ? `text-align:${a.align}` : "", a.spacing ? `line-height:${(1.55 * a.spacing).toFixed(2)}` : ""].filter(Boolean).join(";");
@@ -270,7 +271,7 @@ export function createEditor(root, opts = {}) {
         el.innerHTML = `<div class="code-head" ${ce}><button type="button" class="code-lang" tabindex="-1">${escHtml(lang)}</button><button type="button" class="code-copy" tabindex="${E.readOnly ? 0 : -1}" aria-label="Copy code" title="Copy">${icon("copy", 14)}</button></div><pre class="tx" spellcheck="false">${escHtml(b.text || "").replace(/\n/g, "<br>")}${!b.text || b.text.endsWith("\n") ? "<br>" : ""}</pre>`;
         break;
       }
-      case "divider": el.contentEditable = "false"; el.innerHTML = b.page ? '<hr class="pagebreak"><span class="pb-label">New page</span>' : "<hr>"; break;
+      case "divider": el.contentEditable = "false"; el.innerHTML = b.page ? `<hr class="pagebreak"><span class="pb-label">${b.section ? "New section in Word (its pages and header come back there)" : "New page"}</span>` : "<hr>"; break;
       case "pending":
         // A part still to come. Other code finds it by .doc-pending and data-intent. (Reading only, doc.css hides the x.)
         el.contentEditable = "false";
@@ -311,12 +312,15 @@ export function createEditor(root, opts = {}) {
         const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
         // Words a comment is on in a cell: marked as in a paragraph.
         const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => m.cell && m.cell[0] === r && m.cell[1] === c); return marks.length ? { marks } : null; };
+        // A column of amounts (every cell under the header a number, with a unit or a % at most) lines up on the right.
+        const NUM = /^[-+−(]?[€$£¥]?\s?\d[\d.,\s]*\s?(%|€|\$|£|euros?|eur|usd|dollars?|pounds?|gbp|k|m|bn|x)?\)?$/i;
+        const numCols = Array.from({ length: n }, (_, ci) => { const body = b.rows.slice(b.header === false ? 0 : 1).map((r) => plainRuns(r[ci] || []).trim()).filter(Boolean); return body.length > 0 && body.every((t) => NUM.test(t)); });
         const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ""}>${Array.from({ length: n }, (_, ci) => {
           const head = ri === 0 && b.header !== false;
-          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
+          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : numCols[ci] ? ' class="num"' : "";
           return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
         }).join("")}</tr>`).join("");
-        el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}"><tbody>${rows}</tbody></table></div>`
+        el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}">${colsHtml(b, n)}<tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
         if (!E.readOnly) nameCells(el, b);
         { const w = el.querySelector(".tbl-wrap"); tblRO?.observe(w); tblRO?.observe(w.firstChild); }
@@ -1030,7 +1034,8 @@ export function createEditor(root, opts = {}) {
     const before = textOf(b).slice(0, off);
     for (const [re, type, extra] of SHORTCUTS) {
       if (!re.test(before)) continue;
-      if (b.type !== "p" && !(type === "check" && b.type === "bullet")) return false;
+      // A list line takes another list's mark too: "[ ] " or "- [ ] " typed in a to-do (minutes, from habit) is absorbed
+      if (b.type !== "p" && !(LIST_TYPES.includes(b.type) && LIST_TYPES.includes(type))) return false;
       const rest = sliceRuns(b.inl, off);
       const i = indexOf(b.id);
       remember(true);
@@ -1338,6 +1343,7 @@ export function createEditor(root, opts = {}) {
       b.inl = readRuns(tx);
       const n = e.inputType === "insertText" && e.data ? e.data.length : 0;
       if (n && applyPending(b, sel.a.off - n, sel.a.off)) { dirty(b); draw(b); caret(b.id, sel.a.off); }
+      else if (n === 1 && /\s/.test(e.data) && endsStyle(b, sel.a.off)) { dirty(b); draw(b); caret(b.id, sel.a.off); }
       tx.classList.toggle("empty", !textOf(b).length);
       if (!tx.lastChild || tx.lastChild.nodeName !== "BR" && /\n$/.test(textOf(b))) tx.append(document.createElement("br"));
     } else return;
@@ -1389,6 +1395,24 @@ export function createEditor(root, opts = {}) {
       const b = s && byId(s.a.bid);
       if (b?.type === "check") { e.preventDefault(); toggleCheck(b); return; }
       if (b?.type === "toggle") { e.preventDefault(); setOpen(b, !isOpen(b)); return; }
+    }
+    // Cmd+Down and Cmd+Up in a table's cell: the doc's end and start, as elsewhere in the doc (a cell kept them to itself).
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && getSel()?.a.cell) {
+      e.preventDefault();
+      if (e.key === "ArrowDown") { if (opts.suggesting?.()) { const l = E.blocks[E.blocks.length - 1]; if (isText(l)) caret(l.id, textOf(l).length); } else toEnd(); }
+      else { const f = E.blocks.find((x) => isText(x) || x.type === "code"); if (f) caret(f.id, 0); }
+      (getSel() && E.els.get(getSel().a.bid))?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    // Cmd+Shift+Up or Down (Ctrl+Shift elsewhere): the line or block one place up or down; in a table, the row.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey) {
+      const s = getSel();
+      if (s) {
+        e.preventDefault();
+        if (held("move it")) return;
+        moveBy(s.a.bid, e.key === "ArrowUp" ? -1 : 1, s.a.cell || null);
+        return;
+      }
     }
     // Up and Down in a table go to the cell above or below (the browser goes to the next cell in the row), and out of
     // the table from its first or last row.
@@ -1554,26 +1578,44 @@ export function createEditor(root, opts = {}) {
     }
   });
 
-  // While a cell is being written in, its table's columns hold the widths they had; they size to the words again after.
-  root.addEventListener("focusin", (e) => {
-    const table = e.target.closest?.(".cell")?.closest("table");
-    if (!table || table.classList.contains("held")) return;
-    const first = table.rows[0];
-    if (!first) return;
-    const ws = [...first.cells].map((c) => c.getBoundingClientRect().width);
-    const cg = document.createElement("colgroup");
-    cg.innerHTML = ws.map((w) => `<col style="width:${w}px">`).join("");
-    table.prepend(cg);
-    table.style.width = table.getBoundingClientRect().width + "px";
-    table.classList.add("held");
-  });
-  root.addEventListener("focusout", (e) => {
-    const table = e.target.closest?.(".cell")?.closest("table");
-    if (!table || (e.relatedTarget && table.contains(e.relatedTarget))) return;
-    table.querySelector(":scope > colgroup")?.remove();
-    table.style.width = "";
-    table.classList.remove("held");
-  });
+  // A table's column widths, from its words alone (not from how the browser happened to lay it out), so they are the
+  // same after a reload: each column as wide as its longest cell up to about 36 letters, never narrower than its
+  // longest word. A table whose words can't fit sizes itself and scrolls, as before.
+  // While the caret is in the table they hold still; they are worked out again when it leaves.
+  const heldCols = new Map();          // table block id -> the widths it shows ("" when it sizes itself)
+  // (the page's width in letters of a cell, about 7.6 px each: some 84 on a computer, 45 on a phone)
+  const pageCh = () => Math.max(30, Math.min(140, (root.clientWidth || 640) / 7.6));
+  function colWidths(b, n) {
+    const PAGE_CH = pageCh();
+    const want = [], least = [];
+    for (let c = 0; c < n; c++) {
+      let long = 0, w = 0;
+      for (const row of b.rows) { const t = plainRuns(row[c] || []); long = Math.max(long, t.length); for (const x of t.split(/\s+/)) w = Math.max(w, x.length); }
+      least.push(Math.min(w, 24) + 3); want.push(Math.max(Math.min(long, 36), Math.min(w, 24), 3));
+    }
+    if (least.reduce((a, x) => a + x, 0) > PAGE_CH) return "";
+    const sum = want.reduce((a, x) => a + x, 0);
+    let pct = want.map((x, c) => Math.max(100 * x / sum, 100 * least[c] / PAGE_CH));
+    const tot = pct.reduce((a, x) => a + x, 0);
+    pct = pct.map((x) => (100 * x / tot).toFixed(2) + "%");
+    return pct.join(" ");
+  }
+  function colsHtml(b, n) {
+    const inIt = !E.still && E.lastSel?.a.bid === b.id && E.lastSel.a.cell && heldCols.has(b.id);
+    const ws = inIt ? heldCols.get(b.id) : colWidths(b, n);
+    if (!E.still) heldCols.set(b.id, ws);
+    return ws ? `<colgroup>${ws.split(" ").map((w) => `<col style="width:${w}">`).join("")}</colgroup>` : "";
+  }
+  // The caret has left a table: its widths follow its words again.
+  let tableAt = null;
+  function leftTable(s) {
+    const now = s?.a.cell ? s.a.bid : null;
+    if (now === tableAt) return;
+    const was = tableAt; tableAt = now;
+    const b = was && byId(was);
+    if (!b || b.type !== "table" || !E.els.get(b.id)) return;
+    if (colWidths(b, Math.max(1, ...b.rows.map((r) => r.length))) !== heldCols.get(b.id)) draw(b);
+  }
 
   function replaceAtom(b, atomEl, next) {
     if (held("change it")) return;
@@ -1644,6 +1686,16 @@ export function createEditor(root, opts = {}) {
     E.pending = { bid: b.id, off, marks: { ...marks, [k]: now ? null : value } };
     refocus(sel);
     opts.onPending?.(E.pending);
+  }
+  // A space typed at the end of bold (italic, underlined, struck) words, where the words after aren't: the style ends
+  // there, the space and the words typed next are plain ("Ada Brook" made bold, End, " and Lars"). Cmd+B at the caret
+  // first keeps it going (applyPending).
+  function endsStyle(b, off) {
+    const ks = ["b", "i", "u", "s"].filter((k) => off >= 2 && hasMark(b.inl, off - 2, off - 1, k) && !(off < textOf(b).length && hasMark(b.inl, off, off + 1, k)));
+    if (!ks.length) return false;
+    for (const k of ks) b.inl = markRuns(b.inl, off - 1, off, k, null);
+    E.pending = { bid: b.id, off, marks: Object.fromEntries(ks.map((k) => [k, null])) };
+    return true;
   }
   // Typed words take the marks set for them at the caret.
   function applyPending(b, from, to) {
@@ -1913,6 +1965,12 @@ export function createEditor(root, opts = {}) {
     if (files.length && opts.uploadFile) { insertMediaAll(files); return; }
     const b = byId(sel.a.bid);
     const plain = cd.getData("text/plain");
+    // A web address alone into a table's cell: a link there too (over words picked in the cell, it links them).
+    const url0 = plain.trim();
+    if (sel.a.cell && /^https?:\/\/[^\s<>"]+$/i.test(url0) && sel.a.bid === sel.f.bid && String(sel.a.cell) === String(sel.f.cell)) {
+      if (!sel.collapsed) { setMark("link", url0, sel); setSel(sel.f); } else insertInline([{ text: url0, link: url0 }]);
+      return;
+    }
     if (sel.a.cell || b.type === "code") {
       remember(true);
       if (!sel.collapsed) deleteSelection(trimSel(sel)?.sel || sel);
@@ -2087,6 +2145,35 @@ export function createEditor(root, opts = {}) {
     reconcile();
     changed("shape");
   }
+  // A block (with what hangs under it: a list item's own items, a folded heading's section) one place up or down, past
+  // the next one with what hangs under that; in a table, its row. The caret goes along.
+  function moveBy(id, dir, cell = null) {
+    const i = indexOf(id), b = E.blocks[i];
+    if (i < 0) return false;
+    const sel = getSel(), off = sel && sel.a.bid === id ? sel.a.off : 0;
+    if (b.type === "table" && cell) {
+      const [r, c] = cell, to = r + dir;
+      if (r < 1 || to < 1 || to >= b.rows.length) return false;          // (the header row stays on top)
+      updateBlock(id, () => { const [row] = b.rows.splice(r, 1); b.rows.splice(to, 0, row); });
+      caret(id, off, [to, c]);
+      return true;
+    }
+    const seen = (k) => !E.els.get(E.blocks[k]?.id)?.classList.contains("hidden");
+    if (dir < 0) {
+      let p = i - 1;
+      while (p >= 0 && !seen(p)) p--;
+      while (p > 0 && (E.blocks[p].indent || 0) > (b.indent || 0) && (LIST_TYPES.includes(E.blocks[p - 1].type) || E.blocks[p - 1].type === "toggle")) p--;
+      if (p < 0) return false;
+      moveBlock(id, p);
+    } else {
+      const n = span(i);
+      if (n >= E.blocks.length) return false;
+      moveBlock(id, span(n));
+    }
+    if (isText(b) || b.type === "code") caret(id, Math.min(off, b.type === "code" ? (b.text || "").length : textOf(b).length));
+    E.els.get(id)?.scrollIntoView({ block: "nearest" });
+    return true;
+  }
   function removeBlock(id) {
     const i = indexOf(id);
     if (i < 0) return;
@@ -2242,6 +2329,7 @@ export function createEditor(root, opts = {}) {
   document.addEventListener("selectionchange", () => {
     const s = getSel();
     if (s) E.lastSel = { a: s.a, f: s.f };
+    if (s) leftTable(s);
     if (E.pending && !(s && s.collapsed && s.a.bid === E.pending.bid && s.a.off === E.pending.off)) E.pending = null;
     opts.onSelection?.(s);
   });
@@ -2253,7 +2341,7 @@ export function createEditor(root, opts = {}) {
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
-    undo, redo, remember, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
+    undo, redo, remember, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),
@@ -2264,7 +2352,7 @@ export function createEditor(root, opts = {}) {
   const COMMANDS = {
     undo: UNDO, redo: UNDO, toggleMark: "change the style", setMark: "change the style", setAttr: "change the style",
     setType: "change the kind of line", toggleList: "make a list", indent: "indent", insertBlocks: "add or change blocks",
-    insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", removeBlock: "delete it",
+    insertInline: "add or change blocks", updateBlock: "change it", tableAct: "add or delete rows and columns", moveBlock: "move it", moveBy: "move it", removeBlock: "delete it",
     insertMedia: "add pictures", insertMediaAll: "add pictures", replaceMedia: "replace the picture", pasteMarkdown: "paste", deleteSelection: "delete words", insertTextAt: "change words",
   };
   for (const [name, what] of Object.entries(COMMANDS)) { const run = api[name]; api[name] = (...a) => (held(what) ? null : run(...a)); }

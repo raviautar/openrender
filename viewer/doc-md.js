@@ -52,7 +52,9 @@ const RUN_KEYS = ["b", "i", "s", "u", "code", "link", "tip", "ref", "color", "bg
 let REFS = null;
 const refLabel = (s) => s.replace(/\s+/g, " ").trim().toLowerCase();
 const LINK_DEF = /^ {0,3}\[((?:[^\]\\]|\\.){1,200})\]:[ \t]*<?([^\s<>]+)>?(?:[ \t]+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?[ \t]*$/;
-const BLOCK_ATTRS = ["align", "spacing", "indent"];
+const BLOCK_ATTRS = ["align", "spacing", "indent", "style"];
+// A paragraph's style from Word that the doc shows and gives back: {style=subtitle} or {style=caption}.
+export const PARA_STYLES = ["subtitle", "caption"];
 const TABLE_SETS = { header: ["on", "off"], borders: ["all", "rows", "none"], width: ["full", "normal"] }, TABLE_ATTRS = Object.keys(TABLE_SETS);
 const PUNCT = /[!-/:-@[-`{-~]/;
 const VIDEO = /\.(mp4|webm|mov|m4v|ogv)([?#].*)?$/i;
@@ -966,6 +968,9 @@ const DIVIDER = { test(line) {
 } };
 // A line that starts a new page, as other Markdown tools write it: the comment (Markdown Preview Enhanced and TinyMCE; every
 // reader hides it), Pandoc's \newpage, and the empty <div> Typora and Obsidian print as one. It is a divider with page set.
+// Where a section of a Word file ended (its page size, landscape or not, its header and footer, kept with the doc and
+// given back in Word): <!-- word-section 2 -->, shown as a page break.
+const WORD_SECTION = /^\s*<!--\s*word-section\s+(\d{1,3})\s*-->\s*$/i;
 const PAGE_BREAK = /^\s*(?:<!--\s*(?:page-?break|new-?page)\s*-->|\\(?:newpage|pagebreak)|<div\s+style="\s*(?:page-)?break-(?:after|before):\s*(?:always|page)\s*;?\s*"\s*>\s*<\/div>)\s*$/i;
 const TOC = /^\[\[toc(?::\s*([1-6]))?\s*\]\]$/i;
 // A line that says where a [reference] goes.
@@ -1026,7 +1031,7 @@ function takeAttrs(text, allowed = BLOCK_ATTRS) {
   if (!m) return { text, attrs: {} };
   const a = parseAttrs(m[1], allowed);
   // (A value it can't have is words, not a setting.)
-  if (!a || isBlank(text.slice(0, m.index)) || (a.align && !["left", "center", "right", "justify"].includes(a.align)) || (a.spacing && !(Number(a.spacing) > 0)) || (a.indent && !(Number(a.indent) >= 0))) return { text, attrs: {} };
+  if (!a || isBlank(text.slice(0, m.index)) || (a.align && !["left", "center", "right", "justify"].includes(a.align)) || (a.spacing && !(Number(a.spacing) > 0)) || (a.indent && !(Number(a.indent) >= 0)) || (a.style && !PARA_STYLES.includes(a.style))) return { text, attrs: {} };
   return { text: text.slice(0, m.index), attrs: a };
 }
 
@@ -1034,6 +1039,7 @@ function blockAttrs(a) {
   const out = {};
   if (a.align && a.align !== "left") out.align = a.align;
   if (a.spacing) out.spacing = Number(a.spacing);
+  if (PARA_STYLES.includes(a.style)) out.style = a.style;
   return out;
 }
 
@@ -1163,7 +1169,7 @@ const startsItem = (l, ordered = false) => LIST_RE.test(l) && (ordered || !/^ *\
 function startsBlock(get, i, to) {
   const line = get(i);
   return /^ {0,3}(#{1,6}\s|#{1,6}$|>|<details|<img\s[^>]*>\s*$|\[\[toc(?::\s*[1-6])?\s*\]\]|\[\^[^\]]+\]:|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(line)
-    || DIVIDER.test(line) || PAGE_BREAK.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
+    || DIVIDER.test(line) || PAGE_BREAK.test(line) || WORD_SECTION.test(line) || /^\s*\{(header|borders|width)=/.test(line) || !!fenceAt(get, i, to) || tableAt(get, i, to) || PENDING_RE.test(line);
 }
 
 // Where <details> in the lines from at ends: {line, from, to} of its </details>, or null. Code and escaped tags don't count.
@@ -1308,6 +1314,7 @@ function parseLines(lines, from, to, base, top) {
     }
     if ((m = TOC.exec(t))) { block({ type: "toc", attrs: {}, ...(m[1] ? { depth: +m[1] } : {}) }, i + 1); continue; }
     if (PAGE_BREAK.test(l)) { block({ type: "divider", page: true }, i + 1); continue; }
+    { const ws = WORD_SECTION.exec(l); if (ws) { block({ type: "divider", page: true, section: Number(ws[1]) }, i + 1); continue; } }
     if ((m = PENDING_RE.exec(l))) { block({ type: "pending", intent: intentText(m[1].replace(/\\([\\\]])/g, "$1")) }, i + 1); continue; }
     if (DIVIDER.test(l)) { block({ type: "divider" }, i + 1); continue; }
     if ((m = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/.exec(l))) {
@@ -1618,7 +1625,7 @@ function writeBlock(b, { rel, number, lead, paren = false }) {
       while (text.includes(f)) f += f[0];
       return `${f}${info}\n${text}\n${f}`;
     }
-    case "divider": return b.page ? "<!-- pagebreak -->" : "---";
+    case "divider": return b.section ? `<!-- word-section ${b.section} -->` : b.page ? "<!-- pagebreak -->" : "---";
     case "toc": return b.depth ? `[[toc: ${b.depth}]]` : "[[toc]]";
     case "pending": return `[[pending:${` ${intentText(b.intent).replace(/[\\\]]/g, "\\$&")}`.trimEnd()}]]`;
     case "image": {
