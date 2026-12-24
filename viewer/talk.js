@@ -46,7 +46,9 @@ function realtimeLink({ url, key, topic }) {
   let s = null, ref = 0, beat = null, joined = false, closed = false;
   const waiting = [];
   const raw = (event, payload, t = T) => { if (s?.readyState === 1) s.send(JSON.stringify({ topic: t, event, payload, ref: String(++ref) })); };
-  const say = (w) => raw("broadcast", { type: "broadcast", event: "talk", payload: w });
+  // Each word says which page said it: this page's own presenter and phone remote are two sockets, and Realtime only
+  // keeps a socket's own words from coming back to it (lib/talk.mjs leaves out the same page's the same way).
+  const say = (w) => raw("broadcast", { type: "broadcast", event: "talk", payload: { ...w, me } });
   const open = () => {
     s = new WebSocket(`${url.replace(/^http/, "ws")}/realtime/v1/websocket?apikey=${encodeURIComponent(key)}&vsn=1.0.0`);
     s.onopen = () => {
@@ -58,7 +60,7 @@ function realtimeLink({ url, key, topic }) {
       try { d = JSON.parse(ev.data); } catch { return; }
       if (d.topic !== T) return;
       if (d.event === "phx_reply" && d.payload?.status === "ok" && !joined) { joined = true; waiting.splice(0).forEach(say); }
-      else if (d.event === "broadcast" && d.payload?.payload) l.emit(d.payload.payload);
+      else if (d.event === "broadcast" && d.payload?.payload && d.payload.payload.me !== me) { const { me: _, ...w } = d.payload.payload; l.emit(w); }
     };
     s.onclose = () => { clearInterval(beat); joined = false; if (!closed) setTimeout(open, 1000); };
   };
