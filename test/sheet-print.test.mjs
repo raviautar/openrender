@@ -98,3 +98,11 @@ test("whole columns given a format print to the end of the list, not to where th
   assert.equal([...p.html.matchAll(/<col /g)].length, 2, "two columns: C shows nothing");
   assert.match(p.html, /\$135\.00/);
 });
+
+test("a CSV of a tab whose whole columns have a format ends with the list, without empty lines", async () => {
+  const post = (p, b) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  const { id } = await post("/api/artifacts", { type: "sheet", title: "Weekend" });
+  await post(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Name", "Cost"], ["Ana", 90], ["Ben", 45]] }, { op: "cells.format", range: "B1:C100", fmt: "$#,##0.00" }] });
+  const csv = await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=csv`)).text();
+  assert.deepEqual(csv.replace(/^\uFEFF/, "").trim().split(/\r?\n/), ["Name,Cost", "Ana,$90.00", "Ben,$45.00"]);
+});
