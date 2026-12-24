@@ -115,3 +115,25 @@ test("a Word file with tracked changes put into an open doc: as they stand, and 
   assert.ok(r.notes.some((n) => /tracked changes came in as they stand/.test(n)));
   assert.ok(r.notes.some((n) => /header and footer stay in the Word file/.test(n)));
 });
+
+test("a tracked change in a table's cell: the table as it is after it, never taken out and put in whole; the words outside still suggestions", async () => {
+  const tc = (t) => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>
+<w:p><w:r><w:t xml:space="preserve">Prices </w:t></w:r><w:ins w:id="1" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:t>for spring</w:t></w:r></w:ins></w:p>
+<w:tbl><w:tr>${tc("Item")}${tc("Price")}</w:tr><w:tr>${tc("Pear")}<w:tc><w:p><w:del w:id="2" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:delText>3</w:delText></w:r></w:del><w:ins w:id="3" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:t>4</w:t></w:r></w:ins></w:p></w:tc></w:tr></w:tbl>
+<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const root = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const buf = zip([{ name: "[Content_Types].xml", data: ct }, { name: "_rels/.rels", data: root }, { name: "word/document.xml", data: doc }, { name: "word/_rels/document.xml.rels", data: rels }]);
+  const r = await (await fetch(`${S.url}/api/artifacts/import?file=prices.docx`, { method: "POST", headers: { "content-type": "application/zip" }, body: buf })).json();
+  const id = r.made[0];
+  assert.ok(r.notes.some((n) => /Tracked changes inside a table came in as they stand/.test(n)), r.notes.join(" | "));
+  const md = (await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown;
+  assert.match(md, /\| Pear \| 4 \|/);
+  const sg = (await get(`/api/artifacts/${id}/doc/suggestions`)).items;
+  assert.deepEqual(sg.map((s) => [s.kind, s.text.trim()]), [["text", "for spring"]]);
+  // accepted, the table is still there
+  await fetch(`${S.url}/api/artifacts/${id}/doc/suggestions/${sg[0].id}/accept`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.match((await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown, /Prices for spring[\s\S]*\| Pear \| 4 \|/);
+});
