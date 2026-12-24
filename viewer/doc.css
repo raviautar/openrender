@@ -95,6 +95,9 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 /* What a folded heading or a closed toggle hides stays hidden whatever kind of line it is: lists, headings and callouts
    set their own display further down, and at the same weight the later rule would win. */
 .doc-blocks .hidden { display: none !important; }
+/* A long doc (doc-editor.js longDoc): lines far from the view aren't laid out until they come near; printed whole. */
+.doc-blocks.long > .blk { content-visibility: auto; contain-intrinsic-size: auto 28px; }
+@media print { .doc-blocks.long > .blk { content-visibility: visible; } }
 /* Paragraphs read as paragraphs: a gap after a paragraph, list, quote or table, none under a heading, and a list stays
    close to the line that leads into it. Two different lists in a row get a little air so they don't read as one. */
 .doc-blocks .blk[data-type="p"]:not(:first-child):not([style*="--ind"]) { margin-top: 12px; }

@@ -426,7 +426,13 @@ export function createEditor(root, opts = {}) {
     placeGhosts();
     applyVisibility();
     emptyState();
+    longDoc();
   }
+
+  // A long doc (a whole web page or a book pasted in): the browser lays out only the lines near the view (doc.css,
+  // .long), so opening it or pasting it holds the page for about half as long. A shorter one is drawn whole as before.
+  const LONG_DOC = 1500;
+  function longDoc() { root.classList.toggle("long", E.blocks.length > LONG_DOC); }
 
   // Keep elements of blocks that did not change (and the caret in them); draw the others; put them in order.
   function reconcile() {
@@ -453,6 +459,7 @@ export function createEditor(root, opts = {}) {
     placeGhosts();
     applyVisibility();
     emptyState();
+    longDoc();
     opts.onDrawn?.();
   }
 
