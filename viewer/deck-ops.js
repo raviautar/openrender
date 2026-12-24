@@ -23,6 +23,7 @@
 //   section.remove {id}                         its slides stay, outside any section
 //   sections.set   {sections, assign: {slide id: section id | null}}   all of them at once
 //   deck.update    {size?, background?}         a new size moves and scales what is placed by position on every slide
+//   deck.theme     {css}                        the deck's theme.css (its fonts, colours and text styles), whole
 //
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
@@ -35,7 +36,7 @@ import { OpError, randomId } from "./canvas-ops.js";
 
 export { OpError };
 export const DECK_OPS = ["slide.add", "slide.update", "slide.html", "slide.layout", "slide.remove", "slide.move", "section.add", "section.update",
-  "section.remove", "sections.set", "deck.update"];
+  "section.remove", "sections.set", "deck.update", "deck.theme"];
 export const TRANSITIONS = ["none", "fade", "push", "magic"];
 export const SLIDE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.html$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
@@ -326,6 +327,12 @@ function applyOne(d, op, ctx, undo) {
         if (sec == null || !ids.has(sec)) delete d.slides[i].section; else d.slides[i].section = sec;
       }
       return undo ? { undo: undoSections(was, d) } : null;
+    }
+    case "deck.theme": {
+      if (typeof op.css !== "string" || op.css.length > 200000) throw new Error("css is the deck's whole theme.css, at most 200 KB");
+      const was = text("theme.css");
+      write.set("theme.css", op.css);
+      return undo && was != null && was !== op.css ? { undo: [{ op: "deck.theme", css: was }] } : null;
     }
     case "deck.update": {
       if (op.size === undefined && op.background === undefined) throw new Error("deck.update takes size or background");

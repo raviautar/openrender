@@ -74,7 +74,8 @@ const SLIDES = [
     ...ALWAYS, COMMENT, ["copyLink", "Copy link to slide", "⌥⌘L"], ["copyPng", "Copy what is selected as PNG", "⇧⌘C"], ["ask", "Ask agent", "⌘'"], HELP_Q]],
   ["Tools", [["addSlide", "Add slide", "⌃M"], ["text", "Text", "T"], ["rect", "Rectangle", "R"], ["rounded", "Rounded rectangle", "⇧R"], ["ellipse", "Ellipse", "O"],
     ["diamond", "Diamond", "D"], ["line", "Line", "L"], ["arrow", "Arrow", "⇧L"]]],
-  ["Text and shapes", [...TEXT, ...ELEMENT]],
+  // (⌘K on a text is Link, as in Keynote and Google Slides; with nothing selected it is the search)
+  ["Text and shapes", [...TEXT, ...ELEMENT.map((r) => (r[0] === "link" ? ["link", "Link", "⌘K", "⇧⌘U"] : r))]],
   ["Objects", [["duplicate", "Duplicate", "⌘D"], ["group", "Group", "⌘G"], ["ungroup", "Ungroup", "⇧⌘G"], ["lock", "Lock or unlock", "⇧⌘L"],
     ["nudge", "Move a little", "Arrows"], ["nudgeMore", "Move more", "⇧Arrows"], ["order", "Change the order, of slides too", "⌥Arrows"], ...ORDER, ...ALIGN]],
   ["View", [["present", "Present", "⌘↵"], ["presentFirst", "Present from the beginning", "⇧⌘↵"], ["presentGo", "Go to a slide while presenting", "1–9"],

@@ -582,7 +582,10 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   // one, once. (Two put in new, alike in all their words, too.)
   const same = (x, y) => x === y || alike(x, y) >= (undo ? 0.5 : 0.6);
   const rowText = (X, j) => X.rows[j].map((c) => plainRuns(c)).join("\t");
-  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : same(rowText(C, jc), rowText(P, jp)) || rowLike(rows(C)[jc], rows(P)[jp]) >= 0.5);
+  // (by the first cell only in a table whose first cells name one row each: where they repeat, as months over regions
+  // do, two rows put in with the same first cell are two rows)
+  const keyed = [A, C, P].every((b) => { const f = rows(b).map((r) => r.split("\t")[0]).filter((x) => x.trim()); return new Set(f).size === f.length; });
+  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : same(rowText(C, jc), rowText(P, jp)) || (keyed && rowLike(rows(C)[jc], rows(P)[jp]) >= 0.5));
   const colTwin = (jc, jp, exact) => (exact ? cols(C)[jc] === cols(P)[jp] : same(cols(C)[jc], cols(P)[jp]));
   const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)) || addedColsC.some((cj) => words(C.rows[j]?.[cj])), keepRowP, rowTwin);
   const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)) || addedRowsC.some((rj) => words(C.rows[rj]?.[j])), keepColP, colTwin);

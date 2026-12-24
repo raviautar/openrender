@@ -1,0 +1,121 @@
+// What people who know Keynote and Google Slides do without thinking, on a deck: ⌘D puts the copy a little off its
+// original, Tab on a bullet puts it a level in, ⌘K links a text, a paste onto an empty place fills it, a delete takes
+// the empty label and line of a number with it, a ready look for the whole deck (its charts too) with one Undo.
+// Made-up words.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { startServer } from "./helpers.mjs";
+import * as B from "../viewer/board-source.js";
+import { elementEdits, bulletLevel, bulletLevelOf, linkWords } from "../viewer/board-edits.js";
+import { LOOKS, withLook, lookOf, chartsInLook } from "../viewer/deck-looks.js";
+import { lookOf as chartLook } from "../viewer/slide-chart.js";
+import { drawTag } from "../viewer/chart-from.js";
+import { themeCss } from "../viewer/slide-layouts.js";
+import { undoOf } from "../viewer/deck-ops.js";
+
+const slide = (body) => `<!doctype html>\n<html lang="en">\n<head>\n<link rel="stylesheet" href="./theme.css">\n</head>\n<body class="slide">\n${body}\n</body>\n</html>\n`;
+const apply = (text, { edits }) => B.applyEdits(text, edits).text;
+const body = (text) => /<body[^>]*>([\s\S]*)<\/body>/.exec(text)[1].trim();
+
+test("⌘D on a slide: a picture placed by position is copied 40 px down and to the right; words in the flow, and designs, as before", () => {
+  const t = slide(`<h2 class="t-h2">The bridge</h2>\n<img src="../assets/a.jpg" alt="" style="position: absolute; left: 594px; top: 103px; width: 1230px; height: 769px">`);
+  const at = [1];
+  const r = elementEdits(t, at, "duplicate", { offset: 40 });
+  assert.match(r.edits[0].html, /left: 634px; top: 143px; width: 1230px; height: 769px/);
+  assert.deepEqual(r.select, [2]);
+  assert.match(apply(t, r), /left: 594px[\s\S]*left: 634px/);
+  assert.doesNotMatch(elementEdits(t, at, "duplicate").edits[0].html, /634px/, "no offset asked (a design): in place");
+  assert.equal(elementEdits(t, [0], "duplicate", { offset: 40 }).edits[0].html, `<h2 class="t-h2">The bridge</h2>`, "words in the flow: no place to move");
+});
+
+test("Tab on a bullet: one level in, 1.5em a level, at most four; Shift-Tab back out, the last level out takes the margin off", () => {
+  let t = slide(`<h2 class="t-h2">Plan</h2>\n<p class="t-body oa-bullet">Paint the rails</p>\n<p class="t-body oa-bullet">Fix the gate</p>`);
+  t = apply(t, bulletLevel(t, [2], 1));
+  assert.match(body(t), /<p class="t-body oa-bullet" style="margin-left: 2.7em">Fix the gate<\/p>/);
+  t = apply(t, bulletLevel(t, [2], 1));
+  assert.match(body(t), /margin-left: 4.2em/);
+  for (let i = 0; i < 5; i++) t = apply(t, bulletLevel(t, [2], 1));
+  assert.equal(bulletLevelOf(/margin-left: ([^;"]+)/.exec(t)[1]), 4, "four levels at most");
+  for (let i = 0; i < 4; i++) t = apply(t, bulletLevel(t, [2], -1));
+  assert.match(body(t), /<p class="t-body oa-bullet">Fix the gate<\/p>/, "back at the first level: no margin");
+  assert.deepEqual(bulletLevel(t, [2], -1).edits, [], "out of the first level: nothing");
+  // a level as an imported list writes it (lib/turn-deck.mjs: 38px and 46px a level)
+  assert.equal(bulletLevelOf("84px"), 1);
+  assert.equal(bulletLevelOf(""), 0);
+});
+
+test("⌘K on a slide's text: its words link as a whole; the address changed on the link; an empty one takes the link off, words kept", () => {
+  let t = slide(`<p class="t-body">See the <b>map</b></p>\n<p class="t-body">Bus times</p>`);
+  t = apply(t, linkWords(t, [0], "https://map.example"));
+  assert.match(body(t), /<p class="t-body"><a href="https:\/\/map.example">See the <b>map<\/b><\/a><\/p>/);
+  // the text selected again (it holds the link) or the link itself (a click on it)
+  t = apply(t, linkWords(t, [0], "https://maps.example/river"));
+  assert.match(body(t), /<a href="https:\/\/maps.example\/river">See the <b>map<\/b><\/a>/);
+  t = apply(t, linkWords(t, [0, 0], "https://river.example"));
+  assert.match(body(t), /<a href="https:\/\/river.example">/);
+  const off = linkWords(t, [0, 0], "");
+  assert.deepEqual(off.select, [0]);
+  t = apply(t, off);
+  assert.match(body(t), /^<p class="t-body">See the <b>map<\/b><\/p>/);
+  assert.deepEqual(linkWords(t, [1], "").edits, [], "no link and no address: nothing");
+  assert.match(apply(t, linkWords(t, [1], 'https://bus.example/?a="1"')), /href="https:\/\/bus.example\/\?a=&quot;1&quot;"/);
+});
+
+test("a paste onto a layout's empty place fills it: words take its style, anything else its place; elsewhere a paste goes after", () => {
+  const t = slide(`<h2 class="t-h2" data-oa-placeholder="Title"></h2>\n<p class="t-body">Kept</p>`);
+  const words = apply(t, elementEdits(t, [0], "paste", { html: `<p class="t-caption"><b>Ten</b> years</p>` }));
+  assert.match(body(words), /^<h2 class="t-h2" data-oa-placeholder="Title"><b>Ten<\/b> years<\/h2>/);
+  const pic = apply(t, elementEdits(t, [0], "paste", { html: `<img src="../assets/b.png" alt="">` }));
+  assert.match(body(pic), /^<img src="..\/assets\/b.png" alt="">\s*<p class="t-body">Kept<\/p>$/);
+  const after = apply(t, elementEdits(t, [1], "paste", { html: `<p class="t-body">New</p>` }));
+  assert.match(body(after), /<p class="t-body">Kept<\/p>\s*<p class="t-body">New<\/p>/);
+});
+
+test("deleting a number that was never filled in takes its empty label and its line with it; a filled one's label stays", () => {
+  const t = slide(`<div class="oa-figures">\n<div class="oa-figure"><p class="t-display">640</p><p class="t-caption" data-oa-placeholder="Label">walkers a day</p></div>\n<div class="oa-figure"><p class="t-display" data-oa-placeholder="00"></p><p class="t-caption" data-oa-placeholder="Label"></p></div>\n</div>`);
+  const r = elementEdits(t, [0, 1, 0], "delete");
+  assert.deepEqual(r.edits, [{ op: "remove", path: [0, 1] }]);
+  assert.doesNotMatch(apply(t, r), /data-oa-placeholder="00"/);
+  assert.deepEqual(elementEdits(t, [0, 0, 0], "delete").edits, [{ op: "remove", path: [0, 0, 0] }], "a label with words stays");
+});
+
+test("a ready look: its font and colours in theme.css, the text styles kept; known again; charts drawn again in it", () => {
+  const night = LOOKS.find((l) => l.id === "night"), css = withLook(themeCss(), night);
+  assert.match(css, /fonts\.googleapis\.com\/css2\?family=Inter/);
+  assert.equal((css.match(/@import/g) || []).length, 1);
+  assert.match(css, /--ink: #f2f4f8;/);
+  assert.match(css, /--accent: #7aa2ff;/);
+  assert.match(css, /\.t-h2 \{/);
+  assert.equal(lookOf(css, night.bg)?.id, "night");
+  assert.equal(lookOf(themeCss(), "#ffffff")?.id, "clear", "a new deck's theme is the Clear look");
+  const spec = { type: "line", title: "On the path", labels: ["2016", "2026"], series: [{ name: "Walkers", values: [40, 640] }] };
+  const html = `<h2 class="t-h2">More every year</h2>${drawTag('width="1600" height="700"', spec, {})}`;
+  assert.match(html, /#152038/);
+  const dark = chartsInLook(html, { ...chartLook(css, night.bg), slideW: 1920 });
+  assert.doesNotMatch(dark, /#152038/, "the old dark words are gone");
+  assert.match(dark, /#f4f6fb/, "light words on the dark slide");
+  assert.match(dark, /width="1600" height="700"/, "the same size");
+  assert.equal(chartsInLook(dark, { ...chartLook(css, night.bg), slideW: 1920 }), dark, "again: the same");
+  assert.equal(chartsInLook("<p>No chart</p>", {}), "<p>No chart</p>");
+});
+
+let S;
+before(async () => { S = await startServer({ watch: false, browser: null }); });
+after(() => S.stop());
+const api = async (method, p, b) => { const r = await fetch(S.url + p, { method, headers: b ? { "content-type": "application/json" } : {}, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const theme = async (id) => (await fetch(`${S.url}/api/artifacts/${id}/files/project/theme.css`, { cache: "no-store" })).text();
+
+test("a look for the whole deck is one change: theme.css and the background, and one Undo puts both back", async () => {
+  const id = (await api("POST", "/api/artifacts", { type: "slides", title: "Town talk" })).body.id;
+  const was = await theme(id), paper = LOOKS.find((l) => l.id === "paper");
+  const r = await api("POST", `/api/artifacts/${id}/deck/ops`, { ops: [{ op: "deck.theme", css: withLook(was, paper), undo: true }, { op: "deck.update", background: paper.bg, undo: true }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(await theme(id), /--accent: #b4532a;/);
+  const back = await api("POST", `/api/artifacts/${id}/deck/ops`, { ops: undoOf(r.body.results) });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.equal(await theme(id), was);
+  const deck = await api("GET", `/api/artifacts/${id}/deck`);
+  assert.notEqual(deck.body?.deck?.background ?? deck.body?.background, paper.bg);
+  // a theme too big, or no text: refused
+  assert.equal((await api("POST", `/api/artifacts/${id}/deck/ops`, { ops: [{ op: "deck.theme", css: "x".repeat(210 * 1024) }] })).status, 400);
+});

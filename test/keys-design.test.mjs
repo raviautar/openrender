@@ -217,5 +217,6 @@ for (const [kind, open, silentOnes] of [
     fresh: open,
   }, { rest: () => sleep(5) });
   same(unlisted, [], "done and not listed");
-  same(silent, [...PAGE, ...silentOnes], "listed and silent");
+  // (on a deck ⌘K is Link with a text selected, so it does something here too)
+  same(silent, [...PAGE.filter((k) => !(kind === "slides" && k === "search ⌘K")), ...silentOnes].sort(), "listed and silent");
 });

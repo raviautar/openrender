@@ -1,0 +1,52 @@
+// Ready looks for a whole deck, for someone without an agent (Properties, Deck, Look): a font and the colours of
+// theme.css, and the slides' background. A look changes only those in the deck's theme.css, so text styles somebody
+// made their own stay. Plain JavaScript, runs in Node and in browsers.
+
+import { chartTags, redraw } from "./chart-from.js";
+
+const GF = (q) => `https://fonts.googleapis.com/css2?family=${q}&display=swap`;
+export const LOOKS = [
+  { id: "clear", name: "Clear", font: '"Public Sans", "Helvetica Neue", Helvetica, Arial, sans-serif', url: GF("Public+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,700"),
+    ink: "#141a2e", ink2: "#4a5470", accent: "#3d6df2", line: "#dfe4ee", soft: "#f2f4f9", placeholder: "#a3aab9", bg: "#ffffff" },
+  { id: "paper", name: "Paper", font: '"Source Serif 4", Georgia, "Times New Roman", serif', url: GF("Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400"),
+    ink: "#2b2118", ink2: "#6b5d50", accent: "#b4532a", line: "#e6dccf", soft: "#f4efe7", placeholder: "#b3a697", bg: "#fbf8f2" },
+  { id: "night", name: "Night", font: '"Inter", "Helvetica Neue", Helvetica, Arial, sans-serif', url: GF("Inter:wght@400;500;600;700;800"),
+    ink: "#f2f4f8", ink2: "#a9b2c6", accent: "#7aa2ff", line: "#2c3550", soft: "#1b2236", placeholder: "#5d6782", bg: "#10162a" },
+  { id: "forest", name: "Forest", font: '"DM Sans", "Helvetica Neue", Helvetica, Arial, sans-serif', url: GF("DM+Sans:ital,wght@0,400;0,500;0,700;1,400"),
+    ink: "#13261c", ink2: "#4b6457", accent: "#2f8f5b", line: "#d6e5dc", soft: "#eef6f1", placeholder: "#9fb4a8", bg: "#ffffff" },
+  { id: "bold", name: "Bold", font: '"Space Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif', url: GF("Space+Grotesk:wght@400;500;600;700"),
+    ink: "#111111", ink2: "#555555", accent: "#ff5a36", line: "#e5e5e5", soft: "#f5f1ea", placeholder: "#a8a29a", bg: "#fff7e8" },
+];
+
+const VARS = { "--font": "font", "--ink": "ink", "--ink-2": "ink2", "--accent": "accent", "--line": "line", "--soft": "soft", "--placeholder": "placeholder" };
+
+// The deck's theme.css with this look's font and colours; the rest of it as it was.
+export function withLook(css, look) {
+  let out = String(css || "");
+  // the font's own @import, in place of the first one there (a font of the theme's), or at the top
+  const imp = `@import url("${look.url}");`;
+  if (/@import\s+url\(["']?https:\/\/fonts\.googleapis\.com[^)]*\)\s*;?/i.test(out)) out = out.replace(/@import\s+url\(["']?https:\/\/fonts\.googleapis\.com[^)]*\)\s*;?/i, imp);
+  else out = out.replace(/^(\s*\/\*[\s\S]*?\*\/\s*)?/, (m) => `${m}${imp}\n`);
+  for (const [v, k] of Object.entries(VARS)) {
+    const re = new RegExp(`(${v.replace(/-/g, "\\-")}\\s*:\\s*)[^;]*;`);
+    if (re.test(out)) out = out.replace(re, `$1${look[k]};`);
+    else out = out.replace(/:root\s*\{/, `:root {\n  ${v}: ${look[k]};`);
+  }
+  return out;
+}
+
+// The look a theme.css has now, or null (one of its own).
+export function lookOf(css, background) {
+  const get = (v) => new RegExp(`${v.replace(/-/g, "\\-")}\\s*:\\s*([^;]*);`).exec(String(css || ""))?.[1]?.trim().toLowerCase();
+  return LOOKS.find((l) => get("--accent") === l.accent && get("--ink") === l.ink && (get("--font") || "").startsWith(l.font.slice(0, 12).toLowerCase()) && (!background || String(background).toLowerCase() === l.bg)) || null;
+}
+
+// A slide's drawn charts drawn again in a look (slide-chart.js lookOf: ink, muted, line, font, and slideW), each at the
+// size and place it has, with the numbers it holds. A chart's words and lines are drawn into it, so a new look for the
+// deck reaches them only this way: dark words on a dark slide otherwise.
+export function chartsInLook(html, look) {
+  let out = String(html || "");
+  const tags = chartTags(out);
+  for (let i = 0; i < tags.length; i++) if (tags[i].spec && !tags[i].empty && Array.isArray(tags[i].spec.series)) out = redraw(out, i, tags[i].spec, look);
+  return out;
+}

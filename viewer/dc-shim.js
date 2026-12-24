@@ -538,6 +538,12 @@
     }
     // A design's board: Tab is the browser's (its fields and scripts may want it).
     if (!document.body.classList.contains("slide")) return;
+    // A bullet: Tab one level in, Shift-Tab one out, as in Keynote and PowerPoint (the page writes it, board-edits.js
+    // bulletLevel, and typing goes on in it); Shift-Tab at the first level goes to the text before, as other texts do.
+    if (cur.classList && cur.classList.contains("oa-bullet") && (!back || bulletLevelOf(cur.style.marginLeft) > 0)) {
+      stopEdit(true, back ? "outdent" : "indent");
+      return;
+    }
     var texts = textStops(), i = texts.indexOf(cur);
     next = i >= 0 ? texts[i + (back ? -1 : 1)] : null;
     var np = next && pathOf(next);
@@ -546,6 +552,13 @@
     unTab(np);
     edit(np, null, null, null, true);
     tabbed.push(String(np));
+  }
+  // As board-edits.js bulletLevelOf: 1.5em a level from 1.2em, or 46px from 38px.
+  function bulletLevelOf(v) {
+    v = String(v || "");
+    var n = parseFloat(v);
+    if (!isFinite(n)) return 0;
+    return Math.max(0, Math.round(/em$/i.test(v) ? (n - 1.2) / 1.5 : /px$/i.test(v) ? (n - 38) / 46 : 0));
   }
   // Going back to one the page has not asked for yet (it is behind): that old ask must not keep this one shut.
   function unTab(p) { tabbed = tabbed.filter(function (x) { return x !== String(p); }); }
@@ -824,6 +837,24 @@
         case "info": out = info(m.path); break;
         case "find": out = findWords(m.words, m.x, m.y); break;
         case "rects": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? rectOf(el) : null; }); break;
+        // what is to be seen on the board, element by element: the words' own lines (not their box, often as wide as the
+        // slide) and everything else's box; a new picture goes where none of it is (slides.js pictureSpot)
+        case "ink": out = (function () {
+          var list = [], all = document.body ? document.body.querySelectorAll("*") : [];
+          for (var i = 0; i < all.length && list.length < 400; i++) {
+            var el = all[i], tag = el.tagName.toLowerCase();
+            if (/^(script|style|link|meta|br)$/.test(tag)) continue;
+            var cs = getComputedStyle(el);
+            if (cs.visibility === "hidden" || cs.display === "none") continue;
+            var own = false;
+            for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && c.data.trim()) { own = true; break; }
+            var r = null;
+            if (own) { var rg = document.createRange(); rg.selectNodeContents(el); r = rg.getBoundingClientRect(); }
+            else if (/^(img|svg|video|iframe|canvas|table|hr)$/.test(tag) || (cs.backgroundImage !== "none") || (cs.backgroundColor && !/rgba?\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor) && el !== document.body && el.parentElement !== document.documentElement) || parseFloat(cs.borderTopWidth) > 0) r = el.getBoundingClientRect();
+            if (r && r.width > 0 && r.height > 0) list.push({ x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height });
+          }
+          return list;
+        })(); break;
         case "words": out = (m.paths || []).map(function (p) { var el = nodeAt(p); return el ? words(el, 48) : null; }); break;
         case "apply": out = apply(m.path, m.change); break;
         case "edit": softKeys = !!m.keepFocus; out = edit(m.path, m.initial, m.at, m.since, m.end); break;

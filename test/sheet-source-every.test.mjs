@@ -6,7 +6,7 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { openSheet, sleep, until } from "./sheet-page.mjs";
+import { openSheet, sleep, until, type } from "./sheet-page.mjs";
 import { hooks } from "../viewer/sheet.js";
 
 after(() => setTimeout(() => process.exit(), 50));
@@ -170,5 +170,142 @@ test("an agent's refresh that gives the same rows writes nothing, and says so", 
     assert.equal(r.unchanged, true, JSON.stringify(r));
     assert.match(r.note, /the same rows/);
     assert.equal(await seqOf(p), seq);
+  } finally { await p.stop(); }
+});
+
+// ---------- what somebody changed in the range since the last reading
+
+test("a cell typed in the range: a reading by itself leaves it and says so; Refresh now replaces it, one Undo takes that back, and then it goes on by itself", async () => {
+  const p = await open();
+  try {
+    X().apply([{ op: "source.update", source: src().id, every: 1 }]);
+    type("B3", "999");
+    await sleep(300);
+    hits = 0;
+    await later();
+    assert.equal(val("B3").v, 999);
+    assert.equal(hits, 0, "nothing read");
+    assert.match(head(), /(?<![:\w])B3 was changed here, so it no longer refreshes by itself\. Refresh now replaces it\./);
+    assert.doesNotMatch(head(), /Not refreshed at/);
+    assert.ok(document.querySelector(".sx-tbtn.noted"));
+    assert.equal((await p.cells()).B3, 999);
+    // a person's Refresh now replaces it, and one Undo takes that back
+    await X().sources.refresh(src().id);
+    assert.equal(val("B3").v, 30);
+    assert.doesNotMatch(head(), /changed here/);
+    await sleep(300);
+    X().undo();
+    assert.equal(val("B3").v, 999);
+    X().redo();
+    assert.equal(val("B3").v, 30);
+    await sleep(300);
+    // and by itself again
+    csv = "Name,Amount\nRent,100\nFood,31\n";
+    await later();
+    assert.equal(val("B3").v, 31);
+  } finally { await p.stop(); }
+});
+
+test("a change undone by the person who made it lets it go on by itself", async () => {
+  const p = await open();
+  try {
+    X().apply([{ op: "source.update", source: src().id, every: 1 }]);
+    type("B3", "999");
+    await sleep(300);
+    await later();
+    assert.equal(val("B3").v, 999);
+    X().undo();
+    assert.equal(val("B3").v, 30);
+    await sleep(300);
+    csv = "Name,Amount\nRent,100\nFood,32\n";
+    await later();
+    assert.equal(val("B3").v, 32);
+    assert.doesNotMatch(head(), /changed here/);
+  } finally { await p.stop(); }
+});
+
+test("the range sorted: a reading by itself keeps the order, and says which cells", async () => {
+  const p = await open();
+  try {
+    X().apply([{ op: "source.update", source: src().id, every: 1 }]);
+    X().apply([{ op: "sort", sheet: "s1", at: 1, c1: 0, c2: 1, order: [1, 0] }]);
+    await sleep(300);
+    assert.deepEqual([val("A2").v, val("A3").v], ["Food", "Rent"]);
+    await later();
+    assert.deepEqual([val("A2").v, val("A3").v], ["Food", "Rent"]);
+    assert.match(head(), /A2:B2 and A3:B3 were changed here, so it no longer refreshes by itself/);
+  } finally { await p.stop(); }
+});
+
+test("two tabs: one types in the range, the other's reading by itself comes after it: the server writes nothing, in either order", async () => {
+  const p = await open();
+  try {
+    X().apply([{ op: "source.update", source: src().id, every: 1 }]);
+    await sleep(300);
+    const before = await p.model(), id = src().id;
+    // the other tab read it before the typing reached the server, and writes after it
+    type("B3", "999");
+    await sleep(400);
+    csv = "Name,Amount\nRent,100\nFood,33\n";
+    const r = await p.post(`${p.at}/ops`, { ops: [{ op: "source.fill", sheet: "s1", source: id, values: [["Name", "Amount"], ["Rent", 100], ["Food", 33]], auto: true }], on: { seq: before.seq, run: before.run, by: ["tabA"] }, client: "tabA" });
+    assert.match(JSON.stringify(r), /(?<![:\w])B3 was changed here, so it no longer refreshes by itself/);
+    assert.equal((await p.cells()).B3, 999);
+    assert.equal(val("B3").v, 999);
+  } finally { await p.stop(); }
+  // the other order: the reading gets there first, then what is typed: both are there, the typing last
+  const q = await open();
+  try {
+    X().apply([{ op: "source.update", source: src().id, every: 1 }]);
+    await sleep(300);
+    const before = await q.model(), id = src().id;
+    const first = await q.post(`${q.at}/ops`, { ops: [{ op: "source.fill", sheet: "s1", source: id, values: [["Name", "Amount"], ["Rent", 101], ["Food", 30]], auto: true }], on: { seq: before.seq, run: before.run, by: ["tabA"] }, client: "tabA" });
+    assert.ok(!first.error, JSON.stringify(first));
+    type("B3", "999");
+    await sleep(400);
+    assert.deepEqual([(await q.cells()).B2, (await q.cells()).B3], [101, 999]);
+  } finally { await q.stop(); }
+});
+
+test("the page hears from the server that its reading by itself was refused: the quiet line, no error, nothing to undo", async () => {
+  const p = await open();
+  try {
+    X().apply([{ op: "source.update", source: src().id, every: 1 }]);
+    await sleep(300);
+    // an agent changes B3 on the server; this page hasn't heard yet
+    await p.post(`${p.at}/ops`, { ops: [{ op: "cells.set", at: "B3", values: [[555]] }], as: "agent", name: "A", client: "agent" });
+    csv = "Name,Amount\nRent,100\nFood,34\n";
+    const steps = X().undoTop();
+    await later();
+    await until(() => /changed here/.test(head()), 5000).catch(() => {});
+    assert.match(head(), /(?<![:\w])B3 was changed here, so it no longer refreshes by itself/);
+    assert.doesNotMatch(toasts(), /Not saved/);
+    await until(async () => val("B3")?.v === 555, 5000).catch(() => {});
+    assert.equal(val("B3").v, 555);
+    assert.equal(X().undoTop(), steps);
+    assert.equal((await p.cells()).B3, 555);
+  } finally { await p.stop(); }
+});
+
+test("an agent's refresh right after a page's reading kept what was there (fewer rows, other columns) puts that reading in; it isn't told nothing changed", async () => {
+  const p = await open();
+  try {
+    const sid = "s1", source = src().id, at = p.at;
+    // fewer rows: the page keeps what is there
+    csv = "Name,Amount\nRent,100\n"; hits = 0;
+    const page = await p.post(`${at}/pull`, { sheet: sid, source, every: 1 });
+    assert.equal(page.plan.kind, "fewer");
+    const r = await p.post(`${at}/sources/${source}/refresh`, { as: "agent", name: "A", client: "agent" });
+    assert.notEqual(r.unchanged, true, JSON.stringify(r));
+    assert.equal(r.rows, 1);
+    assert.equal(hits, 1, "that reading, not another");
+    const c = await p.cells();
+    assert.deepEqual([c.A2, c.B2, c.A3], ["Rent", 100, undefined]);
+    // other columns, and the agent writes over what is in the way
+    P.app.sheets.forgetReadings();
+    csv = "Name,Amount,Paid\nRent,100,yes\n";
+    assert.equal((await p.post(`${at}/pull`, { sheet: sid, source, every: 1 })).plan.kind, "columns");
+    const r2 = await p.post(`${at}/sources/${source}/refresh`, { as: "agent", name: "A", client: "agent", over: true });
+    assert.notEqual(r2.unchanged, true, JSON.stringify(r2));
+    assert.equal((await p.cells()).C2, "yes");
   } finally { await p.stop(); }
 });

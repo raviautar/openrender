@@ -104,6 +104,38 @@ export function bulletAfter(text, at) {
   return { edits: [{ op: "insert", parent, index: idx, html: `<${o.tag}${attrs} data-oa-placeholder="Point"></${o.tag}>` }], select: parent.concat(idx) };
 }
 
+// Tab and Shift-Tab on a slide's bullet: one level in (by 1) or out (by -1), at most four in. The level is the bullet's
+// margin-left, 1.5em a level (lib/turn-deck.mjs writes 46px a level); PowerPoint reads the indent as the list's level.
+export const BULLET_LEVELS = 4;
+export function bulletLevelOf(marginLeft) {
+  const v = String(marginLeft || "").trim(), n = parseFloat(v);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(BULLET_LEVELS, Math.round(/em$/i.test(v) ? (n - 1.2) / 1.5 : /px$/i.test(v) ? (n - 38) / 46 : 0)));
+}
+export function bulletLevel(text, at, by) {
+  const n = B.nodeAt(B.parse(text), at);
+  if (!n) throw new B.ChangeError("that element isn't there any more");
+  const now = bulletLevelOf(decls(text, at)["margin-left"]), lvl = Math.max(0, Math.min(BULLET_LEVELS, now + by));
+  if (lvl === now) return { edits: [], select: at };
+  return { edits: [{ path: at, tag: n.tag, style: { "margin-left": lvl ? `${+(1.2 + 1.5 * lvl).toFixed(1)}em` : null } }], select: at };
+}
+
+// Link (⌘K) on a slide's text: the text as a whole links to href (its words inside <a href>), or the link it is, or
+// holds all its words in, goes there instead; an empty href takes the link off again, its words kept.
+export function linkWords(text, at, href) {
+  const n = B.nodeAt(B.parse(text), at);
+  if (!n) throw new B.ChangeError("that element isn't there any more");
+  const q = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const inner = (x) => text.slice(x.openEnd, x.innerEnd ?? x.end), kids = B.kids(n);
+  const outside = kids.length === 1 && kids[0].tag === "a" ? text.slice(n.openEnd, kids[0].start) + text.slice(kids[0].end, n.innerEnd ?? n.end) : null;
+  const a = n.tag === "a" ? { node: n, path: at } : outside != null && !outside.trim() ? { node: kids[0], path: at.concat(0) } : null;
+  if (a && href) return { edits: [{ path: a.path, tag: "a", attrs: { href } }], select: at };
+  if (a && a.node === n) return { edits: [{ op: "replace", path: at, html: inner(n) }], select: at.slice(0, -1) };
+  if (a) return { edits: [{ op: "replace", path: at, html: text.slice(n.start, n.openEnd) + inner(a.node) + text.slice(n.innerEnd ?? n.end, n.end) }], select: at };
+  if (!href) return { edits: [], select: at };
+  return { edits: [{ op: "replace", path: at, html: `${text.slice(n.start, n.openEnd)}<a href="${q(href)}">${inner(n)}</a>${text.slice(n.innerEnd ?? n.end, n.end)}` }], select: at };
+}
+
 const isHeaderRow = (row) => !!row && row.cells.length > 0 && row.cells.every((c) => c.tag === "th");
 
 // Whether the table the element at `at` is in has a header row (its first row all <th>): the ✓ on the cell
@@ -210,6 +242,21 @@ export const isContainer = (tag) => CONTAINERS.has(String(tag).toLowerCase());
 const decls = (text, path) => Object.fromEntries(B.styleOf(B.nodeAt(B.parse(text), path)));
 const change = (text, path, style) => ({ path, tag: B.nodeAt(B.parse(text), path).tag, style });
 
+// What a delete takes: the element, or the group it is in when all that is left of the group is empty places to type (a
+// slide layout's number with its line and its label): no empty label is left behind to move up where the number was.
+function emptiedUp(root, path) {
+  const blank = (n) => B.attrOf(n, "data-oa-placeholder") != null && !B.textOf(n).trim() && B.isLeaf(n);
+  let at = path;
+  while (at.length > 1) {
+    const up = B.nodeAt(root, at.slice(0, -1));
+    if (!up || /^(body|html)$/i.test(up.tag)) break;
+    const rest = B.kids(up).filter((k, i) => i !== at[at.length - 1]);
+    if (!rest.length || !rest.every(blank)) break;
+    at = at.slice(0, -1);
+  }
+  return at;
+}
+
 // {edits, select}. arg: what the action needs (the html to paste, a scale, the siblings' z-indexes).
 export function elementEdits(text, path, action, arg = {}) {
   const root = B.parse(text);
@@ -219,8 +266,19 @@ export function elementEdits(text, path, action, arg = {}) {
   const outer = text.slice(n.start, n.end);
   const st = decls(text, path);
   switch (action) {
-    case "delete": return { edits: [{ op: "remove", path }], select: null };
-    case "duplicate": return { edits: [{ op: "insert", parent, index: i + 1, html: outer }], select: parent.concat(i + 1) };
+    case "delete": return { edits: [{ op: "remove", path: emptiedUp(root, path) }], select: null };
+    case "duplicate": {
+      // Placed by position (a slide's picture or box), with arg.offset: the copy that much down and to the right, so it
+      // shows as a copy rather than hiding on the one it came from.
+      let html = outer;
+      const off = Number(arg.offset) || 0, px = (v) => (/^-?\d+(?:\.\d+)?px$/.test(String(v ?? "").trim()) ? parseFloat(v) : null);
+      if (off && /^(absolute|fixed)$/i.test(st.position || "") && px(st.left) != null && px(st.top) != null) {
+        const open = text.slice(n.start, n.openEnd).replace(/(\sstyle\s*=\s*")([^"]*)"/i, (m, a, css) => `${a}${css
+          .replace(/(^|;)\s*left\s*:[^;]*/i, `$1 left: ${px(st.left) + off}px`).replace(/(^|;)\s*top\s*:[^;]*/i, `$1 top: ${px(st.top) + off}px`).replace(/^ /, "")}"`);
+        html = open + text.slice(n.openEnd, n.end);
+      }
+      return { edits: [{ op: "insert", parent, index: i + 1, html }], select: parent.concat(i + 1) };
+    }
     case "group": return { edits: [{ op: "replace", path, html: `<div>${outer}</div>` }], select: path };
     case "wrapFlex": return { edits: [{ op: "replace", path, html: `<div style="display: flex; gap: 8px; align-items: flex-start">${outer}</div>` }], select: path };
     case "wrapGrid": return { edits: [{ op: "replace", path, html: `<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">${outer}</div>` }], select: path };
@@ -268,6 +326,15 @@ export function elementEdits(text, path, action, arg = {}) {
       const html = String(arg.html || "");
       const count = B.countElements(html);
       if (!count) throw new B.ChangeError("nothing to paste");
+      // Onto an empty place to type (a slide layout's placeholder): it fills that place, as in Keynote and Google Slides.
+      // Words take the place's own style; anything else takes its place.
+      if (action === "paste" && B.attrOf(n, "data-oa-placeholder") != null && !B.textOf(n).trim() && B.isLeaf(n)) {
+        const w = `<body>${html}</body>`, got = B.kids(B.bodyOf(B.parse(w))), one = count === 1 && got.length === 1 ? got[0] : null;
+        const inline = (x) => B.kids(x).every((k) => /^(b|i|em|strong|span|a|br|u|s|sub|sup|mark|code|small)$/i.test(k.tag) && inline(k));
+        const words = one && inline(one) && !/^(img|svg|video|iframe|canvas|table|ul|ol)$/i.test(one.tag) && B.textOf(one).trim();
+        if (words) return { edits: [{ op: "replace", path, html: text.slice(n.start, n.openEnd) + w.slice(one.openEnd, one.innerEnd ?? one.end) + `</${n.tag}>` }], select: path };
+        return { edits: [{ op: "replace", path, html }], select: path };
+      }
       const inside = action === "pasteInside" || (isContainer(n.tag) && !CELLS.has(n.tag) && n.tag !== "li");
       const at = inside ? { parent: path, index: B.kids(n).length } : { parent, index: i + 1 };
       return { edits: [{ op: "insert", parent: at.parent, index: at.index, html }], select: at.parent.concat(at.index) };

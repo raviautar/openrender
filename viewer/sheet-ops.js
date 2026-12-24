@@ -2664,6 +2664,50 @@ export function fillPlan(model, sid, id, values, { raw = false } = {}) {
   }
   return { kind: "new", rows, had, ...(room > 0 ? { room } : {}) };
 }
+// What a reading left in a source's range, as short marks (seen): what a reading by itself (auto) checks first. Up to
+// 5,000 cells, one per cell ("c" and 3 letters each); past that one per row (5 letters); rows past 20,000, one for all.
+const markOf = (t, n = 5) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36).padStart(7, "0").slice(-n); };
+const cellMark = (c) => (hasContent(c) ? JSON.stringify([c.v ?? null, c.f ?? null]) : "");
+const CELL_MARKS = 5000;
+function rowMarks(S, g) {
+  const rows = g.r2 - g.r1 + 1, cols = g.c2 - g.c1 + 1;
+  if (rows * cols <= CELL_MARKS) { let out = "c"; for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) out += markOf(cellMark(S.cells[addr(r, c)]), 3); return out; }
+  const row = (r) => { let t = ""; for (let c = g.c1; c <= g.c2; c++) t += cellMark(S.cells[addr(r, c)]) + "\u0001"; return t; };
+  if (rows > 20000) { let all = ""; for (let r = g.r1; r <= g.r2; r++) all += markOf(row(r)); return `*${markOf(all)}:${rows}`; }
+  let out = "";
+  for (let r = g.r1; r <= g.r2; r++) out += markOf(row(r));
+  return out;
+}
+// The cells of a source changed since its last reading, by anyone, in any way (typed, sorted, an agent's): as A1
+// addresses, a row's range when all of its cells changed, or the source's range when rows went in or out. Past 5,000
+// cells, in a row that changed, the ones that aren't what values (a reading now) has. [] for one read before there were
+// marks.
+export function changedSince(S, x, values = null) {
+  if (!x?.seen) return [];
+  const g = parseRange(x.range), now = rowMarks(S, g), cols = g.c2 - g.c1 + 1;
+  if (now === x.seen) return [];
+  if (x.seen.startsWith("*") || now.length !== x.seen.length || now[0] !== x.seen[0]) return [x.range];
+  const out = [], cells = now[0] === "c";
+  for (let i = cells ? 1 : 0, r = g.r1; r <= g.r2; r++) {
+    const odd = [];
+    if (cells) { for (let c = g.c1; c <= g.c2; c++, i += 3) if (now.slice(i, i + 3) !== x.seen.slice(i, i + 3)) odd.push(addr(r, c)); }
+    else {
+      const same = now.slice(i, i + 5) === x.seen.slice(i, i + 5);
+      i += 5;
+      if (same) continue;
+      const want = values?.[r - g.r1];
+      for (let c = g.c1; c <= g.c2; c++) { const v = S.cells[addr(r, c)]?.v, w = want?.[c - g.c1]; if (!want || String(v ?? "") !== String(w ?? "")) odd.push(addr(r, c)); }
+      if (!odd.length) odd.length = cols;
+    }
+    if (!odd.length) continue;
+    out.push(...(odd.length < cols ? odd : [rangeText({ r1: r, c1: g.c1, r2: r, c2: g.c2 })]));
+  }
+  return out.length ? out : [x.range];
+}
+export function changedText(list) {
+  const names = list.length > 3 ? `${list.slice(0, 2).join(", ")} and ${list.length - 2} more` : list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0];
+  return `${names} ${list.length > 1 ? "were" : "was"} changed here, so it no longer refreshes by itself. Refresh now replaces it.`;
+}
 // Whether rows or columns were put in between what a source filled: they would be written over too.
 export function sourceGrew(x) { const g = parseRange(x.range); return g.c2 - g.c1 + 1 > (x.cols ?? Infinity) || g.r2 - g.r1 > Math.max(x.rows ?? Infinity, 0); }
 function asText(old, v) { const { f, ...rest } = old || {}; return { ...rest, v }; }
@@ -2674,6 +2718,9 @@ function fillOp(model, s, op, x, R, was = null) {
   if (values.length * values.reduce((n, r) => Math.max(n, r.length), 0) > 500000) fail("at most 500,000 cells at once");
   if (op.time != null && Number.isNaN(Date.parse(op.time))) fail("time is when it was read, like 2026-12-19T10:00:00Z");
   // a new one has no cell of its own yet: what stands where it starts counts too
+  // a reading that started by itself writes over nothing somebody changed in the range since the last one (the server
+  // decides, as it writes: two tabs in any order); a person's Refresh now does
+  if (op.auto && was) { const changed = changedSince(S, was, values); if (changed.length) fail(changedText(changed)); }
   const g = parseRange(x.range), own = was ? g : { ...g, r2: g.r1 - 1 }, { to, hit } = fillOver(S, values, own);
   if (to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) fail("that runs off the sheet");
   if (hit.length && !op.over) fail(`${hit.length === 1 ? `cell ${hit[0]} holds` : `${hit.length} cells (${hit.slice(0, 6).join(", ")}${hit.length > 6 ? "..." : ""}) hold`} something where this would go; add over: true to write over ${hit.length === 1 ? "it" : "them"}`);
@@ -2693,7 +2740,7 @@ function fillOp(model, s, op, x, R, was = null) {
   // filled again with more rows: what named all of them names the new ones too
   if (was && to.r2 > g.r2) growUnder(model, s.id, new Map([[g.r2 + 1, null]]), R, new Set(Array.from({ length: to.r2 - g.r2 }, (_, i) => g.r2 + 1 + i)), to.r2);
   R.meta(s.id);
-  const range = rangeText(to), next = { ...x, range, at: op.time ? new Date(op.time).toISOString() : new Date().toISOString(), rows: values.length - 1, cols: to.c2 - to.c1 + 1 };
+  const range = rangeText(to), next = { ...x, range, at: op.time ? new Date(op.time).toISOString() : new Date().toISOString(), rows: values.length - 1, cols: to.c2 - to.c1 + 1, seen: rowMarks(S, to) };
   if (was) for (const t of S.tables) if (t.range === was.range && to.r2 > to.r1 && !S.tables.some((y) => { const h = y !== t && parseRange(y.range); return h && h.r1 <= to.r2 && h.r2 >= to.r1 && h.c1 <= to.c2 && h.c2 >= to.c1; })) t.range = range;
   S.sources = was ? S.sources.map((y) => (y.id === x.id ? next : y)) : [...(S.sources || []), next];
   return read?.said || [];
