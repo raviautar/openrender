@@ -313,3 +313,19 @@ test("an agent's refresh right after a page's reading kept what was there (fewer
     assert.equal((await p.cells()).C2, "yes");
   } finally { await p.stop(); }
 });
+
+test("two pages on two servers read it by themselves at once (the hosted site): the rows go in once, the Total stays right under them (0h16a4)", async () => {
+  const p = await open();
+  try {
+    const m = await p.model(), x = m.sheets.s1.sources[0], now = new Date().toISOString();
+    const values = [["Name", "Amount"], ["Rent", 100], ["Food", 30], ["Fuel", 50], ["Gym", 20]];
+    // what each page sends for the same reading: two rows in over the Total, then the fill, since the reading both saw
+    const batch = () => [{ op: "rows.insert", sheet: "s1", at: 4, count: 2, widen: true }, { op: "source.fill", sheet: "s1", source: x.id, values, time: now, auto: true, since: x.at }];
+    const a = await p.post(`${p.at}/ops`, { ops: batch(), client: "page-a" });
+    assert.ok(!a.error, a.error);
+    const b = await p.post(`${p.at}/ops`, { ops: batch(), client: "page-b" });
+    assert.match(String(b.error), /read meanwhile, by another page/);
+    const cells = await p.cells();
+    assert.deepEqual([cells.A4, cells.A5, cells.A6, cells.B6, cells.A7, cells.A8], ["Fuel", "Gym", "Total", "=SUM(B2:B5)", undefined, undefined], "no blank rows over the Total");
+  } finally { await p.stop(); }
+});

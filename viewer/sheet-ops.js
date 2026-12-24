@@ -2743,6 +2743,9 @@ function fillOp(model, s, op, x, R, was = null) {
   // a new one has no cell of its own yet: what stands where it starts counts too
   // a reading that started by itself writes over nothing somebody changed in the range since the last one (the server
   // decides, as it writes: two tabs in any order); a person's Refresh now does
+  // since: when it was last read as the page that read it by itself saw it. Read meanwhile by another page (the hosted
+  // site's one reading for all is kept per server): that reading is in, and this one goes with its rows put in, all of it.
+  if (op.auto && was && op.since !== undefined && (was.at ?? null) !== op.since) fail("it was read meanwhile, by another page that has the sheet open");
   if (op.auto && was) { const changed = changedSince(S, was, values); if (changed.length) fail(changedText(changed)); }
   const g = parseRange(x.range), own = was ? g : { ...g, r2: g.r1 - 1 }, { to, hit } = fillOver(S, values, own);
   if (to.r2 >= MAX_ROWS || to.c2 >= MAX_COLS) fail("that runs off the sheet");

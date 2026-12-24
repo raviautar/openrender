@@ -520,6 +520,7 @@ export async function startSheet(A, ctx) {
     // a reading by itself of a range someone changed meanwhile (sheet-source.js): its quiet line, not an error
     const auto = batches.flatMap((b) => b.ops || []).find((o) => o.op === "source.fill" && o.auto);
     if (auto && /no longer refreshes by itself/.test(message)) X.sources?.kept(auto.sheet, auto.source, message);
+    else if (auto && /read meanwhile, by another page/.test(message)) {}      // that page's reading comes in instead: nothing to say
     // a tab another tab deleted meanwhile: said in words, not the server's list of tab ids
     else toast(`Not saved (${batches.map((b) => editName(b.ops)).join("; ")}): ${/^no sheet "/i.test(message) ? "that tab was deleted meanwhile" : message}`, { error: true, ms: 15000 });
     ctx.threads.load?.();       // the comments went along with it here
