@@ -6,7 +6,7 @@
 // Speed: pan and zoom move one layer (the world) and the grid; everything else waits for the next frame. Items
 // are drawn again only when they change. ?perf shows frames per second.
 
-import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl } from "./ui.js";
+import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl, SHOWN_VERSION } from "./ui.js";
 import { wheelZoom, recentred } from "./view.js";
 import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
@@ -477,10 +477,19 @@ export async function refresh() {
 
 function afterData() {
   if (!E) return;      // not drawn yet
+  const before = S.shown;
   if (S.previewOps) {
     try { S.shown = applyBoardOps(S.data, S.previewOps, { defaultPage: S.pageId }).board; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
   } else S.shown = S.data;
-  if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) { S.pageId = null; go(null, false); return; }
+  if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
+    // The page open here deleted in another window or by an agent: said, with the way back, as docs and slides do.
+    // (One deleted here is still in the server's copy when the screen changes; one deleted elsewhere is gone from it.)
+    const gone = S.pageId, name = before?.pages?.find((p) => p.id === gone)?.name;
+    S.pageId = null;
+    go(null, false);
+    if (!SHOWN_VERSION && before && !S.server?.pages?.some((p) => p.id === gone)) toast(`“${name || "The page"}” was deleted somewhere else. Version history has it.`, { ms: 10000, action: { label: "Version history", onClick: () => document.dispatchEvent(new CustomEvent("oa-versions")) } });
+    return;
+  }
   render();
 }
 
