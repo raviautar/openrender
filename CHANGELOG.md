@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Ask agent by what you picked, in every kind: in the bar over a slide's or an artboard's element, a sticky, several things at once, in the right-click menu of an element, an artboard, a whiteboard item, a slide in the strip and a part of an animation. The chat starts with what it is and where ("About Heading "Beans did well" on slide 3:"); on slides it said only the slide. Your agent also reads what is picked with a deck, a doc, a dashboard, a code file and an animation, so "this" typed in a terminal lands there.
+- Code: words picked on a Markdown file's page have Comment and Ask agent beside them, as in its source; several comments, in several files of a job, go to your agent in one line. Comment mode on the page lands on the line you click, and the marks show on the page.
+- A render can have an icon of its own, an emoji: click the mark beside its title, or Icon… in the ··· menu. It shows on the browser's tab, on home, in search, in the tabs and on the installed app. An agent sets it with organize_artifact.
+- Sheets: a picked cell that shows an error has a button beside it: what the error means, and Ask agent to fix it. A formula typed in plain words ("=total of north column") offers your agent first, instead of saving #NAME?.
+- Notify me when my agent is done, under Details in the ··· menu: when an agent finishes or answers while you're in another window, your computer says so. Off until you turn it on; the browser asks then.
+- Agents: export_artifact saves a sheet as PDF. Ask agent under a dashboard starts with the part you picked.
 - On the site, an agent sees what you have selected on a sheet, a whiteboard or a design, and the slide you have in view, whichever of the site's servers answers it: the open page is asked, over the channel it already has open.
 - On the site, a Word, Excel or PowerPoint file, a picture or a font handed to an agent goes to an address of its own with one curl command (once, ten minutes, at most 4 MB, yours only), then lands as if you had dropped it: back on the render it came from, or as a new one.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.

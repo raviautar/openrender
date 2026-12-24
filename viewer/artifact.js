@@ -22,6 +22,7 @@ import { tellSelected } from "./tell-selected.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
 import { installItems, initApp, serverState, lookForNewer } from "./install.js";
+import { initNotices } from "./notices.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { ownIcon, ownIconUrl } from "./render-icon.js";
@@ -66,6 +67,7 @@ let threads = null;      // comments and chat (threads.js)
 let comments = null, chat = null, panel = null, find = null, timer = null;
 let live = null;         // an agent at work, and undoing what it did (agent-live.js)
 let together = null;     // what it was made from, what was made from it, what its agent session made (together.js)
+let notices = null;                  // a notice from the computer when an agent is done (notices.js)
 let tabs = null, making = null;      // the renders open in this browser tab, and the note while an agent makes it (tabs.js)
 let full = null;         // full screen (full-screen.js)
 let versions = null;     // the version history of a design, a whiteboard or a deck (versions.js)
@@ -137,7 +139,11 @@ async function start() {
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
-  if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
+  if (!BARE) {
+    initApp(A);
+    notices = initNotices({ A, hosted: HOSTED, toast, open: (n) => { location.hash = n.chat ? "#chat" : n.thread ? `#comment-${encodeURIComponent(n.thread)}` : ""; } });
+    A.installItems = () => [...(HOSTED ? [] : installItems(A)), ...notices.item()];
+  }
   if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
@@ -286,7 +292,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => live?.onEvent(e)); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => { live?.onEvent(e); notices?.sign(e); }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });

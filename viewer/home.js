@@ -11,6 +11,7 @@ import { importItems, dropToImport } from "./design-files.js";
 import { systemItem } from "./ds-choose.js";
 import { groupsOf, togetherUrl } from "./together.js";
 import { ownIcon } from "./render-icon.js";
+import { initNotices } from "./notices.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
@@ -73,6 +74,7 @@ refresh();
 flashFromArtifact();
 dataNote();
 const made = initMade();
+initNotices();
 onEvents((e) => { scheduleRefresh(); made.onEvent(e); }, () => { refresh(); made.check(); });
 setInterval(() => { if (!S.renaming) render(); }, 60000);   // "2m ago" keeps moving
 
