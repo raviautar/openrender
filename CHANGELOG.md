@@ -8,6 +8,11 @@
 - Docs: a Word file sent out from a doc and changed in Word comes back onto that doc: its tracked changes as suggestions by who made them, its new comments as comments, the words as they are until you accept. By an agent's import or by dropping it on the doc. It came in as a second doc, and an agent worked the changes in itself, deciding a colleague's question for you. The Word file says which doc it is from in its properties.
 - Agents: times in OpenRender's answers are in this computer's zone (an agent told someone at 18:38 that it changed things "at 17:38 UTC"). After looking at its work an agent says in a few lines what changed. What an agent reads before its first call stays at 33,693 characters or less (a test holds it).
 
+- Hosted Trash: Delete for good and Empty trash wait 10 seconds with Undo, as on your own computer. Leaving the page in those seconds deletes them then, and the line says so.
+- Hosted search: day words ("yesterday", "tuesday", "what did I do last week", "rye on tuesday") on your own clock, and a name with a slip in it ("croisant") is found when nothing has the words. The search stays in the address through a reload and Back. Times within the week say "yesterday" or the day's name. "last week" and "this week" work on your own computer too.
+- Hosted render pages name their picture for a link, for you signed in; somebody signed out still gets nothing of a render.
+- A newer OpenRender already on your computer is said in one line on the home page and with the agent's first answer: the plugin's copy Claude Code refreshed ("claude plugin update openrender@openrender, then a new session") or a clone's last fetch ("git pull"). Nothing is asked of any server.
+
 ## 0.17.0, 25 December 2026
 
 - Two new kinds of render. Code: a web page, a React component, an SVG, a Mermaid diagram or a code file, with Preview and Code side by side. Animations: short pieces made from code, up to 5 minutes, exported to MP4, GIF and PNG in your own browser.
