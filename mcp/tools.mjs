@@ -280,7 +280,7 @@ export const TOOLS = [
   ...COMMENT_TOOLS,
   {
     name: "list_comments",
-    description: "Comments and chat messages: where each sits, its messages, status (open; answered; asked: the user's turn; resolved), a link. When asked: read where each sits, make the change, reply_to_comment, and leave the thread for the user to resolve.",
+    description: "Comments and chat messages: where each sits, its messages, status (open; answered; asked: the user's turn; resolved), a link. When asked: make the change where each sits, reply_to_comment, and leave the thread for the user to resolve.",
     inputSchema: obj({ id: str("Only this artifact."), status: { type: "string", enum: ["open", "resolved", "all"], description: "open (default): not resolved, and chat not answered yet." } }),
   },
   {
@@ -1071,7 +1071,7 @@ const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
   if (t.name === "create_artifact") { delete p.motion; p.type.enum = p.type.enum.filter((x) => !["code", "html", "react", "svg", "mermaid", "motion"].includes(x)); }
-  if (t.name === "look_at") delete p.times;
+  if (t.name === "look_at") { delete p.times; delete p.url; t.inputSchema.required = ["id"]; t.description = t.description.replace(" or a local page (url)", ""); }
   if (t.name === "import_file") delete p.path;
   if (t.name === "export_artifact") delete p.time;
   if (t.name === "use_design_system") t.inputSchema.required = ["id", "system"];
