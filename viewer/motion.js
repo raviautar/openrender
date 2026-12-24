@@ -555,6 +555,20 @@ export async function startMotion(A, ctx = {}) {
     if (!ls?.items?.length) ls = null;
     return S.clip && (!ls || ls.at <= S.clip.at) ? S.clip : ls;
   }
+  // ⌘C on a scene, ⌘V: a copy of it right after the scene shown, as a slide copied in Keynote (⌘D puts it after itself)
+  function copyScene(id) {
+    const s = m().scenes.find((x) => x.id === id);
+    if (!s) return;
+    const clip = S.sceneClip = { id, at: Date.now(), text: s.name || "Scene" };
+    Promise.resolve(navigator.clipboard?.writeText(clip.text)).catch(() => { clip.text = null; });
+    toast("Copied");
+  }
+  function pasteScene(clip) {
+    if (!m().scenes.some((x) => x.id === clip.id)) { toast("That scene was deleted since it was copied"); return; }
+    const d = duplicateScene(m(), clip.id), after = m().scenes.findIndex((x) => x.id === openScene());
+    if (after >= 0) d.ops[0].at = after + 1;
+    if (edit(d.ops)) select({ kind: "scene", id: d.id });
+  }
   function pasteOwn(clip) {
     const place = (S.sel?.kind === "el" && findEl(m(), S.sel.id)?.place) || openScene();
     const d = pasteElements(m(), clip, place);
@@ -628,7 +642,8 @@ export async function startMotion(A, ctx = {}) {
       const f = [...(e.clipboardData?.files || [])][0];
       if (f) { e.preventDefault(); bring(f); return; }
       // a thing copied here (in this tab or another), unless other words were copied since
-      const own = readClip(), plain = e.clipboardData?.getData("text/plain") || "";
+      const own = readClip(), plain = e.clipboardData?.getData("text/plain") || "", sc = S.sceneClip;
+      if (sc && !ro() && (!own || own.at < sc.at) && (sc.text == null || !plain || own?.text === plain || sc.text === plain)) { e.preventDefault(); pasteScene(sc); return; }
       if (own && !ro() && (own.text == null || !plain || own.text === plain)) { e.preventDefault(); pasteOwn(own); }
     });
   }
@@ -674,6 +689,7 @@ export async function startMotion(A, ctx = {}) {
     if (is.has("delete")) return go(() => act(S.key ? "removeKey" : "remove"));
     if (is.has("duplicate")) return go(() => act("duplicate"));
     if (is.has("copy") && S.sel.kind === "el") return go(() => copyThing(S.sel.id));
+    if (is.has("copy") && S.sel.kind === "scene") return go(() => copyScene(S.sel.id));
     if (is.has("front")) return go(() => act("front"));
     if (is.has("back")) return go(() => act("back"));
     if (is.has("in") && !e.target.closest?.("button, a")) return go(() => words(S.sel));
