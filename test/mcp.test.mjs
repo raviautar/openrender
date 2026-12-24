@@ -379,3 +379,11 @@ test("boardHtml wraps a fragment and keeps a whole file, the board shim added wh
   assert.equal(wrapped.match(/<x-dc>/g).length, 1, "an x-dc fragment is not wrapped twice");
   assert.match(boardHtml("<p>C</p>", 100, 50), /<x-dc>\n<helmet>[\s\S]*<p>C<\/p>\n<\/x-dc>/);
 });
+
+test("a board an agent adds without a place goes on no note either: right of the right-most board or note", async () => {
+  const { id } = await C.ok("create_artifact", { type: "design", title: "Seed list" });
+  await C.ok("add_board", { id, name: "One", w: 390, h: 844, html: "<p>One</p>" });
+  await C.ok("add_note", { id, kind: "sticky", x: 420, y: 100, text: "Check the soil" });
+  const b = await C.ok("add_board", { id, name: "Two", w: 390, h: 844, html: "<p>Two</p>" });
+  assert.ok(b.x >= 420 + 200, `beside the sticky, not on it: ${b.x}`);
+});

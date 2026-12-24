@@ -13,7 +13,8 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside } from "./design-files.js";
-import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
+import { distributeMoves } from "./board-edits.js";
+import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom, clearSpot } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
 import { initBoardMore } from "./wb-more.js";
@@ -1298,7 +1299,7 @@ export function initBoardEdit(D) {
       if (fillable.length) parts.push(B("fill", `<span class="swatch" style="background:${esc(fillOf(fillable[0].fill, fillable[0].kind === "shape" ? FILLS.grey : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
       const grouped = ids.every((k) => item(k).group && item(k).group === one.group);
       parts.push(B(grouped ? "ungroup" : "group", icon(grouped ? "ungroup" : "group", 16), grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`));
-      parts.push(B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
+      parts.push(B("align", icon("alignObjLeft", 16), "Line up", ' aria-haspopup="menu"'), B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
     } else {
       const k = one.kind;
       if (k === "shape") parts.push(`<button type="button" class="text-btn wb-kind-btn" data-b="shapekind" aria-haspopup="menu" aria-label="Shape" data-tip="Shape">${shapeIcon(one.shape, 16)}${icon("down", 12)}</button>`);
@@ -1410,6 +1411,20 @@ export function initBoardEdit(D) {
       case "group": group(); break;
       case "ungroup": ungroup(); break;
       case "tidy": tidy(); break;
+      case "align": {
+        const n = lineUnits().length;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [which, ic, name, key] of LINE_UPS) el.append(popItem(`${icon(ic, 16)}<span>${name}</span><span class="num">${K(key)}</span>`, false, () => lineUp(which)));
+          el.append(document.createElement("hr"));
+          for (const [axis, name, key] of SPREADS) {
+            const it = popItem(`${icon(axis === "x" ? "row" : "column", 16)}<span>${name}</span><span class="num">${K(key)}</span>`, false, () => spread(axis));
+            if (n < 3) { it.disabled = true; it.title = "Select three or more to space them out"; }
+            el.append(it);
+          }
+        });
+        break;
+      }
       case "wrap": wrapInSection(); break;
       case "bold": case "italic": case "underline": setAll({ [what]: it[what] ? null : true }, cap(what)); break;
       case "dash": setAll({ dash: it.dash ? null : true }, "Dashed"); break;
@@ -1722,6 +1737,51 @@ export function initBoardEdit(D) {
     if (D.commit(ops, { label: "Put in a section" })) { setSel([id]); startEdit(id); }
   }
 
+  // Line up and space out evenly, as in a design (and FigJam, Miro): what is picked moves, a group as one, a section
+  // with what is in it, the stickers on a thing with it; connectors and locked things stay.
+  const LINE_UPS = [["left", "alignObjLeft", "Align left", "⌥A"], ["center", "alignObjCenter", "Align centres", "⌥H"], ["right", "alignObjRight", "Align right", "⌥D"],
+    ["top", "alignObjTop", "Align top", "⌥W"], ["middle", "alignObjMiddle", "Align middles", "⌥V"], ["bottom", "alignObjBottom", "Align bottom", "⌥S"]];
+  const SPREADS = [["x", "Space out across", "⇧⌥H"], ["y", "Space out down", "⇧⌥V"]];
+  function lineUnits() {
+    const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
+    const ids = [...E.sel].filter((k) => item(k) && item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
+    const by = new Map();
+    for (const k of ids) { const g = item(k).group || k; if (!by.has(g)) by.set(g, []); by.get(g).push(k); }
+    let units = [...by.values()];
+    if (units.length < 2) units = ids.map((k) => [k]);
+    return units.map((keys) => ({ keys, b: union(keys.map(boxOf).filter(Boolean)) })).filter((u) => u.b);
+  }
+  function lineUp(which) {
+    if (D.readOnly) return;
+    const units = lineUnits();
+    if (units.length < 2) { toast(E.sel.size < 2 ? "Select two or more to line them up" : "Locked ones stay where they are"); return; }
+    const u = union(units.map((x) => x.b)), ops = [], moved = [];
+    for (const { keys, b } of units) {
+      let dx = 0, dy = 0;
+      if (which === "left") dx = u.x - b.x;
+      if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
+      if (which === "right") dx = u.x + u.w - (b.x + b.w);
+      if (which === "top") dy = u.y - b.y;
+      if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
+      if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
+      if (Math.round(dx) || Math.round(dy)) { const ks = withRiders(withChildren(keys)); moved.push(...ks); ops.push(...moveOps(ks, round(dx), round(dy))); }
+    }
+    commitMoves(moved, ops, "Align");
+  }
+  function spread(axis) {
+    if (D.readOnly) return;
+    const units = lineUnits();
+    if (units.length < 3) { toast("Select three or more to space them out"); return; }
+    const ops = [], moved = [];
+    for (const { k, d } of distributeMoves(units.map((x, i) => ({ k: i, b: x.b })), axis)) {
+      if (!Math.round(d)) continue;
+      const ks = withRiders(withChildren(units[k].keys));
+      moved.push(...ks);
+      ops.push(...moveOps(ks, axis === "x" ? round(d) : 0, axis === "y" ? round(d) : 0));
+    }
+    commitMoves(moved, ops, "Space out");
+  }
+
   function tidy() {
     const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
     const ids = [...E.sel].filter((k) => item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
@@ -1846,13 +1906,42 @@ export function initBoardEdit(D) {
   }
 
   // Pictures: from the Media button, dropped on the board, or pasted.
+  // Where something a button, a drop or a paste puts in goes (board-geom.js clearSpot): the clear spot nearest `near`
+  // (else the middle of the view) in view, never on something, inside a section only whole; with no room in view,
+  // beside what is there, and the view moves only as far as it takes to show it. taken: boxes placed just now.
+  // -> its top left.
+  function clearFor(w, h, near = null, taken = []) {
+    const z = S.z, pad = 16 / z;
+    const view = { x: -S.tx / z + pad, y: -S.ty / z + pad, w: Math.max(w, stage.clientWidth / z - 2 * pad), h: Math.max(h, stage.clientHeight / z - 2 * pad) };
+    const boxes = [...taken], holders = [];
+    for (const k of D.idsOnPage()) {
+      const it = item(k), b = it && it.kind !== "connector" && boxOf(k);
+      if (b) (it.kind === "section" ? holders : boxes).push(b);
+    }
+    const at = clearSpot(boxes, w, h, near || { x: view.x + view.w / 2, y: view.y + view.h / 2 }, { view, holders });
+    if (at.out) follow({ ...at, w, h });
+    return at;
+  }
+  function follow(b) {
+    const z = S.z, m = 40, vw = stage.clientWidth, vh = stage.clientHeight, sx = b.x * z + S.tx, sy = b.y * z + S.ty;
+    const dx = sx < m ? m - sx : sx + b.w * z > vw - m ? vw - m - (sx + b.w * z) : 0;
+    const dy = sy < m ? m - sy : sy + b.h * z > vh - m ? vh - m - (sy + b.h * z) : 0;
+    if (dx || dy) D.setView(z, S.tx + dx, S.ty + dy);
+  }
+  // A few things put in together (pasted words): moved as one to a clear spot.
+  function clearAll(list, near) {
+    const u = union(list.map((it) => ({ x: it.x, y: it.y, w: it.w, h: it.h || 24 })));
+    if (!u) return list;
+    const p = clearFor(u.w, u.h, near);
+    return list.map((it) => ({ ...it, x: round(it.x + p.x - u.x), y: round(it.y + p.y - u.y) }));
+  }
+
   async function addImages(files, at = null) {
     const imgs = [...files].filter((f) => /^image\//.test(f.type));
     if (!imgs.length || D.readOnly) return false;
-    const view = { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z };
-    const c = at || view, page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
-    const ops = [], ids = [];
-    let x = c.x;
+    const page = S.pageId;      // where it was dropped, also when another page shows by the time it is in
+    const ops = [], ids = [], taken = [];
+    let near = at;
     for (const f of imgs) {
       let src;
       try { src = await D.upload(f); } catch (e) { toast(e.message, { error: true }); continue; }
@@ -1860,10 +1949,12 @@ export function initBoardEdit(D) {
       const scale = Math.min(1, 480 / Math.max(size.w, size.h));
       const w = round(size.w * scale), h = round(size.h * scale);
       const id = newId();
-      const box = { x: round(x - (imgs.length === 1 ? w / 2 : 0)), y: round(c.y - h / 2), w, h }, parent = page === S.pageId && parentAt({ x: box.x + w / 2 - 20, y: box.y + h / 2 - 12, w: 40, h: 24 });
+      const box = { ...clearFor(w, h, near, taken), w, h }, parent = page === S.pageId && parentAt({ x: box.x + w / 2 - 20, y: box.y + h / 2 - 12, w: 40, h: 24 });
+      delete box.out;
       ops.push({ op: "item.add", id, item: { kind: "image", page, ...box, src, ...(parent ? { parent } : {}) } });
       ids.push(id);
-      x += w + 24;
+      taken.push(box);
+      near = { x: box.x + w + 24 + w / 2, y: box.y + h / 2 };      // the next one beside it
     }
     if (ops.length && D.commit(ops, { label: "Picture" })) setSel(ids);
     return true;
@@ -1900,7 +1991,7 @@ export function initBoardEdit(D) {
     if (!holdsFiles(e) || e.defaultPrevented) return;
     e.preventDefault();
     if (document.querySelector("dialog[open]") || !e.dataTransfer.files.length) return;
-    dropFiles([...e.dataTransfer.files], { x: (stage.clientWidth / 2 - S.tx) / S.z, y: (stage.clientHeight / 2 - S.ty) / S.z });
+    dropFiles([...e.dataTransfer.files], null);
   });
   function dropFiles(files, at) {
     if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; }
@@ -1908,32 +1999,31 @@ export function initBoardEdit(D) {
     addImages(files, at);
     dropOthers(files.filter((f) => !/^(image|video)\//.test(f.type)), at);
   }
-  // What isn't a picture or a video is never thrown away: a CSV comes in as a table where it was let go; a Word file, a
+  // What isn't a picture or a video is never thrown away: a CSV comes in as a table, in the clear nearest where it was let go; a Word file, a
   // Markdown file, a workbook or a deck becomes a render of its own and its name, linked to it, goes where it was let go;
   // one that can't come in at all says why in one line. The board stays open.
   async function dropOthers(files, at) {
-    let y = at.y;
+    let near = at;
     for (const f of files) {
-      const spot = { x: at.x, y };
       if (/\.(csv|tsv)$/i.test(f.name) && f.size < 200000) {
         const { parseDelimited } = await import("./sheet-io.js");
         const rows = parseDelimited(await f.text(), /\.tsv$/i.test(f.name) ? "\t" : null).filter((r) => r.some((c) => String(c).trim()));
         const n = Math.max(0, ...rows.map((r) => r.length));
         if (rows.length && rows.length <= TABLE_MAX.rows && n <= TABLE_MAX.cols) {
           const cut = (t) => (t.length > TABLE_MAX.cell ? t.slice(0, TABLE_MAX.cell - 1) + "…" : t);
-          const w = Math.max(2, n) * TABLE_COL, h = rows.length * TABLE_ROW, id = newId();
-          const item = { kind: "table", page: S.pageId, x: round(spot.x - w / 2), y: round(spot.y - h / 2), w, h, rows: rows.map((r) => [...r.map((c) => cut(String(c).trim())), ...Array(Math.max(2, n) - r.length).fill("")]) };
+          const w = Math.max(2, n) * TABLE_COL, h = rows.length * TABLE_ROW, id = newId(), spot = clearFor(w, h, near);
+          const item = { kind: "table", page: S.pageId, x: spot.x, y: spot.y, w, h, rows: rows.map((r) => [...r.map((c) => cut(String(c).trim())), ...Array(Math.max(2, n) - r.length).fill("")]) };
           if (D.commit([{ op: "item.add", id, item }], { label: "Table" })) { setSel([id]); toast(`${f.name} came in as a table`); }
-          y += h + 40;
+          near = { x: spot.x + w / 2, y: spot.y + h + 40 };
           continue;
         }
       }
       const r = await keepAside(f, { where: ", linked here" });
       if (!r?.url || D.readOnly) continue;
-      const text = f.name, w = Math.max(160, Math.min(400, text.length * 9 + 24)), id = newId();
-      const link = new URL(r.url, location.origin).href, parent = parentAt({ x: spot.x - w / 2, y: spot.y - 12, w: 40, h: 24 });
-      if (D.commit([{ op: "item.add", id, item: { kind: "text", page: S.pageId, x: round(spot.x - w / 2), y: round(spot.y - 12), w, text, size: 16, link, ...(parent ? { parent } : {}) } }], { label: "Link" })) setSel([id]);
-      y += 60;
+      const text = f.name, w = Math.max(160, Math.min(400, text.length * 9 + 24)), id = newId(), spot = clearFor(w, 24, near);
+      const link = new URL(r.url, location.origin).href, parent = parentAt({ x: spot.x, y: spot.y, w: 40, h: 24 });
+      if (D.commit([{ op: "item.add", id, item: { kind: "text", page: S.pageId, x: spot.x, y: spot.y, w, text, size: 16, link, ...(parent ? { parent } : {}) } }], { label: "Link" })) setSel([id]);
+      near = { x: spot.x + w / 2, y: spot.y + 24 + 40 };
     }
   }
   document.addEventListener("paste", (e) => {
@@ -1972,8 +2062,8 @@ export function initBoardEdit(D) {
       const link = webHref(got.text);      // a web address on its own comes in as a link, as in FigJam and Miro
       add.push({ kind: "text", page: S.pageId, x: round(at.x - w / 2), y: round(at.y - 12), w, text: got.text, size: 16, ...(link ? { link } : {}) });
     }
-    const ids = add.map(() => newId());
-    const ops = add.map((item, i) => { const parent = item.kind !== "table" && parentAt({ x: item.x, y: item.y, w: 40, h: 24 }); return { op: "item.add", id: ids[i], item: parent ? { ...item, parent } : item }; });
+    const ids = add.map(() => newId()), placed = clearAll(add, at);
+    const ops = placed.map((item, i) => { const parent = item.kind !== "table" && parentAt({ x: item.x, y: item.y, w: 40, h: 24 }); return { op: "item.add", id: ids[i], item: parent ? { ...item, parent } : item }; });
     if (D.commit(ops, { label: "Paste" })) setSel(ids);
   }
 
@@ -2024,6 +2114,8 @@ export function initBoardEdit(D) {
       { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
       { label: "Send to back", icon: "sendBack", onSelect: () => reorder(false) },
       { label: "Tidy up", icon: "tidy", disabled: ids.length < 2, onSelect: tidy },
+      ...(ids.length > 1 ? [{ label: "Align left", icon: "alignObjLeft", hint: K("⌥A"), onSelect: () => lineUp("left") }, { label: "Align top", icon: "alignObjTop", hint: K("⌥W"), onSelect: () => lineUp("top") },
+        { label: "Space out across", icon: "row", hint: K("⇧⌥H"), disabled: ids.length < 3, onSelect: () => spread("x") }] : []),
       { label: "Put in a section", icon: "hash", hint: K("⌥⌘G"), disabled: !wrappable().length, onSelect: wrapInSection },
       { label: "Connect to…", icon: "connector", disabled: !ids.some((k) => joinable(item(k))), onSelect: connectTo },
       ...turnItem(ids, locked),
@@ -2072,6 +2164,9 @@ export function initBoardEdit(D) {
     if (is.has("group") || is.has("ungroup")) { e.preventDefault(); if (is.has("ungroup")) ungroup(); else group(); return; }
     if (is.has("copyLink")) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
     if (is.has("lock")) { e.preventDefault(); toggleLock(); return; }
+    const line = ["Left", "Center", "Right", "Top", "Middle", "Bottom"].find((w) => is.has("align" + w));
+    if (line && E.sel.size) { e.preventDefault(); lineUp(line.toLowerCase()); return; }
+    if ((is.has("spaceAcross") || is.has("spaceDown")) && E.sel.size) { e.preventDefault(); spread(is.has("spaceAcross") ? "x" : "y"); return; }
     if (E.sel.size && !D.readOnly && ["front", "back", "forward", "backward"].some((k) => is.has(k))) {
       e.preventDefault();
       if (is.has("front") || is.has("back")) reorder(is.has("front")); else reorderStep(is.has("forward") ? 1 : -1);
@@ -2290,7 +2385,7 @@ export function initBoardEdit(D) {
     else if (E.tray?.kind === "draw") closeTrays(false);
   }
 
-  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith, aboveKeyboard });
+  more = initBoardMore({ D, S, E, stage, marks, item, setSel, renderOverlay, mark, pop, popItem, swatchPop, closePop, newId, setAll, addPageCard, backWith, aboveKeyboard, clearFor });
 
   buildToolbar();
 

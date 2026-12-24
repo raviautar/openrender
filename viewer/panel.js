@@ -14,6 +14,7 @@ import { icon, esc, decoded, toast, placeUnder, touchOnly } from "./ui.js";
 import { TEXT_STYLES, colorPicker, toHex, linkTyped } from "./inspect.js";
 import { cssOf, valueOf, tweakSaver } from "./tweaks.js";
 import { parseStyle, styleText } from "./board-source.js";
+import { duplicateSpot, coloursOf, recolour } from "./board-edits.js";
 
 const FONTS = ["system-ui", "Inter", "Public Sans", "Helvetica Neue", "Arial", "Georgia", "Times New Roman", "ui-monospace", "Menlo"];
 const WEIGHTS = [["Thin", 100], ["Extra light", 200], ["Light", 300], ["Regular", 400], ["Medium", 500], ["Semibold", 600], ["Bold", 700], ["Extra bold", 800], ["Black", 900]];
@@ -194,7 +195,11 @@ export function initPanel(host, hooks = {}) {
     else {
       const keys = [...sel];
       if (keys.length === 1 && keys[0].startsWith("b:")) { list.classList.add("short"); renderBoard(body, keys[0].slice(2)); }
-      else if (keys.length) { const p = document.createElement("div"); p.className = "sp-empty small"; p.innerHTML = `<p>${keys.length} selected</p><p class="faint">Use the bar above the selection to style it.</p>`; body.append(p); }
+      else if (keys.length) {
+        const p = document.createElement("div"); p.className = "sp-empty small"; p.innerHTML = `<p>${keys.length} selected</p><p class="faint">Use the bar above the selection to style it.</p>`; body.append(p);
+        const boards = keys.filter((k) => k.startsWith("b:")).map((k) => k.slice(2)).filter((f) => D.canvas.boards[f]);
+        if (design && !slides && boards.length > 1) renderColours(body, boards, !!D.readOnly);
+      }
       else {
         const p = document.createElement("div");
         p.className = "sp-empty";
@@ -328,20 +333,32 @@ export function initPanel(host, hooks = {}) {
     // Size and place as fields (a phone screen is 390 × 844), with the common sizes a pick away.
     const ro = !!D.readOnly || !!b.locked;
     const set = (v, label) => D.commit([{ op: "board.update", file, set: v }], { label });
+    // A new size that would lay it over another artboard it was clear of: it goes to the nearest clear spot, in place
+    // when that is clear, else right of its row or under it (as a copy goes, duplicateSpot), and says so.
+    const resize = (v) => {
+      const u = { x: b.x, y: b.y, w: v.w ?? b.w, h: v.h ?? b.h }, page = b.page;
+      const others = Object.entries(D.canvas.boards).filter(([f, o]) => f !== file && (o.page ?? null) === (page ?? null)).map(([, o]) => o);
+      const over = (a) => others.some((o) => a.x < o.x + o.w && o.x < a.x + a.w && a.y < o.y + o.h && o.y < a.y + a.h);
+      if (!over(u) || over(b)) { set(v, "Resize"); return; }
+      const from = { ...u, x: u.x - u.w - 80 }, { dx, dy } = duplicateSpot(from, others, 80);
+      set({ ...v, x: Math.round(from.x + dx), y: Math.round(from.y + dy) }, "Resize");
+      toast("Resized, and moved to clear space so it covers no other artboard");
+    };
     const pair = (...kids) => { const p = document.createElement("div"); p.className = "sp-pair"; p.append(...kids); return p; };
     const r = (v) => Math.round(v);
     const size = `${r(b.w)}x${r(b.h)}`;
     const presets = BOARD_SIZES.some(([, v]) => v === size) ? BOARD_SIZES : [...BOARD_SIZES, [`Custom ${r(b.w)} × ${r(b.h)}`, size]];
     s.append(
       field("Name", textOut(b.title || file)),
-      field("Size", select(presets, size, (v) => { const [w, h] = v.split("x").map(Number); set({ w, h }, "Resize"); }, ro, "board-size")),
-      field("", pair(numIn(r(b.w), "W", (v) => set({ w: v }, "Resize"), ro, { min: 40 }), numIn(r(b.h), "H", (v) => set({ h: v }, "Resize"), ro, { min: 40 }))),
+      field("Size", select(presets, size, (v) => { const [w, h] = v.split("x").map(Number); resize({ w, h }); }, ro, "board-size")),
+      field("", pair(numIn(r(b.w), "W", (v) => resize({ w: v }), ro, { min: 40 }), numIn(r(b.h), "H", (v) => resize({ h: v }), ro, { min: 40 }))),
       field("Position", pair(numIn(r(b.x), "X", (v) => set({ x: v }, "Move"), ro), numIn(r(b.y), "Y", (v) => set({ y: v }, "Move"), ro))),
     );
     const p = document.createElement("p");
     p.className = "sp-hint";
     p.textContent = `${touchOnly() ? "Double-tap" : "Double-click"} inside the artboard to select one of its elements.`;
     s.append(p);
+    if (!slides) renderColours(body, [file], ro);
     if (hooks.exportBoard) {
       const ex = section(body, "Export");
       const x = document.createElement("button");
@@ -351,6 +368,28 @@ export function initPanel(host, hooks = {}) {
       x.addEventListener("click", () => hooks.exportBoard(file));
       ex.append(x);
     }
+  }
+
+  // Colours: what the artboards picked are painted with, most used first; one changed here changes everywhere it is
+  // used in them (Figma's selection colours), each artboard one step.
+  function renderColours(body, files, ro) {
+    const s = section(body, files.length > 1 ? `Colours in these ${files.length}` : "Colours");
+    const hint = document.createElement("p");
+    hint.className = "sp-hint";
+    hint.textContent = "Reading…";
+    s.append(hint);
+    Promise.all(files.map((f) => D.boardText(f).then((t) => t, () => null))).then((texts) => {
+      if (!s.isConnected) return;
+      const all = new Map();
+      for (const t of texts) if (t) for (const c of coloursOf(t)) { const k = toHex(c.colour) || c.colour.toLowerCase(), o = all.get(k); if (o) o.n += c.n; else all.set(k, { ...c }); }
+      const list = [...all.values()].sort((a, b) => b.n - a.n).slice(0, 10);
+      if (!list.length) { hint.textContent = "No colours of their own yet."; return; }
+      hint.remove();
+      for (const c of list) s.append(field(`${c.n}×`, colorIn(c.colour, async (to) => {
+        await inside.commitEditsMany(files.map((f) => [f, (text) => recolour(text, c.colour, to)]), "Change colour");
+        render();
+      }, ro)));
+    });
   }
 
   // ---------- an element selected inside a board

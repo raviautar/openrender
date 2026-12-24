@@ -594,18 +594,33 @@ export function initInspect(D, { readOnly = false } = {}) {
     return w ? `${n.role} "${w.length > 40 ? w.slice(0, 39) + "…" : w}"` : `${n.role} <${n.tag}>`;
   }
 
+  // Where a link goes: another artboard (Play goes there when it is clicked, as a prototype's link in Figma) or an
+  // address. Words that are no link yet become one as a whole (E.linkWords); a box or a picture goes inside one, so all
+  // of it takes the click (E.linkWhole).
   function linkPop(anchor) {
+    if (!I.src) { toast("A script made this element: ask your agent to change it"); return; }
+    const file = I.file, src = I.src, isA = I.info.tag === "a", words = !isA && textual() && !!I.node?.words;
+    const go = (to, label = "Link") => {
+      closePop();
+      if (isA) return commit({ attrs: { href: to } }, label);
+      const plain = { plain: /^#play-/.test(to || "") };      // a link to an artboard keeps the look (a prototype's)
+      return commitEdits(file, (text) => (words ? E.linkWords(text, src, to || "", plain) : E.linkWhole(text, src, to || "", plain)), to ? label : "Remove link");
+    };
     pop(anchor, (el) => {
-      el.classList.add("form");
-      if (I.info.tag !== "a") {
-        el.innerHTML = `<p class="pop-note">Select a link to set where it goes.</p>`;
-        return;
+      el.classList.add("form", "list");
+      const now = I.info.attrs?.href || "", boards = Object.entries(D.canvas.boards).filter(([f, b]) => f !== file && b.page === D.canvas.boards[file]?.page);
+      if (boards.length) {
+        const note = document.createElement("p");
+        note.className = "pop-note";
+        note.textContent = "Goes to, when played";
+        el.append(note);
+        for (const [f, b] of boards) el.append(popItem(`${icon("frame", 15)} ${esc(b.title || f.replace(/\.dc\.html$/, ""))}`, now === `#play-${f}`, () => go(`#play-${f}`, "Link to artboard")));
       }
-      el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;
+      el.insertAdjacentHTML("beforeend", `<label class="pop-field"><span>${boards.length ? "Or an address" : "Destination"}</span><input type="url" placeholder="https://…" value="${esc(/^#play-/.test(now) ? "" : now)}"></label>`);
       const input = el.querySelector("input");
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") { const to = linkTyped(input.value); if (to === false) return; closePop(); commit({ attrs: { href: to } }, "Link"); }
+        if (e.key === "Enter") { const to = linkTyped(input.value); if (to === false) return; go(to); }
         if (e.key === "Escape") closePop();
       });
     });
@@ -681,8 +696,20 @@ export function initInspect(D, { readOnly = false } = {}) {
   function step(file, undo, redo) {
     return {
       undo: () => replay(file, undo), redo: () => replay(file, redo), data: { board: file, undo, redo },
-      join: (prev) => prev.data?.board === file ? step(file, undo.concat(prev.data.undo), prev.data.redo.concat(redo)) : null,
+      join: (prev) => prev.data?.board === file && !prev.data.also ? step(file, undo.concat(prev.data.undo), prev.data.redo.concat(redo)) : null,
     };
+  }
+  // One step over several artboards (a colour changed in all of them): undo and redo go to each. parts: [{board,
+  // undo, redo}]. Refused only when every artboard refused it; kept when one has to be done again.
+  function stepMany(parts) {
+    if (parts.length === 1) return step(parts[0].board, parts[0].undo, parts[0].redo);
+    const run = async (k) => {
+      const out = [];
+      for (const q of parts) out.push(await replay(q.board, q[k]));
+      return out.includes("kept") ? "kept" : out.every((r) => r === false) ? false : true;
+    };
+    const [first, ...also] = parts;
+    return { undo: () => run("undo"), redo: () => run("redo"), data: { board: first.board, undo: first.undo, redo: first.redo, also } };
   }
 
   // Show it, write it, and put it on the undo list. With a table's row or column selected, it goes to every
@@ -694,12 +721,25 @@ export function initInspect(D, { readOnly = false } = {}) {
   async function settled() { while (inflight.size) await Promise.allSettled([...inflight]); }
   function commit(...a) { return track(commitNow(...a)); }
   function commitEdits(...a) { return track(commitEditsNow(...a)); }
+  // The same edit on several artboards, as one undo step: list [[file, build]]. The artboards it couldn't write
+  // are left as they were.
+  function commitEditsMany(list, label = "Edit") {
+    return track((async () => {
+      const parts = [];
+      for (const [file, build] of list) {
+        const res = await commitEditsNow(file, build, label, { record: false });
+        if (res && !res.same) parts.push({ board: file, undo: res.before, redo: res.checked });
+      }
+      if (parts.length) D.record(stepMany(parts), label);
+      return parts.length;
+    })());
+  }
 
   async function commitNow(patch, label = "Edit", { lockToggle = false, merge = null } = {}) {
     if (!I.active || refuse()) return false;
     if (I.node?.locked && !lockToggle) { toast("Locked: unlock it to change it"); return false; }
     const file = I.file, run = I.run;
-    const many = more?.targets?.() || null;
+    const many = more?.targets?.(patch) || null;
     const targets = many?.length ? many : [{ run, src: I.src, tag: I.info.tag }];
     const edits = targets.map((t) => ({ path: t.src, tag: t.tag, ...patch }));
     let info = null;
@@ -724,7 +764,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // Edits to the tree (board-edits.js): written, shown on the live board, one undo step, and the element they say
   // selected afterwards. build: edits, {edits, select}, or text -> either (made again on the file as it is when
   // it is written).
-  async function commitEditsNow(file, build, label = "Edit", { edit = false } = {}) {
+  async function commitEditsNow(file, build, label = "Edit", { edit = false, record: keep = true } = {}) {
     if (readOnly) { toast("Read-only. Duplicate to edit."); return null; }
     if (D.canvas.boards[file]?.locked) { toast("Locked: unlock the artboard to change it"); return null; }
     // It shows once it is saved, so it isn't taken twice while an edit before it waits for the server.
@@ -732,7 +772,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     const res = await write(file, build);
     if (!res) { D.reloadFrame(file); return null; }
     if (res.same) return res;
-    record(file, res.before, res.checked, label);
+    if (keep) record(file, res.before, res.checked, label);
     const live = await liveApply(file, res.edits);
     if (res.select === null) exit();
     else if (res.select) {
@@ -1121,6 +1161,7 @@ export function initInspect(D, { readOnly = false } = {}) {
   // An undo step kept over a reload (design.js keeps the list): its undo and redo again, while the board is still
   // as this page left it.
   function restore(data) {
+    if (data.also) { const { undo, redo } = stepMany([{ board: data.board, undo: data.undo, redo: data.redo }, ...data.also]); return { undo, redo }; }
     return { undo: () => replay(data.board, data.undo), redo: () => replay(data.board, data.redo) };
   }
 
@@ -1145,7 +1186,7 @@ export function initInspect(D, { readOnly = false } = {}) {
     level, enterFirst, into, levelUp, tell, comment,
     menuHere: () => more.menuHere(),
     order: (d) => more.step(d),
-    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, layers, describe, setTweaks, restore, settled,
+    enter, click, select, exit, escape, editText, editAt, takeKey, ask, preview, commit, commitEdits, commitEditsMany, layers, describe, setTweaks, restore, settled,
     hashOf: (file) => hashes.get(file) || null,
     // Pointer down on the board while inside it: drag the element selected, or pick another (inspect-more.js).
     down: (e, file, w) => more.down(e, file, w),
@@ -1226,6 +1267,12 @@ export function initInspect(D, { readOnly = false } = {}) {
       draw();
       emit();
       return top.length;
+    },
+    // Whether w (a point of the design) is on what is picked in file.
+    isOn(file, w) {
+      if (!I.active || I.file !== file || I.editing || !I.info?.rect) return false;
+      const b = D.canvas.boards[file], x = w.x - b.x, y = w.y - b.y, inR = (r) => !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      return inR(I.info.rect) || (I.also || []).some((o) => inR(o.rect));
     },
     // Shift-click: the thing there added to what is picked, or taken out when it is picked already (the one beside the
     // selected one, in the same parent: a slide's picture, not the bullet inside a group). -> true when it took the click.

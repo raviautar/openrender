@@ -63,7 +63,19 @@ export function initKeyboard(host) {
     if (bar && el.matches("button")) rove(bar, el);
     last = el;
   });
-  document.addEventListener("pointerdown", () => { keyed = false; document.body.classList.remove("by-keys"); }, true);
+  document.addEventListener("pointerdown", () => { keyed = false; document.body.classList.remove("by-keys"); stage.removeAttribute("data-ring"); keyFrom = null; }, true);
+  // The stage's ring says where Tab or F6 landed: it shows when a key brings the focus to the stage from somewhere
+  // else, and goes once a key is pressed on the stage (Tab there goes from sticky to sticky, the focus staying or
+  // coming back), so nobody who only works the canvas sees a blue edge.
+  let keyFrom = null;
+  (document.defaultView || document).addEventListener("keydown", () => {
+    keyFrom = document.activeElement;
+    if (keyFrom === stage) stage.removeAttribute("data-ring");
+  }, true);
+  stage.addEventListener("focusin", (e) => {
+    if (e.target === stage && document.body.classList.contains("by-keys") && keyFrom && !stage.contains(keyFrom) && !stage.contains(e.relatedTarget)) stage.setAttribute("data-ring", "");
+  });
+  stage.addEventListener("focusout", (e) => { if (e.target === stage) stage.removeAttribute("data-ring"); });
 
   function enterArea(i) {
     const list = controls(i), was = been.get(i);

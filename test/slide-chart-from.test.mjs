@@ -5,6 +5,7 @@
 
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { startServer } from "./helpers.mjs";
 import { makeTools, ToolError } from "../mcp/tools.mjs";
 import { HOW } from "../mcp/how.mjs";
@@ -36,10 +37,13 @@ async function sheet() {
   return s.id;
 }
 
-test("the deck's how tells an agent how to make a chart, from numbers or from a sheet", () => {
+// The deck's how says the chart tag and points to the slides skill for numbers that follow a sheet.
+const SKILL = fs.readFileSync(new URL("../skills/slides/SKILL.md", import.meta.url), "utf8");
+test("the deck's how tells an agent how to make a chart, and the slides skill how from a sheet", () => {
   assert.match(HOW.slides, /data-oa-chart/);
-  assert.match(HOW.slides, /"from": \{"sheet"/);
-  assert.match(HOW.slides, /PowerPoint gets a real chart/);
+  assert.match(HOW.slides, /a real chart in PowerPoint/);
+  assert.match(HOW.slides, /Numbers that follow a sheet \(from, data-oa-from\): the slides skill/);
+  assert.match(SKILL, /"from": \{"sheet"/);
 });
 
 test("an empty chart tag an agent writes is drawn with its numbers, and the slide reads as a chart", async () => {
@@ -117,9 +121,9 @@ test("list_comments gives the words a slide comment was put on", async () => {
 
 import { fillFigures, staleFigures, setFigure, numberIn } from "../viewer/sheet-figures.js";
 
-test("the deck's how tells an agent how to tie a number to a cell or a sum", () => {
-  assert.match(HOW.slides, /data-oa-from='\{"sheet": "<its id>", "cell": "E11"\}'/);
-  assert.match(HOW.slides, /"sum": "B2:B11"/);
+test("the slides skill tells an agent how to tie a number to a cell or a sum", () => {
+  assert.match(SKILL, /data-oa-from='\{"sheet": "<its id>", "cell": "E11"\}'/);
+  assert.match(SKILL, /"sum": "B2:B11"/);
 });
 
 test("a number from a sheet's cell, and a sum in a sentence: filled when written; get_deck says when the sheet differs; written empty again it takes the new one", async () => {

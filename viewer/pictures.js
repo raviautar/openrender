@@ -9,6 +9,9 @@ import { icon, toast } from "./ui.js";
 import { serverInfo } from "./share.js";
 import { insertAt, topParent } from "./board-edits.js";
 import { randomId } from "./canvas-ops.js";
+import { keepAside } from "./design-files.js";
+import { isPictureFile } from "./import-kinds.js";
+import { clearSpot } from "./board-geom.js";
 
 export const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif,.png,.jpg,.jpeg,.gif,.webp,.svg,.avif";
 const MAX = 20 << 20, MAX_HOSTED = 4 << 20;     // the hosted site takes requests of 4.5 MB at most
@@ -72,7 +75,7 @@ async function asJpeg(img, max) {
 }
 
 // D: the design page's api (design.js). boardAt(w): the artboard at a point that takes things, or null (edit.js).
-export function initPictures(D, { boardAt, select }) {
+export function initPictures(D, { boardAt, select, boxes = () => [] }) {
   const label = (n) => (n === 1 ? "Add picture" : `Add ${n} pictures`);
 
   // A file made ready and stored: {src, w, h, alt}. Throws a plain message.
@@ -123,6 +126,13 @@ export function initPictures(D, { boardAt, select }) {
   async function add(files, at = null) {
     if (D.readOnly) { toast("Read-only. Duplicate to edit."); return; }
     const file = target(at), page = D.pageId;
+    // One picture let go on a picture in an artboard takes its place, as Replace picture and as on a deck.
+    const on = file && at && files.length === 1 && D.canvas.boards[file];
+    if (on && D.inside?.ask) {
+      const run = await D.inside.ask(file, "hit", { x: at.x - on.x, y: at.y - on.y }).catch(() => null);
+      const info = run && (await D.inside.ask(file, "info", { path: run }).catch(() => null));
+      if (info?.tag === "img" && (await D.inside.take(file, run))) return void replace(files, null);
+    }
     const pics = await storeAll(files);
     if (!pics.length) return;
     const b = file && D.canvas.boards[file];
@@ -142,15 +152,27 @@ export function initPictures(D, { boardAt, select }) {
       if (res && (!D.inside.active || !seen)) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
       return;
     }
-    const mid = at || middle(), r = D.stage.getBoundingClientRect(), most = Math.min(800, Math.max(200, (r.width * 0.6) / D.z));
-    const sizes = pics.map((p) => fitInto(p, most, most));
-    let x = mid.x - (sizes.reduce((n, s) => n + s.w, 0) + 24 * (sizes.length - 1)) / 2;
-    const ops = pics.map((p, i) => {
-      const s = sizes[i], note = { kind: "image", page, x: Math.round(x), y: Math.round(mid.y - s.h / 2), ...s, src: p.src, ...(p.alt ? { alt: p.alt } : {}) };
-      x += s.w + 24;
+    // On the design between the artboards: the clear spot nearest where it was let go (else the middle of the view), on
+    // no artboard or note; with no room in view, beside what is there, and the view moves only as far as needed.
+    const r = D.stage.getBoundingClientRect(), most = Math.min(800, Math.max(200, (r.width * 0.6) / D.z));
+    const tl = D.toWorld(r.left + 16, r.top + 16), br = D.toWorld(r.right - 16, r.bottom - 16), view = { x: tl.x, y: tl.y, w: br.x - tl.x, h: br.y - tl.y };
+    const taken = boxes(), placed = [];
+    let near = at || middle();
+    const ops = pics.map((p) => {
+      const s = fitInto(p, most, most), spot = clearSpot(taken, s.w, s.h, near, { view: { ...view, w: Math.max(view.w, s.w), h: Math.max(view.h, s.h) } });
+      const note = { kind: "image", page, x: spot.x, y: spot.y, ...s, src: p.src, ...(p.alt ? { alt: p.alt } : {}) };
+      taken.push({ x: spot.x, y: spot.y, ...s });
+      placed.push({ x: spot.x, y: spot.y, ...s });
+      near = { x: spot.x + s.w + 24 + s.w / 2, y: spot.y + s.h / 2 };
       return { op: "note.add", id: "n" + randomId(), note };
     });
     await D.commit(ops, { label: label(pics.length) });
+    // Out of sight: the view goes as far as it takes to show them.
+    const u = placed.reduce((a, b) => (a ? { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), r: Math.max(a.r, b.x + b.w), b: Math.max(a.b, b.y + b.h) } : { x: b.x, y: b.y, r: b.x + b.w, b: b.y + b.h }), null);
+    if (u && D.pageId === page && (u.x < view.x || u.y < view.y || u.r > view.x + view.w || u.b > view.y + view.h)) {
+      const v = D.S, dx = u.x < view.x ? view.x - u.x : u.r > view.x + view.w ? view.x + view.w - u.r : 0, dy = u.y < view.y ? view.y - u.y : u.b > view.y + view.h ? view.y + view.h - u.b : 0;
+      D.setView(v.z, v.tx + dx * v.z, v.ty + dy * v.z);
+    }
     if (D.pageId === page) select(ops.map((o) => "n:" + o.id));
   }
 
@@ -202,9 +224,9 @@ export function initPictures(D, { boardAt, select }) {
   document.addEventListener("dragover", (e) => {
     if (e.defaultPrevented || !holds(e)) return;
     e.preventDefault();                 // a file dropped beside the design must not replace the page
-    const fine = onStage(e) && !D.readOnly;
+    const fine = !old() && !D.readOnly && !document.querySelector("dialog[open]");      // (over the bars too: see drop)
     e.dataTransfer.dropEffect = fine ? "copy" : "none";
-    if (fine) showMark(e); else unmark();
+    if (fine && onStage(e)) showMark(e); else unmark();
   });
   document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) unmark(); });
   document.addEventListener("dragend", unmark);
@@ -212,8 +234,13 @@ export function initPictures(D, { boardAt, select }) {
     unmark();
     if (e.defaultPrevented || !holds(e)) return;
     e.preventDefault();
-    if (!onStage(e) || !e.dataTransfer.files.length) return;
-    add([...e.dataTransfer.files], D.toWorld(e.clientX, e.clientY));
+    if (old() || !e.dataTransfer.files.length || document.querySelector("dialog[open]")) return;
+    // Over the bars: as if let go in the middle (the artboard selected, else the view). What isn't a picture is never
+    // thrown away: a Word file, a workbook or a deck becomes a render of its own, and one that can't come in says why.
+    const files = [...e.dataTransfer.files], isPic = (f) => /^image\//.test(f.type) || isPictureFile(f);
+    const pics = files.filter(isPic);
+    if (pics.length) add(pics, onStage(e) ? D.toWorld(e.clientX, e.clientY) : null);
+    (async () => { for (const f of files.filter((f) => !isPic(f))) await keepAside(f); })();
   });
 
   // ---------- pasted

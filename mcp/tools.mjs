@@ -466,11 +466,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     return files.filter((f) => pageOf(c, c.boards[f]) === pageId).map((f) => ({ file: f, b: c.boards[f] }));
   }
 
-  // 80 px right of the right-most board on the page, level with the last board added.
+  // 80 px right of the right-most board or note on the page (on none of them), level with the last board added.
   function freeSpot(c, pageId) {
     const on = boardsOn(c, pageId).filter(({ b }) => isNum(b.x) && isNum(b.y) && isNum(b.w));
     if (!on.length) return { x: 0, y: 0 };
-    const right = Math.max(...on.map(({ b }) => b.x + b.w));
+    const notes = Object.values(c.notes || {}).filter((n) => n && isNum(n.x) && pageOf(c, n) === pageId).map((n) => Math.max(n.x + (isNum(n.w) ? n.w : 0), isNum(n.x2) ? n.x2 : -Infinity));
+    const right = Math.max(...on.map(({ b }) => b.x + b.w), ...notes);
     return { x: right + BOARD_GAP, y: on[on.length - 1].b.y };
   }
 

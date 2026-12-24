@@ -510,6 +510,13 @@ export function initEdit(D) {
     // Inside a board (inspect.js): a press on the element selected drags it; on another of the same board's
     // elements, picks that one.
     if (D.inside?.active) {
+      // ⇧ in the artboard being worked in (as in Figma): on what is picked, a drag moves it in a straight line; on
+      // another of its things, it is added to what is picked, or taken out.
+      const st = D.inside.state;
+      if (hit?.content && e.shiftKey && st?.file === hit.content && !st.editing) {
+        if (D.inside.isOn(hit.content, w)) { if (D.inside.down(e, hit.content, w)) return; }
+        else { D.inside.togglePick(hit.content, w); return; }
+      }
       if (hit?.content && !e.shiftKey && D.inside.down(e, hit.content, w)) return;
       D.inside.exit();
     }
@@ -2330,7 +2337,7 @@ export function initEdit(D) {
     stage.classList.toggle("hand", t === "hand");
   }
 
-  D.pictures = D.exporting ? null : initPictures(D, { boardAt, select: setSel });
+  D.pictures = D.exporting ? null : initPictures(D, { boardAt, select: setSel, boxes: () => allKeysOnPage().filter((k) => !/^(line|arrow)$/.test(itemOf(k)?.kind || "")).map(boundsOf).filter(Boolean) });
   buildToolbar();
 
   return {

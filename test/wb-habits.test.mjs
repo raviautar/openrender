@@ -221,3 +221,50 @@ test("a section being named isn't lifted over what it holds", () => {
   assert.match(css, /\.wb-item\.editing:not\(\.wb-section\) \{ z-index: 400000 !important; \}/);
   assert.doesNotMatch(css, /\.wb-item\.editing \{ z-index/);
 });
+
+test("several picked line up and space out evenly, as in a design: ⌥A, ⇧⌥H, the bar's Line up; each one undo", async () => {
+  none();
+  click(1010, 10);
+  click(1130, 130, { shiftKey: true });
+  assert.deepEqual(or.selection.sort(), ["c", "d"]);
+  press("a", { code: "KeyA", altKey: true });
+  await until(() => it().d.x === 1000);
+  assert.deepEqual([it().c.x, it().c.y, it().d.y], [1000, 0, 40], "only across");
+  await undo();
+  await until(() => it().d.x === 1040);
+  click(290, 150, { shiftKey: true });
+  assert.equal(or.selection.length, 3);
+  press("h", { code: "KeyH", altKey: true, shiftKey: true });
+  await until(() => it().c.x === 620);
+  assert.deepEqual([it().b.x, it().d.x, it().c.y], [200, 1040, 0], "the first and the last stay, the gaps are equal");
+  await undo();
+  await until(() => it().c.x === 1000);
+  const btn = document.querySelector('[data-b="align"]');
+  assert.ok(btn, "Line up on the bar of several");
+  btn.click();
+  const top = [...document.querySelectorAll(".pop button")].find((b) => /Align top/.test(b.textContent));
+  top.click();
+  await until(() => it().d.y === 0 && it().b.y === 0);
+  await undo();
+  await until(() => it().d.y === 40);
+});
+
+test("what a drop puts in lands in the clear nearest where it was let go, never on a sticky", async () => {
+  none();
+  const clear = (k) => Object.entries(it()).filter(([o, x]) => o !== k && x.page === "p1" && !["connector", "section"].includes(x.kind)).every(([, o]) => {
+    const n = it()[k], h = n.h || 24;
+    return n.x >= o.x + o.w || o.x >= n.x + n.w || n.y >= o.y + o.h || o.y >= n.y + h;
+  });
+  let was = Object.keys(it());
+  fire(stage, "drop", { ...at(1050, 50), dataTransfer: { types: ["Files"], files: [new File(["a,b\n1,2\n"], "two.csv", { type: "text/csv" })], items: [] } });
+  await until(() => added(was).length === 1);
+  const t = added(was)[0];
+  assert.ok(clear(t), `the table is on nothing: ${JSON.stringify(it()[t])}`);
+  assert.ok(Math.hypot(it()[t].x - 1000, it()[t].y) < 400, "and near where it was let go");
+  was = Object.keys(it());
+  fire(stage, "drop", { ...at(1050, 50), dataTransfer: { types: ["Files"], files: [new File([new Uint8Array([137, 80, 78, 71])], "seed.png", { type: "image/png" })], items: [] } });
+  await until(() => added(was).length === 1);
+  assert.ok(clear(added(was)[0]), "the picture too, and on the table neither");
+  await undo(2);
+  await until(() => Object.keys(it()).length === was.length - 1);
+});

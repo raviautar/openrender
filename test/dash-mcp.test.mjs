@@ -90,7 +90,8 @@ test("upload, write datasets and the page in one batch, then query a source with
   const q = await C.ok("query_source", { id, dataset: "rides", limit: 2 });
   assert.equal(q.status, "ok");
   assert.equal(q.rows, 3);
-  assert.deepEqual(q.first, [{ sport: "Run", km: "10" }, { sport: "Ride", km: "40" }]);
+  // each row a list in its columns' order: a row a line, not a line per field
+  assert.deepEqual([q.columns, q.first], [["sport", "km"], [["Run", "10"], ["Ride", "40"]]]);
   const refused = await C.ok("query_source", { id, dataset: "live", params: { sport: "Golf" } });
   assert.equal(refused.status, "error");
   assert.match(refused.message, /refused: sport: "Golf" is not one of/);

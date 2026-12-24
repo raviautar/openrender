@@ -141,7 +141,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 }
 /* Its ring is inside it and over what is on it, and shows for someone who got there with Tab or F6. */
 #stage:focus-visible { box-shadow: none; }
-.by-keys #stage:focus-visible::after {
+.by-keys #stage[data-ring]:focus-visible::after {
   content: ""; position: absolute; inset: 0; z-index: 30; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none;
 }
 #stage.hand { cursor: grab; }

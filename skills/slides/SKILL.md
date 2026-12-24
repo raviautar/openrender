@@ -54,6 +54,10 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 
 A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is column or bar (both stand up), bar across, stacked, line, area, pie or scatter. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`. A person makes one by hand with Chart under the slide, and changes it with Edit chart (or a double-click); theirs also has `title` and `rows`, the cells as they typed them. When you draw it again, update `rows` too or leave them out; the editor shows the numbers when the cells no longer match.
 
+Numbers that follow a sheet: `"from": {"sheet": "<its id>", "range": "A1:A11, E1:E11"}` in place of labels and series (first row: the names, first column: the labels); when the sheet changes, get_deck says which charts it no longer matches, and the same empty tag draws one again.
+
+A number from a sheet, alone or in a sentence: an element with only it, written empty, <p class="t-display" data-oa-from='{"sheet": "<its id>", "cell": "E11"}'></p> or <span data-oa-from='{"sheet": "<its id>", "sum": "B2:B11"}'></span>; it gets the sheet's number, and get_deck says when the sheet says otherwise (an empty one takes the new number). Once filled or drawn, data-oa-from and data-oa-chart also hold the tab and when the sheet was read, so the cells are followed when rows, columns or tabs move: keep them as they are when you empty one.
+
 ## From a PowerPoint file
 
 `import_file {path, title?}` (or `openrender import <file.pptx>`) makes a deck from a .pptx on this computer: ordinary slides, placed as they were, with words, styles, bullets, pictures, shapes, tables, notes, sections, skipped slides, links and transitions. On the hosted site the user imports it: New, Import a PowerPoint.
