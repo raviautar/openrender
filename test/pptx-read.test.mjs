@@ -291,3 +291,11 @@ test("for agents: import_deck and openrender import say what came and what diffe
   assert.equal(await new Promise((r) => p.on("close", r)), 0);
   assert.match(out, /^Made the deck "From a shell" \(\w+\): 7 slides\n/);
 });
+
+test("words in a box that doesn't wrap stay on one line, also in a font wider than the file's (Basic fonts out and in again)", () => {
+  const p = `<a:p><a:r><a:rPr lang="en-US"><a:latin typeface="Arial"/></a:rPr><a:t>Sign up for the open day</a:t></a:r></a:p>`;
+  const nowrap = body(one([box(p).replace("<a:bodyPr/>", '<a:bodyPr wrap="none"/>')]));
+  assert.match(nowrap, /white-space: ?nowrap/);
+  const wraps = body(one([box(p)]));
+  assert.doesNotMatch(wraps, /white-space: ?nowrap/);
+});
