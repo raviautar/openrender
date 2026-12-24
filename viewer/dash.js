@@ -688,7 +688,14 @@ export async function startDash(A, ctx = {}) {
         for (const id of f.wanted) if (!same(old.datasets?.[id], now.datasets?.[id])) deliver(f, id, { force: true });
       }
       if (S.frame && (now.seq || 0) > S.frame.seq) { noteSeq(now.seq); checking(S.frame.seq); post(S.frame, { t: "report" }); }
-    } else if (!S.versionFrame) redraw();
+    } else if (!S.versionFrame) {
+      // Undo and Redo of the pencil's words stay: each is refused, and said, when the page itself changed since (its
+      // base), and goes when somebody wrote something else.
+      const steps = [S.undo, S.redo];
+      redraw();
+      [S.undo, S.redo] = steps;
+      showUndo();
+    }
     if (!same(old.look, now.look)) sendLook();
     renderSub();
     refreshPanel("docs");

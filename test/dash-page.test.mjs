@@ -204,6 +204,28 @@ test("Undo never puts back a page from before an agent's write", async () => {
   assert.match(await d.stored(), /By the agent\./);
 });
 
+test("Undo and Redo after an agent wrote: they go on when it wrote another file, and say so when it changed the page", async () => {
+  const d = await board([html(WORDS)]);
+  const p = await openPage(d);
+  await p.pencil();
+  await p.type("#p", "Mine."); await p.saved();
+  await p.page.history.undo();
+  await until(async () => !/Mine\./.test(await d.stored()), "undone");
+  await d.write([{ op: "set", path: "files/notes.js", data: { text: "// the agent's\n" } }]);
+  await until(() => p.st.frame?.ready && !p.st.next && (p.st.docs.files?.["notes.js"] || "").includes("agent"), "the agent's file heard of");
+  await p.settled();
+  assert.equal(p.page.history.canRedo, true, "another file written: Redo is still there");
+  await p.page.history.redo();
+  await until(async () => /Mine\./.test(await d.stored()), "Redo puts the words back");
+  await p.settled();
+  await d.write([html((await d.stored()).replace("Second words.", "By the agent."))]);
+  await until(() => p.text("#q") === "By the agent.", "the agent's words on the page");
+  await p.page.history.undo();
+  await until(() => p.toasts().some((t) => /Couldn't undo it: the page changed since/.test(t)), "a refused Undo says so");
+  assert.match(await d.stored(), /By the agent\./);
+  assert.match(await d.stored(), /Mine\./);
+});
+
 test("a save refused and the read after it failing: later edits still save", async () => {
   const d = await board([html(WORDS)]);
   const p = await openPage(d, { live: false });
