@@ -2277,7 +2277,7 @@ export async function startDash(A, ctx = {}) {
         { label: "Redo", hint: K("⇧⌘Z"), disabled: !S.redo.length, onSelect: () => redoPencil() },
       ] }]),
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => Hh.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => Hh.duplicate() },
       ...(Hh.turnItems?.({ info: Hh.info, before: pencilSaved, params: () => S.setVals }) || []),
       { label: toolbarHidden() ? "Show bottom toolbar" : "Hide bottom toolbar", icon: "eyeOff", hint: K("⌥⌘."), onSelect: () => toggleToolbar() },

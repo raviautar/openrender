@@ -1219,7 +1219,7 @@ export function createMenus(X) {
       ] },
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      { label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() },
+      { label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }, ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       // at any time, not only while the sheet is empty: a CSV comes in as a new tab, an Excel file adds its tabs
       { label: "Import Excel or CSV…", iconHtml: si("excel"), disabled: G.readOnly, onSelect: () => X.side.importFile("any") },

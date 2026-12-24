@@ -852,7 +852,7 @@ export async function startMotion(A, ctx = {}) {
       ...(ro() ? [] : [{ label: "Edit", icon: "undo", items: [{ label: "Undo", hint: K("⌘Z"), disabled: !sync.canUndo, onSelect: undo }, { label: "Redo", hint: K("⇧⌘Z"), disabled: !sync.canRedo, onSelect: redo }, { label: "Find", hint: K("⌘F"), onSelect: () => H.find() }] }]),
       { label: "Full screen", icon: "fullscreen", hint: "F", onSelect: () => full(true) }, "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },

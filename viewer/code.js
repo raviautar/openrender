@@ -947,7 +947,7 @@ export async function startCode(A, ctx = {}) {
       ...(S.c.external?.length ? [{ label: "Loads from the web", icon: "globe", items: [{ head: "Needs a connection to" }, ...S.c.external.map((h) => ({ label: h, onSelect: () => {} }))] }] : []),
       ...(kind() === "code" ? [] : [{ label: "Reload", icon: "refresh", onSelect: () => setView("preview").then(() => run({ again: true })) }, { label: "Full screen", icon: "fullscreen", hint: K("⇧⌘F"), onSelect: () => fullScreen(true) }]), "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => $("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Details", icon: "layers", items: detailsItems(A, {
         pins: { hidden: () => body.classList.contains("hide-pins"), set: (v) => body.classList.toggle("hide-pins", v) },

@@ -3,13 +3,14 @@
 // and /?archive the archive. What shows and in what order is in home-view.js.
 
 import {
-  api, onEvents, icon, typeMark, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
+  api, onEvents, icon, inkOf, markOf, esc, relTime, openMenu, closeMenu, confirmDialog, toast, TYPES, TILE_ORDER, MENU_ORDER, oneOf, newItems, codeItems,
   themeMenuItems, getTheme, store, promptDialog, say,
 } from "./ui.js";
 import { SORTS, WITHIN, PLAIN, readShow, isFiltered, passes, since, sorted, inPlace, folderTree, under, describe } from "./home-view.js";
 import { importItems, dropToImport } from "./design-files.js";
 import { systemItem } from "./ds-choose.js";
 import { groupsOf, togetherUrl } from "./together.js";
+import { ownIcon } from "./render-icon.js";
 import { markText, hitHtml, createAsker } from "./hits.js";
 import { bindPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
@@ -207,7 +208,7 @@ function renderSidebar() {
 }
 
 function sideLink(a) {
-  return `<li><a href="${esc(a.url)}" title="${esc(a.title)}"><span class="type-ink" data-type="${esc(a.type)}">${icon(a.type, 16)}</span><span>${esc(a.title)}</span></a></li>`;
+  return `<li><a href="${esc(a.url)}" title="${esc(a.title)}">${inkOf(a, 16)}<span>${esc(a.title)}</span></a></li>`;
 }
 
 function renderResults() {
@@ -346,7 +347,7 @@ function card(a) {
   draggable(el, a);
   el.innerHTML = `${pickBox(a)}<a class="card-link" href="${esc(a.url)}">
       <div class="thumb" aria-hidden="true">${thumb(a)}</div>
-      <span class="card-title">${esc(a.title)}</span>
+      <span class="card-title">${ownIcon(a) ? `${inkOf(a, 15)} ` : ""}${esc(a.title)}</span>
       <span class="card-meta"><span class="meta-text"${where ? ` title="In the folder “${esc(where)}”"` : ""}>${esc([oneOf(a), where, whenOf(a)].filter(Boolean).join(" · "))}</span><span class="flags">${flags(a)}</span></span>
     </a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
@@ -363,7 +364,7 @@ function row(a) {
   draggable(el, a);
   const f = S.place.folder ? null : folderOf(a.folder);
   const when = [a.archivedAt && !S.place.archive ? "Archived" : "", f?.name, whenOf(a)].filter(Boolean).join(" · ");
-  el.innerHTML = `${pickBox(a)}<a class="row-link" href="${esc(a.url)}">${typeMark(a.type, 22, 14)}
+  el.innerHTML = `${pickBox(a)}<a class="row-link" href="${esc(a.url)}">${markOf(a, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span class="flags">${flags(a)}</span><span>${esc(when)}</span></span></a>
     <button type="button" class="icon-btn more" aria-label="More for ${esc(a.title)}" aria-haspopup="menu" aria-expanded="false">${icon("more", 16)}</button>`;
@@ -378,7 +379,7 @@ function trashRow(a) {
   el.className = "row trash-row";
   el.setAttribute("role", "listitem");
   el.dataset.id = a.trashId;
-  el.innerHTML = `${pickBox(a)}<div class="row-link">${typeMark(a.type, 22, 14)}
+  el.innerHTML = `${pickBox(a)}<div class="row-link">${markOf(a, 22, 14)}
       <span class="row-title">${esc(a.title)}</span>
       <span class="row-meta"><span>${esc(TYPES[a.type]?.one || a.type)} · Deleted ${esc(relTime(a.deletedAt))}</span></span></div>
     <button type="button" class="btn small restore" aria-label="Restore ${esc(a.title)}">${icon("undo", 14)}<span>Restore</span></button>

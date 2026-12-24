@@ -6,7 +6,7 @@ import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
-import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
+import { api, takePrefetch, onEvents, icon, inkOf, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
 import { initFind, boardWords } from "./find.js";
@@ -24,6 +24,8 @@ import { initVersions } from "./versions.js";
 import { installItems, initApp, serverState, lookForNewer } from "./install.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
+import { ownIcon, ownIconUrl } from "./render-icon.js";
+import { changeIcon } from "./icon-pick.js";
 import { initFullScreen, canFill } from "./full-screen.js";
 import { hereNow } from "./said.js";
 
@@ -566,8 +568,13 @@ function renderBar() {
   const mark = $("#type-mark");
   mark.hidden = false;
   mark.dataset.type = A.type;
-  mark.innerHTML = icon(A.type, 16);
-  mark.title = oneOf(A);
+  const own = ownIcon(A);
+  mark.classList.toggle("own-icon", !!own);
+  if (own) mark.textContent = own; else mark.innerHTML = icon(A.type, 16);
+  mark.disabled = A.readOnly;
+  mark.setAttribute("aria-label", A.readOnly ? oneOf(A) : `${oneOf(A)}: change its icon`);
+  mark.dataset.tip = A.readOnly ? oneOf(A) : `${oneOf(A)}. Change its icon`;
+  tabIcon(own);
   const btn = $("#title-btn"), text = $("#title-text");
   btn.hidden = A.readOnly;
   text.hidden = !A.readOnly;
@@ -586,6 +593,18 @@ function renderBar() {
   renderBase();
   renderSystem();
 }
+
+// The browser tab's icon and OpenRender's own tab: the page came with the one it had (lib/page-head.mjs); picked or taken
+// off since, here or by an agent, they follow.
+let tabMark;
+function tabIcon(own) {
+  const before = tabMark, el = document.querySelector('link[rel="icon"]');
+  tabMark = own;
+  if (before === undefined || own === before) return;
+  if (el) { el.type = own ? "image/svg+xml" : "image/png"; el.href = own ? ownIconUrl(own) : `/viewer/icons/${A.type}-192.png`; }
+  tabs?.again(A);
+}
+const pickItsIcon = () => { if (!A.readOnly) changeIcon(A, (a) => { Object.assign(A, { icon: undefined }, a); renderBar(); }); };
 
 // What a copy was made from, beside its title: a link while that one exists, its name alone once it's gone.
 // A phone's bar has no room: there it's under Details in the ··· menu (details.js).
@@ -622,6 +641,8 @@ function bindBar() {
     $("#back-btn").addEventListener("click", () => history.back());
   }
   $("#title-btn").addEventListener("click", startRename);
+  $("#type-mark").addEventListener("click", pickItsIcon);
+  A.iconItem = () => (A.readOnly ? [] : [{ label: "Icon…", iconHtml: inkOf(A, 16), onSelect: pickItsIcon }]);
   $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.
   if (A.type === "design" || A.type === "whiteboard" || A.type === "slides") {
@@ -667,7 +688,7 @@ async function moreMenu(anchor) {
     items.push("-");
   }
   items.push({ label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: togglePin });
-  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename });
+  if (!A.readOnly) items.push({ label: "Rename", icon: "edit", onSelect: startRename }, ...A.iconItem());
   items.push({ label: A.readOnly ? "Duplicate to edit" : "Duplicate", icon: "copy", onSelect: duplicate });
   if (design) items.push(...turnItems(A, { chat: () => chat, before: async () => design.settled?.() }));
   if (design && A.type !== "slides" && !touchOnly()) items.push({ label: "Refresh", icon: "refresh", onSelect: () => design?.refresh().then(() => toast("Refreshed")) });
@@ -831,7 +852,7 @@ const nameAt = `/api/artifacts/${encodeURIComponent(id)}`;
 let otherAccount = false;      // the page says that another account is signed in
 async function reloadMeta() {
   try {
-    Object.assign(A, { uses: undefined, synced: undefined }, withName(nameAt, await api.get(id)));
+    Object.assign(A, { uses: undefined, synced: undefined, icon: undefined }, withName(nameAt, await api.get(id)));
     if (otherAccount) { otherAccount = false; $("#gone").hidden = true; }
     renderBar();
   } catch (e) {

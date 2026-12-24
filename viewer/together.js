@@ -1,7 +1,8 @@
 // Renders that belong together: what one agent session made, from the session its tools send (lib/store.mjs related), and
 // what was made from what (a copy, a doc turned into a deck). The home page lists what a session made (?together=).
 
-import { api, icon, openMenu, oneOf, TYPES } from "./ui.js";
+import { api, icon, inkOf, openMenu, oneOf, TYPES } from "./ui.js";
+import { ownIcon } from "./render-icon.js";
 import { openRender } from "./tabs.js";
 
 export const togetherUrl = (session) => `/?together=${encodeURIComponent(session)}`;
@@ -36,7 +37,7 @@ export function initRelated(A, { home = () => true, changed = () => {} } = {}) {
     const out = [];
     for (const [head, list] of relatedSections(rel)) {
       out.push({ head });
-      for (const a of list) out.push({ label: a.title, icon: TYPES[a.type] ? a.type : "copy", hint: a.archivedAt ? "Archived" : !a.url ? "Deleted" : TYPES[a.type] ? oneOf(a) : "", disabled: !a.url, onSelect: go(a) });
+      for (const a of list) out.push({ label: a.title, ...(ownIcon(a) ? { iconHtml: inkOf(a, 16) } : { icon: TYPES[a.type] ? a.type : "copy" }), hint: a.archivedAt ? "Archived" : !a.url ? "Deleted" : TYPES[a.type] ? oneOf(a) : "", disabled: !a.url, onSelect: go(a) });
     }
     if (rel?.together?.length && A.session && home()) out.push("-", { label: "Show them on the home page", icon: "home", onSelect: () => { location.href = togetherUrl(A.session); } });
     return out;

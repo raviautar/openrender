@@ -1420,7 +1420,7 @@ export async function startDs(A, ctx = {}) {
       ...(H.systemItems?.length ? ["-", ...H.systemItems] : []),
       "-",
       { label: A.pinned ? "Unpin" : "Pin", icon: A.pinned ? "unpin" : "pin", onSelect: () => H.togglePin() },
-      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]),
+      ...(A.readOnly ? [] : [{ label: "Rename", icon: "edit", onSelect: () => document.querySelector("#title-btn")?.click() }]), ...(A.iconItem?.() || []),
       { label: "Duplicate", icon: "copy", onSelect: () => H.duplicate() },
       { label: "Hide header for session", icon: "eyeOff", onSelect: () => hideHeader(true) },
       ...(H.fullItem ? [H.fullItem] : []),
