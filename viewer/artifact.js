@@ -46,6 +46,7 @@ const FOUND = (() => {
 let A = null;            // the artifact
 // Where Home goes: "/" here, Your renders on the hosted site (its /api/info says so with home).
 let HOME = "/", HOSTED = false;
+let FIRST_READ = false;  // nobody had opened this render before this page (agent-live.js: no card for how it came)
 let OPENED_AS = null;    // whose account the page was opened with, {id, email}, when /api/info says (the hosted site)
 fetch("/api/info").then((r) => r.json()).then((i) => {
   HOSTED = !!i.hosted;
@@ -103,6 +104,7 @@ async function start() {
     showGone("Nothing here", `There's no render at this address. It may have been deleted${HOSTED ? "" : ": look in the Trash"}.`);
     return;
   }
+  FIRST_READ = !A.openedAt;      // (read before this open is counted: nobody had opened it before)
   renderBar();
   if (SHOWN_VERSION) return startVersionView();
   if (A.type === "data" && (EXPORTING || BARE)) {
@@ -264,7 +266,7 @@ async function start() {
     shareBtn.addEventListener("click", share);
   } else shareBtn.hidden = true;
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
