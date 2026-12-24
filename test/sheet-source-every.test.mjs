@@ -172,3 +172,27 @@ test("an agent's refresh that gives the same rows writes nothing, and says so", 
     assert.equal(await seqOf(p), seq);
   } finally { await p.stop(); }
 });
+
+test("an agent's refresh right after a page's reading kept what was there (fewer rows, other columns) puts that reading in; it isn't told nothing changed", async () => {
+  const p = await open();
+  try {
+    const sid = "s1", source = src().id, at = p.at;
+    // fewer rows: the page keeps what is there
+    csv = "Name,Amount\nRent,100\n"; hits = 0;
+    const page = await p.post(`${at}/pull`, { sheet: sid, source, every: 1 });
+    assert.equal(page.plan.kind, "fewer");
+    const r = await p.post(`${at}/sources/${source}/refresh`, { as: "agent", name: "A", client: "agent" });
+    assert.notEqual(r.unchanged, true, JSON.stringify(r));
+    assert.equal(r.rows, 1);
+    assert.equal(hits, 1, "that reading, not another");
+    const c = await p.cells();
+    assert.deepEqual([c.A2, c.B2, c.A3], ["Rent", 100, undefined]);
+    // other columns, and the agent writes over what is in the way
+    P.app.sheets.forgetReadings();
+    csv = "Name,Amount,Paid\nRent,100,yes\n";
+    assert.equal((await p.post(`${at}/pull`, { sheet: sid, source, every: 1 })).plan.kind, "columns");
+    const r2 = await p.post(`${at}/sources/${source}/refresh`, { as: "agent", name: "A", client: "agent", over: true });
+    assert.notEqual(r2.unchanged, true, JSON.stringify(r2));
+    assert.equal((await p.cells()).C2, "yes");
+  } finally { await p.stop(); }
+});
