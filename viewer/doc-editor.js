@@ -311,9 +311,12 @@ export function createEditor(root, opts = {}) {
         const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
         // Words a comment is on in a cell: marked as in a paragraph.
         const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => m.cell && m.cell[0] === r && m.cell[1] === c); return marks.length ? { marks } : null; };
+        // A column of amounts (every cell under the header a number, with a unit or a % at most) lines up on the right.
+        const NUM = /^[-+−(]?[€$£¥]?\s?\d[\d.,\s]*\s?(%|€|\$|£|euros?|eur|usd|dollars?|pounds?|gbp|k|m|bn|x)?\)?$/i;
+        const numCols = Array.from({ length: n }, (_, ci) => { const body = b.rows.slice(b.header === false ? 0 : 1).map((r) => plainRuns(r[ci] || []).trim()).filter(Boolean); return body.length > 0 && body.every((t) => NUM.test(t)); });
         const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ""}>${Array.from({ length: n }, (_, ci) => {
           const head = ri === 0 && b.header !== false;
-          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "";
+          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : numCols[ci] ? ' class="num"' : "";
           return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
         }).join("")}</tr>`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}">${colsHtml(b, n)}<tbody>${rows}</tbody></table></div>`
@@ -1576,11 +1579,13 @@ export function createEditor(root, opts = {}) {
 
   // A table's column widths, from its words alone (not from how the browser happened to lay it out), so they are the
   // same after a reload: each column as wide as its longest cell up to about 36 letters, never narrower than its
-  // longest word (on a page some 84 letters wide). A table whose words can't fit sizes itself and scrolls, as before.
+  // longest word. A table whose words can't fit sizes itself and scrolls, as before.
   // While the caret is in the table they hold still; they are worked out again when it leaves.
   const heldCols = new Map();          // table block id -> the widths it shows ("" when it sizes itself)
-  const PAGE_CH = 84;
+  // (the page's width in letters of a cell, about 7.6 px each: some 84 on a computer, 45 on a phone)
+  const pageCh = () => Math.max(30, Math.min(140, (root.clientWidth || 640) / 7.6));
   function colWidths(b, n) {
+    const PAGE_CH = pageCh();
     const want = [], least = [];
     for (let c = 0; c < n; c++) {
       let long = 0, w = 0;

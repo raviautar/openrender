@@ -687,7 +687,7 @@ export function initDocBars(ctx) {
     if (Math.abs(dy) < 8) return;
     lastTop = top;
     const atEnd = top + stage.clientHeight > stage.scrollHeight - 80;
-    dock.classList.toggle("tucked", phone.matches && dy > 0 && !atEnd);
+    dock.classList.toggle("tucked", (phone.matches || !!page.reading?.()) && dy > 0 && !atEnd);
   }, { passive: true });
   dock.addEventListener("mousedown", (e) => e.preventDefault());
   dock.addEventListener("click", (e) => {

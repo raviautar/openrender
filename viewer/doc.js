@@ -530,6 +530,8 @@ export async function startDoc(A, ctx) {
   }
   // The tabs are one list and the headings of a tab another; to the eye each tab's headings stand under it (order, doc.css).
   // Each list is one stop for Tab, the arrows go along it.
+  // A doc of one tab still called "Tab 1": its outline is headed by the doc's title.
+  const shownName = (t) => (D.info.tabs.length === 1 && /^Tab 1$/.test(t.title) ? titleEl.textContent.trim() || t.title : t.title);
   function outlineHtml(inCard) {
     let heads = "";
     const rows = D.info.tabs.map((t, k) => {
@@ -539,7 +541,7 @@ export async function startDoc(A, ctx) {
       if (open && hs.length) heads += `<ul role="list" aria-label="Headings in ${esc(t.title)}" style="order:${k}">${hs.map((h, n) => `<li><button type="button" class="ol-h l${h.level}" tabindex="${n ? -1 : 0}" data-tab="${esc(t.id)}" data-slug="${esc(h.slug)}" aria-label="${esc(h.text || "Untitled")}, level ${h.level}" title="${esc(h.text || "")}">${esc(h.text || "Untitled")}</button></li>`).join("")}</ul>`;
       return `<div class="ol-tab${cur ? " cur" : ""}" role="none" style="order:${k}" data-tab="${esc(t.id)}">
           <button type="button" class="ol-exp${open ? " open" : ""}" tabindex="-1" aria-label="${open ? "Hide" : "Show"} headings" ${hs.length ? "" : "disabled"}>${icon("right", 12)}</button>
-          <button type="button" class="ol-name" role="tab" aria-selected="${cur}" tabindex="${cur ? 0 : -1}" title="${esc(t.title)}">${esc(t.title)}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
+          <button type="button" class="ol-name" role="tab" aria-selected="${cur}" tabindex="${cur ? 0 : -1}" title="${esc(t.title)}">${esc(shownName(t))}</button>${cur ? `<span class="ol-tick">${icon("check", 14)}</span>` : ""}
           <button type="button" class="icon-btn ol-more" tabindex="-1" aria-label="Options for ${esc(t.title)}" aria-haspopup="menu">${icon("more", 14)}</button>
         </div>`;
     }).join("");
