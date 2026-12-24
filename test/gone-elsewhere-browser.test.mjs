@@ -19,3 +19,20 @@ test("a doc's tab deleted in another window: this one says so, with the way back
     await J.until(`!!document.querySelector(".vh-panel, .versions, [aria-label='Version history']")`, "Version history opens");
   });
 });
+
+test("a slide shown here, deleted in another window: this one says so, and Version history opens from that line", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "slides", title: "Loaves review" });
+    const add = (html) => J.call(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", html }] });
+    await add(`<h1>Rye</h1>`);
+    await add(`<h1>Spelt</h1>`);
+    const deck = (await J.call(`/api/artifacts/${a.id}/deck`)).deck;
+    const second = deck.slides[1].id;
+    await J.open(`${a.url}#slide-${second}`);
+    await J.until(`location.hash === "#slide-${second}" && !!document.querySelector("#strip li.on, .strip li.on, li.on")`, "slide 2 is shown");
+    await J.call(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.remove", slide: second }] });
+    await J.toast(/Slide 2 was deleted somewhere else\. Version history has it\./, "it says the slide went, and where it is now");
+    await J.toastAction(/was deleted somewhere else/, "Version history on the line");
+    await J.until(`!!document.querySelector(".vh-panel")`, "Version history opens");
+  });
+});
