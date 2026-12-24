@@ -422,7 +422,7 @@ body.is-doc .toasts { bottom: 78px; }
 }
 body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: calc(50% - 180px); }
 .doc-dock { transition: transform 0.2s ease, opacity 0.2s ease; }
-.doc-textbar.only-comment > :not([data-a="comment"]) { display: none; }
+.doc-textbar.only-comment > :not([data-a="comment"], [data-a="ask"]) { display: none; }
 .doc-dock.tucked { transform: translate(-50%, calc(100% + 30px)); opacity: 0; pointer-events: none; }
 .doc-dock .icon-btn { width: 32px; height: 30px; border-radius: 8px; }
 .doc-dock .icon-btn.wide { width: auto; padding: 0 4px 0 6px; display: inline-flex; align-items: center; }

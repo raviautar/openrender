@@ -317,7 +317,8 @@ export function initDocBars(ctx) {
     <button type="button" class="icon-btn wide" data-a="align" aria-label="Alignment" aria-haspopup="menu">${DI.alignLeft}${icon("down", 12)}</button>
     <button type="button" class="icon-btn wide" data-a="link" aria-label="Link" aria-haspopup="menu" data-tip="Link  ${K("⌘K")}">${icon("link", 16)}${icon("down", 12)}</button>
     <span class="sep"></span>
-    <button type="button" class="icon-btn" data-a="comment" aria-label="Comment" data-tip="Comment  ${K("⌥⌘M")}">${icon("comment", 16)}</button>`;
+    <button type="button" class="icon-btn" data-a="comment" aria-label="Comment" data-tip="Comment  ${K("⌥⌘M")}">${icon("comment", 16)}</button>
+    <button type="button" class="icon-btn" data-a="ask" aria-label="Ask agent about this" data-tip="Ask agent about this">${icon("sparkle", 16)}</button>`;
   document.body.append(bar);
   bar.addEventListener("mousedown", (e) => { if (!e.target.closest("input, select")) e.preventDefault(); });
   bar.addEventListener("click", (e) => {
@@ -335,6 +336,7 @@ export function initDocBars(ctx) {
     if (a === "align") return openMenu(b, [["left", "Align left", DI.alignLeft], ["center", "Align centre", DI.alignCenter], ["right", "Align right", DI.alignRight], ["justify", "Justify", DI.alignJustify]].map(([v, l, ic]) => ({ label: l, iconHtml: ic, checked: (E.state()?.align || "left") === v, onSelect: () => E.setAttr("align", v) })));
     if (a === "link") return linkMenu(b);
     if (a === "comment") { page.comment(); return; }
+    if (a === "ask") { page.ask?.(); return; }
     if (a === "style") return styleCard(b);
   });
 
