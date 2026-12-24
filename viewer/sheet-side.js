@@ -976,7 +976,7 @@ export function createSide(X) {
     document.body.append(f);
     toast(`Printing “${X.sheetName()}”${seenNow() ? " as you see it" : ""}…`, { ms: 3000 });
   }
-  addEventListener("keydown", (e) => {
+  document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "p" || e.key === "P") && !G.editing) { e.preventDefault(); printTab(); }
   });
 

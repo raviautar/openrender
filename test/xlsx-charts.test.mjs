@@ -63,7 +63,7 @@ test("two charts go out as Excel charts, anchored where they sit, with titles, s
 
 test("each chart type goes out and comes back as itself", () => {
   const m = training();
-  const ops = CHART_TYPES.map((type, i) => ({ op: "chart.add", type, range: ["pie", "donut", "waterfall"].includes(type) ? "A1:B4" : "A1:C4", at: `E${2 + i * 15}`, title: `A ${type} chart`, id: `c${i}`, ...(type === "area" ? { stacked: true } : {}) }));
+  const ops = CHART_TYPES.map((type, i) => ({ op: "chart.add", type, range: ["pie", "donut", "waterfall", "histogram"].includes(type) ? "A1:B4" : "A1:C4", at: `E${2 + i * 15}`, title: `A ${type} chart`, id: `c${i}`, ...(type === "area" ? { stacked: true } : {}) }));
   ops.push({ op: "chart.add", type: "column", range: "A1:C4", stacked: true, at: "M2", id: "cs" });
   applySheetOps(m, ops);
   const e = createEngine(m);

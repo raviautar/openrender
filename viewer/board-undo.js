@@ -204,8 +204,14 @@ export function undoBoard(b, op, { fits = () => true } = {}) {
     return out;
   };
 
-  // Added items go, but one that was changed since stays, and so does what something that stays hangs on.
-  const goes = new Set(Object.keys(go).filter((id) => b.items[id] && same({ ...b.items[id], page: null }, { ...go[id], page: null }) && b.items[id].page === (go[id].page ?? op.first)));
+  // Added items go, but one that was changed since stays, and so does what something that stays hangs on. One whose
+  // section was taken away meanwhile, so that it came in in no section (board-ops.js item.add), wasn't changed by that.
+  const asLeft = (id) => {
+    const it = { ...b.items[id], page: null };
+    if (it.parent === undefined && go[id].parent != null && !b.items[go[id].parent]) it.parent = go[id].parent;
+    return it;
+  };
+  const goes = new Set(Object.keys(go).filter((id) => b.items[id] && same(asLeft(id), { ...go[id], page: null }) && b.items[id].page === (go[id].page ?? op.first)));
   const free = reverted(() => false);
   for (let again = true; again;) {
     again = false;

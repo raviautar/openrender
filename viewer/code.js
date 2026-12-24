@@ -273,6 +273,7 @@ export async function startCode(A, ctx = {}) {
 
   // ---------- Preview of a Markdown file: the page, as a doc draws it (links that run a script stay words)
 
+  const MD_PAGE = 1_000_000;
   function page() {
     drop(S.next); drop(S.frame); S.next = S.frame = null;
     S.ran = S.c.hash;
@@ -284,7 +285,10 @@ export async function startCode(A, ctx = {}) {
       art.addEventListener("scroll", () => { S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 }; fire("view"); }, { passive: true });
       pv.replaceChildren(art);
     }
-    art.innerHTML = docHtml(parseDoc(S.c.text || "")) || `<p class="cv-md-empty">Nothing written yet.</p>`;
+    // Past 1 MB the page is the first 1 MB, cut where a paragraph ends, so a redraw after each change stays under a second.
+    const text = S.c.text || "", cut = text.length > MD_PAGE ? text.slice(0, text.lastIndexOf("\n\n", MD_PAGE) > MD_PAGE / 2 ? text.lastIndexOf("\n\n", MD_PAGE) : MD_PAGE) : text;
+    const more = cut.length < text.length ? `<p class="cv-md-empty">The page shows the first ${Math.round(cut.length / 1e5) / 10} MB of ${Math.round(text.length / 1e5) / 10} MB. Code has all of it.</p>` : "";
+    art.innerHTML = (docHtml(parseDoc(cut)) || `<p class="cv-md-empty">Nothing written yet.</p>`) + more;
     art.scrollTop = y;
     S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 };
     fire("render");
@@ -414,8 +418,12 @@ export async function startCode(A, ctx = {}) {
       case "error": {
         const n = (v) => (Number.isInteger(v) && v > 0 && v < 1e7 ? v : undefined);
         if (S.frame !== f) show(f);
-        return addError({ kind: ["blocked", "compile", "load", "promise"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
+        // find: a bit of the render's own text, for a line the frame can't know (a page's <style>)
+        const found = !n(m.line) && typeof m.find === "string" && m.find && S.c.text ? S.c.text.indexOf(m.find) : -1;
+        return addError({ kind: ["blocked", "compile", "load", "promise", "empty"].includes(m.kind) ? m.kind : "runtime", message: words(m.message, 1000) || "The render stopped.", line: found >= 0 ? S.c.text.slice(0, found).split("\n").length : n(m.line), col: n(m.col), at: Number.isFinite(m.at) ? m.at : null, frame: f });
       }
+      // what of it shows nothing, a while after it loaded: for lib/look.mjs to say beside its picture
+      case "drawn": if (bare && S.frame === f) window.openRenderChecked = Array.isArray(m.problems) ? m.problems.map((t) => words(t, 400)) : []; return;
       case "scroll": {
         const num = (v, d) => (typeof v === "number" && Number.isFinite(v) ? v : d);
         if (S.frame !== f) return;

@@ -22,7 +22,7 @@ Several screens side by side are a design, writing is a doc, numbers from data a
 ## The loop
 
 1. `create_code {kind, title, code}` makes it and writes it. Give the user the link it returns.
-2. `get_code {id, run: true}` runs it for 3 seconds (`wait` for longer) and gives the errors with their lines. Fix them and check again. `look_at {id}` shows it about a second after it loads (`width: 390` as on a phone; `part` for further down).
+2. `get_code {id, run: true}` runs it for 3 s (`wait` for longer) and says, by line, what fails or shows nothing. Fix it and check again. `look_at {id}` shows it a second after it loads (`width: 390` as on a phone; `part` for further down).
    To prove that it works, make a copy with a script at the end that clicks and types, and writes each result on the page; `look_at` the copy, then delete it. Nobody is there in these runs: the page has no focus, Claude and tools are refused, and `storage` reads what is saved but keeps nothing. Say what you didn't try.
 3. Before every later change, `get_code {id}`. It gives the whole text, its `hash`, who wrote last and the last run. The user may have edited it.
 4. `edit_code {id, edits: [{find, replace}]}` for a small change: exact text, copied from `get_code`, there once (or `all: true`). All edits land or none do.

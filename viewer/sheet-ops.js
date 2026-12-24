@@ -115,7 +115,7 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
-import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
+import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
@@ -254,7 +254,7 @@ export function sheetText(s) {
   keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
   lines.push("  },");
   const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views", "sources"].filter((k) => s[k]?.length)];
-  rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
+  rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(k === "charts" && s.charts ? s.charts.map(chartSaved) : s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
   lines.push("}");
   return lines.join("\n") + "\n";
 }
@@ -2109,6 +2109,12 @@ const OPS = {
   },
   "source.update"(model, op, R) {
     const { s, S, x } = sourceOp(model, op), next = { ...x, ...originOf(op, x) };
+    // read again by itself every so many minutes while the sheet is open somewhere (sheet-source.js); 0: only when asked
+    if (op.every != null) {
+      const m = Number(op.every);
+      if (!Number.isInteger(m) || m < 0 || m > 1440) fail("every is the minutes between readings, 1 to 1440, or 0 for only when asked");
+      if (m) next.every = m; else delete next.every;
+    }
     R.meta(s.id);
     S.sources = S.sources.map((y) => (y === x ? next : y));
     return { id: x.id };
@@ -2637,6 +2643,26 @@ export function fillOver(sheet, values, g) {
   const W = values.reduce((n, r) => Math.max(n, r.length), 1), to = { r1: g.r1, c1: g.c1, r2: g.r1 + Math.max(1, values.length) - 1, c2: g.c1 + W - 1 }, hit = [];
   if (to.r2 > g.r2 || to.c2 > g.c2) for (const [a, cell] of Object.entries(sheet.cells)) { if (!hasContent(cell)) continue; const p = parseAddr(a); if (inRange(to, p.r, p.c) && !inRange(g, p.r, p.c)) hit.push(a); }
   return { to, hit };
+}
+// What a reading of a source would do to the sheet, before it is put in: {kind, room?, rows, had, columns?}. kind: "same"
+// (nothing would change: nothing is written), "fewer" (fewer rows than it has), "columns" (other columns, or another
+// number of them), "inside" (rows or columns were put in inside its range since) or "new". room: rows to put in under its
+// range first, as what stands right under it (a Total, a note) is in the way of the new rows.
+export function fillPlan(model, sid, id, values, { raw = false } = {}) {
+  const S = model.sheets[sid], x = (S?.sources || []).find((y) => y.id === id);
+  if (!x) return { kind: "gone" };
+  const g = parseRange(x.range), had = g.r2 - g.r1, rows = values.length - 1, W = values.reduce((n, r) => Math.max(n, r.length), 1);
+  const head = Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => S.cells[addr(g.r1, g.c1 + i)]?.v ?? "").map((v) => String(v).trim().toLowerCase());
+  if (W !== g.c2 - g.c1 + 1 || values[0].some((v, i) => String(v ?? "").trim().toLowerCase() !== head[i])) return { kind: "columns", rows, had, columns: values[0].map((v) => String(v ?? "")) };
+  if (sourceGrew(x)) return { kind: "inside", rows, had };
+  if (rows < had) return { kind: "fewer", rows, had };
+  const { hit } = fillOver(S, values, g), room = hit.length ? rows - had : 0;
+  if (rows === had) {
+    // the same shape: tried on a copy of the tab, and the same when not a cell would change
+    const trial = { book: model.book, sheets: { ...model.sheets, [sid]: clone(S) } };
+    try { const out = applySheetOps(trial, [{ op: "source.fill", sheet: sid, source: id, values, ...(raw ? { raw: true } : {}), ...(x.at ? { time: x.at } : {}) }], { undo: false }); if (!out.changed.cells.get(sid)?.size) return { kind: "same", rows, had }; } catch {}
+  }
+  return { kind: "new", rows, had, ...(room > 0 ? { room } : {}) };
 }
 // Whether rows or columns were put in between what a source filled: they would be written over too.
 export function sourceGrew(x) { const g = parseRange(x.range); return g.c2 - g.c1 + 1 > (x.cols ?? Infinity) || g.r2 - g.r1 > Math.max(x.rows ?? Infinity, 0); }

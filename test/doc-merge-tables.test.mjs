@@ -107,3 +107,12 @@ for (const undo of [false, true]) {
     assert.equal(bad.length, 0, `${bad.length} of ${runs} runs:\n${bad.slice(0, process.env.ALL ? 1e5 : 12).join("\n")}`);
   });
 }
+
+test("in a table whose first cells repeat (months over regions), a row the person puts in and one the agent puts in with the same first cell are two rows, neither run into the other", () => {
+  const t = (rows) => `Intro.\n\n| Month | Region | Sold |\n| --- | --- | --- |\n${rows.map((r) => `| ${r.join(" | ")} |`).join("\n")}\n\nEnd.\n`;
+  const had = [["Jan", "North", "10"], ["Jan", "South", "20"], ["Feb", "North", "30"]];
+  const out = merge3(parseDoc(t(had)), parseDoc(t([...had, ["Mar", "North", "5"]])), parseDoc(t([...had, ["Mar", "South", "7"]])));
+  const rows = (out.blocks || out).find((b) => b.type === "table").rows.map((r) => r.map(plain).join(" | "));
+  assert.ok(rows.includes("Mar | North | 5") && rows.includes("Mar | South | 7"), JSON.stringify(rows));
+  assert.equal(rows.length, 6);
+});

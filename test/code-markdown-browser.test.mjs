@@ -41,5 +41,14 @@ test("a Markdown file opens as a page, a script's link stays words, and an outsi
     await b.load(sessionId, `${s.url}/a/${py.id}`, { settle: 800 });
     await until(`!!document.querySelector(".cv-code .cm-content")`, "the python file's editor");
     assert.deepEqual(await run(`[...document.querySelectorAll(".cv-seg [data-view]")].map((x) => x.dataset.view)`), ["code"]);
+    // a big file: the page is its first megabyte, and says so; a script in it stays words
+    const big = Array.from({ length: 16000 }, (_, i) => `## Part ${i}\n\nSome words in **bold** and <img src=x onerror="window.__ran=1">.`).join("\n\n");
+    const large = await make("markdown", "BIG.md", big);
+    await b.load(sessionId, `${s.url}/a/${large.id}`, { settle: 800 });
+    await until(`!!document.querySelector(".cv-md h2")`, "the big page");
+    const got = await run(`({ parts: document.querySelectorAll(".cv-md h2").length, note: document.querySelector(".cv-md > .cv-md-empty:last-child")?.textContent, ran: window.__ran ?? 0, imgs: document.querySelectorAll(".cv-md img").length })`);
+    assert.ok(got.parts > 5000 && got.parts < 16000, String(got.parts));
+    assert.match(got.note, /^The page shows the first 1 MB of 1\.\d MB\. Code has all of it\.$/);
+    assert.deepEqual([got.ran, got.imgs], [0, 0]);
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

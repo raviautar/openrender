@@ -43,6 +43,28 @@ export function compareSelect(list, v, value, labelOf) {
   return `<label class="vb-cmp"><span>Compared with</span><select>${opt("", "The version before")}${cur ? opt(cur.id, "Now") : ""}${rest.length ? `<optgroup label="Another version">${rest.map((x) => opt(x.id, labelOf(x))).join("")}</optgroup>` : ""}</select></label>`;
 }
 
+// "Changes" in a version's bar: what changed between the two versions, and what the colours mean, behind one word, so
+// the bar stays one line and covers nothing. changesButton() goes in the bar's HTML; setChanges(bar, html) fills it
+// (no html: no button); wireChanges(bar) once the bar is in the page.
+export const changesButton = () => `<span class="vb-chg"><button type="button" class="btn vb-chg-btn" aria-expanded="false" hidden>Changes</button><div class="vb-chg-pop" role="dialog" aria-label="What changed" hidden></div></span>`;
+export function setChanges(bar, html) {
+  const b = bar?.querySelector(".vb-chg-btn"), p = bar?.querySelector(".vb-chg-pop");
+  if (!b) return;
+  p.innerHTML = html || "";
+  b.hidden = !html;
+  if (!html) { p.hidden = true; b.setAttribute("aria-expanded", "false"); }
+}
+export function wireChanges(bar) {
+  const b = bar.querySelector(".vb-chg-btn"), p = bar.querySelector(".vb-chg-pop");
+  if (!b) return;
+  const set = (open) => { p.hidden = !open; b.setAttribute("aria-expanded", String(open)); };
+  b.addEventListener("click", () => set(p.hidden));
+  // (Escape closes it, not the version; a click elsewhere closes it too)
+  bar.addEventListener("keydown", (e) => { if (e.key === "Escape" && !p.hidden) { e.preventDefault(); e.stopPropagation(); set(false); b.focus(); } });
+  document.addEventListener("pointerdown", (e) => { if (!p.hidden && !e.target.closest?.(".vb-chg")) set(false); }, true);
+}
+export const legend = (keys) => `<div class="vb-legend">${keys.map(([k, word]) => `<span class="v-leg"><span class="v-key ${k}"></span>${word}</span>`).join("")}</div>`;
+
 // A: the artifact; onPanel(which): the page closes its other panels; where(): what the version's address ends with
 // (the page or slide shown now, and on a design where on it); onRestored(): after a restore; readOnly: no Restore.
 export function initVersions(A, { onPanel = () => {}, where = () => "", onRestored = () => {} } = {}) {
@@ -111,9 +133,10 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
     closeVersion(false);
     const view = document.createElement("div");
     view.className = "vh-view";
-    view.innerHTML = `<div class="vh-bar" role="status"><div class="vh-text"><span class="vh-what">Viewing the version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}</span>${compares ? `<span class="vh-said"></span>` : ""}</div><span class="grow"></span>
-      ${compares && S.list.length > 1 ? compareSelect(S.list, v, against, labelOf) : ""}<button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore">Restore this version</button>`}</div>`;
+    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what" title="The version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}">${esc(whenText(v.at))} · ${esc(whoText(v))}</span><span class="grow"></span>
+      ${compares ? changesButton() : ""}${compares && S.list.length > 1 ? compareSelect(S.list, v, against, labelOf) : ""}<button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore" title="Restore this version">Restore</button>`}</div>`;
     view.querySelector(".vb-cmp select")?.addEventListener("change", (e) => show(v, e.target.value));
+    wireChanges(view.querySelector(".vh-bar"));
     const frame = document.createElement("iframe");
     frame.className = "vh-frame";
     frame.title = `The version from ${whenIn(v.at)}`;
@@ -178,8 +201,12 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
   // What the version shown changed, as its frame says it.
   addEventListener("message", (e) => {
     if (e.origin !== location.origin || e.data?.oa !== "vh-said" || !S.view || e.data.version !== S.open) return;
-    const said = S.view.querySelector(".vh-said");
-    if (said) { said.textContent = String(e.data.text || ""); said.title = said.textContent; }
+    // the whole deck's change, and on the slide shown which words and boxes
+    const D = S.view.deck ||= {};
+    if ("text" in e.data) D.text = String(e.data.text || "");
+    if ("slide" in e.data) D.slide = String(e.data.slide || "");
+    const html = D.text ? `${legend([["chg", "changed"], ["add", "new"], ["del", "gone"], ["mov", "moved"]])}<p class="vb-said">${esc(D.text)}</p>${D.slide ? `<p class="vb-slide">${esc(D.slide)}</p>` : ""}` : "";
+    setChanges(S.view.querySelector(".vh-bar"), html);
   });
 
   addEventListener("keydown", (e) => {

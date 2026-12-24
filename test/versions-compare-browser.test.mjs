@@ -80,7 +80,7 @@ test("compare any two versions: a doc's choice, a sheet's marks and tips, a deck
     await until(`document.querySelectorAll(".dp-item.ver").length >= 3`);
     let t0 = Date.now();
     await run(`document.querySelectorAll(".dp-item.ver")[1].click()`);
-    const said = await until(`document.querySelector(".sx-vsaid")?.title`);
+    const said = await until(`document.querySelector(".sx-version .vb-said")?.textContent`);
     const ms = Date.now() - t0;
     assert.match(said, /^A cell changed, a row put in on “Sheet1”, from /);
     assert.ok(ms < 3000, `${ms} ms`);
@@ -90,7 +90,7 @@ test("compare any two versions: a doc's choice, a sheet's marks and tips, a deck
     assert.match(tip, /: 36\n.*: 20$/, tip);
     // against now: sorted, and no row marked for it
     await pick(1);
-    assert.match(await until(`(() => { const t = document.querySelector(".sx-vsaid")?.title || ""; return t.includes("to Now") ? t : ""; })()`), /^Rows sorted on “Sheet1”, from .* to Now$/);
+    assert.match(await until(`(() => { const t = document.querySelector(".sx-version .vb-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`), /^Rows sorted on “Sheet1”, from .* to Now$/);
     // put back from the compare still works, one Undo takes it back (nothing new there: it is the bar's own)
     assert.ok(await run(`!!document.querySelector(".sx-putback")`));
     await run(`document.querySelector(".sx-back").click()`);
@@ -103,14 +103,14 @@ test("compare any two versions: a doc's choice, a sheet's marks and tips, a deck
     await until(`document.querySelectorAll(".vh-panel .dp-item").length >= 3`);
     t0 = Date.now();
     await run(`document.querySelectorAll(".vh-panel .dp-item")[1].click()`);
-    const dsaid = await until(`document.querySelector(".vh-said")?.textContent`, 15000);
+    const dsaid = await until(`document.querySelector(".vh-bar .vb-said")?.textContent`, 15000);
     assert.match(dsaid, /^A slide new, a slide gone, a slide moved, a slide changed, from /);
     const inner = `document.querySelector(".vh-frame").contentDocument`;
     const marks = await until(`(() => { const d = ${inner}; const m = [...d.querySelectorAll(".strip-item")].map((li) => li.className.match(/v-[a-z-]+/g)?.join(" ") || "-"); return m.some((x) => x !== "-") ? m.join(", ") : ""; })()`);
     assert.equal(marks, "v-changed, -, v-new, v-gap-gone, v-moved");
-    assert.match(await until(`${inner}.querySelector(".vc-card:not([hidden])")?.innerText`), /On this slide: Text “Words on b” is now “Other words on b”/);
+    assert.match(await until(`document.querySelector(".vh-bar .vb-slide")?.textContent`), /On this slide: Text “Words on b” is now “Other words on b”/);
     // against now: the select in the bar, the frame marked again
     assert.match(await pick(1), /^The version before \/ Now/);
-    assert.match(await until(`(() => { const t = document.querySelector(".vh-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`, 15000), /^Notes changed on a slide, from .* to Now$/);
+    assert.match(await until(`(() => { const t = document.querySelector(".vh-bar .vb-said")?.textContent || ""; return t.includes("to Now") ? t : ""; })()`, 15000), /^Notes changed on a slide, from .* to Now$/);
   } finally { Date.now = real; b.close(); await s.stop(); await wait(500); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
