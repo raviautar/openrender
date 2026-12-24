@@ -20,7 +20,7 @@ import { copiedWords } from "./render-call.js";
 import { initPhoneBar } from "./phone-bar.js";
 import { countView, handoffItem, detailsItems, initToolbarToggle, loadStorage } from "./details.js";
 import { initVersions } from "./versions.js";
-import { installItems, initApp, serverState } from "./install.js";
+import { installItems, initApp, serverState, lookForNewer } from "./install.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { initFullScreen, canFill } from "./full-screen.js";
@@ -149,7 +149,7 @@ async function start() {
     });
     threads.load();
     timer?.load();
-  }, (there) => { if (!HOSTED) serverState(there); });
+  }, (there) => { if (!HOSTED) serverState(there); else if (there) lookForNewer(); });
   // Share keeps its place in the bar while the artifact loads, so the buttons beside it don't jump when it shows.
   const shareBtn = $("#share-btn");
   if (TYPES[A.type]) { shareBtn.hidden = false; shareBtn.style.visibility = "hidden"; }
@@ -235,6 +235,7 @@ async function start() {
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startSheet(A, { threads, onPanel, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    tellSelected(A, () => design.selectedWords?.() || []);
     find = initFind({
       search: async (q, o) => design.findIn(q, o), replace: A.readOnly ? null : design.replaceIn, after: design.findAfter, opened: () => design.findOpened?.(), closed: () => design.refocus?.(), placeholder: "Find in the sheet",
       setup: { scopes: [["all", "All tabs"], ["tab", "This tab"], ["sel", "Selection"]], toggles: [["matchCase", "Match case"], ["whole", "Whole cell"], ["formulas", "In formulas"]] },
@@ -276,7 +277,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => live?.onEvent(e)); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -523,6 +524,17 @@ function namesOf(keys, host, { ids = false } = {}) {
     if (ids && names.length > was) names[names.length - 1] += ` (${name})`;
   }
   return names;
+}
+
+// The site has no event stream: an agent's reads and doings ("Claude is reading", then "working") come over Supabase
+// Realtime's broadcast on a name only this person's pages get (site/lib/supabase/host.mjs signs). Without it, nothing.
+async function listenSigns(id, fn) {
+  try {
+    const n = await fetch(`/api/artifacts/${encodeURIComponent(id)}/signs`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    if (n?.via !== "realtime" || !n.url || !n.key || !n.topic || typeof WebSocket !== "function") return;
+    const { realtimeLink } = await import("./talk.js");
+    realtimeLink({ url: n.url, key: n.key, topic: n.topic }).on((e) => { if (e?.type === "agent" && e.id === id) fn(e); });
+  } catch {}
 }
 
 // The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).

@@ -89,8 +89,8 @@ export function serverState(there) {
 // Back after it was gone, or after a night asleep (the stream is made anew, also when nobody saw it go): when the app's
 // files are others than this page was opened with (an update), he is offered a reload, as this page goes on with the
 // ones it has. Nothing reloads by itself: he may be typing.
-async function newerApp() {
-  if (toldNewer || Date.now() - lookedNewer < 20000) return;
+async function newerApp(gap = 20000) {
+  if (toldNewer || Date.now() - lookedNewer < gap) return;
   lookedNewer = Date.now();
   const { serverInfo } = await import("./share.js");
   const was = (await serverInfo())?.viewer;
@@ -99,6 +99,10 @@ async function newerApp() {
   toldNewer = true;
   toast("OpenRender was updated while this page was open. Reload to use the new version.", { ms: 60000, action: { label: "Reload", onClick: () => location.reload() } });
 }
+
+// The hosted site: nothing goes away there, and a page left open comes by every few seconds (viewer/artifact.js); a new
+// version put up since it was opened is offered as a reload all the same, looked for once in ten minutes.
+export const lookForNewer = () => newerApp(10 * 60e3);
 
 // ---------- in the app's own window
 

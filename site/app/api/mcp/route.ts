@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createMcp } from "@/lib/supabase/agent.mjs";
 import { personAndClient, repoRoot, theHost, useBrowserHere } from "@/lib/supabase/hosted";
 
@@ -39,6 +40,9 @@ export async function POST(request: Request) {
   const starts = !sent && (Array.isArray(body) ? body : [body]).some((m) => !!m && typeof m === "object" && (m as { method?: unknown }).method === "initialize");
   const given = starts ? crypto.randomUUID() : null;
   const r = await mcp.handle(body, { ...ctx, mcpSession: sent || given });
+  // What it read or did, for the person's open page ("Claude is reading"): sent once this answer has gone.
+  const signs = theHost().takeSigns(ctx.user.id);
+  if (signs.length) after(() => theHost().sendSigns(ctx.user.id, signs));
   const session: Record<string, string> = given ? { "mcp-session-id": given } : {};
   if (r.json == null) return new Response(null, { status: 202, headers: session });
   return Response.json(r.json, { status: r.status, headers: { "cache-control": "no-store", ...session } });

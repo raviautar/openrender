@@ -168,6 +168,8 @@ export async function startSheet(A, ctx) {
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
     focus: () => focusSink(), settled, shownRuns,
+    // a file dropped here came back onto this sheet: shown from its own answer (the hosted site sends no event of it)
+    cameBack: (back) => loadBacks({ back }),
   };
   // While something is asked or read, others may move rows and columns. pin({r, c}): a cell that goes along (gone: it was
   // deleted), until unpin(it). still() -> ask(): whether none were moved on this tab since; if some were, it says that
@@ -2395,12 +2397,16 @@ export async function startSheet(A, ctx) {
   chip.addEventListener("click", () => backs[0] && showBack(backs[0].id));
   const whose = (b) => (b?.by ? `${b.by}’s` : "An");
   const saidOf = (b) => (b?.said ? `${b.said[0].toUpperCase()}${b.said.slice(1)}` : "");
+  let backsAt = A.updatedAt ?? null;
+  const toldBack = new Set();     // said once, whether its event or the drop's answer comes first
   async function loadBacks(evt = null) {
     if (G.readOnly) return;
+    const had = new Set(backs.map((x) => x.id));
     try { backs = await req("GET", `${base}/back`); } catch { backs = []; }
     renderBackBar();
-    const b = evt?.back && backs.find((x) => x.id === evt.back);
-    if (b && !G.viewing) toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
+    // evt.news: read again on the hosted site (no event): one that wasn't there before is said as its event would be
+    const b = evt?.news ? backs.find((x) => !had.has(x.id)) : evt?.back && backs.find((x) => x.id === evt.back);
+    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
   }
   function renderBackBar() {
     const b = backs[0];
@@ -2509,11 +2515,26 @@ export async function startSheet(A, ctx) {
   if (SY.stale && !Q.size) refetch();
   // Waits until what was typed is saved, 5 s at most.
 
+  // What he has selected, in words for his agent ("add vat here"): the ranges on this tab, the cut-off whole columns and
+  // rows as far as the data goes. Nothing while only the first cell is, as the sheet opens.
+  let selMoved = false;
+  function selectedWords() {
+    if (G.viewing) return [];
+    const list = G.sel.ranges.map((g) => X.clip(g));
+    if (!selMoved && list.length === 1 && !list[0].r1 && !list[0].c1 && !list[0].r2 && !list[0].c2) return [];
+    selMoved = true;
+    return list.slice(-5).map((g) => `the cells ${rangeText(g)} on “${sheetName()}” (${G.sid})`);
+  }
+
   return {
     onChange,
+    selectedWords,
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
     refresh: () => refetch(true),
+    // The hosted site reads again every few seconds (viewer/artifact.js): the sheet as before, and once the render's time
+    // moved, what came back beside it (an Excel file brought in on Your renders, or by an agent: no event says so there).
+    refreshIfChanged: (at) => { if (at != null && at !== backsAt) { backsAt = at; loadBacks({ news: true }); } return refetch(true); },
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
     closePanels() { side.closePanel(); },
     renamed: () => {},

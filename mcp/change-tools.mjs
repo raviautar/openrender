@@ -15,7 +15,7 @@ export const CHANGE_TOOLS = [
   },
   {
     name: "undo_change",
-    description: "Take back an agent's change, keeping what others did since; with only id, your last call. Where someone edited the same place after: ask the user, then call with overlaps.",
+    description: "Take back an agent's change, keeping what others did since; with only id, your last call. If someone edited it after, ask the user, then call with overlaps.",
     inputSchema: {
       type: "object",
       properties: {

@@ -1129,8 +1129,15 @@ export async function startDash(A, ctx = {}) {
   }
   // a part with the line break after it
   const cutOf = (text, p) => ({ at: p.at, end: text[p.end] === "\n" ? p.end + 1 : p.end });
+  // Let go, the move is made on the page as the server has it: on the hosted site, with no live events, what an agent
+  // wrote while the part was held hasn't been read (refreshIfChanged waits while a part is held), and a move made on
+  // the page from before it was refused as changed since, and lost.
+  async function readAfterLift() {
+    try { const now = await req("GET", base); if (contentOf(now) !== contentOf(S.docs)) S.docs = now; } catch {}
+  }
   async function arrangePart({ id, before, after }) {
     lifted(false, true);
+    await readAfterLift();
     const now = S.docs.files?.["index.html"] || "", me = partAt(now, id), b = before && partAt(now, before), a = !b && after && partAt(now, after), to = b || a;
     if (!me || !to || (to.at >= me.at && to.at < me.end)) { cantArrange({ elId: id }, "moved"); return; }
     const cut = cutOf(now, me), piece = now.slice(me.at, me.end), where = b ? to.at : to.end, put = b ? `${piece}\n` : `\n${piece}`;
@@ -1139,6 +1146,7 @@ export async function startDash(A, ctx = {}) {
   }
   async function sizePart({ id, span }) {
     lifted(false, true);
+    await readAfterLift();
     const now = S.docs.files?.["index.html"] || "", p = partAt(now, id);
     if (!p) { cantArrange({ elId: id }, "resized"); return; }
     let tag = p.tag.replace(/(\sstyle="[^"]*?)\s*grid-column\s*:[^;"]*;?/i, "$1").replace(/\sstyle="\s*"/, "");

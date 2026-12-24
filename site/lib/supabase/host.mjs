@@ -67,6 +67,9 @@ function agentOf(headers = {}) {
 }
 const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SIGN_STATES = new Set(["reading", "did", "asked", "done"]);
+const signSecret = () => process.env.OPENRENDER_TALK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const signTopic = (secret, userId, id) => crypto.createHmac("sha256", secret).update(`signs\0${userId}\0${id}`).digest("base64url").slice(0, 32);
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
 const META_FROM_ROW = (row) => ({
@@ -415,6 +418,18 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const loadStore = async () => (storeMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href));
   const loadComments = async () => (commentsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "comments.mjs")).href));
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
+  let zipMod = null;
+  const loadZip = async () => (zipMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "zip.mjs")).href));
+  // The render a Word, Excel or PowerPoint file was sent from (its custom properties name it: lib/docx.mjs SOURCE_PROP,
+  // lib/xlsx-back.mjs, lib/pptx.mjs DECK_PROP), or null. Only that one small part of the file is read.
+  async function cameFrom(buf) {
+    if (!buf || buf.length < 4 || buf.readUInt32LE(0) !== 0x04034b50) return null;
+    try {
+      const f = (await loadZip()).openZip(buf).find((x) => x.name.replace(/^\//, "").toLowerCase() === "docprops/custom.xml");
+      const m = f && /name="OpenRender (?:doc|sheet|deck)"[^>]*>\s*<(?:\w+:)?lpwstr>\s*([\w-]{4,64})/.exec(f.read().toString("utf8"));
+      return m && ID_RE.test(m[1]) ? m[1] : null;
+    } catch { return null; }
+  }
   const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot, picture: !!offersExport });
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
@@ -441,7 +456,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map() };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [] };
+      // What the app says to its own pages of an agent at work (lib/http.mjs readSign): kept for the route to send (signs)
+      const tell = app.hub.emit;
+      app.hub.emit = (evt) => { if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() }); return tell(evt); };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -556,7 +574,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
-  async function fetchHead(supabase, user, id, cols = "id, rev, kind") {
+  async function fetchHead(supabase, user, id, cols = "id, rev, kind, updated_at") {
     const { data, error } = await supabase.from("renders").select(cols).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
@@ -1015,14 +1033,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       // those words in that day's renders; after them any that has all the words as typed ("Monday delivery plan")
       if (within.total) {
         const had = new Set(within.results.map((x) => x.id)), more = anywhere.results.filter((x) => !had.has(x.id));
-        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results, ...more].slice(0, Math.max(1, limit)) };
+        return { ...within, q, day: day.said, total: within.total + more.length, results: [...within.results.map((x) => ({ ...x, then: true })), ...more].slice(0, Math.max(1, limit)) };
       }
       return anywhere.total ? anywhere : { ...within, q, day: day.said };
     }
     const words = await searchWords(supabase, q, { types, limit, user });
     const had = new Set(touched.map((r) => r.id));
     const both = [
-      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said })),
+      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said, then: true })),
       ...words.results.filter((x) => !had.has(x.id)),
     ];
     return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };
@@ -1585,6 +1603,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     await loadNamed(supabase, user, p, [...names].filter((n) => !at(n) && !waits.has(n)).slice(0, 1000));
   }
 
+  // A render's own answer (GET /api/artifacts/<id>) with its time as the row has it, when that is later: a suggestion, a
+  // comment or a file come back moves it there (any change to its files does) and not in the app's copy, whose
+  // updatedAt only its edits move. The hosted page reads the render again every few seconds and takes it up when this
+  // time moved (viewer/artifact.js), so an agent's suggestion shows within one read, not after a reload.
+  function rowTime(r, method, url, row) {
+    if (method !== "GET" || r.status !== 200 || !row?.updated_at || !/^\/api\/artifacts\/[^/?]+(\?|$)/.test(url)) return r;
+    try {
+      const j = JSON.parse(r.body.toString());
+      if (!j || typeof j !== "object" || Date.parse(row.updated_at) <= Date.parse(j.updatedAt || 0)) return r;
+      const body = Buffer.from(JSON.stringify({ ...j, updatedAt: new Date(Date.parse(row.updated_at)).toISOString() }));
+      const headers = { ...r.headers, "content-length": body.length };
+      delete headers.etag;
+      return { ...r, headers, body };
+    } catch { return r; }
+  }
+
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
@@ -1631,7 +1665,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const r = later(await runApp(p.app, method, url, headers, body));
+        const r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }
@@ -1763,6 +1797,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       // broadcast, which needs no table, on names only this person's pages can get (lib/talk.mjs talkNames: an HMAC of
       // who and which deck, with the server's secret): the lobby's a new one each day, each talk's its own, taken for its
       // ticket for a day at most. Without the secret or the project's address the page offers no remote.
+      // An agent at work on this render, for its open page (viewer/artifact.js listenSigns): where to hear it.
+      const signs = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/signs$/.exec(p);
+      if (signs) {
+        if (method !== "GET") return jsonOut(405, { error: "use GET" });
+        const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (!secret || !url || !key) return jsonOut(200, { via: "none" });
+        return jsonOut(200, { via: "realtime", url, key, topic: signTopic(secret, user.id, signs[1]) });
+      }
       const talk = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/talk$/.exec(p);
       if (talk) {
         if (method !== "GET") return jsonOut(405, { error: "use GET" });
@@ -1811,6 +1853,15 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       if (p === "/api/artifacts/import") {
         const person = await personOf(user);
         await loadMade(supabase, user, person, u.searchParams.get("mid"));
+        // A Word, Excel or PowerPoint file sent from one of the person's renders, come back (dropped on Your renders, or
+        // an agent's import_file): it goes onto that render, so the render is loaded first and saved after, as with any
+        // request about it. Run without it, this instance had no copy (a second render) or a stale one, and what came
+        // back stayed in this instance's copy, never in the row. Not theirs, or gone: brought in as any file is.
+        const from = u.searchParams.get("new") === "1" ? null : await cameFrom(body);
+        if (from) {
+          try { return await forRender(supabase, user, from, method, pathAndQuery, h, body); }
+          catch (e) { if (!(e instanceof HostError && e.status === 404)) throw e; }
+        }
         // A design's .zip whose name inside is one the person has already: the app names it "(imported)". (The app
         // holds only the renders a request needs, so it is told; one small read of an id.)
         const there = !u.searchParams.get("title") && body?.length ? await namedAlready(supabase, user, body) : false;
@@ -1985,7 +2036,24 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }
 
+  // ---------- an agent at work, on the open page. The app says it to its own pages (an agent read this render, did
+  // something: lib/http.mjs readSign, at most once in 4 s an agent session a render); the site has no event stream, so
+  // it goes over Supabase Realtime's broadcast, which needs no table, on a name only this person's pages get (an HMAC of
+  // who and which render, as the deck's talk). The MCP route sends it after the agent's answer went (next/server after):
+  // an agent's call never waits for it, and one that can't be sent is only missing on the page.
+  async function sendSigns(userId, list) {
+    const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!secret || !url || !key || !list?.length) return;
+    const messages = list.map((e) => ({ topic: signTopic(secret, userId, e.id), event: "agent", payload: { type: "agent", id: e.id, state: e.state, ...(e.where ? { where: e.where } : {}), agent: { name: e.agent?.name || "Agent", kind: "agent" } } }));
+    try {
+      const r = await fetch(`${url}/realtime/v1/api/broadcast`, { method: "POST", headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ messages }), signal: AbortSignal.timeout(3000) });
+      if (!r.ok) console.error("renders: agent signs", r.status);
+    } catch (e) { console.error("renders: agent signs", e.message); }
+  }
+
   return {
+    takeSigns: (userId) => (people.get(userId)?.signs?.splice(0) || []).filter((e) => Date.now() - e.at < 30000),
+    sendSigns,
     // The site's way in and everything else that acts for a person: each kept in that person's folder.
     handle: (request, ctx) => as(ctx.user, () => savedBy.run(agentOf(request.headers), () => handle(request, ctx))),
     list: (supabase, user) => as(user, () => list(supabase, user)),

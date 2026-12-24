@@ -4,6 +4,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readXlsx, xlsx as toXlsx } from "../lib/xlsx.mjs";
 import fs from "node:fs";
 import http from "node:http";
 import { register } from "node:module";
@@ -123,9 +124,13 @@ test("hosted: a file comes in with the call: a CSV or an Excel file into a sheet
   assert.match(made.text, /^Made the sheet "Units" \(\w+\) from units\.csv, 3 rows/);
   const read = await call(mcp, ctx, "get_sheet", { id });
   assert.match(read.text, /North[^]*12[^]*South[^]*7/);
-  // An Excel file as bytes, into the same sheet as a tab of its own.
-  const xlsx = (await ann.call("GET", `/api/artifacts/${id}/sheet/export?format=xlsx`)).body;
-  assert.ok(Buffer.isBuffer(xlsx) && xlsx.length > 100, `an .xlsx to send: ${JSON.stringify(xlsx).slice(0, 200)}`);
+  // An Excel file as bytes, into the same sheet as a tab of its own. (Not the sheet's own export as it is: that one names
+  // the sheet, and comes back onto it as its changes, here none.)
+  const own = (await ann.call("GET", `/api/artifacts/${id}/sheet/export?format=xlsx`)).body;
+  assert.ok(Buffer.isBuffer(own) && own.length > 100, `an .xlsx to send: ${JSON.stringify(own).slice(0, 200)}`);
+  const back = await call(mcp, ctx, "import_file", { name: "units.xlsx", base64: own.toString("base64") });
+  assert.match(back.text, /nothing in its cells differs from the sheet as it was sent/, "its own export: onto it, nothing to take");
+  const xlsx = toXlsx(readXlsx(own));
   const more = await call(mcp, ctx, "import_file", { name: "units.xlsx", base64: xlsx.toString("base64"), id });
   assert.ok(!more.error, more.text);
   assert.match(more.text, /^Added to "Units"/);

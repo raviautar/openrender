@@ -4,7 +4,7 @@
 
 import { icon, esc, toast, confirmDialog } from "./ui.js";
 import { idOf, forget } from "./asked-once.js";
-import { dropped, picked, importMany } from "./import-many.js";
+import { dropped, picked, importMany, backSaid } from "./import-many.js";
 import { canImport, isSheetFile, whyNot, MOST_HOSTED, tooBig } from "./import-kinds.js";
 
 // What the server says could not come along (a header: a file has no other place for it).
@@ -79,17 +79,18 @@ function report(r) {
 let busy = false;
 // A file to a render of its own, and its page. folder: the one it goes in. stay: the page stays where it is (a file
 // dropped on a sheet): what was made comes back ({id, url, type, title}), and nothing else is said here.
-export async function importFile(file, { folder, stay = false } = {}) {
+// asNew: a render of its own even when the file is one of his renders come back (Open as a new one instead).
+export async function importFile(file, { folder, stay = false, asNew = false } = {}) {
   if (!file || busy) return;
   if (!canImport(file)) { toast(`Not imported: ${whyNot(file)}`, { error: true, ms: 6000 }); return; }
   busy = true;
   // One whose answer never came keeps its id in this tab, so the same file imported again is there once.
-  const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
+  const key = `oa-import${asNew ? "-new" : ""}:${file.name}:${file.size}:${file.lastModified}`;
   let status = 0;
   let note = toast(`Importing ${file.name}…`, { ms: 300000 });
   try {
     if (file.size > MOST_HOSTED && (await fetch("/api/info").then((r) => r.json(), () => null))?.hosted) { status = 413; throw new Error(tooBig(file)); }
-    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+    const send = (order) => fetch(`/api/artifacts/import?file=${encodeURIComponent(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${isSheetFile(file) ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
     let res = await send(null);
     status = res.status;
     let r = await res.json().catch(() => null);
@@ -104,6 +105,13 @@ export async function importFile(file, { folder, stay = false } = {}) {
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
     note.remove();
     if (stay) { busy = false; return r; }
+    // one of his own renders come back from someone (a doc's Word file, a sheet's Excel file, a deck's PowerPoint): it
+    // went onto that render, to take or leave there; Open goes there, and it can still be a render of its own instead
+    if (r.back) {
+      busy = false;
+      toast(`${file.name} came back onto “${r.title}”: ${backSaid(r)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = r.url; } }, also: { label: "Open as a new one instead", onClick: () => importFile(file, { folder, asNew: true }) } });
+      return;
+    }
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
     // a deck says what differs from the file itself, in one line over its slides
     if (r.skipped.length && r.type !== "slides") report(r);
@@ -128,10 +136,8 @@ export async function keepAside(f, { where = "" } = {}) {
   if (!r?.url) return;
   // a deck's or a doc's own file, come back from someone: onto it, to take or leave there (lib/deck-back.mjs, lib/docx-in.mjs)
   if (r.back) {
-    const here = location.pathname.startsWith(`/a/${r.id}`), what = r.type === "slides"
-      ? [r.edits ? `changed words on ${r.slides} slide${r.slides === 1 ? "" : "s"} wait there to take or leave` : "no words changed in it", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""]
-      : [r.suggestions ? `${r.suggestions} tracked change${r.suggestions === 1 ? "" : "s"} as suggestions` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""];
-    toast(`${f.name} came back onto ${here ? "this" : `“${r.title}”`}: ${what.filter(Boolean).join(", ") || "nothing in it changed"}.`, { ms: 12000, ...(here ? {} : { action: { label: "Open", onClick: () => { location.href = r.url; } } }) });
+    const here = location.pathname.startsWith(`/a/${r.id}`);
+    toast(`${f.name} came back onto ${here ? "this" : `“${r.title}”`}: ${backSaid(r)}.`, { ms: 12000, ...(here ? {} : { action: { label: "Open", onClick: () => { location.href = r.url; } } }) });
     return r;
   }
   const n = r.skipped?.length || 0;

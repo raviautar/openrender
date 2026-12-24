@@ -92,7 +92,7 @@ function localLink(topic) {
 
 // The site: Supabase Realtime's broadcast over its socket (Phoenix's words: join, heartbeat, broadcast). Words said
 // before the channel is joined wait for it (the last few); a dropped socket comes back after a second.
-function realtimeLink({ url, key, topic }) {
+export function realtimeLink({ url, key, topic }) {
   const l = listeners(), T = `realtime:${topic}`;
   let s = null, ref = 0, beat = null, joined = false, closed = false;
   const waiting = [];

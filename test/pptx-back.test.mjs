@@ -125,3 +125,14 @@ test("what she changed and someone put in already (an agent, or by hand) doesn't
   assert.ok(put.ok, await put.text());
   assert.deepEqual(await waiting(), []);
 });
+
+test("sent from Your renders (with the page's retry mark) a PowerPoint still comes back onto its deck; new=1 makes a deck of its own", async () => {
+  const { id, body } = await sendOut();
+  const back = edited(body, (name, s) => name === "ppt/slides/slide1.xml" ? s.replace("<a:t>Paying from month 7</a:t>", "<a:t>Paying from month 8</a:t>") : s);
+  const r = await post("/api/artifacts/import?file=home.pptx&mid=deck-home-0001", back, "application/octet-stream");
+  assert.equal(r.j.id, id);
+  assert.ok(r.j.back);
+  const fresh = await post("/api/artifacts/import?file=home.pptx&mid=deck-home-0002&new=1", back, "application/octet-stream");
+  assert.notEqual(fresh.j.id, id);
+  assert.ok(!fresh.j.back);
+});

@@ -5,7 +5,7 @@ import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import {
-  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, dayWord, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, dayFirst, dayWord, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
@@ -228,7 +228,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const kinds = useMemo(() => kindsOf(items), [items]);
   // Where an agent asks him something, the newest first.
   const waiting = useMemo(() => items.filter(asksYou).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)), [items]);
-  const shown = useMemo(() => sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort), [items, choice, term, found, clock]);
+  const shown = useMemo(() => { const list = sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort); return found.day ? dayFirst(list, found.hits) : list; }, [items, choice, term, found, clock]);
   const on = filtersOn(choice, kinds), types = typesOn(choice, kinds);
   const menuFor = menu && shown.find((r) => r.id === menu.id);
   const view: View = choice.view || (wide ? "grid" : "list");

@@ -77,3 +77,22 @@ test("dropped on its own doc's page it comes back the same way; with nothing tra
   assert.notEqual(plain.id, a.id);
   assert.ok(!plain.back);
 });
+
+test("sent from Your renders (with the page's retry mark) it still comes back onto its doc; new=1 makes a doc of its own", async () => {
+  const a = await j("POST", "/api/artifacts", { type: "doc", title: "Home drop" });
+  await j("PUT", `/api/artifacts/${a.id}/doc/tabs/t1`, { markdown: MD });
+  const file = inWord(await exported(a.id));
+  const count = (await j("GET", "/api/artifacts")).length;
+  const r = await (await fetch(`${S.url}/api/artifacts/import?file=home-drop.docx&mid=home-drop-0001`, { method: "POST", body: file })).json();
+  assert.deepEqual([r.id, r.back, r.suggestions, r.comments], [a.id, true, 1, 1], "onto the doc, not a second one");
+  assert.equal((await j("GET", "/api/artifacts")).length, count);
+  // Sent again because no answer came: nothing twice.
+  const again = await (await fetch(`${S.url}/api/artifacts/import?file=home-drop.docx&mid=home-drop-0001`, { method: "POST", body: file })).json();
+  assert.equal(again.id, a.id);
+  assert.equal(((await j("GET", `/api/artifacts/${a.id}/doc/suggestions`)).items || []).length, 1);
+  // Open as a new one instead
+  const fresh = await (await fetch(`${S.url}/api/artifacts/import?file=home-drop.docx&mid=home-drop-0002&new=1`, { method: "POST", body: file })).json();
+  assert.notEqual(fresh.id, a.id);
+  assert.ok(!fresh.back);
+  assert.equal((await j("GET", "/api/artifacts")).length, count + 1);
+});

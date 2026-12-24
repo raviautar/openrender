@@ -24,5 +24,6 @@ export function dayWord(iso: string, now?: number): string | null;
 export function filterRenders<T extends Item>(items: T[], opts: { choice: Choice; q?: string; inside?: { has(id: string): boolean } | null; now?: number }): T[];
 export function titled(r: { title?: string }): boolean;
 export function sortRenders<T extends Item>(items: T[], sort: Sort): T[];
+export function dayFirst<T extends { id: string }>(list: T[], hits: Map<string, { then?: boolean }> | null | undefined): T[];
 export function segments(text: string, marks: [number, number][]): { text: string; match: boolean }[];
 export function hitLabel(hit: { kind: string; where: string }): string;

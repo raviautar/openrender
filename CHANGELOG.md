@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
+- The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
+- The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.
+- Agents on the hosted site: deck_ops says to give a slide's base with slide.html (each call there stands alone), so a slide is rewritten at the first try; it was refused once first.
+- Sheets and agents: the cells you have selected reach your agent, so "add vat here" lands on them; it went by the sheet changed last. get_sheet says them.
+- Sheets on the hosted site: its own Excel file dropped on the open sheet says it came back and shows the button over the sheet; it landed but the page showed nothing until a reload.
+- Your renders, hosted: a search for a day ("tuesday") keeps what was made, changed or opened that day first; a render with the word in its name changed since came first, under the line that says the day.
+- On the hosted site a page left open offers a reload when a new version was put up since, as on a laptop; it never did there. It looks once in ten minutes.
+- Dashboards on the hosted site: a part moved or made wider while an agent wrote the page is moved on what it wrote; the move was refused as "changed since" and lost.
+- Word and Excel files that come back from somebody else, dropped on Your renders, now go back onto their own doc or sheet as suggestions or changes with the comments, as a PowerPoint did; they came in as a second render. The line that says so has Open and "Open as a new one instead".
 - Agents at work: a page shows an agent from its first read, not only from its first write: "Claude is reading", then "Claude is working" while it thinks, then "is writing in …". In a walk a person waited 10 to 36 s with nothing on the page after asking. Once it has written or sent something (a suggestion, a reply), it doesn't stay on "working".
 - Docs: an agent's change above where you are (a paragraph cut short, a list made a table) leaves your line where it was on the screen; it moved up to 256 px. Your caret goes with its words when your line is split or made into a list (it landed mid-word in another item).
 - Docs: ⌘⇧↑ and ⌘⇧↓ on a heading move its whole section, subsections too, past the section next to it, as Word's navigation pane does (the heading alone went into the words of the section above).

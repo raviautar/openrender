@@ -906,7 +906,7 @@ export function createSide(X) {
     if (/\.xlsx$/i.test(f.name)) {
       try {
         const res = await fetch(`${X.base}/import?format=xlsx&name=${enc(f.name)}&back=1`, { method: "POST", body: await f.arrayBuffer() }), r = await res.json();
-        if (res.ok && r.backTo) { if (!r.back) toast(r.comments ? "Nothing in its cells differs from the sheet. Its comments are on the sheet now." : "Nothing in this file differs from the sheet."); return; }
+        if (res.ok && r.backTo) { if (!r.back) toast(r.comments ? "Nothing in its cells differs from the sheet. Its comments are on the sheet now." : "Nothing in this file differs from the sheet."); else X.cameBack?.(r.back); return; }
       } catch {}
     }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });

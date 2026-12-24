@@ -25,7 +25,7 @@ export type HostArtifact = { id: string; type: string; title: string; summary: s
 // marks: [start, end] of each match in text (titleMarks: in the title). unread: how many more renders may hold the words
 // but weren't read, when very many do.
 export type HostHit = { kind: "text" | "comment" | "chat"; where: string; text: string; marks: [number, number][]; url: string };
-export type HostFound = { id: string; type: string; title: string; updatedAt: string; openedAt: string | null; pinned: boolean; url: string; titleMarks: [number, number][]; hits: HostHit[]; more: number; day?: string; near?: boolean };
+export type HostFound = { id: string; type: string; title: string; updatedAt: string; openedAt: string | null; pinned: boolean; url: string; titleMarks: [number, number][]; hits: HostHit[]; more: number; day?: string; near?: boolean; then?: boolean };
 // day: the day or week asked for in the words ("Tuesday, Dec 22", "yesterday", "last week"); on a result, that it is
 // there for being made, changed or opened then. near: nothing had the words as typed, and this name is a slip away.
 export type HostSearch = { q: string; total: number; unread?: number; day?: string; results: HostFound[] };
@@ -43,6 +43,9 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?:
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
   purge(supabase: SupabaseClient, user: HostUser, id: string, opts?: { trashedOnly?: boolean; before?: string | null }): Promise<void>;   // for good
   forget(userId: string): Promise<void>;   // a deleted account
+  // an agent's reads and doings since the last take, for the person's open pages (sent over Supabase Realtime, after the answer)
+  takeSigns(userId: string): { type: "agent"; id: string; state: string; where?: string; agent?: { name?: string } }[];
+  sendSigns(userId: string, signs: { id: string; state: string; where?: string; agent?: { name?: string } }[]): Promise<void>;
   settle(supabase: SupabaseClient | null, user: HostUser | null, waitMs?: number): Promise<void>;   // after a response: board pictures taken and kept
   close(): Promise<void>;
 };

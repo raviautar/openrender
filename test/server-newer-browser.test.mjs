@@ -35,3 +35,32 @@ test("back after the server was gone: a newer app is offered as a reload, the sa
     } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
   });
 });
+
+test("on the hosted site (nothing goes away, a hello every few seconds) a new version put up since is offered as a reload, looked for once in ten minutes", { skip, timeout: 150000 }, async () => {
+  await journey(async (J) => {
+    const info = await J.call("/api/info");
+    let viewer = info.viewer;
+    const net = (offline) => J.b.send("Network.emulateNetworkConditions", { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, J.S);
+    await J.b.send("Network.enable", {}, J.S);
+    // the server answers as the hosted site does
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/info*" }] }, J.S);
+    const off = J.b.on((m) => {
+      if (m.method !== "Fetch.requestPaused" || m.sessionId !== J.S) return;
+      const body = Buffer.from(JSON.stringify({ ...info, viewer, hosted: true, local: false, home: "/" })).toString("base64");
+      J.b.send("Fetch.fulfillRequest", { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body }, J.S).catch(() => {});
+    });
+    try {
+      const a = await J.call("/api/artifacts", { type: "doc", title: "Opening plan" });
+      await J.open(a.url);
+      await J.until(`!!document.querySelector(".ProseMirror, [contenteditable=true]")`, "the doc is open");
+      const hello = async () => { await net(true); await J.wait(500); await net(false); await J.wait(8000); };
+      viewer = "newerViewer2";
+      await hello();
+      assert.ok(!(await J.toasts()).some((t) => /updated/.test(t)), "not looked for again within ten minutes");
+      assert.equal(await J.run(`!!document.querySelector(".server-gone")`), false, "and no word of a server gone");
+      await J.run(`(() => { const n = Date.now.bind(Date); Date.now = () => n() + 11 * 60e3; return 1; })()`);
+      await hello();
+      await J.toast(/OpenRender was updated while this page was open\. Reload to use the new version/, "eleven minutes on, he is offered a reload", 10000);
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});

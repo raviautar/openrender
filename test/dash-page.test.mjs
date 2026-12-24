@@ -479,6 +479,22 @@ test("read again with nothing changed: the page stays, no report and no source a
   await until(() => p.text("#t") === "Runs", "after it");
 });
 
+test("a part moved while an agent wrote the page, with no live events: the move is made on what it wrote, and both stay", async () => {
+  const CARDS = '<h1 id="t">Rooms</h1>\n<div class="charts">\n<section class="card" id="c1"><h3>One</h3></section>\n<section class="card" id="c2"><h3>Two</h3></section>\n</div>\n';
+  const d = await board([html(CARDS)]);
+  const p = await openPage(d, { live: false });
+  const fromFrame = (m) => p.st.frame.el.frame.win.parent.postMessage({ oa: "dash", ...m });
+  fromFrame({ t: "lift", on: true });
+  await sleep(20);
+  await d.write([html((await d.stored()).replace("Rooms</h1>", "Rooms this weekend</h1>"))]);
+  await p.poll();                         // not read while the part is held
+  fromFrame({ t: "arrange", id: "c2", before: "c1" });
+  await until(async () => /id="c2"[\s\S]*id="c1"/.test(await d.stored()), "moved, on the server");
+  assert.match(await d.stored(), /Rooms this weekend/, "the agent's title stays");
+  await until(() => p.toasts().some((t) => /^Moved/.test(t)), "a line says so");
+  assert.ok(!p.toasts().some((t) => /changed since/.test(t)));
+});
+
 test("a row the page saves shows without live events", async () => {
   const d = await board([...ROWS, html(`${REGION}<script>window.add = () => Promise.resolve(claude.use("db")).then((db) => db.doc("sales/a").set({ amount: 5 }));</script>`)]);
   const p = await openPage(d, { live: false });

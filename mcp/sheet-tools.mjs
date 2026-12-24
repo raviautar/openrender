@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseAddr, parseRange, rangeText, blocksOf } from "../viewer/sheet-formula.js";
 import { say } from "./say.mjs";
+import { selectedNow } from "./selected.mjs";
 import { FUNCS } from "../viewer/sheet-funcs.js";
 import { keptKind, agentKind, kindSaid } from "../viewer/chart-kinds.js";
 
@@ -261,6 +262,8 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         "",
         sheetTable(v, { full }),
       ];
+      // the cells he has selected in the open sheet: "here", "these"
+      if (!version && !a.readOnly) { const { selected } = await selectedNow(client, aid); if (selected) out.splice(out.indexOf(""), 0, `Selected: ${selected}`); }
       if (!full && v.rows.some((r) => r.some((x) => oneLine(x).length > CUT))) out.push("(… marks a text cut short: full: true gives it whole)");
       if (v.heavy) out.push(v.heavy);
       if (v.formulas && Object.keys(v.formulas).length) out.push("", "Formulas:", ...Object.entries(v.formulas).map(([k, f]) => `${k} ${f}`));

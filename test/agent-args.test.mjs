@@ -13,7 +13,7 @@ import { readArgs, nearest } from "../mcp/args.mjs";
 import { gaveOut } from "../mcp/local-file.mjs";
 import { layoutHtml } from "../viewer/slide-layouts.js";
 
-let S, T;
+let S, T, C;
 before(async () => {
   S = await startServer({ watch: false, browser: null });
   const client = {
@@ -24,6 +24,7 @@ before(async () => {
     },
   };
   T = makeTools({ client, link: (p) => p, agent: () => "Tester" });
+  C = client;
 });
 after(async () => { await S.stop(); });
 
@@ -214,4 +215,17 @@ test("what the review broke: ranges, titles, rows, text between spaces, long tex
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-keys-")), dash = (await ok("create_artifact", { type: "dashboard", title: "K" })).id;
   for (const n of ["credentials.json", "private.pem.txt", "api_keys.csv"]) { fs.writeFileSync(path.join(dir, n), "a,b"); await refused("upload_dashboard_file", { id: dash, from: path.join(dir, n) }, /keys or passwords/); }
   fs.writeFileSync(path.join(dir, "monkeys.csv"), "a,b\n1,2\n"); await ok("upload_dashboard_file", { id: dash, from: path.join(dir, "monkeys.csv") });
+});
+
+test("on the hosted site, each call a connection of its own: a slide rewritten with the base get_deck printed goes through, and the list says to give it", async () => {
+  const fresh = () => makeTools({ client: C, link: (p) => p, agent: () => "Tester", platform: "hosted" });
+  assert.match(fresh().list.find((t) => t.name === "deck_ops").description, /slide\.html \{slide, html, base: get_deck's with html and slide\}/);
+  const a = await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "slides", title: "Shed" }) })).json();
+  await fetch(`${S.url}/api/artifacts/${a.id}/deck/ops`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "slide.add", id: "one", html: "<h2>A shed</h2>" }] }) });
+  const read = await fresh().call("get_deck", { id: a.id, html: true, slide: "one" });
+  const base = /"base": "([^"]+)"/.exec(read)?.[1];
+  assert.ok(base, read.slice(0, 300));
+  await assert.rejects(fresh().call("deck_ops", { id: a.id, ops: [{ op: "slide.html", slide: "one", html: "<h2>No base</h2>" }] }), /isn't clear which state/);
+  await fresh().call("deck_ops", { id: a.id, ops: [{ op: "slide.html", slide: "one", html: "<h2>A bigger shed</h2>", base }] });
+  assert.match(await (await fetch(`${S.url}/api/artifacts/${a.id}/files/project/slide-one.html`)).text(), /A bigger shed/);
 });

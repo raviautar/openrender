@@ -38,8 +38,18 @@ function styled() {
   st.textContent = CSS;
   document.head.append(st);
 }
+// What a file come back onto his render brought: "2 tracked changes as suggestions, 1 new comment".
+const many_ = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+export function backSaid(r) {
+  const what = r.type === "slides"
+    ? [r.edits ? `changed words on ${many_(r.slides, "slide")} wait there to take or leave` : "no words changed in it", r.comments ? many_(r.comments, "new comment") : ""]
+    : r.type === "sheet"
+    ? [r.cells?.length || r.tabs?.length ? "what they changed waits beside it to take or leave" : "", r.comments ? many_(r.comments, "new comment") : ""]
+    : [r.already ? "it came back before, and what it has waits there already" : r.suggestions ? `${many_(r.suggestions, "tracked change")} as suggestions` : "", r.comments ? many_(r.comments, "new comment") : ""];
+  return what.filter(Boolean).join(", ") || "nothing in it changed";
+}
 // A line at the bottom (how far it is, or what was done with an Undo): {text(t), remove()}.
-function line(text, { ms = 0, action = null, error = false } = {}) {
+function line(text, { ms = 0, action = null, also = null, error = false } = {}) {
   styled();
   for (const old of document.querySelectorAll(".oa-im-line")) old.remove();
   const el = document.createElement("div");
@@ -48,11 +58,12 @@ function line(text, { ms = 0, action = null, error = false } = {}) {
   if (error) el.style.background = "var(--danger, #c92a2a)";
   el.innerHTML = `<span class="oa-im-text"></span>`;
   el.firstChild.textContent = text;
-  if (action) {
+  for (const a of [action, also]) {
+    if (!a) continue;
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = action.label;
-    b.addEventListener("click", () => { el.remove(); action.onClick(); });
+    b.textContent = a.label;
+    b.addEventListener("click", () => { el.remove(); a.onClick(); });
     el.append(b);
   }
   document.body.append(el);
@@ -123,7 +134,8 @@ const KIND = { design: "design", slides: "deck", doc: "doc", sheet: "sheet" };
 
 let running = false;
 // {files: [{file, dir} | {name, dir, why}]} into the open folder (folder: its id, or null). Resolves when it's done.
-export async function importMany({ files }, { folder = null, done = () => {} } = {}) {
+// asNew: a render of its own even for one of his renders come back (Open as a new one instead).
+export async function importMany({ files }, { folder = null, done = () => {}, asNew = false } = {}) {
   if (running) { line("Still bringing in the last ones. Drop these again when that's done", { ms: 5000 }); return; }
   if (!files.length) { line("There's nothing in it to bring in", { ms: 5000 }); return; }
   running = true;
@@ -174,7 +186,7 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
         if (got.error) left.push({ name: where, why: got.error, again: got.again ? it : null }); else made.push({ name: where, r: got.r, also: true });
         continue;
       }
-      const got = await sendOne(it.file, into, pic && picsIn.get(k) > 1 ? (it.dir[it.dir.length - 1] || "Pictures") : null);
+      const got = await sendOne(it.file, into, pic && picsIn.get(k) > 1 ? (it.dir[it.dir.length - 1] || "Pictures") : null, asNew);
       if (pic && got.r) designFor.set(k, got.r);
       if (got.error) left.push({ name: where, why: got.error, again: got.again ? it : null });
       else made.push({ name: where, r: got.r });
@@ -182,6 +194,13 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
   } finally { bar.remove(); running = false; }
   // One file on its own that came in whole opens, as it does from the New menu.
   const one = files.length === 1 && !files[0].dir.length && made.length === 1 ? made[0].r : null;
+  // one of his renders come back from someone (its Word, Excel or PowerPoint file): it went onto that render; Open goes
+  // there, or it can be a render of its own instead (viewer/design-files.js importFile says it the same)
+  if (one?.back && one.url) {
+    done();
+    line(`${files[0].file.name} came back onto “${one.title}”: ${backSaid(one)}.`, { ms: 15000, action: { label: "Open", onClick: () => { location.href = one.url; } }, also: { label: "Open as a new one instead", onClick: () => importMany({ files: [files[0]] }, { folder, done, asNew: true }) } });
+    return;
+  }
   if (one && !one.skipped?.length && one.url) {
     if (one.notes?.length && one.type !== "slides") try { sessionStorage.setItem("oa-copied", JSON.stringify({ id: one.id, says: one.notes.join(" "), ms: 9000 })); } catch {}
     location.href = one.url;
@@ -194,10 +213,10 @@ export async function importMany({ files }, { folder = null, done = () => {} } =
 }
 
 // One file to the server, as importFile sends it, without leaving the page. -> {r} or {error}
-async function sendOne(file, folder, title = null) {
-  const key = `oa-import:${file.name}:${file.size}:${file.lastModified}`;
+async function sendOne(file, folder, title = null, asNew = false) {
+  const key = `oa-import${asNew ? "-new" : ""}:${file.name}:${file.size}:${file.lastModified}`;
   const sheet = /\.(xlsx|csv|tsv)$/i.test(file.name);
-  const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${title ? `&title=${enc(title)}` : ""}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
+  const send = (order) => fetch(`/api/artifacts/import?file=${enc(file.name)}&mid=${idOf(key)}${asNew ? "&new=1" : ""}${title ? `&title=${enc(title)}` : ""}${folder ? `&folder=${enc(folder)}` : ""}${sheet ? (order ? `&order=${order}` : "&ask=1") : ""}`, { method: "POST", headers: { "content-type": "application/zip" }, body: file });
   try {
     let res = await send(null), r = await res.json().catch(() => null);
     if (res.ok && r?.ask) {
@@ -247,7 +266,7 @@ function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, af
   };
   const d = dialog(`<h2>${esc(title)}</h2>
     ${made.length ? `<p>${folders || reused ? `In ${[folders ? plural(folders, "new folder") : "", reused ? `${plural(reused, "folder")} you had already` : ""].filter(Boolean).join(" and ")}, as on your computer. ` : ""}Each opens from here or from home:</p>
-    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
+    <ul class="ir-made">${made.map((m) => `<li><a href="${esc(m.r.url)}">${esc(m.name)}</a> <span class="ir-kind">${m.also ? `a board in “${esc(m.r.title)}”` : m.r.back ? `came back onto “${esc(m.r.title)}”, to take or leave there` : esc(KIND[m.r.type] || m.r.type)}</span>${without(m.r)}</li>`).join("")}</ul>` : ""}
     ${left.length ? `<p>${made.length ? "These didn't come in:" : "None of these could come in:"}</p>
     <ul class="ir-left">${left.map((l) => `<li><b>${esc(l.name)}</b>: ${esc(l.why)}</li>`).join("")}</ul>` : ""}
     ${unkept.length ? `<p class="ir-note">${esc(whyOff)}, so what was in ${unkept.map((u) => `“${esc(u)}”`).join(", ")} came in without its folder.</p>` : ""}
