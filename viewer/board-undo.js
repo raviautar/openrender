@@ -16,6 +16,7 @@
 import { subtreeIds, tidyPages } from "./canvas-ops.js";
 import { renameRefs, mapItemWords } from "./page-refs.js";
 import { dict, own } from "./own.js";
+import { words3 } from "./words3.js";
 
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -91,6 +92,11 @@ function backTo(k, cur, was, now) {
   if (same(cur, now)) return was;
   if (k === "rows" && size(cur) === size(now) && size(was) === size(now)) {
     return cur.map((r, i) => r.map((c, j) => (c === now[i][j] ? was[i][j] : c)));
+  }
+  // Words someone wrote since: only this batch's own come out, theirs stay (words3.js); both changed the same: left.
+  if ((k === "text" || k === "title" || k === "label") && typeof cur === "string" && typeof now === "string") {
+    const back = words3(now, was ?? "", cur);
+    return back ?? cur;
   }
   if (k === "fills") {
     const out = { ...cur };

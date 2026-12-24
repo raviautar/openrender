@@ -33,7 +33,9 @@
 // Ops:
 //   item.add     {id?, item, at?}       an id is made when none is given; at = place in order (a section goes to
 //                                       the bottom and everything else to the top when left out)
-//   item.update  {id, set}              shallow merge; a null value removes the key; set.kind turns a sticky, a shape
+//   item.update  {id, set, was?}        shallow merge; a null value removes the key. was: {text?, title?, label?}, the
+//                                       words the writer began from: words someone wrote meanwhile are kept with these
+//                                       (words3.js), refused when both changed the same ones. set.kind turns a sticky, a shape
 //                                       or a text into another of the three (turned() below). set.page
 //                                       takes an item to another page, a section with what it holds
 //   item.copy    {ids, page?, dx?, dy?}  copies of items, a section with what it holds, with the connectors between them;
@@ -42,7 +44,8 @@
 //   row.add      {id, at?, cells?}      an empty row, or one with these words, before row `at` (from 0; last when left
 //                                       out); fills and the heat map move along, the other cells stay as they are
 //   row.remove   {id, at}               and so col.add {id, at?, cells?} and col.remove {id, at}
-//   item.remove  {id}                   also removes the connectors attached to it, and frees its children
+//   item.remove  {id, was?}             also removes the connectors attached to it, and frees its children. was: as
+//                                       item.update's; when its words changed since, the result says so (note)
 //   page.add     {page, at?}            page = {id?, name, parent?}; a subpage goes after its parent's last one
 //   page.update  {id, set}              set.parent moves it under another page (null: to the top); a loop is refused
 //   page.remove  {id, force?}           refused while the page holds items or subpages, unless force (then they go too)
@@ -67,6 +70,7 @@ import { renameRefs, mapItemWords, REF } from "./page-refs.js";
 import { webHref, runsScript } from "./links.js";
 import { dict, own, badKey } from "./own.js";
 import { undoOf, undoBoard } from "./board-undo.js";
+import { words3 } from "./words3.js";
 import { boxOf, ends, union, freeSpot, sectionAt, titleRoom } from "./board-geom.js";      // (it reads this file too, also only when called)
 
 export { OpError, randomId, pageTree, subtreeIds };
@@ -510,6 +514,14 @@ function applyOne(b, op, i, ctx) {
       const turn = "kind" in op.set && op.set.kind !== it.kind;
       if (turn && !(TURNS.includes(it.kind) && TURNS.includes(op.set.kind))) fail(i, op, `only a ${TURNS.join(", a ")} turn into each other; this is a ${it.kind}`);
       const { kind: _k, ...given } = op.set;
+      // Words written meanwhile by someone else stay, with these (or, both changed the same words: refused).
+      for (const f of ["text", "title", "label"]) {
+        const from = isObj(op.was) ? op.was[f] : undefined, cur = it[f] ?? "";
+        if (typeof from !== "string" || typeof given[f] !== "string" || cur === from) continue;
+        const both = words3(from, given[f], typeof cur === "string" ? cur : "");
+        if (both == null) fail(i, op, `${op.id}'s words were changed meanwhile to “${String(cur).slice(0, 80)}”; nothing was written`);
+        given[f] = both;
+      }
       const set = named(i, op, turn ? op.set.kind : it.kind, given);
       if ((turn && it.locked) || lockRefuses(it, set)) fail(i, op, `item ${op.id} is locked`);
       const next = turn ? turned(it, op.set.kind) : clone(it);
@@ -590,8 +602,14 @@ function applyOne(b, op, i, ctx) {
       const it = b.items[op.id];
       if (!it) fail(i, op, `no item ${JSON.stringify(op.id)}`);
       if (it.locked) fail(i, op, `item ${op.id} is locked`);
+      // What the remover hadn't seen yet goes with it, and is said: words written since, an arrow drawn to it since.
+      const unseen = [];
+      if (isObj(op.was)) {
+        for (const f of ["text", "title", "label"]) if (typeof op.was[f] === "string" && (it[f] ?? "") !== op.was[f]) unseen.push(`its words written since (“${String(it[f] ?? "").slice(0, 60)}”)`);
+        if (Array.isArray(op.was.arrows)) { const late = attachedTo(b, op.id).filter((k) => !op.was.arrows.includes(k)); if (late.length) unseen.push(late.length === 1 ? "an arrow drawn to it since" : `${late.length} arrows drawn to it since`); }
+      }
       removeItem(b, op.id);
-      return { id: op.id };
+      return { id: op.id, ...(unseen.length ? { note: `${op.id} went with ${unseen.join(" and ")}; Undo brings it back` } : {}) };
     }
     case "page.add": {
       const p = clone(op.page);

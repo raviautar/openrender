@@ -1153,7 +1153,8 @@ export function initBoardEdit(D) {
     if (text === ed.from) return [];
     const it = S.data.items[ed.id];
     const value = ed.field === "label" && !text.trim() ? null : text;
-    if (it) return text === (it[ed.field] || "") ? [] : [{ op: "item.update", id: ed.id, set: { [ed.field]: value } }];
+    // (was: the words the typing began on, so words someone else wrote meanwhile stay, board-ops.js)
+    if (it) return text === (it[ed.field] || "") ? [] : [{ op: "item.update", id: ed.id, set: { [ed.field]: value }, ...(typeof ed.from === "string" ? { was: { [ed.field]: ed.from } } : {}) }];
     return text.trim() ? backWith(ed.id, ed.was, { [ed.field]: value }) : [];
   }
   // An item that was deleted while someone typed in it comes back with their words, unless what it stood on is gone too.
@@ -1496,9 +1497,16 @@ export function initBoardEdit(D) {
     const conns = gone.filter((k) => item(k).kind === "connector");
     const rest = gone.filter((k) => item(k).kind !== "connector");
     const ops = conns.map((k) => ({ op: "item.remove", id: k }));
-    // Connectors that hang on deleted items go with them: leave them out of the list.
-    for (const k of rest) ops.push({ op: "item.remove", id: k });
+    // Connectors that hang on deleted items go with them: leave them out of the list. was: what this page shows of it, so
+    // words written or arrows drawn since that go with it are said (board-ops.js).
+    for (const k of rest) ops.push({ op: "item.remove", id: k, was: shownOf(k) });
     if (D.commit(dedupeRemoves(ops), { label: "Delete" })) setSel(ids.filter(isLocked));
+  }
+  function shownOf(k) {
+    const it = item(k), out = {};
+    for (const f of ["text", "title", "label"]) if (typeof it[f] === "string") out[f] = it[f];
+    out.arrows = Object.entries(S.data.items).filter(([, c]) => c.kind === "connector" && (c.from?.item === k || c.to?.item === k)).map(([id]) => id);
+    return out;
   }
   function dedupeRemoves(ops) {
     const b = clone(S.data);
