@@ -1627,6 +1627,16 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
         return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
       }
+      // A deck's talk channel, for its presenter and the same person's phone (viewer/talk.js): Supabase Realtime's
+      // broadcast, which needs no table, on a channel only this person's pages can name (an HMAC of who and which deck,
+      // with the server's secret). Without the secret or the project's address the page offers no remote.
+      const talk = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/talk$/.exec(p);
+      if (talk) {
+        if (method !== "GET") return jsonOut(405, { error: "use GET" });
+        const secret = process.env.OPENRENDER_TALK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY, url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (!secret || !url || !key) return jsonOut(200, { via: "none" });
+        return jsonOut(200, { via: "realtime", url, key, topic: crypto.createHmac("sha256", secret).update(`talk\0${user.id}\0${talk[1]}`).digest("base64url").slice(0, 32) });
+      }
       if (p === "/api/info") {
         const r = await runApp((await personOf(user)).app, method, pathAndQuery, h, body);
         // user: whose account answers, so a page left open can tell that another one was signed in since.

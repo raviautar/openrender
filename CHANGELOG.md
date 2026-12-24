@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Presenting from a laptop with your phone in your hand: open the same deck on the phone (signed in as you) while it is presented, and a bar offers Be the remote: the phone shows the notes of the slide the talk is on, the time, and big Back and Next buttons, and the talk follows at once (on the site over Supabase Realtime's broadcast, no table; on your own computer through its server). Only your own pages can find the talk's channel.
 - A deck's slides as PNGs (.zip) and as a PowerPoint of pictures: taken in one browser (three for many slides) kept open for them, not one started per slide; ten slides 2.3 s, was 4.5 s.
 - PowerPoint out: a slide's title is PowerPoint's own title (its top heading, else its top words in a title style), so the outline, a screen reader and the accessibility check have it; its one body text or list is the layout's body. Both stay where they were and look as they did, and a deck brought back has them in their text styles.
 - PowerPoint out (designs and decks): links in a row spaced with margins stay apart (no more "MenuVisitOrder"), a few pixels beside an inline element are a space, code or a highlight on a colour stays in its sentence with that colour, raised words (sup, a price's cents) stay raised; a button's link is on the button, so its words aren't underlined, and its one line no longer wraps where the font is a little wider. A board an agent writes as a whole page without the board shim gets it, so it can be edited and no longer goes to PowerPoint as one picture.
