@@ -2356,7 +2356,8 @@ const OPS = {
     const n = String(op.name || "");
     if (!isName(n) || parseAddr(n) || /^(TRUE|FALSE)$/i.test(n)) fail("a name starts with a letter, has letters, digits, _ and ., and is not a cell like B4");
     const ref = String(op.ref || "").trim();
-    const put = (text) => { R.book(); for (const k of Object.keys(model.book.names)) if (k.toLowerCase() === n.toLowerCase()) delete model.book.names[k]; model.book.names[n] = text; };
+    const low = n.toLowerCase();
+    const put = (text) => { R.book(); for (const k in model.book.names) if (k.length === n.length && k.toLowerCase() === low) delete model.book.names[k]; model.book.names[n] = text; };
     if (ref.startsWith("=")) {
       if (Object.hasOwn(FUNCS, n.toUpperCase())) fail(`${n} is a function already`);
       const here = sheetOf(model, op.sheet).name;
