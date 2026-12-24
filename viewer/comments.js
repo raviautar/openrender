@@ -1488,6 +1488,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     renderPins();
     if (!how?.moving) { renderPanel(); follow(); }      // the list doesn't change while something is dragged
   });
+  // An artboard drawn again (an agent rewrote it): its comments look for their words there.
+  host.onFrame?.(() => follow());
   threads.subscribe(() => {
     // A comment that waited for the connection went out: its card and pin follow it to its id on the server.
     if (C.pop && C.pop.tid.startsWith?.("w")) { const t = threads.thread(C.pop.tid); if (t && t.id !== C.pop.tid) { C.pop.tid = t.id; C.open = t.id; } }

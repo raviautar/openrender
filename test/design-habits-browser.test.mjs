@@ -220,6 +220,20 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     await key("Escape");
     await until(async () => /<a href="#give"[^>]*>Shared or give a tool<\/a>/.test(await file("l.dc.html")), "his words on the agent's link").catch(async (e) => { throw new Error(`${e.message}: ${(await file("l.dc.html")).match(/<body[\s\S]*<\/body>/)?.[0].slice(-400)}`); });
     assert.match(await file("l.dc.html"), /See all/);
+
+    // 11. A comment on the words "Join"; an agent moves them up 160 px: the pin goes with them
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await key("c");
+    await click(await on("w.dc.html", 60, 780));
+    await wait(800);
+    await b.send("Input.insertText", { text: "bigger" }, S);
+    await key("Enter");
+    const anchored = await until(async () => (await (await fetch(`${s.url}/api/artifacts/${d.id}/comments`)).json()).threads.find((t) => t.anchor?.words === "Join"), "the comment on the words Join");
+    await key("Escape");
+    const pinAt = () => run(`(() => { const p = [...document.querySelectorAll(".pin")].find((e) => !e.classList.contains("draft")); return p ? p.getBoundingClientRect().top : null; })()`);
+    const z = await run("window.openRender.view.z"), y0 = await pinAt();
+    await fetch(`${s.url}/api/artifacts/${d.id}/files/project/w.dc.html`, { method: "PUT", body: (await file("w.dc.html")).replace("top: 760px; margin: 0; font-size: 28px", "top: 600px; margin: 0; font-size: 28px"), headers: { "x-openrender-session": "habits-agent", "x-openrender-agent": "Claude" } });
+    await until(async () => Math.abs((await pinAt()) - (y0 - 160 * z)) < 3, `the pin up with its words (${anchored.id})`).catch(async (e) => { throw new Error(`${e.message}: ${y0} -> ${await pinAt()}, z ${z}`); });
   } finally {
     b.close();
     await s.stop();
