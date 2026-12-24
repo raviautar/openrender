@@ -1,5 +1,5 @@
 // What the person has selected in the open page now, in words with ids (lib/http.mjs selected): when they say "those
-// two" or "this", these are the ones. {} when nothing is, or the server doesn't keep it (the hosted site).
+// two" or "this", these are the ones. {} when nothing is, or the server doesn't say.
 const enc = encodeURIComponent;
 
 export async function selectedNow(client, id) {

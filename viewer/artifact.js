@@ -171,7 +171,7 @@ async function start() {
     design.hooks.ask = (what) => chat.open(typeof what === "string" ? what : aboutText(what, host));
     tellSelected(A, () => {
       const I = D.inside?.state, b = I?.active && I.run != null && I.file && D.canvas?.boards?.[I.file];
-      if (b) return [`${D.inside.describe()} in the artboard ${b.title || I.file} (${I.file})`];
+      if (b) return pickedIn(D.inside, `in the artboard ${b.title || I.file} (${I.file})`);
       return namesCut(window.openRender?.selection || [], host);
     });
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
@@ -204,6 +204,7 @@ async function start() {
     startTalk(host);
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.ask = (text) => chat.open(text);
+    tellSelected(A, () => { const on = design.pickedOn?.(); return on ? pickedIn(on.inside, `on slide ${on.n} (${on.id})`) : []; });
     design.hooks.setThumbnail = (file) => setThumbnail(file, "This slide is the thumbnail now");
     sidePanel(() => design.panelHost(), { onPanel, duplicate, ask: (text) => chat.open(text), systemChanged: () => systemSoon(0) });
     find = initFind({ search: (q) => design.findIn(q) });
@@ -230,6 +231,7 @@ async function start() {
       renamed: (a) => { Object.assign(A, a); renderBar(); },
     });
     if (A.designSystem) systemSoon(0);
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q), replace: A.readOnly ? null : (q, w, all, hit) => design.replaceIn(q, w, all, hit), closed: () => design.refocus?.() });
   } else if (A.type === "sheet") {
     await threads.load();
@@ -248,6 +250,7 @@ async function start() {
     $("#chat-btn").hidden = false;
     chat = initChat(threads, { onPanel });
     design = await mod.startDash(A, { threads, onPanel, hosted: () => HOSTED, chat: () => chat, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
     showBroken(design);
   } else if (A.type === "design-system") {
@@ -262,11 +265,13 @@ async function start() {
     const mod = await import("./code.js");
     design = await mod.startCode(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
+    tellSelected(A, () => design.selectedWords());
     find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else if (A.type === "motion") {
     await threads.load();
     design = await (await import("./motion.js")).startMotion(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu });
     startTalk(design.commentHost());
+    tellSelected(A, () => design.selectedWords());
     find = initFind({ search: (q) => design.findIn(q) });
   } else {
     showStageMessage("This needs a newer OpenRender", "It was made in a version that knows this kind of render. Update OpenRender to open it; nothing of it is lost.");
@@ -544,6 +549,11 @@ async function listenSigns(id, fn) {
   } catch {}
 }
 
+// The elements picked in an artboard or on a slide, by name, and where that is.
+function pickedIn(inside, where) {
+  const all = inside.describeAll();
+  return all.length > 20 ? [...all.slice(0, 19).map((w) => `${w} ${where}`), `and ${all.length - 19} more`] : all.map((w) => `${w} ${where}`);
+}
 // The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).
 function namesCut(keys, host) {
   return keys.length > 20 ? [...namesOf(keys.slice(0, 19), host, { ids: true }), `and ${keys.length - 19} more`] : namesOf(keys, host, { ids: true });

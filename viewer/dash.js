@@ -2330,6 +2330,11 @@ export async function startDash(A, ctx = {}) {
     closePanels() { closePanel(); },
     renamed: () => {},
     findIn,
+    // The part picked, for his agent (tell-selected.js): what Ask agent calls it, and its id on the page
+    selectedWords() {
+      const p = S.pick, w = p && aboutText(p).replace(/^About /, "").replace(/: $/, "").replace(/\s+/g, " ").slice(0, 150);
+      return w ? [`${w}${/^[\w-]{1,40}$/.test(p.el || "") ? ` (id ${p.el})` : ""}`] : [];
+    },
     exportItems,
     moreMenu,
     // The dashboard on show, when one of its scripts threw (broken.js): what its own report says.

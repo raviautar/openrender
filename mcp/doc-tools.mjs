@@ -16,6 +16,7 @@ import { applyEdits, changesSaid } from "../viewer/doc-edits.js";
 import { deadLinks, lostPictures, roughPages } from "../viewer/doc-text.js";
 import { makeSeen, baseArg, isStale, staleText, unreadText } from "./seen.mjs";
 import { say } from "./say.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -252,6 +253,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       const { changedSinceYouRead: ch } = await news(aid, r.tab, r.markdown);
       know(aid, r.tab, r.markdown);
       const tabs = r.tabs.map((x) => `${x.id} “${x.title}”${x.id === r.tab ? " (this one)" : ""}`).join(", ");
+      const { selected: picked } = a.readOnly ? {} : await selectedNow(client, aid);
       const sg = await client.call("GET", `${base(aid)}/suggestions?describe=1&tab=${enc(r.tab)}`);
       const head = [
         `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
@@ -259,6 +261,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
         pageSaid(info),
         `base: ${hash}`,
         sg.length ? `${sg.length} suggestion${sg.length === 1 ? "" : "s"} waiting for the user${suggestions ? " (listed after the text)" : " (get_doc with suggestions: true lists them)"}` : null,
+        picked ? `Selected: ${picked}` : null,
         ch ? `Changed${ch.by ? ` by ${ch.by}` : ""} since you last read it:\n${ch.where.map((l) => `- ${l}`).join("\n")}` : null,
         "---",
       ].filter(Boolean).join("\n");

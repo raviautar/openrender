@@ -205,7 +205,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
-        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = (await userOn(client, id)) || (await selectedNow(client, id)).selected;
+        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = [await userOn(client, id), (await selectedNow(client, id)).selected].filter(Boolean).join("\n");
         return picture(on ? { ...r, aside: [r.aside, on].filter(Boolean).join("\n") } : r);
       },
       async export_artifact({ id, path: to, ...opt }) {

@@ -3,6 +3,7 @@
 // as small operations on the latest deck, so a person editing the same deck keeps their work and sees each change.
 
 import { userOn } from "./user-on.mjs";
+import { selectedNow } from "./selected.mjs";
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES, sizeOf } from "../viewer/slide-layouts.js";
 import { drawCharts, staleCharts } from "../viewer/chart-from.js";
@@ -181,9 +182,9 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
           ...(html ? { base: hash, html: text } : {}),
         });
       }
-      const on = await userOn(client, aid);
+      const on = await userOn(client, aid), picked = a.readOnly ? {} : await selectedNow(client, aid);
       return pretty({
-        ...(on ? { the_user: on } : {}),
+        ...(on ? { the_user: on } : {}), ...picked,
         deck: `${a.title} (${aid})`, url: artifactLink(aid), size: `${deck.size} (${d.w} × ${d.h})`, background: deck.background,
         versions: await versionCount(client, aid),
         ...(a.designSystem ? { designSystem: { id: a.designSystem, url: artifactLink(a.designSystem), note: `Every slide loads this design system's tokens.css first and takes its ground, ink, accent, lines and body font: use var(--name) and its type classes. Read it with get_design_system ${a.designSystem}.` } } : {}),

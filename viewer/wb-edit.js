@@ -1291,6 +1291,7 @@ export function initBoardEdit(D) {
     const lock = ids.every(isLocked);
     const lockBtn = B("lock", icon(lock ? "lock" : "unlock", 16), `${lock ? "Unlock" : "Lock"}  ${K("⇧⌘L")}`, ` aria-pressed="${lock}"`);
     const commentBtn = B("comment", icon("comment", 16), "Comment");
+    const askBtn = B("ask", icon("sparkle", 16), "Ask agent about this");
     const moreBtn = B("more", icon("more", 16), "More", ' aria-haspopup="menu"');
     const parts = [];
     const one = items[0];
@@ -1299,7 +1300,7 @@ export function initBoardEdit(D) {
       if (fillable.length) parts.push(B("fill", `<span class="swatch" style="background:${esc(fillOf(fillable[0].fill, fillable[0].kind === "shape" ? FILLS.grey : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
       const grouped = ids.every((k) => item(k).group && item(k).group === one.group);
       parts.push(B(grouped ? "ungroup" : "group", icon(grouped ? "ungroup" : "group", 16), grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`));
-      parts.push(B("align", icon("alignObjLeft", 16), "Line up", ' aria-haspopup="menu"'), B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
+      parts.push(B("align", icon("alignObjLeft", 16), "Line up", ' aria-haspopup="menu"'), B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, askBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
     } else {
       const k = one.kind;
       if (k === "shape") parts.push(`<button type="button" class="text-btn wb-kind-btn" data-b="shapekind" aria-haspopup="menu" aria-label="Shape" data-tip="Shape">${shapeIcon(one.shape, 16)}${icon("down", 12)}</button>`);
@@ -1333,6 +1334,7 @@ export function initBoardEdit(D) {
       if (parts.length) parts.push(SEP);
       parts.push(lockBtn);
       if (k !== "stroke" && k !== "connector") parts.push(commentBtn);
+      parts.push(askBtn);
       parts.push(moreBtn);
     }
     showBar(parts, sig, popOpen);
@@ -1399,6 +1401,7 @@ export function initBoardEdit(D) {
     if (ops.length) D.commit(ops, { label });
   }
 
+  const askAgent = () => D.hooks.ask?.([...E.sel].map((k) => "i:" + k));
   function barAction(what, anchor) {
     const id = [...E.sel][0];
     const it = item(id);
@@ -1406,6 +1409,7 @@ export function initBoardEdit(D) {
     switch (what) {
       case "lock": toggleLock(); break;
       case "comment": D.hooks.comment?.("i:" + id); break;
+      case "ask": askAgent(); break;
       case "delete": del(); break;
       case "more": openMenu(anchor, menuItems(id), { align: "right" }); break;
       case "group": group(); break;
@@ -2099,6 +2103,9 @@ export function initBoardEdit(D) {
     const locked = ids.every(isLocked);
     const grouped = ids.some((k) => item(k).group);
     const items = [
+      ...(ids.length === 1 && D.hooks.comment ? [{ label: "Comment", icon: "comment", onSelect: () => D.hooks.comment("i:" + id) }] : []),
+      ...(D.hooks.ask && !D.readOnly ? [{ label: "Ask agent", icon: "sparkle", onSelect: () => askAgent() }] : []),
+      ...(D.hooks.comment || D.hooks.ask ? ["-"] : []),
       { label: "Copy link to item", icon: "link", hint: K("⌥⌘L"), disabled: ids.length !== 1, onSelect: () => copyLink(id) },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: copy },
     ];
@@ -2243,7 +2250,7 @@ export function initBoardEdit(D) {
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true" && !["media", "sticker"].includes(b.dataset.tool)) setTool(b.dataset.tool, true); });
     }
-    bar.querySelector(".ask").addEventListener("click", () => D.hooks.ask?.([...E.sel].map((k) => "i:" + k)));
+    bar.querySelector(".ask").addEventListener("click", () => askAgent());
     bar.querySelector(".shape-more").addEventListener("click", (e) => { if (!ro) toggleShapes(e.currentTarget); });
     setTool("select");
   }

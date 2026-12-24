@@ -37,7 +37,7 @@ test("comments on picked words in a page's files: in a row, marked, counted once
       await wait(150);
       await run(`document.querySelector(".cv-code").dispatchEvent(new MouseEvent("mouseup", { bubbles: true }))`);
       await until(`!document.querySelector(".cv-pick").hidden`, "the Comment button by the words");
-      await run(`document.querySelector(".cv-pick").click()`);
+      await run(`document.querySelector(".cv-pick [data-p=comment]").click()`);
       await until(`document.activeElement?.tagName === "TEXTAREA"`, "the new comment's box");
       await b.send("Input.insertText", { text }, sessionId);
       await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);

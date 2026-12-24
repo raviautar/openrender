@@ -7,6 +7,7 @@ import { isStarterPage, replaces } from "../lib/dash-files.mjs";
 import { own } from "../viewer/own.js";
 import { say } from "./say.mjs";
 import { localFile } from "./local-file.mjs";
+import { selectedNow } from "./selected.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -158,7 +159,8 @@ export function makeDashTools({ platform, client, artifactLink, agent, ToolError
       // what is shown in full is read: its base is remembered, and listed at the end
       const bases = [];
       const read = (p, text, h = d.bases?.[p]) => { if (h) { seen.note(aid, p, h); bases.push(`${p} ${h}`); } return text; };
-      const out = [`Dashboard “${a.title}” (${aid}) · ${artifactLink(aid)}`, ""];
+      const { selected: picked } = a.readOnly ? {} : await selectedNow(client, aid);
+      const out = [`Dashboard “${a.title}” (${aid}) · ${artifactLink(aid)}`, ...(picked ? [`Selected: ${picked}`] : []), ""];
       if (d.old) out.push(`Its totals may be too high: an older OpenRender made this page from the sheet ${d.old.sheet}${d.old.title ? ` (“${d.old.title}”)` : ""} and could count its total rows twice. ${d.old.gone ? "That sheet is gone." : `Tell the person: the page has “Make the numbers again” for them. Or turn_into ${JSON.stringify({ id: d.old.sheet, to: "dashboard" })} makes a new one beside it.`}`, "");
       const says = (k, text) => out.push(d.broken?.[`dash/${k}`] ? `dash/${k}: (can't be read, see below)` : read(`dash/${k}`, `dash/${k}: ${text}`));
       says("meta", JSON.stringify(d.meta));

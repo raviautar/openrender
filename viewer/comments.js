@@ -314,6 +314,8 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (C.moving && C.moving.tid === t.id) return C.moving.w;
     const a = t.anchor || { x: 0, y: 0 };
     const { kind, it } = anchorTarget(t);
+    const s = it && a.item && a.words && host.spot?.(a);
+    if (s) return s;
     const f = it && followed.get(t.id);
     if (f && f.key === keyOf(a)) return { x: it.x + f.x, y: it.y + f.y };
     if (it) return { x: it.x + a.x, y: it.y + a.y };
