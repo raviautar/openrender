@@ -17,6 +17,28 @@ body.cv-bare #code-stage { inset: 0; }
 .cv-code .cm-scroller { font: 13px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .cv-empty { margin: 0; padding: 40px 20px; text-align: center; color: var(--muted); }
 
+/* A Markdown file as a page */
+.cv-preview:has(.cv-md) { background: var(--surface); }
+.cv-md { position: absolute; inset: 0; overflow: auto; padding: 40px max(24px, calc(50% - 360px)) 80px; color: var(--ink); font: 16px/1.65 var(--font, "Public Sans", system-ui, sans-serif); }
+.cv-md > :first-child { margin-top: 0; }
+.cv-md h1, .cv-md h2, .cv-md h3, .cv-md h4 { line-height: 1.25; margin: 1.6em 0 .5em; font-weight: 650; }
+.cv-md h1 { font-size: 30px; } .cv-md h2 { font-size: 23px; } .cv-md h3 { font-size: 19px; } .cv-md h4 { font-size: 16px; }
+.cv-md p, .cv-md ul, .cv-md ol, .cv-md blockquote, .cv-md pre, .cv-md table { margin: 0 0 1em; }
+.cv-md ul, .cv-md ol { padding-left: 1.5em; }
+.cv-md ul.checks { list-style: none; padding-left: .3em; }
+.cv-md li.done > span { text-decoration: line-through; color: var(--muted); }
+.cv-md a { color: var(--accent); }
+.cv-md blockquote { border-left: 3px solid var(--line); padding: 2px 0 2px 14px; color: var(--muted); }
+.cv-md code { font: .88em ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--code-active); border-radius: 4px; padding: .1em .35em; }
+.cv-md pre { background: var(--code-active); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; overflow: auto; }
+.cv-md pre code { background: none; padding: 0; font-size: 13px; line-height: 1.5; }
+.cv-md table { border-collapse: collapse; display: block; overflow-x: auto; max-width: 100%; }
+.cv-md th, .cv-md td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+.cv-md th { background: var(--bg); font-weight: 600; }
+.cv-md img { max-width: 100%; }
+.cv-md hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0; }
+.cv-md-empty { color: var(--muted); }
+
 /* While commenting, the shield takes the clicks a frame would swallow */
 .cv-shield { position: absolute; inset: 0; display: none; cursor: crosshair; z-index: 3; }
 #code-stage.commenting .cv-shield { display: block; }
