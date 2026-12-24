@@ -28,6 +28,7 @@ import { chartLine } from "./chart-line.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { canImport, importFile } from "./design-files.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
+import { initDeckCompare } from "./deck-versions.js";
 import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
 
 const $ = (s) => document.querySelector(s);
@@ -56,6 +57,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     frames: new Map(), texts: new Map(), known: new Map(), reads: 0, answers: 0, thumbs: {}, dirty: new Set(), undo: [], redo: [], tool: null, presenting: false,
     loaded: false,
   };
+  let compared = null;              // an older version: its marks against another (deck-versions.js)
   const listeners = new Map();
   const on = (evt, fn) => { if (!listeners.has(evt)) listeners.set(evt, new Set()); listeners.get(evt).add(fn); return () => listeners.get(evt).delete(fn); };
   const fire = (evt, ...a) => { for (const fn of listeners.get(evt) || []) { try { fn(...a); } catch (e) { console.error(e); } } };
@@ -326,6 +328,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     describeEl: (info) => describeSlideEl(info),
   };
   const inside = initInspect(D, { readOnly });
+  // An older version in the version history: marked against the one before, now, or another (deck-versions.js).
+  compared = SHOWN_VERSION ? initDeckCompare({ A, slides, current, overlay, toScreen: (x, y) => D.toScreen(x, y), zoom: () => S.z, layers: (f) => inside.layers(f), rects: (f, paths) => inside.ask(f, "rects", { paths }), render: () => render() }) : null;
+  if (compared) { on("view", () => compared.draw()); on("frame", (file) => { if (file === curFile()) compared.shown(); }); }
   D.inside = inside;
 
   // The Styles and Custom tabs of the text bar's style menu.
@@ -566,6 +571,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       history.replaceState(null, "", `#slide-${current().id}`);
     }
     fire("render");
+    compared?.shown();
   }
 
   function renderEmpty() {
@@ -676,6 +682,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     if (on) th.setAttribute("aria-current", "true"); else th.removeAttribute("aria-current");
     for (const b of [th, li.querySelector(".strip-more")]) b.setAttribute("tabindex", on ? "0" : "-1");
     fillThumb(li.querySelector(".thumb-in"), s.file, li._visible);
+    compared?.markItem(li, s.file, i);
   }
   function renderStripItem(file) {
     const li = stripList.querySelector(`.strip-item[data-file="${CSS.escape(file)}"]`);
@@ -968,7 +975,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       parts.push(`</div></section>`);
     }
     grid.innerHTML = `<div class="grid-in">${parts.join("") || '<p class="faint">No slides yet.</p>'}</div>`;
-    for (const g of grid.querySelectorAll(".grid-slide")) fillThumb(g.querySelector(".thumb-in"), g.dataset.file, true, { big: true });
+    for (const g of grid.querySelectorAll(".grid-slide")) { fillThumb(g.querySelector(".thumb-in"), g.dataset.file, true, { big: true }); compared?.markItem(g, g.dataset.file, indexOf(g.dataset.file)); }
     for (const t of grid.querySelectorAll(".grid-notes")) growNote(t);
   }
   // A note as tall as its words (where field-sizing is not there to do it).

@@ -15,6 +15,9 @@ import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
 export const MIN_ZOOM = 0.5, MAX_ZOOM = 3;
+// An older version's marks (G.versionMarks): changed cells amber, rows and columns put in green, taken out red.
+const MARK = { chg: "rgba(232, 166, 20, 0.26)", new: "rgba(22, 160, 96, 0.18)", gone: "rgba(214, 64, 64, 0.16)" };
+const MARK_LINE = { new: "#16a060", gone: "#d64040" };
 export const HH = 24, HW = 46;          // header height, row-number width
 // How much of a floating thing (a chart) at x, y, anchored at row r and column c, hides under the headers and the frozen
 // rows and columns as the sheet scrolls: {top, left} in pixels to cut off. One anchored in the frozen part stays whole.
@@ -276,6 +279,7 @@ export function createGrid(G, stage) {
     const cfs = prepCf(S);
     const tables = (S.tables || []).map((t) => ({ t, g: parseRange(t.range) })).filter((x) => x.g);
     const comments = G.commentCells?.() || new Map();
+    const VM = G.versionMarks?.get(sid) || null;
 
     // rows and columns in each part of the view: frozen, then scrolled
     const rowsOf = (frozen) => {
@@ -314,6 +318,16 @@ export function createGrid(G, stage) {
           if (fill) { ctx.fillStyle = fill; ctx.fillRect(X(c), Y(p), w, h); }
         }
       }
+      // an older version compared with another (sheet.js): what changed, over the cells' own fill
+      if (VM) for (let p = p1; p <= p2; p++) {
+        const h = heightAt(p), r = rowAt(p); if (!h) continue;
+        const rk = VM.rows.get(r);
+        for (let c = c1; c <= c2; c++) {
+          const w = colW(c); if (!w) continue;
+          const k = rk || VM.cols.get(c) || (VM.cells.has(addr(r, c)) ? "chg" : null);
+          if (k) { ctx.fillStyle = MARK[k]; ctx.fillRect(X(c), Y(p), w, h); }
+        }
+      }
       // grid lines
       ctx.strokeStyle = theme.line;
       ctx.lineWidth = 1;
@@ -321,6 +335,11 @@ export function createGrid(G, stage) {
       for (let p = p1; p <= p2 + 1; p++) { const y = Math.round(Y(p)) - 0.5; ctx.moveTo(X(c1), y); ctx.lineTo(X(c2 + 1), y); }
       for (let c = c1; c <= c2 + 1; c++) { const x = Math.round(X(c)) - 0.5; ctx.moveTo(x, Y(p1)); ctx.lineTo(x, Y(p2 + 1)); }
       ctx.stroke();
+      // where the other version has rows or columns this one doesn't: a line there
+      if (VM) {
+        for (const [r, g] of VM.gapRows) { const p = placeOf(r); if (p >= p1 && p <= p2 + 1) { ctx.fillStyle = MARK_LINE[g.kind]; ctx.fillRect(X(c1), Y(p) - 1.5, X(c2 + 1) - X(c1), 3); } }
+        for (const [c, g] of VM.gapCols) if (c >= c1 && c <= c2 + 1) { ctx.fillStyle = MARK_LINE[g.kind]; ctx.fillRect(X(c) - 1.5, Y(p1), 3, Y(p2 + 1) - Y(p1)); }
+      }
       // merged cells: one box each
       for (const m of mergesHere) {
         const x = X(m.c1), y = Y(m.p1), w = L.colX[m.c2 + 1] - L.colX[m.c1], h = L.rowY[m.p2 + 1] - L.rowY[m.p1];
@@ -686,7 +705,7 @@ export function createGrid(G, stage) {
   // ---------- headers
 
   function drawHeaders(sx, sy) {
-    const sel = G.sel;
+    const sel = G.sel, VMh = G.versionMarks?.get(G.sid) || null;
     const selCols = new Set(), selRows = new Set();
     let fullC = new Set(), fullR = new Set();
     if (sel) for (const g of sel.ranges) {
@@ -710,6 +729,7 @@ export function createGrid(G, stage) {
         if (c >= L.fc && x + w < HW + L.fcW) continue;
         if (!w) { ctx.fillStyle = theme.faint; ctx.fillRect(x - 2, HH - 7, 4, 4); continue; }
         if (selCols.has(c)) { ctx.fillStyle = fullC.has(c) ? theme.accent : theme.headSel; ctx.fillRect(x, 0, w, HH); }
+        const vk = VMh?.cols.get(c); if (vk) { ctx.fillStyle = MARK_LINE[vk]; ctx.fillRect(x, HH - 3, w, 3); }
         ctx.fillStyle = fullC.has(c) ? "#fff" : selCols.has(c) ? theme.accent : theme.muted;
         ctx.fillText(colName(c), x + w / 2, HH / 2 + 0.5);
         ctx.fillStyle = theme.line; ctx.fillRect(Math.round(x + w) - 1, 4, 1, HH - 8);
@@ -734,6 +754,7 @@ export function createGrid(G, stage) {
         if (p >= L.fr && y + h < HH + L.frH) continue;
         if (!h) { ctx.fillStyle = theme.faint; ctx.fillRect(HW - 8, y - 2, 4, 4); continue; }
         if (selRows.has(r)) { ctx.fillStyle = fullR.has(r) ? theme.accent : theme.headSel; ctx.fillRect(0, y, HW, h); }
+        const vk = VMh?.rows.get(r); if (vk) { ctx.fillStyle = MARK_LINE[vk]; ctx.fillRect(0, y, 3, h); }
         const inFilter = filtered.some((g) => r > g.r1 && r <= g.r2);
         ctx.fillStyle = fullR.has(r) ? "#fff" : selRows.has(r) ? theme.accent : inFilter ? theme.accent : theme.muted;
         ctx.fillText(String(r + 1), HW / 2, y + h / 2 + 0.5);
