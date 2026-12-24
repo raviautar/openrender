@@ -46,3 +46,19 @@ test("to Excel as its page setup (landscape, fit to 1 page) and back the same", 
   const m = book(), e = createEngine(m);
   assert.equal(readXlsx(xlsx(m, { value: e.value, engine: e, left: [] })).book.sheets[0].print, undefined);
 });
+
+test("an agent asks for landscape on one page and its answer says so, in a few words; the sheet's PDF follows", async () => {
+  const { startServer } = await import("./helpers.mjs");
+  const { makeTools, ToolError } = await import("../mcp/tools.mjs");
+  const S = await startServer({ watch: false, browser: null });
+  try {
+    const client = { async call(method, p, body) { const res = await fetch(S.url + p, { method, headers: { "content-type": "application/json" }, body: body == null ? undefined : JSON.stringify(body) }), j = await res.json().catch(() => null); if (!res.ok) throw new ToolError(j?.error || String(res.status)); return j; } };
+    const T = makeTools({ client, link: (p) => p, agent: () => "Tester" });
+    const { id } = JSON.parse(await T.call("create_artifact", { type: "sheet", title: "Guests" }));
+    await T.call("set_cells", { id, at: "A1", values: ROWS });
+    const out = JSON.parse(await T.call("edit_sheet", { id, ops: [{ op: "sheet.print", landscape: true, fit: "page" }] }));
+    assert.deepEqual(out.made, ["sheet.print: “Sheet1” prints on its side, all on one page"]);
+    const { book } = await client.call("GET", `/api/artifacts/${id}/sheet`);
+    assert.deepEqual(book.sheets[0].print, { side: "landscape", fit: "page" });
+  } finally { await S.stop(); }
+});

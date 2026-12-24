@@ -354,6 +354,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         if (x?.formula) return `${op}: ${x.at} on ${x.name ? `“${x.name}” (${x.sheet})` : x.sheet} ${x.formula}`;
         if (chart && op.startsWith("chart.")) return `${op}: ${chart.id} on ${called(r, chart.sheet)}, ${list[i].type ? `${kindSaid(list[i].type) || agentKind(list[i].type)}, ` : ""}${chart.plots}`;
         if (x?.look) return `${op}: ${x.id} on ${called(r, x.sheet)} ${x.range}, ${x.look}`;
+        if (op === "sheet.print" && x) return `sheet.print: ${called(r, x.sheet)} prints ${x.print?.side === "landscape" ? "on its side" : x.print?.side ? "upright" : "either way round, as it fits best"}, ${x.print?.fit === "page" ? "all on one page" : x.print?.fit === "width" ? "as wide as the page" : "on one page if it can be read there"}`;
         if (!x || !(x.id || x.range)) return null;
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);
