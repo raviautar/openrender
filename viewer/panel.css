@@ -346,3 +346,7 @@ body.panels-hidden #stage { inset: 0; }
   #find-bar input { width: 120px; }
   #find-bar .count { width: 96px; }
 }
+
+/* "Compared with" in a version's bar: a doc's, a sheet's, a deck's (versions.js compareSelect) */
+.vb-cmp { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+.vb-cmp select { max-width: 170px; font: inherit; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }

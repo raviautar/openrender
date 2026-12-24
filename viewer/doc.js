@@ -8,6 +8,7 @@
 // Undo.
 
 import { api, icon, esc, toast, say, openMenu, relTime, confirmDialog, TYPES, openNewMenu, glide, menuOpen, menuButton, touchOnly } from "./ui.js";
+import { compareSelect } from "./versions.js";
 import { parseDoc, headings, readText, plainOf, plainRuns, slug, TEXT_TYPES } from "./doc-md.js";
 import { spliceRuns } from "./doc-edits.js";
 import { createEditor, withIds } from "./doc-editor.js";
@@ -966,7 +967,7 @@ export async function startDoc(A, ctx) {
     bar.hidden = false;
     bar.classList.toggle("vb-two", !!(compare || name));
     const when = label || new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const pick = compare ? `<label class="vb-cmp"><span>Compare</span><select>${[{ id: "", label: "The version before" }, ...compare.options].map((o) => `<option value="${esc(o.id)}"${o.id === compare.value ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>` : "";
+    const pick = compare ? compareSelect(compare.list, v, compare.value, compare.labelOf) : "";
     bar.innerHTML = `<div><strong>${esc(when)}</strong> · ${esc(v.author?.name || "")}${v.author?.kind === "agent" ? " (agent)" : ""}${D.info.tabs.length > 1 ? ` · ${esc(tab.title)}` : ""}<div class="vb-sum"><span class="v-leg"><span class="v-key add"></span>added</span><span class="v-leg"><span class="v-key del"></span>removed</span><span class="v-said">${esc(summary)}</span></div></div>
       <span class="grow"></span>${pick}${name ? `<button type="button" class="btn vb-name">${v.name ? "Rename" : "Name"}</button>` : ""}<button type="button" class="btn vb-back">Back to current</button>${restore ? `<button type="button" class="btn primary vb-restore">Restore this version</button>` : ""}`;
     bar.querySelector(".vb-back").addEventListener("click", () => { closeVersion(); side.loadHistory(); });
