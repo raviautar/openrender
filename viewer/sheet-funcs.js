@@ -14,6 +14,7 @@ import "./sheet-fn-text.js";
 import "./sheet-fn-dates.js";
 import "./sheet-fn-arrays.js";
 import "./sheet-fn-info.js";
+import "./sheet-fn-query.js";
 
 // Math
 // A range many formulas add up (12,000 sums of one whole column) is added up once: the engine hands each of them the same
