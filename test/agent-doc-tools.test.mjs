@@ -145,6 +145,10 @@ test("an older version is read without bringing it back, with what it changed; g
   await S.app.docs.versions(id);
   await ok("edit_doc", { id, edits: [{ find: "Two.", replace: "Two and a half." }] });
   const vs = await ok("list_versions", { id });
+  // when, also as how long ago: "this morning" is found without knowing the time zone (mcp/doc-tools.mjs agoOf)
+  assert.equal(vs[0].ago, "just now");
+  const { agoOf } = await import("../mcp/doc-tools.mjs");
+  assert.deepEqual([agoOf(40 * 60000), agoOf((8 * 60 + 5) * 60000), agoOf(8 * 3600000), agoOf(3 * 86400000 + 5000)], ["40 min ago", "8 h 5 min ago", "8 h ago", "3 days ago"]);
   const old = await T.call("get_doc", { id, version: vs.at(-1).version });
   assert.match(old, /as it was in version/);
   assert.match(old, /---\nOne\.\n\nTwo\.\n$/);
