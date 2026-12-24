@@ -8,7 +8,8 @@
 // Right is, whatever the order: nothing anybody wrote disappears without a word to somebody, every formula reads the
 // cells it meant (a row's own, the Rent row's from another tab), a total is the sum of the cells it totals, the comment
 // stays on its cell, an Undo takes back only its own, and everybody ends up with what the server has. Made-up words.
-//   FULL=1 node --test test/sheet-merge-orders.test.mjs        every order of every pair, with and without a filter (62,000 runs)
+//   node test/sheet-merge-orders-full.mjs                      every order of every pair, with and without a filter (62,000 runs),
+//                                                              in 22 parts three at a time (FULL=1 here is the same in one process, an hour)
 //   ONLY="^rowOut / type / " ALL=1 ...                        those runs, and the first five of each fault
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
