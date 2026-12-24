@@ -200,7 +200,19 @@ export function compareValues(a, b) {
 
 // A pattern with * (any text), ? (one character) and ~ (the next one as it is) -> {test(text): all of it fits,
 // find(text): where a part that fits starts, or -1}. Any case. It never tries a place twice: no pattern takes long.
+// Made once a pattern (a SEARCH of 60 rules down 4,800 rows asks for the same few hundred thousands of times); one without
+// * ? or ~ is a plain look for its text.
+const WILD = new Map();
 export function wild(pattern) {
+  let w = WILD.get(pattern);
+  if (w) return w;
+  if (!/[*?~]/.test(pattern)) { const low = small(pattern); w = { test: (text) => small(text) === low, find: (text) => small(text).indexOf(low) }; }
+  else w = wildOf(pattern);
+  if (WILD.size >= 1000) WILD.clear();
+  WILD.set(pattern, w);
+  return w;
+}
+function wildOf(pattern) {
   const parts = [[]];
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];

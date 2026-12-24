@@ -562,6 +562,12 @@ function bindBar() {
   bindPalette(() => ({ here: A.id }));
   $("[data-home]").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="jump-btn" aria-label="Search every render" aria-haspopup="dialog" data-tip="Search every render  ${K("⌘K")}">${icon("search", 16)}</button>`);
   $("#jump-btn").addEventListener("click", () => openPalette({ here: A.id }));
+  // The app on a phone's home screen has no browser bar: a back arrow before Home, only there and only with a page to go
+  // back to (a link from another render, the list it was opened from).
+  if ((matchMedia("(display-mode: standalone)").matches || navigator.standalone === true) && history.length > 1) {
+    $("[data-home]").insertAdjacentHTML("beforebegin", `<button type="button" class="icon-btn" id="back-btn" aria-label="Back" data-tip="Back">${icon("back", 16)}</button>`);
+    $("#back-btn").addEventListener("click", () => history.back());
+  }
   $("#title-btn").addEventListener("click", startRename);
   $("#more-btn").addEventListener("click", (e) => moreMenu(e.currentTarget));
   // Docs, sheets, dashboards and design systems add their own New ▾ beside ···; the rest get the same one here.

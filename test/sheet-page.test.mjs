@@ -291,6 +291,28 @@ test("held sideways while typing, the formula bar sits in the strip the keyboard
   } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
 });
 
+test("held sideways in a Safari that makes the window as short as what the keyboard leaves, the formula bar sits there too", async () => {
+  const size = { innerWidth, innerHeight }, mm = globalThis.matchMedia, heard = [];
+  Object.assign(globalThis, { innerWidth: 844, innerHeight: 390, visualViewport: { height: 390, offsetTop: 0, addEventListener: (t, fn) => heard.push(fn) } });
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
+    const bar = $(".subbar");
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    $(".sx-name").value = "A8"; key($(".sx-name"), "Enter"); key($(".sx-sink"), "n");
+    // the keyboard up: the window and what shows of it both 118 px high, nothing scrolled
+    Object.assign(globalThis, { innerHeight: 118 }); Object.assign(visualViewport, { height: 118, offsetTop: 0 });
+    for (const fn of heard) fn();
+    await sleep(450);
+    assert.ok(bar.classList.contains("sx-pinned"));
+    assert.equal(bar.style.top, "0px");
+    // and the keyboard down again: the window as tall as before
+    Object.assign(globalThis, { innerHeight: 390 }); Object.assign(visualViewport, { height: 390 });
+    for (const fn of heard) fn();
+    await sleep(450);
+    assert.ok(!bar.classList.contains("sx-pinned"));
+  } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
+});
+
 test("on a phone the keyboard's Done saves what was typed in a cell; a formula being written stays open", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
   const mm = globalThis.matchMedia, ta = $(".sx-editor textarea");

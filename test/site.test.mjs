@@ -190,3 +190,23 @@ test("what the site says of cookies, moving renders and SQLite is what the hoste
   assert.doesNotMatch(words, /They use the same formats/);
   assert.match(words, /on your own machine, a SQLite database/);
 });
+
+test("the app on a home screen signs in by a code: the link it asks for ends on a page with a code, the code is typed in the app", () => {
+  const read = (...p) => fs.readFileSync(path.join(ROOT, "site", ...p), "utf8");
+  const magic = read("app", "api", "auth", "magic", "route.ts");
+  assert.match(magic, /f\.app === "1" \? `\/app-code\?next=/, "only the app's form lands the link on the code page");
+  const code = read("app", "api", "auth", "code", "route.ts");
+  assert.match(code, /fromOwnPage\(request\.headers\)/, "a code is taken only from the site's own form");
+  assert.match(code, /what: "code-ip"[^\n]*max: 10/);
+  assert.match(code, /what: "code-email"[^\n]*max: 8/);
+  assert.match(code, /\^\\d\{6,10\}\$/);
+  const page = read("app", "app-code", "route.ts");
+  assert.match(page, /FRESH_MS = 5 \* 60 \* 1000/, "a code only right after the link signed this browser in");
+  assert.match(page, /"cache-control": "no-store"/);
+  assert.match(page, /safeNext\(/);
+  const conf = read("next.config.ts");
+  assert.match(conf, /source: "\/:path\(\(\?!a\/\|api\/\|_blob\/\)\.\*\)", headers: framed\(`\$\{FRAMES\}/, "no other site frames the code page");
+  const formSrc = read("components", "AuthForm.tsx");
+  assert.match(formSrc, /autoComplete="one-time-code"/);
+  assert.match(formSrc, /action="\/api\/auth\/code"/);
+});

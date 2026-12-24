@@ -49,7 +49,7 @@ test("while suggesting, no command a menu or a bar calls changes the doc", async
     // (toEnd: while suggesting it only puts the caret at the end, it adds no line)
     toEnd: 1, selectedBlocks: 1, ranges: 1, words: 1, renderStatic: 1, focus: 1, held: 1, selectText: 1, setDecorations: 1, setGhosts: 1, renameMark: 1,
     // Loading a tab or an edit from elsewhere, and the plumbing around a change.
-    setBlocks: 1, leave: 1, leave: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, changed: 1,
+    setBlocks: 1, leave: 1, leave: 1, replaceKeepingCaret: 1, renderAll: 1, reconcile: 1, draw: 1, numberAll: 1, remember: 1, sealTyping: 1, changed: 1,
   };
   const d = openDoc(MD);
   const { E } = d;

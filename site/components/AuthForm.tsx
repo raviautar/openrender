@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { safeNext } from "@/lib/supabase/next-path.mjs";
 
 type Method = "google" | "github" | "email";
@@ -27,6 +27,7 @@ const ERRORS: Record<string, string> = {
   not_configured: "Sign-in isn't open yet.",
   session_ended: "You were signed out. Sign in to go on where you left off.",
   email_unavailable: "Couldn't send the email. Try again in a minute.",
+  bad_code: "That code didn't work. Check it, or ask for a new link.",
 };
 const errorText = (code: string) => ERRORS[code] ?? "That didn't work. Try again.";
 
@@ -60,6 +61,10 @@ export function AuthForm() {
   const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
+  // The app on a phone's home screen: an emailed link opens in the phone's browser, so it signs in here by a code.
+  const [inApp, setInApp] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const submit = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const sp = new URLSearchParams(location.search);
@@ -69,8 +74,15 @@ export function AuthForm() {
     try {
       pending = JSON.parse(sessionStorage.getItem(PENDING) || "{}");
     } catch {}
+    setInApp(matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
     const err = sp.get("error");
-    if (err) {
+    if (err && sp.has("sent")) {
+      // A code that didn't work: the card that takes it, saying so.
+      setNotice({ kind: "err", text: errorText(err) });
+      setSent(pending.email || "");
+      setTyping(true);
+      if (pending.email) setEmail(pending.email);
+    } else if (err) {
       setNotice({ kind: "err", text: errorText(err) });
       if (pending.email) setEmail(pending.email);
     } else if (sp.has("sent")) {
@@ -80,13 +92,24 @@ export function AuthForm() {
       ? "Signed out. Now sign in with the account that render belongs to."
       : "You're signed out. Your renders are safe in your account." });
     // Shown once: a refresh gives a clean card (the sent state stays while this tab is open).
-    if (err || sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
+    if (err && !sp.has("sent")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
+    else if (err) history.replaceState(null, "", location.pathname + `?sent=1${nextOk ? `&next=${encodeURIComponent(nextOk)}` : ""}`);
+    if (sp.has("signedout")) history.replaceState(null, "", location.pathname + (nextOk ? `?next=${encodeURIComponent(nextOk)}` : ""));
     const l = localStorage.getItem(LAST);
     if (l === "google" || l === "github" || l === "email") setLast(l);
     // Back/forward cache can restore a busy button; reset it.
     const show = () => setBusy(false);
     window.addEventListener("pageshow", show);
-    return () => window.removeEventListener("pageshow", show);
+    // A phone's keyboard covers the bottom of the screen: the button under the field being typed in comes up above it.
+    const vv = window.visualViewport;
+    const above = () => {
+      const b = submit.current, f = document.activeElement;
+      if (!vv || !b || !(f instanceof HTMLInputElement) || !b.form?.contains(f)) return;
+      const over = b.getBoundingClientRect().bottom + 12 - (vv.offsetTop + vv.height);
+      if (over > 0) window.scrollBy({ top: over });
+    };
+    vv?.addEventListener("resize", above);
+    return () => { window.removeEventListener("pageshow", show); vv?.removeEventListener("resize", above); };
   }, []);
 
   const q = next ? `?next=${encodeURIComponent(next)}` : "";
@@ -110,8 +133,28 @@ export function AuthForm() {
                 {" "}to <b style={{ color: "var(--ink)" }}>{sent}</b>
               </>
             ) : null}
-            . Open it on any device to sign in. It works once, within the hour.
+            {inApp
+              ? ". Open it: your browser shows a code for this app. Type it here."
+              : ". Open it on any device to sign in. It works once, within the hour."}
           </p>
+          {notice && (
+            <div className={`notice ${notice.kind}`} role={notice.kind === "err" ? "alert" : "status"}>
+              {notice.text}
+            </div>
+          )}
+          {sent && (inApp || typing) && (
+            <form method="post" action="/api/auth/code" className="gs-form gs-code" onSubmit={() => setBusy(true)}>
+              <input type="hidden" name="email" value={sent} />
+              {next && <input type="hidden" name="next" value={next} />}
+              <label className="gs-field">
+                Code
+                <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]*" maxLength={12} required placeholder="123 456" autoFocus={!inApp} />
+              </label>
+              <button ref={submit} className="hm-btn hm-btn-ink gs-submit" disabled={busy}>
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            </form>
+          )}
           <div className="gs-sent-actions">
             <button
               type="button"
@@ -124,9 +167,15 @@ export function AuthForm() {
             >
               Use another email
             </button>
+            {sent && !inApp && !typing && (
+              <button type="button" className="hm-linkbtn" onClick={() => setTyping(true)}>
+                Type a code instead
+              </button>
+            )}
             {sent && (
               <form method="post" action="/api/auth/magic" onSubmit={() => setBusy(true)}>
                 <input type="hidden" name="email" value={sent} />
+                {inApp && <input type="hidden" name="app" value="1" />}
                 {next && <input type="hidden" name="next" value={next} />}
                 <button className="hm-linkbtn" disabled={busy}>
                   {busy ? "Sending…" : "Send another"}
@@ -181,11 +230,12 @@ export function AuthForm() {
           >
             {badge("email")}
             {next && <input type="hidden" name="next" value={next} />}
+            {inApp && <input type="hidden" name="app" value="1" />}
             <label className="gs-field">
               Email
-              <input type="email" name="email" autoComplete="email" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input type="email" name="email" autoComplete="email" enterKeyHint="send" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
             </label>
-            <button className="hm-btn hm-btn-ink gs-submit" disabled={busy}>
+            <button ref={submit} className="hm-btn hm-btn-ink gs-submit" disabled={busy}>
               {busy ? "Sending…" : "Email me a sign-in link"}
             </button>
           </form>
