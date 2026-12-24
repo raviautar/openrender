@@ -33,7 +33,7 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     await fetch(`${s.url}/api/artifacts/${d.id}/files/assets/old.png`, { method: "PUT", body: PNG, headers: { "content-type": "image/png" } });
     await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [
       { op: "board.add", file: "w.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "Welcome" }, html: page(`${card(29, 101)}${card(29, 420)}<p style="position: absolute; left: 40px; top: 760px; margin: 0; font-size: 28px; color: #111827">Join</p><img src="../assets/old.png" alt="" style="position: absolute; left: 39px; top: 580px; width: 312px; height: 150px; margin: 0; object-fit: cover">`) },
-      { op: "board.add", file: "l.dc.html", entry: { x: 470, y: 0, w: 390, h: 844, title: "List" }, html: page(card(29, 101)) },
+      { op: "board.add", file: "l.dc.html", entry: { x: 470, y: 0, w: 390, h: 844, title: "List" }, html: page(`${card(29, 101)}<button style="position: absolute; left: 40px; top: 700px; width: 300px; height: 48px; margin: 0; font-size: 20px">Donate a tool</button>`) },
       { op: "board.add", file: "x.dc.html", entry: { x: -470, y: 0, w: 390, h: 844, title: "Extra" }, html: page("") },
     ] });
     const file = async (f) => (await fetch(`${s.url}/api/artifacts/${d.id}/files/project/${f}`, { cache: "no-store" })).text();
@@ -156,6 +156,8 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     const title = (f) => run(`(() => { const r = document.querySelector('.board-label[data-file="${f}"]').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2]; })()`);
     await click(await title("w.dc.html"));
     await click(await title("l.dc.html"), 1, SHIFT);
+    // (what he has picked goes to the server in words, for his agent's get_canvas)
+    await until(async () => (await (await fetch(`${s.url}/api/artifacts/${d.id}/selected`)).json()).items.join() === "the artboard Welcome (w.dc.html),the artboard List (l.dc.html)", "the two artboards said to the server");
     await click(await run(`(() => { const r = document.querySelector("#panel-btn").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
     const hex = await until(() => run(`(() => { const i = [...document.querySelectorAll(".sp-sec input.hex")].find((i) => /E4E7EE/i.test(i.value)); if (!i) return null; const r = i.getBoundingClientRect(); return [r.left + 30, r.top + r.height / 2]; })()`), "the grey in Colours");
     await click(hex, 3);
@@ -192,6 +194,48 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     const pic = await until(async () => Object.values((await canvas()).notes || {}).find((n) => n.kind === "image"), "the picture on the design");
     const boards = Object.values((await canvas()).boards);
     assert.ok(boards.every((o) => pic.x >= o.x + o.w || o.x >= pic.x + pic.w || pic.y >= o.y + o.h || o.y >= pic.y + pic.h), `on no artboard: ${JSON.stringify(pic)}`);
+
+    // 9. A button's word typed over (the double-click picks it): the spaces stay (Chrome takes a space in a button as a press of it)
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await click(await on("l.dc.html", 190, 724), 2);
+    await wait(500);
+    for (const ch of "Lend or give") {
+      const sp = ch === " ", k = { key: ch, code: sp ? "Space" : `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: sp ? 32 : ch.toUpperCase().charCodeAt(0) };
+      await b.send("Input.dispatchKeyEvent", { type: "keyDown", text: ch, unmodifiedText: ch, ...k }, S);
+      await b.send("Input.dispatchKeyEvent", { type: "keyUp", ...k }, S);
+      await wait(40);
+    }
+    await key("Escape");
+    await until(async () => /<button[^>]*>Lend or give a tool<\/button>/.test(await file("l.dc.html")), "the button's new words, with their spaces").catch(async (e) => { throw new Error(`${e.message}: ${(await file("l.dc.html")).match(/<button[^>]*>[^<]*<\/button>/)?.[0]}`); });
+
+    // 10. He types in it again while an agent's rewrite of that artboard lands (a link put above it, the button made a
+    // link): his words go on that link, and the agent's change stays
+    const typeWord = async (w) => { for (const ch of w) { await b.send("Input.insertText", { text: ch }, S); await wait(60); } };
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await click(await on("l.dc.html", 70, 724), 2);
+    await wait(500);
+    await typeWord("Share");
+    const rewritten = (await file("l.dc.html")).replace(/<button([^>]*)>([^<]*)<\/button>/, `<a href="#see" style="position: absolute; left: 40px; top: 640px; margin: 0">See all</a><a href="#give"$1>$2</a>`);
+    await fetch(`${s.url}/api/artifacts/${d.id}/files/project/l.dc.html`, { method: "PUT", body: rewritten, headers: { "x-openrender-session": "habits-agent", "x-openrender-agent": "Claude" } });
+    await wait(600);
+    await typeWord("d");
+    await key("Escape");
+    await until(async () => /<a href="#give"[^>]*>Shared or give a tool<\/a>/.test(await file("l.dc.html")), "his words on the agent's link").catch(async (e) => { throw new Error(`${e.message}: ${(await file("l.dc.html")).match(/<body[\s\S]*<\/body>/)?.[0].slice(-400)}`); });
+    assert.match(await file("l.dc.html"), /See all/);
+
+    // 11. A comment on the words "Join"; an agent moves them up 160 px: the pin goes with them
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await key("c");
+    await click(await on("w.dc.html", 60, 780));
+    await wait(800);
+    await b.send("Input.insertText", { text: "bigger" }, S);
+    await key("Enter");
+    const anchored = await until(async () => (await (await fetch(`${s.url}/api/artifacts/${d.id}/comments`)).json()).threads.find((t) => t.anchor?.words === "Join"), "the comment on the words Join");
+    await key("Escape");
+    const pinAt = () => run(`(() => { const p = [...document.querySelectorAll(".pin")].find((e) => !e.classList.contains("draft")); return p ? p.getBoundingClientRect().top : null; })()`);
+    const z = await run("window.openRender.view.z"), y0 = await pinAt();
+    await fetch(`${s.url}/api/artifacts/${d.id}/files/project/w.dc.html`, { method: "PUT", body: (await file("w.dc.html")).replace("top: 760px; margin: 0; font-size: 28px", "top: 600px; margin: 0; font-size: 28px"), headers: { "x-openrender-session": "habits-agent", "x-openrender-agent": "Claude" } });
+    await until(async () => Math.abs((await pinAt()) - (y0 - 160 * z)) < 3, `the pin up with its words (${anchored.id})`).catch(async (e) => { throw new Error(`${e.message}: ${y0} -> ${await pinAt()}, z ${z}`); });
   } finally {
     b.close();
     await s.stop();

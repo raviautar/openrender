@@ -7,6 +7,7 @@
 //   link(path)                                        a link people can open, e.g. link("/a/<id>")
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
+import { selectedNow } from "./selected.mjs";
 import { userOn } from "./user-on.mjs";
 import crypto from "node:crypto";
 import { replacedList } from "../lib/unseen-words.mjs";
@@ -732,12 +733,13 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const head = sys ? sys + "\n" : "";
       if (page == null) noteCanvasWords(seen, aid, c.notes);
       const opened = a.readOnly ? {} : await sinceOpened(client, a);
-      if (page == null) return head + pretty({ versions, ...opened, base: seen.note(aid, index, contentHash(raw)), ...c });
+      const picked = a.readOnly ? {} : await selectedNow(client, aid);
+      if (page == null) return head + pretty({ versions, ...opened, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
       noteCanvasWords(seen, aid, notes);
-      return head + pretty({ versions, ...opened, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
+      return head + pretty({ versions, ...opened, ...picked, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
     },
 
     async add_board(args) {
@@ -981,6 +983,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       }
       // A deck he has open: the slide in view, which "this one" means.
       for (const a of aid ? [aid] : []) { const on = await userOn(client, a); if (on) busy.push(on); }
+      // A whiteboard or a design: what he has picked in it, which "these" and "those two" mean.
+      for (const a of aid ? [aid] : []) { const { selected } = await selectedNow(client, a); if (selected) busy.push(`Selected on ${a}: ${selected}`); }
       // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
       if (!list.length && status === "open") {
         q.set("status", "all");

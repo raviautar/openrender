@@ -482,18 +482,21 @@ function check(s, e) {
 }
 
 // The one element with this tag and these words, when the file changed and it is no longer at the path it had
-// (an agent put something before it). null when there is none, or more than one.
+// (an agent put something before it). null when there is none, or more than one. tag null: of any kind (an agent
+// made the button a link), the innermost one, since a box round it alone has the same words.
 export function findByWords(s, tag, words) {
   const found = [];
   const walk = (n) => {
     for (const k of kids(n)) {
-      if (k.tag === tag && textOf(k, s) === words) found.push(k);
-      if (found.length > 1) return;
+      if ((tag == null || k.tag === tag) && textOf(k, s) === words) found.push(k);
+      if (tag != null && found.length > 1) return;
       walk(k);
     }
   };
   walk(bodyOf(parse(s)));
-  return found.length === 1 ? pathOf(found[0]) : null;
+  const inside = (n, a) => { for (let p = n.parent; p; p = p.parent) if (p === a) return true; return false; };
+  const at = tag == null ? found.filter((k) => !found.some((o) => o !== k && inside(o, k))) : found;
+  return at.length === 1 ? pathOf(at[0]) : null;
 }
 
 // One edit: {text, inverse, path, checked}. The inverse expects what this edit leaves; checked is this edit

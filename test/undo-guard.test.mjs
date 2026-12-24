@@ -67,6 +67,18 @@ test("words typed while an agent put an element before theirs find the element b
   assert.equal(B.findByWords(changed, "p", "Gone"), null);
 });
 
+test("words typed in a button an agent made a link meanwhile go on that link: of any kind, the innermost with those words", () => {
+  const before = page(`  <p>Tool library</p>\n  <button>Donate a tool</button>\n`);
+  const after = page(`  <p>Tool library</p>\n  <a href="See.dc.html">See all</a>\n  <div><a href="Donate.dc.html">Donate a tool</a></div>\n`);
+  assert.equal(B.findByWords(after, "button", "Donate a tool"), null);
+  assert.deepEqual(B.findByWords(after, null, "Donate a tool"), [0, 2, 0]);
+  const was = { text: B.inverseChange(before, { path: [0, 1], tag: "button", text: "" }).text };
+  const out = B.applyEdits(after, [{ path: [0, 2, 0], tag: "a", text: "Give a tool", was }]).text;
+  assert.match(out, /<a href="Donate.dc.html">Give a tool<\/a>/);
+  assert.match(out, /See all/);
+  assert.equal(B.findByWords(page(`  <a>Same</a>\n  <b>Same</b>\n`), null, "Same"), null);
+});
+
 test("two steps on the same element undo in order with nothing changed outside (style spacing, line breaks, entities)", () => {
   const S = page(`  <p style="color:red;font-size:12px">First</p>\n  <p>\n    Second\n  </p>\n`);
   for (const steps of [

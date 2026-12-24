@@ -1067,15 +1067,19 @@ export function initInspect(D, { readOnly = false } = {}) {
         let was = null;
         try { if (mdl.text) was = { text: B.inverseChange(mdl.text, { path: node.src, tag: node.tag, text: "" }).text }; } catch {}
         const res = await write(file, (text) => {
-          let path = node.src;
+          let path = node.src, tag = node.tag;
           if (was) {
             let now = null;
-            try { now = B.inverseChange(text, { path, tag: node.tag, text: "" }).text; } catch {}
-            if (now !== was.text) path = B.findByWords(text, node.tag, was.text) || path;
+            try { now = B.inverseChange(text, { path, tag, text: "" }).text; } catch {}
+            // Moved, or made another kind of element (an agent turned the button into a link): found by its words.
+            if (now !== was.text) {
+              const p = B.findByWords(text, tag, was.text) || B.findByWords(text, null, was.text);
+              if (p) { path = p; tag = B.nodeAt(B.parse(text), p)?.tag || tag; }
+            }
           }
           // Words with marks (an <em> in a heading): its words and marks as typed (dc-shim.js inlineHtml).
-          if (typeof m.html === "string") return [{ path, tag: node.tag, html: m.html }];
-          return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
+          if (typeof m.html === "string") return [{ path, tag, html: m.html }];
+          return [{ path, tag, text: m.text, ...(was ? { was } : {}) }];
         });
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (res) renamed(file, [m.path]);
@@ -1225,6 +1229,23 @@ export function initInspect(D, { readOnly = false } = {}) {
       const rects = nodes.length ? await ask(file, "rects", { paths: nodes.map((n) => n.run) }) : null;
       if (!I.active) D.pinFrame(null, false);
       return rects ? elementIn(nodes.map((n, i) => ({ path: n.run, role: n.role, words: n.words, kids: n.kids.length, rect: rects[i] })), x, y) : null;
+    },
+    // The words a comment at a point of the board is on, and where on them: {words, ex, ey} from the element's top left,
+    // so the comment follows them when they move or change (comments.js follow).
+    async wordsAt(file, x, y) {
+      if (!(await frameReady(file))) return null;
+      const path = await ask(file, "hit", { x, y }, 1500);
+      const info = path ? await ask(file, "info", { path }, 1500) : null;
+      if (!I.active) D.pinFrame(null, false);
+      const words = String(info?.text || "").replace(/\s+/g, " ").trim().slice(0, 300);
+      return words && info.rect ? { words, ex: Math.round((x - info.rect.x) * 10) / 10, ey: Math.round((y - info.rect.y) * 10) / 10 } : null;
+    },
+    // Where those words are on the board now: {x, y, w, h}, null when they're gone, undefined when it can't be told
+    // (a board drawn as a picture).
+    async findWords(file, words, x, y) {
+      if (!D.frameReady(file)) return undefined;
+      const r = await ask(file, "find", { words, x, y }, 1500);
+      return r ? r.found : undefined;
     },
     // The same with its box on the board, to outline it: { rect, name } or null. live: only a board whose frame is
     // already there answers (the pointer over boards in comment mode loads none).

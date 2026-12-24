@@ -901,6 +901,7 @@ async function reloadData() {
 }
 
 // data = what the server has, plus our edits on their way.
+let lastShown = null;      // the canvas as it was before the last change: what a page or artboard that went was called
 function rebuildData() {
   let d = S.server;
   for (const batch of S.pending) {
@@ -909,25 +910,43 @@ function rebuildData() {
     if (left.length) try { d = applyEdits(d, left, { defaultPage: S.pageId }).canvas; } catch { /* the server will say no to it too */ }
   }
   S.data = d;
+  if (S.shown) lastShown = S.shown;
   S.shown = d;
 }
 
 // Something in data changed: redraw, keeping an edit in progress on top if it still applies.
+// The page or the artboard he is on, deleted in another window or by an agent: said, with the way back, as docs and
+// slides do. (One deleted here is still in the server's copy when the screen changes; one deleted elsewhere is gone
+// from it already.)
+function goneElsewhere(what) {
+  toast(`${what} was deleted somewhere else. Version history has it.`, { ms: 10000, action: { label: "Version history", onClick: () => document.dispatchEvent(new CustomEvent("oa-versions")) } });
+}
 function afterData() {
+  const before = lastShown;
   if (S.previewOps) {
     const left = withoutGone(S.data, S.previewOps);      // one of several things being dragged was deleted: the rest go on
     if (left.length) S.previewOps = left;
     try { S.shown = applyOps(S.data, S.previewOps, { defaultPage: S.pageId }).canvas; } catch { S.previewOps = null; S.shown = S.data; E?.cancel(); }
   } else S.shown = S.data;
+  const elsewhere = (has) => !SHOWN_VERSION && before && !has(S.server || {});
   if (S.pageId && !S.shown.pages.some((p) => p.id === S.pageId)) {
+    const gone = S.pageId, name = before?.pages?.find((p) => p.id === gone)?.name;
     S.pageId = null;
     const left = S.shown.pages;
     // The board being played went with its page: Play closes (no hash change would tell it).
     if (P?.file && !S.shown.boards[P.file]) P.close();
     go(left[Math.min(Math.max(S.pageAt ?? 0, 0), left.length - 1)]?.id ?? null, false);
+    if (elsewhere((c) => c.pages?.some((p) => p.id === gone))) goneElsewhere(`“${name || "The page"}”`);
+    lastShown = S.shown;
     return;
   }
+  lastShown = S.shown;
   render();
+  // The artboard being played, or typed or picked in, gone
+  const inside = api.inside?.active ? api.inside.state?.file : null;
+  for (const f of new Set([P?.file, inside].filter(Boolean))) {
+    if (!S.shown.boards[f] && elsewhere((c) => !!c.boards?.[f])) { goneElsewhere(`“${before?.boards?.[f]?.title || f.replace(/\.dc\.html$/, "")}”`); break; }
+  }
   if (P?.file && !S.shown.boards[P.file]) P.back();
 }
 
@@ -1977,6 +1996,10 @@ export function commentHost() {
     describeArea: (file, area) => api.inside?.inArea(file, area) ?? Promise.resolve(null),
     // The element a comment at a point of an artboard is on, in words, for the agent.
     describeAt: (file, x, y) => api.inside?.elementAt(file, x, y) ?? Promise.resolve(null),
+    // ...and the words it is on, so the comment follows them when an agent moves or rewrites them (as on a slide).
+    wordsAt: (file, x, y) => api.inside?.wordsAt(file, x, y) ?? Promise.resolve(null),
+    findWords: (file, words, x, y) => api.inside?.findWords(file, words, x, y) ?? Promise.resolve(undefined),
+    onFrame: (fn) => on("frame", fn),
     // ...and its box on the artboard with that name, to outline it ({ rect, name } or null).
     elementBox: (file, x, y, o) => api.inside?.elementBoxAt(file, x, y, o) ?? Promise.resolve(null),
     // A comment moved: a step of this page's undo list. step: {undo(), redo()}, each resolving false when it couldn't.
