@@ -59,7 +59,7 @@ At most 50,000 rows come back. When there are more, or a JSON answer says it goe
 
 ## The page
 
-Start with `<meta name="dash-one-writer">`. One writer per part: words you know when you write go in the HTML, where the person can change them with the pencil; scripts write only inside `data-draw` elements, never over a heading or a paragraph.
+Start with `<meta name="dash-one-writer">`. The person arranges the page by hand: cards moved, made wider (`grid-column` in their `style`), deleted, and parts added (ids starting `hand`). Keep each card a `<section class="card" id="...">` in its grid, keep their order, sizes and added parts when you change the page, and edit it in place rather than writing it again from scratch. One writer per part: words you know when you write go in the HTML, where the person can change them with the pencil; scripts write only inside `data-draw` elements, never over a heading or a paragraph.
 
 Scripts get `d3` and `dash`:
 
