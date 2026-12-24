@@ -1289,7 +1289,8 @@ function fitsSort(at, c1, c2, rows) { if (c2 >= MAX_COLS || at + rows > MAX_ROWS
 export const isOrder = (o) => Array.isArray(o) && o.length > 0 && !o.slice().sort((a, b) => a - b).some((x, i) => x !== i);
 // The rows from at on, in the columns c1 to c2, in another order: the one at at + i is the one that was at at + order[i].
 // back: an undo. A formula written since that would point off the sheet from its row's place keeps pointing where it did.
-function orderRows(model, sid, at, c1, c2, order, R, back = false) {
+// follow: the sort took formulas elsewhere with their rows (followSorted), so its undo and redo take them along too.
+function orderRows(model, sid, at, c1, c2, order, R, back = false, follow = false) {
   if (order.every((from, i) => from === i)) return;
   const S = model.sheets[sid], end = Math.min(c2, lastColumn(S));      // no cells after it
   const old = order.map((_, i) => { const row = []; for (let c = c1; c <= end; c++) row.push(S.cells[addr(at + i, c)] || null); return row; });
@@ -1298,8 +1299,8 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false) {
     const cell = f && !off ? { ...was, f } : was;
     if (JSON.stringify(cell) !== JSON.stringify(S.cells[a] || null)) setCell(model, sid, a, clone(cell), R);
   }));
-  R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order });
-  R.sorted({ sheet: sid, at, count: order.length, c1, c2, order });
+  R.undoWith({ op: "undo.sort", sheet: sid, at, c1, c2, order, ...(follow ? { follow: true } : {}) });
+  R.sorted({ sheet: sid, at, count: order.length, c1, c2, order, ...(follow ? { follow: true } : {}) });
 }
 
 // follow: a formula outside the sorted rows that reads a cell of one of them (=Other!A4, or a row of its cells) goes with
@@ -2168,7 +2169,7 @@ const OPS = {
       const { at, c1, c2, order } = op;
       if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !isOrder(order)) fail("a sort with an order has at, c1 and c2 with it");
       fitsSort(at, c1, c2, order.length);
-      orderRows(model, s.id, at, c1, c2, order, R);
+      orderRows(model, s.id, at, c1, c2, order, R, false, !!op.follow);
       if (op.follow) followSorted(model, s.id, at, c1, c2, order, R);
       return { at, c1, c2, order, ...(op.follow ? { follow: true } : {}) };
     }
@@ -2187,7 +2188,7 @@ const OPS = {
     g = { ...g, r2: lastDataRow(S, g, r1) };
     if (r1 > g.r2) return;
     const order = sortedRows(upTo(r1, g.r2), keys, (r, c) => value(s.id, r, c)).map((r) => r - r1);
-    orderRows(model, s.id, r1, g.c1, g.c2, order, R);
+    orderRows(model, s.id, r1, g.c1, g.c2, order, R, false, !!op.follow);
     if (op.follow) followSorted(model, s.id, r1, g.c1, g.c2, order, R);
     return { at: r1, c1: g.c1, c2: g.c2, order, ...(op.follow ? { follow: true } : {}), ...(first && first !== "no" ? { first, row: g.r1 + 1 } : {}) };
   },
@@ -2540,7 +2541,9 @@ const OPS = {
     fitsSort(at, c1, c2, order.length);
     const from = [];
     order.forEach((to, i) => { from[to] = i; });
-    orderRows(model, s.id, at, c1, c2, from, R, true);
+    orderRows(model, s.id, at, c1, c2, from, R, true, !!op.follow);
+    // a formula elsewhere that followed its row in the sort follows it back, also one written or changed since
+    if (op.follow) followSorted(model, s.id, at, c1, c2, from, R);
   },
   "undo.move"(model, op, R) {
     const s = sheetOf(model, op.sheet), { axis, at, count, to } = op;

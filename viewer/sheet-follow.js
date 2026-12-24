@@ -30,13 +30,13 @@ const MEANWHILE = { rows: "rows", cols: "columns" };
 const isShift = (m) => m.axis != null;
 const isSort = (m) => m.order != null;
 const isRename = (m) => m.axis == null && m.order == null && m.to != null;
-const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.grew ? { grew: true } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
+const one = (m) => (m.back ? { sheet: m.sheet, back: true } : m.of != null ? { sheet: m.sheet, of: m.of } : isSort(m) ? { sheet: m.sheet, at: m.at, count: m.count, c1: m.c1, c2: m.c2, order: m.order, ...(m.follow ? { follow: true } : {}) } : m.axis != null ? { sheet: m.sheet, axis: m.axis, at: m.at, count: m.count, ...(m.to != null ? { to: m.to } : {}), ...(m.grew ? { grew: true } : {}) } : { sheet: m.sheet, from: m.from, to: m.to });
 
 const inverse = (order) => { const to = []; order.forEach((from, i) => { to[from] = i; }); return to; };
 // What takes these moves back.
 const undone = (moves) => moves.filter((m) => isShift(m) || isSort(m)).reverse().map((m) => (isSort(m) ? { ...m, order: inverse(m.order) } : m.to != null ? { ...m, ...moveBack(m.at, m.count, m.to) } : { ...m, count: -m.count }));
-const asUndo = (m) => ({ op: "undo.sort", sheet: m.sheet, at: m.at, c1: m.c1, c2: m.c2, order: inverse(m.order) });
-const asSort = (op) => ({ sheet: op.sheet, at: op.at, count: op.order.length, c1: op.c1, c2: op.c2, order: inverse(op.order) });
+const asUndo = (m) => ({ op: "undo.sort", sheet: m.sheet, at: m.at, c1: m.c1, c2: m.c2, order: inverse(m.order), ...(m.follow ? { follow: true } : {}) });
+const asSort = (op) => ({ sheet: op.sheet, at: op.at, count: op.order.length, c1: op.c1, c2: op.c2, order: inverse(op.order), ...(op.follow ? { follow: true } : {}) });
 
 // Moves and the edits of someone else, both made on the same sheet -> the same two the other way round.
 function cross(moves, own) {
@@ -436,6 +436,22 @@ function followSort(op, m, idOf, names) {
     });
     const cells = Object.fromEntries(Object.entries(op.data.cells).map(([a, c]) => [a, typeof c?.f === "string" ? { ...c, f: follow(c.f) } : c]));
     return [{ ...op, data: { ...op.data, cells } }];
+  }
+  // A sort whose formulas elsewhere followed their rows (follow): a formula written meanwhile, before this edit heard of
+  // it, reading one cell or one row of the sorted rows, follows that row too, as the ones already there did.
+  if (m.follow && names.get(m.sheet) != null && (op.op === "cells.set" || op.op === "cells.put")) {
+    const low = String(names.get(m.sheet)).toLowerCase(), opSheet = idOf(op.sheet ?? names.keys().next().value), own = String(names.get(opSheet) ?? "").toLowerCase();
+    const follow = (f) => rewriteRefs(f, (t) => {
+      if (t.sheetTo != null || String(t.sheet ?? own).toLowerCase() !== low) return undefined;
+      const ps = t.parts, r = ps[0]?.r;
+      if (r == null || !inRows(r) || !ps.every((q) => q.r === r && q.c != null && q.c >= c1 && q.c <= c2) || goes(r) === r) return undefined;
+      return refTokenText({ ...t, parts: ps.map((q) => ({ ...q, r: goes(r) })) });
+    });
+    // (a cell of the sorted rows themselves goes with its row below, its formula moved with it)
+    const fv = (v, r, c) => (opSheet === m.sheet && inside(r, c) ? v : typeof v === "string" && v.startsWith("=") && v.length > 1 ? follow(v) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: follow(v.f) } : v);
+    const p0 = op.op === "cells.set" ? parseAddr(String(op.at)) : null;
+    if (op.op === "cells.set" && p0 && Array.isArray(op.values) && !Array.isArray(op.rows)) op = { ...op, values: op.values.map((row, i) => (Array.isArray(row) ? row.map((v, j) => fv(v, p0.r + i, p0.c + j)) : row)) };
+    if (op.op === "cells.put" && op.cells) op = { ...op, cells: Object.fromEntries(Object.entries(op.cells).map(([a, v]) => { const q = parseAddr(a); return [a, q ? fv(v, q.r, q.c) : v]; })) };
   }
   if (op.op !== "cells.copy" && !on(op.sheet)) return [carried(op, [m])];
   const moved = (v, d) => (!d ? v : typeof v === "string" && v.startsWith("=") && v.length > 1 ? moveFormula(v, d, 0) : v && typeof v === "object" && typeof v.f === "string" ? { ...v, f: moveFormula(v.f, d, 0) } : v);
