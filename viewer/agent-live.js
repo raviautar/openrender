@@ -733,6 +733,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   vv?.addEventListener("resize", () => card.classList.toggle("al-kb", innerWidth <= 640 && keyboardUp()));
 
   load();
+  // A page in the background has its timers held back by the browser: what it says is drawn again as it comes back,
+  // so "is writing" never outlasts the agent there either.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") render(); });
+  globalThis.addEventListener?.("pageshow", () => render());
+  globalThis.addEventListener?.("focus", () => render());
   // An earlier version was restored: the agents' changes on the card were made to what isn't there any more, so the card
   // and its Undo go (their versions stay in the history).
   function restored() { L.dismiss(); render(); }
