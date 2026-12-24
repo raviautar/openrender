@@ -10,6 +10,7 @@ import { parseRange, parseAddr, addr, rangeText, colName, colIndex, MAX_ROWS, MA
 import { FORMATS, formatValue, changeDecimals, isDateFormat, toSerial, fromSerial, todayIn, LOCALES } from "./sheet-format.js";
 import { headedBlock } from "./sheet-lines.js";
 import { tableFrom } from "./sheet-table.js";
+import { PASTES } from "./sheet-paste.js";
 import { planSort, dryRun, valueChanges, sayChanges } from "./sheet-sort.js";
 import { repeatsIn, deleteRows, splitPlan } from "./sheet-tidy.js";
 import { tableAt, mergeAt, regionAround, lastDataRow, ruleLook, totalRowsIn } from "./sheet-ops.js";
@@ -774,7 +775,8 @@ export function createMenus(X) {
       { label: "Cut", hint: K("⌘X"), onSelect: () => X.cutSel() },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => X.copySel() },
       { label: "Paste", icon: "page", hint: K("⌘V"), onSelect: () => X.pasteSel(false) },
-      { label: "Paste values only", hint: K("⇧⌘V"), onSelect: () => X.pasteSel(true) },
+      { label: "Paste special", disabled: G.readOnly, items: PASTES.flatMap(([how, label]) => [...(how === "add" ? ["-", { head: "With the numbers copied" }] : []),
+        { label, hint: { values: K("⇧⌘V"), formats: K("⌥⌘V") }[how] || "", onSelect: () => X.pasteSel(how) }]) },
       "-",
       { label: "Insert rows or columns", iconHtml: si("insRow"), items: [...insertRowItems(), "-", ...insertColItems()] },
       { label: "Make chart", iconHtml: si("chart"), onSelect: () => quickChart() },
