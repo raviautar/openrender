@@ -100,3 +100,14 @@ test("an agent given the file (import_file, no id): onto the sheet it was sent f
   assert.deepEqual((await call("GET", `/api/artifacts/${made.body.id}/sheet/back`)).body, [], "all of it in: nothing waits any more");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("the same file brought back twice: one set of changes waits, not two of the same", async () => {
+  const made = await call("POST", `/api/artifacts/import?${new URLSearchParams({ file: "bank.csv", title: "Twice bank" })}`, CSV, true);
+  const id = made.body.id;
+  const back = bookkeeper(Buffer.from(await (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=xlsx`)).arrayBuffer()));
+  const q = new URLSearchParams({ file: "Twice bank (Mira).xlsx" });
+  const a = await call("POST", `/api/artifacts/import?${q}`, back, true);
+  const b = await call("POST", `/api/artifacts/import?${q}`, back, true);
+  assert.equal(b.body.back, a.body.back, "the one waiting");
+  assert.equal((await call("GET", `/api/artifacts/${id}/sheet/back`)).body.length, 1);
+});
