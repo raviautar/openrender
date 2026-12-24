@@ -185,7 +185,7 @@ test("a cell typed in the range: a reading by itself leaves it and says so; Refr
     await later();
     assert.equal(val("B3").v, 999);
     assert.equal(hits, 0, "nothing read");
-    assert.match(head(), /B3 was changed here, so it no longer refreshes by itself\. Refresh now replaces it\./);
+    assert.match(head(), /(?<![:\w])B3 was changed here, so it no longer refreshes by itself\. Refresh now replaces it\./);
     assert.doesNotMatch(head(), /Not refreshed at/);
     assert.ok(document.querySelector(".sx-tbtn.noted"));
     assert.equal((await p.cells()).B3, 999);
@@ -248,7 +248,7 @@ test("two tabs: one types in the range, the other's reading by itself comes afte
     await sleep(400);
     csv = "Name,Amount\nRent,100\nFood,33\n";
     const r = await p.post(`${p.at}/ops`, { ops: [{ op: "source.fill", sheet: "s1", source: id, values: [["Name", "Amount"], ["Rent", 100], ["Food", 33]], auto: true }], on: { seq: before.seq, run: before.run, by: ["tabA"] }, client: "tabA" });
-    assert.match(JSON.stringify(r), /B3 was changed here, so it no longer refreshes by itself/);
+    assert.match(JSON.stringify(r), /(?<![:\w])B3 was changed here, so it no longer refreshes by itself/);
     assert.equal((await p.cells()).B3, 999);
     assert.equal(val("B3").v, 999);
   } finally { await p.stop(); }
@@ -277,7 +277,7 @@ test("the page hears from the server that its reading by itself was refused: the
     const steps = X().undoTop();
     await later();
     await until(() => /changed here/.test(head()), 5000).catch(() => {});
-    assert.match(head(), /B3 was changed here, so it no longer refreshes by itself/);
+    assert.match(head(), /(?<![:\w])B3 was changed here, so it no longer refreshes by itself/);
     assert.doesNotMatch(toasts(), /Not saved/);
     await until(async () => val("B3")?.v === 555, 5000).catch(() => {});
     assert.equal(val("B3").v, 555);

@@ -2664,31 +2664,43 @@ export function fillPlan(model, sid, id, values, { raw = false } = {}) {
   }
   return { kind: "new", rows, had, ...(room > 0 ? { room } : {}) };
 }
-// What a reading left in each row of a source's range, as short marks (seen): what a reading by itself (auto) checks
-// first. Rows past 20,000: one mark for all of them.
-const markOf = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36).padStart(7, "0").slice(-5); };
+// What a reading left in a source's range, as short marks (seen): what a reading by itself (auto) checks first. Up to
+// 5,000 cells, one per cell ("c" and 3 letters each); past that one per row (5 letters); rows past 20,000, one for all.
+const markOf = (t, n = 5) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36).padStart(7, "0").slice(-n); };
 const cellMark = (c) => (hasContent(c) ? JSON.stringify([c.v ?? null, c.f ?? null]) : "");
+const CELL_MARKS = 5000;
 function rowMarks(S, g) {
+  const rows = g.r2 - g.r1 + 1, cols = g.c2 - g.c1 + 1;
+  if (rows * cols <= CELL_MARKS) { let out = "c"; for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) out += markOf(cellMark(S.cells[addr(r, c)]), 3); return out; }
   const row = (r) => { let t = ""; for (let c = g.c1; c <= g.c2; c++) t += cellMark(S.cells[addr(r, c)]) + "\u0001"; return t; };
-  if (g.r2 - g.r1 >= 20000) { let all = ""; for (let r = g.r1; r <= g.r2; r++) all += markOf(row(r)); return `*${markOf(all)}:${g.r2 - g.r1 + 1}`; }
+  if (rows > 20000) { let all = ""; for (let r = g.r1; r <= g.r2; r++) all += markOf(row(r)); return `*${markOf(all)}:${rows}`; }
   let out = "";
   for (let r = g.r1; r <= g.r2; r++) out += markOf(row(r));
   return out;
 }
 // The cells of a source changed since its last reading, by anyone, in any way (typed, sorted, an agent's): as A1
-// addresses, as near as can be told (in a row that changed, the ones that aren't what values, a reading now, has), or
-// its range when rows went in or out. [] for one read before there were marks.
+// addresses, a row's range when all of its cells changed, or the source's range when rows went in or out. Past 5,000
+// cells, in a row that changed, the ones that aren't what values (a reading now) has. [] for one read before there were
+// marks.
 export function changedSince(S, x, values = null) {
   if (!x?.seen) return [];
-  const g = parseRange(x.range), now = rowMarks(S, g);
+  const g = parseRange(x.range), now = rowMarks(S, g), cols = g.c2 - g.c1 + 1;
   if (now === x.seen) return [];
-  if (x.seen.startsWith("*") || now.length !== x.seen.length) return [x.range];
-  const out = [];
-  for (let i = 0, r = g.r1; r <= g.r2; i += 5, r++) {
-    if (now.slice(i, i + 5) === x.seen.slice(i, i + 5)) continue;
-    const want = values?.[r - g.r1], odd = [];
-    for (let c = g.c1; c <= g.c2; c++) { const v = S.cells[addr(r, c)]?.v, w = want?.[c - g.c1]; if (!want || String(v ?? "") !== String(w ?? "")) odd.push(addr(r, c)); }
-    out.push(...(odd.length && odd.length < g.c2 - g.c1 + 1 ? odd : [rangeText({ r1: r, c1: g.c1, r2: r, c2: g.c2 })]));
+  if (x.seen.startsWith("*") || now.length !== x.seen.length || now[0] !== x.seen[0]) return [x.range];
+  const out = [], cells = now[0] === "c";
+  for (let i = cells ? 1 : 0, r = g.r1; r <= g.r2; r++) {
+    const odd = [];
+    if (cells) { for (let c = g.c1; c <= g.c2; c++, i += 3) if (now.slice(i, i + 3) !== x.seen.slice(i, i + 3)) odd.push(addr(r, c)); }
+    else {
+      const same = now.slice(i, i + 5) === x.seen.slice(i, i + 5);
+      i += 5;
+      if (same) continue;
+      const want = values?.[r - g.r1];
+      for (let c = g.c1; c <= g.c2; c++) { const v = S.cells[addr(r, c)]?.v, w = want?.[c - g.c1]; if (!want || String(v ?? "") !== String(w ?? "")) odd.push(addr(r, c)); }
+      if (!odd.length) odd.length = cols;
+    }
+    if (!odd.length) continue;
+    out.push(...(odd.length < cols ? odd : [rangeText({ r1: r, c1: g.c1, r2: r, c2: g.c2 })]));
   }
   return out.length ? out : [x.range];
 }

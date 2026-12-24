@@ -4,7 +4,7 @@ import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { startServer } from "./helpers.mjs";
-import { emptyBook, emptySheet, applySheetOps, normalizeSheet, sheetText, fillOver } from "../viewer/sheet-ops.js";
+import { emptyBook, emptySheet, applySheetOps, normalizeSheet, sheetText, fillOver, changedSince } from "../viewer/sheet-ops.js";
 
 const T = "2026-12-19T10:00:00.000Z";
 const book = () => ({ book: { ...emptyBook(), sheets: [{ id: "s1", name: "Sheet1" }] }, sheets: { s1: emptySheet() } });
@@ -27,7 +27,7 @@ test("a source fills its range: names as text, the rest read as typed, never a f
   assert.equal(at(m, "C4"), "'quoted");
   assert.equal(at(m, "C5"), true);
   assert.deepEqual(S(m).sources.map(({ seen, ...x }) => x), [{ id: "i1", range: "B2:C5", kind: "url", url: "https://example.com/a.csv", at: T, rows: 3, cols: 2 }]);
-  assert.match(S(m).sources[0].seen, /^[0-9a-z]{20}$/);       // (what the reading left in each of its 4 rows: a reading by itself checks it first)
+  assert.match(S(m).sources[0].seen, /^c[0-9a-z]{24}$/);      // (what the reading left in each of its 8 cells: a reading by itself checks it first)
   assert.deepEqual(normalizeSheet(JSON.parse(sheetText(S(m)))).sources, S(m).sources);
 });
 
@@ -78,6 +78,27 @@ test("rows or columns put in between are asked about before they are written ove
     assert.equal(S(m).sources[0].range, "B2:C4");
     applySheetOps(m, [fill([["Name", "Amount"], ["a", "1"]])]);
   }
+});
+
+test("what was changed in a source since its last reading is named by cell, or by row past 5,000 cells", () => {
+  const m = book();
+  applySheetOps(m, [add()]);
+  const x = () => S(m).sources[0];
+  assert.deepEqual(changedSince(S(m), x()), []);
+  applySheetOps(m, [{ op: "cells.set", at: "C3", values: [[99]] }]);
+  assert.deepEqual(changedSince(S(m), x()), ["C3"]);
+  applySheetOps(m, [{ op: "cells.set", at: "B4", values: [["Cy", 7]] }]);
+  assert.deepEqual(changedSince(S(m), x()), ["C3", "B4:C4"]);
+  applySheetOps(m, [{ op: "cells.set", at: "C3", values: [[12]] }, { op: "cells.set", at: "B4", values: [["Bo", 1250]] }]);
+  assert.deepEqual(changedSince(S(m), x()), [], "put back as it was");
+  // 3,000 rows of 2: a mark a row, and the cells of a changed row that a reading now doesn't have
+  const big = [["Name", "Amount"], ...Array.from({ length: 3000 }, (_, i) => [`N${i}`, String(i)])];
+  const b = book();
+  applySheetOps(b, [add({ values: big })]);
+  assert.match(S(b).sources[0].seen, /^[0-9a-z]{15005}$/);
+  applySheetOps(b, [{ op: "cells.set", at: "C10", values: [[999]] }]);
+  assert.deepEqual(changedSince(S(b), S(b).sources[0], big), ["C10"]);
+  assert.deepEqual(changedSince(S(b), S(b).sources[0]), ["B10:C10"]);
 });
 
 test("someone's row put in between is seen also when as many of the filled rows were taken out, or moved out", () => {
