@@ -169,7 +169,7 @@ async function start() {
     tellSelected(A, () => {
       const I = D.inside?.state, b = I?.active && I.run != null && I.file && D.canvas?.boards?.[I.file];
       if (b) return [`${D.inside.describe()} in the artboard ${b.title || I.file} (${I.file})`];
-      return namesOf(window.openRender?.selection || [], host, { ids: true });
+      return namesCut(window.openRender?.selection || [], host);
     });
     design.hooks.commentElement = (file, x, y, element) => talk.then((c) => c.commentOnElement(file, x, y, element));
     design.hooks.exportBoard = (file) => exportPng(A.id, { board: file }, `${file}.png`);
@@ -188,7 +188,7 @@ async function start() {
     startTalk(host);
     design.hooks.comment = (key) => talk.then((c) => c.commentOn(key));
     design.hooks.ask = (keys) => chat.open(aboutText(keys, host));
-    tellSelected(A, () => namesOf((window.openRender?.selection || []).map((k) => "i:" + k), host, { ids: true }));
+    tellSelected(A, () => namesCut((window.openRender?.selection || []).map((k) => "i:" + k), host));
     sidePanel(() => design.panelHost(), { onPanel });
     timer = initTimer(A, { readOnly: A.readOnly });
     find = initFind({
@@ -521,6 +521,10 @@ function namesOf(keys, host, { ids = false } = {}) {
   return names;
 }
 
+// The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).
+function namesCut(keys, host) {
+  return keys.length > 20 ? [...namesOf(keys.slice(0, 19), host, { ids: true }), `and ${keys.length - 19} more`] : namesOf(keys, host, { ids: true });
+}
 // What he has selected, in words, for his agent (lib/http.mjs selected): "those two" are the two picked. Looked at
 // twice a second, sent when it changed and held still a moment; nothing goes while nothing changes.
 function tellSelected(A, now) {
