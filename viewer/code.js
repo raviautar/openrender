@@ -439,8 +439,22 @@ export async function startCode(A, ctx = {}) {
       case "link": return openLink(m.url);
       case "download": return saveFile(m);
       case "copy": return copyFor(f, m);
+      case "drop": return droppedOnRender(f, m);
     }
   });
+  // A file dropped on the page around the render (or on the Code view, where the editor didn't take it): a render of
+  // its own, as on a dashboard, and this one stays open; one line says where it went. Dropped on the render itself and
+  // not taken by it: he says whether to keep it, as the render's word alone makes nothing.
+  const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const keep = async (files) => { const { keepAside } = await import("./design-files.js"); for (const x of files) await keepAside(x); };
+  addEventListener("dragover", (e) => { if (holdsFiles(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = document.querySelector("dialog[open]") ? "none" : "copy"; } });
+  addEventListener("drop", (e) => { if (!holdsFiles(e) || e.defaultPrevented) return; e.preventDefault(); if (!document.querySelector("dialog[open]")) keep([...e.dataTransfer.files].slice(0, 10)); });
+  function droppedOnRender(f, m) {
+    const files = Array.isArray(m.files) ? m.files.filter((x) => x instanceof File).slice(0, 10) : [];
+    if (!files.length || bare || S.frame !== f || S.view !== "preview") return;
+    const what = files.length === 1 ? `“${words(files[0].name, 60)}”` : `these ${files.length} files`;
+    toast(`The render doesn't take ${what}`, { ms: 10000, action: { label: files.length === 1 ? "Keep it as a render" : "Keep them as renders", onClick: () => keep(files) } });
+  }
   function ask(type, more, ms = 4000) {
     const f = S.frame;
     if (!f) return Promise.resolve(null);

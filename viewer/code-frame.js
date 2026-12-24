@@ -121,6 +121,20 @@
     var a = ev.composedPath ? ev.composedPath().find(function (n) { return n.tagName && String(n.tagName).toLowerCase() === "a" && n.hasAttribute; }) : null;
     if (a && leave(a)) ev.preventDefault();
   });
+  // A file dropped on a render that doesn't take it: told to the page (which asks him whether to keep it), not lost
+  // and not left to the browser. Decided after the render's own listeners, wherever they are, have had their turn.
+  var holdsFiles = function (ev) { var t = ev.dataTransfer && ev.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, "Files") >= 0; };
+  ["dragover", "drop"].forEach(function (type) {
+    window.addEventListener(type, function (ev) {
+      if (!holdsFiles(ev)) return;
+      window.addEventListener(type, function (e2) {
+        if (e2 !== ev || ev.defaultPrevented) return;
+        ev.preventDefault();
+        if (type === "dragover") ev.dataTransfer.dropEffect = "copy";
+        else say("drop", { files: Array.prototype.slice.call(ev.dataTransfer.files, 0, 10) });
+      }, { once: true });
+    }, true);
+  });
   var click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { if (this.isConnected || !leave(this)) click.call(this); };
   window.open = function (u) { if (u) { var a = document.createElement("a"); a.setAttribute("href", String(u)); leave(a); } return null; };
