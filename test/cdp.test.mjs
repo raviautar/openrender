@@ -20,6 +20,27 @@ setTimeout(() => process.exit(), 5000);`);
   finally { b.close?.(); b.kill?.(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("closed, the browser lets go of whoever started it, also while its helpers still hold its pipes", { timeout: 30000 }, async () => {
+  const { spawn } = await import("node:child_process");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openrender-cdp-")), browserFile = path.join(dir, "browser.mjs"), starter = path.join(dir, "starter.mjs"), helperPid = path.join(dir, "helper.pid");
+  // a stand-in browser whose helper keeps its pipes (fds 3 and 4) for 20 s after it has ended on Browser.close
+  fs.writeFileSync(browserFile, `import fs from "node:fs"; import { spawn } from "node:child_process";
+const h = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { stdio: ["ignore", "ignore", "ignore", 3, 4], detached: true }); h.unref();
+fs.writeFileSync(${JSON.stringify(helperPid)}, String(h.pid));
+fs.createReadStream(null, { fd: 3 }).on("data", (d) => { if (String(d).includes("Browser.close")) process.exit(0); });`);
+  fs.writeFileSync(starter, `import { openCdp } from ${JSON.stringify(new URL("../lib/cdp.mjs", import.meta.url).href)};
+const b = openCdp(process.execPath, [${JSON.stringify(browserFile)}]); setTimeout(() => b.close(), 300);`);
+  const t0 = Date.now();
+  try {
+    const code = await new Promise((done) => spawn(process.execPath, [starter], { stdio: "ignore" }).on("exit", done));
+    assert.equal(code, 0);
+    assert.ok(Date.now() - t0 < 8000, `whoever started it ended ${Date.now() - t0} ms on, not when the helper let go (20 s)`);
+  } finally {
+    try { process.kill(Number(fs.readFileSync(helperPid, "utf8"))); } catch {}
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a picture over the protocol: the flags and the address Chrome would do a job of its own with stay out", () => {
   const args = ["--headless", "--user-data-dir=/x", "--window-size=2,2", "--screenshot=/x.png", "--default-background-color=00000000", "--virtual-time-budget=5000", "--dump-dom", "--disable-features=A", "http://127.0.0.1/a"];
   assert.deepEqual(protocolArgs(args), ["--headless", "--user-data-dir=/x", "--disable-features=A"]);

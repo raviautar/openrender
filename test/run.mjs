@@ -13,6 +13,9 @@
 // run ends, also when a test fails or the run is stopped. (They used to stay, thousands a day.)
 //
 // --light=<n>: how many of the other files run at once (default 3).
+//
+// The journeys (journey-*.test.mjs) run only with JOURNEYS=1 or when named, in the browsers' lane like any file that
+// starts a browser, and test/journey-kit.mjs keeps them one at a time even when run beside each other.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -37,6 +40,11 @@ export const ONE_AT_A_TIME = [
   "pptx-lists-charts.test.mjs", "home-room-browser.test.mjs", "agent-turn.test.mjs", "doc-out.test.mjs", "doc-frame.test.mjs", "menu-rows-browser.test.mjs", "broken-panel-browser.test.mjs", "board-away-browser.test.mjs", "thumbs-warm-browser.test.mjs", "versions-agent-browser.test.mjs", "keys-a11y-browser.test.mjs", "agent-answer-browser.test.mjs", "first-board-fit-browser.test.mjs", "comment-drag-browser.test.mjs", "wb-fit-browser.test.mjs", "home-many-browser.test.mjs", "deck-follow-browser.test.mjs", "ask-agent-browser.test.mjs", "code-typed-browser.test.mjs", "motion-clock-browser.test.mjs", "code-version-browser.test.mjs", "storage-update-browser.test.mjs", "code-bar-browser.test.mjs", "storage-size-browser.test.mjs", "deck-title-font-browser.test.mjs", "motion-card-browser.test.mjs", "code-system-browser.test.mjs", "wb-system-browser.test.mjs", "doc-system-browser.test.mjs", "look-steps-browser.test.mjs", "code-anchor-browser.test.mjs", "dash-wide-browser.test.mjs", "doc-picture-browser.test.mjs", "doc-paste-html-browser.test.mjs", "phone-row-bars-browser.test.mjs",
 ];
 const LIGHT_LANES = 3;
+
+// A journey: test/journey-<kind>.test.mjs, a person's way through a whole kind in a real Chrome (test/journey-kit.mjs).
+export const isJourney = (f) => /^journey-.*\.test\.mjs$/.test(path.basename(f));
+// The whole suite's files: the journeys only with JOURNEYS=1
+export const withJourneys = (files, env) => env.JOURNEYS === "1" ? files : files.filter((f) => !isJourney(f));
 
 // [files in the browsers' lane, the other files], from the files named (all of test/*.test.mjs when none are).
 export function lanes(files) {
@@ -69,7 +77,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const args = process.argv.slice(2);
   const light = Number(args.find((a) => a.startsWith("--light="))?.slice(8)) || LIGHT_LANES;
   let files = args.filter((a) => !a.startsWith("--"));
-  if (!files.length) files = fs.readdirSync(HERE).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => path.join("test", f));
+  if (!files.length) {
+    files = fs.readdirSync(HERE).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => path.join("test", f));
+    // The journeys (a person's way through each kind, minutes in all) run with JOURNEYS=1 or when named, else not
+    const all = files.length;
+    files = withJourneys(files, process.env);
+    if (files.length < all) console.log(`${all - files.length} journeys left out: JOURNEYS=1 npm test runs them too`);
+  }
   try { os.setPriority(0, Math.max(os.getPriority(0), 10)); } catch {}
   const started = Date.now();
   const [heavy, rest] = lanes(files);

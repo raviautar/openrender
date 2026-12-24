@@ -1,7 +1,8 @@
 // The way through a whole kind as a person goes it, in a real Chrome with real input: the mouse at the spot a person
 // would press, keys one at a time, the system clipboard for copy and paste, real downloads. Each journey-<kind> test
 // uses this kit; it checks what the page shows and what the server keeps after every step. Made-up content only.
-// Needs Chrome (skipped without it); OPENRENDER_TEST_BROWSER=0 skips it too.
+// Needs a Mac and Chrome (skipped without them); OPENRENDER_TEST_BROWSER=0 skips it too. npm test runs them only
+// with JOURNEYS=1 (test/run.mjs); a file named runs anyway: node test/run.mjs test/journey-doc.test.mjs.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,7 +12,23 @@ import { findBrowser, launchArgs } from "../lib/thumbs.mjs";
 import { openCdp } from "../lib/cdp.mjs";
 
 export const chrome = findBrowser();
-export const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
+export const skip = process.platform !== "darwin" ? "the journeys type a Mac's keys (⌘), and this isn't a Mac" : process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
+
+// One journey at a time, also when several files run at once: a folder in the run's temporary folder is the turn,
+// with the pid that has it (one left by a stopped run is taken over).
+async function turn() {
+  const lock = path.join(os.tmpdir(), "openrender-journey-turn");
+  for (;;) {
+    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, "pid"), String(process.pid)); return () => fs.rmSync(lock, { recursive: true, force: true }); }
+    catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      let pid = 0; try { pid = Number(fs.readFileSync(path.join(lock, "pid"), "utf8")); } catch {}
+      let alive = true; if (pid) { try { process.kill(pid, 0); } catch { alive = false; } }
+      if (!alive) fs.rmSync(lock, { recursive: true, force: true });
+      else await wait(500);
+    }
+  }
+}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const CODES = { Enter: ["Enter", 13], Escape: ["Escape", 27], Tab: ["Tab", 9], Backspace: ["Backspace", 8], Delete: ["Delete", 46], ArrowDown: ["ArrowDown", 40], ArrowUp: ["ArrowUp", 38], ArrowLeft: ["ArrowLeft", 37], ArrowRight: ["ArrowRight", 39], Home: ["Home", 36], End: ["End", 35], " ": ["Space", 32] };
@@ -22,7 +39,11 @@ const keyOf = (ch) => ch === " " ? ["Space", 32] : /[a-z]/i.test(ch) ? [`Key${ch
 const COMMANDS = { "meta+a": "selectAll", "meta+c": "copy", "meta+x": "cut", "meta+v": "paste", "meta+z": "undo", "meta+shift+z": "redo" };
 
 // journey(async (J) => {...}, { width, height }): a server on a free port with a throwaway data folder, one Chrome page.
-export async function journey(fn, { width = 1440, height = 900 } = {}) {
+export async function journey(fn, opts) {
+  const done = await turn();
+  try { await walk(fn, opts); } finally { done(); }
+}
+async function walk(fn, { width = 1440, height = 900 } = {}) {
   const s = await startServer({ watch: false, browser: chrome });      // exports that need a browser (PDF, PNG) are on
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-journey-"));
   const downloads = path.join(dir, "downloads");
@@ -136,7 +157,8 @@ export async function journey(fn, { width = 1440, height = 900 } = {}) {
       const before = new Set(fs.readdirSync(downloads));
       const begin = b.once("Browser.downloadWillBegin", undefined);
       await act();
-      const start = await Promise.race([begin, wait(ms).then(() => null)]);
+      let timer; const start = await Promise.race([begin, new Promise((r) => { timer = setTimeout(() => r(null), ms); })]);
+      clearTimeout(timer);       // a timer left running would keep the file's process up after its test
       if (!start) assert.fail(`${what}: no download began`);
       const file = path.join(downloads, start.guid), end = Date.now() + ms;
       // done when the file is there and stops growing
