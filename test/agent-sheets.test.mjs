@@ -127,7 +127,7 @@ test("edit_sheet names the sheet, shows a small write and lists the cells that s
   assert.match(r.shows["“Plan” A2:B4"].join("\n"), /3 \| Loan  \| #NAME\?/);
   assert.match(r.changed_sheets[0], /^“Plan” \(s1\)$/);
   // what showed an error before isn't news, not even where rows moved it or a sort took it
-  const quiet = await edit(id, { op: "cells.set", sheet: "Plan", at: "D9", values: [["x"]] }, { op: "rows.insert", sheet: "Plan", at: 1 }, { op: "sort", sheet: "Plan", range: "A2:B5", by: [{ col: "A", desc: true }] });
+  const quiet = await edit(id, { op: "cells.set", sheet: "Plan", at: "D9", values: [["x"]] }, { op: "rows.insert", sheet: "Plan", at: 1 }, { op: "sort", sheet: "Plan", range: "A4:B5", header: false, by: [{ col: "A", desc: true }] });      // (A2:B5 would change “Sum up” B1: refused, ops beside it or not)
   assert.equal(quiet.now_show_an_error, undefined);
   assert.equal(quiet.shows, undefined);
   // a few with their formula, the rest counted
