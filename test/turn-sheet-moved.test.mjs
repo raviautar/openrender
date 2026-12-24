@@ -6,6 +6,8 @@ import { startServer } from "./helpers.mjs";
 import { makeTurnInto } from "../lib/turn-into.mjs";
 import { placeRows } from "../lib/sheet-place.mjs";
 import { MESSY_OPS } from "./messy-sales.mjs";
+import { makeWindow } from "./fake-dom.mjs";
+import { loadFrame } from "./dash-ears.mjs";
 
 let srv, turn, app;
 before(async () => { srv = await startServer({ watch: false }); app = srv.app; turn = makeTurnInto({ store: app.store, docs: app.docs, sheets: app.sheets, dash: app.dash }); });
@@ -178,13 +180,32 @@ test("a column put in between a label and its number", async () => {
 test("a number keeps its look when it moves, and one without words says it goes by its address", async () => {
   const m = loose([["Margin", 0.25], ["Budget", 2000]], [{ op: "cells.format", range: "G10", fmt: "0.0%" }, { op: "cells.format", range: "G11", fmt: "€#,##0" }]);
   m.then(row(1), row(12), set("F12", [["Cost", 5]]));
-  assert.equal(said(await m.read()), "Margin|25.0% / Cost|5 / Budget|€2,000");
+  // the numbers as numbers (a chart or a slide reading this source counts them), their look beside them for the page
+  const r = await m.read();
+  assert.equal(said(r), "Margin|0.25 / Cost|5 / Budget|2000");
+  assert.deepEqual(r.meta.looks, [{ B: "25.0%" }, {}, { B: "€2,000" }]);
+  assert.deepEqual(await shownCells(m.d, r), ["Margin 25.0%", "Cost 5", "Budget €2,000"]);
   assert.doesNotMatch(m.page, /by its place/);
   const n = loose([[2000]]);
   assert.deepEqual(n.source.labels, []);
   assert.match(n.page, /Cell F10 of “.*”, by its place: with a row put in above, this shows what stands there then\./);
   assert.equal(said(await n.read()), "2000");
 });
+
+// the dashboard's page drawn with the results, in a page of its own: what its box of loose cells says, row by row
+async function shownCells(id, result) {
+  const d = app.dash.read(id), html = d.files["index.html"], key = Object.keys(d.datasets).find((k) => d.datasets[k].source.labels);
+  const dom = makeWindow({ html: html.replace(/<script[\s\S]*?<\/script>|<style>[\s\S]*?<\/style>|<meta[^>]*>/g, ""), init: { datasets: Object.fromEntries(Object.keys(d.datasets).map((k) => [k, { title: k }])), defaults: d.params, params: {}, user: "you", theme: "light" } });
+  loadFrame(dom);
+  for (const [, src, text] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) dom.run(src ? d.files[src] : text);
+  await new Promise((r) => setTimeout(r, 20));
+  const results = {};
+  for (const k of Object.keys(d.datasets)) results[k] = k === key ? result : await app.dash.run(id, k);
+  dom.win.send({ t: "data", results });
+  const rows = () => [...dom.document.querySelectorAll(".cells tr")].map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent).filter(Boolean).join(" "));
+  for (const end = Date.now() + 5000; !rows().length && Date.now() < end;) await new Promise((r) => setTimeout(r, 5));
+  return rows();
+}
 
 test("a source with columns or until written wrong is refused", () => {
   const m = made(), put = (more) => app.dash.write(m.d, [{ op: "set", path: "datasets/x", data: { title: "X", source: { kind: "sheet", artifact: m.id, ...more } } }]);
