@@ -18,6 +18,7 @@ import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
 import { openZip } from "../../../lib/zip.mjs";
 import { talkNames } from "../../../lib/talk.mjs";
 import { askPage, hereOf } from "./ask-page.mjs";
+import { openSweep } from "./upload-sweep.mjs";
 import { makeUploadPass, readUploadPass, uploadUntil, UPLOAD_KEEP_MS, UPLOAD_LIVE, UPLOAD_MAX, UPLOAD_MINUTES } from "./upload-pass.mjs";
 import os from "node:os";
 import path from "node:path";
@@ -1842,6 +1843,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         const old = (here || []).filter((f) => f.id && uploadUntil(f.name) + UPLOAD_KEEP_MS < t).map((f) => `${dir}/${f.name}`);
         if (old.length) bucket.remove(old.slice(0, 1000)).catch(() => {});
         if ((here || []).filter((f) => f.id && uploadUntil(f.name) > t && (f.metadata?.size ?? 1) > 0).length >= UPLOAD_LIVE) return jsonOut(429, { error: `${UPLOAD_LIVE} files sent in the last ${UPLOAD_MINUTES} minutes wait to come in: bring those in with import_file first, or wait a few minutes.` });
+        sweep().soon();      // everybody's, past their time, a few at a time, after this answer's work
         return jsonOut(200, { ...makeUploadPass(secret, user.id, name), max: UPLOAD_MAX, minutes: UPLOAD_MINUTES });
       }
       const upload = /^\/api\/uploads\/([^/]{1,400})$/.exec(p);
@@ -2102,6 +2104,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     for (const key of chains.keys()) if (key.startsWith(`${userId}/`)) chains.delete(key);
     if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }
+
+  // Files sent with a pass and never brought in, of everybody (upload-sweep.mjs): when someone asks for a pass, and a
+  // while after an instance starts.
+  let sweeper = null;
+  const sweep = () => (sweeper ||= openSweep({ url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SERVICE_ROLE_KEY, bucket: BUCKET }));
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) setTimeout(() => sweep().soon(), 60000).unref?.();
 
   // ---------- an agent at work, on the open page. The app says it to its own pages (an agent read this render, did
   // something: lib/http.mjs readSign, at most once in 4 s an agent session a render); the site has no event stream, so
