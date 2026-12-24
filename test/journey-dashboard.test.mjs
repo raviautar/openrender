@@ -36,8 +36,8 @@ test("a dashboard, the whole way through as a person goes", { skip, timeout: 180
     await J.open(a.url);
     await J.server(shown, (t) => /Count comes to 49/.test(t), "the dashboard shows the sheet's new total");
 
-    // the pencil: the heading's words edited, and Undo
-    J.mark("edit words, undo");
+    // the pencil: the heading's words edited, Undo and Redo
+    J.mark("edit words, undo, redo");
     const pencil = `document.querySelector('button[aria-label="Edit words"]')`;
     await J.click(pencil, "the pencil");
     await J.wait(400);
@@ -52,17 +52,10 @@ test("a dashboard, the whole way through as a person goes", { skip, timeout: 180
     await J.server(page, (h) => h.includes("this week"), "words typed with the pencil are kept");
     await J.key("meta+z");
     await J.server(page, (h) => !h.includes("this week"), "Undo takes them back");
-    // a dashboard has no Redo (viewer/dash.js history.canRedo is false, on main too): the words typed again, the
-    // pencil taken up again if Escape put it down
-    if (await J.run(`${pencil}.getAttribute("aria-pressed") !== "true"`)) await J.click(pencil, "the pencil again");
-    await J.wait(400);
-    await J.clickAt([head[0] + 160, head[1]]);
-    await J.wait(300);
-    await J.key("End");
-    await J.type(" this week", { delay: 40 });
-    await J.wait(1200);
-    await J.key("Escape");
-    await J.server(page, (h) => h.includes("this week"), "typed again, they are kept");
+    await J.server(shown, (t) => !t.includes("this week"), "the page shows it");
+    await J.key("meta+shift+z");
+    await J.server(page, (h) => h.includes("this week"), "Redo puts them back");
+    await J.server(shown, (t) => t.includes("this week"), "the page shows it");
     await J.click(`document.querySelector('button[aria-label="Select"]')`, "the select tool");
 
     // comment on a figure: picked, then the comment button in the small bar

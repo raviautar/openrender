@@ -101,7 +101,7 @@ const DATA = [
   ["Move around", [...DATA_WALK, ["cancel", "Out again, or back to Select", "Esc"]]],
   ["Tools", [["select", "Select", "V"], ["pencil", "Edit words", "E"]]],
   ["While editing words", [["done", "Save, and leave the text", "↵"], ["newline", "New line", "⇧↵"], ["bold", "Bold", "⌘B"], ["italic", "Italic", "⌘I"]]],
-  ["General", [["undo", "Undo", "⌘Z"], ...DATA_LOOK]],
+  ["General", [["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ...DATA_LOOK]],
   DATA_SHORT,
 ];
 // A dashboard you can only look at.

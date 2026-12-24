@@ -344,7 +344,7 @@
     if (/^[a-z]$/.test(k.keys[0])) return key.toLowerCase() === k.keys[0] || ((e.altKey || foreign) && code === `Key${k.keys[0].toUpperCase()}`);
     return k.keys.includes(key);
   }
-  const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar"], TOOLS = ["undo", "select", "pencil", "sources", "comment"];
+  const PAGES = ["area", "areaBack", "find", "search", "help", "full", "print", "toolbar"], TOOLS = ["undo", "redo", "select", "pencil", "sources", "comment"];
   const TEXT = "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]), textarea, select, .oa-edit, [contenteditable=true]";
   const tell = (e) => { e.preventDefault(); post({ t: "key", key: e.key, code: e.code || "", meta: !!e.metaKey, ctrl: !!e.ctrlKey, alt: !!e.altKey, shift: !!e.shiftKey }); };
   doc.addEventListener("keydown", (e) => {
