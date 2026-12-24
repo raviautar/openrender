@@ -666,8 +666,8 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
   });
   // data, not a note under it or the names row of a block under it: one cell that is like the ones above it, or more,
   // and not only words where there are numbers above
-  const dataRow = (r, a, b) => {
-    const filled = cols(a, b).filter((c) => has(r, c));
+  const dataRow = (r, a, b, only = null) => {
+    const filled = cols(a, b).filter((c) => has(r, c) && (!only || only.has(c)));
     if (!filled.length) return false;
     const val = (c) => S.cells[addr(r, c)];
     if (filled.length > 1) return !(filled.every((c) => typeof val(c).v === "string" && !val(c).f) && filled.some((c) => numeric(r, c)));
@@ -696,7 +696,8 @@ function growUnder(model, sid, rows, R, written = new Set(), reach = null) {
       // itself by the word in a number column. It grows when the row becomes one, not again after.
       const nums = cols(a, b).filter((c) => numeric(r, c)), names = cols(a, b).filter((c) => !nums.includes(c) && naming(r, c));
       const whole = (is) => (nums.length ? nums.some(is) && (!names.length || names.some(is)) : cols(a, b).some(is));
-      return whole((c) => has(r, c)) && !whole((c) => !!before?.has(c)) && !summary(r, a, b) && dataRow(r, a, b)
+      // (not again after: when what it had before was a row already; a date typed first under formulas wasn't one yet)
+      return whole((c) => has(r, c)) && !(whole((c) => !!before?.has(c)) && dataRow(r, a, b, before)) && !summary(r, a, b) && dataRow(r, a, b)
         && (top(g.r1, g.c1, g.c2) || (top(g.r1 - 1, g.c1, g.c2) && typeof S.cells[addr(g.r1 - 1, g.c1)]?.v === "string"));
     };
     const to = (g) => endOf(...run(g));

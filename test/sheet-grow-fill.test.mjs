@@ -129,3 +129,20 @@ test("the page's way: the first cell typed under the table grows it, and the row
   applySheetOps(m, [...g.undo, ...num.undo, ...grew.undo, ...typed.undo]);
   assert.deepEqual(["A8", "F8", "G8"].map((a) => cell(m, a)), [undefined, undefined, undefined]);
 });
+
+test("a month's tab of a bank export: A to D formulas over the export beside it, a cash row typed under them takes the category once its words are there, and the year that reads whole columns counts it", () => {
+  // Date, Description, Amount, Category read the export in H:K; nothing sums A1:D6 itself, the Year reads D:D and C:C
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  const rows = [["Date", "Description", "Amount", "Category", null, null, null, "Datum", "Naam", "Af Bij", "Bedrag"]];
+  for (let r = 2; r <= 6; r++) rows.push([`=H${r}`, `=I${r}`, `=IF(J${r}="Af",-K${r},K${r})`, `=IF(ISNUMBER(SEARCH("garage",B${r})),"Car","Other")`, null, null, null, 45717 + r, r % 2 ? "Garage Noord" : "Bakker", "Af", 10 * r]);
+  applySheetOps(m, [{ op: "cells.set", at: "A1", values: rows }, { op: "sheet.add", name: "Year", id: "y" }, { op: "cells.set", sheet: "y", at: "A1", values: [["Car", '=SUMIF(Sheet1!D:D,"Car",Sheet1!C:C)']] }]);
+  // the date first (it was no row yet then, and so the row never grew), then the words, then the amount
+  for (const [at, v] of [["A7", "14-3-2025"], ["B7", "Garage contant"], ["C7", -58]]) {
+    const out = applySheetOps(m, [{ op: "cells.set", at, values: [[v]], grow: false }]);
+    if (out.results[0]?.grow) applySheetOps(m, [{ op: "ranges.grow", sheet: "s1", ...out.results[0].grow }]);
+  }
+  assert.equal(cell(m, "D7")?.f, '=IF(ISNUMBER(SEARCH("garage",B7)),"Car","Other")');
+  assert.equal(cell(m, "C7").v, -58);
+  // by hand: Car is the garage rows of the export, 30 and 50 (rows 3 and 5), and the cash 58: -138
+  assert.equal(createEngine(m).value("y", 0, 1), -138);
+});
