@@ -43,6 +43,7 @@ import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, merge, normalize, pageOfItem } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
 import { COMMENT_TOOLS, makeCommentTools } from "./comment-tools.mjs";
+import { takeUpload } from "./upload.mjs";
 
 export class ToolError extends Error {}
 
@@ -679,13 +680,16 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return shown(buf, note);
     },
 
-    async write_file({ id: aid, path, content, encoding = "utf8", from: local, base }) {
+    async write_file({ id: aid, path, content, encoding = "utf8", from: local, base, upload }) {
       need(aid, "id"); need(path, "path");
-      if (local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
+      // the hosted site: a picture or font sent to the address import_file gave (mcp/upload.mjs)
+      const up = platform === "hosted" && upload != null ? await takeUpload(client, upload, ToolError) : null;
+      if (up && (content != null || local != null)) throw new ToolError("upload goes alone: the file is what was sent to it");
+      if (!up && local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
       if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (MOTION_PATH.test(path) && (await getArtifact(aid)).type === "motion") throw new ToolError("Nothing was written: an animation is changed with edit_motion, or written whole with write_motion, which keep the user's edits. write_file puts its pictures, sounds and fonts in assets/");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       if (from == null) {
@@ -698,6 +702,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         if (isStale(e)) throw new ToolError(staleText(path, how, "write_file"));
         throw e;
       }
+      if (up) await up.used();
       const { hash, ...rest } = r;
       // A board or a slide is in project/: it names a picture one folder up.
       const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
@@ -1020,7 +1025,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   // What a tool answers, as MCP content: its text, and for a read also the base of what it read, in a part of its own
   // so the text stays exactly what is in the file.
-  const byName = new Map(TOOLS.map((t) => [t.name, t])), told = new Set();
+  // (on the hosted site import_file and write_file also take upload: an address a file was sent to, mcp/upload.mjs)
+  const upload = (t) => (platform === "hosted" && (t.name === "import_file" || t.name === "write_file") ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, upload: { type: "string" } } } } : t);
+  const byName = new Map(TOOLS.map((t) => [t.name, upload(t)])), told = new Set();
   async function run(name, args = {}) {
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
@@ -1094,10 +1101,12 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // refusal that a confirm would answer.
 const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", "; else the user's default; null: none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change only if asked.", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
-const FOR_HOSTED = ["", "; null: none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
+const FOR_HOSTED = ["", "; null: none.", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
+  // a file too big for a call: sent to an address import_file gives (mcp/upload.mjs)
+  if (t.name === "write_file" || t.name === "import_file") p.upload = { type: "string", description: t.name === "write_file" ? "Or the address import_file gave, the file sent to it." : undefined };
   if (t.name === "create_artifact") { delete p.motion; p.type.enum = p.type.enum.filter((x) => !["code", "html", "react", "svg", "mermaid", "motion"].includes(x)); }
   if (t.name === "look_at") { delete p.times; delete p.url; t.inputSchema.required = ["id"]; t.description = t.description.replace(" or a local page (url)", ""); }
   if (t.name === "import_file") delete p.path;

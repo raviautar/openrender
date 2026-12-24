@@ -24,6 +24,7 @@ import { installItems, initApp, serverState, lookForNewer } from "./install.js";
 import { initRelated } from "./together.js";
 import { initTabs, initMaking } from "./tabs.js";
 import { initFullScreen, canFill } from "./full-screen.js";
+import { said, hereNow } from "./said.js";
 
 const $ = (s) => document.querySelector(s);
 const id = decoded(location.pathname.split("/")[2] || "");
@@ -530,7 +531,12 @@ async function listenSigns(id, fn) {
     const n = await fetch(`/api/artifacts/${encodeURIComponent(id)}/signs`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
     if (n?.via !== "realtime" || !n.url || !n.key || !n.topic || typeof WebSocket !== "function") return;
     const { realtimeLink } = await import("./talk.js");
-    realtimeLink({ url: n.url, key: n.key, topic: n.topic }).on((e) => { if (e?.type === "agent" && e.id === id) fn(e); });
+    // (and an agent's instance asking where he is: answered from what this page last said, viewer/said.js)
+    const link = realtimeLink({ url: n.url, key: n.key, topic: n.topic, track: true });
+    link.on((e) => {
+      if (e?.type === "agent" && e.id === id) fn(e);
+      else if (e?.type === "where" && typeof e.q === "string") link.send({ type: "here", q: e.q, ...hereNow() });
+    });
   } catch {}
 }
 
@@ -543,7 +549,7 @@ function namesCut(keys, host) {
 function tellSelected(A, now) {
   if (A.readOnly) return;
   let last = "[]", timer = null;
-  const send = (items) => fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {});
+  const send = (items) => { said.selected = { items, at: Date.now() }; return fetch(`/api/artifacts/${encodeURIComponent(A.id)}/selected`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ items }), keepalive: true }).catch(() => {}); };
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
     let items = [];

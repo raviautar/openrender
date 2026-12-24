@@ -17,6 +17,8 @@
 import fs, { keepTo, keepAll } from "../../../lib/files.mjs";
 import { openZip } from "../../../lib/zip.mjs";
 import { talkNames } from "../../../lib/talk.mjs";
+import { askPage, hereOf } from "./ask-page.mjs";
+import { makeUploadPass, readUploadPass, uploadUntil, UPLOAD_KEEP_MS, UPLOAD_MAX, UPLOAD_MINUTES } from "./upload-pass.mjs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -68,6 +70,7 @@ function agentOf(headers = {}) {
 const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const SIGN_STATES = new Set(["reading", "did", "asked", "done"]);
+const HERE_RE = /^\/api\/artifacts\/[A-Za-z0-9_-]{1,64}\/(selected|viewing)(\?|$)/;
 const signSecret = () => process.env.OPENRENDER_TALK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
 const signTopic = (secret, userId, id) => crypto.createHmac("sha256", secret).update(`signs\0${userId}\0${id}`).digest("base64url").slice(0, 32);
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
@@ -1622,6 +1625,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
+    if (method === "GET" && HERE_RE.test(url)) await hearPage(supabase, user, id);
     // What an address or a file says (POST sheet/pull, a page's Refresh or its timer): the address may take its 15 s and
     // nothing is written, so only loading the render takes its turn; the reading runs beside the turns, and the person's
     // edits of the sheet don't wait for the address. (Loaded within TMP_FRESH_MS, it isn't trimmed meanwhile.)
@@ -1643,6 +1647,28 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const r = await inTurn(supabase, user, p, id, method, url, headers, body, p.loaded.has(id) ? alsoFor(p, id, url, body) : [], seen, k < 4);
       if (r) return r;
     }
+  }
+  // What he has selected and in view on the render's open page, for an agent (GET selected, viewing): another instance
+  // may have been told, so the page is asked (ask-page.mjs) and its answer told to this one's app as the page would.
+  // One question answers both, for a moment; no page, no Realtime or no answer in time: this instance's own, as before.
+  const heard = new Map();
+  function hearPage(supabase, user, id) {
+    const k = `${user.id}/${id}`, had = heard.get(k);
+    if (had && Date.now() - had.at < 1500) return had.p;
+    const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!secret || !url || !key) return null;
+    if (heard.size > 200) heard.clear();
+    const p = (async () => {
+      const answers = await askPage({ url, key, topic: signTopic(secret, user.id, id) }).catch(() => null);
+      if (!answers) return;
+      const { selected, viewing } = hereOf(answers), h = { "content-type": "application/json" }, out = (o) => Buffer.from(JSON.stringify(o));
+      try {
+        if (selected) await forRender(supabase, user, id, "PUT", `/api/artifacts/${id}/selected`, h, out(selected));
+        if (viewing) await forRender(supabase, user, id, "POST", `/api/artifacts/${id}/viewing`, h, out(viewing));
+      } catch (e) { if (!(e instanceof HostError)) console.error("renders: what the page has", e.message); }
+    })();
+    heard.set(k, { at: Date.now(), p });
+    return p;
   }
   // The app's own "the disk is full" or "busy": this instance's disk, not the request's doing.
   function later(r) {
@@ -1793,10 +1819,33 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         // No live stream across serverless instances: say hello and close; the page reads again when it reconnects.
         return { status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-store" }, body: Buffer.from(`retry: ${RECONNECT_MS}\nevent: hello\ndata: {}\n\n`) };
       }
-      // A deck's talk channels, for its presenter and the same person's phone (viewer/talk.js): Supabase Realtime's
-      // broadcast, which needs no table, on names only this person's pages can get (lib/talk.mjs talkNames: an HMAC of
-      // who and which deck, with the server's secret): the lobby's a new one each day, each talk's its own, taken for its
-      // ticket for a day at most. Without the secret or the project's address the page offers no remote.
+      // A file an agent is handed, sent to an address of its own (upload-pass.mjs, app/api/files/[pass]): given out,
+      // taken by import_file (the bytes, as this person: their own folder), and then left empty, so it is used.
+      if (p === "/api/uploads") {
+        if (method !== "POST") return jsonOut(405, { error: "use POST" });
+        const secret = signSecret();
+        if (!secret) return jsonOut(503, { error: "This site can't take a file sent to it: send it in the call, as content (a text file) or base64, with name; up to 3 MB." });
+        let name = "";
+        try { name = String(JSON.parse(body?.toString() || "{}").name || ""); } catch {}
+        const bucket = ownBucket(supabase, user.id), dir = `${user.id}/.incoming`;
+        // (what waited past its time goes now, while nobody waits for it)
+        bucket.list(dir, { limit: 100 }).then(({ data }) => { const old = (data || []).filter((f) => f.id && uploadUntil(f.name) + UPLOAD_KEEP_MS < Date.now()).map((f) => `${dir}/${f.name}`); if (old.length) return bucket.remove(old); }).catch(() => {});
+        return jsonOut(200, { ...makeUploadPass(secret, user.id, name), max: UPLOAD_MAX, minutes: UPLOAD_MINUTES });
+      }
+      const upload = /^\/api\/uploads\/([^/]{1,400})$/.exec(p);
+      if (upload) {
+        const u = readUploadPass(signSecret(), decodeURIComponent(upload[1]));
+        if (!u || u.userId !== user.id) return jsonOut(404, { error: "That address isn't one this site gave you: ask import_file for a new one." });
+        if (Date.now() > u.until + UPLOAD_KEEP_MS) return jsonOut(410, { error: "That address is old: ask import_file for a new one and send the file again." });
+        const bucket = ownBucket(supabase, user.id);
+        if (method === "DELETE") { const { error } = await bucket.upload(u.key, Buffer.alloc(0), { upsert: true, contentType: "application/octet-stream" }); return error ? jsonOut(503, { error: "Try again." }) : jsonOut(200, { ok: true }); }
+        if (method !== "GET") return jsonOut(405, { error: "use GET or DELETE" });
+        const { data, error } = await bucket.download(u.key);
+        if (error || !data) return jsonOut(409, { error: Date.now() > u.until ? "Nothing was sent to that address in its 10 minutes: ask import_file for a new one." : `Nothing was sent to that address yet: run the curl command first (the file "${u.name}").` });
+        const buf = Buffer.from(await data.arrayBuffer());
+        if (!buf.length) return jsonOut(409, { error: "That address was used already: what was sent to it came in then. For another file, ask import_file for a new address." });
+        return { status: 200, headers: { "content-type": "application/octet-stream", "cache-control": "no-store" }, body: buf };
+      }
       // An agent at work on this render, for its open page (viewer/artifact.js listenSigns): where to hear it.
       const signs = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/signs$/.exec(p);
       if (signs) {
@@ -1805,6 +1854,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (!secret || !url || !key) return jsonOut(200, { via: "none" });
         return jsonOut(200, { via: "realtime", url, key, topic: signTopic(secret, user.id, signs[1]) });
       }
+      // A deck's talk channels, for its presenter and the same person's phone (viewer/talk.js): Supabase Realtime's
+      // broadcast, which needs no table, on names only this person's pages can get (lib/talk.mjs talkNames: an HMAC of
+      // who and which deck, with the server's secret): the lobby's a new one each day, each talk's its own, taken for its
+      // ticket for a day at most. Without the secret or the project's address the page offers no remote.
       const talk = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/talk$/.exec(p);
       if (talk) {
         if (method !== "GET") return jsonOut(405, { error: "use GET" });
