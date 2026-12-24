@@ -172,6 +172,8 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
 .sx-tbtn:hover { color: var(--ink); background: var(--hover); }
 .sx-tbtn.on { color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sx-tbtn[hidden] { display: none; }
+/* a source whose last reading by itself kept what was there: a dot, its line is in the menu */
+.sx-tbtn.noted::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn, #c77700); }
 .sx-tbtn.busy svg { animation: sx-turn 1s linear infinite; }
 @keyframes sx-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .sx-tbtn.busy svg { animation: none; opacity: .5; } }

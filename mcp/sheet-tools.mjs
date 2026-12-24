@@ -83,7 +83,7 @@ export const SHEET_TOOLS = [
       "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
       "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5 or \"C\", count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
       "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}",
-      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove",
+      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update {source, url?, every?: minutes between readings while the sheet is open, 0 only when asked}|remove",
       "chart.add {type: bar|column|stacked|line|area|pie|scatter, range: \"A1:A9,C1:C9\" (series in columns, or in rows), title?, group?: label|month}, chart.update|remove {chart}",
       "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}} (value \"=B3\" for C3:C20: each cell against its own row's B), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
@@ -335,6 +335,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
         from = readSource(file, ToolError);
       }
       const since = sinceOf(aid, given), r = await client.call("POST", `${url(aid)}/sources${source ? `/${enc(source)}/refresh` : ""}`, { ...(s ? { sheet: s } : {}), ...(at ? { at } : {}), ...from, ...(format ? { format } : {}), ...(over ? { over: true } : {}), client: me, ...(since ? { since } : {}), ...as() });
+      if (r.unchanged) return `Nothing changed in ${r.range}: ${r.note} base: ${baseText(r)}\n${artifactLink(aid)}`;
       const sheetId = r.results[0].sheet, g = /^([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?$/.exec(r.range), last = Math.min(Number(g[4] || g[2]), Number(g[2]) + 10);
       const v = await values(aid, { sheet: sheetId, range: `${g[1]}${g[2]}:${g[3] || g[1]}${last}` });
       return `${source ? "Refreshed" : "Filled"} ${r.range}${v.sheets.length > 1 ? ` on “${v.sheet.name}”` : ""} with ${r.rows} row${r.rows === 1 ? "" : "s"}${r.truncated ? " (there were more; it stops at 50,000)" : ""}; its source id is ${r.source}.${r.message ? ` Not all of it is in: ${r.message}.` : ""}${r.note ? ` ${r.note}` : ""} It starts:\n${sheetTable(v)}\nbase: ${baseText(r)}\n${artifactLink(aid)}`;
