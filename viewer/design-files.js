@@ -126,6 +126,14 @@ export async function keepAside(f, { where = "" } = {}) {
   if (!canImport(f)) { toast(`${f.name} isn't brought in: ${whyNot(f)}.`, { error: true, ms: 9000 }); return; }
   const r = await importFile(f, { stay: true });
   if (!r?.url) return;
+  // a deck's or a doc's own file, come back from someone: onto it, to take or leave there (lib/deck-back.mjs, lib/docx-in.mjs)
+  if (r.back) {
+    const here = location.pathname.startsWith(`/a/${r.id}`), what = r.type === "slides"
+      ? [r.edits ? `changed words on ${r.slides} slide${r.slides === 1 ? "" : "s"} wait there to take or leave` : "no words changed in it", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""]
+      : [r.suggestions ? `${r.suggestions} tracked change${r.suggestions === 1 ? "" : "s"} as suggestions` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""];
+    toast(`${f.name} came back onto ${here ? "this" : `“${r.title}”`}: ${what.filter(Boolean).join(", ") || "nothing in it changed"}.`, { ms: 12000, ...(here ? {} : { action: { label: "Open", onClick: () => { location.href = r.url; } } }) });
+    return r;
+  }
   const n = r.skipped?.length || 0;
   toast(`${f.name} is ${KIND[r.type] || "a render"} of its own now, in your files${n ? `, without ${n} part${n > 1 ? "s" : ""} it couldn't bring` : ""}${where}`, { ms: 12000, action: { label: "Open", onClick: () => { location.href = r.url; } } });
   return r;

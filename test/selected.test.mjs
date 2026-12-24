@@ -28,6 +28,8 @@ test("the stickies he has selected are in get_whiteboard's answer, and gone from
   await pick(w.id, ["the sticky “Fees?” (i1)", "the sticky “Kids bikes” (i2)"]);
   const said = await T.call("get_whiteboard", { id: w.id });
   assert.match(said, /"selected": "the sticky “Fees\?” \(i1\), the sticky “Kids bikes” \(i2\): picked in the open page \d+ s ago/);
+  // list_comments, which an agent reads anyway, says it too
+  assert.match(JSON.stringify(await T.run("list_comments", { id: w.id })), /Selected on [\w-]+: the sticky “Fees\?” \(i1\)/);
   await pick(w.id, []);
   assert.equal((await T.call("get_whiteboard", { id: w.id })).includes('"selected"'), false);
 });

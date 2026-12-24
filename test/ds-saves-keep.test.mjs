@@ -74,3 +74,27 @@ test("tokens put together three ways: mine where both changed, a list of named t
   const theirs = { a: 1, b: { c: 9, d: 3 }, e: true, list: [{ name: "x", v: 1 }, { name: "y", v: 7 }, { name: "w", v: 1 }] };
   assert.deepEqual(mergeJson(base, mine, theirs), { a: 5, b: { c: 9, d: 4 }, e: true, list: [{ name: "x", v: 2 }, { name: "y", v: 7 }, { name: "w", v: 1 }, { name: "z", v: 1 }] });
 });
+
+test("a value changed here and, since, somewhere else too: what is there now stays, and how many is said", async () => {
+  const w = world();
+  const one = w.page();
+  one.take({ files: [...w.files].map(([path, text]) => ({ path, text })) });
+  w.net.up = false;
+  one.edit((t) => { t.color.tokens[0].value.light = "#111111"; t.name = "Bakery Co"; });
+  assert.equal(await one.save(), false);
+  one.leave();
+  await tick();
+  // a day later an agent set the same colour to another one; the name nobody else touched
+  w.net.up = true;
+  const t = JSON.parse(w.files.get("tokens.json"));
+  t.color.tokens[0].value.light = "#222222";
+  w.files.set("tokens.json", json(t));
+  const two = w.page();
+  two.take({ files: [...w.files].map(([path, text]) => ({ path, text })) });
+  const back = two.recover();
+  assert.equal(await two.save(), true);
+  const now = JSON.parse(w.files.get("tokens.json"));
+  assert.equal(now.color.tokens[0].value.light, "#222222", "the newer colour from somewhere else stays");
+  assert.equal(now.name, "Bakery Co", "what only he changed is put back");
+  assert.equal(back.stayed(), 1, "one value of his wasn't put back, and that is said");
+});

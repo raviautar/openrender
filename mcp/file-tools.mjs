@@ -5,6 +5,8 @@
 // On the hosted site there is no disk to write to: export_artifact gives a link the person opens, and the import tools
 // say where to import.
 
+import { userOn } from "./user-on.mjs";
+import { selectedNow } from "./selected.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -202,7 +204,8 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
           times = times.map((t) => timeArg(t, ToolError)).join(",");
         } else times = null;
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
-        return picture(await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`));
+        const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`), on = (await userOn(client, id)) || (await selectedNow(client, id)).selected;
+        return picture(on ? { ...r, aside: [r.aside, on].filter(Boolean).join("\n") } : r);
       },
       async export_artifact({ id, path: to, ...opt }) {
         if (!id) throw new ToolError("id is needed");
@@ -243,8 +246,11 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
 export const importUrl = (title, from, name) => `/api/artifacts/import?${new URLSearchParams({ ...(title ? { title } : {}), file: path.basename(String(from)), as: "agent", name })}`;
 const n = (k, what) => `${k} ${what}${k === 1 ? "" : "s"}`;
 // What an import made, for an agent: a deck says how its slides differ from the file, and where.
-export const imported = (r, url) => (r.back
-  ? [`It came back onto "${r.title}" (${r.id}), the doc it was sent from: ${n(r.suggestions, "tracked change")} as suggestions by ${r.by.join(", ") || "its writer"}${r.comments ? `, ${n(r.comments, "new comment")}` : ""}. Nothing else changed. They are the user's to accept or reject, unless they said otherwise.`, url]
+const q = (s) => `"${String(s).slice(0, 80)}"`;
+export const imported = (r, url) => (r.back && r.type === "slides"
+  ? [`It came back onto the deck "${r.title}" (${r.id}), the one it was sent from. ${r.edits ? `${r.by.join(", ") || "Its writer"} changed words on ${n(r.slides, "slide")}, waiting there for the user to take or leave: ${r.list.map((x) => `slide ${x.slide}: ${x.edits.map((e) => (e.was && e.now ? `${q(e.was)} -> ${q(e.now)}` : e.now ? `added ${q(e.now)}` : `took out ${q(e.was)}`)).join(", ")}`).join("; ")}.` : "No words changed in it."}${r.comments ? ` ${n(r.comments, "new comment")} on their slides.` : ""} Nothing on the slides changed: take them in yourself (edit_file) only if the user asks.`, url, ...r.notes.map((s) => `Tell the user: ${s}`)]
+  : r.back
+  ? [r.already ? `It came back onto "${r.title}" (${r.id}) before: its tracked changes and comments wait there already, nothing was made again.` : `It came back onto "${r.title}" (${r.id}), the doc it was sent from: ${n(r.suggestions, "tracked change")} as suggestions by ${r.by.join(", ") || "its writer"}${r.comments ? `, ${n(r.comments, "new comment")}` : ""}. Nothing else changed. They are the user's to accept or reject, unless they said otherwise.`, url]
   : r.type === "doc"
   ? [`Made the doc "${r.title}" (${r.id}): ${n(r.words, "word")}${r.comments ? `, ${n(r.comments, "comment")} (list_comments shows them)` : ""}`, url, ...r.skipped.map((s) => `Tell the user: ${s}`)]
   : r.type === "slides"

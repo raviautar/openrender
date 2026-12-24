@@ -8,6 +8,7 @@
 //   agent()                                           the name replies are signed with (the MCP client's name)
 
 import { selectedNow } from "./selected.mjs";
+import { userOn } from "./user-on.mjs";
 import crypto from "node:crypto";
 import { replacedList } from "../lib/unseen-words.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -980,6 +981,10 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         const p = Array.isArray(v) && v.find((x) => x.author?.kind === "person" && x.changes !== "First version" && lately(x.at) && (!mine || Date.parse(x.at) > Date.parse(mine)));
         if (p) busy.push(`${p.author.name === "You" ? "The user" : p.author.name} changed ${a} ${ago(p.at)} s ago (${p.changes || "something"}): read what you change again first.`);
       }
+      // A deck he has open: the slide in view, which "this one" means.
+      for (const a of aid ? [aid] : []) { const on = await userOn(client, a); if (on) busy.push(on); }
+      // A whiteboard or a design: what he has picked in it, which "these" and "those two" mean.
+      for (const a of aid ? [aid] : []) { const { selected } = await selectedNow(client, a); if (selected) busy.push(`Selected on ${a}: ${selected}`); }
       // Nothing open: what there is besides (an agent that just wrote one sees its own as answered, so not here).
       if (!list.length && status === "open") {
         q.set("status", "all");

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Claude Code's hooks (hooks/hooks.json, run in the background: Claude never waits for them): the moment the person sends
+// Claude Code's hooks (hooks/hooks.json; asked runs in the background, done is waited for the few milliseconds this takes,
+// as claude -p ends with its answer and takes a background hook with it): the moment the person sends
 // the agent a message (asked) and the moment it stops (done), told to OpenRender, so the pages the agent was working on
 // show it at work at once, not from its first call. What is sent: that this session is at work or done, as a hash of
 // its id. Nothing of what the person typed.

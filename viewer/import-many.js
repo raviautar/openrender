@@ -233,10 +233,14 @@ function progress(n) {
 }
 
 // At the end, in one place: what came in (each a link, with what it came in without) and what didn't, with why.
+// What one Undo takes to the Trash: what the drop made. A file that came back onto a render he had already (a deck's
+// PowerPoint, a doc's Word file, a sheet's Excel file) made nothing, so Undo never takes that render.
+export const undoIds = (made) => [...new Set(made.flatMap((m) => m.also || m.r.back || m.r.backTo ? [] : m.r.made?.length ? m.r.made : [m.r.id]))];
+
 function report({ made, left, unkept, whyOff, madeFolders, folders, reused }, after, retry = null) {
   const total = made.length + left.length;
   const title = !made.length ? `Nothing could be brought in` : left.length ? `Brought in ${made.length} of ${plural(total, "file")}` : `Brought in ${plural(made.length, "file")}`;
-  const ids = [...new Set(made.flatMap((m) => m.also ? [] : m.r.made?.length ? m.r.made : [m.r.id]))];
+  const ids = undoIds(made);
   const without = (r) => {
     const s = [...(r.skipped || []), ...(r.notes || [])].map((x) => /[.!?]$/.test(x) ? x : `${x}.`);
     return s.length ? `<div class="ir-without">${esc(s.slice(0, 3).join(" "))}${s.length > 3 ? ` And ${s.length - 3} more.` : ""}</div>` : "";

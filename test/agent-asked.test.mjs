@@ -171,7 +171,12 @@ test("Claude never waits: the hook is gone at once, the message goes from a proc
     assert.equal(g.code, 0); assert.ok(g.ms < 1000);
   } finally { await L.close(); }
   const h = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
-  for (const k of ["UserPromptSubmit", "Stop"]) assert.equal(h[k][0].hooks[0].async, true, `${k} runs in the background`);
+  assert.equal(h.UserPromptSubmit[0].hooks[0].async, true, "asked runs in the background");
+  // done is waited for, the few milliseconds the hook takes: an async Stop hook goes with claude -p's process, and the page
+  // said at work for ten minutes after it stopped
+  assert.notEqual(h.Stop[0].hooks[0].async, true, "done is waited for");
+  const d = await hook("done", "no-server");
+  assert.equal(d.code, 0); assert.ok(d.ms < 1000);
 });
 
 test("the MCP server marks its session the moment it uses an OpenRender on this computer", async () => {
@@ -218,8 +223,8 @@ test("the page: asked says working at once, until it reads, writes or is done", 
 
 test("Claude Code runs the hooks: UserPromptSubmit says asked, Stop says done", () => {
   const h = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
-  assert.match(h.UserPromptSubmit[0].hooks[0].command, /bin\/at-work\.mjs" asked$/);
-  assert.match(h.Stop[0].hooks[0].command, /bin\/at-work\.mjs" done$/);
+  assert.match(h.UserPromptSubmit[0].hooks[0].command, /bin\/at-work\.mjs" asked 2>\/dev\/null \|\| true$/);
+  assert.match(h.Stop[0].hooks[0].command, /bin\/at-work\.mjs" done 2>\/dev\/null \|\| true$/);
   assert.match(fs.readFileSync(new URL("../mcp/server.mjs", import.meta.url), "utf8"), /"x-openrender-asker": ASKER/);
   // said where he'd look: what the hooks send, only to his computer, and the switch that turns them off
   for (const f of ["../README.md", "../site/lib/pages.ts"]) {
@@ -258,4 +263,53 @@ test("reading a sheet says where: the range and the tab, or the tab", async () =
   assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: true, where: "B1:E122 on Sheet1" });
   t += 7000;
   assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: false }, "then working, without a place");
+});
+
+test("reading a deck says which slide: a slide's file, or the deck read for one slide", async () => {
+  const post = (p, b) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  const d = await post("/api/artifacts", { type: "slides", title: "Shed" });
+  await post(`/api/artifacts/${d.id}/deck/ops`, { ops: [
+    { op: "slide.add", id: "one", html: `<h2 class="t-h2">A shed for six bikes</h2>` },
+    { op: "slide.add", id: "two", html: `<h2 class="t-h2">The ask</h2>` },
+  ] });
+  heard.length = 0;
+  const as = { "x-openrender-session": "s-mcp-d", "x-openrender-agent": "Claude" };
+  await fetch(`${S.url}/api/artifacts/${d.id}/files/project/slide-two.html`, { headers: as });
+  await wait(100);
+  await fetch(`${S.url}/api/artifacts/${d.id}/deck?slide=one&html=1`, { headers: as });
+  await wait(100);
+  await fetch(`${S.url}/api/artifacts/${d.id}/deck`, { headers: as });
+  await wait(200);
+  assert.deepEqual(heard.filter((e) => e.state === "reading" && e.id === d.id).map((e) => e.where ?? null), ["slide 2", "slide 1", null]);
+  const L = createLive({ now: () => 1e12 });
+  L.event({ type: "agent", state: "reading", where: "slide 2", agent: { name: "Claude", kind: "agent" } });
+  assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: true, where: "slide 2" });
+});
+
+// The commands as Claude Code runs them (through the shell): with no node on the PATH (Claude Code's own installer needs
+// none), with a node too old to read the hook, or with nothing to do, each ends at once with nothing said, so Claude Code
+// never shows a hook error on every message.
+test("no node, an old node, or nothing to do: the hook commands end at once and say nothing", { skip: process.platform === "win32" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-hook-path-"));
+  const run = (cmd, PATH) => new Promise((res) => {
+    const t0 = Date.now(), p = spawn("/bin/sh", ["-c", cmd], { env: { ...ENV, PATH, CLAUDE_PLUGIN_ROOT: path.resolve(new URL("..", import.meta.url).pathname) }, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { out += d; });
+    p.on("close", (code) => res({ code, out, ms: Date.now() - t0 }));
+    p.stdin.end(JSON.stringify({ session_id: "never-used-openrender", hook_event_name: "Stop" }));
+  });
+  try {
+    fs.mkdirSync(path.join(dir, "old"));
+    fs.writeFileSync(path.join(dir, "old", "node"), "#!/bin/sh\necho 'SyntaxError: Unexpected token' >&2\nexit 1\n", { mode: 0o755 });
+    fs.mkdirSync(path.join(dir, "real"));
+    fs.symlinkSync(process.execPath, path.join(dir, "real", "node"));
+    const h = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
+    for (const cmd of [h.UserPromptSubmit[0].hooks[0].command, h.Stop[0].hooks[0].command]) {
+      for (const [what, PATH] of [["no node", path.join(dir, "none")], ["an old node", `${path.join(dir, "old")}:/bin:/usr/bin`], ["nothing to do", `${path.join(dir, "real")}:/bin:/usr/bin`]]) {
+        const r = await run(cmd, PATH);
+        assert.deepEqual([r.code, r.out], [0, ""], `${what}: ${cmd}`);
+        assert.ok(r.ms < 1500, `${what}: ${r.ms} ms`);
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

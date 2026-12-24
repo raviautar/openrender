@@ -1486,7 +1486,8 @@ export async function startDs(A, ctx = {}) {
   if (back) saves.save().then((ok) => {
     if (!ok) return;
     const at = new Date(back.at), when = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    toast(`What you changed here ${at.toDateString() === new Date().toDateString() ? "at" : `on ${at.toLocaleDateString([], { weekday: "long" })} at`} ${when} wasn't saved then. It is now.`, { ms: 8000 });
+    const n = back.stayed();
+    toast(`What you changed here ${at.toDateString() === new Date().toDateString() ? "at" : `on ${at.toLocaleDateString([], { weekday: "long" })} at`} ${when} wasn't saved then. It is now${n ? `, except ${n === 1 ? "a value" : `${n} values`} changed since somewhere else, which ${n === 1 ? "stays" : "stay"} as ${n === 1 ? "it is" : "they are"}` : ""}.`, { ms: n ? 12000 : 8000 });
   });
 
   return {

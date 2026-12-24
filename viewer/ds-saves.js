@@ -27,8 +27,9 @@ export function sameSystem(a, b) {
   return b.files.every((f) => { const w = was.get(f.path); return !!w && w.size === f.size && w.text === f.text; });
 }
 
-// Three-way, for tokens.json: what mine changed from base, made on theirs; where both changed the same value, mine.
-export function mergeJson(b, m, t) {
+// Three-way, for tokens.json: what mine changed from base, made on theirs; where both changed the same value, mine, or
+// with both ({n}) theirs, counted there (a copy put back a day later never goes over what changed since).
+export function mergeJson(b, m, t, both = null) {
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   if (same(m, b)) return t;
   if (same(t, b)) return m;
@@ -40,7 +41,7 @@ export function mergeJson(b, m, t) {
     for (const x of t) {
       const k = keyOf(x);
       if (was.has(k) && !mine.has(k)) { if (!same(was.get(k), x)) out.push(x); continue; }    // mine took it out
-      out.push(mine.has(k) ? mergeJson(was.get(k), mine.get(k), x) : x);
+      out.push(mine.has(k) ? mergeJson(was.get(k), mine.get(k), x, both) : x);
     }
     const there = new Set(t.map(keyOf));
     for (const x of m) if (!there.has(keyOf(x)) && !was.has(keyOf(x))) out.push(x);
@@ -48,9 +49,10 @@ export function mergeJson(b, m, t) {
   }
   if (isObj(b) && isObj(m) && isObj(t)) {
     const out = {};
-    for (const k of new Set([...Object.keys(t), ...Object.keys(m)])) { const v = mergeJson(b[k], m[k], t[k]); if (v !== undefined) out[k] = v; }
+    for (const k of new Set([...Object.keys(t), ...Object.keys(m)])) { const v = mergeJson(b[k], m[k], t[k], both); if (v !== undefined) out[k] = v; }
     return out;
   }
+  if (both) { both.n++; return t; }
   return m;
 }
 
@@ -256,13 +258,15 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
     retry() { if (error) { tries = 0; save(); } },
     // The page is being left: what isn't saved goes out at once, without reading first.
     leave() { if (dirty()) { keepNow(); leaving = true; save(); } },
-    // What a visit before left unsaved (keep), put back on this copy and saved: {at} when there was some, else null.
-    // Words go on the newest text block by block; tokens.json gets what they changed, value by value.
+    // What a visit before left unsaved (keep), put back on this copy and saved: {at, stayed()} when there was some, else
+    // null. Words go on the newest text block by block; tokens.json gets what they changed, value by value, except a value
+    // changed since somewhere else too: that stays (stayed() says how many, once saved).
     recover() {
       let k = null;
       try { k = keep?.get(); } catch {}
       if (!k || typeof k !== "object") return null;
       let any = false;
+      const stayed = { n: 0 };      // his values that changed somewhere else since: those stay as they are now
       for (const w of Array.isArray(k.words) ? k.words : []) {
         if (typeof w?.path !== "string" || typeof w.mine !== "string" || typeof w.base !== "string" || unsaved(w.path)) continue;
         if (trim(wordsIn(w.path, copy.get(w.path))) === w.mine) continue;
@@ -274,13 +278,13 @@ export function createSaves({ read, write, fresh = () => {}, failed = () => {}, 
         let was = {}, mine = null;
         try { was = t.base?.trim() ? JSON.parse(t.base) : {}; mine = JSON.parse(t.text); } catch {}
         if (isObj(mine) && isObj(was)) {
-          const fn = (v) => { const m = mergeJson(was, mine, clone(v)); for (const key of Object.keys(v)) delete v[key]; Object.assign(v, m); };
+          const fn = (v) => { stayed.n = 0; const m = mergeJson(was, mine, clone(v), stayed); for (const key of Object.keys(v)) delete v[key]; Object.assign(v, m); };
           try { const next = clone(tokens); fn(next); tokens = next; edits.push(fn); tokensBase = copy.get(TOKENS) ?? ""; any = true; } catch {}
         }
       }
       if (!any) { kept = true; keepNow(); return null; }
       kept = true;
-      return { at: Number(k.at) || Date.now() };
+      return { at: Number(k.at) || Date.now(), stayed: () => stayed.n };
     },
   };
 }

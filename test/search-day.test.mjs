@@ -72,3 +72,19 @@ test("search: a day's renders, by changed, made or opened that day; with words, 
     assert.deepEqual([said.results.map((x) => x.title), said.day], [[`Ask about ${name} delivery`], undefined], "a day's word that is just a word: found anywhere, no day said");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("search: a name with a day's word in it is still found when something of that day has the other words", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-search-day-name-"));
+  try {
+    const at = (back, h = 12) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - back, h).toISOString();
+    const name = new Date(at(3)).toLocaleDateString("en-US", { weekday: "long" });
+    const items = [
+      { id: "x1", type: "doc", title: `${name} delivery plan`, updatedAt: at(40), createdAt: at(40), openedAt: at(40) },
+      { id: "y1", type: "doc", title: "Van delivery notes", updatedAt: at(3), createdAt: at(40), openedAt: at(40) },
+    ];
+    const store = { list: () => items, rootOf: () => { throw new Error("no folder"); }, get: () => ({}), artifactsDir: path.join(dir, "artifacts") };
+    const r = await openSearch({ store, dataDir: dir }).search(`${name} delivery`);
+    assert.deepEqual(r.results.map((x) => x.id), ["y1", "x1"], "that day's first, then the name as typed");
+    assert.equal(r.day.split(",")[0], name);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

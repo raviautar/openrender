@@ -27,6 +27,7 @@ import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { docLine } from "./deck-follow.js";
 import { chartLine, sheetRows } from "./chart-line.js";
+import { backLine } from "./deck-back.js";
 import { readFrom } from "./chart-from.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { keepAside } from "./design-files.js";
@@ -217,6 +218,30 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // what differs from the PowerPoint file it came from, in one line, until its ×
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
+  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  fromPptx.check();
+  // Which slide he has in view, and what he did last, told to the server (/viewing): an agent asked "too much text" or "more
+  // like this" then knows where he is. Said when the slide changes, after each of his steps, and once a minute while the page
+  // is in front.
+  const where = (() => {
+    let said = "", at = 0, timer = 0;
+    // keep: only that this page is still open on that slide; another window of the deck where he did something since
+    // stays the one in view (two windows: "this one" is where he works, not whichever spoke last)
+    const send = (did, keep = false) => {
+      const s = current();
+      if (readOnly || !s || document.hidden || S.presenting) return;
+      said = s.id; at = Date.now();
+      fetch(`/api/artifacts/${enc(A.id)}/viewing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slide: s.id, ...(did ? { did } : {}), ...(keep ? { keep: true } : {}) }) }).catch(() => {});
+    };
+    setInterval(() => { if (Date.now() - at > 55000) send(null, true); }, 60000)?.unref?.();     // (in a test's node, it keeps nothing running)
+    document.addEventListener?.("visibilitychange", () => { if (!document.hidden) send(); });
+    globalThis.addEventListener?.("focus", () => send());
+    return {
+      say() { const s = current(); if (s && s.id !== said) { clearTimeout(timer); timer = setTimeout(() => send(), 700); } },
+      did(label) { if (label) { clearTimeout(timer); send(label); } },
+    };
+  })();
   // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
   // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
   const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => ({ ...x, hash: S.hashes?.[x.file] ?? null })), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
@@ -565,6 +590,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   function render() {
     if (S.cur >= slides().length) S.cur = Math.max(0, slides().length - 1);
     behind.check();             // the shown slide's charts against their sheets (asked again only now and then)
+    fromPptx.paint();
+    where.say();
     layoutChanged();
     document.body.classList.toggle("strip-off", !S.strip || S.view === "grid");
     document.body.classList.toggle("notes-off", !S.notes || S.view === "grid" || !slides().length);
@@ -1207,6 +1234,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   }
 
   function push(entry) {
+    where.did(entry.label);
     S.undo.push(entry);
     if (S.undo.length > 200) S.undo.shift();
     S.redo = [];
@@ -2070,6 +2098,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     render();
   }
   function onChange(p, evt) {
+    fromPptx.onChange(p);
     if (evt?.client === CLIENT) return;
     KB.speaker.because("Changed by someone else");
     const files = [...new Set([p, ...(evt?.files || [])])].map((x) => String(x || "").replace(/^project\//, ""));

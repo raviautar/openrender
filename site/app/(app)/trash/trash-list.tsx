@@ -29,6 +29,8 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   const leaving = useRef(new Map<string, Trashed>());
   const leavingAll = useRef(false);
   const leavingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // how many wait their few seconds: their Undo stays on a line of its own when another line (a restore) takes the note
+  const [waiting, setWaiting] = useState(0);
   useEffect(() => {
     const away = () => {
       for (const x of leaving.current.values()) fetch(`/api/renders/${encodeURIComponent(x.id)}/purge`, { method: "POST", keepalive: true, headers: { accept: "application/json", "content-type": "application/json" }, body: purgeBody(x) }).catch(() => {});
@@ -75,6 +77,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   function leave(list: Trashed[], { all = false } = {}) {
     picks.clear();
     for (const x of list) leaving.current.set(x.id, x);
+    setWaiting(leaving.current.size);
     leavingAll.current ||= all;
     setItems((left) => left.filter((x) => !leaving.current.has(x.id)));
     const one = list.length === 1;
@@ -86,6 +89,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
     if (leavingTimer.current) clearTimeout(leavingTimer.current);
     const back = [...leaving.current.values()];
     leaving.current.clear();
+    setWaiting(0);
     leavingAll.current = false;
     if (!back.length) { setNote({ text: "Too late: it was deleted for good a moment ago", error: true }); return; }
     if (!(await again())) setItems((left) => [...back.filter((x) => !left.some((y) => y.id === x.id)), ...left]);
@@ -95,6 +99,7 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
   async function goForGood() {
     const list = [...leaving.current.values()], all = leavingAll.current;
     leaving.current.clear();
+    setWaiting(0);
     leavingAll.current = false;
     if (!list.length) return;
     setBatching(true);
@@ -148,6 +153,11 @@ export function TrashList({ initial }: { initial: Trashed[] }) {
           {note.text}{note.href && <> <a href={note.href} className="app-side-link">{note.link || "Open it"}</a></>}
           {note.undo && <> <button type="button" className="app-link" disabled={batching} onClick={undoRestore}>Undo</button></>}
           {note.undoLeaving && <> <button type="button" className="app-link" onClick={undoLeaving}>Undo</button></>}
+        </p>
+      )}
+      {waiting > 0 && !note?.undoLeaving && (
+        <p className="app-note" role="status">
+          {waiting === 1 ? "One render is" : `${waiting} renders are`} deleted for good in a few seconds. <button type="button" className="app-link" onClick={undoLeaving}>Undo</button>
         </p>
       )}
       {items.length === 0 ? (
