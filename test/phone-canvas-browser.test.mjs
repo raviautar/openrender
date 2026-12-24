@@ -154,3 +154,55 @@ test("a phone: a whiteboard's section moves by holding its title, then dragging;
     assert.equal(await run(`!!document.querySelector(".lifting")`), false, "and is put down");
   });
 });
+
+// A phone keyboard: Chrome here has none, so the visual viewport is made shorter by one (300 px of keys and iPhone
+// Safari's 60 px bar over the page) once the box has opened, as a phone does.
+const KEYS = `(() => { const real = window.visualViewport; if (!real) return; const t = new EventTarget(); let h = null;
+  const vv = new Proxy(t, { get(o, k) { if (k === "height") return h ?? real.height; if (k === "width") return real.width; if (k === "offsetTop" || k === "offsetLeft") return 0; if (k === "scale") return 1; const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
+  Object.defineProperty(window, "visualViewport", { get: () => vv, configurable: true });
+  window.__keys = (px) => { h = px == null ? null : innerHeight - px; t.dispatchEvent(new Event("resize")); }; })();`;
+
+test("a phone with the keyboard up: an artboard's name and a section's title, low on the screen, are typed above it", { skip, timeout: 180000 }, async () => {
+  await phone(test, async ({ s, b, S, run, touch, tap, rect, wait, call, design }) => {
+    await b.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", platform: "iPhone" }, S);
+    await b.send("Page.addScriptToEvaluateOnNewDocument", { source: KEYS }, S);
+    const typedAbove = async (what) => {
+      await wait(150);
+      await run(`window.__keys(300)`);
+      await wait(900);
+      const r = await run(`(() => { const f = document.activeElement, r = f.getBoundingClientRect(); return { el: f.className, top: r.top, bottom: r.bottom }; })()`);
+      assert.ok(r.top >= 0 && r.bottom <= 844 - 360, `${what}: in sight above the keys (${JSON.stringify(r)})`);
+      await run(`document.activeElement.blur(); window.__keys(null)`);
+      await wait(300);
+    };
+    // The artboard's name near the bottom, renamed from its menu (a hold on the name).
+    await b.load(S, `${s.url}${design.url}`, { settle: 1200 });
+    await run(`window.openRender.centerOn(150, -300, 1)`);
+    await wait(600);
+    const n = await rect(".board-label .name");
+    assert.ok(n.t > 600, `the name is low on the screen (${n.t})`);
+    await touch("touchStart", [[n.l + 10, n.t + n.h / 2]]);
+    await wait(1100);
+    await touch("touchEnd", []);
+    await wait(300);
+    await run(`[...document.querySelectorAll(".menu [role=menuitem]")].find((x) => /^Rename/.test(x.textContent.trim())).click()`);
+    await wait(300);
+    assert.equal(await run(`document.activeElement.className`), "label-input", "Rename opens its name for typing");
+    await typedAbove("the artboard's name");
+
+    // A whiteboard's section title near the bottom: a tap selects it, the next opens it for typing.
+    const wb = await call("/api/artifacts", { type: "whiteboard", title: "Phone keys" });
+    await call(`/api/artifacts/${wb.id}/board/ops`, { ops: [{ op: "item.add", id: "s", item: { kind: "section", x: 0, y: 0, w: 300, h: 300, title: "Now" } }] });
+    await b.load(S, `${s.url}${wb.url}`, { settle: 1200 });
+    await run(`window.openRender.centerOn(150, -250, 1)`);
+    await wait(600);
+    const t = await rect(".wb-section .wb-sec-title");
+    assert.ok(t.t > 600, `the title is low on the screen (${t.t})`);
+    await tap([t.l + 20, t.t + t.h / 2]);
+    await wait(400);
+    await tap([t.l + 20, t.t + t.h / 2]);
+    await wait(500);
+    assert.match(await run(`document.activeElement.className`), /wb-sec-title/, "a second tap opens the title for typing");
+    await typedAbove("the section's title");
+  });
+});

@@ -1056,14 +1056,15 @@ export function initEdit(D) {
     if (file) D.openFocus(file);
   });
 
-  // A phone keyboard coming up over the note being typed: the design moves up once so it shows above the keyboard.
-  function keepNoteInSight(ta, note) {
+  // A phone keyboard coming up over the note being typed, or an artboard's name: the design moves up once so it shows
+  // above the keyboard. open(): it is still being typed in.
+  function keepInSight(ta, open = () => E.editing?.ta === ta) {
     const vv = window.visualViewport;
     if (!vv) return;
     const here = () => JSON.stringify([S.z, S.tx, S.ty, S.pageId]);
     let moved = 0, left = null;
     const check = () => {
-      if (E.editing?.ta !== ta) {
+      if (!open()) {
         vv.removeEventListener("resize", check);
         // The keyboard goes: the design goes back to where it was, unless the person moved it since.
         if (moved && here() === left) D.setView(S.z, S.tx, S.ty + moved, true);
@@ -1112,7 +1113,7 @@ export function initEdit(D) {
     renderOverlay();
     ta.focus({ preventScroll: true });
     // From a finger: the phone's own mouse press after the tap would take the focus back to the design.
-    if (lastPointer === "touch") { keepTouchFocus(ta); keepNoteInSight(ta, note); }
+    if (lastPointer === "touch") { keepTouchFocus(ta); keepInSight(ta); }
     ta.setSelectionRange(ta.value.length, ta.value.length);
     ta.addEventListener("keydown", (e) => {
       e.stopPropagation();
@@ -1814,6 +1815,7 @@ export function initEdit(D) {
     });
     input.addEventListener("blur", () => finish(true));
     input.addEventListener("pointerdown", (e) => e.stopPropagation());
+    if (lastPointer === "touch") keepInSight(input, () => !done);
   }
 
   // ---------- menus: a board's, a note's, the canvas's

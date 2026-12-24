@@ -575,7 +575,8 @@ export function initBoardEdit(D) {
         // in the tap itself, so the phone raises its keyboard.
         else if (!moved && wasSelected && ev.pointerType === "touch" && clicked.length === 1 && E.sel.size === 1) {
           const it = item(clicked[0]);
-          if (it && !it.locked && TEXTY.has(it.kind)) startEdit(clicked[0]);
+          // (a section: its title, the words it has)
+          if (it && !it.locked && (TEXTY.has(it.kind) || (it.kind === "section" && inBox(w, titleBox(it))))) startEdit(clicked[0]);
         }
       },
       cancel() { D.preview(null); },
