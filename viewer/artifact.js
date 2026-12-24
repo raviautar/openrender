@@ -4,6 +4,7 @@
 
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
+import { setSystemUsed } from "./system-use.js";
 import { initBroken } from "./broken.js";
 import { guardLinkDrops } from "./link-drop.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
@@ -131,12 +132,13 @@ async function start() {
   }
   bindBar();
   systemId = A.designSystem || null;
+  if (systemId && !BARE && !A.readOnly && (A.type === "design" || A.type === "slides")) readSystem().then(setSystemUsed, () => {});
   // a picture of it: light, without the bars, no visit, and nothing to wait for that never ends
   if (BARE) { document.body.classList.add("picture"); document.documentElement.dataset.theme = "light"; } else countView(id);
   loadStorage(id);
   try { const c = JSON.parse(sessionStorage.getItem("oa-copied") || "null"); if (c?.id === id) { sessionStorage.removeItem("oa-copied"); toast(c.says, { ms: c.ms || 6000 }); } } catch {}
   if (!BARE) { initApp(A); A.installItems = () => (HOSTED ? [] : installItems(A)); }
-  if (!BARE) { together = initRelated(A, { home: () => !HOSTED }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
+  if (!BARE) { together = initRelated(A, { home: () => !HOSTED, changed: renderUsed }); A.related = () => together.items(); A.relatedCount = () => together.count(); }
   if (!BARE) { tabs = initTabs(A); making = initMaking(A); }
   if (A.type !== "design-system" && A.type !== "code" && A.type !== "motion") initToolbarToggle(A.type);
   threads = createThreads(id);
@@ -599,6 +601,24 @@ function renderSystem() {
   el.title = u ? "The design system it uses" : `From the code folder ${s.name}${s.at ? `, synced ${relTime(s.at) === "now" ? "just now" : relTime(s.at)}` : ""}. Your edits here stay when it's synced again.`;
 }
 
+// On a design system: how many renders use it, and which. A change here shows in all of them.
+function renderUsed() {
+  const list = A.type === "design-system" ? together?.used() || [] : [];
+  let el = $("#used-in");
+  if (!list.length) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement("button");
+    el.type = "button";
+    el.id = "used-in";
+    el.className = "text-btn based-on";
+    el.setAttribute("aria-haspopup", "menu");
+    el.title = "What you change here shows in all of them";
+    el.addEventListener("click", () => openMenu(el, together.items("used"), { label: "Uses this design system" }));
+    ($("#uses-system") || $("#based-on") || $("#together-btn") || $(".title-wrap")).after(el);
+  }
+  el.textContent = `Used in ${list.length} ${list.length === 1 ? "render" : "renders"}`;
+}
+
 function bindBar() {
   alsoNew(() => ["-", systemItem(), "-", ...importItems()]);
   initPhoneBar({ sheet: A.type === "sheet", history: () => design?.history });
@@ -851,6 +871,7 @@ let metaTimer = null;
 // pictures of boards are taken again.
 
 let systemId = null, systemTimer = null;
+const readSystem = async () => (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json();
 function systemSoon(ms = 120) {
   if (!["design", "slides", "motion", "code", "whiteboard", "doc"].includes(A.type)) return;
   clearTimeout(systemTimer);
@@ -858,12 +879,13 @@ function systemSoon(ms = 120) {
 }
 async function pushSystem() {
   let sy;
-  try { sy = await (await fetch(`/api/artifacts/${encodeURIComponent(id)}/system`)).json(); } catch { return; }
+  try { sy = await readSystem(); } catch { return; }
   systemId = sy.designSystem || null;
   A.designSystem = systemId;
   A.uses = systemId && sy.title ? { id: systemId, title: sy.title, url: `/a/${encodeURIComponent(systemId)}` } : undefined;
   renderSystem();
   if (A.type === "doc") return docSystem(sy);
+  setSystemUsed(sy);
   // A web page's frame is sealed off from this server: it gets the tokens themselves.
   let css = null;
   if (A.type === "code" && sy.href) try { css = await (await fetch(sy.href, { cache: "no-store" })).text(); } catch { return; }
