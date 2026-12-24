@@ -26,7 +26,8 @@ test("a source fills its range: names as text, the rest read as typed, never a f
   assert.equal(typeof at(m, "B4"), "number");
   assert.equal(at(m, "C4"), "'quoted");
   assert.equal(at(m, "C5"), true);
-  assert.deepEqual(S(m).sources, [{ id: "i1", range: "B2:C5", kind: "url", url: "https://example.com/a.csv", at: T, rows: 3, cols: 2 }]);
+  assert.deepEqual(S(m).sources.map(({ seen, ...x }) => x), [{ id: "i1", range: "B2:C5", kind: "url", url: "https://example.com/a.csv", at: T, rows: 3, cols: 2 }]);
+  assert.match(S(m).sources[0].seen, /^[0-9a-z]{20}$/);       // (what the reading left in each of its 4 rows: a reading by itself checks it first)
   assert.deepEqual(normalizeSheet(JSON.parse(sheetText(S(m)))).sources, S(m).sources);
 });
 
