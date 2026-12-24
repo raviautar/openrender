@@ -128,6 +128,19 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   async function ops(aid, list, extra = {}) {
     return client.call("POST", `${base(aid)}/deck/ops`, { ops: list, client: "mcp", as: "agent", name: agent() || "Agent", ...extra });
   }
+  // --slide-bg in theme.css is only a fallback: the deck's own background is set over it. Written there anew by an agent
+  // giving the theme its colours, it becomes the deck's background, or it would never show. A colour of the theme's own
+  // (var(--name)) is read from the same text. Answers {background}, or {} when the theme says nothing new of it.
+  async function groundOf(aid, was, now) {
+    const said = (css, name) => new RegExp(`(?:^|[\\s;{])--${name}\\s*:\\s*([^;}]+)`).exec(String(css).replace(/\/\*[\s\S]*?\*\//g, " "))?.[1].trim();
+    const read = (css) => { let v = said(css, "slide-bg"); for (let k = 0, m; k < 4 && (m = /^var\(\s*--([\w-]+)\s*\)$/.exec(v || "")); k++) v = said(css, m[1]) || (k = 4, v); return v; };
+    const to = read(now);
+    if (!to || to === read(was)) return {};
+    const { d } = await deckOf(aid);
+    if (d.deck.background === to) return {};
+    await ops(aid, [{ op: "deck.update", background: to }]);
+    return { background: to };
+  }
   // What a slide's whole html, or all of its notes, is written over: the base given, else the last read, else what is
   // there when there is nothing in it to lose.
   async function slideBase(aid, d, s, given, tool) {
@@ -334,5 +347,5 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       return pretty({ ...out, url: artifactLink(aid) });
     },
   };
-  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts } };
+  return { handlers, deck: { deckOf, find, ops, slideBase, notesBase, withCharts, groundOf } };
 }

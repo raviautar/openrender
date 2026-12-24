@@ -67,6 +67,7 @@ const shortId = (n = 10) => [...crypto.randomBytes(n)].map((b) => B58[b % 58]).j
 const TYPES = ["design", "whiteboard", "doc", "slides", "sheet", "data", "design-system", "code", "motion"];
 const BOARD_GAP = 80;                         // between boards in a row
 const MOTION_PATH = /^(\.?\/)*project\/+motion\.json$/i;
+const THEME_CSS = /^(\.?\/)*project\/+theme\.css$/i;
 const BOARD_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 // ---------- schemas
@@ -692,6 +693,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
+      const theme = THEME_CSS.test(path) && (await getArtifact(aid)).type === "slides", old = theme ? await readBytes(aid, path) : null;
       if (from == null) {
         const cur = await readBytes(aid, path);
         if (cur?.length && !cur.equals(body)) throw new ToolError(unreadText(path, how, "write_file", /^assets\//.test(path) ? "A new picture can take a name of its own instead." : ""));
@@ -707,7 +709,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       // A board or a slide is in project/: it names a picture one folder up.
       const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
       const use = kind === "design" ? { in_a_board: `<img src="../${path}">` } : kind === "slides" ? { in_a_slide: `<img src="../${path}">` } : {};
-      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...(await unshown(aid, path)), url: artifactLink(aid) });
+      const ground = theme ? await slides.deck.groundOf(aid, old?.toString("utf8") || "", body.toString("utf8")) : {};
+      return pretty({ ...rest, ...use, base: seen.wrote(aid, path, hash || contentHash(body)), ...ground, ...(await unshown(aid, path)), url: artifactLink(aid) });
     },
 
     async edit_file({ id: aid, path, edits }) {
@@ -733,7 +736,8 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         }
         seen.advance(aid, path, contentHash(cur), contentHash(body));
         const board = a.type === "design" && /([^/]+\.dc\.html)$/.exec(path)?.[1];
-        return pretty({ path, changed: places, base: contentHash(body), url: artifactLink(aid, board ? `#artboard-${enc(board)}` : "") });
+        const ground = a.type === "slides" && THEME_CSS.test(path) ? await slides.deck.groundOf(aid, was, now) : {};
+        return pretty({ path, changed: places, base: contentHash(body), ...ground, url: artifactLink(aid, board ? `#artboard-${enc(board)}` : "") });
       }
     },
 
