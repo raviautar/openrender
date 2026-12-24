@@ -30,7 +30,8 @@ async function phone(fn) {
     const until = async (expression, what) => { for (let i = 0; i < 200; i++) { const v = await run(expression); if (v) return v; await sleep(50); } assert.fail(`still waiting for ${what}`); };
     const click = async (x, y, count = 1) => { for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: count }); };
     const tap = async (x, y) => { await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
-    await fn({ post, open: (id) => b.load(sessionId, `${s.url}/a/${id}`, { settle: 0 }), run, until, click, tap });
+    const key = async (k, vk) => { for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: vk }); };
+    await fn({ post, open: (id) => b.load(sessionId, `${s.url}/a/${id}`, { settle: 0 }), run, until, click, tap, key });
   } finally {
     b.close();
     await s.stop();
@@ -38,7 +39,7 @@ async function phone(fn) {
   }
 }
 
-test("on a phone, an element's format bar fits the screen and its Comment and Properties are in sight", { skip, timeout: 90000 }, () => phone(async ({ post, open, run, until, click, tap }) => {
+test("on a phone, an element's format bar fits the screen and its Comment and Properties are in sight", { skip, timeout: 90000 }, () => phone(async ({ post, open, run, until, click, tap, key }) => {
   const a = await post("/api/artifacts", { type: "design", title: "Phone bar" });
   await post(`/api/artifacts/${a.id}/canvas/ops`, { ops: [
     { op: "board.add", file: "Home.dc.html", entry: { x: 0, y: 0, w: 390, h: 600, title: "Home" }, html: '<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body style="margin:0"><p style="margin:0;padding:40px 20px;font:16px sans-serif">Welcome to the made-up shop</p></body>' },
@@ -49,7 +50,10 @@ test("on a phone, an element's format bar fits the screen and its Comment and Pr
   const at = [board.x + 80 * board.k, board.y + 50 * board.k];
   await tap(at[0], board.y + 300 * board.k);           // the board
   await sleep(500);
-  await click(...at); await click(...at, 2);            // into it: the words
+  await click(...at); await click(...at, 2);            // into it: the words, open for typing (the bar waits meanwhile)
+  await until(`!!document.querySelector('.board.inspect-editing')`, "the words open for typing");
+  await sleep(300);
+  await key("Escape", 27);                              // done typing: the element stays picked, with its bar
   const bar = JSON.parse(await until(`(() => { const b = document.querySelector('#el-bar'); if (!b || !b.querySelector('[data-b=bold]')) return null; const r = b.getBoundingClientRect();
     const box = (s) => { const q = b.querySelector(s).getBoundingClientRect(); return { left: q.left, right: q.right, h: q.height }; };
     return JSON.stringify({ left: r.left, right: r.right, comment: box('[data-b=comment]'), panel: box('[data-b=panel]'), list: box('[data-b=list]') }); })()`, "the format bar"));
