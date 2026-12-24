@@ -678,8 +678,23 @@ export function initEdit(D) {
     return ops;
   }
 
+  // A screen's own note: a sticky right under the board (within 64 px), no wider than it, as each screen of a journey
+  // is captioned. It comes along when the board is moved; one that is locked, grouped or picked itself moves as it is.
+  function captionsOf(keys) {
+    const c = cur(), have = new Set(keys);
+    const boards = keys.filter((k) => keyType(k) === "board").map((k) => itemOf(k)).filter(Boolean);
+    if (!boards.length) return [];
+    return noteIdsOnPage().filter((id) => {
+      const n = c.notes[id];
+      if (have.has(`n:${id}`) || n.locked || n.group || kindOf(n) !== "sticky" || ![n.x, n.y].every(Number.isFinite)) return false;
+      const w = Number(n.w) || 240;
+      return boards.some((b) => n.y >= b.y + b.h - 4 && n.y <= b.y + b.h + 64 && n.x >= b.x - 8 && n.x + w <= b.x + b.w + 8);
+    }).map((id) => `n:${id}`);
+  }
+
   function startMove(e, w, clickKey, wasSelected, clickKeys = [clickKey]) {
     const keys = [...E.sel].filter((k) => !isLocked(k));
+    keys.push(...captionsOf(keys));
     // From where they were when taken, so another person's move of the same thing meanwhile isn't added to this one.
     const from = S.data;
     let moved = false, warned = false, ops = [], at = { dx: 0, dy: 0 }, by = at;
@@ -1505,10 +1520,25 @@ export function initEdit(D) {
     if (D.commit(ops, { label: lock ? "Lock" : "Unlock" })) toast(lock ? "Locked" : "Unlocked");
   }
 
+  // What goes with deleted screens and notes: a screen's own note (captionsOf), and an arrow or line tied to any of them,
+  // which would point at nothing. Locked ones stay.
+  function goesWith(keys) {
+    const c = cur(), caps = captionsOf(keys), all = new Set([...keys, ...caps]);
+    const arrows = noteIdsOnPage().filter((id) => {
+      const n = c.notes[id];
+      return !all.has(`n:${id}`) && !n.locked && ["arrow", "line"].includes(kindOf(n)) && [n.from, n.to].some((e) => e && all.has(e));
+    }).map((id) => `n:${id}`);
+    return { caps, arrows };
+  }
+
   async function del(keys = [...E.sel], label = "Delete") {
     if (D.readOnly) return;
-    const gone = keys.filter((k) => !isLocked(k));
+    let gone = keys.filter((k) => !isLocked(k));
     if (!gone.length) { if (keys.length) toast("Locked: unlock it to delete it"); return; }
+    const named = gone.length;
+    // (Cut takes only what it copied.)
+    const along = label === "Delete" ? goesWith(gone) : { caps: [], arrows: [] };
+    gone = [...gone, ...along.caps, ...along.arrows];
     const files = gone.filter((k) => keyType(k) === "board").map(keyName);
     let html;
     try { html = files.length ? await D.boardHtmls(files) : {}; } catch (e) { toast(`Couldn't delete it: ${e.message}`, { error: true }); return; }
@@ -1518,12 +1548,14 @@ export function initEdit(D) {
     // screen changed.
     const vw = stage.clientWidth, vh = stage.clientHeight, view = { x: -S.tx / S.z, y: -S.ty / S.z, w: vw / S.z, h: vh / S.z };
     const away = gone.filter((k) => { const b = boundsOf(k); return b && !intersects(b, view); });
-    const first = gone.length === 1 && keyType(gone[0]) === "board" ? S.data.boards[keyName(gone[0])] : null;
-    const what = gone.length > 1 ? `${gone.length} things` : first ? `“${first.title || keyName(gone[0]).replace(/\.dc\.html$/, "")}”` : "1 item";
+    const one = named === 1 && keyType(gone[0]) === "board" ? S.data.boards[keyName(gone[0])] : null;
+    const what = one ? `“${one.title || keyName(gone[0]).replace(/\.dc\.html$/, "")}”` : named > 1 ? `${named} things` : "1 item";
+    const n = along.caps.length, a = along.arrows.length;
+    const with_ = n || a ? ` with ${[n ? (n === 1 ? "its note" : `${n} notes`) : "", a ? `${a} arrow${a === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}` : "";
     // (The boards' files took a moment: what was selected meanwhile stays.)
     if (ops.length && D.commit(ops, { html, label })) {
       setSel([...E.sel].filter((k) => !gone.includes(k)));
-      if (away.length) toast(`Deleted ${what}, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
+      if (away.length || with_) toast(`Deleted ${what}${with_}${away.length ? ", out of sight" : ""}`, { action: { label: "Undo", onClick: () => D.undo() } });
     }
   }
 

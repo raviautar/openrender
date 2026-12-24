@@ -2272,7 +2272,7 @@ export async function startSheet(A, ctx) {
     if (!V) return;
     V.against = against;
     const i = V.list.findIndex((x) => x.id === V.v.id);
-    const o = against ? V.list.find((x) => x.id === against) : V.list[i + 1];
+    const o = against === "now" ? V.list.find((x) => x.current) : against ? V.list.find((x) => x.id === against) : V.list[i + 1];
     const bar = stage.querySelector(".sx-version");
     let other = null;
     try {

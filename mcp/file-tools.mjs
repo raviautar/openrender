@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { IMPORT_SHEET, SENT, otherTool, importSheet, sheetImported } from "./sheet-file.mjs";
-import { sentFile } from "./local-file.mjs";
+import { sentFile, gaveOut } from "./local-file.mjs";
 import { normalize } from "../viewer/canvas-ops.js";
 import { boardIn, pageIn, pick } from "./parts.mjs";
 import { timeArg } from "./motion-tools.mjs";
@@ -192,6 +192,7 @@ export function makeFileTools({ client, link, agent, platform, ToolError, sheetM
         const q = new URLSearchParams(Object.entries({ board, slide, page, sheet, part, width, times, theme: dark ? "dark" : null, tweaks: tweaks ? JSON.stringify(tweaks) : null, params: params ? JSON.stringify(params) : null, draft, steps: steps == null ? null : typeof steps === "string" ? steps : JSON.stringify(steps) }).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
         const r = await client.call("GET", `/api/artifacts/${enc(id)}/look?${q}`);
         const text = [`${r.what[0].toUpperCase()}${r.what.slice(1)}${r.parts > 1 ? `, part ${r.part} of ${r.parts}` : ""}, ${r.w} × ${r.h}`, ...(r.aside ? [r.aside] : []), ...(r.notes.length ? [r.what.startsWith("the sheet") ? "Worth knowing:" : "To put right:", ...r.notes.map((n) => `- ${n}`)] : [])].join("\n");
+        gaveOut(r.image);
         return { content: [{ type: "image", data: r.image, mimeType: r.type }, { type: "text", text }], text };
       },
       async export_artifact({ id, path: to, ...opt }) {

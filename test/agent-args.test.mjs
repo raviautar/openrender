@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { makeTools, ToolError, TOOLS } from "../mcp/tools.mjs";
 import { readArgs, nearest } from "../mcp/args.mjs";
+import { gaveOut } from "../mcp/local-file.mjs";
 import { layoutHtml } from "../viewer/slide-layouts.js";
 
 let S, T;
@@ -145,6 +146,15 @@ test("a picture, a font or a data file goes in by its path, and nothing else of 
   assert.deepEqual([shown[0].type, shown[0].data], ["image", png.toString("base64")]);
   await refused("write_file", { id: d.id, path: "assets/k.txt", from: put("id_rsa", "secret") }, /takes a picture, a font/);
   fs.mkdirSync(path.join(dir, ".ssh")); fs.writeFileSync(path.join(dir, ".ssh", "k.png"), "secret");
+  await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, ".ssh", "k.png") }, /hidden/);
+  // A picture look_at gave the agent, kept by its client in a hidden folder of its own: those bytes, and only those, go in.
+  fs.mkdirSync(path.join(dir, ".client", "tool-results"), { recursive: true });
+  const kept = path.join(dir, ".client", "tool-results", "mcp-openrender-blob-1.png"), other = path.join(dir, ".client", "tool-results", "mcp-openrender-blob-2.png");
+  fs.writeFileSync(kept, png); fs.writeFileSync(other, Buffer.concat([png, Buffer.from([0])]));
+  await refused("write_file", { id: d.id, path: "assets/s.png", from: kept }, /hidden/);
+  gaveOut(png.toString("base64"));
+  assert.ok((await ok("write_file", { id: d.id, path: "assets/s.png", from: kept })).base);
+  await refused("write_file", { id: d.id, path: "assets/o.png", from: other }, /hidden/);
   await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, ".ssh", "k.png") }, /hidden/);
   fs.symlinkSync(path.join(dir, "id_rsa"), path.join(dir, "link.png"));
   await refused("write_file", { id: d.id, path: "assets/k.png", from: path.join(dir, "link.png") }, /takes a picture/);
