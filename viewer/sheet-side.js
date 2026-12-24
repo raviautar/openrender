@@ -87,6 +87,27 @@ export function createSide(X) {
       o.el.style.width = ch.w + "px";
       o.el.style.height = ch.h + "px";
     }
+    chartChip();
+  }
+  // A tab whose charts are all out of view (beside a wide table, past a phone's edge): a small chip at the bottom right
+  // says so, and takes you to the first one, whole.
+  let chip = null, chipAt = 0;
+  function chartChip() {
+    const list = chartsOf(), view = grid.viewSize(), z = grid.zoom();
+    const seen = list.some((ch) => { const p = parseAddr(ch.at) || { r: 0, c: 0 }, b = grid.placeBox({ r1: p.r, c1: p.c, r2: p.r, c2: p.c }), x = b.x + (ch.dx || 0) * z, y = b.y + (ch.dy || 0) * z; return x + ch.w * z * 0.25 > HW && x < view.w - 24 && y + ch.h * z * 0.25 > HH && y < view.h - 24; });
+    const want = list.length && !seen && view.w > 0;
+    if (!want) { if (chip) chip.hidden = true; return; }
+    if (!chip) {
+      chip = document.createElement("button");
+      chip.type = "button"; chip.className = "sx-chartchip";
+      chip.addEventListener("pointerdown", (e) => e.stopPropagation());
+      chip.addEventListener("click", (e) => { e.stopPropagation(); const ch = chartsOf()[chipAt % chartsOf().length]; chipAt++; if (ch) { selectChart(ch.id); bringChart(ch.id); } });
+      grid.over.append(chip);
+    }
+    const n = list.length;
+    chip.innerHTML = `${icon("chart", 14)}<span>${n === 1 ? "1 chart" : `${n} charts`}</span>`;
+    chip.setAttribute("aria-label", n === 1 ? `Go to the chart “${list[0].title || "Chart"}”` : `Go to the ${n} charts on this tab`);
+    chip.hidden = false;
   }
   // where a chart's top left falls: a cell and the offset in it
   function anchorAt(x, y) {

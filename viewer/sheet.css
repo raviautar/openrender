@@ -378,3 +378,7 @@ body.sx-panel-open .sx-tidy, body.chat-open .sx-tidy { left: calc(50% - 180px); 
 @media (max-width: 700px) { .sx-tidy .it { white-space: normal; } }
 .sx-tidy-done { color: var(--muted); }
 .sx-tidy .sx-tidy-at { height: auto; padding: 0; font: inherit; color: var(--accent); }
+/* the tab's charts are all out of view: a chip at the top right takes you to them */
+.sx-chartchip { position: absolute; top: 32px; right: 14px; z-index: 6; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: 500 12.5px/1 var(--font-ui, inherit); box-shadow: 0 2px 8px rgb(0 0 0 / 0.08); cursor: pointer; }
+.sx-chartchip:hover { background: var(--surface-2); }
+.sx-chartchip[hidden] { display: none; }
