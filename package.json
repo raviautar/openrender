@@ -1,6 +1,6 @@
 {
   "name": "openrender",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "A free, open-source alternative to Claude Artifacts. Your designs, whiteboards, docs, slides, sheets, dashboards and design systems live on your machine, and any agent can work on them with you.",
   "license": "MIT",
   "repository": {
