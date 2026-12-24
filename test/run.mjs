@@ -27,6 +27,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // The files that start browsers, the longest first, so the lane ends about when the others do. (A file run on its own,
 // with the browsers it started counted: test/run-lanes.test.mjs checks that one that starts its own is here.)
 export const ONE_AT_A_TIME = [
+  "comment-reply-at-once-browser.test.mjs",
   "design-heading-dblclick-browser.test.mjs",
   "render-links-browser.test.mjs",
   "journey-sheet.test.mjs", "journey-dashboard.test.mjs", "journey-doc.test.mjs", "journey-slides.test.mjs", "journey-page.test.mjs", "journey-design.test.mjs", "journey-whiteboard.test.mjs", "journey-animation.test.mjs",
