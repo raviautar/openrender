@@ -88,3 +88,10 @@ test("the download is one page with its files inside, where they would have run"
   assert.ok(t.includes('<script src="data.js"></script>'), "one with no file beside it stays as it was");
   assert.ok(!t.includes("red"));
 });
+
+test("a file's download keeps its title as its name, once: style.css, not style.css.css", async () => {
+  const name = async (id) => /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec((await fetch(`${S.url}/api/artifacts/${id}/code/download`)).headers.get("content-disposition"))?.[1];
+  assert.equal(decodeURIComponent(await name(css)), "style.css");
+  assert.equal(decodeURIComponent(await name(js)), "app.js");
+  assert.equal(decodeURIComponent(await name(page)), "Tip splitter.html");
+});
