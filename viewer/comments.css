@@ -40,7 +40,7 @@
   font: 500 11px/16px var(--sans); color: #fff; background: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .c-area .c-el-name { background: var(--pin); }
-.c-composer .c-where { padding: 8px 12px 0; font: 12px/16px var(--sans); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c-composer .c-where, .c-thread .c-where { padding: 8px 12px 0; font: 12px/16px var(--sans); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .pin {
   touch-action: none;   /* a finger drag from a pin moves the comment (comments.js), not the page */
@@ -75,6 +75,13 @@ body.pin-near #stage, body.pin-near #stage * { cursor: pointer !important; }
 /* The agent asks him something: a question mark, and a ring, since it waits for him */
 .pin-agent.asks { font: 700 11px/1 var(--ui-font, system-ui); }
 .pin.asks { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--agent); }
+/* ...and on the Comment button, how many do (comments.js markButton) */
+#comments-btn, .c-thumb { position: relative; }
+.c-badge {
+  position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+  background: var(--agent); color: #fff; font: 700 10px/15px var(--ui-font, system-ui); text-align: center; pointer-events: none;
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
 
 .c-card {
   width: 300px; max-width: calc(100vw - 16px); border-radius: 12px; background: var(--surface); color: var(--ink); pointer-events: auto;

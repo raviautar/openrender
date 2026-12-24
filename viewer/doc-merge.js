@@ -562,9 +562,11 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   const cols = (b) => Array.from({ length: wide(b) }, (_, k) => b.rows.map((r) => plainRuns(r[k])).join("\n"));
   const rows = (b) => b.rows.map((r) => r.map(cellKey).join("\t"));
   // (A row moved up or down, Cmd+Shift+Up or Down, is the same row: what the other side wrote in it goes with it.)
-  const line = (x, y, same, moves = false) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like: alike, moves, least: 1, oneForOne: false }));
+  const line = (x, y, same, moves = false, like = alike) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like, moves, least: 1, oneForOne: false }));
+  // (a row that still starts with the same label is the same row, its figures written over: | Plum | 3 | to | Plum | 12 |)
+  const rowLike = (x, y) => { const fx = x.split("\t")[0]; return fx.trim() && fx === y.split("\t")[0] ? Math.max(0.5, alike(x, y)) : alike(x, y); };
   // (column for column only when each still reads like the one in its place: as many columns isn't the same columns)
-  const colsOf = (X) => { const ca = cols(A), cx = cols(X); return line(ca, cx, ca.length === cx.length && ca.every((c, i) => c === cx[i] || alike(c, cx[i]) >= 0.4)); }, rowsOf = (X) => { const ra = rows(A), rx = rows(X); return line(ra, rx, ra.length === rx.length && wide(A) === wide(X) && ra.filter((k, i) => k !== rx[i]).length <= 1 && ra.every((k, i) => k === rx[i] || alike(k, rx[i]) >= 0.4), true); };
+  const colsOf = (X) => { const ca = cols(A), cx = cols(X); return line(ca, cx, ca.length === cx.length && ca.every((c, i) => c === cx[i] || alike(c, cx[i]) >= 0.4)); }, rowsOf = (X) => { const ra = rows(A), rx = rows(X); return line(ra, rx, ra.length === rx.length && wide(A) === wide(X) && ra.filter((k, i) => k !== rx[i]).length <= 1 && ra.every((k, i) => k === rx[i] || rowLike(k, rx[i]) >= 0.4), true, rowLike); };
   const cc = colsOf(C), cp = colsOf(P), rc = rowsOf(C), rp = rowsOf(P);
   const changed = (ra, ca, rj, cj) => cellKey(A.rows[ra]?.[ca]) !== cellKey(C.rows[rj]?.[cj]);
   // the rows or columns a side put in, with words in them where the other line crosses
@@ -580,7 +582,7 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   // one, once. (Two put in new, alike in all their words, too.)
   const same = (x, y) => x === y || alike(x, y) >= (undo ? 0.5 : 0.6);
   const rowText = (X, j) => X.rows[j].map((c) => plainRuns(c)).join("\t");
-  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : same(rowText(C, jc), rowText(P, jp)));
+  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : same(rowText(C, jc), rowText(P, jp)) || rowLike(rows(C)[jc], rows(P)[jp]) >= 0.5);
   const colTwin = (jc, jp, exact) => (exact ? cols(C)[jc] === cols(P)[jp] : same(cols(C)[jc], cols(P)[jp]));
   const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)) || addedColsC.some((cj) => words(C.rows[j]?.[cj])), keepRowP, rowTwin);
   const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)) || addedRowsC.some((rj) => words(C.rows[rj]?.[j])), keepColP, colTwin);

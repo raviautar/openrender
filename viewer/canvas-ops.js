@@ -4,8 +4,10 @@
 // other: each sends what it changed, not the whole file. Plain JavaScript, runs in Node and browsers.
 //
 //   note.add     {id?, note, at?}          a note; an id is made when none is given; at = place in noteOrder
-//   note.update  {id, set}                 shallow merge; a null value removes the key
-//   note.remove  {id}
+//   note.update  {id, set, was?}           shallow merge; a null value removes the key. was: {text?, label?}, the words the
+//                                           writer began from: words someone wrote meanwhile stay with these (words3.js),
+//                                           refused when both changed the same ones
+//   note.remove  {id, was?}                when its words changed since was, the result says so (note)
 //   board.add    {file, entry, html?, at?} a board's place and, with html, its file (a blank board otherwise)
 //   board.update {file, set}               shallow merge; null removes
 //   board.remove {file, base?}             also removes its file; base: as board.html's
@@ -25,6 +27,7 @@
 // or size is refused unless it only sets `locked`.
 
 import { dict, badKey } from "./own.js";
+import { words3 } from "./words3.js";
 
 export class OpError extends Error {}
 
@@ -320,19 +323,29 @@ function applyOne(c, op, i, ctx) {
       checkSet(i, op, op.set);
       if ("kind" in op.set && !(BOX_KINDS.includes(n.kind || "sticky") && BOX_KINDS.includes(op.set.kind || "sticky"))) fail(i, op, "only a sticky, a text, a rect and an oval turn into each other");
       if (lockRefuses(n, op.set)) fail(i, op, `note ${op.id} is locked`);
-      const next = clone(n);
-      merge(next, op.set);
+      const next = clone(n), set = { ...op.set };
+      let merged = false;
+      for (const f of ["text", "label"]) {
+        const from = isObj(op.was) ? op.was[f] : undefined, cur = n[f] ?? "";
+        if (typeof from !== "string" || typeof set[f] !== "string" || cur === from) continue;
+        const both = words3(from, set[f], typeof cur === "string" ? cur : "");
+        if (both == null) fail(i, op, `${op.id}'s words were changed meanwhile to “${String(cur).slice(0, 80)}”; nothing was written`);
+        set[f] = both;
+        merged = true;
+      }
+      merge(next, set);
       checkNote(i, op, c, next);
       c.notes[op.id] = next;
-      return { id: op.id };
+      return { id: op.id, ...(merged ? { merged: true } : {}) };
     }
     case "note.remove": {
       const n = c.notes[op.id];
       if (!n) fail(i, op, `no note ${JSON.stringify(op.id)}`);
       if (n.locked) fail(i, op, `note ${op.id} is locked`);
+      const since = isObj(op.was) && ["text", "label"].some((f) => typeof op.was[f] === "string" && (n[f] ?? "") !== op.was[f]);
       delete c.notes[op.id];
       c.noteOrder = c.noteOrder.filter((k) => k !== op.id);
-      return { id: op.id };
+      return { id: op.id, ...(since ? { note: `${op.id} went with words written since you saw it (“${String(n.text ?? n.label ?? "").slice(0, 60)}”); Undo brings it back` } : {}) };
     }
     case "board.add": {
       checkFile(i, op, op.file);
@@ -467,6 +480,16 @@ export const applyInPlace = (c, op, ctx) => applyOne(c, op, 0, ctx);
 
 // Apply ops in order to a copy of the canvas. All or nothing: the first bad op throws an OpError and the
 // canvas given is left as it was. Returns {canvas, results, files: {write: Map, remove: Set}}.
+// A note's words as a page shows them (canvas) go along with a change to them or its delete (was), so words someone wrote
+// meanwhile that the page hasn't shown yet are kept with these, or said (note.update, note.remove).
+export function withWas(canvas, o) {
+  if (o?.was || (o?.op !== "note.update" && o?.op !== "note.remove")) return o;
+  const n = canvas?.notes?.[o.id];
+  if (!n) return o;
+  const fields = ["text", "label"].filter((f) => (o.op === "note.remove" ? typeof n[f] === "string" : o.set && typeof o.set[f] === "string"));
+  return fields.length ? { ...o, was: Object.fromEntries(fields.map((f) => [f, typeof n[f] === "string" ? n[f] : ""])) } : o;
+}
+
 export function applyOps(canvas, ops, { defaultPage } = {}) {
   if (!Array.isArray(ops) || !ops.length) throw new OpError("ops is a list of one or more operations");
   if (ops.length > MAX_OPS) throw new OpError(`at most ${MAX_OPS} ops at once`);

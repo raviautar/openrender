@@ -4,7 +4,9 @@
 // keeps from, and the numbers it was drawn with: when the sheet says otherwise, the deck says so (stale) and can draw
 // it again (redraw). Runs in Node (the MCP tools) and in the browser (the deck's page).
 //
-// from: {sheet: its id, tab?: a tab's name, range: "A1:C11" or "A1:A11, E1:E11" (columns side by side, row by row)}.
+// from: {sheet: its id, tab?: a tab's id or name, range: "A1:C11" or "A1:A11, E1:E11" (columns side by side, row by row), at?}.
+// at: {run, seq}, when the sheet was read: drawn, a chart keeps its tab's id and at, and its ranges are read where their cells
+// are now, as the sheet's formulas follow theirs (lib/sheet-track.mjs); when they are gone it says so and keeps its numbers.
 // The first row names the series, the first column labels the points, as in the chart editor's table.
 
 import { chartSvg } from "./chart-draw.js";
@@ -29,25 +31,38 @@ export function chartTags(html) {
 const fromOf = (spec) => {
   const f = spec?.from;
   if (!f || typeof f !== "object" || typeof f.sheet !== "string" || typeof f.range !== "string") return null;
-  return { sheet: f.sheet, ...(typeof f.tab === "string" && f.tab ? { tab: f.tab } : {}), range: f.range.replace(/\s+/g, "") };
+  const at = f.at && typeof f.at === "object" && typeof f.at.run === "string" && Number.isInteger(f.at.seq) ? { at: { run: f.at.run, seq: f.at.seq } } : {};
+  return { sheet: f.sheet, ...(typeof f.tab === "string" && f.tab ? { tab: f.tab } : {}), range: f.range.replace(/\s+/g, ""), ...at };
 };
 export const chartFrom = fromOf;
 
 // The rows a from names: each range read with get(tab, range) -> rows of shown values, or {rows, values} (what the cells
 // hold), side by side. A number is the value its cell holds, never its look (shown rounded, in brackets): valueCell.
 export async function rowsFrom(from, get) {
+  const r = await readFrom(from, get);
+  if (r.gone || r.lost) throw new Error(r.gone ? `its cells are gone from the sheet: ${r.gone}` : r.lost);
+  return r.rows;
+}
+// {rows, to: from as it is now (its ranges where their cells are, its tab's id, read at)}, or {gone | lost}. get(tab, range, at).
+export async function readFrom(from, get) {
   const parts = from.range.split(",").filter(Boolean);
-  const got = [];
+  const got = [], now = [];
+  let tab = null, at = null;
   for (const r of parts) {
-    const g = await get(from.tab || null, r);
+    const g = await get(from.tab || null, r, from.at || null);
+    if (g && !Array.isArray(g) && (g.gone || g.lost)) return { gone: g.gone || null, lost: g.lost || null };
+    if (g && !Array.isArray(g)) { tab ||= g.sheet?.id || null; at ||= g.at && typeof g.at.run === "string" && Number.isInteger(g.at.seq) ? { run: g.at.run, seq: g.at.seq } : null; }
+    now.push(g?.followed?.range || r);
     got.push(Array.isArray(g) || !g ? g || [] : (g.rows || []).map((row, i) => row.map((s, k) => valueCell(s, g.values?.[i]?.[k]))));
   }
   const n = Math.max(0, ...got.map((g) => g.length));
-  return Array.from({ length: n }, (_, i) => got.flatMap((g) => (g[i] || []).map((v) => String(v ?? ""))));
+  const rows = Array.from({ length: n }, (_, i) => got.flatMap((g) => (g[i] || []).map((v) => String(v ?? ""))));
+  const to = { sheet: from.sheet, ...(tab || from.tab ? { tab: tab || from.tab } : {}), range: now.join(","), ...(at ? { at } : from.at ? { at: from.at } : {}) };
+  return { rows, to };
 }
 
 // What the chart holds once its numbers are known: the sheet's (from), else the ones given. null: nothing to draw.
-export function specWith(spec, rows) {
+export function specWith(spec, rows, to = null) {
   const type = KINDS.has(spec?.type) ? spec.type : "bar", title = String(spec?.title ?? "").slice(0, 200);
   let made;
   if (rows) made = chartSpec(rows, { type, title });
@@ -56,7 +71,7 @@ export function specWith(spec, rows) {
     made = series.some((s) => s.values.some((v) => Number.isFinite(v))) ? { type, title, labels: spec.labels.map((l) => String(l ?? "")), series, ...(spec.unit ? { unit: String(spec.unit) } : {}) } : null;
   } else made = null;
   if (!made) return null;
-  const from = fromOf(spec);
+  const from = to || fromOf(spec);
   return { ...made, ...(spec.colours ? { colours: spec.colours } : {}), ...(from ? { from } : {}) };
 }
 
@@ -81,11 +96,15 @@ export async function drawCharts(html, { get, look } = {}) {
   for (const t of tags) {
     if (!t.empty) continue;
     const from = fromOf(t.spec);
-    let rows = null;
+    let rows = null, to = null;
     if (from) {
-      try { rows = await rowsFrom(from, (tab, range) => get(from.sheet, tab, range)); } catch (e) { problems.push(`the chart from ${from.sheet} ${from.range}: ${e.message}`); continue; }
+      try {
+        const r = await readFrom(from, (tab, range, at) => get(from.sheet, tab, range, at));
+        if (r.gone || r.lost) throw new Error(r.gone ? `its cells are gone: ${r.gone}` : r.lost);
+        ({ rows, to } = r);
+      } catch (e) { problems.push(`the chart from ${from.sheet} ${from.range}: ${e.message}`); continue; }
     }
-    const spec = t.spec && specWith(t.spec, rows);
+    const spec = t.spec && specWith(t.spec, rows, to);
     if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : "a chart needs labels and series with numbers, or from: {sheet, range}"); continue; }
     out += html.slice(last, t.at) + drawTag(t.attrs, spec, look);
     last = t.end;
@@ -115,10 +134,14 @@ export async function staleCharts(html, get) {
   for (let i = 0; i < tags.length; i++) {
     const t = tags[i], from = fromOf(t.spec);
     if (!from || t.empty) continue;
-    let now = null;
-    try { now = specWith(t.spec, await rowsFrom(from, (tab, range) => get(from.sheet, tab, range))); } catch {}
-    const changes = changesOf(t.spec, now);
-    if (changes.length) out.push({ index: i, spec: t.spec, now, changes });
+    let now = null, gone = null;
+    try {
+      const r = await readFrom(from, (tab, range, at) => get(from.sheet, tab, range, at));
+      if (r.gone || r.lost) gone = r.gone ? `its cells are gone from the sheet (${r.gone}); the slide keeps the chart as it is` : `it can't be followed in the sheet any more (${r.lost}); the slide keeps it as it is`;
+      else if (!(now = specWith(t.spec, r.rows, r.to))) gone = `nothing in ${r.to.range} is a number now; the slide keeps the chart as it is`;
+    } catch {}
+    const changes = gone ? [gone] : changesOf(t.spec, now);
+    if (changes.length) out.push({ index: i, spec: t.spec, now, changes, ...(gone ? { gone } : {}) });
   }
   return out;
 }

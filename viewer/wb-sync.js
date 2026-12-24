@@ -88,6 +88,9 @@ export function createBoardSync({
 
   function onSaved(answer, batches) {
     answers++;
+    // What the server says it did besides (an arrow that went, words someone wrote since): said here.
+    const said = (answer.results || []).map((r) => r?.note).filter(Boolean);
+    if (said.length) toast([...new Set(said)].join("; "), { ms: 10000 });
     if (answer.rev !== S.rev) {
       let ok = !answer.repeated && answer.prev === S.rev;
       for (const b of batches) try { S.server = apply(S.server, b.ops); } catch { ok = false; }

@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { serviceClient } from "@/lib/supabase/service";
 import { safeNext } from "@/lib/supabase/auth";
+import { appCodesOn } from "@/lib/supabase/app-code.mjs";
 
 // Where a sign-in link asked for in the app on a phone's home screen ends: the link opens in the phone's browser, which
 // can't hand its session to the app (each keeps its own), so this page shows a code to type in the app (POST
@@ -22,6 +23,9 @@ const page = (status: number, title: string, body: string, more = "") =>
 
 export async function GET(request: Request) {
   const next = safeNext(new URL(request.url).searchParams.get("next"));
+  // Codes off (app-code.mjs): no code is ever made here; a link from before goes on in this browser.
+  if (!appCodesOn()) return page(404, "No codes here", "In OpenRender on your home screen, sign in with Google.",
+    `<p style="margin:22px 0 0;font-size:15px"><a href="${esc(next)}">Go on here, in this browser</a></p>`);
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const user = data.user;

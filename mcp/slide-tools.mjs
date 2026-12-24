@@ -5,7 +5,7 @@
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES, sizeOf } from "../viewer/slide-layouts.js";
 import { drawCharts, staleCharts } from "../viewer/chart-from.js";
-import { fillFigures, staleFigures, sayFigure } from "../viewer/sheet-figures.js";
+import { fillFigures, staleFigures, sayFigure, valuesGot } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
 import { liftAside } from "../viewer/deck-ops.js";
 export { liftAside };
@@ -98,9 +98,10 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
   };
   const readSlide = async (aid, file) => (await client.call("GET", `${base(aid)}/files/project/${enc(file)}`, null, { raw: true })).toString("utf8");
   const slidePath = (file) => `project/${file}`, notesPath = (sid) => `notes/${sid}`, THEME = "project/theme.css";
-  // A range of a sheet, for a chart or a number drawn from it: {rows: as shown, values: what the cells hold}.
-  async function sheetRows(sheet, tab, range) {
-    try { const j = await client.call("GET", `${base(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}) })}`); return { rows: j.rows || [], values: j.values || null }; }
+  // A range of a sheet, for a chart or a number drawn from it: {rows: as shown, values: what the cells hold, at, sheet}; with
+  // at (when the slide read it), where its cells are now (viewer/chart-line.js valuesGot).
+  async function sheetRows(sheet, tab, range, at = null) {
+    try { return valuesGot(await client.call("GET", `${base(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}), ...(at ? { since: `${at.run}:${at.seq}` } : {}) })}`)); }
     catch (e) { throw new Error(/^no |not found|404/i.test(e.message) ? `no sheet ${sheet} (from.sheet is a sheet's id)` : e.message); }
   }
   // An empty <svg data-oa-chart> in a slide's html drawn (viewer/chart-from.js), with its numbers or a sheet's.
@@ -249,14 +250,19 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       }
       if (Object.keys(op).length === 2) throw new ToolError("give notes, skip, transition or section to change");
       // The section it was the last slide of goes: the page wouldn't show it, and get_deck would go on listing it.
-      if ("section" in op && s.section && s.section !== op.section && !d.deck.slides.some((x) => x !== s && x.section === s.section)) batch.push({ op: "section.remove", id: s.section });
+      let emptied = null;
+      if ("section" in op && s.section && s.section !== op.section && !d.deck.slides.some((x) => x !== s && x.section === s.section)) {
+        batch.push({ op: "section.remove", id: s.section });
+        emptied = d.deck.sections.find((x) => x.id === s.section)?.name || s.section;
+      }
       let r;
       try { r = await ops(aid, batch); } catch (e) {
         if (isStale(e)) throw new ToolError(staleText(`slide ${s.id}'s notes`, how, "update_slide"));
         throw e;
       }
       const base = notes != null ? seen.wrote(aid, notesPath(s.id), contentHash(r.deck.slides.find((x) => x.id === s.id)?.notes || "")) : null;
-      return pretty({ updated: s.id, ...(made ? { new_section: made } : {}), ...(base ? { notes_base: base } : {}) });
+      // (said: a section someone else may have made goes with its last slide)
+      return pretty({ updated: s.id, ...(made ? { new_section: made } : {}), ...(emptied != null ? { section_gone: `“${emptied}” had no other slide, so it went` } : {}), ...(base ? { notes_base: base } : {}) });
     },
 
     async move_slide({ id: aid, slide: ref, after, to }) {

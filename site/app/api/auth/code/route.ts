@@ -3,6 +3,7 @@ import { isConfigured } from "@/lib/supabase/env";
 import { allow, fromOwnPage, ipOf } from "@/lib/supabase/limits.mjs";
 import { serviceClient } from "@/lib/supabase/service";
 import { form, go, notConfigured, safeNext } from "@/lib/supabase/auth";
+import { appCodesOn } from "@/lib/supabase/app-code.mjs";
 
 const MINUTES = 60 * 1000;
 
@@ -10,6 +11,7 @@ const MINUTES = 60 * 1000;
 // screen, whose link opens in the phone's browser. The code is the one the browser shows after the link (app/app-code),
 // or the one in the mail when its template carries it ({{ .Token }}). Form fields: email, code, next?
 export async function POST(request: Request) {
+  if (!appCodesOn()) return new Response("Not found", { status: 404 });
   if (!isConfigured()) return notConfigured(request, "/signin");
   const f = await form(request);
   const next = safeNext(f.next);

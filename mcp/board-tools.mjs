@@ -110,6 +110,14 @@ export function lines(o) {
 }
 
 export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
+  // The words of each item as this connection last read them (get_whiteboard), so its update_items keeps words someone
+  // wrote since together with its own, or is refused where both changed the same ones (board-ops.js item.update was).
+  const readWords = new Map();      // `${board id}\0${item id}` -> {text?, title?, label?}
+  const WORDS = ["text", "title", "label"];
+  const noteWords = (aid, b, ids) => {
+    for (const k of ids) { const it = b.items[k], w = {}; for (const f of WORDS) if (typeof it?.[f] === "string") w[f] = it[f]; readWords.delete(`${aid}\0${k}`); readWords.set(`${aid}\0${k}`, w); }
+    while (readWords.size > 20000) readWords.delete(readWords.keys().next().value);
+  };
   async function load(aid, { write = true, version = null, read = null } = {}) {
     if (aid == null || aid === "") throw new ToolError("id is needed");
     const a = await client.call("GET", `/api/artifacts/${enc(aid)}`);
@@ -391,6 +399,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       // A section: it, what it holds, and the connectors that start or end there.
       const held = sec && new Set([section, ...heldBy(b, section)]), mine = (k) => !held || held.has(k) || (b.items[k].kind === "connector" && (held.has(b.items[k].from?.item) || held.has(b.items[k].to?.item)));
       const ids = ordered(b).filter((k) => pageOfItem(b, b.items[k]) === pid && mine(k)), items = ids.map((k) => describe(b, k));
+      if (!version) noteWords(a.id, b, ids);
       const parts = held ? [] : ids.filter((k) => b.items[k].kind === "section"), long = parts.length && JSON.stringify(items).length > LONG;
       const { timer: t } = version ? {} : await client.call("GET", `/api/artifacts/${enc(a.id)}/timer`);
       return lines({
@@ -613,7 +622,9 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
         if (it.kind === "stroke" && set.d != null) redrawn(it, set, src.id);
         if (!Object.keys(set).length) throw new ToolError(`nothing to change on ${src.id}`);
         given.set(src.id, { ...given.get(src.id), ...set });
-        ops.push({ op: "item.update", id: src.id, set });
+        const read = readWords.get(`${a.id}\0${src.id}`), was = {};
+        if (read) for (const f of WORDS) if (typeof set[f] === "string" && typeof read[f] === "string") was[f] = read[f];
+        ops.push({ op: "item.update", id: src.id, set, ...(Object.keys(was).length ? { was } : {}) });
       }
       // A section and what goes in it are on one page.
       for (const [k, set] of given) {
@@ -679,6 +690,7 @@ export function makeBoardTools({ client, artifactLink, agent, ToolError }) {
       const skipped = new Set([...(kept?.ids || []), ...(kept?.along || [])]), done = [...given.keys()].filter((k) => !skipped.has(k));
       for (const k of skipped) moved.delete(k);
       notes.push(...results.map((r) => r.note).filter(Boolean), ...unfit(after, done));
+      for (const k of done) { const st = given.get(k), w = readWords.get(`${a.id}\0${k}`); if (w) for (const f of WORDS) if (typeof st[f] === "string") w[f] = st[f]; }
       const now = done.filter((k) => spots.some((o) => o.id === k) || sized.includes(k)).map((k) => { const bx = boxOf(after.items[k], k); return { id: k, page: pageOfItem(after, after.items[k]), x: bx.x, y: bx.y, w: Math.round(bx.w), h: Math.round(bx.h) }; });
       return lines({ updated: done, ...(kept ? { notWritten: { ids: kept.ids, why: "somebody changed them since you looked: left as they left them; read the board and send yours again if it should still go", ...(kept.along ? { along: kept.along, alongWhy: "left too: a section and what it holds move together" } : {}), now: kept.now } } : {}), ...(moved.size ? { movedWithSection: [...moved] } : {}), ...(now.length ? { now } : {}), ...(notes.length ? { notes: [...new Set(notes)] } : {}), url: artifactLink(a.id) });
     },

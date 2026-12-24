@@ -43,7 +43,11 @@ export function createDesignSave({ S, id, client, toast, read, reload, commit, d
       // took for its own: an agent wrote it a moment before.
       const theirs = undoing && (j.kept || []).some((k) => !kept.includes(k));
       if (theirs) toast(KEPT);
-      if (j.repeated || theirs) await reload();
+      // What the server says it did besides (words written since that went with a note), and words it put together with
+      // someone else's (canvas-ops.js note.update was): said, and read again.
+      const said = (j.results || []).map((r) => r?.note).filter(Boolean), merged = (j.results || []).some((r) => r?.merged);
+      if (said.length) toast([...new Set(said)].join("; "), { ms: 10000 });
+      if (j.repeated || theirs || merged) await reload();
     },
     async onRefused(message, [b], { status }) {
       const why = plain(message);

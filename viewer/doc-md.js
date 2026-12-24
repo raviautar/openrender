@@ -938,7 +938,8 @@ function writeRuns(runs, opts) {
     const runsOn = (opens[k + 1]?.length || runs[k + 1]?.atom === "date") && /(?:https?:\/\/|www\.)\S*$/i.test(r.text);
     const esc = { table: opts.table, inLink: !!r.link || (!!(r.b || r.i || r.s || r.u) && !runsOn), prev: opens[k].some(bracket) ? "" : lastCh(runs, k - 1), next: firstCh(runs, k + 1),
       struck: ([...opens[k], ...closes[k]].some((w) => w.k === "s") ? "<" : "") + ([...closes[k + 1], ...(opens[k + 1] || [])].some((w) => w.k === "s") ? ">" : ""), dollar: opts.dollar };
-    if (/@\d{4}-\d{2}-\d{2}$/.test(out.slice(-11)) && /^[\d-]/.test(r.text)) out += coded(r.text) + escText(r.text.slice(1), { ...esc, prev: r.text[0] });
+    // (the cheap test first: out.slice on every piece made a line of many pieces take the square of their number)
+    if (/^[\d-]/.test(r.text) && runs[k - 1]?.atom === "date" && /@\d{4}-\d{2}-\d{2}$/.test(out.slice(-11))) out += coded(r.text) + escText(r.text.slice(1), { ...esc, prev: r.text[0] });
     else if (opts.gaps && !wraps(r).length && r.text.includes("\n\n")) {
       const gap = (at) => at > 0 ? r.text[at - 1] !== "\n" : k > 0 && lastCh(runs, k - 1) !== "\n";
       const ends = (at) => at < r.text.length ? r.text[at] !== "\n" : firstCh(runs, k + 1) !== "\n";

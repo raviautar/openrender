@@ -681,14 +681,19 @@ export function suggestionsForEdits(md, edits) {
   return out;
 }
 
-function findBlock(blocks, key, hint, text) {
+// plains (plainsOf, blocks unchanged since): each block's key and words worked out once for all the suggestions placed.
+function findBlock(blocks, key, hint, text, plains = null) {
+  const keys = plains ? (plains.keys ||= blocks.map(keyFor)) : null;
   let best = -1, dist = Infinity;
   blocks.forEach((b, bi) => {
-    if (keyFor(b) !== key && (!isArt(b) || blockKey(b) !== key)) return;
+    if ((keys ? keys[bi] : keyFor(b)) !== key && (!isArt(b) || blockKey(b) !== key)) return;
     const d = Math.abs(bi - (hint ?? bi));
     if (d < dist) { best = bi; dist = d; }
   });
-  if (best < 0 && text) best = blocks.findIndex((b) => wordsFor(b).slice(0, 200) === text);
+  if (best < 0 && text) {
+    const words = plains ? (plains.words ||= blocks.map((b) => wordsFor(b).slice(0, 200))) : null;
+    best = words ? words.indexOf(text) : blocks.findIndex((b) => wordsFor(b).slice(0, 200) === text);
+  }
   return best;
 }
 
@@ -767,13 +772,13 @@ export function placeOf(blocks, s, plains = null) {
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
     if (was) return { bi: was.bi, swap: true };
-    const bi = findBlock(blocks, s.key, s.hint, s.blockText);
+    const bi = findBlock(blocks, s.key, s.hint, s.blockText, plains);
     return bi < 0 ? null : { bi };
   }
   if (s.kind === "add") {
     if (s.end) return { afterBi: blocks.length - 1 };          // appended: at the end, whatever is last now
     if (!s.after) return { afterBi: -1 };
-    const bi = findBlock(blocks, s.after.key, s.after.hint, s.after.text);
+    const bi = findBlock(blocks, s.after.key, s.after.hint, s.after.text, plains);
     return bi < 0 ? null : { afterBi: bi };
   }
   if (s.kind === "group") {

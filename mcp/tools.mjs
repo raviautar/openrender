@@ -15,7 +15,7 @@ import { shown } from "./show-file.mjs";
 import { STICKY_FILLS, NOTE_KINDS, noteSet, newNote, checkNote, ends, changeSet, kindOf as noteKind } from "./notes.mjs";
 import { boardIn, pageIn, slideIn, pick } from "./parts.mjs";
 import { makeCopier } from "./copy.mjs";
-import { OPS_TOOLS, makeOpsTools } from "./ops-tools.mjs";
+import { OPS_TOOLS, makeOpsTools, noteCanvasWords } from "./ops-tools.mjs";
 import { HOW, READS } from "./how.mjs";
 export { STICKY_FILLS, NOTE_KINDS };
 import { spawn } from "node:child_process";
@@ -718,10 +718,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       // versions: how many the design keeps (list_versions lists them); not part of canvas.json
       const versions = a.readOnly ? 0 : await versionCount(client, aid);
       const head = sys ? sys + "\n" : "";
+      if (page == null) noteCanvasWords(seen, aid, c.notes);
       if (page == null) return head + pretty({ versions, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
+      noteCanvasWords(seen, aid, notes);
       return head + pretty({ versions, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
     },
 

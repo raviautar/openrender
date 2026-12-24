@@ -89,9 +89,21 @@ async function walk(list, all, tool, ToolError, each) {
 // A server's refusal names an op by its place in what was sent: the one the agent gave, then.
 const ownNumber = (message, from) => message.replace(/^op (\d+) /, (all, n) => (from[n - 1] == null ? all : `op ${from[n - 1] + 1} `));
 
+// The words of a design's notes as this connection last read or wrote them (get_canvas, design_ops), by note.
+const canvasWords = (seen, aid) => {
+  const all = (seen.canvasWords ??= new Map());
+  if (!all.has(aid)) { all.set(aid, new Map()); if (all.size > 200) all.delete(all.keys().next().value); }
+  return all.get(aid);
+};
+export function noteCanvasWords(seen, aid, notes) {
+  const m = canvasWords(seen, aid);
+  for (const [id, n] of Object.entries(notes || {})) if (n) m.set(id, { text: n.text, label: n.label });
+}
+
 export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who = async () => ({ own: false, by: null }) }) {
   const { loadCanvas, ops: sendCanvas, readBytes, boardHtml, boards: made } = canvas;
 
+  const readWords = (aid) => canvasWords(seen, aid);
   async function design_ops({ id: aid, ops: list }) {
     const { c, a, dir } = await loadCanvas(aid), ctx = { files: { write: new Map(), remove: new Set() }, defaultPage: c.launch?.page };
     const was = structuredClone(c), sent = [], from = [], added = [], pages = [], groups = [], htmls = new Map(), newBoards = [], said = [];
@@ -166,7 +178,9 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
           checkNote(kind, { ...n, ...set }, (m) => fail(m, false));
           placing("note", op.id, n, set, i);
           if (kind === "title1" && kindOf(n) !== "title1" && n.fill && n.fill !== "yellow" && n.fill !== "transparent") said.push(`${op.id} is a text now, and a text has no fill: its ${n.fill} went (undo_change brings it back)`);
-          return update({ op: name, id: op.id, set }, n, "note", op.id);
+          // The words get_canvas showed go along, so words the user wrote since are kept beside these, or the op is refused.
+          const shown = readWords(aid).get(op.id), was = shown && Object.fromEntries(["text", "label"].filter((f) => typeof set[f] === "string" && typeof shown[f] === "string").map((f) => [f, shown[f]]));
+          return update({ op: name, id: op.id, set, ...(was && Object.keys(was).length ? { was } : {}) }, n, "note", op.id);
         }
         case "note.add": {
           if (!isObj(op.note)) fail("note is an object");
@@ -272,6 +286,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
       }
       throw e instanceof ToolError ? new ToolError(`Nothing was done: ${ownNumber(e.message, from)}`) : e;
     }
+    noteCanvasWords(seen, aid, c.notes);
     const bases = Object.fromEntries([...htmls].map(([f, html]) => [f, seen.wrote(a.id, dir + f, contentHash(html))]));
     return say({ done: list.length, ...(newBoards.length ? { boards: newBoards } : {}), ...(added.length ? { notes: added } : {}), ...(pages.length ? { pages } : {}), ...(groups.length ? { groups } : {}), ...(htmls.size ? { bases } : {}), ...(freed.length ? { note: `let go of what is on another page now: ${listed(freed)}` } : {}), ...(said.length ? { said } : {}), url: artifactLink(a.id, newBoards.length ? `#artboard-${encodeURIComponent(newBoards[0])}` : "") });
   }
@@ -354,7 +369,8 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
     try { after = applyDeckOps(d.deck, sent).deck; } catch (e) { throw e instanceof OpError ? refused(e) : e; }
     // A section whose last slide left it goes: the page shows none of it, and get_deck would go on listing it.
     const inIt = (dk) => new Set(dk.slides.map((s) => s.section).filter(Boolean)), had = inIt(d.deck), has = inIt(after);
-    for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) sent.push({ op: "section.remove", id: s.id });
+    const emptied = [];
+    for (const s of after.sections) if (had.has(s.id) && !has.has(s.id)) { sent.push({ op: "section.remove", id: s.id }); emptied.push(s.name || s.id); }
     let r;
     try { r = await deck.ops(aid, sent); } catch (e) {
       if (isStale(e)) { const sid = e.data?.slide, notes = /notes changed/.test(e.message); throw new ToolError(staleText(sid ? `slide ${sid}${notes ? "'s notes" : ""}` : "a slide", `Read ${notes ? "them" : "it"} with get_deck (${notes ? "" : "html: true, "}slide: "${sid}")`, "deck_ops")); }
@@ -365,7 +381,7 @@ export function makeOpsTools({ ToolError, seen, artifactLink, canvas, deck, who 
       if (touched.html.has(s.id)) bases[s.id] = seen.wrote(aid, `project/${s.file}`, r.bases?.[s.file]);
       if (touched.notes.has(s.id)) notes_bases[s.id] = seen.wrote(aid, `notes/${s.id}`, contentHash(s.notes || ""));
     }
-    return say({ done: list.length, ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
+    return say({ done: list.length, ...(emptied.length ? { sections_gone: `${emptied.map((n) => `“${n}”`).join(", ")} had no other slide, so ${emptied.length === 1 ? "it" : "they"} went` } : {}), ...(touched.deck ? { size: r.deck.size, background: r.deck.background } : {}), ...(touched.sections ? { sections: r.deck.sections } : {}), ...(touched.html.size ? { bases } : {}), ...(touched.notes.size ? { notes_bases } : {}), url: artifactLink(aid) });
   }
 
   return { handlers: { design_ops, deck_ops } };

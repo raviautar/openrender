@@ -11,19 +11,20 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { staleCharts, redraw, chartTags, chartFrom } from "./chart-from.js";
-import { figureTags, staleFigures, setFigure, sayFigure } from "./sheet-figures.js";
+import { figureTags, staleFigures, setFigure, sayFigure, valuesGot } from "./sheet-figures.js";
 
 const enc = encodeURIComponent;
 const quote = (t) => `“${t.length > 48 ? t.slice(0, 47).trimEnd() + "…" : t}”`;
 const getJson = (url) => fetch(url).then(async (r) => { const j = await r.json().catch(() => null); if (!r.ok) throw new Error(j?.error || `${r.status}`); return j; });
 
-// A range of the sheet (GET sheet/values), as chart-from.js and sheet-figures.js ask for it: {rows: as shown, values: what the cells hold}.
-export const sheetRows = (sheet, tab, range) => getJson(`/api/artifacts/${enc(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}) })}`).then((j) => ({ rows: j.rows || [], values: j.values || null }));
+// A range of the sheet (GET sheet/values), as chart-from.js and sheet-figures.js ask for it: {rows: as shown, values: what the
+// cells hold, at: when, sheet: its tab}; with at (when the slide read it), where its cells are now: followed, gone or lost.
+export const sheetRows = (sheet, tab, range, at = null) => getJson(`/api/artifacts/${enc(sheet)}/sheet/values?${new URLSearchParams({ range, raw: "1", ...(tab ? { sheet: tab } : {}), ...(at ? { since: `${at.run}:${at.seq}` } : {}) })}`).then(valuesGot);
 
 // The line's words: {lead, it}.
 export function sayBehind(c, sheetTitle) {
   const what = c.spec.title ? `The chart ${quote(c.spec.title)}` : "This slide's chart";
-  return { lead: `${what} no longer matches its sheet`, it: c.now ? `${c.changes.join("; ")}.` : "its numbers can't be read from the sheet now.", sheet: sheetTitle };
+  return { lead: `${what} no longer matches its sheet`, it: c.now ? `${c.changes.join("; ")}.` : c.gone ? `${c.gone}.` : "its numbers can't be read from the sheet now.", sheet: sheetTitle };
 }
 // The same for the whole deck: deck [{n: the slide's number, list: its charts behind, numbers}] -> {lead, it, sheet, take}.
 export function sayDeck(deck, titleOf) {
@@ -85,7 +86,7 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
   const textOf = (file) => fetch(`/api/artifacts/${enc(id)}/files/project/${enc(file)}`, { cache: "no-store" }).then((r) => (r.ok ? r.text() : ""));
 
   // A sheet's range read once in a check, however many numbers and charts on the slides read it.
-  const memo = () => { const m = new Map(); return (sheet, tab, range) => { const k = `${sheet}|${tab || ""}|${range}`; if (!m.has(k)) m.set(k, sheetRows(sheet, tab, range)); return m.get(k); }; };
+  const memo = () => { const m = new Map(); return (sheet, tab, range, at) => { const k = `${sheet}|${tab || ""}|${range}|${at ? `${at.run}:${at.seq}` : ""}`; if (!m.has(k)) m.set(k, sheetRows(sheet, tab, range, at)); return m.get(k); }; };
   // Every slide's charts and numbers against their sheets (again after 4 s, or when asked to): [{slide, n, list, numbers}].
   async function behindIn(all, force) {
     const key = all.map((x) => `${x.file}:${x.hash}`).join(",");
@@ -139,7 +140,7 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
           const was = await textOf(d.slide.file);
           let text = was;
           for (const it of (await staleCharts(text, get)).reverse()) if (it.now && !no.has(keyOf(d.slide.file, it))) { text = redraw(text, it.index, it.now, lk); c++; }
-          for (const f of (await staleFigures(text, get)).reverse()) if (f.now != null && !no.has(keyOf(d.slide.file, f))) { text = setFigure(text, f.index, f.now); n++; }
+          for (const f of (await staleFigures(text, get)).reverse()) if (f.now != null && !no.has(keyOf(d.slide.file, f))) { text = setFigure(text, f.index, f.now, f.to); n++; }
           if (text !== was) ops.push({ op: "slide.html", slide: d.slide.id, html: text });
         }
         k = ops.length;
@@ -180,7 +181,7 @@ export function chartLine({ stage, id, readOnly = false, slide, slides = null, r
     try {
       const done = await run(async () => {
         let text = await textOf(s.file);
-        for (const f of (await staleFigures(text, sheetRows)).reverse()) if (f.now != null && f.from.sheet === sid) { text = setFigure(text, f.index, f.now); n++; }
+        for (const f of (await staleFigures(text, sheetRows)).reverse()) if (f.now != null && f.from.sheet === sid) { text = setFigure(text, f.index, f.now, f.to); n++; }
         return n ? [{ op: "slide.html", slide: s.id, html: text }] : [];
       }, many ? "Take the new numbers from the sheet" : "Take the new number from the sheet");
       if (done) toast(`${n === 1 ? "The number is" : `${n} numbers are`} as the sheet says now. Undo takes it back.`, { ms: 6000 });
