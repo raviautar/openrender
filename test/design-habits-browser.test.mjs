@@ -205,6 +205,21 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     }
     await key("Escape");
     await until(async () => /<button[^>]*>Lend or give a tool<\/button>/.test(await file("l.dc.html")), "the button's new words, with their spaces").catch(async (e) => { throw new Error(`${e.message}: ${(await file("l.dc.html")).match(/<button[^>]*>[^<]*<\/button>/)?.[0]}`); });
+
+    // 10. He types in it again while an agent's rewrite of that artboard lands (a link put above it, the button made a
+    // link): his words go on that link, and the agent's change stays
+    const typeWord = async (w) => { for (const ch of w) { await b.send("Input.insertText", { text: ch }, S); await wait(60); } };
+    await key("Escape"); await key("Escape"); await key("Escape");
+    await click(await on("l.dc.html", 70, 724), 2);
+    await wait(500);
+    await typeWord("Share");
+    const rewritten = (await file("l.dc.html")).replace(/<button([^>]*)>([^<]*)<\/button>/, `<a href="#see" style="position: absolute; left: 40px; top: 640px; margin: 0">See all</a><a href="#give"$1>$2</a>`);
+    await fetch(`${s.url}/api/artifacts/${d.id}/files/project/l.dc.html`, { method: "PUT", body: rewritten, headers: { "x-openrender-session": "habits-agent", "x-openrender-agent": "Claude" } });
+    await wait(600);
+    await typeWord("d");
+    await key("Escape");
+    await until(async () => /<a href="#give"[^>]*>Shared or give a tool<\/a>/.test(await file("l.dc.html")), "his words on the agent's link").catch(async (e) => { throw new Error(`${e.message}: ${(await file("l.dc.html")).match(/<body[\s\S]*<\/body>/)?.[0].slice(-400)}`); });
+    assert.match(await file("l.dc.html"), /See all/);
   } finally {
     b.close();
     await s.stop();

@@ -1067,15 +1067,19 @@ export function initInspect(D, { readOnly = false } = {}) {
         let was = null;
         try { if (mdl.text) was = { text: B.inverseChange(mdl.text, { path: node.src, tag: node.tag, text: "" }).text }; } catch {}
         const res = await write(file, (text) => {
-          let path = node.src;
+          let path = node.src, tag = node.tag;
           if (was) {
             let now = null;
-            try { now = B.inverseChange(text, { path, tag: node.tag, text: "" }).text; } catch {}
-            if (now !== was.text) path = B.findByWords(text, node.tag, was.text) || path;
+            try { now = B.inverseChange(text, { path, tag, text: "" }).text; } catch {}
+            // Moved, or made another kind of element (an agent turned the button into a link): found by its words.
+            if (now !== was.text) {
+              const p = B.findByWords(text, tag, was.text) || B.findByWords(text, null, was.text);
+              if (p) { path = p; tag = B.nodeAt(B.parse(text), p)?.tag || tag; }
+            }
           }
           // Words with marks (an <em> in a heading): its words and marks as typed (dc-shim.js inlineHtml).
-          if (typeof m.html === "string") return [{ path, tag: node.tag, html: m.html }];
-          return [{ path, tag: node.tag, text: m.text, ...(was ? { was } : {}) }];
+          if (typeof m.html === "string") return [{ path, tag, html: m.html }];
+          return [{ path, tag, text: m.text, ...(was ? { was } : {}) }];
         });
         if (res && !res.same) record(file, res.before, res.checked, "Edit text");
         if (res) renamed(file, [m.path]);
