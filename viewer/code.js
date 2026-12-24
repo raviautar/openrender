@@ -89,7 +89,7 @@ export async function startCode(A, ctx = {}) {
   const left = $(".subbar .left"), right = $(".subbar .right");
   const btn = (id, ic, label, tip = label) => `<button type="button" class="icon-btn" id="${id}" aria-label="${label}" data-tip="${esc(tip)}" data-tip-pos="left">${ic}</button>`;
   if (!bare) {
-    left.insertAdjacentHTML("beforeend", `<div class="cv-seg" role="group" aria-label="View"></div><button type="button" class="text-btn cv-lang" aria-haspopup="menu" hidden></button><span class="cv-state" role="status"></span>`);
+    left.insertAdjacentHTML("beforeend", `<div class="cv-seg" role="group" aria-label="View"></div><nav class="cv-files" aria-label="Files of this page" hidden></nav><button type="button" class="text-btn cv-lang" aria-haspopup="menu" hidden></button><span class="cv-state" role="status"></span>`);
     if (!version) right.insertAdjacentHTML("afterbegin", `<span class="cv-edit" hidden>${btn("cv-undo", icon("undo", 16), "Undo", `Undo  ${K("⌘Z")}`)}${btn("cv-redo", icon("redo", 16), "Redo", `Redo  ${K("⇧⌘Z")}`)}</span>
       ${btn("cv-copy", icon("copy", 16), "Copy the code")}${btn("cv-download", icon("download", 16), "Download")}${btn("cv-reload", icon("refresh", 16), "Reload")}${btn("cv-full", icon("fullscreen", 16), "Full screen")}`);
     $(".cv-seg", left).addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
@@ -110,6 +110,7 @@ export async function startCode(A, ctx = {}) {
     if (bare) return;
     const views = [...(plain() ? [] : [["preview", "Preview", CI.eye]]), ["code", "Code", CI.code], ...(version ? [["changes", "Changes", CI.diff]] : [])];
     $(".cv-seg", left).innerHTML = views.map(([v, label, ic]) => `<button type="button" data-view="${v}" aria-pressed="${S.view === v}">${svg(ic, 15)}<span>${label}</span></button>`).join("");
+    files();
     const lang = $(".cv-lang", left);
     lang.hidden = !(S.view === "code" && kind() === "code");
     lang.disabled = ro();
@@ -121,6 +122,16 @@ export async function startCode(A, ctx = {}) {
     if (full) full.hidden = S.view !== "preview";
     syncUndo();
     state();
+  }
+  // A page in several files: its own .css and .js, each a render of its own, a press away; on a file, the page it is in.
+  function files() {
+    const nav = $(".cv-files", left);
+    if (!nav) return;
+    const go = (id, text, tip) => `<a class="cv-file" href="/a/${encodeURIComponent(id)}" data-tip="${esc(tip)}">${esc(text)}</a>`;
+    const list = kind() === "html" ? (S.c.files || []).map((f) => f.id ? go(f.id, f.name, `Open ${f.name}`) : `<span class="cv-file missing" data-tip="${esc(`No code file titled ${f.name} in this folder`)}">${esc(f.name)}</span>`)
+      : (S.c.pages || []).map((p) => go(p.id, `In ${p.title}`, `The page that loads this file`).replace("cv-file", "cv-file in"));
+    nav.innerHTML = list.join("");
+    nav.hidden = !list.length;
   }
   function syncUndo() {
     const u = $("#cv-undo"), r = $("#cv-redo");
@@ -839,11 +850,12 @@ export async function startCode(A, ctx = {}) {
   function onOther(evt) {
     if (version || kind() !== "html" || !/<(?:link|script)\b[^>]*\b(?:href|src)\s*=\s*["']?(?:\.\/)?[\w-][\w.-]*\.(?:css|m?js|json|txt)\b/i.test(S.ed?.getText() ?? S.c.text ?? "")) return;
     const mine = (S.c.files || []).some((f) => f.id === evt.id);
-    if (!mine && !/^(renamed|created|deleted|restored)$/.test(evt.type)) return;
+    if (!mine && !/^(renamed|created|deleted|restored|folders)$/.test(evt.type)) return;
     clearTimeout(other);
     other = setTimeout(async () => {
       const was = JSON.stringify(S.c.files || []);
       try { const r = await req("GET", base); S.c = { ...S.c, files: r.files || [] }; } catch { return; }
+      files();
       if ((mine || JSON.stringify(S.c.files) !== was) && S.view === "preview") run({ again: true });
     }, 150);
   }

@@ -51,6 +51,11 @@ body.cv-bare #code-stage { inset: 0; }
 }
 .cv-seg button:hover { color: var(--ink); }
 .cv-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
+.cv-files { display: inline-flex; gap: 2px; min-width: 0; overflow: hidden; }
+.cv-file { padding: 4px 8px; border-radius: 6px; font: 500 12.5px/1 var(--mono, ui-monospace, monospace); color: var(--ink-2, #555); text-decoration: none; white-space: nowrap; }
+.cv-file.in { font: 500 13px/1 inherit; }
+a.cv-file:hover { background: var(--surface-2); color: var(--ink); }
+.cv-file.missing { color: var(--bad, #b42318); text-decoration: line-through; opacity: 0.8; }
 .cv-state { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
 .cv-edit { display: inline-flex; gap: 4px; }
 body.is-code .subbar .icon-btn:disabled, .cv-lang:disabled { opacity: 0.4; cursor: default; background: none; }
