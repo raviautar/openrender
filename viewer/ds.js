@@ -238,7 +238,27 @@ export async function startDs(A, ctx = {}) {
   const typingIn = (el) => el.contains(document.activeElement) && document.activeElement.matches("input, textarea, [contenteditable]");
   // Everything again, but for a card someone is typing in or one with words that aren't saved: it stays as it is, and
   // is drawn once it lets go. (Between now and an old version all of it changes.)
+  // Where the focus is in the page, to find it again in what is drawn in its place: its section, its row (by place, as a
+  // renamed row has another name) and which of the row's fields. A colour named and Tab to its value, then drawn again
+  // when that name was saved: the focus stays on the value, not on the page.
+  const FIELDS = "input, button, select, textarea, a[href], [tabindex]";
+  function focusSpot() {
+    const at = document.activeElement;
+    if (!at || at === document.body || !col.contains(at)) return null;
+    const sec = at.closest("[data-sec]"), tr = at.closest("tr");
+    if (!sec) return null;
+    const scope = tr || sec;
+    return { sec: sec.dataset.sec, row: tr ? [...sec.querySelectorAll("tr")].indexOf(tr) : -1, i: [...scope.querySelectorAll(FIELDS)].indexOf(at), at };
+  }
+  function refocus(spot) {
+    if (!spot || (spot.at.isConnected && document.activeElement === spot.at)) return;
+    if (document.activeElement && document.activeElement !== document.body && col.contains(document.activeElement)) return;
+    const sec = col.querySelector(`[data-sec="${CSS.escape(spot.sec)}"]`);
+    const scope = sec && (spot.row >= 0 ? sec.querySelectorAll("tr")[spot.row] : sec);
+    scope?.querySelectorAll(FIELDS)[spot.i]?.focus({ preventScroll: true });
+  }
   function render() {
+    const spot = focusSpot();
     renderNav();
     const keep = scroller.scrollTop;
     const parts = [renderOverview(), ...S.sys.sections.map(renderSection), renderColors(), renderType(), renderScale("spacing", "Spacing"), renderScale("radius", "Corner radius"), renderShadows(), ...S.model.others.map(renderOther), renderComponents(), renderAssets()];
@@ -265,6 +285,7 @@ export async function startDs(A, ctx = {}) {
     renderDrops();
     applySearch();
     scroller.scrollTop = keep;
+    refocus(spot);
   }
   // One section again, unless something in it has the focus (then once it lets go).
   function rerender(id) {
@@ -276,7 +297,9 @@ export async function startDs(A, ctx = {}) {
     if (html == null) return render();
     const t = document.createElement("div");
     t.innerHTML = html;
+    const spot = focusSpot();
     el.replaceWith(t.firstElementChild);
+    refocus(spot);
     if (id === "components") mountFrames();
     applySearch();
   }
@@ -1044,11 +1067,14 @@ export async function startDs(A, ctx = {}) {
   // typed values: commit on Enter or when the field lets go
   col.addEventListener("keydown", (e) => {
     if (!e.target.matches("input[data-act]")) return;
-    if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    // Return saves and stays on the field (drawn again, the same field of the same row), so Tab goes on from it
+    if (e.key === "Enter") { e.preventDefault(); const spot = focusSpot(); e.target.blur(); setTimeout(() => { refocus(spot); document.activeElement?.select?.(); }, 0); }
     if (e.key === "Escape") { e.target.value = e.target.defaultValue; e.target.blur(); }
     e.stopPropagation();
   });
-  col.addEventListener("change", (e) => commit(e.target));
+  // (a change comes as the field lets go, before the focus has landed on the next one: drawn again then, the Tab had
+  // nowhere to go; a moment later the focus is where Tab put it, and stays there through the drawing)
+  col.addEventListener("change", (e) => setTimeout(() => commit(e.target), 0));
   function commit(el) {
     if (!el.matches("input[data-act]") || ro()) return;
     const act = el.dataset.act, name = el.dataset.name;
