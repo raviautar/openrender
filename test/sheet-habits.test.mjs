@@ -280,3 +280,15 @@ test("another tab deletes the tab somebody is typing in: the cell closes at once
     assert.deepEqual(Object.keys(X().G.model.sheets.s1.cells), ["A1"], "nothing typed into Sheet1");
   } finally { await p.stop(); }
 });
+
+test("renaming a tab another tab deleted that same moment: one line in words, not the server's list of tab ids (0w11a4)", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["one"]] }, { op: "sheet.add", name: "Two", id: "s2" }]);
+  try {
+    await X().settled();
+    await p.agent([{ op: "sheet.delete", sheet: "s2" }]);          // not heard here yet
+    X().apply([{ op: "sheet.rename", sheet: "s2", name: "Costs" }]);
+    await until(() => [...document.querySelectorAll(".toast")].some((t) => /^Not saved/.test(t.textContent)));
+    const said = [...document.querySelectorAll(".toast")].map((t) => t.textContent).find((t) => /^Not saved/.test(t));
+    assert.match(said, /^Not saved \([^)]*\): that tab was deleted meanwhile$/);
+  } finally { await p.stop(); }
+});
