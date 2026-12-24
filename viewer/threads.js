@@ -250,6 +250,11 @@ export function createThreads(artifactId) {
   }
 
   const tUrl = (tid) => `${base}/${enc(tid)}`;
+  // A reply on its way, by thread: Resolve (or Reopen) goes after it, or the reply, arriving second, would open the
+  // thread again on the server (a reply reopens a resolved thread).
+  const sending = new Map();
+  const after = (tid, p) => { const key = realId(tid); sending.set(key, p); const done = () => { if (sending.get(key) === p) sending.delete(key); }; p.then(done, done); return p; };
+  const once = (tid) => (sending.get(realId(tid)) || Promise.resolve()).catch(() => {});
   const api = {
     get state() { return T; },
     load, onEvent,
@@ -259,7 +264,7 @@ export function createThreads(artifactId) {
     // (A waiting thread's id still finds it once it went.)
     thread: (tid) => T.threads.find((t) => t.id === tid) || T.threads.find((t) => t.id === realId(tid)) || null,
     create: (body) => post(base, body),
-    reply: (tid, text) => post(`${tUrl(realId(tid))}/messages`, { text }, tid),
+    reply: (tid, text) => after(tid, post(`${tUrl(realId(tid))}/messages`, { text }, tid)),
     // How many wait for a connection; flush(): send them now (they also go by themselves).
     waitingCount: () => waiting().length,
     flush,
@@ -272,7 +277,7 @@ export function createThreads(artifactId) {
       if (isWaiting(realId(tid))) { drop(tid.slice(1)); show(); notify(); return Promise.resolve(); }
       return req("DELETE", tUrl(realId(tid))).then(() => upsert({ id: realId(tid), deleted: true }));
     },
-    resolve: (tid, resolved = true) => (isWaiting(realId(tid)) ? notYet() : req("PATCH", tUrl(realId(tid)), { resolved }).then(upsert)),
+    resolve: (tid, resolved = true) => (isWaiting(realId(tid)) ? notYet() : once(tid).then(() => req("PATCH", tUrl(realId(tid)), { resolved })).then(upsert)),
     moveAnchor: (tid, anchor) => (isWaiting(realId(tid)) ? Promise.resolve(changeWaiting(tid.slice(1), { anchor })) : req("PATCH", tUrl(realId(tid)), { anchor }).then(upsert)),
     resolveAll: () => req("POST", `${base}/resolve-all`).then((r) => { load(); return r; }),
   };

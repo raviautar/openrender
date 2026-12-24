@@ -336,6 +336,15 @@ export function initDocSide(ctx) {
     if (!card || menuOpen()) return;
     if (e.key === "Escape") { e.preventDefault(); closeCard(cid); }
     else if (e.target === card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); if (kind === "draft") reopenDraft(); else openCard(kind, cid); }
+    // A letter on an open comment's card (a click that landed beside its reply box): it goes into the reply box.
+    else if (e.target === card && kind === "thread" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) card.querySelector(".mc-reply textarea")?.focus({ preventScroll: true });
+  });
+  // A press on an open comment's card, away from its words and buttons, is a press in its reply box.
+  margin.addEventListener("mousedown", (e) => {
+    const card = e.target.closest(".mcard.thread.on"), ta = card?.querySelector(".mc-reply textarea");
+    if (!ta || e.button !== 0 || e.target.closest("button, a, textarea, input, .mc-text, .mc-quote, .menu")) return;
+    e.preventDefault();
+    ta.focus({ preventScroll: true });
   });
 
   // ---------- the margin
@@ -385,6 +394,8 @@ export function initDocSide(ctx) {
       const fresh = w.kind === "thread" ? threadCard(w.t) : w.kind === "sg" ? sgCard(w.s) : draftCard();
       fresh.dataset.key = key;
       fresh.dataset.sig = sig;
+      fresh.classList.add("placing");
+      if (el) fresh.style.transform = el.style.transform;
       if (w.kind !== "draft") { fresh.setAttribute("role", "group"); fresh.setAttribute("aria-label", called(w.kind, w.id)); }
       if (w.kind !== "draft" || S.draft.kept) fresh.setAttribute("tabindex", "0");
       if (el) {
@@ -405,6 +416,7 @@ export function initDocSide(ctx) {
     document.body.classList.toggle("doc-margin-empty", !want.length);
     margin.dataset.tab = tab;
     placeCards();
+    requestAnimationFrame(() => { for (const c of margin.querySelectorAll(".mcard.placing")) c.classList.remove("placing"); });
     clearTimeout(marginTimer);
     marginTimer = setTimeout(placeCards, 120);
   }
@@ -498,6 +510,8 @@ export function initDocSide(ctx) {
       if (e.target.closest(".mc-cancel")) { cancelEdit(); return; }
       if (e.target.closest(".mc-editing")) return;
       if (e.target.closest(".mc-reply")) return;
+      // Open already: a click on it is for its reply box (drawing it again would take the typing out of it).
+      if (S.active?.id === t.id) { const r = el.isConnected ? el : margin.querySelector(`[data-key="thread:${CSS.escape(t.id)}"]`); if (!r?.querySelector(".mc-text")?.contains(e.target)) r?.querySelector(".mc-reply textarea")?.focus({ preventScroll: true }); return; }
       activate("thread", t.id, true);
     });
     const ta = el.querySelector(".mc-reply textarea");
