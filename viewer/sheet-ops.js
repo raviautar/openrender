@@ -115,7 +115,7 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
-import { CELL_TYPES, CHART_TYPES, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
+import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
@@ -254,7 +254,7 @@ export function sheetText(s) {
   keys.forEach((k, i) => lines.push(`    ${JSON.stringify(k)}: ${JSON.stringify(s.cells[k])}${i < keys.length - 1 ? "," : ""}`));
   lines.push("  },");
   const rest = ["cols", "rows", "frozen", "merges", "tables", "charts", "cf", "protectedRanges", ...["groups", "views", "sources"].filter((k) => s[k]?.length)];
-  rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
+  rest.forEach((k, i) => lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(k === "charts" && s.charts ? s.charts.map(chartSaved) : s[k] ?? (k === "frozen" ? { rows: 0, cols: 0 } : k === "cols" || k === "rows" ? {} : []))}${i < rest.length - 1 ? "," : ""}`));
   lines.push("}");
   return lines.join("\n") + "\n";
 }

@@ -11,6 +11,11 @@ import { parseAddr, addr, colIndex, colName, MAX_ROWS, MAX_COLS } from "./sheet-
 import { own } from "./own.js";
 
 export const CHART_TYPES = ["bar", "line", "stacked", "column", "area", "pie", "scatter", "donut", "combo", "waterfall", "histogram", "radar"];
+// The kinds that came after the first seven are saved beside one of those ({type: "pie", kind: "donut"}), so a page or a
+// server from before them (live, or after a rollback) draws the nearest it knows and keeps the kind when it writes the sheet
+// again. A kind counts only beside its own type: one changed there to another type is that type.
+export const KIND_BASE = { donut: "pie", combo: "bar", waterfall: "bar", histogram: "bar", radar: "line" };
+export const chartSaved = (c) => (KIND_BASE[c?.type] ? { ...c, type: KIND_BASE[c.type], kind: c.type } : c);
 export const CELL_TYPES = ["checkbox", "dropdown", "date", "person"];
 const FLAGS = ["b", "i", "u", "st"], TEXTS = ["al", "va", "color", "fill", "wrap", "font", "bt", "bb", "bl", "br"];
 
@@ -106,7 +111,7 @@ export function fitChart(c) {
   const at = typeof c.at === "string" ? parseAddr(c.at) : null, flag = (v) => (typeof v === "boolean" ? v : undefined);
   return {
     ...withFields(c, {
-      id: idOf(c), type: CHART_TYPES.includes(c.type) ? c.type : "bar", range: typeof c.range === "string" ? c.range : "", at: at ? addr(at.r, at.c) : "A1",
+      id: idOf(c), type: KIND_BASE[c.kind] && KIND_BASE[c.kind] === c.type ? c.kind : CHART_TYPES.includes(c.type) ? c.type : "bar", kind: undefined, range: typeof c.range === "string" ? c.range : "", at: at ? addr(at.r, at.c) : "A1",
       title: wordOf(c.title) || undefined, legend: flag(c.legend), head: flag(c.head), labels: flag(c.labels), stacked: c.stacked === "percent" ? "percent" : c.stacked ? true : undefined, byRows: c.byRows ? true : undefined, hidden: c.hidden ? true : undefined,
       group: c.group === "label" || c.group === "month" ? c.group : undefined, auto: c.auto ? true : undefined,
     }),
