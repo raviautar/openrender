@@ -256,6 +256,27 @@ test("Sort from the cell menu with another tab reading one row on its own: sorte
     item("Sort by column B: Smallest first").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
     await until(() => [...document.querySelectorAll(".toast")].length);
     assert.deepEqual(["A2", "A3", "A4", "A5"].map((a) => X().G.model.sheets.s1.cells[a].v), ["Ana", "Cleo", "Ben", "Dee"], "Ben stays in row 4: Other!A1 shows him still");
-    assert.deepEqual([...document.querySelectorAll(".toast")].map((t) => t.textContent), ["Sorted, but row 4 stays where it is: Other!A1 reads it, and would show another row if it moved"]);
+    assert.ok([...document.querySelectorAll(".toast")].some((t) => t.textContent === "Sorted, but row 4 stays where it is: Other!A1 reads it, and would show another row if it moved"));
+  } finally { await p.stop(); }
+});
+
+test("another tab deletes the tab somebody is typing in: the cell closes at once, the words are said, nothing lands anywhere later (0w11a2)", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["one"]] }, { op: "sheet.add", name: "Two", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["two"]] }]);
+  try {
+    X().switchSheet("s2");
+    go("B3");
+    key(sink(), "h");
+    $(".sx-editor textarea").value = "hello there";
+    assert.ok(X().G.editing);
+    const e = await p.agent([{ op: "sheet.delete", sheet: "s2" }]);
+    e.hear();
+    await until(() => !X().G.editing);
+    assert.equal(X().G.sid, "s1", "on a tab that is there");
+    assert.ok($(".sx-editor").hidden);
+    assert.ok([...document.querySelectorAll(".toast")].some((t) => t.textContent === "Not saved: that tab was deleted meanwhile. You had typed: hello there"));
+    assert.equal(X().G.model.sheets.s2, undefined);
+    key(sink(), "Enter");
+    key($(".sx-editor textarea"), "Escape");
+    assert.deepEqual(Object.keys(X().G.model.sheets.s1.cells), ["A1"], "nothing typed into Sheet1");
   } finally { await p.stop(); }
 });

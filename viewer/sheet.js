@@ -711,8 +711,12 @@ export async function startSheet(A, ctx) {
       model.sheets[sid] = S;
     }
     if (want.all) for (const sid of Object.keys(model.sheets)) if (!d.sheets[sid]) delete model.sheets[sid];
+    // a tab deleted elsewhere: its cells go here too (only the book says it's gone)
+    if (d.book?.sheets) for (const sid of Object.keys(model.sheets)) if (!d.book.sheets.some((x) => x.id === sid)) delete model.sheets[sid];
     model.book = d.book;
     if (G.viewing) return;
+    // typing in it: the cell closes now, and one line says the words weren't saved, with the words
+    if (G.editing && !model.sheets[G.editing.sid]) commitEdit();
     // (a tab put in, the next month, or most of one changed: only those, and what reads them, are worked out again)
     // (the whole book fetched again too: a tab gone or renamed reads all of it again)
     G.engine.follow({ book: bookChanged || added || !!want.all, structure: big, cells: touched, layout: new Set(structure ? ["meta"] : []) });
