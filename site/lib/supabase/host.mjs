@@ -1144,9 +1144,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // reads artifact.json out of the person's other rows, so it is narrowed by when they were made and kept a minute.
   const relatedKept = new Map();     // "<user>/<render>" -> {at, out}
   const RELATED_MS = 60000, RELATED_MAX = 30;
-  async function related(supabase, user, id) {
+  async function related(supabase, user, id, fresh = false) {
     const key = `${user.id}/${id}`, kept = relatedKept.get(key);
-    if (kept && Date.now() - kept.at < RELATED_MS) return kept.out;
+    if (kept && !fresh && Date.now() - kept.at < RELATED_MS) return kept.out;
     const { data: me, error } = await supabase.from("renders").select('id, created_at, meta:content->files->>"artifact.json"').eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, error.message);
     if (!me) throw new HostError(404, `no artifact ${id}`);
@@ -1196,7 +1196,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const { made } = madeSince(new Date(0).toISOString(), data.map((r) => {
       let m = {};
       try { m = JSON.parse(r.meta || "{}") || {}; } catch {}
-      return { id: r.id, type: r.kind, title: r.title, createdAt: r.created_at, ...(typeof m.session === "string" ? { session: m.session } : {}), ...(typeof m.agent === "string" ? { agent: m.agent } : {}) };
+      return { id: r.id, type: r.kind, title: r.title, createdAt: r.created_at, ...(typeof m.session === "string" ? { session: m.session } : {}), ...(typeof m.agent === "string" ? { agent: m.agent } : {}), ...(typeof m.origin?.duplicatedFrom === "string" ? { origin: { duplicatedFrom: m.origin.duplicatedFrom } } : {}) };
     }));
     return { now: data.at(-1)?.created_at || at, made, ...(data.length === MADE_MAX ? { more: true } : {}) };
   }
@@ -1346,13 +1346,17 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // A new render of a kind, made by OpenRender's own store so its files are what the laptop would make.
   // designSystem: the one a design or a deck starts on, null for none; left out, the person's default.
   // madeIn: the agent conversation it is made in (x-openrender-made-in, for its Related list), when an agent makes it.
-  async function create(supabase, user, { kind, title, designSystem, madeIn = null, agent = null } = {}) {
+  async function create(supabase, user, { kind, title, designSystem, madeIn = null, agent = null, from = null } = {}) {
     const p = await personOf(user);
     if (designSystem === undefined && (kind === "design" || kind === "slides")) {
       designSystem = await defaults.get(supabase, user).then((d) => d.designSystem?.id ?? null, (e) => { console.error("renders: default", e.message); return null; });
     }
     if (designSystem) await loadAlso(supabase, user, p, designSystem);
-    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }) })));
+    // What it is made from (a whiteboard a design comes out of) is read in, so the app names it; one that isn't the
+    // person's, or is gone, makes it without.
+    if (typeof from !== "string" || !ID_RE.test(from)) from = null;
+    else await loadAlso(supabase, user, p, from).catch(() => { from = null; });
+    const r = await runApp(p.app, "POST", "/api/artifacts", { "content-type": "application/json", host: "localhost", ...(typeof madeIn === "string" ? { "x-openrender-made-in": madeIn } : {}), ...(typeof agent === "string" ? { "x-openrender-agent": agent } : {}) }, Buffer.from(JSON.stringify({ type: kind, ...(title ? { title } : {}), ...(designSystem === undefined ? {} : { designSystem }), ...(from ? { from } : {}) })));
     if (r.status !== 201) throw new HostError(r.status, JSON.parse(r.body.toString() || "{}").error || "Couldn't make it just now. Try again.");
     await adoptNew(supabase, user, p, r);
     return JSON.parse(r.body.toString());
@@ -1799,7 +1803,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (method === "POST") {
           let b = {};
           try { b = JSON.parse(body?.toString() || "{}"); } catch {}
-          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"] }));
+          return jsonOut(201, await create(supabase, user, { kind: b.type, title: b.title, designSystem: b.designSystem, madeIn: h["x-openrender-made-in"], agent: h["x-openrender-agent"], from: b.from }));
         }
         return jsonOut(405, { error: "use GET or POST" });
       }
@@ -1878,7 +1882,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         }
         if (p.startsWith("/api/") && m[2] === "/related") {
           if (method !== "GET") return jsonOut(405, { error: "use GET" });
-          return jsonOut(200, await related(supabase, user, id));
+          return jsonOut(200, await related(supabase, user, id, u.searchParams.has("fresh")));
         }
         if (p.startsWith("/api/") && m[2] === "/turn-into" && method === "POST") {
           const head = await fetchHead(supabase, user, id), no = head && cantTurnHere(head.kind, body);
