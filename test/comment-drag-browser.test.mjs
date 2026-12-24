@@ -46,9 +46,13 @@ test("a pin dragged on a design, a whiteboard and a slide moves the comment, and
       await wait(400);
       const mouse = (type, x, y) => b.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
       await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at[0], y: at[1], button: "none" }, sessionId);
+      const view = () => run("(() => { const v = window.openRender?.view; return v ? [Math.round(v.tx), Math.round(v.ty), v.z] : null; })()");
+      const v0 = await view();
       await mouse("mousePressed", at[0], at[1]);
-      for (let k = 1; k <= 10; k++) { await mouse("mouseMoved", at[0] + 15 * k, at[1] + 9 * k); await wait(16); }
+      // (a trackpad's scroll still coming in, in the first part of the drag: the page holds still)
+      for (let k = 1; k <= 10; k++) { await mouse("mouseMoved", at[0] + 15 * k, at[1] + 9 * k); if (k <= 4) await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at[0] + 15 * k, y: at[1] + 9 * k, deltaX: 3, deltaY: 5, buttons: 1 }, sessionId); await wait(16); }
       await mouse("mouseReleased", at[0] + 150, at[1] + 90);
+      assert.deepEqual(await view(), v0, `${a.type}: the page didn't move under the comment`);
       let moved = null;
       for (let i = 0; i < 50 && !moved; i++) {
         const now = (await call(`/api/artifacts/${a.id}/comments`)).threads.find((x) => x.id === t.id).anchor;
