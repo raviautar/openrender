@@ -179,6 +179,9 @@ export const num1 = (fn) => lift(([a], X) => { const n = toNum(a, X.locale); ret
 // A number as its 15 digits read: 0.29 * 100 is 29 to the person who sees it, not the 28.999999999999996 that binary
 // fractions make of it, so INT gives 29.
 export const asRead = (n) => (Number.isInteger(n) || Math.abs(n) >= 1e14 ? n : Number(n.toPrecision(15)));
+// Two numbers that are the same in 15 digits (whole numbers in all of theirs).
+const digits15 = (n) => (Number.isInteger(n) ? n : Number(n.toPrecision(15)));
+export const alike = (a, b) => a === b || (Math.abs(a - b) < 1e-14 * Math.abs(a) && digits15(a) === digits15(b));
 export const finite = (n) => (Number.isFinite(n) ? n : E.NUM);
 
 // ---------- comparison, as spreadsheets order values: numbers < text < booleans; text ignores case
@@ -244,7 +247,8 @@ function wildOf(pattern) {
 // In small letters, as long as it was ("İ" has two).
 function small(s) { const t = s.toLowerCase(); return t.length === s.length ? t : s.split("").map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join(""); }
 // A test for one cell. An equals condition on a number also takes text that reads as that number; "=" and "<>" alone ask
-// whether the cell is empty, "" also takes empty text; an empty criterion cell is 0.
+// whether the cell is empty, "" also takes empty text; an empty criterion cell is 0. A number joined to a sign has the 15
+// digits a text gets (">="&A1 with 9:15 in A1 is ">=0.385416666666667", a hair above 9:15), so those are what is compared.
 export function criterion(c, locale) {
   if (isErr(c)) return (v) => v === c;
   if (typeof c === "boolean") return (v) => v === c;
@@ -253,8 +257,9 @@ export function criterion(c, locale) {
   if (rhs === "") return op === "=" ? (v) => v == null : op === "<>" ? (v) => v != null : op ? () => false : (v) => v == null || v === "";
   const n = textNum(rhs, locale);
   const bool = /^(true|false)$/i.test(rhs), want = n ?? (bool ? rhs.toLowerCase() === "true" : rhs);
+  if (n != null && op && op !== "=" && op !== "<>") return (v) => typeof v === "number" && cmpOp(op, alike(v, n) ? 0 : v - n);
   if (op && op !== "=" && op !== "<>") return (v) => typeof v === typeof want && cmpOp(op, compareValues(v, want));
-  const is = n != null ? equals(n, locale) : bool ? (v) => v === want : ERRS.has(rhs.toUpperCase()) ? (v) => v === err(rhs.toUpperCase()) : sameText(rhs);
+  const is = n != null ? (v) => (typeof v === "number" ? alike(v, n) : typeof v === "string" && textNum(v, locale) === n) : bool ? (v) => v === want : ERRS.has(rhs.toUpperCase()) ? (v) => v === err(rhs.toUpperCase()) : sameText(rhs);
   return op === "<>" ? (v) => !is(v) : is;
 }
 export const equals = (n, locale) => (v) => v === n || (typeof v === "string" && textNum(v, locale) === n);

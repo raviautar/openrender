@@ -1,7 +1,7 @@
 // OpenRender sheets: functions for math, trigonometry and engineering. See sheet-values.js for what a function gets.
 
 import { roundTo } from "./sheet-format.js";
-import { def, isErr, E, isRef, isArr, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, lift, spread, firstErr, finite } from "./sheet-values.js";
+import { def, isErr, E, isRef, isArr, toArr, scalar, toNum, toStr, toBool, each, nums, least, most, lift, spread, firstErr, finite, asRead } from "./sheet-values.js";
 
 const EPS = Number.EPSILON, MOST_CELLS = 1e6;
 
@@ -20,8 +20,13 @@ const num = (name, args, desc, fn, opts, steps) => def(name, args, desc, ofNums(
 const eng = (name, args, desc, fn, opts, steps) => def(name, args, desc, ofNums(args.split(",").length, fn, strict, steps), opts);
 // The same where an argument left empty between commas counts as left out.
 const gaps = (fn) => (a, X) => fn(a.map((x) => (x === null ? undefined : x)), X);
-// Drops what binary fractions add past the 15 digits a spreadsheet shows: 24 * 0.01 is 0.24.
-const clean = (n) => (Number.isInteger(n) || !Number.isFinite(n) ? n : Number(n.toPrecision(15)));
+// Drops what binary fractions add past the 15 digits a spreadsheet shows: 24 * 0.01 is 0.24. A number that goes on past
+// them (a third, a time of day) keeps every digit it has, or it would no longer be the one it is compared with.
+function clean(n) {
+  if (Number.isInteger(n) || !Number.isFinite(n)) return n;
+  const short = Number(n.toPrecision(15));
+  return Number(n.toPrecision(12)) === short ? short : n;
+}
 
 // ---------- trigonometry
 
@@ -57,7 +62,16 @@ num("RADIANS", "angle", "Degrees as radians.", (n) => n * (Math.PI / 180));
 // stays what it is.
 function toStep(n, s, how) {
   const q = n / s, near = Math.round(q);
-  return clean((Math.abs(q - near) <= 4 * EPS * Math.abs(q) ? near : how(q)) * s);
+  return steps(Math.abs(q - near) <= 4 * EPS * Math.abs(q) ? near : how(q), s);
+}
+// k steps of s. A quarter of an hour repeats in binary, so 37 of them added up are a hair off the 9:15 somebody types,
+// and a lookup of it finds nothing: a step that is one part of a whole, or some seconds of a day, is divided last.
+function steps(k, s) {
+  if (!Number.isInteger(s)) for (const parts of [Math.round(1 / s), 86400]) {
+    const m = Math.round(s * parts);
+    if (m && Math.abs(s * parts - m) <= 5e-15 * Math.abs(m) && Number.isSafeInteger(k * m)) return k * m / parts;
+  }
+  return clean(k * s);
 }
 const KEEPS = { shows: [0] };
 num("CEILING", "value, factor", "Rounds up to a multiple of a factor.", (n, s) => (n === 0 || s === 0 ? 0 : n > 0 && s < 0 ? E.NUM : toStep(n, s, Math.ceil)), KEEPS);
@@ -73,13 +87,13 @@ eng("MROUND", "value, factor", "Rounds to the nearest multiple of a factor.", (n
   if (n === 0 || s === 0) return 0;
   if (n < 0 !== s < 0) return E.NUM;
   const q = n / s, twice = Math.round(2 * q);
-  return clean((Math.abs(2 * q - twice) <= 8 * EPS * q ? Math.ceil(twice / 2) : Math.round(q)) * s);
+  return steps(Math.abs(2 * q - twice) <= 8 * EPS * q ? Math.ceil(twice / 2) : Math.round(q), s);
 }, KEEPS);
 num("EVEN", "value", "Rounds away from zero to an even whole number.", (n) => Math.sign(n) * Math.ceil(Math.abs(n) / 2) * 2);
 num("ODD", "value", "Rounds away from zero to an odd whole number.", (n) => (n < 0 ? -1 : 1) * (Math.ceil((Math.abs(n) - 1) / 2) * 2 + 1));
 num("TRUNC", "value, [places]", "Cuts off the decimals past a number of places.", (n, d = 0) => roundTo(n, Math.trunc(d), "down"), KEEPS);
 num("SIGN", "value", "1 for a positive number, -1 for a negative one, 0 for zero.", Math.sign);
-eng("QUOTIENT", "dividend, divisor", "The whole part of a division.", (a, b) => (b === 0 ? E.DIV0 : Math.trunc(a / b)));
+eng("QUOTIENT", "dividend, divisor", "The whole part of a division.", (a, b) => (b === 0 ? E.DIV0 : Math.trunc(asRead(a / b))));
 
 // ---------- logarithms, factorials, counting
 

@@ -70,3 +70,45 @@ test("the rows a filter leaves, counted by a condition, follow the filter and a 
   assert.deepEqual(run({ op: "cells.set", at: "A6001", values: [["South"]] }), [1000, 2999]);
   assert.deepEqual(run({ op: "cells.set", at: "A5999", values: [["South"]] }), [999, 2998]);
 });
+
+const CLOCK = [["Start", "End", "Rounded"], ["=TIME(9,0,0)", "=TIME(16,0,0)", "=CEILING(TIME(9,8,0),TIME(0,15,0))"], [null, null, "=FLOOR(TIME(9,20,0),\"0:15\")"], [null, null, "=MROUND(TIME(9,14,0),\"0:15\")"]];
+
+table("INT and QUOTIENT go by the 15 digits a number shows, not by what binary fractions make of it", CLOCK, [
+  ["=INT((B2-A2)*24)", 7],
+  ["=INT(0.29*100)", 29],
+  ["=INT(19.99*100)", 1999],
+  ["=INT(0.6/0.1)", 6],
+  ["=INT(-2.3*100)", -230],
+  ["=INT(2.9999)", 2],
+  ["=INT(-2.0001)", -3],
+  ["=INT(123456789012.999)", 123456789012],
+  ["=QUOTIENT(1.2,0.1)", 12],
+  ["=QUOTIENT(-0.6,0.1)", -6],
+  ["=QUOTIENT(7,2)", 3],
+]);
+
+table("a time rounded to a quarter of an hour is the time somebody types", CLOCK, [
+  ["=MATCH(TIME(9,15,0),C2:C4,0)", 1],
+  ["=COUNTIF(C2:C4,\"9:15\")", 3],
+  ["=SUMPRODUCT(--(C2:C4<TIME(9,15,0)))", 0],
+  ["=COUNTIFS(C2:C4,\"<\"&TIME(9,15,0))", 0],
+  ["=COUNTIF(C2:C4,\">=\"&TIME(9,15,0))", 3],
+  ["=COUNTIF(C2:C4,\"=\"&TIME(9,15,0))", 3],
+  ["=COUNTIF(C2:C4,\"<>\"&TIME(9,15,0))", 0],
+  ["=COUNTIF({1234567890123456,1234567890123457},\"=1234567890123457\")", 1],
+  ["=INT(CEILING(TIME(7,50,0),1/24)*24)", 8],
+  ["=CONVERT(8,\"hr\",\"day\")=8/24", true],
+  // and what is a round decimal stays one
+  ["=EXACT(CEILING(0.31,0.05),0.35)", true],
+  ["=EXACT(FLOOR(7.77,0.07),7.77)", true],
+  ["=EXACT(MROUND(6.05,0.1),6.1)", true],
+  ["=EXACT(FLOOR.MATH(-1.1,0.3),-1.2)", true],
+  ["=EXACT(CONVERT(2.54,\"cm\",\"in\"),1)", true],
+  ["=DEGREES(PI()/3)", 60, 0],
+], { within: 0 });
+
+test("every quarter, ten and five minutes of a day: rounded up from a minute before, it is that time to the last digit", () => {
+  const e = sheet([[null]]), off = [];
+  for (const step of [5, 10, 15, 50]) for (let m = step; m < 1440; m += step) if (calc(e, `=CEILING(TIME(0,${m - 1},0),TIME(0,${step},0))`) !== m * 60 / 86400) off.push([step, m]);
+  assert.deepEqual(off, []);
+});
