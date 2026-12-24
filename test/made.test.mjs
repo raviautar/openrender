@@ -92,3 +92,20 @@ test("hosted: Your renders' card says which job made it and when an agent's chan
   r = await row();
   assert.ok(!r.card?.by, `no agent on it now: ${JSON.stringify(r.card?.by)}`);
 });
+
+test("hosted: an agent that only lists the renders puts no name on a card it didn't change; one it saved keeps its name", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), h = w.host();
+  const as = (method, url, body, more = {}) => h.handle({ method, url, headers: { ...(body ? { "content-type": "application/json" } : {}), ...more }, body: body ? Buffer.from(JSON.stringify(body)) : null }, ann.ctx)
+    .then((r) => ({ status: r.status, body: JSON.parse(r.body.toString() || "null") }));
+  const agent = { "x-openrender-session": "token-ann", "x-openrender-agent": "Claude" };
+  const mine = (await as("POST", "/api/artifacts", { type: "doc", title: "My own notes" })).body;
+  const its = (await as("POST", "/api/artifacts", { type: "doc", title: "Its plan" }, { ...agent, "x-openrender-made-in": "mjob2" })).body;
+  const tab = (await as("GET", `/api/artifacts/${its.id}/doc`)).body.tabs[0].id;
+  await as("PUT", `/api/artifacts/${its.id}/doc/tabs/${tab}`, { markdown: "# Its plan\n\nStep one.\n", as: "agent", name: "Claude" }, agent);
+  // cards as an older row has them: none, and the agent's one made before tonight's fields
+  await ann.ctx.supabase.from("renders").update({ card: null }).eq("id", mine.id);
+  const row = async (id) => (await h.list(ann.ctx.supabase, ann.ctx.user)).find((r) => r.id === id);
+  assert.equal((await as("GET", "/api/artifacts", null, agent)).status, 200);      // the agent's list_artifacts fills the missing card
+  assert.ok(!(await row(mine.id)).card?.by, `no agent on Ann's own: ${JSON.stringify((await row(mine.id)).card)}`);
+  assert.equal((await row(its.id)).card?.by?.name, "Claude", "the one it saved keeps its name");
+});
