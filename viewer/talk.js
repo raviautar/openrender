@@ -1,29 +1,76 @@
 // OpenRender: a talk given from one screen, and the same person's phone as its notes and clicker.
 //
-// Both ask the server for the deck's talk channel (GET /api/artifacts/<id>/talk): the same name for the same person
-// and deck, and no one else can make it. On one's own computer the server passes the words along (lib/talk.mjs); on
-// the site Supabase Realtime's broadcast does, which needs no table (site/lib/supabase/host.mjs). Words:
+// The server gives the names (GET /api/artifacts/<id>/talk, lib/talk.mjs): the deck's lobby, a new one each day, and each
+// talk's own. The presenter starts a talk (?start=1: its ticket and name) and says its ticket in the lobby; a phone there
+// trades the ticket for the talk's name (?ticket=), which only the same person can, and hears the talk on it. So a name
+// seen once is no good after its talk, nor the lobby's after its day. On one's own computer the server passes the words
+// along; on the site Supabase Realtime's broadcast does, which needs no table (site/lib/supabase/host.mjs). Words:
+//   {type: "talk", ticket}          the lobby: a talk is on (when it starts, and to a phone that says hello there)
 //   {type: "at", slide, i, total}   the talk: where it is (on every slide, and when asked)
 //   {type: "hello"}                 a phone that came: where is it?
 //   {type: "go", slide}             the phone: go there
 //   {type: "end"}                   the talk stopped
 //
-//   talkLink(id) -> {via, on(fn) -> off, send(word), close()} or null when this server offers none
+//   talkLink(id, {present}) -> {via, on(fn) -> off, send(word), close()} or null when this server offers none. present:
+//                                  the presenter's, a new talk; else a phone's, on whichever talk comes
 //   phoneRemote({id, deck, link})   on a phone in this deck: a bar when the talk is on, and the remote it opens
 
 import { icon, esc } from "./ui.js";
 
 const me = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 
-export async function talkLink(id) {
-  try {
-    const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/talk`);
-    if (!r.ok) return null;
-    const t = await r.json();
-    if (t.via === "local" && t.topic) return localLink(t.topic);
-    if (t.via === "realtime" && t.topic && t.url && t.key && typeof WebSocket === "function") return realtimeLink(t);
-  } catch {}
-  return null;
+export async function talkLink(id, { present = false } = {}) {
+  const ask = async (q = "") => { try { const r = await fetch(`/api/artifacts/${encodeURIComponent(id)}/talk${q}`); return r.ok ? await r.json() : null; } catch { return null; } };
+  const first = await ask(present ? "?start=1" : "");
+  const via = first?.via === "local" ? "local" : first?.via === "realtime" && first.url && first.key && typeof WebSocket === "function" ? "realtime" : null;
+  if (!via || !first.topic) return null;
+  const chan = (topic) => (via === "local" ? localLink(topic) : realtimeLink({ url: first.url, key: first.key, topic }));
+  const l = listeners();
+  let closed = false, lobby = null, offLobby = null, timer = null, talk = null, ticket = null, newest = 0;
+  // The lobby, again when its day is over (or the server forgot it): then said hello to, or told the talk is on.
+  const lobbyOn = (n) => {
+    lobby?.close();
+    lobby = chan(n.topic);
+    lobby.on((w) => {
+      if (w.type === "gone") { clearTimeout(timer); timer = setTimeout(again, 2000); }
+      else if (present && w.type === "hello" && ticket) lobby.send({ type: "talk", ticket });
+      else if (!present && w.type === "talk") join(w.ticket);
+    });
+    lobby.send(present ? { type: "talk", ticket } : { type: "hello" });
+    clearTimeout(timer);
+    timer = setTimeout(again, Math.min(Math.max(1000, (n.ttl || 0) + 500 + Math.random() * 2000), 864e5));
+  };
+  const again = async () => { if (closed) return; const n = await ask(); if (closed) return; if (n?.topic) lobbyOn(n); else timer = setTimeout(again, 5000); };
+  // The talk's own channel: what is heard there goes to the page; once gone (ended, or the server forgot it), no more.
+  const talkOn = (topic) => {
+    talk?.close();
+    const t = (talk = chan(topic));
+    t.on((w) => {
+      if (talk !== t) return;
+      if (w.type === "gone") { t.close(); talk = null; if (present) restart(); else l.emit({ type: "end" }); return; }
+      l.emit(w);
+      if (!present && w.type === "end") { t.close(); talk = null; }
+    });
+  };
+  // A phone: the newest talk the lobby speaks of, if the server gives its name to this person.
+  async function join(tk) {
+    const at = parseInt(String(tk).split(".")[0], 36);
+    if (!(at > newest)) return;
+    newest = at;
+    const n = await ask(`?ticket=${encodeURIComponent(tk)}`);
+    if (closed || !n?.talk || at !== newest) return;
+    talkOn(n.talk.topic);
+    talk.send({ type: "hello" });
+  }
+  // The presenter's server forgot the talk (it started again): a new one.
+  async function restart() { const n = await ask("?start=1"); if (closed || !n?.talk) return; ticket = n.talk.ticket; talkOn(n.talk.topic); lobbyOn(n); }
+  if (present) { if (!first.talk) return null; ticket = first.talk.ticket; talkOn(first.talk.topic); }
+  lobbyOn(first);
+  return {
+    via, on: l.on,
+    send: (w) => talk?.send(w),
+    close: () => { closed = true; clearTimeout(timer); talk?.close(); lobby?.close(); },
+  };
 }
 
 function listeners() {
@@ -32,11 +79,15 @@ function listeners() {
 }
 
 // One's own computer: the server's event stream, and a POST for each word.
+// A name the server no longer has (410, or the stream let go for good) is {type: "gone"}.
 function localLink(topic) {
   const l = listeners(), es = new EventSource(`/api/talk/${topic}/events?me=${me}`);
+  let gone = false;
+  const lost = () => { if (gone) return; gone = true; es.close(); l.emit({ type: "gone" }); };
   es.onmessage = (ev) => { try { l.emit(JSON.parse(ev.data)); } catch {} };
-  const send = (w) => fetch(`/api/talk/${topic}?me=${me}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(w), keepalive: true }).catch(() => {});
-  return { via: "local", on: l.on, send, close: () => es.close() };
+  es.onerror = () => { if (es.readyState === 2) lost(); };
+  const send = (w) => fetch(`/api/talk/${topic}?me=${me}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(w), keepalive: true }).then((r) => { if (r.status === 410) lost(); }, () => {});
+  return { via: "local", on: l.on, send, close: () => { gone = true; es.close(); } };
 }
 
 // The site: Supabase Realtime's broadcast over its socket (Phoenix's words: join, heartbeat, broadcast). Words said

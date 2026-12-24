@@ -564,10 +564,17 @@ test("on the site the talk's words go over Realtime, and a page doesn't hear its
   }
   const keep = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket }, links = [];
   globalThis.WebSocket = FakeSocket;
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ via: "realtime", url: "https://made-up.supabase.co", key: "k", topic: "T".repeat(32) }) });
+  // The server, as the pages see it: the lobby; a talk's ticket and name to the presenter; the name for its ticket.
+  const ticket = `${Date.now().toString(36)}.${"a".repeat(12)}`, asked = [];
+  globalThis.fetch = async (u) => {
+    asked.push(String(u));
+    const q = new URL(u, "http://x").searchParams;
+    const talk = q.get("start") === "1" || q.get("ticket") === ticket ? { talk: { ticket, topic: "U".repeat(32) } } : {};
+    return { ok: true, json: async () => ({ via: "realtime", url: "https://made-up.supabase.co", key: "k", topic: "T".repeat(32), ttl: 3600000, ...talk }) };
+  };
   try {
     const { talkLink } = await import("../viewer/talk.js");
-    const presenter = await talkLink("x"), remote = await talkLink("x");          // one page: its talk and its phone remote
+    const presenter = await talkLink("x", { present: true }), remote = await talkLink("x");          // one page: its talk and its phone remote
     links.push(presenter, remote);
     const heard = [];
     remote.on((w) => heard.push(w));
@@ -584,5 +591,7 @@ test("on the site the talk's words go over Realtime, and a page doesn't hear its
     presenter.send({ type: "at", slide: "b", i: 1, total: 3 });
     await new Promise((r) => setTimeout(r, 20));
     assert.deepEqual(phoneHeard, [{ type: "at", slide: "b", i: 1, total: 3 }], "another page hears it, without the page's name");
+    assert.ok(asked.some((u) => u.endsWith(`/talk?ticket=${ticket}`)), "the phone got the talk's name for the ticket said in the lobby");
+    assert.equal(asked.filter((u) => u.includes("ticket=")).length, 1, "the tablet's own remote never heard the ticket");
   } finally { links.forEach((l) => l.close()); globalThis.fetch = keep.fetch; globalThis.WebSocket = keep.WebSocket; }
 });
