@@ -50,6 +50,9 @@
 .app-make-item { width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .app-make-item:hover, .app-make-item:focus-visible { background: var(--soft); outline: none; }
 
+/* A card's kind, with its pin when pinned: one line, the pin beside the word. */
+.app-renders .app-kind { display: inline-flex; align-items: center; white-space: nowrap; }
+
 /* Changed last by his agent: its name before the time, quietly. */
 .app-by { color: var(--ink-2); }
 

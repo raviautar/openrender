@@ -137,7 +137,9 @@ export function initPictures(D, { boardAt, select }) {
       // what Delete, the arrows and the bar are about now.
       const was = D.E.selection();
       if (res && D.pageId === page && was.some((k) => k !== "b:" + file)) D.E.select(["b:" + file]);
-      if (res && !D.inside.active) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
+      // Said when it may not be seen: nothing inside it was selected, or the artboard is out of sight.
+      const r0 = D.stage.getBoundingClientRect(), tl = D.toScreen(b.x, b.y), seen = tl.x < r0.width && tl.y < r0.height && tl.x + b.w * D.z > 0 && tl.y + b.h * D.z > 0;     // (toScreen: from the stage's corner)
+      if (res && (!D.inside.active || !seen)) toast(pics.length === 1 ? `Added to ${b.title || "the artboard"}` : `${pics.length} pictures added to ${b.title || "the artboard"}`, { action: { label: "Undo", onClick: () => D.undo() } });
       return;
     }
     const mid = at || middle(), r = D.stage.getBoundingClientRect(), most = Math.min(800, Math.max(200, (r.width * 0.6) / D.z));

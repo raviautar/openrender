@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import "./previews.css";
 
 type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string; d?: string };
-type Line = { k: string; t?: string; n?: number; c?: boolean };
+type Line = { k: string; t?: string; n?: number; c?: boolean; num?: number };
 type Cell = { t: string; n?: boolean; b?: boolean; fill?: string; color?: string; al?: string } | null;
 type Preview = {
   boxes?: Box[]; width?: number; height?: number;
@@ -61,12 +61,20 @@ function doc(p: Preview): ReactNode {
   const lines = (p.lines || []).filter((l) => l.t || l.k === "divider");
   const title = p.title && p.title !== "Untitled document" ? p.title : "";
   if (!title && !lines.some((l) => l.t)) return null;   // an empty doc: the doc picture says more than a blank page
+  // A numbered item's number as the doc shows it (the card has it; one saved before it did is counted here, per depth).
+  let count: number[] = [];
+  const numbers = lines.map((l) => {
+    const d = l.n || 0;
+    if (l.k === "number") { count = count.slice(0, d + 1); count[d] = l.num ?? (count[d] ?? 0) + 1; return count[d]; }
+    count = l.k === "bullet" || l.k === "check" ? count.slice(0, d) : [];
+    return 0;
+  });
   return (
     <span className="app-prev-sheet app-prev-doc">
       {title && <span className="dt">{title}</span>}
       {lines.map((l, i) => {
         if (l.k === "divider") return <hr key={i} />;
-        const mark = l.k === "bullet" ? "• " : l.k === "number" ? "1. " : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
+        const mark = l.k === "bullet" ? "• " : l.k === "number" ? `${numbers[i]}. ` : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
         return <span key={i} className={`dl dl-${l.k}`} style={l.n ? { marginLeft: l.n * 8 } : undefined}>{mark + (l.t || "")}</span>;
       })}
     </span>

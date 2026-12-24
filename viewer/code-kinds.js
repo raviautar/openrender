@@ -56,18 +56,22 @@ export const STARTER = {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>New page</title>
 <style>
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 18px/1.5 system-ui, sans-serif; color: #152038; background: #f6f9ff; }
+  /* A neutral start: choose this page's own colours, fonts and sizes here. */
+  :root { --ink: #1d1d1b; --muted: #55534e; --paper: #faf9f6; --font: system-ui, sans-serif; }
+  body { margin: 0; font: 18px/1.55 var(--font); color: var(--ink); background: var(--paper); }
+  main { max-width: 68ch; padding: 12vh 6vw; }
+  main p { color: var(--muted); }
 </style>
 </head>
 <body>
-  <main>A new page. Write it in Code, or ask your agent.</main>
+  <main><p>A new page. Write it in Code, or ask your agent.</p></main>
 </body>
 </html>
 `,
   react: `export default function App() {
   return (
-    <main className="min-h-screen grid place-items-center bg-slate-50 text-slate-800">
-      <p className="text-lg">A new component. Write it in Code, or ask your agent.</p>
+    <main className="min-h-screen px-[6vw] py-[12vh] bg-stone-50 text-stone-900">
+      <p className="max-w-prose text-lg text-stone-600">A new component. Write it in Code, or ask your agent.</p>
     </main>
   );
 }

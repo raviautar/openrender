@@ -87,7 +87,7 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 /* ---------- blocks */
 
 .doc-blocks {
-  outline: 0; font: 15px/1.6 var(--doc-body-font); color: var(--ink); caret-color: var(--ink);
+  outline: 0; font: 16px/1.65 var(--doc-body-font); color: var(--ink); caret-color: var(--ink);
   padding-bottom: 40px;
 }
 .doc-blocks .blk { position: relative; margin-left: calc(var(--ind, 0) * 26px); padding: 1px 0; }
@@ -97,7 +97,9 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-blocks .hidden { display: none !important; }
 /* Paragraphs read as paragraphs: a gap after a paragraph, list, quote or table, none under a heading, and a list stays
    close to the line that leads into it. Two different lists in a row get a little air so they don't read as one. */
-.doc-blocks .blk[data-type="p"]:not(:first-child):not([style*="--ind"]) { margin-top: 10px; }
+.doc-blocks .blk[data-type="p"]:not(:first-child):not([style*="--ind"]) { margin-top: 12px; }
+/* a list a little apart from the paragraph that leads into it (it read as stuck to it) */
+.doc-blocks .blk:is([data-type="p"], [data-type="quote"], [data-type="callout"]) + .blk:is([data-type="bullet"], [data-type="number"], [data-type="check"]):not([style*="--ind"]) { margin-top: 6px; }
 .doc-blocks .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) + .blk[data-type="p"] { margin-top: 0; }
 .doc-blocks .blk[data-type="bullet"]:not([style*="--ind"]) + .blk:is([data-type="number"], [data-type="check"]):not([style*="--ind"]),
 .doc-blocks .blk[data-type="number"]:not([style*="--ind"]) + .blk:is([data-type="bullet"], [data-type="check"]):not([style*="--ind"]),
@@ -117,14 +119,18 @@ body.doc-viewing-version .doc-margin { visibility: hidden; }
 .doc-blocks s { color: var(--doc-c-gray); }
 
 .blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) { display: flex; align-items: baseline; gap: 6px; }
-.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) .tx { font-family: var(--doc-head-font); font-weight: 500; line-height: 1.3; color: var(--ink); min-width: 2px; }
-.blk[data-type="h1"] { margin-top: 26px; } .blk[data-type="h1"] .tx { font-size: 25px; }
+.blk:is([data-type="h1"], [data-type="h2"], [data-type="h3"], [data-type="h4"], [data-type="h5"], [data-type="h6"]) .tx { font-family: var(--doc-head-font); font-weight: 600; line-height: 1.3; color: var(--ink); min-width: 2px; }
+/* Headings a reader finds while scrolling (as in a good Notion page): bigger than the words by half and more, room above */
+.blk[data-type="h1"] { margin-top: 36px; } .blk[data-type="h1"] .tx { font-size: 28px; }
 body.doc-title-dup .doc-title { display: none; }
 body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child { margin-top: 0; margin-bottom: 10px; }
 body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-size: 34px; line-height: 1.2; letter-spacing: -0.01em; }
-.blk[data-type="h2"] { margin-top: 20px; } .blk[data-type="h2"] .tx { font-size: 20.5px; }
-.blk[data-type="h3"] { margin-top: 14px; } .blk[data-type="h3"] .tx { font-size: 17px; font-weight: 600; }
-.blk[data-type="h4"] { margin-top: 12px; } .blk[data-type="h4"] .tx { font-size: 15.5px; font-weight: 600; }
+/* Word's Subtitle and Caption, kept from a Word file: a subtitle under the title, a caption over or under its table */
+.blk[data-style="subtitle"] .tx { font-size: 19px; color: var(--ink-2); line-height: 1.4; }
+.blk[data-style="caption"] .tx { font-size: 13.5px; color: var(--muted); font-style: italic; }
+.blk[data-type="h2"] { margin-top: 30px; margin-bottom: 2px; } .blk[data-type="h2"] .tx { font-size: 23px; }
+.blk[data-type="h3"] { margin-top: 20px; } .blk[data-type="h3"] .tx { font-size: 18.5px; font-weight: 600; }
+.blk[data-type="h4"] { margin-top: 14px; } .blk[data-type="h4"] .tx { font-size: 16px; font-weight: 600; }
 .blk[data-type="h5"] { margin-top: 10px; } .blk[data-type="h5"] .tx { font-size: 14px; font-weight: 600; color: var(--ink-2); }
 .blk[data-type="h6"] { margin-top: 10px; } .blk[data-type="h6"] .tx { font-size: 13px; font-weight: 600; color: var(--muted); }
 .doc-blocks .blk:first-child { margin-top: 0; }
@@ -178,6 +184,12 @@ body.doc-title-dup .doc-blocks > .blk[data-type="h1"]:first-child .tx { font-siz
 .blk[data-type="callout"][data-kind="important"] { background: var(--doc-callout-important); }
 .blk[data-type="callout"][data-kind="warning"] { background: var(--doc-callout-warning); }
 .blk[data-type="callout"][data-kind="caution"] { background: var(--doc-callout-caution); }
+/* an edge in the callout's own colour, so a deadline in one stands out from a table's header fill */
+.blk[data-type="callout"] { box-shadow: inset 3px 0 0 var(--accent); }
+.blk[data-type="callout"][data-kind="tip"] { box-shadow: inset 3px 0 0 var(--doc-c-green); }
+.blk[data-type="callout"][data-kind="important"] { box-shadow: inset 3px 0 0 var(--doc-c-purple); }
+.blk[data-type="callout"][data-kind="warning"] { box-shadow: inset 3px 0 0 var(--doc-c-orange); }
+.blk[data-type="callout"][data-kind="caution"] { box-shadow: inset 3px 0 0 var(--doc-c-red); }
 .mk.co { width: 28px; color: var(--accent); }
 .blk[data-kind="tip"] .mk.co { color: var(--doc-c-green); }
 .blk[data-kind="warning"] .mk.co { color: var(--doc-c-orange); }
@@ -239,7 +251,7 @@ sup.fnref.flash { background: var(--accent-soft, #dbe6ff); border-radius: 3px; t
 
 .blk[data-type="toc"] { margin: 8px 0; }
 nav.toc { display: flex; flex-direction: column; gap: 2px; padding: 8px 0 8px 12px; border-left: 2px solid var(--line); }
-nav.toc a { color: var(--ink-2); text-decoration: none; font-size: 14px; cursor: pointer; }
+nav.toc a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; font-size: 14.5px; cursor: pointer; }
 nav.toc a:hover { color: var(--accent); text-decoration: underline; }
 nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc .l4 { padding-left: 46px; } nav.toc .l5 { padding-left: 58px; } nav.toc .l6 { padding-left: 68px; }
 .toc-empty { color: var(--faint); font-size: 13.5px; }
@@ -276,13 +288,17 @@ nav.toc .l2 { padding-left: 16px; } nav.toc .l3 { padding-left: 32px; } nav.toc 
 .tbl-wrap.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
 .tbl-wrap.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .blk.full .tbl-wrap { width: min(1100px, calc(100vw - 160px)); margin-left: 50%; transform: translateX(-50%); }
-/* Columns size to their words: a word or a number never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the
-   page scrolls sideways in its own box. While a cell is being written in, the columns hold still (.held, set by the editor). */
+/* Columns size to their words (widths set by the editor from the words, so a reload shows the same): a word or a number
+   never breaks inside ("Reven ue", "1, 2 0 0"); a table wider than the page scrolls sideways in its own box. While a cell
+   is being written in, the columns hold still. */
 .doc-blocks table { width: 100%; border-collapse: collapse; table-layout: auto; font-size: 14px; }
+.doc-blocks table:has(> colgroup) { table-layout: fixed; }
 .doc-blocks th, .doc-blocks td { border: 1px solid var(--line); padding: 0; vertical-align: top; text-align: left; }
 .doc-blocks .cell { word-break: normal; overflow-wrap: break-word; min-width: 30px; }
-.doc-blocks table.held { table-layout: fixed; }
-.doc-blocks th { background: var(--surface-2); font-weight: 500; color: var(--muted); }
+/* the header row reads as the header: the ink's own colour and weight, not quieter than the cells; numbers line up */
+.doc-blocks th { background: var(--surface-2); font-weight: 600; color: var(--ink); }
+.doc-blocks :is(th, td) { font-variant-numeric: tabular-nums; }
+.doc-blocks :is(th, td).num { text-align: right; }
 .doc-blocks table.borders-rows th, .doc-blocks table.borders-rows td { border-width: 0 0 1px; }
 .doc-blocks table.borders-none th, .doc-blocks table.borders-none td { border: 0; }
 .doc-blocks .cell { padding: 6px 9px; min-height: 1.5em; outline: 0; }

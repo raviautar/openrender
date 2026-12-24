@@ -28,7 +28,7 @@ Follow the loop in the openrender skill. Read with `get_canvas` and `read_file`.
 
 ### The board file
 
-You can pass just the screen's markup as `html`; `board.add` wraps it in this skeleton. Or pass the whole file:
+You can pass just the screen's markup as `html`; `board.add` wraps it in this skeleton. Or pass the whole file (its fonts and colours are only an example: choose this design's own, as the openrender skill's "first draft" says):
 
 ```html
 <!doctype html>
@@ -36,8 +36,8 @@ You can pass just the screen's markup as `html`; `board.add` wraps it in this sk
 <body>
 <x-dc>
   <helmet>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
-    <style>html,body{margin:0}body{background:#fff;font-family:Inter,sans-serif}</style>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@400;700&family=Work+Sans:wght@400;600&display=swap">
+    <style>:root{--ink:#22201c;--paper:#f7f3ec;--accent:#b4441f}html,body{margin:0}body{background:var(--paper);color:var(--ink);font-family:"Work Sans",sans-serif}</style>
   </helmet>
   <main style="width:390px;height:844px">...the screen...</main>
   <a href="Details.dc.html">Next</a>

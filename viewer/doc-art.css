@@ -10,6 +10,12 @@
 .art.diagram .art-pic { padding: 4px 0; overflow-x: auto; overscroll-behavior-x: contain; }
 .art.diagram .art-pic img { display: block; margin: 0 auto; max-width: 100%; height: auto; }
 .art.diagram.sized .art-pic img { width: 100%; }
+/* A diagram much wider than the page (a long flowchart left to right) isn't shrunk past seven tenths of its size, where
+   its words stop being readable: it scrolls sideways in its box instead, faded at the edge that has more. */
+.art.diagram:not(.sized) .art-pic img { max-width: none; width: min(var(--w, 100%), max(100%, calc(var(--w, 100%) * 0.7))); }
+.art.diagram .art-pic.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+.art.diagram .art-pic.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+.art.diagram .art-pic.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
 .art figcaption { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
 .art-wait { padding: 34px 12px; border-radius: 10px; background: var(--surface-2); color: var(--muted); font-size: 13px; text-align: center; }
 .art-stale { opacity: 0.45; }

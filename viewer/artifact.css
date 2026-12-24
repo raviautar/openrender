@@ -254,8 +254,20 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
   user-select: none;
 }
 .board-label .name { flex: 0 1 auto; overflow: hidden; white-space: nowrap; min-width: 0; }
-/* The name moves its board (a press inside one that isn't selected doesn't): it says so on hover. */
+/* The name moves its board (a press inside one that isn't selected doesn't): a faint grip in the gutter left of it says
+   so before the pointer comes (not over a locked board, nor when nothing can be moved), and the pointer on hover. */
 .board-label .name { cursor: move; }
+.board-label::before {
+  content: ""; position: absolute; left: -11px; top: 5px; width: 6px; height: 10px; background: currentColor; opacity: 0.5;
+  -webkit-mask: radial-gradient(circle, #000 0.9px, transparent 1.2px) 0 0 / 3px 3.4px; mask: radial-gradient(circle, #000 0.9px, transparent 1.2px) 0 0 / 3px 3.4px;
+  pointer-events: none;
+}
+.board-label.locked::before, #stage.ro .board-label::before { display: none; }
+/* Why a drag inside an artboard or a section moved nothing (name-hint.js): one quiet line by the pointer, once. */
+.name-hint {
+  position: fixed; z-index: 70; max-width: 300px; padding: 5px 10px; border-radius: 7px; background: var(--tip-bg); color: var(--tip-ink);
+  font-size: 12.5px; line-height: 17px; pointer-events: none; animation: toast-in 0.18s ease-out;
+}
 .board-label:hover .name { color: var(--canvas-title); }
 .board-label .icon { flex: none; margin-left: auto; display: flex; align-items: center; gap: 4px; }
 .board-label button {

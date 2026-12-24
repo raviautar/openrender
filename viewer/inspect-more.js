@@ -354,19 +354,26 @@ export function initInspectMore(X) {
     return true;
   }
 
+  // Whether a box of the board (its own px) shows on the screen.
+  const onScreen = (r) => { if (!r) return true; const p = toScreen(r.x, r.y), z = D.z, s = D.stage.getBoundingClientRect(); return p.x < s.width && p.y < s.height && p.x + r.w * z > 0 && p.y + r.h * z > 0; };
+  // A delete of something out of sight (the view moved away from what stayed selected) says so, with an Undo.
+  const saidGone = (n) => toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
+
   async function run(action, label, arg = {}) {
     if (!guard()) return;
-    const src = I.src;
+    const src = I.src, away = action === "delete" && ![I.info?.rect, ...(I.also || []).map((o) => o.rect)].some(onScreen);
     // Several picked together (a box drawn over the board): Delete takes them all, last in the file first, as one step.
     if (action === "delete" && I.also?.length) {
       const all = [src, ...I.also.map((o) => o.src)];
       if (all.some((p) => !p)) { toast("A script made one of them: ask your agent to change it"); return; }
       const later = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return b[i] - a[i]; return b.length - a.length; };
-      await X.commitEdits(I.file, () => ({ edits: all.sort(later).map((path) => ({ op: "remove", path })), select: null }), `Delete ${all.length} layers`);
+      const res = await X.commitEdits(I.file, () => ({ edits: all.sort(later).map((path) => ({ op: "remove", path })), select: null }), `Delete ${all.length} layers`);
+      if (res && !res.same && away) saidGone(all.length);
       return;
     }
     if (I.info?.tag === "body" || (action === "delete" && src.length === 1 && I.info?.tag === "x-dc")) { toast("Select something inside it first"); return; }
-    await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
+    const res = await X.commitEdits(I.file, (text) => T.elementEdits(text, src, action, arg), label);
+    if (res && !res.same && away) saidGone(1);
   }
 
   function toggleLock() {
@@ -478,8 +485,10 @@ export function initInspectMore(X) {
       await X.commitEdits(file, (text) => T.insertAt(text, parent, html, { at }), "Paste");
       return;
     }
-    const src = I.src;
-    await X.commitEdits(file, (text) => T.elementEdits(text, src, "paste", { html }), "Paste");
+    const src = I.src, away = !onScreen(I.info?.rect);
+    const res = await X.commitEdits(file, (text) => T.elementEdits(text, src, "paste", { html }), "Paste");
+    // Into an artboard out of sight (the view moved away from what stayed selected): it says where, with an Undo.
+    if (res && !res.same && away) toast(`Pasted into “${board()?.title || file.replace(/\.dc\.html$/, "")}”, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
   }
 
   const cleanHtml = T.cleanHtml;
@@ -567,8 +576,10 @@ export function initInspectMore(X) {
   function down(e, file, w) {
     if (!I.active || I.file !== file || I.editing) return false;
     const b = board();
-    const x = w.x - b.x, y = w.y - b.y, r = I.info.rect;
-    const on = x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    const x = w.x - b.x, y = w.y - b.y, inR = (r) => !!r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    // Several picked together (a box drawn over the board): a press on any of them drags them all.
+    const many = I.also?.length > 0;
+    const on = inR(I.info.rect) || (many && I.also.some((o) => inR(o.rect)));
     if (!on) {
       // The pick is on its way (keys typed meanwhile wait for it: I.picking).
       const picking = X.ask(file, "hit", { x, y }).then((run) => (run && I.active && I.file === file ? X.select(file, run) : null));
@@ -576,9 +587,139 @@ export function initInspectMore(X) {
       picking.finally(() => { if (I.picking === picking) I.picking = null; });
       return true;
     }
-    if (!can() || locked() || I.info.tag === "x-dc" || !I.src.length) return true;
-    startDrag(e, w);
+    if (!can() || locked() || I.info.tag === "x-dc" || !I.src.length) {
+      // A drag that can't move it says why, as an artboard's does (a press alone says nothing).
+      const why = X.readOnly ? RO : locked() ? "Locked: unlock it to move it" : !I.src ? "A script made this element: ask your agent to move it" : null;
+      if (why) { let said = false; const sx = e.clientX, sy = e.clientY; capture(e, { move(ev) { if (!said && Math.hypot(ev.clientX - sx, ev.clientY - sy) >= 4) { said = true; toast(why); } }, up() {} }); }
+      return true;
+    }
+    if (many) startDragMany(e, w); else startDrag(e, w);
     return true;
+  }
+
+  // Several picked layers dragged together, one undo step. Placed freely (left, top), each moves by the same amount;
+  // side by side in one row or column, they go together, in their order, to where the line shows. Some of each (or
+  // in different rows) can't go together: it says so, and nothing moves.
+  function startDragMany(e, w0) {
+    const file = I.file, all = [{ run: I.run, src: I.src, rect: I.info.rect }, ...I.also.map((o) => ({ ...o }))];
+    if (all.some((t) => !t.src)) { toast("A script made one of them: ask your agent to move it"); return; }
+    const parentOf = (p) => key(p.slice(0, -1)), last = (p) => p[p.length - 1];
+    let how = null, infos = null, bases = null, sib = null, moved = false, said = false, styles = null, slot = null, busy = false, again = null;
+    (async () => {
+      infos = await Promise.all(all.map((t) => X.ask(file, "info", { path: t.run })));
+      if (infos.some((i) => !i)) { how = "mixed"; return; }
+      const free = infos.map((i) => /^(absolute|fixed)$/.test(i.cs?.position || ""));
+      const oneRow = all.every((t) => parentOf(t.run) === parentOf(all[0].run) && parentOf(t.src) === parentOf(all[0].src) && last(t.run) === last(t.src));
+      if (free.every(Boolean)) {
+        // Where each one's left and top count from (its parent's content box when they are "auto").
+        bases = await Promise.all(all.map(async (t, i) => {
+          const c = infos[i].cs, l = parseFloat(c.left), tp = parseFloat(c.top);
+          if (Number.isFinite(l) && Number.isFinite(tp)) return { left: l, top: tp };
+          const sb = await X.ask(file, "siblings", { path: t.run }), p = sb?.parent;
+          const px = p ? p.rect.x + p.border[1] + p.padding[3] : 0, py = p ? p.rect.y + p.border[0] + p.padding[0] : 0;
+          return { left: Number.isFinite(l) ? l : infos[i].rect.x - px, top: Number.isFinite(tp) ? tp : infos[i].rect.y - py };
+        }));
+        how = "free";
+      } else if (!free.some(Boolean) && oneRow) {
+        sib = M.sib || await X.ask(file, "siblings", { path: all[0].run });
+        how = sib ? "flow" : "mixed";
+      } else how = "mixed";
+    })().catch(() => { how = "mixed"; });
+    const show = (list) => {
+      if (busy) { again = list; return; }
+      busy = true;
+      Promise.all(all.map((t, i) => X.ask(file, "apply", { path: t.run, change: { style: list[i] } }))).then((got) => {
+        busy = false;
+        if (I.active && I.file === file) {
+          got.forEach((g, i) => { if (!g) return; if (i === 0) I.info = g; else if (I.also[i - 1]) I.also[i - 1].rect = g.rect; });
+          X.draw();
+        }
+        if (again) { const n = again; again = null; show(n); }
+      });
+    };
+    const box = () => { const xs = all.map((t) => t.rect); const x = Math.min(...xs.map((r) => r.x)), y = Math.min(...xs.map((r) => r.y)); return { x, y, w: Math.max(...xs.map((r) => r.x + r.w)) - x, h: Math.max(...xs.map((r) => r.y + r.h)) - y }; };
+    capture(e, {
+      move(ev) {
+        const p = D.toWorld(ev.clientX, ev.clientY);
+        const dx = p.x - w0.x, dy = p.y - w0.y;
+        if (!moved && Math.hypot(dx, dy) * D.z < 4) return;
+        if (!how) return;
+        if (how === "mixed") { if (!said) toast("These can't move together: some sit in the layout and some are placed freely. Drag them one at a time"); said = true; return; }
+        if (!moved) { moved = true; I.dragging = true; }
+        if (how === "free") {
+          styles = bases.map((b0) => ({ left: Math.round(b0.left + dx) + "px", top: Math.round(b0.top + dy) + "px" }));
+          show(styles);
+          return;
+        }
+        // In a row, a column or a grid: where they would go among the others.
+        const par = sib.parent, mine = new Set(all.map((t) => last(t.run)));
+        const across = /flex/.test(par.display) ? !/column/.test(par.dir) : /grid/.test(par.display);
+        const others = sib.kids.map((k, i) => ({ ...k.rect, i })).filter((k) => !mine.has(k.i));
+        const lx = p.x - board().x, ly = p.y - board().y;
+        let n = 0;
+        if (/grid/.test(par.display) && others.length) {
+          let best = null;
+          for (const o of others) { const d = Math.hypot(o.x + o.w / 2 - lx, o.y + o.h / 2 - ly); if (!best || d < best.d) best = { o, d }; }
+          n = others.indexOf(best.o) + (lx > best.o.x + best.o.w / 2 ? 1 : 0);
+        } else for (const o of others) if ((across ? o.x + o.w / 2 : o.y + o.h / 2) < (across ? lx : ly)) n++;
+        slot = n;
+        const ref = others[n] || others[n - 1], after = !others[n];
+        if (ref) {
+          const vline = across || /grid/.test(par.display);
+          M.line = vline ? { v: true, x: after ? ref.x + ref.w + 2 : ref.x - 2, y: ref.y, len: ref.h } : { v: false, x: ref.x, y: after ? ref.y + ref.h + 2 : ref.y - 2, len: ref.w };
+        } else M.line = null;
+        M.sib = sib;
+        const g = box();
+        M.ghost = { x: g.x + dx, y: g.y + dy, w: g.w, h: g.h };
+        X.draw();
+      },
+      async up() {
+        const wasMoved = moved;
+        I.dragging = false;
+        M.guides = []; M.line = null; M.ghost = null;
+        if (!wasMoved) { X.draw(); return; }
+        const n = all.length;
+        if (how === "free") {
+          if (styles) await X.commitEdits(file, { edits: all.map((t, i) => ({ path: t.src, tag: infos[i].tag, style: styles[i] })) }, `Move ${n} layers`);
+          X.draw();
+          return;
+        }
+        X.draw();
+        if (how !== "flow" || slot == null) return;
+        // The order wanted: the others before the slot, these in their order, the others after. Edits that get there,
+        // each one taking the one wanted next from further on.
+        const count = sib.kids.length, mine = all.map((t) => last(t.src)).sort((a, b) => a - b), set = new Set(mine);
+        const rest = [...Array(count).keys()].filter((i) => !set.has(i)), want = [...rest.slice(0, slot), ...mine, ...rest.slice(slot)];
+        const now = [...Array(count).keys()], parent = all[0].src.slice(0, -1), edits = [];
+        for (let t = 0; t < count; t++) {
+          if (now[t] === want[t]) continue;
+          const at = now.indexOf(want[t]);
+          edits.push({ op: "move", path: parent.concat(at), index: t });
+          now.splice(t, 0, now.splice(at, 1)[0]);
+        }
+        if (!edits.length) return;
+        const res = await X.commitEdits(file, { edits, select: parent.concat(slot) }, `Move ${n} layers`);
+        if (res && !res.same) await pickAlso(file, mine.slice(1).map((_, j) => parent.concat(slot + 1 + j)));
+      },
+      cancel() {
+        I.dragging = false;
+        M.guides = []; M.line = null; M.ghost = null;
+        if (how === "free" && styles) Promise.all(all.map((t, i) => X.ask(file, "apply", { path: t.run, change: { style: { left: infos[i].cs.left, top: infos[i].cs.top } } }))).then(() => X.reselect());
+        X.draw();
+      },
+    });
+  }
+
+  // After the move: the others picked with the first again, by where they are in the file now.
+  async function pickAlso(file, srcs) {
+    if (!I.active || I.file !== file) return;
+    const m = await X.model(file).catch(() => null);
+    const nodes = srcs.map((s) => m?.bySrc.get(key(s))).filter(Boolean);
+    const rects = nodes.length ? await X.ask(file, "rects", { paths: nodes.map((x) => x.run) }) : null;
+    if (!rects || !I.active || I.file !== file) return;
+    I.also = nodes.map((x, i) => ({ run: x.run, src: x.src, rect: rects[i] })).filter((o) => o.rect);
+    X.draw();
+    X.emit();
   }
 
   function capture(e, act) {
