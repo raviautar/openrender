@@ -107,3 +107,18 @@ test("a server started again still knows which pages a session worked on", async
   await app.close();
   assert.equal(r.pages, 1);
 });
+
+test("reading a sheet says where: the range and the tab, or the tab", async () => {
+  const csv = await (await fetch(`${S.url}/api/artifacts/import?file=bank.csv&title=Where`, { method: "POST", body: "Date,Amount\n2026-01-02,5\n" })).json();
+  heard.length = 0;
+  const as = { "x-openrender-session": "s-mcp-w", "x-openrender-agent": "Claude" };
+  await fetch(`${S.url}/api/artifacts/${csv.id}/sheet/values?sheet=Sheet1&range=b1:e122&read=1`, { headers: as });
+  await wait(200);
+  assert.deepEqual(heard.filter((e) => e.state === "reading").map((e) => e.where), ["B1:E122 on Sheet1"]);
+  let t = 1e12;
+  const L = createLive({ now: () => t });
+  L.event({ type: "agent", state: "reading", where: "B1:E122 on Sheet1", agent: { name: "Claude", kind: "agent" } });
+  assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: true, where: "B1:E122 on Sheet1" });
+  t += 7000;
+  assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: false }, "then working, without a place");
+});

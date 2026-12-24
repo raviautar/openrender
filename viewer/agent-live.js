@@ -87,7 +87,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     // (Once it has written, a read is it looking at what it did, or about to end: "is reading" for a moment, not "working".)
     // (It sent something: a write's own event comes a moment later, so "working" holds a second and a half, then goes.)
     if (evt.state === "did") { const k = nameOf(evt.agent); if (reading.has(k)) reading.set(k, { ...reading.get(k), at: now() - READ_SAY_MS, short: true, until: now() + 1500 }); wrote.set(k, now()); return; }
-    if (evt.state === "reading") { const k = nameOf(evt.agent); reading.set(k, { agent: evt.agent, at: now(), short: now() - (wrote.get(k) || -Infinity) < 120000 }); return; }
+    if (evt.state === "reading") { const k = nameOf(evt.agent); reading.set(k, { agent: evt.agent, at: now(), short: now() - (wrote.get(k) || -Infinity) < 120000, where: typeof evt.where === "string" ? evt.where : null }); return; }
     // He asked it something (its hook, bin/at-work.mjs): at work here from this moment, before its first read.
     // Until it is done it stays at work here, also between a write and its next call.
     if (evt.state === "asked") { const k = nameOf(evt.agent); busy.set(k, { agent: evt.agent, at: now() }); reading.set(k, { agent: evt.agent, at: now() - READ_SAY_MS, short: false }); return; }
@@ -119,7 +119,7 @@ export function createLive({ now = () => Date.now(), seen = { get: () => null, s
     for (const k of busy.keys()) if (!rd.some(([x]) => x === k) && !at.some((w) => nameOf(w.agent) === k)) rd.push([k, { at: -Infinity }]);
     return {
       writing: at.length ? { names: [...new Set(at.map((w) => nameOf(w.agent)))], where: at.length === 1 ? whereOf(at[0].places) : "", place: at.at(-1).places.at(-1) || null } : null,
-      reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS) } : null,
+      reading: !at.length && rd.length ? { names: rd.map(([k]) => k), fresh: rd.some(([, r]) => t - r.at < READ_SAY_MS), ...(rd.length === 1 && rd[0][1].where && t - rd[0][1].at < READ_SAY_MS ? { where: rd[0][1].where } : {}) } : null,
       undone,
       card: waiting[0] || null,
       more: Math.max(0, waiting.length - 1),
@@ -529,7 +529,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     document.body.classList.toggle("al-writing", !!v.writing);
     if (!v.writing && v.reading) {
       // Read and not written yet: "Claude is reading", then "is working" while it thinks.
-      const who = listOf(v.reading.names), are = v.reading.names.length > 1 ? "are" : "is", what = v.reading.fresh ? "reading" : "working";
+      const who = listOf(v.reading.names), are = v.reading.names.length > 1 ? "are" : "is", what = v.reading.fresh ? `reading${v.reading.where ? ` ${v.reading.where}` : ""}` : "working";
       sign.querySelector(".al-who").textContent = who;
       sign.querySelector(".al-where").textContent = `${are} ${what}`;
       sign.setAttribute("aria-label", `${who} ${are} ${what}`);
