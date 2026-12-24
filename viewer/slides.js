@@ -226,14 +226,17 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // is in front.
   const where = (() => {
     let said = "", at = 0, timer = 0;
-    const send = (did) => {
+    // keep: only that this page is still open on that slide; another window of the deck where he did something since
+    // stays the one in view (two windows: "this one" is where he works, not whichever spoke last)
+    const send = (did, keep = false) => {
       const s = current();
       if (readOnly || !s || document.hidden || S.presenting) return;
       said = s.id; at = Date.now();
-      fetch(`/api/artifacts/${enc(A.id)}/viewing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slide: s.id, ...(did ? { did } : {}) }) }).catch(() => {});
+      fetch(`/api/artifacts/${enc(A.id)}/viewing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slide: s.id, ...(did ? { did } : {}), ...(keep ? { keep: true } : {}) }) }).catch(() => {});
     };
-    setInterval(() => { if (Date.now() - at > 55000) send(); }, 60000)?.unref?.();     // (in a test's node, it keeps nothing running)
+    setInterval(() => { if (Date.now() - at > 55000) send(null, true); }, 60000)?.unref?.();     // (in a test's node, it keeps nothing running)
     document.addEventListener?.("visibilitychange", () => { if (!document.hidden) send(); });
+    globalThis.addEventListener?.("focus", () => send());
     return {
       say() { const s = current(); if (s && s.id !== said) { clearTimeout(timer); timer = setTimeout(() => send(), 700); } },
       did(label) { if (label) { clearTimeout(timer); send(label); } },
