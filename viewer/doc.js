@@ -519,7 +519,7 @@ export async function startDoc(A, ctx) {
       if (r.back) {
         busy.remove();
         const what = [r.suggestions ? `${r.suggestions} tracked change${r.suggestions === 1 ? "" : "s"} as suggestions${r.by?.length ? ` by ${r.by.join(", ")}` : ""}` : "", r.comments ? `${r.comments} new comment${r.comments === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
-        toast(`${file.name} came back onto this doc: ${what}. Accept or reject them here.`, { ms: 9000 });
+        toast(r.already ? `${file.name} came back onto this doc before: what it has waits here already.` : `${file.name} came back onto this doc: ${what}. Accept or reject them here.`, { ms: 9000 });
         return;
       }
       const list = parseDoc(r.markdown || "");
