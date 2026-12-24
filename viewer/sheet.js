@@ -1584,7 +1584,8 @@ export async function startSheet(A, ctx) {
     focusSink();
     const cell = X.cell(h.r, h.c);
     if (!e.shiftKey && !add && cell?.type === "checkbox" && onCheckbox(h)) { toggleCheck(h.r, h.c); return; }
-    if (!e.shiftKey && !add && (cell?.type === "dropdown" || cell?.type === "person") && !dbl && G.sel.r === h.r) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22 || cell.type === "dropdown") { /* open on the second click: one click selects */ } }
+    // a dropdown's arrow (the right of the cell): its list at once; elsewhere in it, one click selects and a second opens
+    if (!e.shiftKey && !add && cell?.type === "dropdown" && !dbl && e.pointerType !== "touch" && !G.readOnly) { const b = grid.cellBox(h.r, h.c); if (h.vx > b.x + b.w - 22) { menus.pickOption(h.r, h.c); return; } }
     if (dbl) {
       if (cell?.type === "dropdown" || cell?.type === "person") { menus.pickOption(h.r, h.c); return; }
       if (cell?.type === "date") { menus.datePicker(h.r, h.c); return; }

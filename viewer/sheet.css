@@ -288,6 +288,10 @@ body.chat-open .sx-pivot { right: 374px; }
 
 dialog.sx-options, dialog.sx-filter, dialog.sx-sort, dialog.sx-cf { width: min(420px, calc(100vw - 32px)); }
 .sx-opts { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 6px; max-height: 50vh; overflow: auto; }
+/* a preset of two, three or four options doesn't move Done from under the pointer: the dialog stays where it opened, its
+   list room for four */
+dialog.sx-options[open] { margin-top: 14vh; }
+.sx-options .sx-opts { min-height: 138px; }
 .sx-opt { display: flex; align-items: center; gap: 8px; }
 .sx-opt input { flex: 1; }
 .sx-dot { width: 18px; height: 18px; border-radius: 50%; border: 0; flex: none; cursor: pointer; }

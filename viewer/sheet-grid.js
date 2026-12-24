@@ -545,7 +545,8 @@ export function createGrid(G, stage) {
     const inTableHead = !st.color && tables.some(({ t, g }) => t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2);
     ctx.fillStyle = cf?.color || shown.color || st.color || (shown.error ? theme.danger : inTableHead ? theme.muted : theme.ink);
     if (type === "dropdown" || type === "person") {
-      if (!text && type === "dropdown") return;
+      // an empty one: its arrow, so it shows it has a list (a click on it opens the list)
+      if (!text && type === "dropdown") { const ax = x + w - 12, ay = y + h / 2; ctx.strokeStyle = theme.faint; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(ax - 3.5, ay - 1.75); ctx.lineTo(ax, ay + 1.75); ctx.lineTo(ax + 3.5, ay - 1.75); ctx.stroke(); return; }
       const opt = (cell.options || []).find((o) => o.label === text);
       const color = type === "person" ? null : opt?.color || null;
       const tw = Math.min(w - 2 * pad - 4, ctx.measureText(text).width + (type === "person" ? 26 : 16));

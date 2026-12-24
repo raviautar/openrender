@@ -383,3 +383,29 @@ test("dates picked: the bar counts them instead of a sum like 1,393,749, and Min
     assert.equal(hints.Max, "2027-03-13");
   } finally { await p.stop(); }
 });
+
+test("an empty dropdown cell: one click on its arrow opens its list; a click elsewhere in it only selects it", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "B1", values: [["Paid"]] }, { op: "cells.format", range: "B2:B3", type: "dropdown", options: [{ label: "Yes" }, { label: "No" }] }]);
+  try {
+    const sc = $(".sg-scroll"), mouse = (x, y, t) => ({ pointerType: "mouse", pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: y, offsetX: x, offsetY: y, timeStamp: t, target: sc, preventDefault() {}, stopPropagation() {} });
+    sc.scrollLeft = sc.scrollTop = 0;
+    const listed = () => [...document.querySelectorAll(".menu button")].map((b) => (b.querySelector(".label") || b).textContent.trim()).filter((w) => w === "Yes" || w === "No");
+    const mid = HH + 23 + 10;
+    sc.dispatchEvent({ type: "pointerdown", ...mouse(HW + 92 + 30, mid, 5000) });          // B2, on its words' side
+    fire("pointerup", mouse(HW + 92 + 30, mid, 5050));
+    await sleep(20);
+    assert.equal(at(), "B2");
+    assert.deepEqual(listed(), [], "selected, no list yet");
+    sc.dispatchEvent({ type: "pointerdown", ...mouse(HW + 2 * 92 - 10, HH + 2 * 23 + 10, 7000) });   // B3's arrow
+    fire("pointerup", mouse(HW + 2 * 92 - 10, HH + 2 * 23 + 10, 7050));
+    await sleep(20);
+    assert.equal(at(), "B3");
+    assert.deepEqual(listed(), ["Yes", "No"]);
+  } finally { await p.stop(); }
+});
+
+test("the dropdown options dialog opens at a set height with room for four options, so a preset doesn't move Done from under the pointer", async () => {
+  const css = (await import("node:fs")).readFileSync(new URL("../viewer/sheet.css", import.meta.url), "utf8");
+  assert.match(css, /dialog\.sx-options\[open\]\s*\{[^}]*margin-top:\s*14vh/);
+  assert.match(css, /\.sx-options \.sx-opts\s*\{[^}]*min-height:\s*138px/);
+});
