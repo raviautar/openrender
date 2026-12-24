@@ -155,7 +155,8 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     if (was != null && Math.abs(from.scrollTop - was) < 2) return;
     const scroll = pane.querySelector(".db-scroll");
     if (!scroll || window.innerWidth <= 900) return;              // on a phone the two take turns
-    const top = from.getBoundingClientRect().top + 8;
+    // each side's own top (the other side has its bar above its words): a paragraph is put at the same height in each
+    const top = from.getBoundingClientRect().top + 8, topL = stage.getBoundingClientRect().top + 8, topR = scroll.getBoundingClientRect().top + 8;
     const box = pane.querySelector(".db-blocks"), els = [...box.children];
     let k = -1, gap = 0;
     if (side === "left") {
@@ -164,7 +165,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
       k = S.left.indexOf(b);
       if (k < 0 || !els[k]) return;
       gap = E.els.get(b.id).getBoundingClientRect().top - top;
-      const to = Math.round(scroll.scrollTop + els[k].getBoundingClientRect().top - top - gap);
+      const to = Math.round(scroll.scrollTop + els[k].getBoundingClientRect().top - topR - gap);
       if (Math.abs(to - scroll.scrollTop) < 2) return;
       scroll.scrollTop = to;
       S.set.right = scroll.scrollTop;
@@ -176,7 +177,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
       for (let j = k; j >= 0 && !b; j--) b = S.left[j] && E.els.get(S.left[j].id) ? S.left[j] : null;
       if (!b) return;
       gap = el.getBoundingClientRect().top - top;
-      const to = Math.round(stage.scrollTop + E.els.get(b.id).getBoundingClientRect().top - top - gap);
+      const to = Math.round(stage.scrollTop + E.els.get(b.id).getBoundingClientRect().top - topL - gap);
       if (Math.abs(to - stage.scrollTop) < 2) return;
       stage.scrollTop = to;
       S.set.left = stage.scrollTop;
