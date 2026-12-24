@@ -1,0 +1,57 @@
+// An Excel file of the sheet open here comes back changed by a bookkeeper: the page says so without moving the sheet (a
+// button over it, a line with Look at it); looked at, her changes are marked as a version's are; Take these cells takes
+// only the cells picked, Take all the rest with her column, each one Undo; Leave it takes nothing. A real Chrome
+// (test/journey-kit.mjs). Made-up figures.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { journey, skip } from "./journey-kit.mjs";
+import { bookkeeper } from "./fixtures/bookkeeper.mjs";
+
+const CSV = "Date,Counterparty,Amount,Category\n2026-01-02,CardPay BV,512.40,Sales\n2026-01-02,Bakkerij Korenaar,-164.20,Bakery\n2026-01-05,Energie Samen,-612.40,Energy\n2026-01-08,Koffiebranderij Noord,-268.14,Coffee\n";
+
+test("her Excel file comes back onto the open sheet: said without moving it, looked at, taken a cell at a time and all, each one Undo; left", { skip, timeout: 180000 }, async () => {
+  await journey(async (J) => {
+    const sheet = await J.reimport("bank.csv", Buffer.from(CSV), "Café bank");
+    const id = sheet.body.id;
+    const cells = async () => { const s = await J.call(`/api/artifacts/${id}/sheet`); return s.sheets[s.book.sheets[0].id].cells; };
+    const sent = Buffer.from(await (await fetch(`${J.s.url}/api/artifacts/${id}/sheet/export?format=xlsx`)).arrayBuffer());
+    await J.open(`/a/${id}`);
+    await J.until(`document.querySelector(".sx-name")?.value === "A1"`, "the sheet is open");
+    const top = await J.run(`document.querySelector(".sg-scroll").getBoundingClientRect().top`);
+    // her file, brought in on home (or by an agent): onto this sheet
+    const r = await fetch(`${J.s.url}/api/artifacts/import?${new URLSearchParams({ file: "Café bank (Mira).xlsx" })}`, { method: "POST", body: bookkeeper(sent) }).then((x) => x.json());
+    assert.equal(r.id, id);
+    await J.toast(/^Mira Smit’s Excel file came back: 2 cells changed, a column put in/, "a line says so");
+    await J.until(`!document.querySelector(".sx-back-chip").hidden && document.querySelector(".sx-back-chip").textContent === "Mira Smit’s changes"`, "a button over the sheet");
+    assert.equal(await J.run(`document.querySelector(".sg-scroll").getBoundingClientRect().top`), top, "the sheet didn't move");
+    assert.equal((await cells()).C3.v, -164.2, "nothing changed by itself");
+
+    // looked at: her figure marked, her column put in
+    await J.click(`document.querySelector(".sx-back-chip")`, "her changes");
+    await J.until(`document.body.classList.contains("sx-viewing") && /Mira Smit’s Excel file/.test(document.querySelector(".sx-version").textContent)`, "shown as a version is");
+    // C3 picked, Take these cells: only it
+    await J.click(`document.querySelector(".sx-name")`, "the name box"); await J.key("meta+a"); await J.type("C3"); await J.key("Enter");
+    await J.click(`document.querySelector(".sx-take-these")`, "Take these cells");
+    await J.toast(/^Took 1 cell from Mira Smit’s file/, "said, with Undo");
+    await J.server(cells, (c) => c.C3.v === -146.2 && !c.E1 && c.D5.v === "Coffee", "her C3 only");
+    await J.key("meta+z");
+    await J.server(cells, (c) => c.C3.v === -164.2, "⌘Z: back");
+    // all of it: her column too, one Undo; the button goes
+    await J.click(`document.querySelector(".sx-back-chip")`, "her changes again");
+    await J.until(`document.body.classList.contains("sx-viewing")`, "shown");
+    await J.click(`document.querySelector(".sx-take-all")`, "Take all");
+    await J.server(cells, (c) => c.C3.v === -146.2 && c.D5.v === "Coffee beans" && c.E1?.v === "VAT code" && c.E5?.v === "L", "all of it");
+    await J.until(`document.querySelector(".sx-back-chip").hidden`, "nothing waits any more");
+    await J.key("meta+z");
+    await J.server(cells, (c) => c.C3.v === -164.2 && !c.E1, "one ⌘Z takes all of it back");
+
+    // another one left: nothing taken
+    await fetch(`${J.s.url}/api/artifacts/${id}/sheet/import?format=xlsx&name=again.xlsx`, { method: "POST", body: bookkeeper(sent) });
+    await J.until(`!document.querySelector(".sx-back-chip").hidden`, "it waits");
+    await J.click(`document.querySelector(".sx-back-chip")`, "her changes");
+    await J.click(`document.querySelector(".sx-version .sx-back-leave")`, "Leave it");
+    await J.toast(/^Left Mira Smit’s file\. Nothing in the sheet changed/, "said");
+    await J.until(`document.querySelector(".sx-back-chip").hidden && !document.body.classList.contains("sx-viewing")`, "gone");
+    assert.equal((await cells()).C3.v, -164.2);
+  });
+});

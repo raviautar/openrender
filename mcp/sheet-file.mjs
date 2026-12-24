@@ -1,6 +1,7 @@
 // OpenRender: an Excel, CSV or TSV file on this computer brought into a sheet, by the MCP tool import_sheet and by
 // `openrender import`. The server reads it (POST /api/artifacts/<id>/sheet/import); it only ever adds.
 
+import { readBack } from "../lib/xlsx-back.mjs";
 import path from "node:path";
 import { localFile } from "./local-file.mjs";
 
@@ -46,6 +47,12 @@ export async function importSheet({ call, name, path: from, sent = null, id = nu
   if (format === "xlsx" && (sheet || text)) throw new Err(`${sheet ? "sheet" : "text"} is for a CSV or TSV file: an Excel file brings its own tabs, each value as it is stored`);
   if (!id && sheet) throw new Err("sheet is a tab of the sheet that id names; leave it out for a new sheet");
   if (id && title) throw new Err("title names a new sheet; with id the file goes into that one, and organize_artifact renames it");
+  // An Excel file of a sheet here, come back: onto that sheet as the changes made in it, not a new one (lib/xlsx-back.mjs)
+  if (!id && format === "xlsx") {
+    let home = null;
+    try { home = readBack(buf).source; } catch {}
+    if (home) try { const h = await call("GET", `/api/artifacts/${enc(home)}`); if (h.type === "sheet" && !h.readOnly) id = home; } catch {}
+  }
   let a;
   if (id) {
     a = await call("GET", `/api/artifacts/${enc(id)}`);
@@ -62,6 +69,7 @@ const MOST = 40;
 const listed = (lines) => [...lines.slice(0, MOST).map((l) => `- ${l}`), ...(lines.length > MOST ? [`- and ${lines.length - MOST} more`] : [])];
 // What it did, in lines for an agent or a terminal.
 export function sheetImported(r, link, { undo = "To take it back: undo_change" } = {}) {
+  if (r.backTo) return cameBackLines(r, link);
   const tabs = r.sheets.map((s) => `${s.id} “${s.name}” ${s.used || "(empty)"}${s.hidden ? " (hidden)" : ""}`), left = (r.left || []).map((l) => `${l.what}: ${l.why}.`);
   return [
     `${r.made ? `Made the sheet "${r.title}" (${r.id}) from` : `Added to "${r.title}" (${r.id}):`} ${r.file}${r.rows ? `, ${r.rows.toLocaleString("en-US")} row${r.rows === 1 ? "" : "s"}` : ""}`,
@@ -76,5 +84,22 @@ export function sheetImported(r, link, { undo = "To take it back: undo_change" }
     ...(r.abroad ? [`Many cells stayed text that read as another country's way of writing numbers or dates (${r.abroad.slice(0, 3).map((x) => `“${x}”`).join(", ")}), and a date that did come in may have its day and month the wrong way round. Say the file's country first (edit_sheet ${JSON.stringify({ id: r.id, ops: [{ op: "book.update", locale: "nl-NL" }] })}, for a Dutch one), then bring the file in again with this id and delete the tab “${r.sheets[0].name}”.`] : []),
     ...(left.length ? ["What didn't come in as it is in the file. Tell the user:", ...listed(left)] : []),
     ...(r.made ? [] : [`${undo[0].toUpperCase()}${undo.slice(1)}.`]),
+  ].join("\n");
+}
+
+// An Excel file of this sheet, come back: what was changed in it, where each change goes in the sheet now, and the edit
+// that takes all of it, for when the user says so.
+function cameBackLines(r, link) {
+  const who = r.by || "whoever changed the file";
+  if (!r.back) return [`${r.file} is "${r.title}" (${r.id}) as it is now: nothing in its cells differs from the sheet as it was sent.${r.comments ? ` ${r.comments === 1 ? "Its comment is" : `Its ${r.comments} comments are`} on the sheet now (list_comments).` : ""}`, link].join("\n");
+  const cells = r.cells.map((c) => `${c.at} on “${c.tab}”: ${c.was} → ${c.now}`);
+  return [
+    `It came back onto "${r.title}" (${r.id}), the sheet it was sent from, as ${who}'s changes, kept beside it: nothing in the sheet changed. The user takes or leaves them on the sheet (Look at it, Take all).`,
+    link,
+    `${r.said[0].toUpperCase()}${r.said.slice(1)}, from the sheet as it was sent. Where each goes in the sheet now${r.lines ? " (after the rows and columns they put in)" : ""}:`,
+    ...listed(cells), ...(r.more ? [`- and ${r.more} more`] : []),
+    ...(r.comments ? [`${r.comments === 1 ? "A comment" : `${r.comments} comments`} by ${who}, on their cells now (list_comments).`] : []),
+    ...(r.clash?.length ? [`Changed here too since it was sent, so theirs would go over it: ${r.clash.slice(0, 8).join(", ")}${r.clash.length > 8 ? ` and ${r.clash.length - 8} more` : ""}. Ask first.`] : []),
+    r.plan ? `To take all of it as it is in the file, when the user says so: edit_sheet ${JSON.stringify({ id: r.id, ops: r.plan })}` : "Too much to hand over as one edit: the user takes it on the sheet, or take the cells above with edit_sheet.",
   ].join("\n");
 }

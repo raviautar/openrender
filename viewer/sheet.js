@@ -30,7 +30,8 @@ import { createSources } from "./sheet-source.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { compareBooks, marksFor, cellText } from "./sheet-compare.js";
+import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
+import { takeOps } from "./sheet-back.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 
 const enc = encodeURIComponent;
@@ -2254,6 +2255,7 @@ export async function startSheet(A, ctx) {
     G.engine = createEngine(G.model);
     if (!G.model.sheets[G.sid]) G.sid = G.model.book.sheets[0].id;
     document.body.classList.add("sx-viewing");
+    renderBackBar();
     const bar = stage.querySelector(".sx-version");
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -2337,6 +2339,7 @@ export async function startSheet(A, ctx) {
     grid.layout(); renderTabs(); updateBars(); mine.draw();
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     side.versionClosed?.();
+    renderBackBar();
   }
   // In an older version: the selected cells as they are in it put in today's sheet (values, formulas, formats), and
   // nothing else, in one step that one Undo takes back. Rows whose name is another now (rows put in or taken out since)
@@ -2376,6 +2379,93 @@ export async function startSheet(A, ctx) {
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
   X.putBack = putBack;
+
+  // ---------- an Excel file of this sheet, come back changed (lib/sheets.mjs cameBack)
+
+  // While one waits, a button in the bar over the sheet (whose changes: it doesn't move the sheet), and a line with
+  // Look at it when it comes in while the page is open. Looked at, it shows as a version does, their changes marked
+  // against the sheet as it went out; Take these cells, Take all (one Undo each), Leave it. Nothing in the sheet changes
+  // until he takes something.
+  let backs = [];
+  right.insertAdjacentHTML("afterbegin", `<button type="button" class="btn sx-back-chip" hidden></button>`);
+  const chip = right.querySelector(".sx-back-chip");
+  chip.addEventListener("click", () => backs[0] && showBack(backs[0].id));
+  const whose = (b) => (b?.by ? `${b.by}’s` : "An");
+  const saidOf = (b) => (b?.said ? `${b.said[0].toUpperCase()}${b.said.slice(1)}` : "");
+  async function loadBacks(evt = null) {
+    if (G.readOnly) return;
+    try { backs = await req("GET", `${base}/back`); } catch { backs = []; }
+    renderBackBar();
+    const b = evt?.back && backs.find((x) => x.id === evt.back);
+    if (b && !G.viewing) toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
+  }
+  function renderBackBar() {
+    const b = backs[0];
+    chip.hidden = !b || !!G.viewing;
+    if (!b) return;
+    chip.textContent = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
+    chip.title = `${whose(b)} Excel file came back. ${saidOf(b)}. Look at it, take it or leave it.`;
+  }
+  async function showBack(bid) {
+    let d;
+    try { d = await req("GET", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
+    if (G.editing) commitEdit();
+    if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
+    const V = G.viewing;
+    V.v = { id: bid, at: d.at }; V.list = []; V.against = "";
+    V.data = { book: d.book, sheets: d.sheets };
+    V.back = { id: bid, by: d.by, cmp: compareValues(d.base || V.liveModel, V.data) };
+    G.model = { book: d.book, sheets: d.sheets };
+    G.engine = createEngine(G.model);
+    if (!G.model.sheets[G.sid] || !V.back.cmp.tabs.some((t) => t.sid === G.sid && tabChanged(t))) G.sid = V.back.cmp.tabs.find(tabChanged)?.sid || G.model.book.sheets[0].id;
+    document.body.classList.add("sx-viewing");
+    renderBackBar();
+    const who = whose(d).replace(/^An$/, "Their"), file = `${who} file`;
+    V.cmp = { older: "As it went out", newer: file, side: "newer", other: "As it went out", tabs: new Map(V.back.cmp.tabs.map((t) => [t.sid, t])) };
+    G.versionMarks = new Map(V.back.cmp.tabs.filter((t) => t.rows).map((t) => [t.sid, marksFor(t, "newer")]));
+    const bar = stage.querySelector(".sx-version");
+    bar.hidden = false;
+    const said = `${V.back.cmp.said[0].toUpperCase()}${V.back.cmp.said.slice(1)}, from the sheet as it went out`;
+    bar.innerHTML = `<span class="sx-vwhat" title="${esc(d.file || "")}">${esc(who)} Excel file · ${esc(relTime(d.at))}</span><span class="grow"></span>${changesButton()}<button type="button" class="btn sx-take-these" title="The selected cells as they are in this file, in today's sheet">Take these cells</button><button type="button" class="btn sx-take-all">Take all</button><button type="button" class="btn sx-back-leave">Leave it</button><button type="button" class="btn sx-back">Back to current</button>`;
+    wireChanges(bar);
+    setChanges(bar, `${legend([["chg", "changed"], ["add", "put in"], ["del", "taken out"]])}<p class="vb-said">${esc(said)}</p>`);
+    bar.querySelector(".sx-back").addEventListener("click", () => { closeVersion(); renderBackBar(); });
+    bar.querySelector(".sx-take-these").addEventListener("click", () => takeBack(false));
+    bar.querySelector(".sx-take-all").addEventListener("click", () => takeBack(true));
+    bar.querySelector(".sx-back-leave").addEventListener("click", () => leaveBack(bid));
+    say(said);
+    seeRows({ sort: true });
+    grid.layout(); renderTabs(); updateBars(); mine.draw();
+    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+  }
+  async function takeBack(all) {
+    const V = G.viewing;
+    if (!V?.back) return;
+    const ranges = G.sel.ranges.map(X.clip), sid = G.sid;
+    const pick = all ? () => true : (s, r, c) => s === sid && r != null && ranges.some((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
+    const r = takeOps(V.back.cmp, V.data, V.liveModel, pick);
+    if (!r.ops.length) { toast(all ? "Nothing in this file differs from the sheet as it went out." : "None of these cells were changed in the file. Select cells marked as changed, or Take all."); return; }
+    if (r.clash.length) {
+      const ok = await confirmDialog({ title: "Take theirs over yours?", body: `${r.clash.slice(0, 3).join(", ")}${r.clash.length > 3 ? ` and ${r.clash.length - 3} more` : ""} changed here too since the file went out. Theirs goes over ${r.clash.length === 1 ? "it" : "them"}.`, confirm: "Take theirs" });
+      if (!ok || G.viewing !== V) return;
+    }
+    const { id: bid, by } = V.back;
+    closeVersion();
+    const n = (k, one, more) => (k === 1 ? `1 ${one}` : `${k} ${more}`);
+    const what = [r.cells && n(r.cells, "cell", "cells"), r.lines && n(r.lines, "row or column", "rows and columns"), r.tabs && n(r.tabs, "tab", "tabs")].filter(Boolean).join(", ");
+    if (!apply(r.ops)) { renderBackBar(); return; }
+    undoToast(`Took ${what} from ${by ? `${by}’s` : "their"} file.`);
+    // all of it taken: the file is done with (Undo takes the cells back; the file can be brought in again)
+    if (all) { try { await req("DELETE", `${base}/back/${enc(bid)}`); } catch {} await loadBacks(); } else renderBackBar();
+  }
+  async function leaveBack(bid) {
+    const b = backs.find((x) => x.id === bid) || G.viewing?.back;
+    try { await req("DELETE", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); }
+    if (G.viewing?.back?.id === bid) closeVersion();
+    await loadBacks();
+    toast(`Left ${b?.by ? `${b.by}’s` : "their"} file. Nothing in the sheet changed.`);
+  }
+  loadBacks();
 
   // ---------- the top bar's +, and the title menu
 
@@ -2418,6 +2508,8 @@ export async function startSheet(A, ctx) {
 
   return {
     onChange,
+    // an Excel file of it came back, or one was taken or left (lib/http.mjs)
+    onBack: (evt) => loadBacks(evt),
     refresh: () => refetch(true),
     history: { get canUndo() { return U.undo.length > 0; }, get canRedo() { return U.redo.length > 0; }, undo, redo },
     closePanels() { side.closePanel(); },
