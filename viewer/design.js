@@ -89,7 +89,7 @@ const S = {
   scripted: {},                 // board file -> true: it runs code of its own (its name strip gets ↻)
 };
 
-// What comments.js and artifact.js plug in: hooks.ask(keys), hooks.comment(key); and listeners for the view
+// What comments.js and artifact.js plug in: hooks.ask(keys, or the words to start with), hooks.comment(key); and listeners for the view
 // and for each render.
 export const hooks = {};
 const listeners = { view: [], render: [], frame: [], undo: [], tweaks: [] };
