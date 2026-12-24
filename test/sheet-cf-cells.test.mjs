@@ -47,3 +47,20 @@ test("to Excel as a rule on the range's first cell, and back the same", () => {
 test("a formula that can't be read is refused with its words", () => {
   assert.throws(() => book({ ...OVER, rule: { kind: "gt", value: "=B3+" } }), (e) => e instanceof SheetOpError && /the rule's value =B3\+ can't be read/.test(e.message));
 });
+
+test("a formula of one's own colours whole rows: =$C3>$B3 on A3:C6 colours every cell of the rows over budget, in the sheet, the PDF and Excel and back", () => {
+  const ROW = { op: "cf.add", range: "A3:C6", rule: { kind: "formula", value: "=$C3>$B3", fill: "#fde2e1" } };
+  const m = book(ROW);
+  assert.deepEqual(m.sheets.s1.cf[0].rule, { kind: "formula", value: "=$C3>$B3", at: "A3", fill: "#fde2e1" });
+  const e = createEngine(m), html = printPage(m, e, "s1").html;
+  const red = [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((x) => x[1]).filter((tr) => (tr.match(/background:#fde2e1/g) || []).length === 3).map((tr) => /<td[^>]*>([^<]*)</.exec(tr)[1]);
+  assert.deepEqual(red, ["Coaching", "Insurance"]);
+  // words too, as =$A3="Coaching"
+  const words = book({ ...ROW, rule: { kind: "formula", value: '=$A3="coaching"' } });
+  assert.match(printPage(words, createEngine(words), "s1").html, /<td style="background:#dcf3e4[^>]*>Coaching/);
+  const buf = xlsx(m, { value: e.value, engine: e, left: [] });
+  checkPackage(buf);
+  const back = readXlsx(buf), f = back.sheets[back.book.sheets[0].id].cf[0];
+  assert.deepEqual([f.range, f.rule.kind, f.rule.value, f.rule.at, f.rule.fill], ["A3:C6", "formula", "=$C3>$B3", "A3", "#fde2e1"]);
+  assert.throws(() => book({ ...ROW, rule: { kind: "formula", value: "No" } }), (e) => e instanceof SheetOpError && /=\$G3="No"/.test(e.message));
+});

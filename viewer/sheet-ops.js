@@ -24,7 +24,8 @@
 //                             fills from a web address or a file, its first row the columns' names; read again on asking
 //                             (lib/sheets.mjs pull()), never by itself
 //   a conditional format      {id, range, rule: {kind: "scale", min?, max?} | {kind: "gt"|"lt"|"between"|"contains"|"eq",
-//                             value, value2?, fill?, color?}}
+//                             value, value2?, fill?, color?} | {kind: "formula", value: "=$G2=\"No\"", at, fill?, color?}}
+//                             (formula: a cell is coloured where its formula, written for the cell at, is true there)
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
 //   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
@@ -63,6 +64,9 @@
 //                                                  lines touch, or with neither every one
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
+//   sheet.print {sheet, landscape?: true | false | null, fit?: "page" | "width" | null}   how its PDF and print go (null: as
+//                                       fits best): on its side or upright, on one page or as wide as the page; kept as
+//                                       the sheet's entry's print: {side?, fit?}, and in Excel's page setup
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
 //   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
@@ -153,6 +157,8 @@ export function ruleHolds(rule, v, r, c, { evalAt, text }) {
   if (rule.kind === "between") { const a = n("value"), b = n("value2"); return typeof v === "number" && v >= Math.min(a, b) && v <= Math.max(a, b); }
   if (rule.kind === "eq") { const x = ruleBound(rule, "value", r, c, evalAt); return typeof v === "number" ? v === n("value") : String(v ?? "").toLowerCase() === String(typeof x === "object" ? "" : x ?? "").toLowerCase(); }
   if (rule.kind === "contains") return v != null && String(text()).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
+  // a formula of one's own, as in Sheets and Excel: true (or a number not 0) where it colours; =$G2="No" a whole row
+  if (rule.kind === "formula") { const x = ruleBound(rule, "value", r, c, evalAt); return x === true || (typeof x === "number" && x !== 0); }
   return false;
 }
 // A rule with a formula after rows or columns of its sheet (name) were put in, taken out or moved: the formula and its
@@ -188,13 +194,20 @@ const isName = (n) => /^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) && n !== "__proto
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
 export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [], groups: [], views: [], sources: [] }; }
 
+// A tab's print settings, {side?: landscape | portrait, fit?: page | width}, or null.
+export function printOf(p) {
+  if (!p || typeof p !== "object") return null;
+  const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
+  return Object.keys(out).length ? out : null;
+}
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}) });
+    const pr = printOf(s.print);
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
   if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
@@ -2041,6 +2054,17 @@ const OPS = {
     R.book();
     if (op.hidden === false) delete s.hidden; else s.hidden = true;
   },
+  "sheet.print"(model, op, R) {
+    const s = sheetOf(model, op.sheet);
+    if (op.landscape != null && typeof op.landscape !== "boolean") fail("landscape is true (on its side), false (upright) or null (as fits best)");
+    if (op.fit != null && !["page", "width"].includes(op.fit)) fail("fit is page (all on one page), width (as wide as the page, over more pages) or null (as fits best)");
+    R.book();
+    const pr = { ...(s.print || {}) };
+    if (op.landscape !== undefined) { if (op.landscape == null) delete pr.side; else pr.side = op.landscape ? "landscape" : "portrait"; }
+    if (op.fit !== undefined) { if (op.fit == null) delete pr.fit; else pr.fit = op.fit; }
+    if (Object.keys(pr).length) s.print = pr; else delete s.print;
+    return { sheet: s.id, print: s.print || null };
+  },
   "sheet.protect"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     R.book();
@@ -2356,8 +2380,9 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
     const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
     if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
@@ -2541,7 +2566,7 @@ const OPS = {
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);
     const at = prev >= 0 ? prev + 1 : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     model.sheets[id] = normalizeSheet(clone(op.data));
-    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}) });
+    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name: model.book.sheets[at].name };

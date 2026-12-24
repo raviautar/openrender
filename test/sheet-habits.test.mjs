@@ -471,3 +471,26 @@ test("a cell gone to near the bottom is scrolled up clear of the format toolbar 
   assert.ok(bottom <= 150, `A6 ends at ${bottom}, under the toolbar at 150`);
   await p.stop();
 });
+
+test("Conditional formatting: Custom formula… with =$B2=\"No\" over A2:C4 colours the whole row of each guest who hasn't paid", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Name", "Paid", "Notes"], ["Ana", "Yes", ""], ["Ben", "No", "late"], ["Cleo", "no", ""]] }]);
+  try {
+    X().setSel(1, 0); X().setSel(3, 2, { extend: true });
+    click(X().grid.scroller, "contextmenu", { clientX: HW + 40, clientY: HH + 23 + 10 });
+    await sleep(10);
+    const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
+    const press = (el) => el.dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    press(item("Conditional formatting")); await sleep(10);
+    press(item("Custom formula…")); await sleep(10);
+    const d = document.querySelector("dialog.sx-cf");
+    assert.match(d.textContent, /Write it for A2: =\$C2="No" colours each row whose C says No/);
+    d.querySelector(".v1").value = '$B2="No"';
+    press(d.querySelector('[value="yes"]'));
+    await sleep(10);
+    const [f] = X().G.sheet().cf;
+    assert.deepEqual([f.range, f.rule.kind, f.rule.value, f.rule.at], ["A2:C4", "formula", '=$B2="No"', "A2"]);
+    const { ruleHolds } = await import("../viewer/sheet-ops.js");
+    const holds = (r, c) => ruleHolds(f.rule, null, r, c, { evalAt: (t, rr, cc) => X().G.engine.evalText(t, X().G.sid, rr, cc), text: () => "" });
+    assert.deepEqual([[1, 0], [1, 2], [2, 0], [2, 2], [3, 1]].map(([r, c]) => holds(r, c)), [false, false, true, true, true]);
+  } finally { await p.stop(); }
+});

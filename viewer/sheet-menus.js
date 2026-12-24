@@ -1061,13 +1061,13 @@ export function createMenus(X) {
     const rule = (kind, label, two = false) => ({ label, onSelect: () => cfRule(kind, label, two) });
     return [
       { label: "Colour scale", iconHtml: si("scale"), onSelect: () => apply([{ op: "cf.add", range: rangeText(g), rule: { kind: "scale" } }]) },
-      rule("eq", "Is equal to…"), rule("gt", "Is greater than…"), rule("lt", "Is less than…"), rule("between", "Is between…", true), rule("contains", "Text contains…"),
+      rule("eq", "Is equal to…"), rule("gt", "Is greater than…"), rule("lt", "Is less than…"), rule("between", "Is between…", true), rule("contains", "Text contains…"), rule("formula", "Custom formula…"),
       ...(here.length ? ["-", ...here.map((f) => ({ label: `Remove: ${describeRule(f)}`, icon: "x", onSelect: () => apply([{ op: "cf.remove", id: f.id }]) }))] : []),
     ];
   }
   function describeRule(f) {
     const r = f.rule;
-    return `${f.range} ${r.kind === "scale" ? "colour scale" : r.kind === "between" ? `between ${r.value} and ${r.value2}` : r.kind === "contains" ? `contains “${r.value}”` : r.kind === "eq" && typeof r.value === "string" && !r.value.startsWith("=") ? `is “${r.value}”` : `${r.kind === "gt" ? ">" : r.kind === "lt" ? "<" : "="} ${r.value}`}`;
+    return `${f.range} ${r.kind === "scale" ? "colour scale" : r.kind === "between" ? `between ${r.value} and ${r.value2}` : r.kind === "contains" ? `contains “${r.value}”` : r.kind === "formula" ? `where ${r.value}` : r.kind === "eq" && typeof r.value === "string" && !r.value.startsWith("=") ? `is “${r.value}”` : `${r.kind === "gt" ? ">" : r.kind === "lt" ? "<" : "="} ${r.value}`}`;
   }
   function cfRule(kind, label, two) {
     const g = X.clip(sel());
@@ -1077,8 +1077,12 @@ export function createMenus(X) {
     let fill = ruleLook({ kind }).fill;
     // a cell to compare with, as =B3: written for the first cell, so each cell compares with its own row's
     const cell = kind === "contains" ? null : `=${colName(Math.max(0, g.c1 - 1))}${g.r1 + 1}`;
-    d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>Cells in ${esc(rangeText(g))} get a fill when they match.${cell ? ` To compare each with a cell of its own row, type ${esc(cell)} for ${esc(addr(g.r1, g.c1))}.` : ""}</p>
-      <div class="sx-cfrow"><input class="v1" aria-label="Value" placeholder="${kind === "contains" ? "Text" : kind === "eq" ? `Text, a number or ${esc(cell)}` : `Number or ${esc(cell)}`}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
+    // a formula of one's own, as in Sheets: written for the first cell; a $ before the column keeps it for the whole row
+    const own = `=$${colName(g.c2)}${g.r1 + 1}="No"`;
+    const said = kind === "formula" ? `Cells in ${esc(rangeText(g))} get a fill where the formula is true. Write it for ${esc(addr(g.r1, g.c1))}: ${esc(own)} colours each row whose ${esc(colName(g.c2))} says No.`
+      : `Cells in ${esc(rangeText(g))} get a fill when they match.${cell ? ` To compare each with a cell of its own row, type ${esc(cell)} for ${esc(addr(g.r1, g.c1))}.` : ""}`;
+    d.innerHTML = `<h2>${esc(label.replace("…", ""))}</h2><p>${said}</p>
+      <div class="sx-cfrow"><input class="v1" aria-label="${kind === "formula" ? "Formula" : "Value"}" placeholder="${kind === "formula" ? esc(own) : kind === "contains" ? "Text" : kind === "eq" ? `Text, a number or ${esc(cell)}` : `Number or ${esc(cell)}`}">${two ? `<span>and</span><input class="v2" aria-label="And" placeholder="Number">` : ""}</div>
       <div class="menu-head">Fill</div><div class="cc-grid sx-cc">${PALETTE.map(([n, , bg]) => `<button type="button" class="cc${bg === fill ? " on" : ""}" data-c="${bg}" aria-label="${n}"><span style="background:${bg}"></span></button>`).join("")}</div>
       <div class="actions"><button type="button" class="btn" value="no">Cancel</button><button type="button" class="btn primary" value="yes">Add rule</button></div>`;
     document.body.append(d);
@@ -1090,7 +1094,7 @@ export function createMenus(X) {
       d.close();
       if (b.value !== "yes" || v1 === "" || !still()) return;
       // equal to: a number as a number, other words as they are (Yes, No; any case)
-      const num = (s) => (kind === "contains" || s.trim().startsWith("=") || (kind === "eq" && (s.trim() === "" || !Number.isFinite(Number(s)))) ? s.trim() : Number(s));
+      const num = (s) => kind === "formula" ? (s.trim().startsWith("=") ? s.trim() : `=${s.trim()}`) : (kind === "contains" || s.trim().startsWith("=") || (kind === "eq" && (s.trim() === "" || !Number.isFinite(Number(s)))) ? s.trim() : Number(s));
       apply([{ op: "cf.add", range: rangeText(g), rule: { kind, value: num(v1), ...(two ? { value2: num(v2) } : {}), fill } }]);
     });
     d.addEventListener("close", () => { d.remove(); X.focusSink(); });
