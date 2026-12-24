@@ -1606,6 +1606,13 @@
     const files = (e) => !e.defaultPrevented && Array.from((e.dataTransfer && e.dataTransfer.types) || []).indexOf("Files") >= 0;
     window.addEventListener("dragover", (e) => { if (files(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
     window.addEventListener("drop", (e) => { if (!files(e)) return; e.preventDefault(); post({ t: "drop", files: Array.from(e.dataTransfer.files) }); });
+    // A link dragged in from another page: not opened (in a new tab, over the dashboard); the app page says to paste it.
+    let dragHere = false;
+    document.addEventListener("dragstart", () => { dragHere = true; }, true);
+    document.addEventListener("dragend", () => { dragHere = false; }, true);
+    const link = (e) => { const t = Array.from((e.dataTransfer && e.dataTransfer.types) || []); return !e.defaultPrevented && !dragHere && t.indexOf("text/uri-list") >= 0 && t.indexOf("Files") < 0; };
+    window.addEventListener("dragover", (e) => { if (link(e)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } });
+    window.addEventListener("drop", (e) => { if (!link(e)) return; e.preventDefault(); post({ t: "link-drop" }); });
   }
   document.addEventListener("input", (e) => { const ed = e.target.closest && e.target.closest(".oa-edit"); if (ed && mode === "pencil") { queueSave(ed); placeSel(); } });
   document.addEventListener("keydown", (e) => {

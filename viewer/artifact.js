@@ -5,6 +5,7 @@
 import { importItems } from "./design-files.js";
 import { systemItem, defaultItem, readDefaults } from "./ds-choose.js";
 import { initBroken } from "./broken.js";
+import { guardLinkDrops } from "./link-drop.js";
 import { api, takePrefetch, onEvents, icon, typeMark, esc, decoded, openMenu, confirmDialog, toast, TYPES, oneOf, openNewMenu, alsoNew, leaveOut, relTime, noteChanged, SHOWN_VERSION, touchOnly } from "./ui.js";
 import { createThreads, statusOf } from "./threads.js";
 import { initChat } from "./chat.js";
@@ -674,6 +675,9 @@ window.addEventListener("keydown", (e) => {
   e.preventDefault();
   openShortcuts(A.type, { readOnly: A.readOnly });
 });
+
+// A link dragged in from another page and let go where nothing takes it: not opened over the render; one line says what to do.
+guardLinkDrops((t) => toast(t, { ms: 8000 }));
 
 // ⌘S where the page's own keys didn't take it (the Code editor saves on it): what is made here is saved as it is made,
 // so it isn't Chrome's "Save page as", a copy of the app's page that isn't the render; one line says so.
