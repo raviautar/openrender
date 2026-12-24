@@ -780,10 +780,17 @@ export function toast(text, { error = false, ms = 2600, action = null } = {}) {
     b.textContent = action.label;
     b.addEventListener("click", () => { t.remove(); action.onClick(); });
     t.append(b);
-    ms = Math.max(ms, 5000);
+    // (On a phone the thumb has further to go.)
+    ms = Math.max(ms, touchOnly() ? 8000 : 5000);
   }
   box.append(t);
-  setTimeout(() => t.remove(), ms);
+  let timer = setTimeout(() => t.remove(), ms), started = Date.now(), held = false;
+  // One that can be acted on stays while the pointer or a finger is on its button, and a moment after.
+  const act = t.querySelector(".toast-action");
+  if (act) {
+    act.addEventListener("pointerenter", () => { if (held) return; held = true; clearTimeout(timer); ms -= Date.now() - started; });
+    act.addEventListener("pointerleave", () => { if (!held) return; held = false; started = Date.now(); ms = Math.max(ms, 2500); timer = setTimeout(() => t.remove(), ms); });
+  }
   return t;
 }
 

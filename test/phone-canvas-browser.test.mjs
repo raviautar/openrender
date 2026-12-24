@@ -125,7 +125,7 @@ test("a phone: an artboard moves by holding its name, then dragging; a swipe pan
 });
 
 test("a phone: a whiteboard's section moves by holding its title, then dragging; a quick drag pans", { skip, timeout: 180000 }, async () => {
-  await phone(test, async ({ s, b, S, run, touch, drag, rect, wait, call }) => {
+  await phone(test, async ({ s, b, S, run, touch, tap, drag, rect, wait, call }) => {
     const wb = await call("/api/artifacts", { type: "whiteboard", title: "Phone sections" });
     await call(`/api/artifacts/${wb.id}/board/ops`, { ops: [
       { op: "item.add", id: "s", item: { kind: "section", x: 0, y: 0, w: 300, h: 300, title: "Now" } },
@@ -152,6 +152,12 @@ test("a phone: a whiteboard's section moves by holding its title, then dragging;
     assert.ok(Math.abs(s1[0] - 80) <= 4 && Math.abs(s1[1] - 40) <= 4, `the section moved by the drag (${s1})`);
     assert.ok(Math.abs(n1[0] - 140) <= 4 && Math.abs(n1[1] - 120) <= 4, `with the sticky in it (${n1})`);
     assert.equal(await run(`!!document.querySelector(".lifting")`), false, "and is put down");
+    // A finger's move says so, with Undo near the thumb.
+    assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`), /Moved the section\s*Undo/, "the move says so, with Undo");
+    await tap(await run(`(() => { const r = document.querySelector(".toast .toast-action").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    let back = null;
+    for (let i = 0; i < 40; i++) { back = await at("s"); if (back[0] === 0) break; await wait(100); }
+    assert.deepEqual(back, [0, 0], "Undo puts it back");
   });
 });
 

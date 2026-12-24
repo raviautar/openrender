@@ -566,9 +566,10 @@ export function initBoardEdit(D) {
         if (moved && ops.length) {
           const p = D.toWorld(ev.clientX, ev.clientY), gather = gatherOps(ids, p);
           // (gathered: their places in the section, in place of where the move took them)
-          if (gather) D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" });
-          else D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
+          const done = gather ? D.commit(ops.filter((o) => !gather.some((g) => g.id === o.id)).concat(gather), { label: "Move into section" })
+            : D.commit(ops.concat(membershipOps(ids, S.shown)), { label: "Move" });
           if (ids.some((id) => item(id)?.kind === "section")) nameMoved();
+          if (done && ev.pointerType === "touch") sayDone(`Moved ${whatOf(clicked)}`);
         } else if (!moved && ref && !ev.shiftKey) { setSel([]); D.openPage(ref); }
         else if (wasSelected && !ev.shiftKey && E.sel.size > clicked.length) setSel(clicked);
         // A finger's tap on the one selected sticky, shape or text types in it (a phone has no double-click). Here,
@@ -1550,8 +1551,20 @@ export function initBoardEdit(D) {
     const ops = conns.map((k) => ({ op: "item.remove", id: k }));
     // Connectors that hang on deleted items go with them: leave them out of the list.
     for (const k of rest) ops.push({ op: "item.remove", id: k });
-    if (D.commit(dedupeRemoves(ops), { label: "Delete" })) setSel(ids.filter(isLocked));
+    if (D.commit(dedupeRemoves(ops), { label: "Delete" })) {
+      setSel(ids.filter(isLocked));
+      if (lastPointer === "touch") sayDone(`Deleted ${whatOf(gone)}`);
+    }
   }
+  // A finger's move or delete says so, with Undo: on a phone Undo is otherwise far from the thumb (the ··· menu).
+  let said = null;
+  function sayDone(text) {
+    said?.remove();
+    said = toast(text, { action: { label: "Undo", onClick: () => D.undo() } });
+  }
+  const KIND_WORD = { sticky: "the sticky", section: "the section", text: "the text", shape: "the shape", connector: "the arrow", table: "the table", image: "the picture", sticker: "the sticker", card: "the page card" };
+  // ids -> "the sticky", "3 items"
+  const whatOf = (ids) => (ids.length === 1 ? KIND_WORD[item(ids[0])?.kind] || "it" : `${ids.length} items`);
   function dedupeRemoves(ops) {
     const b = clone(S.data);
     const out = [];
