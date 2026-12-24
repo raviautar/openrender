@@ -13,6 +13,7 @@
 import { icon, esc, toast, openMenu, menuOpen, store, addToolsToggle, shownBottom, barLeft, onPanels } from "./ui.js";
 import { randomId, FILLS, INKS, SHAPES, TURNS, ordered, STICKY_SIZE, PAGECARD, pasteOps, pastedWords, TABLE_COL, TABLE_ROW, TABLE_MAX, FIELDS } from "./board-ops.js";
 import { keepAside } from "./design-files.js";
+import { distributeMoves } from "./board-edits.js";
 import { nearestSide, sidePoint, sectionAt, union, contains, defaultSize, titleRoom } from "./board-geom.js";
 import { drawItem, shapeIcon, TEXT_SIZES, PEN, SHAPE_LABELS, fillOf, inkOf, svgEl, fitText } from "./wb-draw.js";
 import { searchStickers, stickerSvg, stickerLabel } from "./stickers.js";
@@ -1298,7 +1299,7 @@ export function initBoardEdit(D) {
       if (fillable.length) parts.push(B("fill", `<span class="swatch" style="background:${esc(fillOf(fillable[0].fill, fillable[0].kind === "shape" ? FILLS.grey : FILLS.yellow))}"></span>`, "Colour", ' aria-haspopup="menu"'));
       const grouped = ids.every((k) => item(k).group && item(k).group === one.group);
       parts.push(B(grouped ? "ungroup" : "group", icon(grouped ? "ungroup" : "group", 16), grouped ? `Ungroup  ${K("⇧⌘G")}` : `Group  ${K("⌘G")}`));
-      parts.push(B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
+      parts.push(B("align", icon("alignObjLeft", 16), "Line up", ' aria-haspopup="menu"'), B("tidy", icon("tidy", 16), "Tidy up"), B("wrap", icon("hash", 16), `Put in a section  ${K("⌥⌘G")}`), SEP, lockBtn, B("delete", icon("trash", 16), `Delete  ${K("⌫")}`), moreBtn);
     } else {
       const k = one.kind;
       if (k === "shape") parts.push(`<button type="button" class="text-btn wb-kind-btn" data-b="shapekind" aria-haspopup="menu" aria-label="Shape" data-tip="Shape">${shapeIcon(one.shape, 16)}${icon("down", 12)}</button>`);
@@ -1410,6 +1411,20 @@ export function initBoardEdit(D) {
       case "group": group(); break;
       case "ungroup": ungroup(); break;
       case "tidy": tidy(); break;
+      case "align": {
+        const n = lineUnits().length;
+        pop(anchor, (el) => {
+          el.classList.add("list");
+          for (const [which, ic, name, key] of LINE_UPS) el.append(popItem(`${icon(ic, 16)}<span>${name}</span><span class="num">${K(key)}</span>`, false, () => lineUp(which)));
+          el.append(document.createElement("hr"));
+          for (const [axis, name, key] of SPREADS) {
+            const it = popItem(`${icon(axis === "x" ? "row" : "column", 16)}<span>${name}</span><span class="num">${K(key)}</span>`, false, () => spread(axis));
+            if (n < 3) { it.disabled = true; it.title = "Select three or more to space them out"; }
+            el.append(it);
+          }
+        });
+        break;
+      }
       case "wrap": wrapInSection(); break;
       case "bold": case "italic": case "underline": setAll({ [what]: it[what] ? null : true }, cap(what)); break;
       case "dash": setAll({ dash: it.dash ? null : true }, "Dashed"); break;
@@ -1722,6 +1737,51 @@ export function initBoardEdit(D) {
     if (D.commit(ops, { label: "Put in a section" })) { setSel([id]); startEdit(id); }
   }
 
+  // Line up and space out evenly, as in a design (and FigJam, Miro): what is picked moves, a group as one, a section
+  // with what is in it, the stickers on a thing with it; connectors and locked things stay.
+  const LINE_UPS = [["left", "alignObjLeft", "Align left", "⌥A"], ["center", "alignObjCenter", "Align centres", "⌥H"], ["right", "alignObjRight", "Align right", "⌥D"],
+    ["top", "alignObjTop", "Align top", "⌥W"], ["middle", "alignObjMiddle", "Align middles", "⌥V"], ["bottom", "alignObjBottom", "Align bottom", "⌥S"]];
+  const SPREADS = [["x", "Space out across", "⇧⌥H"], ["y", "Space out down", "⇧⌥V"]];
+  function lineUnits() {
+    const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
+    const ids = [...E.sel].filter((k) => item(k) && item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
+    const by = new Map();
+    for (const k of ids) { const g = item(k).group || k; if (!by.has(g)) by.set(g, []); by.get(g).push(k); }
+    let units = [...by.values()];
+    if (units.length < 2) units = ids.map((k) => [k]);
+    return units.map((keys) => ({ keys, b: union(keys.map(boxOf).filter(Boolean)) })).filter((u) => u.b);
+  }
+  function lineUp(which) {
+    if (D.readOnly) return;
+    const units = lineUnits();
+    if (units.length < 2) { toast(E.sel.size < 2 ? "Select two or more to line them up" : "Locked ones stay where they are"); return; }
+    const u = union(units.map((x) => x.b)), ops = [], moved = [];
+    for (const { keys, b } of units) {
+      let dx = 0, dy = 0;
+      if (which === "left") dx = u.x - b.x;
+      if (which === "center") dx = u.x + u.w / 2 - (b.x + b.w / 2);
+      if (which === "right") dx = u.x + u.w - (b.x + b.w);
+      if (which === "top") dy = u.y - b.y;
+      if (which === "middle") dy = u.y + u.h / 2 - (b.y + b.h / 2);
+      if (which === "bottom") dy = u.y + u.h - (b.y + b.h);
+      if (Math.round(dx) || Math.round(dy)) { const ks = withRiders(withChildren(keys)); moved.push(...ks); ops.push(...moveOps(ks, round(dx), round(dy))); }
+    }
+    commitMoves(moved, ops, "Align");
+  }
+  function spread(axis) {
+    if (D.readOnly) return;
+    const units = lineUnits();
+    if (units.length < 3) { toast("Select three or more to space them out"); return; }
+    const ops = [], moved = [];
+    for (const { k, d } of distributeMoves(units.map((x, i) => ({ k: i, b: x.b })), axis)) {
+      if (!Math.round(d)) continue;
+      const ks = withRiders(withChildren(units[k].keys));
+      moved.push(...ks);
+      ops.push(...moveOps(ks, axis === "x" ? round(d) : 0, axis === "y" ? round(d) : 0));
+    }
+    commitMoves(moved, ops, "Space out");
+  }
+
   function tidy() {
     const riding = stickersOn(S.data, S.pageId, D.boxFor(S.data));
     const ids = [...E.sel].filter((k) => item(k).kind !== "connector" && !isLocked(k) && !(item(k).parent && E.sel.has(item(k).parent)) && !(riding.has(k) && E.sel.has(riding.get(k))));
@@ -2024,6 +2084,8 @@ export function initBoardEdit(D) {
       { label: "Bring to front", icon: "bringFront", onSelect: () => reorder(true) },
       { label: "Send to back", icon: "sendBack", onSelect: () => reorder(false) },
       { label: "Tidy up", icon: "tidy", disabled: ids.length < 2, onSelect: tidy },
+      ...(ids.length > 1 ? [{ label: "Align left", icon: "alignObjLeft", hint: K("⌥A"), onSelect: () => lineUp("left") }, { label: "Align top", icon: "alignObjTop", hint: K("⌥W"), onSelect: () => lineUp("top") },
+        { label: "Space out across", icon: "row", hint: K("⇧⌥H"), disabled: ids.length < 3, onSelect: () => spread("x") }] : []),
       { label: "Put in a section", icon: "hash", hint: K("⌥⌘G"), disabled: !wrappable().length, onSelect: wrapInSection },
       { label: "Connect to…", icon: "connector", disabled: !ids.some((k) => joinable(item(k))), onSelect: connectTo },
       ...turnItem(ids, locked),
@@ -2072,6 +2134,9 @@ export function initBoardEdit(D) {
     if (is.has("group") || is.has("ungroup")) { e.preventDefault(); if (is.has("ungroup")) ungroup(); else group(); return; }
     if (is.has("copyLink")) { e.preventDefault(); if (E.sel.size === 1) copyLink([...E.sel][0]); return; }
     if (is.has("lock")) { e.preventDefault(); toggleLock(); return; }
+    const line = ["Left", "Center", "Right", "Top", "Middle", "Bottom"].find((w) => is.has("align" + w));
+    if (line && E.sel.size) { e.preventDefault(); lineUp(line.toLowerCase()); return; }
+    if ((is.has("spaceAcross") || is.has("spaceDown")) && E.sel.size) { e.preventDefault(); spread(is.has("spaceAcross") ? "x" : "y"); return; }
     if (E.sel.size && !D.readOnly && ["front", "back", "forward", "backward"].some((k) => is.has(k))) {
       e.preventDefault();
       if (is.has("front") || is.has("back")) reorder(is.has("front")); else reorderStep(is.has("forward") ? 1 : -1);
