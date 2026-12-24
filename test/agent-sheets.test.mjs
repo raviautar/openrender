@@ -127,7 +127,7 @@ test("edit_sheet names the sheet, shows a small write and lists the cells that s
   assert.match(r.shows["“Plan” A2:B4"].join("\n"), /3 \| Loan  \| #NAME\?/);
   assert.match(r.changed_sheets[0], /^“Plan” \(s1\)$/);
   // what showed an error before isn't news, not even where rows moved it or a sort took it
-  const quiet = await edit(id, { op: "cells.set", sheet: "Plan", at: "D9", values: [["x"]] }, { op: "rows.insert", sheet: "Plan", at: 1 }, { op: "sort", sheet: "Plan", range: "A2:B5", by: [{ col: "A", desc: true }] });
+  const quiet = await edit(id, { op: "cells.set", sheet: "Plan", at: "D9", values: [["x"]] }, { op: "rows.insert", sheet: "Plan", at: 1 }, { op: "sort", sheet: "Plan", range: "A4:B5", header: false, by: [{ col: "A", desc: true }] });      // (A2:B5 would change “Sum up” B1: refused, ops beside it or not)
   assert.equal(quiet.now_show_an_error, undefined);
   assert.equal(quiet.shows, undefined);
   // a few with their formula, the rest counted
@@ -420,7 +420,8 @@ test("a date worked out from a date looks like it", () => {
     { op: "cells.set", at: "B1", values: [["=A1"], ["=EDATE(A1,1)"], ["=EDATE(B2,1)"], ["=EOMONTH(A1,0)"], ["=A1+7"], ["=DATE(YEAR(A1),MONTH(A1)+1,1)"], ["=A1-A1"], ["=EDATE(\"2027-04-01\",1)"]] });
   assert.deepEqual([1, 2, 3, 4, 5, 6].map((i) => shown(m, `B${i}`)), ["2027-04-01", "2027-05-01", "2027-06-01", "2027-04-30", "2027-04-08", "2027-05-01"]);
   assert.equal(shown(m, "B7"), "0");
-  assert.equal(shown(m, "B8"), "01/05/2027");
+  // from a text, with no date to look like: as the book's dates look (yyyy-mm-dd here), not as en-GB writes one
+  assert.equal(shown(m, "B8"), "2027-05-01");
 });
 
 test("a legend writes a long name whole when there is room for it", () => {

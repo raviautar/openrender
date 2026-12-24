@@ -1684,7 +1684,7 @@
       if (ab && t.id === shownArea) { const o = document.createElement("div"); o.className = "oa-ui oa-area kept"; Object.assign(o.style, { position: "absolute", left: ab.left + "px", top: ab.top + "px", width: ab.width + "px", height: ab.height + "px" }); document.body.append(o); }
       const pin = document.createElement("button");
       pin.type = "button";
-      pin.className = "oa-ui oa-pin" + (t.agent ? " agent" : "");
+      pin.className = "oa-ui oa-pin" + (t.asks ? " agent asks" : t.agent ? " agent" : "");
       pin.title = t.label || "Comment";
       pin.setAttribute("aria-label", t.label || "Comment");
       pin.innerHTML = svgI("comment");

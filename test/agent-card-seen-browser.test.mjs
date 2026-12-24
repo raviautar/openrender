@@ -25,6 +25,7 @@ test("the agent's card: in the top bar over a place the page was opened at, gone
     for (const phone of [true, false]) {
       const [w, h] = phone ? [390, 844] : [1440, 900];
       const d = await post("/api/artifacts", { type: "design", title: "Bike share" });
+      await post(`/api/artifacts/${d.id}/opened`, {});      // (read before: a first read gets no card, see below)
       await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "s13-end-ride.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "13 End ride" }, html: page("#cf222e", "#fff") }] });
       await wait(1100);
       await post(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Walker", ops: [{ op: "board.html", file: "s13-end-ride.dc.html", html: page("#eaeef2", "#24292f") }] });
@@ -80,6 +81,7 @@ test("What changed: Undo on one row takes back that part only, and the list stay
   const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
   try {
     const d = await post("/api/artifacts", { type: "design", title: "Bike share" });
+    await post(`/api/artifacts/${d.id}/opened`, {});      // (read before: a first read gets no card)
     await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [
       { op: "board.add", file: "s13-end-ride.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "13 End ride" }, html: page("#cf222e", "#fff") },
       { op: "note.add", id: "n1", note: { x: 0, y: 900, text: "Ends the ride", fill: "yellow" } },
@@ -107,5 +109,33 @@ test("What changed: Undo on one row takes back that part only, and the list stay
     assert.match(html, /#cf222e/, "the board is as it was");
     const canvas = (await (await fetch(`${s.url}/api/artifacts/${d.id}/canvas`)).json()).canvas;
     assert.equal(canvas.notes.n1.text, "Ends the ride, with the price", "the note keeps the agent's words");
+  } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
+});
+
+test("a render nobody had opened yet: what the agent wrote before is how it came, no card now or on the next open; What changed lists it; what it writes while open has its card", { skip, timeout: 150000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-card-first-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+  try {
+    const d = await post("/api/artifacts", { type: "design", title: "Made while away" });
+    await post(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "s13-end-ride.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "13 End ride" }, html: page("#cf222e", "#fff") }] });
+    await wait(1100);
+    await post(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Walker", ops: [{ op: "board.html", file: "s13-end-ride.dc.html", html: page("#eaeef2", "#24292f") }] });
+    await wait(6500);
+    const { sessionId: S } = await b.page(1440, 900);
+    const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
+    await b.load(S, `${s.url}/a/${d.id}`, { settle: 2500 });
+    assert.equal(await run(`!document.querySelector(".al-card").hidden || !!document.querySelector(".al-chip:not([hidden])")`), false, "the first read: no card, no line in the bar");
+    await b.load(S, `${s.url}/a/${d.id}`, { settle: 2500 });
+    assert.equal(await run(`!document.querySelector(".al-card").hidden`), false, "nor on the next open");
+    const list = await (await fetch(`${s.url}/api/artifacts/${d.id}/agent`)).json();
+    assert.equal(list.changes.filter((c) => c.agent?.kind === "agent").length, 1, "What changed still has it");
+    // while the page is open the agent writes again: that one has its card
+    await post(`/api/artifacts/${d.id}/canvas/ops`, { as: "agent", name: "Walker", ops: [{ op: "board.html", file: "s13-end-ride.dc.html", html: page("#2da44e", "#fff") }] });
+    let shown = false;
+    for (let i = 0; i < 120 && !shown; i++) { await wait(100); shown = await run(`!document.querySelector(".al-card").hidden`); }
+    assert.ok(shown, "a change made with the page open has its card");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });

@@ -11,7 +11,7 @@
 import { icon, esc, decoded, toast, say, openDialogOrMenu, openMenu, relTime, confirmDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import { preparePage, sourceRight, plainError } from "./dash-html.js";
 import { lookCss, BASE_CSS, FONT_LINK, LOOKS, DEFAULT_LOOK, CHART_PALETTES, PAGE_COLORS, FONTS, TEXT_SIZES, resolveLook, lookName } from "./dash-looks.js";
-import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { K, pressed } from "./keys.js";
 import { attachRuntime } from "./render-host.js";
 import { webHref } from "./links.js";
@@ -1010,7 +1010,7 @@ export async function startDash(A, ctx = {}) {
     if (into) card.focus();
   }
   function sendPins() {
-    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && (t.anchor.el !== "page" || t.anchor.area)).map((t) => ({ id: t.id, el: t.anchor.el, ...(t.anchor.area ? { area: t.anchor.area } : {}), agent: t.messages.at(-1)?.author?.kind === "agent", label: `Comment by ${shown(t.messages[0]?.author)?.name || "someone"} on ${quoteOf(t.anchor)}: ${(t.messages[0]?.text || "").replace(/\s+/g, " ").slice(0, 80)}` }));
+    const list = S.pinsHidden || S.embed || bare ? [] : dashThreads().filter((t) => !t.resolved && (t.anchor.el !== "page" || t.anchor.area)).map((t) => ({ id: t.id, el: t.anchor.el, ...(t.anchor.area ? { area: t.anchor.area } : {}), agent: statusOf(t) === "answered", asks: statusOf(t) === "asks", label: `${statusOf(t) === "asks" ? "The agent asks you. " : ""}Comment by ${shown(t.messages[0]?.author)?.name || "someone"} on ${quoteOf(t.anchor)}: ${(t.messages[0]?.text || "").replace(/\s+/g, " ").slice(0, 80)}` }));
     post(S.frame, { t: "threads", list });
   }
   threads?.subscribe(() => { sendPins(); if (cardFor?.thread && !card.contains(document.activeElement) && !cardWords()) renderCard(); refreshPanel("comments"); });

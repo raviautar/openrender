@@ -16,7 +16,7 @@
 // }
 
 import { icon, esc, decoded, toast, openMenu, confirmDialog, menuButton, touchOnly, keyboardUp, shownBottom, shownTop } from "./ui.js";
-import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf, asksQuestion } from "./threads.js";
 import { pressed } from "./keys.js";
 import { draftStore } from "./comment-drafts.js";
 import { isMac } from "./pan.js";
@@ -363,16 +363,18 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
         pins.set(t.id, el);
       }
       const first = t.messages[0];
-      const agentSpoke = t.messages.some((m) => m.author?.kind === "agent");
-      const sig = [shown(first?.author)?.name, shown(first?.author)?.avatar, agentSpoke, !!t.resolved, C.open === t.id, !!t.waiting].join("|");
+      const agentSpoke = t.messages.some((m) => m.author?.kind === "agent"), asks = statusOf(t) === "asks";
+      const sig = [shown(first?.author)?.name, shown(first?.author)?.avatar, agentSpoke, asks, !!t.resolved, C.open === t.id, !!t.waiting].join("|");
       if (el.dataset.sig !== sig) {
         el.dataset.sig = sig;
         el.style.setProperty("--pin", avatarColor(first?.author));
-        el.innerHTML = `<span class="pin-face">${face(first?.author)}</span>${agentSpoke ? `<span class="pin-agent" title="An agent replied">${icon("sparkle", 10)}</span>` : ""}`;
+        // The agent asks him something (and he hasn't answered): a question mark, not the mark of an answer.
+        el.innerHTML = `<span class="pin-face">${face(first?.author)}</span>${asks ? '<span class="pin-agent asks" title="The agent asks you">?</span>' : agentSpoke ? `<span class="pin-agent" title="An agent replied">${icon("sparkle", 10)}</span>` : ""}`;
         el.classList.toggle("open", C.open === t.id);
         el.classList.toggle("resolved", !!t.resolved);
         el.classList.toggle("waiting", !!t.waiting);
-        el.setAttribute("aria-label", `${t.waiting ? "Waiting for the connection. " : ""}Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
+        el.classList.toggle("asks", asks);
+        el.setAttribute("aria-label", `${t.waiting ? "Waiting for the connection. " : ""}${asks ? "The agent asks you. " : ""}Comment by ${first?.author?.name || "someone"}: ${(first?.text || "").slice(0, 80)}`);
       }
     }
     for (const t of threads.comments()) pins.get(t.id)?.classList.toggle("gone", goneFrom(t) || !!lostFrom(t));
@@ -1228,7 +1230,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       <button type="button" class="text-btn c-resolve-all">Resolve all</button>
       <button type="button" class="icon-btn c-filter" aria-label="Filter" aria-haspopup="menu" data-tip="Filter" data-tip-pos="left">${icon("filter", 16)}</button>
       <button type="button" class="icon-btn c-panel-close" aria-label="Close">${icon("x", 16)}</button></div>
-      <div class="c-seg" role="group" aria-label="Show"><button type="button" data-show="waits"></button><button type="button" data-show="answered"></button><button type="button" data-show="all"></button></div>
+      <div class="c-seg" role="group" aria-label="Show"><button type="button" data-show="asks"></button><button type="button" data-show="waits"></button><button type="button" data-show="answered"></button><button type="button" data-show="all"></button></div>
       <div class="c-panel-body"></div>`;
     document.body.append(el);
     C.panel = el;
@@ -1267,10 +1269,12 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     renderPanel();
   }
 
-  // answered: the agent's words are the last; waits: a person's are (none from the agent, or written after its answer);
-  // offline: not sent yet.
-  const stateOf = (t) => (t.waiting || t.messages.some((m) => m.waiting) ? "offline" : t.messages.at(-1)?.author?.kind === "agent" ? "answered" : "waits");
+  // asks: the agent asked him something and he hasn't said anything since (it opened the thread, or its last words end in
+  // a question: threads.js statusOf); answered: he asked and the agent's words are the last; waits: his are (none from the
+  // agent, or written after its answer); offline: not sent yet.
+  const stateOf = (t) => (t.waiting || t.messages.some((m) => m.waiting) ? "offline" : ({ asks: "asks", answered: "answered" })[statusOf({ ...t, resolved: false })] || "waits");
   const stateHtml = (t) => ({
+    asks: `<span class="c-state asks">${icon("sparkle", 11)}Asks you</span>`,
     answered: `<span class="c-state answered">${icon("sparkle", 11)}Agent answered</span>`,
     waits: `<span class="c-state waits"><span class="dot" aria-hidden="true"></span>${t.messages.some((m) => m.author?.kind === "agent") ? "Your reply not answered yet" : "Not answered yet"}</span>`,
     offline: `<span class="c-state waits">Waiting for the connection</span>`,
@@ -1281,16 +1285,25 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const body = C.panel.querySelector(".c-panel-body");
     const keep = (t) => (C.filter === "resolved" ? t.resolved : !t.resolved);
     const all = threads.comments().filter(keep);
-    // At a glance, of the open ones: which the agent answered (its words are the last) and which still wait.
-    const seg = C.panel.querySelector(".c-seg"), show = C.filter === "resolved" ? "all" : C.show || "all";
-    const n = { waits: all.filter((t) => stateOf(t) !== "answered").length, answered: all.filter((t) => stateOf(t) === "answered").length, all: all.length };
+    // At a glance, of the open ones: which ask him something (first: they wait for him), which the agent answered, and
+    // which still wait for the agent.
+    const st = new Map(all.map((t) => [t.id, stateOf(t)])), kindOf = (t) => (st.get(t.id) === "offline" ? "waits" : st.get(t.id));
+    const n = { asks: 0, waits: 0, answered: 0, all: all.length };
+    for (const t of all) n[kindOf(t)]++;
+    const seg = C.panel.querySelector(".c-seg");
+    let show = C.filter === "resolved" ? "all" : C.show || "all";
+    if (show === "asks" && !n.asks) show = "all";
     seg.hidden = C.filter === "resolved" || !all.length;
     for (const b of seg.querySelectorAll("[data-show]")) {
       const k = b.dataset.show;
-      b.innerHTML = `${{ waits: "Not answered", answered: "Answered", all: "All" }[k]} <span class="n">${n[k]}</span>`;
+      b.hidden = k === "asks" && !n.asks;      // (only while something asks him)
+      b.innerHTML = `${{ asks: "Asks you", waits: "Not answered", answered: "Answered", all: "All" }[k]} <span class="n">${n[k]}</span>`;
       b.setAttribute("aria-pressed", String(k === show));
     }
-    const list = all.filter((t) => show === "all" || (show === "answered") === (stateOf(t) === "answered")).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const list = all.filter((t) => show === "all" || kindOf(t) === show).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // Shown all: what asks him comes first, on its own, above the pages.
+    const asking = show === "all" && C.filter !== "resolved" ? list.filter((t) => kindOf(t) === "asks") : [];
+    if (asking.length) for (const t of asking) list.splice(list.indexOf(t), 1);
     const pages = host.pages();
     const groups = new Map(pages.map((p) => [p.id, []]));
     for (const t of list) {
@@ -1301,9 +1314,11 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     const cur = host.pageId();
     const name = (pid) => pages.find((p) => p.id === pid)?.name || (host.kind === "whiteboard" ? "Whiteboard" : "Other");
     let html = "";
-    for (const [pid, ts] of groups) {
+    const sections = [...(asking.length ? [["asks", asking]] : []), ...groups];
+    for (const [pid, ts] of sections) {
       if (!ts.length) continue;
-      html += `<section><div class="c-group"><span>${esc(name(pid))}</span>${pid === cur ? '<span class="viewing">Viewing</span>' : ""}</div>`;
+      html += pid === "asks" && ts === asking ? `<section class="c-asks"><div class="c-group"><span>Asks you</span></div>`
+        : `<section><div class="c-group"><span>${esc(name(pid))}</span>${pid === cur ? '<span class="viewing">Viewing</span>' : ""}</div>`;
       for (const t of ts) {
         const m = t.messages[0];
         const replies = t.messages.length - 1;
@@ -1316,7 +1331,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
       }
       html += "</section>";
     }
-    const none = show !== "all" && all.length ? (show === "answered" ? "None answered yet." : "All answered.") : "";
+    const none = show !== "all" && all.length ? ({ answered: "None answered yet.", asks: "Nothing asks you.", waits: "All answered." })[show] : "";
     const empty = { open: "No open comments. Turn on the comment tool (C) and click anywhere to add one" + (host.areas ? ", or drag over an area." : "."), resolved: "No resolved comments." }[C.filter];
     body.innerHTML = html || `<p class="c-empty">${esc(none || empty)}</p>`;
     C.panel.querySelector(".c-resolve-all").disabled = !threads.comments().some((t) => !t.resolved);
@@ -1420,7 +1435,7 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     }
     const { t, m } = came[0], words = String(m.text || "").replace(/\s+/g, " ").trim();
     const said = words.length > 90 ? words.slice(0, 89) + "…" : words;
-    toast(`${who} ${m === t.messages[0] ? "commented" : "answered"}: “${said}”`, { ms: 10000, action: { label: "Open", onClick: () => focusThread(t.id) } });
+    toast(`${who} ${m.author?.kind === "agent" && asksQuestion(m.text) ? "asks you" : m === t.messages[0] ? "commented" : "answered"}: “${said}”`, { ms: 10000, action: { label: "Open", onClick: () => focusThread(t.id) } });
   }
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);

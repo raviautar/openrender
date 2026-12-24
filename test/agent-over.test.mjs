@@ -198,3 +198,26 @@ test("update_items on many while a person moves one of them: the rest is written
   await me.board(id, { op: "item.update", id: "c", set: { x: 50 } });
   await assert.rejects(A.run("update_items", { id, items: [{ id: "c", x: 600 }] }), /somebody else put there/);
 });
+
+test("update_items moving a section while a person nudged a note in it: the section and what it holds stay together, not the note left outside its box", async () => {
+  const P = people(S), { me } = P, A = P.agent();
+  const id = await me.make("whiteboard", "Workshop");
+  await me.board(id,
+    { op: "item.add", id: "s", item: { kind: "section", title: "Ideas", x: 0, y: 0, w: 800, h: 400 } },
+    { op: "item.add", id: "n1", item: { kind: "sticky", text: "Coffee", x: 40, y: 80, w: 180, h: 180, parent: "s" } },
+    { op: "item.add", id: "n2", item: { kind: "sticky", text: "Plugs", x: 300, y: 80, w: 180, h: 180, parent: "s" } },
+    { op: "item.add", id: "o", item: { kind: "sticky", text: "Hours", x: 0, y: 900, w: 180, h: 180 } });
+  await A.run("get_whiteboard", { id });
+  await me.board(id, { op: "item.update", id: "n1", set: { x: 560, y: 120 } });      // the person nudges a note inside it
+  const out = JSON.parse(await A.run("update_items", { id, items: [{ id: "s", x: 2000, y: 0 }, { id: "o", x: 0, y: 1200 }] }));
+  const b = (await me.call("GET", `/api/artifacts/${id}/board`)).board;
+  assert.deepEqual(out.updated, ["o"], "the other one is written");
+  assert.deepEqual(out.notWritten.ids, ["n1"]);
+  assert.deepEqual(out.notWritten.along.sort(), ["n2", "s"], "the section and the rest it holds are left with it");
+  assert.equal(out.movedWithSection, undefined, "nothing said to have moved with it");
+  assert.deepEqual([b.items.s.x, b.items.n1.x, b.items.n2.x, b.items.o.y], [0, 560, 300, 1200]);
+  const inside = (n) => n.x >= b.items.s.x && n.x + n.w <= b.items.s.x + b.items.s.w;
+  assert.ok(inside(b.items.n1) && inside(b.items.n2), "both notes inside their section's box");
+  // the section alone: refused as one clash, as before
+  await assert.rejects(A.run("update_items", { id, items: [{ id: "s", x: 2000 }] }), /somebody else put there/);
+});

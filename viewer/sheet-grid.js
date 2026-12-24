@@ -9,7 +9,7 @@
 // Who sorted a table for themselves sees its rows in an order of their own (G.order, sheet-order.js): the running sums and
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
-import { parseRange, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parseRange, parseAddr, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow } from "./sheet-ops.js";
 import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
@@ -67,6 +67,8 @@ export function createGrid(G, stage) {
   let cssW = 1, cssH = 1;      // the view in screen pixels
   const scrolled = () => ({ sx: scroller.scrollLeft / Z, sy: scroller.scrollTop / Z });
   let queued = false;
+  const loWait = [];       // formulas in view whose leftOut() isn't known yet
+  let loTimer = 0;
   let folded = { rows: new Set(), cols: new Set() };      // in closed groups
 
   function readTheme() {
@@ -88,8 +90,10 @@ export function createGrid(G, stage) {
     const S = G.sheet();
     const used = G.engine.bounds(G.sid);
     const prevRows = L && L.sid === G.sid ? L.nRows : 0;
-    const nRows = Math.min(MAX_ROWS, Math.max(1000, used.rows + 200, prevRows, (S.frozen?.rows || 0) + 50, (G.sel?.r || 0) + 100));
-    const nCols = Math.min(MAX_COLS, Math.max(26, used.cols + 6, (S.frozen?.cols || 0) + 10, L && L.sid === G.sid ? L.nCols : 0, (G.sel?.c || 0) + 10));
+    // (as far as its charts too: one placed past the last column is drawn where it is, not nowhere)
+    const far = (S.charts || []).reduce((m, ch) => { const p = parseAddr(ch.at || ""); return p ? { r: Math.max(m.r, p.r), c: Math.max(m.c, p.c) } : m; }, { r: 0, c: 0 });
+    const nRows = Math.min(MAX_ROWS, Math.max(1000, used.rows + 200, prevRows, (S.frozen?.rows || 0) + 50, (G.sel?.r || 0) + 100, far.r + 60));
+    const nCols = Math.min(MAX_COLS, Math.max(26, used.cols + 6, (S.frozen?.cols || 0) + 10, L && L.sid === G.sid ? L.nCols : 0, (G.sel?.c || 0) + 10, far.c + 12));
     const rowY = new Float64Array(nRows + 1), colX = new Float64Array(nCols + 1);
     folded = { rows: foldedLines(S, "rows", S.mine?.folds), cols: foldedLines(S, "cols", S.mine?.folds) };
     const colMeta = S.cols || {};
@@ -100,7 +104,7 @@ export function createGrid(G, stage) {
       colX[c + 1] = colX[c] + w;
     }
     // At most what a screen holds stays put (lib/xlsx.mjs leaves more out of a file); more would draw every row of it.
-    const fr = Math.min(S.frozen?.rows || 0, nRows, 200), fc = Math.min(S.frozen?.cols || 0, nCols, 50);
+    const fr = Math.min(S.frozen?.rows || 0, nRows, 200), fc = Math.min(S.frozen?.cols || (!S.frozen?.colsSet && labelsStay(S, used, colX) ? 1 : 0), nCols, 50);
     const merges = (S.merges || []).map(parseRange).filter(Boolean);
     L = { sid: G.sid, nRows, nCols, rowY, colX, fr, fc, frH: rowY[fr], fcW: colX[fc], merges };
     spacer.style.width = (HW + colX[nCols] + 200) * Z + "px";
@@ -109,6 +113,15 @@ export function createGrid(G, stage) {
     return L;
   }
 
+  // A tab wider than the view whose first column names its rows (a year overview: Rent, Groceries, … then twelve months):
+  // that column stays in view while the rest scrolls, as if frozen, until somebody says how its columns freeze.
+  function labelsStay(S, used, colX) {
+    const viewW = W - HW;
+    if (!(viewW > 0) || used.cols < 3 || colX[Math.min(used.cols, colX.length - 1)] <= viewW || colX[1] > viewW * 0.6) return false;
+    let words = 0, numbers = 0;
+    for (let r = 0; r < Math.min(used.rows, 400); r++) { const v = G.engine.value(G.sid, r, 0); if (typeof v === "string" && v.trim()) words++; else if (typeof v === "number") numbers++; }
+    return words >= 3 && words >= numbers * 3;
+  }
   // the row at a place on the screen, and the place a row is at
   const rowAt = (p) => (G.order?.on ? G.order.row(p) : p), placeOf = (r) => (G.order?.on ? G.order.place(r) : r);
   const heightOf = (S, r) => { const m = S.rows?.[r + 1]; return (m && m.hidden) || G.hiddenRows?.has(r) || folded.rows.has(r) ? 0 : (m && m.h) || DEFAULT_H; };
@@ -175,6 +188,11 @@ export function createGrid(G, stage) {
     const fg = G.fillHandle?.(), fb = fg && placeRaw(fg), fh = fb && { x: fb.x + fb.w - 1, y: fb.y + fb.h - 1 };
     const reach = finger ? 16 : 5;
     if (fh && Math.abs(vx - fh.x) <= reach && Math.abs(vy - fh.y) <= reach) return { ...out, area: "fill", r, c, place: p };
+    // the ring of a total that leaves something out (its top left)
+    if (G.engine.leftOutKnown?.(G.sid, r, c)) {
+      const lx = HW + L.colX[c] - (c >= L.fc ? sx : 0), ly = HH + L.rowY[p] - (p >= L.fr ? sy : 0), near = finger ? 14 : 8;
+      if (vx - lx >= 0 && vx - lx <= near + 3 && vy - ly >= 0 && vy - ly <= near + 3) return { ...out, area: "leftout", r, c, place: p };
+    }
     return { ...out, area: "cell", r, c, place: p };
   }
 
@@ -211,7 +229,9 @@ export function createGrid(G, stage) {
     const b = stage.getBoundingClientRect();
     dpr = window.devicePixelRatio || 1;
     cssW = Math.max(1, Math.floor(b.width)); cssH = Math.max(1, Math.floor(b.height));
+    const wasW = W;
     W = cssW / Z; H = cssH / Z;
+    if (L && wasW !== W) layout();      // a column that stays when the tab is wider than the view
     canvas.width = Math.floor(cssW * dpr); canvas.height = Math.floor(cssH * dpr);
     canvas.style.width = cssW + "px"; canvas.style.height = cssH + "px";
     schedule();
@@ -366,6 +386,16 @@ export function createGrid(G, stage) {
         ctx.fillStyle = st === "agent" ? css("--agent") || "#7b61ff" : theme.comment;
         ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x, y); ctx.lineTo(x, y + 7); ctx.closePath(); ctx.fill();
       }
+      // a total that leaves something out without a word (text it skips, an amount of the other sign it nets): a small
+      // ring at its top left, worked out after the drawing for the formulas in view
+      for (let p = p1; p <= p2; p++) for (let c = c1, r = rowAt(p); c <= c2; c++) {
+        if (!cells[addr(r, c)]?.f || !colW(c) || !heightAt(p)) continue;
+        const o = G.engine.leftOutKnown?.(sid, r, c);
+        if (o === undefined) { loWait.push([sid, r, c]); continue; }
+        if (!o) continue;
+        ctx.strokeStyle = theme.comment; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(X(c) + 5.5, Y(p) + 5.5, 3, 0, Math.PI * 2); ctx.stroke();
+      }
       // the cells a fix after an import changed (viewer/sheet-tidy-line.js): a quiet mark in the bottom-left corner
       for (const [r, c] of G.tidyMarks?.() || []) {
         const p = placeOf(r);
@@ -382,6 +412,11 @@ export function createGrid(G, stage) {
     if (L.fr) { ctx.fillStyle = theme.lineStrong; ctx.fillRect(0, HH + L.frH - 1, W, 2); }
     if (L.fc) { ctx.fillStyle = theme.lineStrong; ctx.fillRect(HW + L.fcW - 1, 0, 2, H); }
     drawHeaders(sx, sy);
+    if (loWait.length && !loTimer) {
+      const list = loWait.splice(0);
+      loTimer = setTimeout(() => { loTimer = 0; const t = performance.now(); for (const [sid, r, c] of list) { G.engine.leftOut?.(sid, r, c); if (performance.now() - t > 40) break; } schedule(); }, 30);
+    }
+    loWait.length = 0;
     G.afterDraw?.();
   }
 
