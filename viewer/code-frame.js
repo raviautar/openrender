@@ -49,7 +49,9 @@
     var t = ev.target;
     if (t && t !== window && t.tagName) {
       var url = t.src || t.href || "";
-      if (t.tagName === "SCRIPT" && url) error({ kind: "load", message: "A script didn't load: " + str(url, 300) + (navigator.onLine === false ? " (you're offline)" : "") });
+      var near = /\/a\/[^/]+\/run\/([^/?#]+)$/.exec(url);
+      if (near && (t.tagName === "SCRIPT" || t.tagName === "LINK")) error({ kind: "load", message: near[1] + " isn't beside this page: it loads the code file titled " + near[1] + " in the page's folder, and there is none.", find: near[1] });
+      else if (t.tagName === "SCRIPT" && url) error({ kind: "load", message: "A script didn't load: " + str(url, 300) + (navigator.onLine === false ? " (you're offline)" : "") });
       return;
     }
     var own = /\/run\/|component\.[jt]sx/.test(ev.filename || "");

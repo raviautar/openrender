@@ -102,12 +102,17 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       ...(r.problem ? { problem: quoted(r.problem), about_problem: SAID } : {}),
       ...(r.external?.length ? { loads_from_the_web: r.external } : {}),
       ...(r.refused?.length ? { blocked_hosts: r.refused } : {}),
+      ...(r.files ? { files: r.files } : {}),
       url: artifactLink(aid),
       next: r.problem ? "It doesn't run like this. Fix the problem and write it again."
+        : missing(r) ? `It loads ${missing(r)}, and there is no code file of that title in its folder yet: create_code {kind: "code", title: "${missing(r).split(", ")[0]}"}, beside it.`
+        : r.kind === "code" && r.language === "html" ? "A code file is shown, not run. A page that runs is kind html; its own .css and .js files are kind code, titled as it names them, in its folder."
         : runs ? "get_code with run: true says whether it runs without errors."
         : r.language === "text" ? "It is kept as plain text. If it is in a language, edit_code with language names it." : "Say in a line what changed.",
     });
   }
+
+  const missing = (r) => r.files?.filter((f) => !f.id).map((f) => f.name).join(", ");
 
   // A refused write: what to do, in the tool's names.
   function refused(e) {
@@ -152,6 +157,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
         c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,
+        c.files ? `Loads the code files titled so in its folder: ${c.files.map((f) => `${f.name} ${f.id ? `(${f.id})` : "(none yet)"}`).join(", ")}` : null,
         c.problem ? `It doesn't run: ${quoted(c.problem)}` : null,
         ran,
         said ? SAID : null,

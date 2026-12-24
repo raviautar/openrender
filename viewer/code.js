@@ -833,6 +833,20 @@ export async function startCode(A, ctx = {}) {
     live = setTimeout(() => { if (!S.conflict) bringIn().catch(() => {}); }, 60);
   }
   async function refresh() { if (S.dirty) await flush(); await bringIn(); if (S.view === "preview") run({ again: true }); }
+  // A file a page loads beside it (style.css, app.js: lib/code.mjs files) changed, or one of that name came or went:
+  // the preview runs again with it.
+  let other = null;
+  function onOther(evt) {
+    if (version || kind() !== "html" || !/<(?:link|script)\b[^>]*\b(?:href|src)\s*=\s*["']?(?:\.\/)?[\w-][\w.-]*\.(?:css|m?js|json|txt)\b/i.test(S.ed?.getText() ?? S.c.text ?? "")) return;
+    const mine = (S.c.files || []).some((f) => f.id === evt.id);
+    if (!mine && !/^(renamed|created|deleted|restored)$/.test(evt.type)) return;
+    clearTimeout(other);
+    other = setTimeout(async () => {
+      const was = JSON.stringify(S.c.files || []);
+      try { const r = await req("GET", base); S.c = { ...S.c, files: r.files || [] }; } catch { return; }
+      if ((mine || JSON.stringify(S.c.files) !== was) && S.view === "preview") run({ again: true });
+    }, 150);
+  }
 
   const restyle = () => { S.ed?.setDark(dark()); if (kind() === "mermaid" && S.ran) { S.ran = null; if (S.view === "preview") run(); } };
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", restyle);
@@ -850,7 +864,7 @@ export async function startCode(A, ctx = {}) {
   }
 
   return {
-    onChange, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
+    onChange, onOther, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
     closePanels() {}, refocus() {},
     view: () => S.view,
     flush, unsaved: () => S.dirty || !!S.saving || !!S.conflict,       // agent-live.js waits for them before it undoes anything
