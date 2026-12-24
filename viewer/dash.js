@@ -788,7 +788,7 @@ export async function startDash(A, ctx = {}) {
     const is = pressed("data", e);
     if (is.has("select")) setTool("select");
     else if (is.has("pencil")) setTool("pencil");
-    else if (is.has("undo") && S.undo.length) { e.preventDefault(); undoPencil(); }
+    else if (is.has("undo") && (S.undo.length || pencilBusy)) { e.preventDefault(); undoPencil(); }      // after a Redo still on its way, too: it waits its turn
     else if (is.has("redo") && !A.readOnly) { e.preventDefault(); redoPencil(); }      // after an Undo still on its way, too: it waits its turn
     else if (is.has("sources")) { if (S.panel?.kind === "sources") closePanel(); else openSources({ into: true }); }
     else if (is.has("comment")) { e.preventDefault(); newComment(S.pick); }
@@ -863,14 +863,17 @@ export async function startDash(A, ctx = {}) {
     if (!ours) f.drawn = null;
     if (!ours || S.next || S.frame !== f) await catchUp();
   }
-  async function undoPencil() {
-    if (S.frame) await flush(S.frame);
-    return (pencilQ = pencilQ.then(takeBack).catch((e) => toast(e.message, { error: true })));
+  // An Undo or Redo still on its way (written, the page not yet read again: the frame may already show it from the live
+  // change) counts as words on their way: ⌘Z then waits its turn behind it instead of finding nothing to take back.
+  async function inTurn(step) {
+    pencilBusy++;
+    try {
+      if (S.frame) await flush(S.frame);
+      return await (pencilQ = pencilQ.then(step).catch((e) => toast(e.message, { error: true })));
+    } finally { pencilBusy--; }
   }
-  async function redoPencil() {
-    if (S.frame) await flush(S.frame);
-    return (pencilQ = pencilQ.then(putBack).catch((e) => toast(e.message, { error: true })));
-  }
+  const undoPencil = () => inTurn(takeBack);
+  const redoPencil = () => inTurn(putBack);
   // Undo writes the page as it was before the last edit, and keeps the page it took back for Redo; Redo writes that
   // again. Either is refused when somebody changed the page since (its base).
   async function swapPage(text, base, what) {
