@@ -165,6 +165,8 @@ div.oa-image { display: grid; place-items: center; }
 [data-oa-shape="arrow-up"] { clip-path: polygon(30% 100%, 30% 38%, 0 38%, 50% 0, 100% 38%, 70% 38%, 70% 100%); }
 [data-oa-shape="arrow-down"] { clip-path: polygon(30% 0, 30% 62%, 0 62%, 50% 100%, 100% 62%, 70% 62%, 70% 0); }
 [data-oa-shape="line"] { background: var(--ink); }
+/* a link: the deck's accent, unless it or the words it is in have a colour of their own */
+body.slide a:not([style*="color"]):not([style*="color"] a) { color: var(--accent); }
 [data-oa-shape="arrow"] { background: var(--ink); clip-path: polygon(0 40%, 88% 40%, 88% 0, 100% 50%, 88% 100%, 88% 60%, 0 60%); }
 
 /* placeholders: grey words while empty; hidden when presenting and in exports */
@@ -469,3 +471,84 @@ export function rescaleSlide(text, fromSize, toSize) {
 }
 
 export { textHash, patchStyle, styleText };
+
+// ---------- another layout for a slide that has words (Properties, Slide, Layout; deck-ops slide.layout)
+
+// The slide's html in layout `to`: its heading goes to the new heading, its other words to the new places in reading
+// order (all of them as bullets where the new layout has a list, the rest of them as bullets in its last place for
+// body text), its layout picture to the new picture; each keeps its words, marks and own style and takes the new
+// place's look. What has no place there stays on the slide: things placed by position where they were, the rest
+// (a table, a chart, a box of its own, words past the last place) after the new layout's parts. Nothing is lost.
+// decor: the deck's decor for the new layout; was: for the old one (taken out, the new goes in).
+export function relayout(text, to, { decor = null, was = null } = {}) {
+  const l = layoutOf(to);
+  if (!l) throw new Error(`no layout ${JSON.stringify(to)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
+  let src = String(text || "");
+  if (typeof was === "string" && was.trim()) src = src.replace(was.trim(), "");
+  const root = parse(src), body = bodyOf(root);
+  const outer = (n) => src.slice(n.start, n.end), inner = (n) => src.slice(n.openEnd, n.innerEnd ?? n.end).trim();
+  const placed = (n) => /position\s*:\s*(absolute|fixed)/i.test(attrOf(n, "style") || "");
+  const cls = (n) => ` ${attrOf(n, "class") || ""} `;
+  const OURS = / oa-(cols|col|stats|stat|figures|figure) /;
+  let title = null;
+  const texts = [], pics = [], keep = [], placedPics = [];
+  const walk = (n) => {
+    for (const k of kids(n)) {
+      if (SKIP.has(k.tag)) continue;
+      if (placed(k)) { if (k.tag === "img") placedPics.push(k); keep.push(outer(k)); continue; }
+      const ph = attrOf(k, "data-oa-placeholder");
+      if (attrOf(k, "data-oa-image") != null) continue;      // an empty picture of the old layout: the new has its own
+      if (k.tag === "img" || k.tag === "video") { pics.push(k); continue; }
+      if (LEAFY(k) && !["svg", "table", "iframe", "canvas", "hr"].includes(k.tag) && attrOf(k, "data-oa-shape") == null) {
+        if (!textOf(k).trim()) { if (ph == null) keep.push(outer(k)); continue; }   // an empty place to type: the new has its own
+        if (!title && /^h[12]$/.test(k.tag)) title = k; else texts.push(k);
+        continue;
+      }
+      if (OURS.test(cls(k)) && !kids(k).some(placed)) { walk(k); continue; }      // the old layout's columns and numbers: their words
+      keep.push(outer(k));
+    }
+  };
+  if (body) walk(body);
+  const slots = [], walkParts = (ps) => ps.forEach((p) => (p.kids ? walkParts(p.kids) : p.key && slots.push(p)));
+  walkParts(l.parts);
+  const tSlot = slots.find((p) => p.key === "title" && !p.list && !p.image && !p.table);
+  if (!tSlot && title) { texts.unshift(title); title = null; }
+  const list = slots.find((p) => p.list), textSlots = slots.filter((p) => p !== tSlot && !p.list && !p.image && !p.table);
+  const style = (n) => { const st = attrOf(n, "style"); return st ? ` style="${escAttr(st)}"` : ""; };
+  const into = (p, n, ph = p.ph) => `<${p.tag} class="${p.cls}"${ph ? ` data-oa-placeholder="${escAttr(ph)}"` : ""}${style(n)}>${inner(n)}</${p.tag}>`;
+  const bullet = (p, n) => `<${p.tag} class="${p.cls.includes("oa-bullet") ? p.cls : `${p.cls} oa-bullet`}" data-oa-placeholder="Point"${style(n)}>${inner(n)}</${p.tag}>`;
+  const put = new Map();
+  if (title && tSlot) put.set(tSlot, into(tSlot, title));
+  else if (title) texts.unshift(title);
+  let rest = texts.slice();
+  if (list) { if (rest.length) put.set(list, rest.map((n) => bullet(list, n)).join("\n")); rest = []; }
+  else {
+    // headings (a column's, a quote) to the new places for headings, in order; the other words to the places for text,
+    // the last of those taking all that are left, as bullets
+    const head = (x) => /^(h[1-6]|blockquote)$/.test(x.tag), heads = textSlots.filter(head), bodies = textSlots.filter((p) => !head(p));
+    for (const p of heads) { const i = rest.findIndex(head); if (i < 0) break; put.set(p, into(p, rest.splice(i, 1)[0])); }
+    if (!bodies.length) for (const p of heads) { if (!rest.length) break; if (!put.has(p)) put.set(p, into(p, rest.shift())); }
+    bodies.forEach((p, i) => {
+      if (!rest.length) return;
+      if (i === bodies.length - 1 && rest.length > 1) {
+        const all = rest.map((n) => bullet(p, n)).join("\n");
+        // (a layout that is a grid, Image + caption: its places are its cells, so the bullets go in one)
+        put.set(p, l.id === "image-caption" ? `<div class="oa-col">\n${all.split("\n").map((x) => "  " + x).join("\n")}\n</div>` : all);
+        rest = []; return;
+      }
+      put.set(p, into(p, rest.shift()));
+    });
+  }
+  const imgSlot = slots.find((p) => p.image);
+  // (no picture of the old layout's: the one placed by position goes to the new layout's picture)
+  if (imgSlot && !pics.length && placedPics.length) { const n = placedPics[0]; pics.push(n); keep.splice(keep.indexOf(outer(n)), 1); }
+  const pic = imgSlot ? pics.shift() : null;
+  if (pic) put.set(imgSlot, pic.tag === "img" ? `<img class="oa-image" src="${escAttr(attrOf(pic, "src") || "")}" alt="${escAttr(attrOf(pic, "alt") || "")}">` : `<video class="oa-image" src="${escAttr(attrOf(pic, "src") || "")}" controls playsinline></video>`);
+  const left = [...pics.map(outer), ...rest.map(outer), ...keep];
+  const part = (p, ind) => {
+    const pad = "  ".repeat(ind);
+    if (p.kids) return `${pad}<${p.tag} class="${p.cls}"${p.style ? ` style="${escAttr(p.style)}"` : ""}>\n${p.kids.map((k) => part(k, ind + 1)).join("\n")}\n${pad}</${p.tag}>`;
+    return put.has(p) ? put.get(p).split("\n").map((x) => pad + x).join("\n") : partHtml(p, null, ind);
+  };
+  return slideDoc([...(typeof decor === "string" && decor.trim() ? ["  " + decor.trim()] : []), ...l.parts.map((p) => part(p, 1)), ...left.map((x) => "  " + x)].join("\n"), { layout: l.id });
+}

@@ -1225,6 +1225,31 @@ export function initInspect(D, { readOnly = false } = {}) {
       emit();
       return top.length;
     },
+    // Shift-click: the thing there added to what is picked, or taken out when it is picked already (the one beside the
+    // selected one, in the same parent: a slide's picture, not the bullet inside a group). -> true when it took the click.
+    async togglePick(file, w) {
+      if (!I.active || I.file !== file || I.editing) return false;
+      const b = D.canvas.boards[file];
+      const hit = await ask(file, "hit", { x: w.x - b.x, y: w.y - b.y });
+      if (!hit || !I.active || I.file !== file) return true;
+      const up = I.run.slice(0, -1), at = hit.length >= I.run.length && pathKey(hit.slice(0, up.length)) === pathKey(up) ? hit.slice(0, I.run.length) : hit;
+      const key = pathKey(at), also = I.also || [];
+      if (key === pathKey(I.run)) {
+        if (!also.length) { exit(); return true; }
+        const [next, ...rest] = also;
+        await select(file, next.run);
+        if (I.active && I.file === file) { I.also = rest; draw(); emit(); }
+        return true;
+      }
+      const i = also.findIndex((o) => pathKey(o.run) === key);
+      if (i >= 0) { I.also = also.filter((_, k) => k !== i); draw(); emit(); return true; }
+      const m = await model(file).catch(() => null), node = m?.byRun.get(key), rect = ((await ask(file, "rects", { paths: [at] })) || [])[0];
+      if (!node?.src || !rect || !I.active || I.file !== file) return true;
+      I.also = [...(I.also || []), { run: at, src: node.src, rect }];
+      draw();
+      emit();
+      return true;
+    },
     // How many are picked together (1 when one is selected, 0 when none).
     get picked() { return I.active ? 1 + (I.also?.length || 0) : 0; },
     // Select the element at run of the board; true when it is selected.

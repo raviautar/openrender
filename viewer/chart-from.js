@@ -9,7 +9,7 @@
 // are now, as the sheet's formulas follow theirs (lib/sheet-track.mjs); when they are gone it says so and keeps its numbers.
 // The first row names the series, the first column labels the points, as in the chart editor's table.
 
-import { chartSvg } from "./chart-draw.js";
+import { chartSvg, seriesColours } from "./chart-draw.js";
 import { chartSpec } from "./slide-chart.js";
 import { valueCell } from "./doc-art.js";
 
@@ -72,7 +72,7 @@ export function specWith(spec, rows, to = null) {
   } else made = null;
   if (!made) return null;
   const from = to || fromOf(spec);
-  return { ...made, ...(spec.colours ? { colours: spec.colours } : {}), ...(from ? { from } : {}) };
+  return { ...made, ...(spec.colours ? { colours: spec.colours } : {}), ...(spec.deck ? { deck: true } : {}), ...(from ? { from } : {}) };
 }
 
 // The drawn <svg>, as big as the tag asked (width, height; else 1600 x 700), its other attributes kept.
@@ -81,7 +81,7 @@ export function drawTag(attrs, spec, look = {}) {
   const w = Math.round(Math.max(160, num("width") || 1600)), h = Math.round(Math.max(100, num("height") || 700));
   const k = Math.max(1, (look.slideW || 1920) / 720);
   const inner = chartSvg({ type: spec.type, title: spec.title, quiet: true }, { labels: spec.labels, series: spec.series, unit: spec.unit || "" },
-    { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", ...(spec.colours ? { colours: spec.colours } : {}) });
+    { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
   const keep = attrs.replace(/(?:^|\s)(?:width|height|viewBox|xmlns|role|aria-label|font-family)\s*=\s*("[^"]*"|'[^']*'|\S+)/gi, "").trim();
   const alt = `${spec.title || "Chart"}: ${spec.series.map((s) => s.name).filter(Boolean).join(", ")}`.slice(0, 300);
   return inner.replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, (m, a) => `<svg ${a}width="${w}" height="${h}"${keep ? " " + keep : ""} role="img" aria-label="${esc(alt)}" data-oa-chart="${esc(JSON.stringify(spec))}"`);
@@ -104,7 +104,8 @@ export async function drawCharts(html, { get, look } = {}) {
         ({ rows, to } = r);
       } catch (e) { problems.push(`the chart from ${from.sheet} ${from.range}: ${e.message}`); continue; }
     }
-    const spec = t.spec && specWith(t.spec, rows, to);
+    // (drawn now: it follows the deck's colours, unless it names its own)
+    const spec = t.spec && specWith({ ...t.spec, ...(t.spec.colours ? {} : { deck: true }) }, rows, to);
     if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : "a chart needs labels and series with numbers, or from: {sheet, range}"); continue; }
     out += html.slice(last, t.at) + drawTag(t.attrs, spec, look);
     last = t.end;

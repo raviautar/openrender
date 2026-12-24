@@ -136,6 +136,47 @@ export function linkWords(text, at, href) {
   return { edits: [{ op: "replace", path: at, html: `${text.slice(n.start, n.openEnd)}<a href="${q(href)}">${inner(n)}</a>${text.slice(n.innerEnd ?? n.end, n.end)}` }], select: at };
 }
 
+// An element's html with its style patched ({prop: value, or null to take it out}).
+function restyled(text, n, patch) {
+  const open = text.slice(n.start, n.openEnd), css = B.styleText(B.patchStyle(B.styleOf(n), patch));
+  const tag = /\sstyle\s*=\s*("[^"]*"|'[^']*')/i.test(open) ? open.replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/i, css ? ` style="${css.replace(/"/g, "&quot;")}"` : "")
+    : css ? open.replace(/\s*(\/?)>$/, ` style="${css.replace(/"/g, "&quot;")}"$1>`) : open;
+  return tag + text.slice(n.openEnd, n.end);
+}
+const isPlaced = (n) => /^(absolute|fixed)$/i.test(Object.fromEntries(B.styleOf(n)).position || "");
+const pct = (v) => `${Math.round(v * 10000) / 10000}%`;
+const LEAF_BOX = /^(img|svg|video|iframe|canvas|table)$/i;
+
+// ⌘G with several picked (Shift-click, or a box drawn over them): one group of them all, side by side in one parent.
+// picks: [{path, rect: {x, y, w, h} on the board}]. Words in the flow, all of them: wrapped where the first stands.
+// Otherwise one box placed by position over them all, in the place of the frontmost, each of them in it at its own
+// place as shares of the box (left, top, width; height too for a picture, a chart or a box), so the group moves,
+// sizes, copies and aligns as one thing. {edits, select}
+export function groupMany(text, picks) {
+  if (!Array.isArray(picks) || picks.length < 2) throw new B.ChangeError("pick two or more to group");
+  const root = B.parse(text), parent = picks[0].path.slice(0, -1);
+  if (picks.some((p) => p.path.length !== picks[0].path.length || p.path.slice(0, -1).join() !== parent.join())) throw new B.ChangeError("they aren't side by side: group things that are in the same place, not one inside another");
+  const all = picks.map((p) => ({ ...p, n: B.nodeAt(root, p.path), i: p.path[p.path.length - 1] })).sort((a, b) => a.i - b.i);
+  if (all.some((x) => !x.n)) throw new B.ChangeError("one of them isn't there any more");
+  const outer = (x) => text.slice(x.n.start, x.n.end);
+  const gone = (keep) => all.filter((x) => x !== keep).sort((a, b) => b.i - a.i).map((x) => ({ op: "remove", path: x.path }));
+  if (all.every((x) => !isPlaced(x.n))) {
+    const first = all[0];
+    return { edits: [...gone(first), { op: "replace", path: first.path, html: `<div data-oa-group>\n${all.map(outer).join("\n")}\n</div>` }], select: first.path };
+  }
+  if (all.some((x) => !x.rect || !(x.rect.w > 0) || !(x.rect.h > 0))) throw new B.ChangeError("one of them has no size on the slide");
+  // rects are where they show on the board; left and top are from what they are placed in: the gap, read off one placed in px
+  const ref = all.map((x) => ({ x, st: Object.fromEntries(B.styleOf(x.n)) })).find(({ x, st }) => isPlaced(x.n) && /^-?[\d.]+px$/.test(st.left || "") && /^-?[\d.]+px$/.test(st.top || ""));
+  const ox = ref ? ref.x.rect.x - parseFloat(ref.st.left) : 0, oy = ref ? ref.x.rect.y - parseFloat(ref.st.top) : 0;
+  const L = Math.min(...all.map((x) => x.rect.x)), T = Math.min(...all.map((x) => x.rect.y));
+  const W = Math.max(...all.map((x) => x.rect.x + x.rect.w)) - L, H = Math.max(...all.map((x) => x.rect.y + x.rect.h)) - T;
+  const kids = all.map((x) => restyled(text, x.n, { position: "absolute", left: pct(((x.rect.x - L) / W) * 100), top: pct(((x.rect.y - T) / H) * 100), width: pct((x.rect.w / W) * 100),
+    height: LEAF_BOX.test(x.n.tag) || !B.textOf(x.n).trim() ? pct((x.rect.h / H) * 100) : null, right: null, bottom: null, margin: "0" }));
+  const front = all[all.length - 1];
+  const html = `<div data-oa-group style="position: absolute; left: ${Math.round(L - ox)}px; top: ${Math.round(T - oy)}px; width: ${Math.round(W)}px; height: ${Math.round(H)}px">\n${kids.join("\n")}\n</div>`;
+  return { edits: [{ op: "replace", path: front.path, html }, ...gone(front)], select: parent.concat(front.i - (all.length - 1)) };
+}
+
 const isHeaderRow = (row) => !!row && row.cells.length > 0 && row.cells.every((c) => c.tag === "th");
 
 // Whether the table the element at `at` is in has a header row (its first row all <th>): the ✓ on the cell
@@ -285,6 +326,16 @@ export function elementEdits(text, path, action, arg = {}) {
     case "ungroup": {
       const k = B.kids(n);
       if (!k.length) throw new B.ChangeError("it holds no elements to take out");
+      // A group of ours placed by position (groupMany): each back at its place on the slide, in pixels.
+      const box = isPlaced(n) && B.attrOf(n, "data-oa-group") != null ? ["left", "top", "width", "height"].map((p) => parseFloat(st[p])) : null;
+      if (box && box.every(Number.isFinite)) {
+        const [L, T, W, H] = box, of = (v, all, at = 0) => (/%$/.test(String(v || "")) ? at + (parseFloat(v) / 100) * all : /px$/.test(String(v || "")) ? at + parseFloat(v) : null);
+        const out = k.map((c) => {
+          const cs = Object.fromEntries(B.styleOf(c)), px = (v) => (v == null ? null : `${Math.round(v)}px`);
+          return restyled(text, c, { position: "absolute", left: px(of(cs.left, W, L) ?? L), top: px(of(cs.top, H, T) ?? T), width: px(of(cs.width, W)), height: cs.height ? px(of(cs.height, H)) : null });
+        });
+        return { edits: [{ op: "replace", path, html: out.join("\n") }], select: path };
+      }
       const inner = text.slice(n.openEnd, n.innerEnd ?? n.end).trim();
       return { edits: [{ op: "replace", path, html: inner }], select: path };
     }

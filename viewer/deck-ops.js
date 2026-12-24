@@ -14,8 +14,9 @@
 //   slide.update   {slide, notes?, notesFrom?, skip?, transition?, section?, layout?}       null clears one
 //   slide.html     {slide | file, html, base?}  the slide's whole file; with base (textHash of the text it was made
 //                  from, viewer/board-source.js) the server refuses it (409) when the file changed since
-//   slide.layout   {slide, layout}              another layout for a slide nobody has written on: its file is made again
-//                  from it; refused once the slide is anything but its layout
+//   slide.layout   {slide, layout, fresh?}      another layout for a slide: one nobody has written on is made again from it;
+//                  one with words has them put in their places in it, nothing lost (slide-layouts.js relayout); fresh
+//                  (an Undo's): only a slide nobody has written on
 //   slide.remove   {slide, base?}               its file goes too; base: as slide.html's
 //   slide.move     {slide, after? | before? | index?}
 //   section.add    {id?, name, slides?: [slide ids]}   a named section; the slides given (in a row) go in it
@@ -28,7 +29,7 @@
 // undo: true on an op: its result has the ops that take it back, {..., undo: [op]} (deck-undo.js).
 // A slide is named by its id or its file. Transitions: none, fade, push, magic.
 
-import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, decorOf, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
+import { bodyClass, layoutHtml, layoutOf, slideFromHtml, rescaleSlide, untouched, decorOf, relayout, SIZES, isSize, LAYOUT_IDS } from "./slide-layouts.js";
 import { textHash } from "./board-source.js";
 import { checkNotesFrom } from "./slide-said.js";
 import { applyUndoOp, fieldsOf, placeNear, sectionsNow, undoAdded, undoFields, undoRemoved, undoSections } from "./deck-undo.js";
@@ -266,10 +267,18 @@ function applyOne(d, op, ctx, undo) {
     case "slide.layout": {
       const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
       if (!l) throw new Error(`no layout ${JSON.stringify(op.layout)}; the layouts are ${LAYOUT_IDS.join(", ")}`);
-      if (!was || (html != null && !untouched(html, was, decorOf(d, was)))) throw new Error("the slide is not empty any more");
+      // A slide with words in it: they go to their places in the new layout, nothing lost (relayout); Undo puts the
+      // file back as it was.
+      if (html != null && !(was && untouched(html, was, decorOf(d, was)))) {
+        if (op.fresh) throw new Error("the slide is not empty any more");
+        const now = relayout(html, l.id, { decor: decorOf(d, l.id), was: was ? decorOf(d, was) : null });
+        s.layout = l.id;
+        write.set(s.file, now);
+        return { id: s.id, file: s.file, ...(undo ? { undo: [{ op: "slide.html", slide: s.id, html, base: textHash(now) }] } : {}) };
+      }
       s.layout = l.id;
       write.set(s.file, layoutHtml(l.id, null, decorOf(d, l.id)));
-      return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was }] } : {}) };
+      return { id: s.id, file: s.file, ...(undo && was !== l.id ? { undo: [{ op: "slide.layout", slide: s.id, layout: was, fresh: true }] } : {}) };
     }
     case "slide.remove": {
       const i = slideIndex(d, op.slide);

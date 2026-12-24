@@ -7,7 +7,7 @@
 // chartSpec(rows, {type, title}) -> what data-oa-chart holds; chartHtml(spec, box, look) -> the <svg>; specOf(attr) reads
 // it back. Runs in Node and in the browser; only openChartEditor needs a page.
 
-import { chartSvg } from "./chart-draw.js";
+import { chartSvg, seriesColours } from "./chart-draw.js";
 import { chartNumbers } from "./doc-art.js";
 
 export const SLIDE_CHART_KINDS = [["bar", "Bar"], ["column", "Bars across"], ["stacked", "Stacked bar"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
@@ -60,7 +60,7 @@ export function chartHtml(spec, box, look = {}) {
   const k = Math.max(1, (look.slideW || 1920) / 720);
   const w = Math.round(Math.max(120, box.w)), h = Math.round(Math.max(80, box.h));
   const d = { labels: spec.labels, series: spec.series, unit: spec.unit || "" };
-  const inner = chartSvg({ type: spec.type, title: spec.title, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif" });
+  const inner = chartSvg({ type: spec.type, title: spec.title, quiet: true }, d, { w: Math.round(w / k), h: Math.round(h / k), ink: look.ink || "#152038", muted: look.muted || "#5b6886", line: look.line || "#dbe4f3", font: look.font || "Public Sans, system-ui, sans-serif", colours: seriesColours(spec, look) });
   const style = `position: absolute; left: ${Math.round(box.x)}px; top: ${Math.round(box.y)}px; width: ${w}px; height: ${h}px`;
   return inner.replace(/^<svg ([^>]*?)width="[^"]*" height="[^"]*"/, (m, a) => `<svg ${a}role="img" aria-label="${esc(alt(spec))}" data-oa-chart="${esc(JSON.stringify(spec))}" style="${style}"`);
 }
@@ -71,15 +71,22 @@ export function lookOf(css, bg) {
   const dark = /^#[0-9a-f]{6}$/i.test(bg || "") && (() => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.slice(i, i + 2), 16)); return 0.299 * r + 0.587 * g + 0.114 * b < 110; })();
   const hex = (s) => (/^#[0-9a-f]{3,8}$/i.test(s || "") ? s : null);
   // bg: what the chart sits on, for the editor's preview
-  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg }
-    : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined, bg: hex(bg) || hex(v("bg")) || "#ffffff" };
+  // (accent: a chart that follows the deck draws its first series in it)
+  const acc = hex(v("accent")) ? { accent: hex(v("accent")) } : {};
+  return dark ? { ink: "#f4f6fb", muted: "#c9cfdc", line: "#555b66", font: v("font") || undefined, bg, ...acc }
+    : { ink: hex(v("ink")) || "#152038", muted: hex(v("ink-2")) || "#5b6886", line: hex(v("line")) || "#dbe4f3", font: v("font") || undefined, bg: hex(bg) || hex(v("bg")) || "#ffffff", ...acc };
 }
 
 // ---------- the editor (a page only)
 
 // The editor, over the page: kind, title and the table, with the chart drawn as it is typed. done(spec) when Done is
 // pressed with numbers in it; nothing when it is put away.
-export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, look = {}, done }) {
+// keep: what the chart keeps of its own (a new one follows the deck's colours), so the preview is drawn as it will be.
+// sheets (the page's): {list() -> [{id, title}], tabs(id) -> [{id, name, used}], link(sheet, tab, range) -> {rows, to} | {gone
+// | lost}} gives From a sheet: one of his sheets and a range, its numbers in the table and the chart linked to it, as an
+// agent's chart from a sheet is (spec.from, chart-from.js): told when the sheet changes, drawn again from it. from: the link
+// it has now. Typing a number in the table unlinks it (the numbers are his then).
+export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, look = {}, keep = { deck: true }, sheets = null, from = null, done }) {
   const dlg = document.createElement("dialog");
   dlg.className = "oa-dialog chart-edit";
   dlg.setAttribute("aria-label", "Chart");
@@ -92,12 +99,61 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
       <label class="ce-title">Title <input name="title" autocomplete="off" placeholder="What the chart shows"></label>
       <div class="ce-body"><div class="ce-grid" role="grid" aria-label="The chart's numbers"></div><div class="ce-look" aria-hidden="true"></div></div>
       <p class="ce-hint">First row: the names. First column: the labels. Paste a block from a sheet into a cell to fill from there.</p>
-      <div class="ce-more"><button type="button" class="btn" data-a="row">Add row</button><button type="button" class="btn" data-a="col">Add column</button><span class="ce-say" role="status"></span></div>
+      <div class="ce-more"><button type="button" class="btn" data-a="row">Add row</button><button type="button" class="btn" data-a="col">Add column</button>${sheets ? '<button type="button" class="btn" data-a="from" aria-expanded="false">From a sheet</button>' : ""}<span class="ce-say" role="status"></span></div>
+      <div class="ce-from" hidden><label>Sheet <select name="sheet" aria-label="Sheet"></select></label><label>Tab <select name="tab" aria-label="Tab"></select></label><label>Cells <input name="range" autocomplete="off" spellcheck="false" placeholder="A1:C7" aria-label="Cells"></label><button type="button" class="btn primary" data-a="link">Use</button></div>
+      <p class="ce-linked" role="status" hidden></p>
       <div class="actions"><button type="button" class="btn" data-a="cancel">Cancel</button><button type="submit" class="btn primary" data-a="done">Done</button></div>
     </form>`;
   document.body.append(dlg);
   const $ = (s) => dlg.querySelector(s);
   const ti = $('input[name="title"]'), grid = $(".ce-grid"), look_ = $(".ce-look"), say = $(".ce-say");
+  const fromRow = $(".ce-from"), linkedSay = $(".ce-linked"), selSheet = $('select[name="sheet"]'), selTab = $('select[name="tab"]'), rangeIn = $('input[name="range"]');
+  let linked = from && typeof from === "object" && from.sheet && from.range ? from : null, names = new Map(), tabs = [];
+  const where = (f) => `${names.get(f.sheet) || "a sheet"}${f.tab ? ` (${tabs.find((t) => t.id === f.tab)?.name || f.tab})` : ""}, ${f.range.replace(/,/g, ", ")}`;
+  const drawLinked = () => {
+    linkedSay.hidden = !linked;
+    linkedSay.innerHTML = linked ? `Linked to ${esc(where(linked))}: it follows the sheet. <button type="button" class="linklike" data-a="unlink">Unlink</button>` : "";
+  };
+  const loadTabs = async (id, keepRange) => {
+    tabs = await sheets.tabs(id).catch(() => []);
+    selTab.innerHTML = tabs.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+    if (linked?.sheet === id && linked.tab) selTab.value = linked.tab;
+    if (!keepRange) rangeIn.value = tabs.find((t) => t.id === selTab.value)?.used || "";
+  };
+  async function openFrom() {
+    const b = $('[data-a="from"]');
+    fromRow.hidden = !fromRow.hidden;
+    b.setAttribute("aria-expanded", String(!fromRow.hidden));
+    if (fromRow.hidden || selSheet.options.length) return;
+    const list = await sheets.list().catch(() => []);
+    names = new Map(list.map((s) => [s.id, s.title]));
+    if (!list.length) { say.textContent = "No sheets here yet: make one, then link its cells."; fromRow.hidden = true; return; }
+    selSheet.innerHTML = list.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join("");
+    if (linked && names.has(linked.sheet)) { selSheet.value = linked.sheet; rangeIn.value = linked.range; }
+    await loadTabs(selSheet.value, !!linked);
+    rangeIn.focus();
+  }
+  async function useSheet() {
+    const sheet = selSheet.value, tab = selTab.value || null, range = rangeIn.value.replace(/\s+/g, "").toUpperCase();
+    if (!sheet || !/^[A-Z]+\d+(:[A-Z]+\d+)?(,[A-Z]+\d+(:[A-Z]+\d+)?)*$/.test(range)) { say.textContent = "Cells as A1:C7, or A1:A7,C1:C7 side by side."; rangeIn.focus(); return; }
+    say.textContent = "Reading the sheet…";
+    let r;
+    try { r = await sheets.link(sheet, tab, range); } catch (e) { say.textContent = `Couldn't read it: ${e.message}`; return; }
+    if (r.gone || r.lost) { say.textContent = r.gone ? "Those cells are gone from the sheet." : r.lost; return; }
+    const got = tidyRows(r.rows);
+    if (!chartSpec(got, { type: kind })) { say.textContent = "Nothing in those cells is a number: the first row names the lines, the first column labels the points."; return; }
+    R = got.slice(0, MAX_ROWS + 1).map((x) => x.slice(0, MAX_COLS + 1));
+    linked = r.to;
+    if (!ti.value.trim()) ti.value = names.get(sheet) || "";
+    fromRow.hidden = true;
+    $('[data-a="from"]').setAttribute("aria-expanded", "false");
+    drawGrid(); drawLook(); drawLinked();
+  }
+  const unlink = (why) => { if (!linked) return; linked = null; drawLinked(); if (why) say.textContent = why; };
+  if (sheets && linked) sheets.list().then((list) => { names = new Map(list.map((s) => [s.id, s.title])); return linked?.tab ? sheets.tabs(linked.sheet) : []; }).then((t) => { tabs = t || []; drawLinked(); }).catch(() => {});
+  selSheet.addEventListener("change", () => loadTabs(selSheet.value, false));
+  selTab.addEventListener("change", () => { rangeIn.value = tabs.find((t) => t.id === selTab.value)?.used || rangeIn.value; });
+  rangeIn.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); useSheet(); } });
   if (look?.bg) look_.style.background = look.bg;   // the slide's own, so its words show as they will
   ti.value = title;
   const drawKinds = () => { for (const b of dlg.querySelectorAll("[data-k]")) b.setAttribute("aria-checked", String(b.dataset.k === kind)); };
@@ -110,15 +166,16 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
   function drawLook() {
     const spec = chartSpec(R, { type: kind, title: ti.value });
     say.textContent = spec ? "" : "Type a number in it to see the chart.";
-    look_.innerHTML = spec ? chartHtml(spec, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
+    look_.innerHTML = spec ? chartHtml({ ...spec, ...keep }, { x: 0, y: 0, w: 900, h: 520 }, { ...look, slideW: 1800 }).replace(/ style="[^"]*"/, ' style="width: 100%; height: auto"') : "";
     $('[data-a="done"]').disabled = !spec;
   }
-  grid.addEventListener("input", (e) => { const t = e.target; R[+t.dataset.r][+t.dataset.c] = t.value; drawLook(); });
+  grid.addEventListener("input", (e) => { const t = e.target; R[+t.dataset.r][+t.dataset.c] = t.value; unlink("Unlinked: these numbers are yours now, not the sheet's."); drawLook(); });
   // A block pasted from a sheet (tabs and lines): from this cell on, the table grows to hold it.
   grid.addEventListener("paste", (e) => {
     const text = e.clipboardData?.getData("text/plain") || "";
     if (!/[\t\n]/.test(text.trim())) return;
     e.preventDefault();
+    unlink("Unlinked: these numbers are yours now, not the sheet's.");
     let r0 = +e.target.dataset.r, c0 = +e.target.dataset.c;
     const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
     // A block with its names on top: onto the table as it came (the example in it), or into the first row of numbers, it
@@ -148,17 +205,21 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
     if (b.dataset.a === "row" && R.length <= MAX_ROWS) { R.push(R[0].map(() => "")); drawGrid([R.length - 1, 0]); }
     else if (b.dataset.a === "col" && R[0].length <= MAX_COLS) { R = R.map((x) => [...x, ""]); drawGrid([0, R[0].length - 1]); }
     else if (b.dataset.a === "cancel") dlg.close();
+    else if (b.dataset.a === "from") openFrom();
+    else if (b.dataset.a === "link") useSheet();
+    else if (b.dataset.a === "unlink") unlink("Unlinked: the chart keeps these numbers.");
   });
   ti.addEventListener("input", drawLook);
   dlg.addEventListener("submit", (e) => {
     e.preventDefault();
     const spec = chartSpec(R, { type: kind, title: ti.value });
     if (!spec) return;
+    if (document.activeElement === rangeIn) return;   // Return in the cells box is Use, not Done
     dlg.close();
-    done?.(spec);
+    done?.(linked ? { ...spec, from: linked } : spec);
   });
   dlg.addEventListener("close", () => dlg.remove());
-  drawKinds(); drawGrid(); drawLook();
+  drawKinds(); drawGrid(); drawLook(); drawLinked();
   dlg.showModal();
   (grid.querySelector('[data-r="1"][data-c="0"]') || ti).focus();
   return dlg;

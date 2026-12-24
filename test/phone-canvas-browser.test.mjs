@@ -158,6 +158,26 @@ test("a phone: a whiteboard's section moves by holding its title, then dragging;
     let back = null;
     for (let i = 0; i < 40; i++) { back = await at("s"); if (back[0] === 0) break; await wait(100); }
     assert.deepEqual(back, [0, 0], "Undo puts it back");
+
+    // Moved again, then the sticky's words typed: the move's Undo takes back only the move, never the words since
+    await run(`[...document.querySelectorAll(".toast")].forEach((t) => t.remove()), 1`);
+    t = await title();
+    await touch("touchStart", [t]);
+    await wait(420);
+    for (let i = 1; i <= 8; i++) { await touch("touchMove", [[t[0] + i * 10, t[1] + i * 5]]); await wait(16); }
+    await touch("touchEnd", []);
+    for (let i = 0; i < 40 && (await at("s"))[0] === 0; i++) await wait(100);
+    const n = await run(`(() => { const r = document.querySelector('.wb-sticky').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    await tap(n); await wait(80); await tap(n); await wait(500);
+    await b.send("Input.insertText", { text: " and tea" }, S);
+    await run(`document.activeElement?.blur(), 1`);
+    const words = async () => (await call(`/api/artifacts/${wb.id}/board`)).board.items.n.text;
+    for (let i = 0; i < 40 && (await words()) !== "Hot showers and tea"; i++) await wait(100);
+    assert.equal(await words(), "Hot showers and tea", "the words are typed");
+    await tap(await run(`(() => { const r = [...document.querySelectorAll(".toast")].find((t) => /Moved/.test(t.textContent)).querySelector(".toast-action").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`));
+    await wait(800);
+    assert.equal(await words(), "Hot showers and tea", "the move's Undo leaves the words typed since");
+    assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`), /Couldn't undo that/, "and says so");
   });
 });
 

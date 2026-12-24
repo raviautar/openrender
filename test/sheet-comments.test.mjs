@@ -132,3 +132,55 @@ test("in a comment box Return posts and Shift+Return is a new line; a draft that
   assert.equal(document.activeElement, $(".sx-card .mc-reply textarea"));
   await p.stop();
 });
+
+test("a comment or reply on its way while the card closes or opens on another cell: what was typed after it waits on its own comment, never in another, and Return there still sends", async () => {
+  const list = [], made = [], replies = [], held = [];
+  const later = (v) => new Promise((ok) => held.push(() => ok(v())));
+  const msg = (text) => ({ id: "m" + Math.random(), text, author: { name: "You", kind: "person" }, at: new Date().toISOString() });
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["n", "v"], ["a", 1], ["b", 2], ["c", 3]] }], { threads: {
+    comments: () => list, thread: (id) => list.find((x) => x.id === id),
+    create: (b) => { made.push(b.text); return later(() => { const t = { id: "t" + made.length, messages: [msg(b.text)], ...b }; list.push(t); return t; }); },
+    reply: (id, text) => { replies.push([id, text]); return later(() => { const t = list.find((x) => x.id === id); t.messages.push(msg(text)); return t; }); },
+  } });
+  const X = hooks.X, card = () => $(".sx-card"), box = () => $(".sx-card textarea");
+  const type = (text) => { box().value = text; for (const fn of card()._listeners.get("input") || box()._listeners?.get("input") || []) fn({ target: box(), currentTarget: box() }); };
+  const key = (k) => { const e = { key: k, target: box(), shiftKey: false, metaKey: false, ctrlKey: false, isComposing: false, preventDefault() {}, stopPropagation() {} }; for (const fn of card()._listeners.get("keydown")) fn(e); };
+  const answer = async () => { await until(() => held.length); held.shift()(); await sleep(30); };
+  document.activeElement = document.body;
+
+  // a comment on B2 on its way, typed on, then a new comment started on B3
+  X.side.commentOn(1, 1);
+  type("Why two?"); key("Enter"); await sleep(10);
+  type("Why two? And three");
+  key("Escape");
+  X.side.commentOn(2, 1);
+  type("For B3 only");
+  await answer();
+  assert.deepEqual(made, ["Why two?"]);
+  assert.ok(!card().hidden && !$(".sx-card .mc-reply textarea"), "the card stays on B3's new comment");
+  assert.equal(box().value, "For B3 only", "B3's words stay B3's");
+  key("Escape");
+  X.side.commentOn(1, 1);
+  assert.equal($(".sx-card .mc-reply textarea").value, "And three", "what was typed after it waits as its reply, not in B3's");
+
+  // a reply on its way, typed on, then the card closed
+  type("Yes"); key("Enter"); await sleep(10);
+  type("Yes and later");
+  key("Escape");
+  await answer();
+  X.side.commentOn(1, 1);
+  assert.equal($(".sx-card .mc-reply textarea").value, "and later", "kept on its comment, not lost when the card closed");
+
+  // a reply on B2 on its way; Return in B3's comment meanwhile still sends
+  X.side.commentOn(2, 1);
+  type("For B3 only"); key("Enter"); await answer();
+  X.side.commentOn(1, 1);
+  type("Once more"); key("Enter"); await sleep(10);
+  key("Escape");
+  X.side.commentOn(2, 1);
+  type("There too"); key("Enter"); await sleep(10);
+  await answer(); await answer();
+  assert.deepEqual(replies.map(([, text]) => text), ["Yes", "Once more", "There too"]);
+  assert.deepEqual(list.map((t) => [t.anchor.cell, t.messages.map((m) => m.text)]), [["B2", ["Why two?", "Yes", "Once more"]], ["B3", ["For B3 only", "There too"]]]);
+  await p.stop();
+});

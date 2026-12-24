@@ -586,6 +586,14 @@
     else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enterKey(); }
     // Tab goes cell to cell in a table and text to text on a slide; in a design's other text it is the browser's, so
     // the words are left and kept as before.
+    // ⌘Z on a slide's text nothing was typed in yet (a new slide's heading, ready to type): the typing ends and the
+    // page's Undo takes back what it did last, the new slide itself, in one press, as Keynote does.
+    else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && /^z$/i.test(e.key) && document.body.classList.contains("slide")
+      && editing && !editing.typed && !held.length && editing.el.innerText === editing.before) {
+      e.preventDefault();
+      stopEdit(true);
+      post({ type: "key", key: e.key, code: e.code, shift: false, alt: false, meta: e.metaKey, ctrl: e.ctrlKey });
+    }
     else if (e.key === "Tab" && (document.body.classList.contains("slide") || /^T[DH]$/.test(editing && editing.el.tagName))) { e.preventDefault(); tabKey(e.shiftKey); }
     // The text shortcuts belong to the page (bold, lists, bigger text...): pass them up.
     else if ((e.metaKey || e.ctrlKey) && !/^[acvxz]$/i.test(e.key)) {
@@ -631,7 +639,7 @@
   }
   function onEditBlur() { stopEdit(true); }
   // Each change of the words goes to the page as it is typed, so leaving the page keeps them.
-  function onEditInput() { if (editing) post({ type: "typing", path: editing.path, text: editing.el.innerText.replace(/\n$/, "") }); }
+  function onEditInput() { if (editing) editing.typed = true; if (editing) post({ type: "typing", path: editing.path, text: editing.el.innerText.replace(/\n$/, "") }); }
   function stopEdit(keep, nav, to) {
     if (!editing) return;
     // Keys still held go in first (one of them may end the words itself).

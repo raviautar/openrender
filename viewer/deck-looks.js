@@ -18,6 +18,8 @@ export const LOOKS = [
     ink: "#111111", ink2: "#555555", accent: "#ff5a36", line: "#e5e5e5", soft: "#f5f1ea", placeholder: "#a8a29a", bg: "#fff7e8" },
 ];
 
+const LINK_RULE = `/* a link: the deck's accent, unless it or the words it is in have a colour of their own */
+body.slide a:not([style*="color"]):not([style*="color"] a) { color: var(--accent); }`;
 const VARS = { "--font": "font", "--ink": "ink", "--ink-2": "ink2", "--accent": "accent", "--line": "line", "--soft": "soft", "--placeholder": "placeholder" };
 
 // The deck's theme.css with this look's font and colours; the rest of it as it was.
@@ -32,6 +34,8 @@ export function withLook(css, look) {
     if (re.test(out)) out = out.replace(re, `$1${look[k]};`);
     else out = out.replace(/:root\s*\{/, `:root {\n  ${v}: ${look[k]};`);
   }
+  // links in the look's accent (a deck from before they were has no such rule)
+  if (!/body\.slide a:not\(/.test(out)) out = `${out.replace(/\s*$/, "")}\n${LINK_RULE}\n`;
   return out;
 }
 
@@ -43,10 +47,11 @@ export function lookOf(css, background) {
 
 // A slide's drawn charts drawn again in a look (slide-chart.js lookOf: ink, muted, line, font, and slideW), each at the
 // size and place it has, with the numbers it holds. A chart's words and lines are drawn into it, so a new look for the
-// deck reaches them only this way: dark words on a dark slide otherwise.
+// deck reaches them only this way: dark words on a dark slide otherwise. Their series take the look's colours from then
+// on (deck), unless somebody picked their own.
 export function chartsInLook(html, look) {
   let out = String(html || "");
   const tags = chartTags(out);
-  for (let i = 0; i < tags.length; i++) if (tags[i].spec && !tags[i].empty && Array.isArray(tags[i].spec.series)) out = redraw(out, i, tags[i].spec, look);
+  for (let i = 0; i < tags.length; i++) if (tags[i].spec && !tags[i].empty && Array.isArray(tags[i].spec.series)) out = redraw(out, i, tags[i].spec.colours ? tags[i].spec : { ...tags[i].spec, deck: true }, look);
   return out;
 }
