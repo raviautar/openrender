@@ -2512,8 +2512,20 @@ export async function startSheet(A, ctx) {
   if (SY.stale && !Q.size) refetch();
   // Waits until what was typed is saved, 5 s at most.
 
+  // What he has selected, in words for his agent ("add vat here"): the ranges on this tab, the cut-off whole columns and
+  // rows as far as the data goes. Nothing while only the first cell is, as the sheet opens.
+  let selMoved = false;
+  function selectedWords() {
+    if (G.viewing) return [];
+    const list = G.sel.ranges.map((g) => X.clip(g));
+    if (!selMoved && list.length === 1 && !list[0].r1 && !list[0].c1 && !list[0].r2 && !list[0].c2) return [];
+    selMoved = true;
+    return list.slice(-5).map((g) => `the cells ${rangeText(g)} on “${sheetName()}” (${G.sid})`);
+  }
+
   return {
     onChange,
+    selectedWords,
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
     refresh: () => refetch(true),

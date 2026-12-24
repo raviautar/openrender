@@ -41,3 +41,10 @@ test("an element picked in an artboard is in get_canvas's answer; what isn't wor
   assert.match(await T.call("get_canvas", { id: d.id }), /"selected": "Button \\"Book\\" in the artboard Home \(Home\.dc\.html\): picked/);
   assert.equal((await fetch(`${S.url}/api/artifacts/nope/selected`)).status, 404);
 });
+
+test("the cells he has selected in the open sheet are in get_sheet's answer: \"add vat here\"", async () => {
+  const r = await fetch(`${S.url}/api/artifacts/import?file=till.csv&title=Till`, { method: "POST", body: "Item,Net\nRye,4.5\nRent,1200\n" }).then((x) => x.json());
+  assert.equal((await T.call("get_sheet", { id: r.id })).includes("Selected:"), false);
+  await pick(r.id, ["the cells A3:B3 on “Sheet1” (s1)"]);
+  assert.match(await T.call("get_sheet", { id: r.id }), /\nSelected: the cells A3:B3 on “Sheet1” \(s1\): picked in the open page \d+ s ago\. "This", "these", "those" mean them\.\n/);
+});
