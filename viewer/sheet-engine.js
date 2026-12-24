@@ -25,7 +25,7 @@
 // LAMBDA or deep in names that name each other, and a cell made out of nothing that has to be kept. Calls of a LAMBDA
 // go DEPTH deep, then #NUM!. Counting steps, not time, the page and the server give up at the same formula.
 
-import { parse, parseAddr, parseRange, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parse, parseAddr, parseRange, parseOpen, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
 import { FUNCS, Ref, isRef, isErr, E, err, toNum, toStr, scalar, compareValues, pick, longest, argRange, Lambda, OMITTED } from "./sheet-funcs.js";
 import { criterion } from "./sheet-values.js";
 import { filteredRows, foldedLines, totalsRow } from "./sheet-ops.js";
@@ -504,7 +504,7 @@ export function createEngine(model, opts = {}) {
       const t = String(text).trim(), hash = t.endsWith("#"), is = names.get(t.toLowerCase());
       if (is) return is.ast ? null : new Ref(is.sid, is.r1, is.c1, is.r2, is.c2);
       const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(t), own = m ? byName.get((m[1] != null ? m[1].replace(/''/g, "'") : m[2]).toLowerCase()) : sid;
-      const g = own && parseRange((m ? m[3] : t).replace(/#$/, ""));
+      const g = own && (parseRange((m ? m[3] : t).replace(/#$/, "")) || parseOpen(m ? m[3] : t));
       return g ? (hash ? spillOf(new Ref(own, g.r1, g.c1)) : new Ref(own, g.r1, g.c1, g.r2, g.c2)) : null;
     },
     // 0 shown, 1 hidden by a filter everyone sees, whatever else hides it too, 2 hidden by hand or in a closed group

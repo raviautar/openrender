@@ -92,6 +92,8 @@ const SHEET = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!";
 // a run of tabs (a 3D reference): Jan:Dec!C2, 'Jan 2025:Dec 2025'!C2
 const SHEETS = "(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*)(?::([A-Za-z_][A-Za-z0-9_.]*))?)!";
 const REF_RE = new RegExp(`(?:${SHEETS})?(?:(${CELL}(?::${CELL})?)|(${COLS})|(${ROWS}))`, "y");
+// from a cell to the end of its column or row, as Google Sheets writes it: A2:A, A2:C, C2:2
+const OPEN_RE = new RegExp(`(?:${SHEETS})?(${CELL}:\\$?(?:[A-Za-z]{1,3}|[0-9]{1,7}))(?![A-Za-z0-9_(.!\\\\$:])`, "y");
 const SHEET_REF_ERR = new RegExp(`${SHEET}#REF!`, "iy");
 const NUM_RE = /(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
 const IDENT_RE = /[\p{L}_\\][\p{L}\p{N}_.\\]*/uy;
@@ -108,8 +110,16 @@ function refParts(body) {
   });
 }
 
+// The short words a LET or a LAMBDA in this text gives a value to: A1:x is up to what x is there, not to column X.
+function ownWords(s) {
+  const out = new Set();
+  if (/\b(?:LET|LAMBDA)\s*\(/i.test(s)) for (const m of s.matchAll(/(?<=[(,]\s*)[A-Za-z]{1,3}(?=\s*,)/g)) out.add(m[0].toLowerCase());
+  return out;
+}
+
 export function tokenize(text) {
   const s = String(text ?? "");
+  const words = s.includes(":") ? ownWords(s) : null;
   const out = [];
   let i = s.startsWith("=") ? 1 : 0;
   const push = (type, start, end, extra) => { const t = { type, text: s.slice(start, end), start, end }; if (extra) Object.assign(t, extra); out.push(t); };
@@ -133,7 +143,9 @@ export function tokenize(text) {
       if (m) { push("err", i, i + m[0].length, { value: m[0].toUpperCase() }); i += m[0].length; continue; }
     }
     // A reference, unless what follows makes it a name or a function (LOG10( is a function, not column LOG row 10).
-    const rm = at(REF_RE, s, i);
+    let rm = words && at(OPEN_RE, s, i);
+    const open = !!rm && !words.has(rm[4].slice(rm[4].indexOf(":") + 1).toLowerCase());
+    if (!open) rm = at(REF_RE, s, i);
     if (rm) {
       const end = i + rm[0].length;
       const next = s[end] || "";
@@ -143,7 +155,7 @@ export function tokenize(text) {
         const quoted = rm[1] != null ? rm[1].replace(/''/g, "'") : null, cut = quoted?.indexOf(":") ?? -1;
         const sheet = quoted != null ? (cut > 0 ? quoted.slice(0, cut) : quoted) : rm[2] != null ? rm[2] : null;
         const sheetTo = cut > 0 ? quoted.slice(cut + 1) : rm[3] != null ? rm[3] : null;
-        const kind = rm[4] ? (parts.length > 1 ? "range" : "cell") : rm[5] ? "cols" : "rows";
+        const kind = open ? "open" : rm[4] ? (parts.length > 1 ? "range" : "cell") : rm[5] ? "cols" : "rows";
         const okCols = parts.every((p) => p.c == null || (p.c >= 0 && p.c < MAX_COLS));
         const okRows = parts.every((p) => p.r == null || (p.r >= 0 && p.r < MAX_ROWS));
         if (okCols && okRows) { push("ref", i, end, { sheet, ...(sheetTo != null ? { sheetTo } : {}), kind, parts, quoted: rm[1] != null }); i = end; continue; }
@@ -198,9 +210,13 @@ export function refRange(tok) {
   const [a, b] = tok.parts;
   if (tok.kind === "cell") return { r1: a.r, c1: a.c, r2: a.r, c2: a.c };
   if (tok.kind === "range") return { r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
+  if (tok.kind === "open") return b.r == null ? { r1: a.r, c1: Math.min(a.c, b.c), r2: MAX_ROWS - 1, c2: Math.max(a.c, b.c) } : { r1: Math.min(a.r, b.r), c1: a.c, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
   if (tok.kind === "cols") return { r1: 0, c1: Math.min(a.c, b.c), r2: MAX_ROWS - 1, c2: Math.max(a.c, b.c) };
   return { r1: Math.min(a.r, b.r), c1: 0, r2: Math.max(a.r, b.r), c2: MAX_COLS - 1 };
 }
+
+// "A2:A" or "C2:2" as text -> its range, or null.
+export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`); return t?.kind === "open" && !more ? refRange(t) : null; }
 
 export function parse(text) {
   const all = tokenize(text), toks = all.filter((t) => t.type !== "ws");
@@ -404,6 +420,13 @@ export function shiftFormula(text, { sheet, axis, at, count, to = null, here }) 
     if (t.kind === (axis === "rows" ? "cols" : "rows")) return undefined;   // whole columns don't move on rows
     const parts = t.parts.map((p) => ({ ...p }));
     const prefix = t.sheet != null ? sheetRef(t.sheet) + "!" : "";
+    // A2:A has a first row and no last one: what is taken out of it leaves the rest
+    if (t.kind === "open" && parts[1][key] == null) {
+      const p = parts[0], i = to != null ? moveSpan(p[key], key === "r" ? MAX_ROWS - 1 : MAX_COLS - 1, at, count, to)[0] : shiftIndex(p[key], at, count) ?? at;
+      if (i === p[key]) return undefined;
+      p[key] = i;
+      return i >= (key === "r" ? MAX_ROWS : MAX_COLS) ? prefix + "#REF!" : refTokenText({ ...t, parts });
+    }
     if (to != null) {
       if (t.kind === "cell") { const i = shiftIndex(parts[0][key], at, count, to); if (i === parts[0][key]) return undefined; parts[0][key] = i; return refTokenText({ ...t, parts }); }
       const [a, b] = parts[0][key] <= parts[1][key] ? parts : [parts[1], parts[0]], [lo, hi] = moveSpan(a[key], b[key], at, count, to);
@@ -476,6 +499,7 @@ export function shiftFormulaRun(text, { sheet, axis, here, marks, put = false, i
     }
     if (t.kind === "cell") { const i = index(parts[0][key]); if (i == null) return prefix + "#REF!"; set(parts[0], i); return changed ? refTokenText({ ...t, parts }) : undefined; }
     const [a, b] = parts;
+    if (t.kind === "open" && b[key] == null) { set(a, index(kept(a[key], 1))); return changed ? refTokenText({ ...t, parts }) : undefined; }
     if (!b || a[key] == null || b[key] == null) return undefined;
     const first = a[key] <= b[key] ? a : b, second = first === a ? b : a, lo = kept(first[key], 1), hi = kept(second[key], -1);
     if (lo > hi) return prefix + "#REF!";
