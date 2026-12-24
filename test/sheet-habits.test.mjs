@@ -241,25 +241,48 @@ test("a picture or a Word file dropped on a sheet becomes a render of its own, t
   } finally { await p.stop(); }
 });
 
-test("Sort from the cell menu with another tab reading one row on its own: sorted around that row, and one line says which formula holds it", async () => {
+test("Sort from the cell menu with another tab reading one row: all of it sorts, that formula follows its row and shows the same, one Undo takes back both (0w11a3)", async () => {
   const p = await openSheet([
     { op: "cells.set", at: "A1", values: [["Name", "Amount"], ["Cleo", 3], ["Ana", 1], ["Ben", 2], ["Dee", 4]] },
-    { op: "sheet.add", name: "Other", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!A4"]] },
+    { op: "sheet.add", name: "Other", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!A4", "=SUM(Sheet1!B2:B5)"]] },
   ]);
-  try {
+  const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
+  const press = (el) => el.dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+  const sortB = async () => {
     go("B3");
-    X().grid.scroller._listeners.get("contextmenu").slice(-1)[0]({ clientX: 200, clientY: 150, preventDefault() {} });
+    click(X().grid.scroller, "contextmenu", { clientX: HW + 92 + 40, clientY: HH + 2 * 23 + 10 });
     await sleep(10);
-    const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
-    item("Sort").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
-    await sleep(10);
-    item("Sort by column B: Smallest first").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
-    await until(() => [...document.querySelectorAll(".toast")].length);
-    assert.deepEqual(["A2", "A3", "A4", "A5"].map((a) => X().G.model.sheets.s1.cells[a].v), ["Ana", "Cleo", "Ben", "Dee"], "Ben stays in row 4: Other!A1 shows him still");
-    assert.ok([...document.querySelectorAll(".toast")].some((t) => t.textContent === "Sorted, but row 4 stays where it is: Other!A1 reads it, and would show another row if it moved"));
+    press(item("Sort")); await sleep(10);
+    press(item("Sort by column B: Smallest first"));
+    await sleep(50);
+  };
+  const names = () => ["A2", "A3", "A4", "A5"].map((a) => X().G.model.sheets.s1.cells[a].v);
+  try {
+    await sortB();
+    assert.deepEqual(names(), ["Ana", "Ben", "Cleo", "Dee"], "every row sorted");
+    assert.equal(X().G.model.sheets.s2.cells.A1.f, "=Sheet1!A3", "Ben's cell, where it went");
+    assert.equal(X().G.engine.value("s2", 0, 0), "Ben", "it shows the same");
+    assert.equal(X().G.model.sheets.s2.cells.B1.f, "=SUM(Sheet1!B2:B5)", "a range over all of it stays as it is");
+    const t = [...document.querySelectorAll(".toast")].find((x) => /^Sorted\. Other!A1 follows its row and shows the same/.test(x.textContent));
+    assert.ok(t && [...t.querySelectorAll("button")].some((b) => b.textContent === "Undo"));
+    await until(async () => (await p.cells("s2")).A1 === "=Sheet1!A3" && (await p.cells()).A3 === "Ben");
+    X().undo();
+    assert.deepEqual(names(), ["Cleo", "Ana", "Ben", "Dee"]);
+    assert.equal(X().G.model.sheets.s2.cells.A1.f, "=Sheet1!A4");
+    await until(async () => (await p.cells("s2")).A1 === "=Sheet1!A4" && (await p.cells()).A4 === "Ben");
+    // a formula elsewhere over part of the rows as a range: nothing sorts, the line names it, Sort anyway sorts
+    X().apply([{ op: "cells.set", sheet: "s2", at: "C1", values: [["=SUM(Sheet1!B2:B3)"]] }]);
+    document.querySelectorAll(".toast").forEach((x) => x.remove());
+    await sortB();
+    assert.deepEqual(names(), ["Cleo", "Ana", "Ben", "Dee"], "not sorted");
+    const no = [...document.querySelectorAll(".toast")].find((x) => /^Not sorted: Other!C1 reads Sheet1!B2:B3, part of these rows, and would read other rows after it/.test(x.textContent));
+    assert.ok(no, [...document.querySelectorAll(".toast")].map((x) => x.textContent).join(" | "));
+    press([...no.querySelectorAll("button")].find((b) => b.textContent === "Sort anyway"));
+    await sleep(50);
+    assert.deepEqual(names(), ["Ana", "Ben", "Cleo", "Dee"]);
+    assert.equal(X().G.model.sheets.s2.cells.A1.f, "=Sheet1!A3");
   } finally { await p.stop(); }
 });
-
 test("another tab deletes the tab somebody is typing in: the cell closes at once, the words are said, nothing lands anywhere later (0w11a2)", async () => {
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["one"]] }, { op: "sheet.add", name: "Two", id: "s2" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["two"]] }]);
   try {

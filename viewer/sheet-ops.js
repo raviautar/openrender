@@ -1275,6 +1275,27 @@ function orderRows(model, sid, at, c1, c2, order, R, back = false) {
   R.sorted({ sheet: sid, at, count: order.length, c1, c2, order });
 }
 
+// follow: a formula outside the sorted rows that reads a cell of one of them (=Other!A4, or a row of its cells) goes with
+// that row to where it went, as when a row is dragged, so what it shows stays. A range over several rows stays as it is.
+function followSorted(model, sid, at, c1, c2, order, R) {
+  const low = String(model.book.sheets.find((x) => x.id === sid)?.name).toLowerCase(), n = order.length, to = [];
+  order.forEach((from, i) => { to[from] = i; });
+  for (const s of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[s.id]?.cells || {})) {
+    if (!cell?.f) continue;
+    if (s.id !== sid && !cell.f.toLowerCase().includes(low)) continue;
+    const p = parseAddr(a);
+    if (s.id === sid && p.r >= at && p.r < at + n && p.c >= c1 && p.c <= c2) continue;      // in the rows: moved with its own
+    const f = rewriteRefs(cell.f, (t) => {
+      if (t.sheetTo != null || String(t.sheet ?? s.name).toLowerCase() !== low) return undefined;
+      const ps = t.parts, r = ps[0]?.r;
+      if (r == null || r < at || r >= at + n || !ps.every((q) => q.r === r && q.c != null && q.c >= c1 && q.c <= c2)) return undefined;
+      const nr = at + to[r - at];
+      return nr === r ? undefined : refTokenText({ ...t, parts: ps.map((q) => ({ ...q, r: nr })) });
+    });
+    if (f !== cell.f) setCell(model, s.id, a, { ...cell, f }, R);
+  }
+}
+
 // Undo steps {undo: ops} waiting, the next one to undo last, while someone else puts in or takes out rows or columns
 // (changed.shifts), gives a sheet another name ({sheet, from, to}) or deletes one ({sheet, gone: true}): their ops go to where everything is now, and what
 // was in deleted rows or columns drops out. Each step is about the sheet as undoing the ones after it leaves it, so the
@@ -2093,7 +2114,8 @@ const OPS = {
       if (![at, c1, c2].every((x) => Number.isInteger(x) && x >= 0) || c2 < c1 || !isOrder(order)) fail("a sort with an order has at, c1 and c2 with it");
       fitsSort(at, c1, c2, order.length);
       orderRows(model, s.id, at, c1, c2, order, R);
-      return { at, c1, c2, order };
+      if (op.follow) followSorted(model, s.id, at, c1, c2, order, R);
+      return { at, c1, c2, order, ...(op.follow ? { follow: true } : {}) };
     }
     let g, header, first = null;
     if (op.table) { const t = tableOp(model, op).t; g = parseRange(t.range); header = t.header !== false; }
@@ -2111,7 +2133,8 @@ const OPS = {
     if (r1 > g.r2) return;
     const order = sortedRows(upTo(r1, g.r2), keys, (r, c) => value(s.id, r, c)).map((r) => r - r1);
     orderRows(model, s.id, r1, g.c1, g.c2, order, R);
-    return { at: r1, c1: g.c1, c2: g.c2, order, ...(first && first !== "no" ? { first, row: g.r1 + 1 } : {}) };
+    if (op.follow) followSorted(model, s.id, r1, g.c1, g.c2, order, R);
+    return { at: r1, c1: g.c1, c2: g.c2, order, ...(op.follow ? { follow: true } : {}), ...(first && first !== "no" ? { first, row: g.r1 + 1 } : {}) };
   },
 
   "source.add"(model, op, R) {

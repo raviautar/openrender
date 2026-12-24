@@ -700,9 +700,9 @@ export function createMenus(X) {
   // no row goes into or out of a range a formula reads, and the sort is tried on a copy first: when a value anywhere
   // would change, it isn't sorted. Rows that stay on a guess (the names, a total in words, a heading) are named, and one
   // click sorts them too. One step that one undo takes back.
-  async function sortRows(g, by) {
-    const value = (r, cc) => G.engine.value(G.sid, r, cc);
-    let plan = planSort(G.model, G.sid, g, by, false, { value, engine: G.engine });
+  async function sortRows(g, by, { force = false } = {}) {
+    const value = (r, cc) => G.engine.value(G.sid, r, cc), opt = { value, engine: G.engine, follow: true, force };
+    let plan = planSort(G.model, G.sid, g, by, false, opt);
     if (plan.unsure && !plan.danger) {
       const still = X.still(), what = (r) => { const t = []; for (let cc = g.c1; cc <= g.c2 && t.length < 3; cc++) { const x = G.engine.show(G.sid, r, cc).text; if (x) t.push(x); } return `“${t.join(", ")}”`; };
       const WHY = { names: "stays on top as the names", title: "stays on top as a title", total: "stays where it is as a total", heading: "stays on top of its group", note: "stays under the list as a note", formula: "stays: a formula in it reads other rows", read: "stays: a formula reads that row" };
@@ -713,21 +713,26 @@ export function createMenus(X) {
         confirm: moving ? "Sort" : "OK", other: unsure.length > 1 ? "Sort those rows too" : "Sort that row too",
       });
       if (a === false || !still()) return;
-      if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { value, include: true, engine: G.engine });
+      if (a === "other") plan = planSort(G.model, G.sid, g, by, false, { ...opt, include: true });
       else if (!moving) return;
+    }
+    // a formula elsewhere reading part of these rows as a range would read others after it: not sorted, said, and offered
+    if (plan.blocked) {
+      const b = plan.blocked;
+      toast(`Not sorted: ${b.by} reads ${b.range}, part of these rows, and would read other rows after it${b.more ? ` (${b.more} more like it)` : ""}`, { error: true, ms: 15000, action: { label: "Sort anyway", onClick: () => sortRows(g, by, { force: true }) } });
+      return;
     }
     if (plan.danger) { toast(`Not sorted: it would change ${plan.danger[0].at.replace(/^.*!/, "")}${fromTo(plan.danger[0])}. Select the rows to sort and sort them`, { error: true, ms: 12000 }); return; }
     if (!plan.ops.length) { toast("There is only one row here that can move: nothing to sort"); return; }
     if (!apply(plan.ops)) return;
-    // a row another formula reads on its own (=Other!A4) stays where it is, or that formula would show another row: said,
-    // with who reads it, as a sorted list with one row out of place is otherwise a list that didn't sort
-    const read = plan.stays.filter((x) => x.why === "read");
-    if (read.length) toast(`Sorted, but ${read.length > 1 ? `rows ${read.slice(0, 3).map((x) => x.r + 1).join(", ")}${read.length > 3 ? "…" : ""} stay where they are: ${read[0].by} reads one of them` : `row ${read[0].r + 1} stays where it is: ${read[0].by} reads it`}, and would show another row if it moved`, { ms: 12000 });
+    // a formula elsewhere that reads a cell of a row (=Other!A4) went with its row and shows the same: said, one Undo for both
+    const readers = [...new Set((plan.follows || []).map((x) => x.by))];
+    if (readers.length) X.undoToast(`Sorted. ${readers[0]}${readers.length > 1 ? ` and ${readers.length - 1} more` : ""} ${readers.length > 1 ? "follow their rows and show" : "follows its row and shows"} the same`);
     else if (plan.runs.length > 1) toast(`Sorted each of the ${plan.runs.length} groups of rows on its own: empty rows and totals stay where they are`);
   }
   // A range someone selected, sorted as it is: only when no formula would show another value after.
   function sortRange(range, header, by) {
-    const g = parseRange(range), r1 = header ? g.r1 + 1 : g.r1, ops = [{ op: "sort", range, header, by }];
+    const g = parseRange(range), r1 = header ? g.r1 + 1 : g.r1, ops = [{ op: "sort", range, header, by, follow: true }];
     const danger = g.r2 > r1 ? dryRun(G.model, G.sid, g, [[r1, g.r2]], ops, G.engine) : [];
     if (danger.length) { toast(`Not sorted: it would change ${danger[0].at.replace(/^.*!/, "")}${fromTo(danger[0])}`, { error: true, ms: 12000 }); return; }
     apply(ops);
