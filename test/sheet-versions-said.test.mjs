@@ -75,11 +75,18 @@ test("an older version too heavy to work out in the time a sheet has: read in th
   const list = await me.call("GET", `${me.at(id)}/sheet/versions`), old = list[2]; // the formulas, before they were cleared (newest first: D1, the clearing, the formulas)
   const was = process.env.OPENRENDER_SHEET_WORK_MS;
   process.env.OPENRENDER_SHEET_WORK_MS = "5";
+  // the clock goes on 3 ms each time it is read, so 5 ms are up after a formula or two however fast this machine is
+  // (on the real clock a quick run sometimes worked B1:B5 out in time, and "takes too long" wasn't said)
+  let tick = ahead;
+  Date.now = () => real() + (tick += 3);
   try {
     const r = await me.call("GET", `${me.at(id)}/sheet/values?version=${old.id}&range=B1:B${N}&max=20000`);
     assert.match(String(r.heavy), /takes too long to work out here: [\d,]+ formulas, from B\d+ on, show #ERROR!/);
     assert.match(await A.run("get_sheet", { id, version: old.id, range: "B1:B5" }), /takes too long to work out here/);
-  } finally { if (was == null) delete process.env.OPENRENDER_SHEET_WORK_MS; else process.env.OPENRENDER_SHEET_WORK_MS = was; }
+  } finally {
+    ahead = tick + 60000; Date.now = () => real() + ahead;
+    if (was == null) delete process.env.OPENRENDER_SHEET_WORK_MS; else process.env.OPENRENDER_SHEET_WORK_MS = was;
+  }
 });
 
 test("a cell's history works its versions out for a second at most; older ones are said, not read", async () => {
