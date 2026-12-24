@@ -27,6 +27,8 @@ import { followOps, othersSince } from "./sheet-follow.js";
 const enc = encodeURIComponent;
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
+const PRINT_ICON = '<svg class="i" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V4.5h10V9M7 16.5H5.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1H17M7 13.5h10v6H7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
 export function createSide(X) {
   const { G, grid, apply, ctx } = X;
   const threads = ctx.threads;
@@ -888,11 +890,11 @@ export function createSide(X) {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast(`Downloaded ${name}`);
   }
-  async function download(format) {
+  async function download(format, seen = false) {
     if (format === "seen") return downloadSeen();
     const busy = toast(format === "pdf" ? "Making the PDF…" : "Exporting…", { ms: 60000 });
     try {
-      const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}`);
+      const res = await fetch(`${X.base}/export?format=${format}&sheet=${enc(G.sid)}${seen ? seenQuery() : ""}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || res.statusText);
       const m = /filename\*=UTF-8''([^;]+)/i.exec(res.headers.get("content-disposition") || "");
       const name = m ? decodeURIComponent(m[1]) : `sheet.${format}`;
@@ -926,9 +928,32 @@ export function createSide(X) {
       { label: "Excel (.xlsx)", icon: "download", onSelect: () => download("xlsx") },
       { label: `PDF (${X.sheetName()})`, icon: "download", onSelect: () => download("pdf") },
       { label: `CSV (${X.sheetName()})`, icon: "download", onSelect: () => download("csv") },
-      ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }] : []),
+      ...(seenNow() ? [{ label: `CSV as you see it (${seenNow().name})`, icon: "download", onSelect: downloadSeen }, { label: `PDF as you see it (${seenNow().name})`, icon: "download", onSelect: () => download("pdf", true) }] : []),
+      { label: seenNow() ? `Print as you see it (${seenNow().name})` : `Print (${X.sheetName()})`, iconHtml: PRINT_ICON, hint: K("⌘P"), onSelect: () => printTab() },
     ];
   }
+  // The rows as you see them, for the server's print page: "0-4,9,12-20", in your order, and what that is called.
+  function seenQuery() {
+    const seen = seenNow();
+    if (!seen) return "";
+    const runs = [];
+    for (const r of seen.rows) { const last = runs.at(-1); if (last && r === last[1] + 1) last[1] = r; else runs.push([r, r]); }
+    return `&rows=${enc(runs.map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join(","))}&seen=${enc(seen.name === "filtered" ? "as filtered" : seen.name === "Just you" ? "your own filters and order" : `the view “${seen.name}”`)}`;
+  }
+  // Print a tab (Cmd+P too): the page a PDF is made from, as you see the tab, in the browser's own print dialog.
+  function printTab() {
+    document.querySelector("iframe.sx-print")?.remove();
+    const f = document.createElement("iframe");
+    f.className = "sx-print"; f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
+    f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+    f.addEventListener("load", () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { toast("This browser wouldn't print the tab: download it as a PDF instead", { error: true }); } });
+    f.src = `${X.base}/export?format=print&sheet=${enc(G.sid)}${seenQuery()}`;
+    document.body.append(f);
+    toast(`Printing “${X.sheetName()}”${seenNow() ? " as you see it" : ""}…`, { ms: 3000 });
+  }
+  addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key === "p" || e.key === "P") && !G.editing) { e.preventDefault(); printTab(); }
+  });
 
   // ---------- find and replace: in this tab, every tab or what is selected; in what cells show and, asked to, in formulas
 

@@ -62,3 +62,27 @@ test("Export, PDF: the tab as a PDF of one page, named after the sheet and the t
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   assert.equal(pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g)?.length, 1);
 });
+
+test("a tab printed as somebody sees it: a saved view, or the rows they see in their order, said beside the tab's name; a checkbox as a box", async () => {
+  const post = (p, b) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  const id = (await post("/api/artifacts", { type: "sheet", title: "Household" })).id;
+  await post(`/api/artifacts/${id}/sheet/ops`, { ops: [
+    { op: "sheet.rename", sheet: "s1", name: "To pay" },
+    { op: "cells.set", sheet: "s1", at: "A1", values: [["Bill", "Amount", "Paid"], ["Car tax", 96, true], ["Dentist", 74, false], ["School trip", 45, true]] },
+    { op: "cells.format", sheet: "s1", range: "C2:C4", type: "checkbox" },
+    { op: "table.add", sheet: "s1", range: "A1:C4", name: "Bills" },
+    { op: "view.add", sheet: "s1", name: "Open bills", id: "v1", table: "Bills", filters: [{ col: "C", values: [false] }] },
+  ] }).then((r) => assert.ok(!r.error, r.error));
+  const text = async (q) => (await fetch(`${S.url}/api/artifacts/${id}/sheet/export?format=print&sheet=s1${q}`)).text();
+  const rowsOf = (html) => [...html.matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((x) => x[1]).join("|"));
+  // every row, a checkbox as a box
+  assert.deepEqual(rowsOf(await text("")), ["Bill|Amount|Paid", "Car tax|96|☑", "Dentist|74|☐", "School trip|45|☑"]);
+  // the rows somebody sees, in their order
+  const own = await text("&rows=0,3,1&seen=" + encodeURIComponent("your own filters and order"));
+  assert.deepEqual(rowsOf(own), ["Bill|Amount|Paid", "School trip|45|☑", "Car tax|96|☑"]);
+  assert.match(own, /<span>To pay<\/span><span>·<\/span><span>your own filters and order<\/span>/);
+  // a saved view, by its name: its rows, and its name said
+  const view = await text("&view=" + encodeURIComponent("Open bills"));
+  assert.deepEqual(rowsOf(view), ["Bill|Amount|Paid", "Dentist|74|☐"]);
+  assert.match(view, /<span>To pay<\/span><span>·<\/span><span>the view “Open bills”<\/span>/);
+});
