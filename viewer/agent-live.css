@@ -68,6 +68,7 @@
 body.is-sheet .al-card { bottom: calc(var(--sx-tabs-h, 34px) + 12px); }
 body.slides-mode .al-card { left: calc(var(--strip-w, 0px) + 14px); bottom: calc(var(--notes-h, 0px) + 14px); }
 /* where the middle's tool bar would run into it, above that */
+.al-t .al-talk { color: var(--agent); font-weight: 600; }
 @media (max-width: 1180px) {
   .al-card, body.is-sheet .al-card { bottom: 74px; }
   /* a tablet: the slide's tool bar sits in the middle above the notes, the card goes above it */
@@ -130,7 +131,7 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
   /* one line: what changed (a tap on it shows it), Undo, close */
   .al-card { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 4px; padding: 6px 6px 6px 16px; }
   .al-b { grid-column: 2; grid-row: 1; margin: 0; }
-  .al-b > .text-btn, .al-more { display: none; }
+  .al-b > .text-btn:not([data-al="talk"]), .al-more { display: none; }
   .al-x { grid-column: 3; grid-row: 1; margin: 0; }
   .al-b .btn { height: 40px; }
 }
