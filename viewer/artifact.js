@@ -277,7 +277,7 @@ async function start() {
   if (design && !A.readOnly && ["design", "whiteboard", "slides", "code", "motion"].includes(A.type)) versions = initVersions(A, { onPanel, where: versionHash, onRestored: () => live?.restored?.() });
   // A page's own line can open it ("Version history has it"): oa-versions.
   document.addEventListener("oa-versions", () => versions?.open());
-  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); }).catch((e) => console.error("what agents changed:", e));
+  if (design) part("live").then((m) => { live = m.initAgentLive(A, { design, firstRead: FIRST_READ, comments: agentTalk, reread: async () => { if (HOSTED) await reread(); } }); if (HOSTED && !BARE) listenSigns(A.id, (e) => live?.onEvent(e)); }).catch((e) => console.error("what agents changed:", e));
   if (design && canFill(A.type) && !BARE) full = initFullScreen(A.type);
   if (FOUND && find) showFound();
   if (BARE) document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
@@ -521,6 +521,17 @@ function namesOf(keys, host, { ids = false } = {}) {
     if (ids && names.length > was) names[names.length - 1] += ` (${name})`;
   }
   return names;
+}
+
+// The site has no event stream: an agent's reads and doings ("Claude is reading", then "working") come over Supabase
+// Realtime's broadcast on a name only this person's pages get (site/lib/supabase/host.mjs signs). Without it, nothing.
+async function listenSigns(id, fn) {
+  try {
+    const n = await fetch(`/api/artifacts/${encodeURIComponent(id)}/signs`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    if (n?.via !== "realtime" || !n.url || !n.key || !n.topic || typeof WebSocket !== "function") return;
+    const { realtimeLink } = await import("./talk.js");
+    realtimeLink({ url: n.url, key: n.key, topic: n.topic }).on((e) => { if (e?.type === "agent" && e.id === id) fn(e); });
+  } catch {}
 }
 
 // The first 19 by name with their ids, and how many more (⌘A on a big board is named in a moment, twice a second).

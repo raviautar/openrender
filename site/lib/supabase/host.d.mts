@@ -43,6 +43,9 @@ export function createHost(opts: { repoRoot: string; tmpRoot?: string; browser?:
   restore(supabase: SupabaseClient, user: HostUser, id: string): Promise<void>;
   purge(supabase: SupabaseClient, user: HostUser, id: string, opts?: { trashedOnly?: boolean; before?: string | null }): Promise<void>;   // for good
   forget(userId: string): Promise<void>;   // a deleted account
+  // an agent's reads and doings since the last take, for the person's open pages (sent over Supabase Realtime, after the answer)
+  takeSigns(userId: string): { type: "agent"; id: string; state: string; where?: string; agent?: { name?: string } }[];
+  sendSigns(userId: string, signs: { id: string; state: string; where?: string; agent?: { name?: string } }[]): Promise<void>;
   settle(supabase: SupabaseClient | null, user: HostUser | null, waitMs?: number): Promise<void>;   // after a response: board pictures taken and kept
   close(): Promise<void>;
 };

@@ -67,6 +67,9 @@ function agentOf(headers = {}) {
 }
 const CARD_V = 4;                     // cards' shape: 2 draws pen strokes, 3 the lines of words on stickies and boxes, 4 what an agent asks him
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const SIGN_STATES = new Set(["reading", "did", "asked", "done"]);
+const signSecret = () => process.env.OPENRENDER_TALK_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const signTopic = (secret, userId, id) => crypto.createHmac("sha256", secret).update(`signs\0${userId}\0${id}`).digest("base64url").slice(0, 32);
 const COLUMNS = "id, kind, title, content, rev, pinned, created_at, updated_at, opened_at";
 // artifact.json fields the row's columns own.
 const META_FROM_ROW = (row) => ({
@@ -453,7 +456,10 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const app = createApp({ root: repoRoot, dataDir, secret, uploads: UPLOADS, codeRenders: false, remembers: false, canvasesDir: path.join(dataDir, "no-canvases"), watch: false, browser: browser?.path || null, keep: keepOf(user.id), user: { name: (knows(user) && user.name) || user.email || "You", avatar: (knows(user) && user.avatar) || null } });
       secrets.set(app, secret);
       if (browser) await new Promise((resolve, reject) => { app.server.once("error", reject); app.server.listen(0, "127.0.0.1", resolve); });
-      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map() };
+      const made = { id: user.id, app, dataDir, loaded: new Map(), loading: new Set(), memos: new Map(), thumbsSeen: null, thumbsSent: new Set(), picturesDue: new Map(), signs: [] };
+      // What the app says to its own pages of an agent at work (lib/http.mjs readSign): kept for the route to send (signs)
+      const tell = app.hub.emit;
+      app.hub.emit = (evt) => { if (evt?.type === "agent" && SIGN_STATES.has(evt.state) && typeof evt.id === "string" && made.signs.length < 20) made.signs.push({ ...evt, at: Date.now() }); return tell(evt); };
       people.set(user.id, made);
       return made;
     })().finally(() => starting.delete(user.id)));
@@ -1791,6 +1797,14 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       // broadcast, which needs no table, on names only this person's pages can get (lib/talk.mjs talkNames: an HMAC of
       // who and which deck, with the server's secret): the lobby's a new one each day, each talk's its own, taken for its
       // ticket for a day at most. Without the secret or the project's address the page offers no remote.
+      // An agent at work on this render, for its open page (viewer/artifact.js listenSigns): where to hear it.
+      const signs = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/signs$/.exec(p);
+      if (signs) {
+        if (method !== "GET") return jsonOut(405, { error: "use GET" });
+        const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        if (!secret || !url || !key) return jsonOut(200, { via: "none" });
+        return jsonOut(200, { via: "realtime", url, key, topic: signTopic(secret, user.id, signs[1]) });
+      }
       const talk = /^\/api\/artifacts\/([A-Za-z0-9_-]{1,64})\/talk$/.exec(p);
       if (talk) {
         if (method !== "GET") return jsonOut(405, { error: "use GET" });
@@ -2022,7 +2036,24 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     if (p) { await p.app.close?.(); if (p.app.server.listening) p.app.server.close(); fs.rmSync(p.dataDir, { recursive: true, force: true }); }
   }
 
+  // ---------- an agent at work, on the open page. The app says it to its own pages (an agent read this render, did
+  // something: lib/http.mjs readSign, at most once in 4 s an agent session a render); the site has no event stream, so
+  // it goes over Supabase Realtime's broadcast, which needs no table, on a name only this person's pages get (an HMAC of
+  // who and which render, as the deck's talk). The MCP route sends it after the agent's answer went (next/server after):
+  // an agent's call never waits for it, and one that can't be sent is only missing on the page.
+  async function sendSigns(userId, list) {
+    const secret = signSecret(), url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!secret || !url || !key || !list?.length) return;
+    const messages = list.map((e) => ({ topic: signTopic(secret, userId, e.id), event: "agent", payload: { type: "agent", id: e.id, state: e.state, ...(e.where ? { where: e.where } : {}), agent: { name: e.agent?.name || "Agent", kind: "agent" } } }));
+    try {
+      const r = await fetch(`${url}/realtime/v1/api/broadcast`, { method: "POST", headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ messages }), signal: AbortSignal.timeout(3000) });
+      if (!r.ok) console.error("renders: agent signs", r.status);
+    } catch (e) { console.error("renders: agent signs", e.message); }
+  }
+
   return {
+    takeSigns: (userId) => (people.get(userId)?.signs?.splice(0) || []).filter((e) => Date.now() - e.at < 30000),
+    sendSigns,
     // The site's way in and everything else that acts for a person: each kept in that person's folder.
     handle: (request, ctx) => as(ctx.user, () => savedBy.run(agentOf(request.headers), () => handle(request, ctx))),
     list: (supabase, user) => as(user, () => list(supabase, user)),
