@@ -44,7 +44,13 @@ test("a picture, a PDF and a CSV dropped on a dashboard: nothing leaves it, one 
   const fw = p.st.frame.el.contentWindow, before = String(globalThis.location.href);
   const drop = async (file, said) => {
     p.all(".toast").forEach((t) => t.remove());
+    const made = (await api("GET", "/api/artifacts")).length;
     p.fire("message", { source: fw, data: { oa: "dash", t: "drop", files: [file] } });
+    // the frame's word alone adds nothing (the dashboard's own code could say it): one line asks first
+    const ask = await until(() => p.all(".toast").find((t) => /^Dropped on the dashboard: “/.test(t.textContent)), "the line that asks");
+    await sleep(50);
+    assert.equal((await api("GET", "/api/artifacts")).length, made, "nothing made before he says so");
+    ask.querySelector("button").click();
     await until(() => p.toasts().some((t) => said.test(t)), String(said));
   };
   await drop(new File([PNG], "photo.png", { type: "image/png" }), /^photo\.png is a design of its own now, in your files/);

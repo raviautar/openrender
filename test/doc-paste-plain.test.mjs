@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDoc, fire } from "./doc-dom.mjs";
 import { looksLikeMarkdown } from "../viewer/doc-md.js";
+import { setTimeout as wait } from "node:timers/promises";
 
 const paste = (d, text) => fire(d.root, "paste", { clipboardData: { getData: (k) => (k === "text/plain" ? text : ""), files: [] } });
 const words = (d) => d.E.blocks.map((b, i) => `${b.type}:${d.words(i)}`);
@@ -36,4 +37,16 @@ test("Markdown pasted as plain text is still read as Markdown", () => {
   d.caret(0, 0);
   paste(d, "# Plan\n\n- one\n- **two**");
   assert.deepEqual(words(d).slice(0, 3), ["h1:Plan", "bullet:one", "bullet:two"]);
+});
+
+test("a long paste: a line says it takes a few seconds before the work holds the page, then it is all there", async () => {
+  const d = openDoc("Start\n");
+  d.caret(0, 5);
+  const lines = Array.from({ length: 12000 }, (_, i) => `Line ${i + 1} of the made-up field notes, with enough words to be long`);
+  paste(d, "\n" + lines.join("\n"));
+  assert.deepEqual(d.said(), ["Bringing in a long page: a few seconds"]);
+  assert.equal(d.E.blocks.length, 1, "nothing yet: the line is drawn first");
+  for (let i = 0; i < 100 && d.E.blocks.length < 12000; i++) await wait(20);
+  assert.equal(d.words(d.E.blocks.length - 1), lines.at(-1));
+  assert.ok(d.E.blocks.length >= 12000, String(d.E.blocks.length));
 });

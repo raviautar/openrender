@@ -29,7 +29,7 @@ import { docLine } from "./deck-follow.js";
 import { chartLine, sheetRows } from "./chart-line.js";
 import { readFrom } from "./chart-from.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
-import { canImport, importFile } from "./design-files.js";
+import { keepAside } from "./design-files.js";
 import { notesChanged, takeNewWords, keepNotes } from "./slide-said.js";
 import { initDeckCompare } from "./deck-versions.js";
 import { notesOp, notesAgain, unseenChange } from "./deck-notes.js";
@@ -402,6 +402,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } if (f.file === curFile() && S.padFor === current()?.id) S.padFor = null; inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
       if (m.type === "ready") { f.ready = true; typing.delete(f.file); f.frame.classList.add("ready"); fire("frame", f.file); if (f.file === curFile()) { fire("render"); } }
       if (m.type === "key" && !inside.state.editing) onFrameKey(m);
+      if (m.type === "files" && f.file === curFile() && !readOnly) droppedInFrame([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), { x: Number(m.x) || 0, y: Number(m.y) || 0 });
     }
   });
   // Slides with words typed that have not come back from their frame yet.
@@ -1668,27 +1669,49 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     addToSlide(file, html, "Embed video");
   }
 
-  // Pictures dropped on the stage.
-  stage.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files") && current() && !readOnly) e.preventDefault(); });
-  stage.addEventListener("drop", async (e) => {
-    const f = e.dataTransfer?.files?.[0];
-    if (!f || !current() || readOnly) return;
+  // A file let go anywhere on the page (the bar above, beside the slide, the strip, the slide itself, its words while
+  // they are typed: dc-shim.js sends those) is taken here, never opened by the browser in place of the deck. A picture or
+  // a video goes on the slide in view, where it was let go (on a picture it takes that one's place); a PowerPoint, Word,
+  // Excel or CSV file is a render of its own and one line says so, with Open (keepAside, as docs and sheets do); one that
+  // can't come in (a PDF) says why in one line. Presenting: nothing.
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  const dropOff = () => S.presenting || !!document.querySelector("dialog[open]");
+  document.addEventListener("dragover", (e) => { if (e.defaultPrevented || !hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = dropOff() ? "none" : "copy"; });
+  document.addEventListener("drop", (e) => {
+    if (e.defaultPrevented || !hasFiles(e)) return;
     e.preventDefault();
-    // A PowerPoint, Word or Excel file is a render of its own; a picture or a video goes on the slide (pictures can be
-    // brought in as a design too, from home, but not from here).
-    const media = /^(image|video)\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|avif|bmp|mp4|webm|mov|m4v)$/i.test(f.name);
-    if (!media && canImport(f)) return void importFile(f);
-    // where it was let go, on the slide
-    const r = stage.getBoundingClientRect(), o = D.toScreen(0, 0), at = { x: (e.clientX - r.left - o.x) / S.z, y: (e.clientY - r.top - o.y) / S.z };
-    const on = at.x >= 0 && at.y >= 0 && at.x <= S.w && at.y <= S.h ? at : null;
-    // Let go on a picture (or a layout's empty one): the new one takes its place, its size and look, as Replace picture.
-    if (/^image\//.test(f.type) && on) {
-      const file = curFile(), run = await inside.ask(file, "hit", { x: on.x, y: on.y }).catch(() => null);
-      const info = run && (await inside.ask(file, "info", { path: run }).catch(() => null));
-      if (info && (info.tag === "img" || info.attrs?.["data-oa-image"] != null) && (await inside.take(file, run))) return void addMedia(f, "image", { replace: true });
-    }
-    if (/^image\//.test(f.type)) addMedia(f, "image", { at: on }); else if (/^video\//.test(f.type)) addMedia(f, "video");
+    if (dropOff() || e.target.closest?.("input, textarea")) return;
+    // where it was let go, on the slide (off it: null, the picture goes where there is room)
+    const r = stage.getBoundingClientRect(), o = D.toScreen(0, 0);
+    takeFiles([...(e.dataTransfer.files || [])], stage.contains(e.target) ? { x: (e.clientX - r.left - o.x) / S.z, y: (e.clientY - r.top - o.y) / S.z } : null);
   });
+  const isMedia = (f) => /^(image|video)\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|avif|bmp|mp4|webm|mov|m4v)$/i.test(f.name);
+  // Files the slide's frame says were let go on it. The slide's own script can say that too, with files it made up,
+  // so one line asks first: nothing goes on the slide or into your files until you say so.
+  function droppedInFrame(files, at) {
+    if (!files.length || S.presenting || document.querySelector("dialog[open]")) return;
+    const what = files.length === 1 ? `“${files[0].name.slice(0, 60)}”` : `${files.length} files`;
+    const label = files.every(isMedia) ? (files.length === 1 ? "Put it on the slide" : "Put them on the slide") : files.length === 1 ? "Bring it in" : "Bring them in";
+    toast(`Dropped on the slide: ${what}`, { ms: 10000, action: { label, onClick: () => takeFiles(files, at) } });
+  }
+  async function takeFiles(files, at) {
+    if (!files.length || S.presenting) return;
+    const on = at && at.x >= 0 && at.y >= 0 && at.x <= S.w && at.y <= S.h ? at : null;
+    let first = true;
+    for (const f of files) {
+      if (!isMedia(f) || readOnly) { await keepAside(f); continue; }
+      if (!current()) { toast("Add a slide first, then drop the picture on it"); return; }
+      const image = /^image\//.test(f.type) || !/\.(mp4|webm|mov|m4v)$/i.test(f.name);
+      // Let go on a picture (or a layout's empty one): the new one takes its place, its size and look, as Replace picture.
+      if (image && on && first && files.length === 1) {
+        const file = curFile(), run = await inside.ask(file, "hit", { x: on.x, y: on.y }).catch(() => null);
+        const info = run && (await inside.ask(file, "info", { path: run }).catch(() => null));
+        if (info && (info.tag === "img" || info.attrs?.["data-oa-image"] != null) && (await inside.take(file, run))) { await addMedia(f, "image", { replace: true }); return; }
+      }
+      await addMedia(f, image ? "image" : "video", { at: first ? on : null });
+      first = false;
+    }
+  }
 
   // A picture pasted (a screenshot, a chart copied from a sheet): onto the slide, as one dropped. Before the board's
   // own paste, which takes markup and words.

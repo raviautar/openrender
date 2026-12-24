@@ -529,7 +529,7 @@ export async function startDash(A, ctx = {}) {
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
-      case "drop": dropped([...(m.files || [])].filter((x) => x instanceof File), !f.version && !f.draft); break;
+      case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
@@ -1308,6 +1308,15 @@ export async function startDash(A, ctx = {}) {
   const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   document.addEventListener("dragover", (e) => { if (!holdsFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = document.querySelector("dialog[open]") ? "none" : "copy"; });
   document.addEventListener("drop", (e) => { if (!holdsFiles(e)) return; e.preventDefault(); dropped([...e.dataTransfer.files]); });
+  // Dropped on the dashboard's page: only the frame says so, and the frame runs the dashboard's own code, which can say it
+  // with nobody dropping anything (it made renders and sources by itself, one after another). Its word alone adds nothing:
+  // one line asks, as on a code render, and Add does what a drop on the bars does.
+  function droppedOnPage(files, here) {
+    if (!files.length || document.querySelector("dialog[open]")) return;
+    const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), source = here && !A.readOnly && !S.embed && !bare && files.every(isData);
+    const what = files.length === 1 ? `“${files[0].name.slice(0, 60)}”` : `${files.length} files`;
+    toast(`Dropped on the dashboard: ${what}`, { ms: 10000, action: { label: source ? "Add as a source" : files.length === 1 ? "Keep it as a render" : "Bring them in", onClick: () => dropped(files, here) } });
+  }
   async function dropped(files, here = true) {
     if (!files.length || document.querySelector("dialog[open]")) return;
     const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), data = here && !A.readOnly && !S.embed && !bare ? files.filter(isData) : [];

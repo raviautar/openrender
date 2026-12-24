@@ -23,6 +23,7 @@ const clientOf = (s) => ({ async call(method, p, body, { raw = false, type } = {
 function app() {
   const pages = {
     "/": `<!doctype html><body style="margin:0;font:18px sans-serif;background:#efe"><h1>Seed swap</h1><a href="/next">Tomatoes</a> <a href="http://example.org/">Away</a></body>`,
+    "/pop": `<!doctype html><body style="margin:0;font:18px sans-serif"><button onclick="window.open('http://example.net/one')">Go</button> <a href="http://example.net/two" target="_blank">Two</a> <button onclick="window.open('/next')">Here</button></body>`,
     "/next": `<!doctype html><body style="margin:0;font:18px sans-serif"><h1>Tomatoes at no. 4</h1><button onclick="this.textContent='Asked'">Ask</button></body>`,
   };
   const srv = http.createServer((req, res) => {
@@ -53,6 +54,12 @@ test("look_at url: a page on this computer, with steps and a width; never elsewh
     await assert.rejects(T.run("look_at", { url: `${at}/away` }), /sends the browser to example\.com, which isn't this computer: no picture/);
     const out = await T.run("look_at", { url: `${at}/`, steps: [{ click: "Away" }] });
     assert.match(out[1].text, /It tried to go to example\.org, which isn't this computer: it was stopped, and stayed where it was/, out[1].text);
+    // a window the page opens, by window.open or a link with a target: elsewhere it opens nothing and the answer says so;
+    // on this computer it opens as before
+    const pop = await T.run("look_at", { url: `${at}/pop`, steps: [{ click: "Go" }, { click: "Two" }, { wait: 300 }] });
+    assert.match(pop[1].text, /It tried to go to example\.net, which isn't this computer: it was stopped, and stayed where it was/, pop[1].text);
+    const here = await T.run("look_at", { url: `${at}/pop`, steps: [{ click: "Here" }, { wait: 300 }] });
+    assert.doesNotMatch(here[1].text, /It tried to go to/, here[1].text);
     await assert.rejects(T.run("look_at", { url: "http://example.com/" }), /url is a page on this computer \(127\.0\.0\.1 or localhost, any port\), not http:\/\/example\.com/);
     await assert.rejects(T.run("look_at", { url: "file:///etc/hosts" }), /url is a page on this computer/);
     await assert.rejects(T.run("look_at", { url: "http://127.0.0.1:1/" }), /nothing answers at http:\/\/127\.0\.0\.1:1\/ \(is its server running\?\)/);

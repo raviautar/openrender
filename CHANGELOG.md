@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Decks: a file dropped anywhere on a deck's page (the bar above, beside the slide, the strip, the words being typed) is the deck's, not opened by Chrome in place of it: a picture or a video goes on the slide in view (on a picture it takes its place), a PowerPoint, Word, Excel or CSV file becomes a render of its own with one line that says so (the deck stays open), a PDF says why it can't come in; while presenting, and in the presenter view, a drop does nothing.
 - Docs: a picture picked with the arrows and described (Return, then Save or Escape) stays picked, so what is typed next goes on a line under it; it went onto the end of the line above the picture. ⌘↑ and ⌘↓ from a picked picture go to the doc's start and end (they did nothing).
 - Docs: Undo right after Tab or Return put in a table row takes away that row only; it took the words typed in the row before it too and left the empty one.
 - Docs: a table's total row: a column whose figure turns into words loses its total (it stayed at the old sum) and that cell can be typed in; a figure again, and the total is back.

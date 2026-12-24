@@ -776,7 +776,7 @@ export async function startSheet(A, ctx) {
   // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone.
   function undoToast(text) {
     const entry = U.undo.at(-1);
-    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); } } });
+    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
     if (entry) entry.toast = t;
   }
   function redo() { step(U.redo, U.undo, "redo"); }

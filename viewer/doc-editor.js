@@ -68,8 +68,17 @@ export function createEditor(root, opts = {}) {
   }
   setRole();
   const assetUrl = opts.assetUrl || ((s) => s);
-  const byId = (id) => E.blocks.find((b) => b.id === id) || null;
-  const indexOf = (id) => E.blocks.findIndex((b) => b.id === id);
+  // A block by its id, and where it is: where it was last time, checked, else the list is read again (a find per call
+  // over a doc of 70,000 lines, once per line drawn, held a reopened doc for most of a minute).
+  let at = new Map(), atOf = null;
+  const indexOf = (id) => {
+    const i = at.get(id), list = E.blocks;
+    if (i != null && atOf === list && list[i]?.id === id) return i;
+    at = new Map(); atOf = list;
+    for (let k = 0; k < list.length; k++) if (!at.has(list[k].id)) at.set(list[k].id, k);      // (the first, as find gave)
+    return at.get(id) ?? -1;
+  };
+  const byId = (id) => { const i = indexOf(id); return i < 0 ? null : E.blocks[i]; };
   const dirty = (b) => { b.raw = null; b.dirty = true; };
   // After a command (a paste, a style, a new block) its result is where the next Undo step starts, so words typed
   // next undo on their own and the command undoes as a step of its own.
@@ -1643,7 +1652,13 @@ export function createEditor(root, opts = {}) {
   // While the caret is in the table they hold still; they are worked out again when it leaves.
   const heldCols = new Map();          // table block id -> the widths it shows ("" when it sizes itself)
   // (the page's width in letters of a cell, about 7.6 px each: some 84 on a computer, 45 on a phone)
-  const pageCh = () => Math.max(30, Math.min(140, (root.clientWidth || 640) / 7.6));
+  // (read once a task: each table drawn read the page's width afresh, a layout of the whole doc each time, so a web page
+  // pasted with 2,000 tables held the page for minutes)
+  let chNow = null;
+  const pageCh = () => {
+    if (chNow == null) { chNow = Math.max(30, Math.min(140, (root.clientWidth || 640) / 7.6)); queueMicrotask(() => { chNow = null; }); }
+    return chNow;
+  };
   function colWidths(b, n) {
     const PAGE_CH = pageCh();
     const want = [], least = [];
@@ -2071,21 +2086,29 @@ export function createEditor(root, opts = {}) {
       return;
     }
     let md = cd.getData("application/x-oa-doc"), away = 0;
-    if (!md) {
-      const html = cd.getData("text/html");
-      if (html && !/^\s*$/.test(html)) {
+    const html = md ? "" : cd.getData("text/html") || "", text = md || html || plain;
+    const go = (sel) => {
+      if (!md && html && !/^\s*$/.test(html)) {
         md = htmlToMarkdown(html);
         // Pictures on a web page (or in Google Docs) are addresses elsewhere, not fetched: said, not dropped unseen.
         away = (html.match(/<img\b[^>]*\bsrc\s*=\s*["']?(https?:|\/\/)/gi) || []).length;
       }
-    }
-    // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
-    if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
-    if (!md?.length) return;
-    // Words that start with a space, pasted right after a word, keep one there ("Fresh rye" + " and spelt")
-    const lead = /^[ \t]/.test(plain) && isText(b) && sel.collapsed && sel.a.off > 0 && /\S/.test(textOf(b).slice(sel.a.off - 1, sel.a.off));
-    pasteMarkdown(md, sel, { lead });
-    if (away) opts.onToast?.(`${away === 1 ? "A picture" : `${away} pictures`} on what you copied didn't come along: right-click ${away === 1 ? "it" : "one"}, Copy Image, and paste it here`);
+      // Plain text that isn't Markdown goes in as it is written, a paragraph a line (2*3*4 keeps its asterisks).
+      if (!md) md = looksLikeMarkdown(plain) ? plain : plainBlocks(plain);
+      if (!md?.length) return;
+      const b = byId(sel.a.bid);
+      if (!b) return;
+      // Words that start with a space, pasted right after a word, keep one there ("Fresh rye" + " and spelt")
+      const lead = /^[ \t]/.test(plain) && isText(b) && sel.collapsed && sel.a.off > 0 && /\S/.test(textOf(b).slice(sel.a.off - 1, sel.a.off));
+      pasteMarkdown(md, sel, { lead });
+      if (away) opts.onToast?.(`${away === 1 ? "A picture" : `${away} pictures`} on what you copied didn't come along: right-click ${away === 1 ? "it" : "one"}, Copy Image, and paste it here`);
+    };
+    // A long page (a whole article, a report with tables) takes seconds: a line says so first, and is drawn before
+    // the work holds the page.
+    if (text.length < 300000) return go(sel);
+    opts.onToast?.("Bringing in a long page: a few seconds");
+    const later = typeof requestAnimationFrame === "function" ? (f) => requestAnimationFrame(() => setTimeout(f, 0)) : (f) => setTimeout(f, 0);
+    later(() => go(getSel() || sel));
   });
 
   function pasteGrid(b, sel, grid) {
