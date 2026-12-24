@@ -993,9 +993,9 @@ export async function startDash(A, ctx = {}) {
     // Return sends, as in every other kind's comments (⌘Return too); Shift+Return is a new line
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && e.target.matches?.("textarea")) { card.querySelector('[data-k="post"], [data-k="reply"]')?.click(); e.preventDefault(); }
   });
-  // One post at a time from the card (a second Return while one is on its way does nothing); after it, the caret
-  // goes on in the reply box.
-  let sending = false;
+  // One post at a time for each comment and each new one (a second Return while it is on its way does nothing, a
+  // Return in another comment still sends); after it, the caret goes on in the reply box.
+  const sending = new Set();
   const intoReply = () => { const r = card.querySelector(".mc-reply textarea"); if (r) { r.focus(); r.setSelectionRange(r.value.length, r.value.length); } };
   card.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-k]");
@@ -1006,15 +1006,17 @@ export async function startDash(A, ctx = {}) {
       if (k === "cancel" || k === "close") { closeCard(); return; }
       if (k === "post") {
         const text = card.querySelector("textarea").value.trim(), was = cardFor;
-        if (!text || sending) return;
-        sending = true;
+        const key = partKey(was.new);
+        if (!text || sending.has(key)) return;
+        sending.add(key);
         let t;
-        try { t = await threads.create({ text, anchor: was.new, page: null }); } finally { sending = false; }
+        try { t = await threads.create({ text, anchor: was.new, page: null }); } finally { sending.delete(key); }
         // what was typed while it was on its way waits in the reply box, with the caret
-        const box = card.querySelector("textarea"), typing = cardFor === was && !!box && document.activeElement === box, rest = cardFor === was ? leftOver(box?.value, text) : "";
-        drafts.delete(partKey(was.new));
-        if (cardFor !== was) return;     // closed, or another one opened meanwhile
+        // (closed, or another one opened meanwhile: it waits as the comment's reply, the card stays where it is now)
+        const here = cardFor === was, box = card.querySelector("textarea"), typing = here && !!box && document.activeElement === box, rest = leftOver(here ? box?.value : drafts.get(key), text);
+        drafts.delete(key);
         if (rest) drafts.set(t.id, rest);
+        if (!here) return;
         cardFor = { thread: t.id, rect: was.rect };
         if (was.new.area) post(S.frame, { t: "show-area", id: t.id });      // the draft's outline becomes the comment's
         renderCard();
@@ -1024,9 +1026,9 @@ export async function startDash(A, ctx = {}) {
       const t = threads.thread(cardFor.thread);
       if (k === "reply") {
         const text = card.querySelector(".mc-reply textarea").value.trim();
-        if (!text || sending) return;
-        sending = true;
-        try { await threads.reply(t.id, text); } finally { sending = false; }
+        if (!text || sending.has(t.id)) return;
+        sending.add(t.id);
+        try { await threads.reply(t.id, text); } finally { sending.delete(t.id); }
         // the box is never emptied by the answer: what was typed meanwhile stays in it
         const box = card.querySelector(".mc-reply textarea"), here = cardFor?.thread === t.id, typing = here && !!box && document.activeElement === box;
         drafts.set(t.id, here ? leftOver(box?.value, text) : leftOver(drafts.get(t.id), text));
