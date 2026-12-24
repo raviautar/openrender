@@ -8,6 +8,7 @@ import { SideLink } from "./side-link";
 import { NewRender } from "./new-render";
 import { FreshOnBack } from "./fresh-on-back";
 import { PaletteKey } from "./palette-key";
+import { ConnectCard } from "./connect-card";
 import "./app.css";
 import "./wide.css";
 
@@ -52,11 +53,7 @@ export default function AppLayout({ children }: Readonly<{ children: React.React
             Trash
           </SideLink>
         </nav>
-        <div className="app-side-card">
-          <strong>Connect your agent</strong>
-          <span>Give it a token and it works right here, just like OpenRender on your own computer.</span>
-          <Link href="/local" className="app-side-link">Or run it locally →</Link>
-        </div>
+        <Suspense fallback={null}><ConnectCard /></Suspense>
       </aside>
       <div className="app-sheet">{children}</div>
       <FreshOnBack />

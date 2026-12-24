@@ -111,6 +111,8 @@
     }
     if (/^(https?:)?\/\//i.test(href) || /^mailto:/i.test(href)) { say("link", { url: str(/^\/\//.test(href) ? "https:" + href : href, 2000) }); return true; }
     if (!href || /^#|^javascript:/i.test(href)) return false;
+    // another render on this site: the page decides (one of his, and only on his click)
+    if (/^\/(v\/[^/]+\/)?a\/[A-Za-z0-9][\w-]*\/?(#.*)?$/.test(href)) { say("link", { url: str(href, 2000) }); return true; }
     say("error", { kind: "blocked", message: "That link goes to another page (" + str(href, 100) + "), and a render is one page." });
     return true;
   }

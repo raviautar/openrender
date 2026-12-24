@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CountUp } from "../count-up";
 import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import {
-  CHANGED, FRESH, SORTS, VIEWS, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  CHANGED, FRESH, SORTS, VIEWS, byAgent, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
@@ -14,7 +13,10 @@ import { usePicks, PickBox, PickBar, SureButton } from "./pick-bar";
 import { eachOf, many, postFor, said } from "./picks.mjs";
 import { AFTER_CHANGE, freshList, LOOK_EVERY } from "./fresh.mjs";
 import { searchOn } from "./search-on.mjs";
-import { DropToImport } from "../import-file";
+import { DropToImport, ImportFile } from "../import-file";
+import { NewRender } from "../new-render";
+import { MadeLine } from "./made-line";
+import { openTogether } from "./tabs-store.mjs";
 import "./list.css";
 
 export type Render = { id: string; type: string; title: string; summary?: string; pinned?: boolean; updatedAt: string; createdAt?: string; openedAt?: string | null; card?: Card | null };
@@ -76,6 +78,32 @@ function when(iso: string, now: number) {
 }
 
 const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
+
+const KINDS: [string, string][] = [["design", "Design"], ["doc", "Doc"], ["slides", "Slides"], ["sheet", "Sheet"], ["whiteboard", "Whiteboard"], ["data", "Dashboard"], ["design-system", "Design system"]];
+// New: one button, its kinds in a small menu (and a file brought in), in place of the banner's buttons.
+function NewMenu() {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return (
+    <div className="app-make" ref={box}>
+      <button type="button" className="app-make-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg><span>New</span>
+      </button>
+      {open && <div className="app-make-menu" role="menu">
+        {KINDS.map(([k, label]) => <NewRender key={k} kind={k} className="app-make-item">{label}</NewRender>)}
+        <ImportFile className="app-make-item" />
+      </div>}
+    </div>
+  );
+}
 const VIEW_ICON: Record<View, React.ReactNode> = {
   grid: <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" /><rect x="9" y="9" width="4.5" height="4.5" rx="1" /></svg>,
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
@@ -114,7 +142,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     setClock(Date.now());
     try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch {}
   };
-  const clearFilters = () => pick({ types: [], pinned: false, changed: "any" });
+  const clearFilters = () => pick({ types: [], pinned: false, agent: false, changed: "any" });
 
   // On a phone everything but the search waits behind one button.
   const [opts, setOpts] = useState(false);
@@ -180,7 +208,6 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     return () => { stop = true; clearInterval(every); removeEventListener("focus", look); document.removeEventListener("visibilitychange", shown); };
   }, []);
 
-  const count = (k: string) => items.filter((r) => r.type === k).length;
   const kinds = useMemo(() => kindsOf(items), [items]);
   const shown = useMemo(() => sortRenders(filterRenders(items, { choice, q: term, inside: found.hits, now: clock }), choice.sort), [items, choice, term, found, clock]);
   const on = filtersOn(choice, kinds), types = typesOn(choice, kinds);
@@ -297,9 +324,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
     catch { flash({ r, at: 0, error: "Couldn't copy the link. Open the render and copy its address instead." }); }
   }
 
+  // The renders one agent job made (its session), for tidying up after it: picked together.
+  const jobOf = (r: Render) => (r.card?.job ? items.filter((x) => x.card?.job === r.card?.job) : []);
   const menuItems = (r: Render): MenuItem[] => [
     { label: "Open", href: url(r) },
     { label: "Select", run: () => picks.add(r.id) },
+    ...(jobOf(r).length > 1 ? [{ label: `Select this job's ${jobOf(r).length}`, run: () => { for (const x of jobOf(r)) picks.add(x.id); } }] : []),
     { label: "Rename", run: () => setRenaming(r.id) },
     { label: "Duplicate", run: () => duplicate(r) },
     { label: r.pinned ? "Unpin" : "Pin", run: () => setPinned(r, !r.pinned) },
@@ -349,15 +379,12 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   return (
     <>
       <DropToImport />
-      {/* A brand-new account has nothing to count: the blank slate below says so, not three zeros. */}
-      {items.length > 0 && <div className="app-stats">
-        <div><strong><CountUp value={items.length} /></strong><span>{items.length === 1 ? "Render" : "Renders"}</span></div>
-        <div><strong><CountUp value={count("design")} /></strong><span>{count("design") === 1 ? "Design" : "Designs"}</span></div>
-        <div><strong><CountUp value={count("doc")} /></strong><span>{count("doc") === 1 ? "Doc" : "Docs"}</span></div>
-      </div>}
-      {/* Nothing to find or filter until there are renders; kinds to pick from once there are two. One row on a phone:
-          the search, and a button for the rest. */}
+      {/* What his agents start while this page is open: one quiet line, at the bottom. */}
+      <MadeLine onMade={() => { changed.current = { ...changed.current, at: 0 }; dispatchEvent(new Event("focus")); }} />
+      {/* His renders first: the name of the page, the search, one button for filters and order, and New. Nothing to find
+          or filter until there are renders. */}
       {items.length > 0 && <div className="app-tools" ref={tools}>
+        <h1 className="app-head-title">Your renders</h1>
         <label className="app-search">
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" /></svg>
           <input type="search" placeholder="Search your renders…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search your renders" enterKeyHint="search" />
@@ -377,6 +404,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             <button type="button" className="app-chip app-chip-pin" aria-pressed={choice.pinned} onClick={() => pick({ pinned: !choice.pinned })}>
               <svg className="app-pin" viewBox="0 0 16 16" aria-hidden="true"><path d={PIN} /></svg>Pinned
             </button>
+            {items.some(byAgent) && <button type="button" className="app-chip" aria-pressed={!!choice.agent} onClick={() => pick({ agent: !choice.agent })}>By an agent</button>}
           </div>
           <label className="app-sort">
             <span>Changed</span>
@@ -401,6 +429,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
             <button type="button" className="app-chip app-opts-done" onClick={() => { setOpts(false); optsButton.current?.focus(); }}>{shown.length ? `Show ${shown.length} ${shown.length === 1 ? "render" : "renders"}` : "Close"}</button>
           </div>
         </div>
+        <NewMenu />
       </div>}
       {shown.length === 0 ? (
         <div className="app-empty">
@@ -453,7 +482,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                 </span>
                 {opened
                   ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>Opened {when(opened, clock)}</time>
-                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `Edited ${stamp(r.updatedAt, true)}` : undefined}>{when(r.updatedAt, now)}</time>}
+                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now)}</time>}
               </a>
               <button type="button" className="app-dots" data-menu={r.id} aria-label={`More for ${name(r, local)}`} aria-haspopup="menu" aria-expanded={menu?.id === r.id}
                 onClick={(e) => setMenu(menu?.id === r.id ? null : { id: r.id, anchor: e.currentTarget })}
@@ -481,6 +510,7 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
       {/* The way to deleted renders from the list itself (on a phone the sidebar's Trash isn't a tab). */}
       {items.length > 0 && <p className="app-trash-foot"><a href="/trash" className="app-side-link">Trash</a>: deleted renders wait there for {TRASH_DAYS} days.</p>}
       <PickBar n={picks.size} shown={shown.length} onAll={picks.all} onClear={picks.clear}>
+        {picks.size > 1 && picks.size <= 12 && <button type="button" className="app-chip" onClick={() => { location.href = openTogether(items.filter((x) => picks.has(x.id)).map((x) => ({ id: x.id, type: x.type, title: name(x), ...(x.card?.job ? { session: x.card.job } : {}) }))); }}>Open together</button>}
         <SureButton label="Delete" sure={`Sure? Delete ${picks.size}`} disabled={busy} onYes={removeMany} />
       </PickBar>
       <div className={`app-toast-wrap${picks.size ? " app-toast-up" : ""}`} aria-live="polite">

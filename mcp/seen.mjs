@@ -20,8 +20,10 @@ export function makeSeen() {
   const key = (aid, path) => `${aid}\0${path}`;
   const calls = new AsyncLocalStorage();
   let clock = 0;
-  const put = (k, v) => { map.delete(k); map.set(k, v); if (map.size > MAX) map.delete(map.keys().next().value); };
+  const put = (k, v) => { v.t = Date.now(); map.delete(k); map.set(k, v); if (map.size > MAX) map.delete(map.keys().next().value); };
   return {
+    // When this connection last read or wrote it (ms), or null.
+    when: (aid, path) => map.get(key(aid, path))?.t ?? null,
     // Each tool call runs in one of these, so get knows what was read before the call began.
     call: (fn) => calls.run({ at: ++clock }, fn),
     get(aid, path) {
@@ -52,9 +54,25 @@ export function makeSeen() {
 export const MEANT = "Your last read's when left out.";
 export const baseArg = (what, read) => ({ type: "string", description: `From ${read}. ${MEANT}` });
 
+// One agent is one by its name: its earlier chats and second connections are it too.
+export const sameAgent = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// Who changed the render since this connection read it (since: ms, from seen.when): {own: only this agent did, by:
+// "the user", "Codex", "the user and Codex"}. Without a time it can't tell, and says nobody (by: null).
+export async function whoChanged(client, aid, since, me) {
+  if (since == null) return { own: false, by: null };
+  const list = await client.call("GET", `/api/artifacts/${encodeURIComponent(aid)}/versions`).catch(() => null);
+  const after = (Array.isArray(list) ? list : []).filter((v) => Date.parse(v.at) >= since - 1000);
+  const authors = after.flatMap((v) => (Array.isArray(v.authors) && v.authors.length ? v.authors : [v.author])).filter(Boolean);
+  if (!authors.length) return { own: false, by: null };
+  const others = authors.filter((a) => !(a.kind === "agent" && sameAgent(a.name, me)));
+  const names = [...new Set(others.map((a) => (a.kind === "person" ? "the user" : a.name || "another agent")))];
+  return { own: !others.length, by: names.length ? names.join(" and ") : null };
+}
+
 // The server refused a write because what it replaces changed since the base.
 export const isStale = (e) => /changed since (it was|they were) read/.test(String(e?.message));
 
 // What the agent is told. how: how to read it, e.g. `Read it with get_doc`; alt: another way to make the change.
 export const staleText = (what, how, tool, alt = "") => `Nothing was written: ${what} changed since you read it, and your version would undo that change. ${how}, redo your change on what it says now, and call ${tool} again with the new base.${alt ? ` ${alt}` : ""}`;
-export const unreadText = (what, how, tool, alt = "") => `Nothing was written: there is already something in ${what}, and it isn't clear which state of it you worked from (this connection hasn't read it, has read it in two states, or reconnected since), so the user's work could be lost. If you just read it, call ${tool} again with the base that read printed. Else: ${how}, make your change on what it says, and call ${tool} again with the base it prints.${alt ? ` ${alt}` : ""}`;
+export const unreadText = (what, how, tool, alt = "") => `Nothing was written: there is already something in ${what}, and it isn't clear which state of it you worked from (this connection hasn't read it, has read it in two states, or reconnected since), so work in it could be lost. If you just read it, call ${tool} again with the base that read printed. Else: ${how}, make your change on what it says, and call ${tool} again with the base it prints.${alt ? ` ${alt}` : ""}`;

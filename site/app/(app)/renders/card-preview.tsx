@@ -3,11 +3,11 @@
 // first lines, a sheet's top left, a dashboard's outline, a design system's colours, or the board set as its
 // thumbnail, live and scaled down. Nothing to draw: null, and the list shows the kind's own picture.
 
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import "./previews.css";
 
 type Box = { kind: string; x: number; y: number; w: number; h: number; x2?: number; y2?: number; fill?: string; d?: string };
-type Line = { k: string; t?: string; n?: number; c?: boolean };
+type Line = { k: string; t?: string; n?: number; c?: boolean; num?: number };
 type Cell = { t: string; n?: boolean; b?: boolean; fill?: string; color?: string; al?: string } | null;
 type Preview = {
   boxes?: Box[]; width?: number; height?: number;
@@ -16,7 +16,8 @@ type Preview = {
   dash?: boolean; lede?: string; figures?: number; charts?: number; tables?: number;
   colors?: string[];
 };
-export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null };
+// job: the agent's session that made it; by: the agent whose change is its last write (host.mjs cardOf).
+export type Card = { preview: Preview | null; thumbnail: { w: number; h: number; src: string } | null; job?: string; by?: { name: string; at: string } };
 
 // Sticky fills: the design's own colours (viewer/design.js), so a card looks like its design.
 const FILL: Record<string, string> = {
@@ -60,12 +61,20 @@ function doc(p: Preview): ReactNode {
   const lines = (p.lines || []).filter((l) => l.t || l.k === "divider");
   const title = p.title && p.title !== "Untitled document" ? p.title : "";
   if (!title && !lines.some((l) => l.t)) return null;   // an empty doc: the doc picture says more than a blank page
+  // A numbered item's number as the doc shows it (the card has it; one saved before it did is counted here, per depth).
+  let count: number[] = [];
+  const numbers = lines.map((l) => {
+    const d = l.n || 0;
+    if (l.k === "number") { count = count.slice(0, d + 1); count[d] = l.num ?? (count[d] ?? 0) + 1; return count[d]; }
+    count = l.k === "bullet" || l.k === "check" ? count.slice(0, d) : [];
+    return 0;
+  });
   return (
     <span className="app-prev-sheet app-prev-doc">
       {title && <span className="dt">{title}</span>}
       {lines.map((l, i) => {
         if (l.k === "divider") return <hr key={i} />;
-        const mark = l.k === "bullet" ? "• " : l.k === "number" ? "1. " : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
+        const mark = l.k === "bullet" ? "• " : l.k === "number" ? `${numbers[i]}. ` : l.k === "check" ? (l.c ? "☑ " : "☐ ") : "";
         return <span key={i} className={`dl dl-${l.k}`} style={l.n ? { marginLeft: l.n * 8 } : undefined}>{mark + (l.t || "")}</span>;
       })}
     </span>
@@ -121,9 +130,27 @@ function cover(t: NonNullable<Card["thumbnail"]>, width: number): ReactNode {
   const s = width / t.w;
   return (
     <span className="app-prev-sheet app-prev-cover">
-      <iframe src={`/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`} tabIndex={-1} aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin" loading="lazy" title="" />
+      <ThumbFrame src={`/viewer/thumb.html?src=${encodeURIComponent(t.src)}&w=${t.w}&h=${t.h}&s=${s.toFixed(4)}`} />
     </span>
   );
+}
+
+// The live picture loads only once it is shown: a phone's list hides the pictures, and Chrome loads a hidden frame even
+// when it is lazy (each one a page with its boards in frames of their own, some 200 pages for 30 designs). Shown later
+// (the grid picked, a wider window), it loads then.
+function ThumbFrame({ src }: { src: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const f = ref.current;
+    if (!f || on) return;
+    const see = new ResizeObserver(() => { if (f.getClientRects().length) setOn(true); });
+    see.observe(f);
+    return () => see.disconnect();
+  }, [on]);
+  // Until then a plain box: an empty frame in the page held back its first paint on a slow phone (30 of them).
+  if (!on) return <span ref={ref} style={{ display: "block", width: "100%", height: "100%" }} />;
+  return <iframe src={src} tabIndex={-1} aria-hidden="true" scrolling="no" sandbox="allow-scripts allow-same-origin" loading="lazy" title="" />;
 }
 
 export function CardPreview({ type, card }: { type: string; card: Card | null }): ReactNode {

@@ -33,7 +33,7 @@ import { MOTION_TOOLS, makeMotionTools, motionFile, motionBrief, timesToSee, war
 import { kindOf } from "../viewer/code-kinds.js";
 import { languageOf } from "../viewer/code-langs.js";
 import { HOME_TOOLS, makeHomeTools } from "./home-tools.mjs";
-import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText } from "./seen.mjs";
+import { makeSeen, baseArg, MEANT, isStale, staleText, unreadText, whoChanged } from "./seen.mjs";
 import { readArgs, nearest } from "./args.mjs";
 import { say } from "./say.mjs";
 import { localFile } from "./local-file.mjs";
@@ -782,8 +782,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (!c.boards[file]) throw new ToolError(`no board ${file}`);
       const base = args.base ?? seen.get(a.id, dir + file);
       try { await ops(a.id, [{ op: "board.remove", file, ...(base != null ? { base } : {}) }]); } catch (e) {
-        if (isStale(e)) throw new ToolError(`Nothing was removed: the user changed board ${file} since you read it. Read it with read_file, ask whether it can still go, then call remove_board with the base that read prints.`);
-        throw lockedSays(e, "board", file);
+        if (!isStale(e)) throw lockedSays(e, "board", file);
+        // Changed since by this agent alone (another chat of its, a second connection): its own, so it goes.
+        const w = await whoChanged(client, a.id, seen.when(a.id, dir + file), agent() || "Agent");
+        if (!w.own) throw new ToolError(`Nothing was removed: ${w.by ? `${w.by} changed board ${file}` : `board ${file} changed`} since you read it. Read it with read_file, ask whether it can still go, then call remove_board with the base that read prints.`);
+        try { await ops(a.id, [{ op: "board.remove", file }]); } catch (e2) { throw lockedSays(e2, "board", file); }
       }
       return `Removed ${file}.`;
     },
@@ -896,7 +899,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
-  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
+  Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, who: (aid, path) => whoChanged(client, aid, seen.when(aid, path), agent() || "Agent"), canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
   // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
   const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
@@ -1069,9 +1072,15 @@ const otherType = (m) => m.replace(/^(\S+) is an? (data|code|motion|slides|desig
 
 // ---------- board files
 
-// A whole board file is kept as it is; a fragment of markup is put in the skeleton the board shim runs.
+// A whole board file is kept as it is, the board shim added when it has none (as a slide's is), so the board can be
+// edited on the page and goes to PowerPoint as text and boxes, not one picture; a fragment of markup is put in the
+// skeleton the board shim runs.
 export function boardHtml(html, w, h) {
-  if (/<!doctype\s|<html[\s>]/i.test(html)) return html;
+  if (/<!doctype\s|<html[\s>]/i.test(html)) {
+    if (/support\.js/.test(html)) return html;
+    if (/<head[\s>]/i.test(html)) return html.replace(/<head(\s[^>]*)?>/i, (m) => `${m}<script src="./support.js"></script>`);
+    return html.replace(/<html[^>]*>/i, (m) => `${m}<head><script src="./support.js"></script></head>`);
+  }
   const inner = /<x-dc[\s>]/i.test(html) ? html.trim()
     : `<x-dc>\n<helmet><style>html,body{margin:0}body{background:#fff}</style></helmet>\n${html.trim()}\n</x-dc>`;
   const props = JSON.stringify({ $preview: { width: w, height: h } }).replace(/'/g, "&#39;");

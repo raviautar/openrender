@@ -67,10 +67,23 @@
     var cs = css(el), d = decoOf(el);
     // Capitals that come from the style go as PowerPoint's own (caps), so the words stay as they were written.
     var caps = cs.textTransform === "uppercase";
-    return { text: caps ? text : cased(cs, text), ...(caps ? { caps: true } : {}), font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic",
+    // the colour of the inline element it is in (tinted above), and words raised or lowered (sup, sub, or set at a
+    // line's top in a smaller size)
+    var mark = null, base = 0;
+    for (var a = el; a && a.nodeType === 1; a = a.parentElement) { var acs = css(a); if (acs.display !== "inline") break; if (!mark && tinted(acs)) mark = acs.backgroundColor;
+      if (!base) { var va = acs.verticalAlign, up = a.parentElement && px(acs.fontSize) < px(css(a.parentElement).fontSize) * 0.85; base = va === "super" || up && /^(top|text-top)$/.test(va) ? 30 : va === "sub" || up && /^(bottom|text-bottom)$/.test(va) ? -25 : 0; } }
+    return { text: caps ? text : cased(cs, text), ...(caps ? { caps: true } : {}), ...(mark ? { mark: mark } : {}), ...(base ? { base: base } : {}), font: fontOf(cs), family: cs.fontFamily, size: px(cs.fontSize), bold: (parseInt(cs.fontWeight, 10) || 400) >= 600, italic: cs.fontStyle === "italic",
       ...hrefOf(el), underline: d.u, strike: d.s, color: cs.webkitTextFillColor || cs.color, spacing: cs.letterSpacing === "normal" ? 0 : px(cs.letterSpacing) };
   }
   function hrefOf(el) { var a = el.closest("a[href]"), h = a && a.getAttribute("href"); return h && /^(https?:|mailto:|tel:|#slide-)/i.test(h) ? { href: h } : {}; }
+  // The room an inline element keeps beside its words (margin, padding and border, left and right).
+  function sideRoom(cs) { return { l: px(cs.marginLeft) + px(cs.paddingLeft) + px(cs.borderLeftWidth), r: px(cs.marginRight) + px(cs.paddingRight) + px(cs.borderRightWidth) }; }
+  // Room of half a letter or more beside an inline element (links in a row spaced with margins): it is a box of its
+  // own where it stands, as one run its words would run into the next ("MenuVisitOrder").
+  function apart(cs) { var g = sideRoom(cs), f = px(cs.fontSize) || 16; return g.l >= f / 2 || g.r >= f / 2; }
+  // Inline words on a colour of their own and nothing else drawn (code, a highlighter mark): they stay in their line,
+  // the colour as PowerPoint's highlight.
+  function tinted(cs) { return cs.display === "inline" && !!seen(cs.backgroundColor) && cs.backgroundImage === "none" && cs.position === "static" && !px(cs.borderTopWidth) && !px(cs.borderBottomWidth) && !px(cs.borderLeftWidth) && !px(cs.borderRightWidth) && (cs.boxShadow === "none" || !cs.boxShadow) && !apart(cs); }
   // Inside a line: only words and breaks, nothing with a box of its own to draw.
   function inlineOnly(el) {
     for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
@@ -79,7 +92,8 @@
       var cs = css(c);
       if (cs.display === "none") continue;
       if (cs.display !== "inline" && cs.display !== "contents") return false;
-      if (cs.position !== "static" || seen(cs.backgroundColor) || cs.backgroundImage !== "none" || px(cs.borderTopWidth) || px(cs.borderBottomWidth)) return false;
+      if (tinted(cs)) { if (!inlineOnly(c)) return false; continue; }
+      if (cs.position !== "static" || seen(cs.backgroundColor) || cs.backgroundImage !== "none" || px(cs.borderTopWidth) || px(cs.borderBottomWidth) || apart(cs)) return false;
       if (!inlineOnly(c)) return false;
     }
     return true;
@@ -99,7 +113,13 @@
         });
       } else if (node.nodeType === 1 && !SKIP[node.tagName.toUpperCase()]) {
         if (node.tagName === "BR") paras.push({ runs: [] });
-        else { var cs = css(node); if (cs.display !== "none" && cs.visibility !== "hidden") for (var c = node.firstChild; c; c = c.nextSibling) put(c); }
+        else { var cs = css(node); if (cs.display !== "none" && cs.visibility !== "hidden") {
+          // a few pixels kept beside an inline element: a space there, as the eye reads it
+          var g = node === el ? { l: 0, r: 0 } : sideRoom(cs), gap = function () { var b = last().runs[last().runs.length - 1]; if (b && !/ $/.test(b.text)) b.text += " "; };
+          if (g.l >= 2) gap();
+          for (var c = node.firstChild; c; c = c.nextSibling) put(c);
+          if (g.r >= 2) gap();
+        } }
       }
     };
     nodes.forEach(put);
@@ -297,6 +317,9 @@
       // the text style it is written in, so the deck brought back has it too
       var styled = el.closest("[class*='t-']"), style = styled && /(?:^|\s)(t-[a-z0-9]+)(?:\s|$)/.exec(styled.getAttribute("class") || "");
       if (style) it.style = style[1];
+      // a heading's level, for the slide's title in PowerPoint (the outline and a screen reader read it)
+      var hd = el.closest("h1, h2, h3, h4, h5, h6");
+      if (hd) it.head = +hd.tagName.charAt(1);
       if (whole) {
         it.pad = ["Top", "Right", "Bottom", "Left"].map(function (s) { return px(cs["padding" + s]) + px(cs["border" + s + "Width"]); });
         marked(el, cs, it);
@@ -360,7 +383,7 @@
       }
       return run;
     };
-    var flows = function (c) { return !!c && (c.nodeType === 3 || c.nodeType === 1 && !SKIP[c.tagName.toUpperCase()] && /^inline$/.test(css(c).display) && !(c.tagName.toUpperCase() in REPLACED) && c.tagName !== "BR" && inlineOnly(c) && !strange(css(c)) && boxOf(c, css(c), rectOf(c)).none); };
+    var flows = function (c) { return !!c && (c.nodeType === 3 || c.nodeType === 1 && !SKIP[c.tagName.toUpperCase()] && /^inline$/.test(css(c).display) && !(c.tagName.toUpperCase() in REPLACED) && c.tagName !== "BR" && inlineOnly(c) && !strange(css(c)) && !apart(css(c)) && (tinted(css(c)) || boxOf(c, css(c), rectOf(c)).none)); };
     var walk = function (el, clip) {
       var ecs = css(el), runs = /^(block|list-item)$/.test(ecs.display), first = true;
       for (var c = el.firstChild; c; c = c.nextSibling) {

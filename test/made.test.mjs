@@ -71,3 +71,24 @@ test("hosted: what the person's agents made since then, from their own rows, wit
   assert.deepEqual((await as(ann, "GET", `/api/made?since=${encodeURIComponent(later.now)}`)).body.made, []);
   assert.equal((await as(ann, "POST", "/api/made", {})).status, 405);
 });
+
+test("hosted: Your renders' card says which job made it and when an agent's change is its last write", async (t) => {
+  const w = hosted(t), ann = w.person("ann"), h = w.host();
+  const as = (method, url, body, more = {}) => h.handle({ method, url, headers: { ...(body ? { "content-type": "application/json" } : {}), ...more }, body: body ? Buffer.from(JSON.stringify(body)) : null }, ann.ctx)
+    .then((r) => ({ status: r.status, body: JSON.parse(r.body.toString() || "null") }));
+  const talk = { "x-openrender-session": "token-ann", "x-openrender-made-in": "mjob1", "x-openrender-agent": "Claude" };
+  const doc = (await as("POST", "/api/artifacts", { type: "doc", title: "Shop opening plan" }, talk)).body;
+  const tab = (await as("GET", `/api/artifacts/${doc.id}/doc`)).body.tabs[0].id;
+  const put = (markdown, agent) => as("PUT", `/api/artifacts/${doc.id}/doc/tabs/${tab}`, { markdown, ...(agent ? { as: "agent", name: "Claude" } : {}) }, agent ? talk : {});
+  assert.equal((await put("# Shop opening plan\n\nDoors at nine.\n", true)).status, 200);
+  const row = async () => (await h.list(ann.ctx.supabase, ann.ctx.user)).find((r) => r.id === doc.id);
+  let r = await row();
+  assert.equal(r.card?.by?.name, "Claude", JSON.stringify(r.card));
+  assert.equal(typeof r.card.job, "string");
+  assert.equal(r.card.job, (await as("GET", "/api/made")).body.made?.[0]?.session ?? r.card.job);
+  // Ann writes after it: no longer the agent's last
+  await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal((await put("# Shop opening plan\n\nDoors at ten.\n", false)).status, 200);
+  r = await row();
+  assert.ok(!r.card?.by, `no agent on it now: ${JSON.stringify(r.card?.by)}`);
+});

@@ -11,6 +11,7 @@ import { handoffItem, detailsItems, sizeText } from "./details.js";
 import { openShortcuts, K, pressed } from "./keys.js";
 import { KINDS, editorLanguage, extOf } from "./code-kinds.js";
 import { LANGUAGES, languageOf } from "./code-langs.js";
+import { renderOf, followRender } from "./tabs.js";
 import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
 
@@ -447,8 +448,16 @@ export async function startCode(A, ctx = {}) {
   const ourOwn = (u) => u.host === location.host || (u.port === location.port && /^(localhost|.*\.localhost|127(\.\d+){3}|0\.0\.0\.0|\[::1?\]|\[::ffff:[0-9a-f:.]+\])$/i.test(u.hostname));
   async function openLink(v) {
     let u;
-    try { u = new URL(words(v, 2000)); } catch { return; }
+    try { u = new URL(words(v, 2000), location.href); } catch { return; }
     if (!["http:", "https:", "mailto:"].includes(u.protocol) || u.username || u.password) return;
+    // Another render of his opens here, in the tab row, when he clicked the link himself (a click in the frame makes
+    // this page active too); never by the page's own script, and never in OpenRender's own browser.
+    if (ourOwn(u) && renderOf(u.href)) {
+      if (SAID) { SAID.push("It would open another of the person's renders, on their own click."); return; }
+      if (!navigator.userActivation?.isActive) return addError({ kind: "blocked", message: "The render tried to open another render by itself. Only a click opens one." });
+      if ((await followRender(u.href)) === "not yours") addError({ kind: "blocked", message: "That link goes to a render that isn't yours, or is gone." });
+      return;
+    }
     if (ourOwn(u)) return addError({ kind: "blocked", message: "The render tried to open an address of OpenRender itself. That's blocked." });
     if (SAID) SAID.push(`It opens ${u.href.slice(0, 200)} in a new tab, once the person says yes.`);
     if (await permit({ title: "Open this link?", body: u.href.length > 300 ? `${u.href.slice(0, 300)}…` : u.href, confirm: "Open" })) window.open(u.href, "_blank", "noopener,noreferrer");
