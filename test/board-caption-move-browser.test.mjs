@@ -83,5 +83,36 @@ test("a screen dragged by its name takes the note right under it along, and noth
     await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, S);
     for (let i = 0; i < 40; i++) { c = await canvas(); if (c.boards["pick.dc.html"]) break; await wait(100); }
     assert.ok(c.boards["pick.dc.html"] && c.notes.cap && c.notes.to && c.notes.back, "one Undo brings all back");
+
+    // The toast's Undo takes back that delete only: right away it does; after another step it says so and leaves both
+    const clickName = async (f) => {
+      const r = await run(`(() => { const r = document.querySelector('.board-label[data-file="${f}"] .name').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2]; })()`);
+      await mouse("mouseMoved", r[0], r[1], 0); await mouse("mousePressed", r[0], r[1]); await mouse("mouseReleased", r[0], r[1]);
+      await wait(300);
+    };
+    const press = async (key, code, vk) => { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk }, S); await wait(200); };
+    const toastUndo = () => run(`(() => { const t = [...document.querySelectorAll(".toast")].reverse().find((x) => /Deleted “Pick”/.test(x.textContent)); t?.querySelector(".toast-action")?.click(); return !!t; })()`);
+    await run(`document.querySelectorAll(".toast").forEach((t) => t.remove())`);
+    await clickName("pick.dc.html");
+    await press("Backspace", "Backspace", 8);
+    for (let i = 0; i < 40; i++) { c = await canvas(); if (!c.boards["pick.dc.html"]) break; await wait(100); }
+    assert.ok(await toastUndo(), "the toast is there");
+    for (let i = 0; i < 40; i++) { c = await canvas(); if (c.boards["pick.dc.html"]) break; await wait(100); }
+    assert.ok(c.boards["pick.dc.html"] && c.notes.cap, "right away: the toast's Undo brings it back");
+    await run(`document.querySelectorAll(".toast").forEach((t) => t.remove())`);
+    await clickName("pick.dc.html");
+    await press("Backspace", "Backspace", 8);
+    for (let i = 0; i < 40; i++) { c = await canvas(); if (!c.boards["pick.dc.html"]) break; await wait(100); }
+    const askX = c.boards["ask.dc.html"].x;
+    await clickName("ask.dc.html");
+    await press("ArrowRight", "ArrowRight", 39);          // another step after the delete
+    for (let i = 0; i < 40; i++) { c = await canvas(); if (c.boards["ask.dc.html"].x !== askX) break; await wait(100); }
+    assert.notEqual(c.boards["ask.dc.html"].x, askX, "the nudge is in");
+    assert.ok(await toastUndo(), "the delete's toast is still there");
+    await wait(800);
+    c = await canvas();
+    assert.ok(!c.boards["pick.dc.html"], "the delete stays");
+    assert.notEqual(c.boards["ask.dc.html"].x, askX, "and so does the nudge after it");
+    assert.match(await run(`[...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ")`), /Couldn't undo that: something changed since/);
   } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
 });
