@@ -1039,6 +1039,10 @@ export function initEdit(D) {
   // ---------- text typed in place
 
   stage.addEventListener("dblclick", (e) => {
+    // On a board's name: rename it. (The press on a name holds the pointer for a move, so the double-click comes here,
+    // not to the name.)
+    const under = document.elementFromPoint(e.clientX, e.clientY), name = under?.closest?.(".board-label");
+    if (name && !e.target.closest(".board-label")) { if (!under.closest("button, input") && E.tool === "select") rename(name.dataset.file); return; }
     if (e.target.closest("#float-bar, .handle, .board-label, .note-edit")) return;
     if (E.tool !== "select") return;
     const w = D.toWorld(e.clientX, e.clientY);
@@ -2248,7 +2252,11 @@ export function initEdit(D) {
       });
       b.addEventListener("dblclick", () => { if (b.getAttribute("aria-disabled") !== "true") setTool(t(), true); });
     }
-    bar.querySelector(".ask").addEventListener("click", () => D.hooks.ask?.([...E.sel]));
+    // An element picked in an artboard: the chat starts with what it is and where, as the panel's banner does.
+    bar.querySelector(".ask").addEventListener("click", () => {
+      const I = D.inside?.state, board = I?.active && I.run != null && I.file && S.data.boards[I.file];
+      D.hooks.ask?.(board ? `About ${D.inside.describe()} in ${board.title || I.file.replace(/\.dc\.html$/, "")}: ` : [...E.sel]);
+    });
     bar.querySelector(".shape-more").addEventListener("click", (e) => {
       if (ro) return;
       openMenu(e.currentTarget, Object.entries(SHAPES).map(([k, s]) => ({

@@ -315,7 +315,7 @@ test("a comment's words and a reply's are there again after Escape, not after Ca
   let sent; p.threads.reply = () => new Promise((r) => { sent = r; });
   p.q('.sx-card [data-k="reply"]').click(); await sleep(10);
   p.input(box(), "Because, and one more thing"); sent(); await sleep(10);
-  assert.equal(box().value, "Because, and one more thing", "typed while the first was on its way");
+  assert.equal(box().value, ", and one more thing", "typed while the first was on its way: what came after the words sent stays (they don't go twice)");
   p.threads.reply = async () => {};
   p.q('.sx-card [data-k="reply"]').click(); await sleep(10);
   assert.equal(box().value || "", "", "sent");

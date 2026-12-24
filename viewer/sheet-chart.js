@@ -9,7 +9,7 @@ import { textDay, sameName, spellings } from "./sheet-table.js";
 import { isDateFormat, isPercentFormat, dateKind, fromSerial } from "./sheet-format.js";
 import { textWidth } from "./sheet-fit.js";
 import { chartParts, rowSeries, GONE } from "./sheet-chart-range.js";
-import { chartSvg as drawChart, PALETTE } from "./chart-draw.js";
+import { chartSvg as drawChart, histogramBins, PALETTE } from "./chart-draw.js";
 
 // The drawing itself is shared with docs.
 export { PALETTE, CHART_LABELS, niceScale, withUnit } from "./chart-draw.js";
@@ -212,6 +212,11 @@ export function chartWords(chart, d) {
   const over = d.labelCol ? `${d.labels.length} label${d.labels.length === 1 ? "" : "s"} (${d.labels.length > 1 ? `${d.labels[0]} … ${d.labels.at(-1)}` : d.labels[0]})` : `${d.labels.length} point${d.labels.length === 1 ? "" : "s"} without labels`;
   const unnamed = d.series.some((s) => s.unnamed) ? `; to name ${d.series.length > 1 ? "the series" : "it"}, take the ${d.byRows ? "column" : "row"} with the names into the range` : "";
   if (chart.type === "waterfall") return `${d.labels.length} steps of ${d.series[0].name} (${some(d.labels, 4)}), each from where the one before ended; a row named Total, Net or End stands on zero${d.series.length > 1 ? `; a waterfall shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}`;
+  if (chart.type === "histogram") {
+    const b = histogramBins(d), not = d.series.length > 1 ? `; a histogram counts one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : "";
+    return b ? `How ${d.series[0].name} spreads: ${b.count} number${b.count === 1 ? "" : "s"} counted in ${b.values.length} bucket${b.values.length === 1 ? "" : "s"} (${some(b.labels, 4)}), each bar how many fall in it${not}${unnamed}` : `No numbers in ${d.series[0].name} to count${not}`;
+  }
+  if (chart.type === "radar") return `${ys.length} series (${some(ys.map((s) => s.name), 6)}) round ${d.labels.length} spokes (${some(d.labels, 6)})${d.labels.length < 3 ? "; a radar wants 3 labels or more" : ""}${unnamed}`;
   if (chart.type === "combo" && d.series.length > 1) return `${d.series.length - 1} series as bars (${some(d.series.slice(0, -1).map((s) => s.name), 5)}) and ${d.series.at(-1).name} as a line over them, one a ${d.byRows ? "row" : "column"}, over ${over}${unnamed}${manyRows(chart, d)}`;
   if (chart.type === "pie" || chart.type === "donut") return `${d.labels.length} slices of ${d.series[0].name} (${some(d.labels, 4)})${d.series.length > 1 ? `; a pie shows one series, so not ${some(d.series.slice(1).map((s) => s.name), 3)}` : ""}${unnamed}${manyRows(chart, d)}`;
   return `${ys.length} series (${some(ys.map((s) => s.name), 6)}), one a ${d.byRows ? "row" : "column"}, over ${ys.length && d.xNumbers && chart.type === "scatter" ? `${d.series[0].name} as x` : over}${unnamed}${manyRows(chart, d)}`;
@@ -259,7 +264,7 @@ export function chartSvg(chart, d, o) {
   if (!d.series.length) return drawChart(chart, { ...d, empty: emptyWords(chart, d) }, o);
   const w = Number(o.w) > 0 ? Number(o.w) : 400, h = Number(o.h) > 0 ? Number(o.h) : 240;
   const pie = chart.type === "pie" || chart.type === "donut", names = pie ? d.labels.map((n, i) => [n, i]).filter(([, i]) => d.series[0].values[i] > 0) : d.series.map((s, i) => [s.name, i]).slice(chart.type === "scatter" && d.xNumbers ? 1 : 0);      // a scatter's x is no series; the others keep their colours
-  if (chart.legend === false || chart.type === "waterfall" || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
+  if (chart.legend === false || chart.type === "waterfall" || chart.type === "histogram" || (!pie && names.length < 2) || !names.length) return drawChart(chart, d, o);
   const lines = legendLines(names, w, h), room = 8 + lines.length * LEGEND_LINE;
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const muted = esc(o.muted ?? "#5b6886"), bg = o.bg && o.bg !== "transparent" ? `<rect width="${w}" height="${h}" fill="${esc(o.bg)}"/>` : "";

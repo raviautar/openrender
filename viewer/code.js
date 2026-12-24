@@ -273,6 +273,7 @@ export async function startCode(A, ctx = {}) {
 
   // ---------- Preview of a Markdown file: the page, as a doc draws it (links that run a script stay words)
 
+  const MD_PAGE = 1_000_000;
   function page() {
     drop(S.next); drop(S.frame); S.next = S.frame = null;
     S.ran = S.c.hash;
@@ -284,7 +285,10 @@ export async function startCode(A, ctx = {}) {
       art.addEventListener("scroll", () => { S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 }; fire("view"); }, { passive: true });
       pv.replaceChildren(art);
     }
-    art.innerHTML = docHtml(parseDoc(S.c.text || "")) || `<p class="cv-md-empty">Nothing written yet.</p>`;
+    // Past 1 MB the page is the first 1 MB, cut where a paragraph ends, so a redraw after each change stays under a second.
+    const text = S.c.text || "", cut = text.length > MD_PAGE ? text.slice(0, text.lastIndexOf("\n\n", MD_PAGE) > MD_PAGE / 2 ? text.lastIndexOf("\n\n", MD_PAGE) : MD_PAGE) : text;
+    const more = cut.length < text.length ? `<p class="cv-md-empty">The page shows the first ${Math.round(cut.length / 1e5) / 10} MB of ${Math.round(text.length / 1e5) / 10} MB. Code has all of it.</p>` : "";
+    art.innerHTML = (docHtml(parseDoc(cut)) || `<p class="cv-md-empty">Nothing written yet.</p>`) + more;
     art.scrollTop = y;
     S.scroll = { x: art.scrollLeft, y: art.scrollTop, z: 1 };
     fire("render");
