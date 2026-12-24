@@ -294,3 +294,26 @@ test("what is taken can't be taken again: the id of a table or a rule", () => {
   assert.deepEqual(m, before);
   assert.notEqual(on({ op: "table.add", range: "F1:G3", id: "__proto__" }).results[0].id, "__proto__");
 });
+
+test("sort, filter and a view take a column by its header, as a person says it; letters and numbers as before", () => {
+  const m = { book: emptyBook(), sheets: { s1: emptySheet() } };
+  applySheetOps(m, [
+    { op: "cells.set", at: "A1", values: [["Name", "Day", "Room"], ["Cleo", 3, "Oak"], ["Ana", 1, "Pine"], ["Ben", 2, "Oak"]] },
+    { op: "table.add", range: "A1:C4", id: "t1" },
+  ]);
+  applySheetOps(m, [{ op: "sort", table: "t1", by: [{ col: "Name" }] }]);
+  assert.deepEqual(["A2", "A3", "A4"].map((a) => m.sheets.s1.cells[a].v), ["Ana", "Ben", "Cleo"]);
+  // Day is a header and also column DAY's letters, which isn't in the table: the header
+  applySheetOps(m, [{ op: "sort", table: "t1", by: [{ col: "day", desc: true }] }]);
+  assert.deepEqual(["A2", "A3", "A4"].map((a) => m.sheets.s1.cells[a].v), ["Cleo", "Ben", "Ana"]);
+  applySheetOps(m, [{ op: "sort", table: "t1", by: [{ col: "A" }] }]);
+  assert.equal(m.sheets.s1.cells.A2.v, "Ana");
+  applySheetOps(m, [{ op: "sort", range: "A1:C4", header: true, by: [{ col: "Room", desc: true }, { col: 1 }] }]);
+  assert.deepEqual(["A2", "A3", "A4"].map((a) => m.sheets.s1.cells[a].v), ["Ana", "Ben", "Cleo"]);
+  applySheetOps(m, [{ op: "filter.set", table: "t1", col: "Room", values: ["Oak"] }]);
+  assert.deepEqual(m.sheets.s1.tables[0].filters, { 2: { values: ["Oak"] } });
+  applySheetOps(m, [{ op: "filter.clear", table: "t1", col: "room" }]);
+  assert.equal(m.sheets.s1.tables[0].filters, undefined);
+  assert.throws(() => applySheetOps(m, [{ op: "sort", table: "t1", by: [{ col: "Price" }] }]), /col "Price" is not a column of A1:C4 \(a letter like C, a number like 3, or a header: Name, Day, Room\)/);
+  assert.throws(() => applySheetOps(m, [{ op: "sort", table: "t1", by: [{ col: "F" }] }]), /column F is not in A1:C4/);
+});

@@ -287,6 +287,23 @@ function colOf(v, what = "at") {
   if (c < 0 || c >= MAX_COLS) fail(`${what} ${JSON.stringify(v)} is not a column like C or 3`);
   return c;
 }
+// A column of g (a table's or a range's) by its letter or number, else by its header in g's first row, as a person says
+// it: {col: "Arrives"}. A header that is also a column's letters (Day) goes by the header when that column isn't in g.
+function colIn(model, sid, g, v, what = "col") {
+  const t = typeof v === "string" && !/^\s*\d+\s*$/.test(v) ? v.trim().toLowerCase() : null, at = t && /^[a-z]{1,3}$/.test(t) ? colIndex(t.toUpperCase()) : -1;
+  if (t && !(at >= g.c1 && at <= g.c2)) {
+    const heads = [];
+    for (let c = g.c1; c <= g.c2; c++) {
+      const h = model.sheets[sid].cells[addr(g.r1, c)]?.v;
+      if (h != null && String(h).trim().toLowerCase() === t) return c;
+      if (h != null && h !== "") heads.push(String(h));
+    }
+    if (at < 0) fail(`${what} ${JSON.stringify(v)} is not a column of ${rangeText(g)} (a letter like C, a number like 3${heads.length ? `, or a header: ${heads.slice(0, 12).join(", ")}` : ""})`);
+  }
+  const c = colOf(v, what);
+  if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${rangeText(g)}`);
+  return c;
+}
 function rowOf(v, what = "at") {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 1 || n > MAX_ROWS) fail(`${what} ${JSON.stringify(v)} is not a row number`);
@@ -2084,8 +2101,7 @@ const OPS = {
     const by = Array.isArray(op.by) ? op.by : op.col != null ? [{ col: op.col, desc: !!op.desc }] : null;
     if (!by || !by.length || !by.every((k) => k && typeof k === "object")) fail("by is a list of sort keys: [{col: \"B\", desc: false}]");
     const keys = by.map((k) => {
-      const c = colOf(k.col, "col");
-      if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${rangeText(g)}`);
+      const c = colIn(model, s.id, g, k.col);
       return { c, desc: !!k.desc };
     });
     const value = opts.values ? opts.values() : (sid, r, c) => model.sheets[sid].cells[addr(r, c)]?.v ?? null;
@@ -2169,8 +2185,7 @@ const OPS = {
     R.meta(s.id);
     if (op.query !== undefined) { if (op.query) t.query = String(op.query).slice(0, 200); else delete t.query; }
     if (op.col != null) {
-      const c = colOf(op.col, "col");
-      if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in the table`);
+      const c = colIn(model, s.id, g, op.col);
       const f = filterFrom(op);
       t.filters = { ...(t.filters || {}) };
       if (!Object.keys(f).length) delete t.filters[c - g.c1]; else t.filters[c - g.c1] = f;
@@ -2180,7 +2195,7 @@ const OPS = {
   "filter.clear"(model, op, R) {
     const { t, s, g } = tableOp(model, op, true);
     R.meta(s.id);
-    if (op.col != null) { const c = colOf(op.col, "col"); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
+    if (op.col != null) { const c = colIn(model, s.id, g, op.col); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
     else { delete t.filters; delete t.query; }
     for (let r = g.r1; r <= g.r2; r++) if (model.sheets[s.id].rows?.[r + 1]?.hidden === "filter") { const { hidden, ...o } = model.sheets[s.id].rows[r + 1]; if (Object.keys(o).length) model.sheets[s.id].rows[r + 1] = o; else delete model.sheets[s.id].rows[r + 1]; }
   },
@@ -2776,8 +2791,8 @@ function viewTables(model, op, was) {
     return clone(op.tables);
   }
   if (op.filters == null && op.query == null && op.sort == null) return was;
-  const { t, g } = tableOp(model, op, true), x = { ...was[t.id] };
-  const col = (v) => { const c = colOf(v, "col"); if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in the table`); return colName(c); };
+  const { t, s, g } = tableOp(model, op, true), x = { ...was[t.id] };
+  const col = (v) => colName(colIn(model, s.id, g, v));
   if (op.filters != null) {
     if (!Array.isArray(op.filters)) fail("filters is a list: [{col: \"B\", values: [\"Open\"]}]");
     x.filters = Object.fromEntries(op.filters.map((f) => [col(f?.col), filterFrom(f)]));
