@@ -767,6 +767,7 @@ export function createEditor(root, opts = {}) {
       if (r + 1 >= end) {
         // (with a total row, the new row goes above it: what is added up stays last)
         const at = end;
+        sealTyping(); remember(true);
         b.rows.splice(at, 0, b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: at }; say(`Row added, ${b.rows.length} rows`); caret(b.id, 0, [at, 0]); return;
       }
       caret(b.id, 0, [r + 1, c]);
@@ -1364,7 +1365,19 @@ export function createEditor(root, opts = {}) {
       b.rows[r][c] = readRuns(tx);
       nameCells(el, b, sel.a.cell);
       // (a total row follows at once: its added-up cells drawn again, the caret where it is)
-      if (b.total && sumRow(b)) for (const sc of sumCols(b)) { const t = txOf(el, [b.rows.length - 1, sc]); if (t && t !== tx) t.innerHTML = inlineHtml(b.rows[b.rows.length - 1][sc] || []); }
+      // (a column that stops being all amounts loses its total, and that cell can be typed in again; one that becomes so gains one)
+      if (b.total && b.rows.length > 1) {
+        const changedSums = sumRow(b), sums = new Set(sumCols(b)), lr = b.rows.length - 1;
+        b.rows[lr].forEach((cell, sc) => {
+          const t = txOf(el, [lr, sc]);
+          if (!t || t === tx) return;
+          const on = sums.has(sc);
+          if (changedSums || t.classList.contains("sum") !== on) t.innerHTML = inlineHtml(cell || []);
+          if (t.classList.contains("sum") === on) return;
+          t.classList.toggle("sum", on); t.contentEditable = String(!E.readOnly && !on);
+          if (on) t.title = "The total of the column: it follows its cells"; else t.removeAttribute("title");
+        });
+      }
     } else if (b.type === "code") {
       b.text = readRuns(el.querySelector(":scope > .tx")).map((r) => r.text || "").join("");
       if (b.lang === "math") { const v = el.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
@@ -1576,7 +1589,8 @@ export function createEditor(root, opts = {}) {
     if (nc < 0) { nc = n - 1; nr--; }
     if (nr < 0) return;
     // Tab on from the last cell of the rows: a new row, above the total row when there is one.
-    if (!back && nr >= end && (r < end || nr >= b.rows.length)) { if (held("add rows or columns")) return; tableAct(b.id, "rowAdd", [end - 1, n - 1]); nr = end; nc = 0; }
+    // (a step of its own: Undo right after takes the new row away, not the words typed in the row before it)
+    if (!back && nr >= end && (r < end || nr >= b.rows.length)) { if (held("add rows or columns")) return; sealTyping(); tableAct(b.id, "rowAdd", [end - 1, n - 1]); nr = end; nc = 0; }
     const el = E.els.get(b.id);
     const cell = txOf(el, [nr, nc]);
     const s = getSelection(), rg = document.createRange();
