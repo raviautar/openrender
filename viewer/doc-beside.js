@@ -193,8 +193,9 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     let rel = null, all = [];
     try { rel = await req("GET", `/api/artifacts/${enc(A.id)}/related`); } catch {}
     try { const l = await req("GET", "/api/artifacts"); all = Array.isArray(l) ? l : l?.artifacts || l?.items || []; } catch {}
-    const near = [...(rel?.from ? [rel.from] : []), ...(rel?.made || []), ...(rel?.together || [])].filter((a) => a && a.type === "doc" && a.id !== A.id && a.url !== null);
-    const seen = new Set(near.map((a) => a.id));
+    // (a doc both made from this one and made in the same agent session is listed once)
+    const seen = new Set();
+    const near = [...(rel?.from ? [rel.from] : []), ...(rel?.made || []), ...(rel?.together || [])].filter((a) => a && a.type === "doc" && a.id !== A.id && a.url !== null && !seen.has(a.id) && seen.add(a.id));
     const rest = all.filter((a) => a.type === "doc" && a.id !== A.id && !seen.has(a.id) && !a.archivedAt).sort((x, y) => String(y.updatedAt || "").localeCompare(String(x.updatedAt || ""))).slice(0, 12);
     const one = (a) => ({ label: a.title || "Untitled", icon: "doc", onSelect: () => open(a.id) });
     const out = [];
