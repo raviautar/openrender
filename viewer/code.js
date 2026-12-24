@@ -129,7 +129,7 @@ export async function startCode(A, ctx = {}) {
     const el = $(".cv-state", left);
     if (!el) return;
     if (text != null) S.said = text;
-    const t = version ? "" : S.conflict ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
+    const t = version ? "" : S.conflict || S.failed ? "Not saved" : S.saving || S.dirty ? "Saving…" : S.view === "code" && S.said ? S.said : "";
     el.textContent = t;
     // On a phone it is a dot (code.css): grey while saving, red when not saved; the words stay for a screen reader.
     el.title = t;
@@ -165,7 +165,7 @@ export async function startCode(A, ctx = {}) {
       const { createEditor } = await import("./vendor/code/editor.js");
       S.ed = createEditor({
         parent: cv, doc: S.c.text, language: editorLanguage(S.c.kind, S.c.language), readOnly: ro(), dark: dark(),
-        onChange: () => { if (ro()) return; S.dirty = true; S.said = ""; state(); syncUndo(); clearTimeout(S.timer); S.timer = setTimeout(flush, SAVE_MS); fire("view"); },
+        onChange: () => { if (ro()) return; S.dirty = true; S.said = ""; state(); syncUndo(); if (keeping) keepWords(); clearTimeout(S.timer); S.timer = setTimeout(flush, SAVE_MS); fire("view"); },
         onSave: () => { if (!ro()) flush().then((ok) => { if (ok) state("Saved"); }); },
       });
       S.ed.view.scrollDOM.addEventListener("scroll", () => fire("view"), { passive: true });
@@ -187,12 +187,17 @@ export async function startCode(A, ctx = {}) {
       try {
         const r = await req("PUT", base, { text, base: S.c.hash, client: CLIENT });
         took({ ...S.c, ...clean(r), text });
+        S.failed = false;
+        if (!S.dirty) unkeepWords(); else if (keeping) keepWords();
       } catch (e) {
         ok = false;
         S.dirty = true;
+        keepWords();
         let why = e;
         if (e.status === 409) try { await bringIn(); why = null; } catch (e2) { why = e2; }
-        if (why) { state("Not saved"); toast(why.status ? `Not saved: ${why.message}` : "OpenRender can't be reached. Your changes are kept here and saved when it's back.", { error: true }); clearTimeout(S.timer); S.timer = setTimeout(flush, 5000); }
+        const first = !S.failed;
+        S.failed = !!why;
+        if (why) { state("Not saved"); if (first) toast(why.status ? `Not saved: ${why.message}` : "OpenRender can't be reached. Your changes are kept here and saved when it's back.", { error: true }); clearTimeout(S.timer); S.timer = setTimeout(flush, 5000); }
       }
     })();
     state();
@@ -234,10 +239,10 @@ export async function startCode(A, ctx = {}) {
     fire("render");
   }
   const who = (a) => (a?.kind === "agent" ? a.name || "Your agent" : "Another tab");
-  function conflict(theirs) {
+  function conflict(theirs, said = `${who(theirs.author)} changed the same lines while you were typing.`) {
     S.conflict = theirs;
     note.hidden = false;
-    note.innerHTML = `<span>${esc(who(theirs.author))} changed the same lines while you were typing.</span><button type="button" class="btn small" data-k="theirs">Use theirs</button><button type="button" class="btn small primary" data-k="mine">Keep mine</button>`;
+    note.innerHTML = `<span>${esc(said)}</span><button type="button" class="btn small" data-k="theirs">Use theirs</button><button type="button" class="btn small primary" data-k="mine">Keep mine</button>`;
     state();
   }
   note.addEventListener("click", (e) => {
@@ -247,7 +252,7 @@ export async function startCode(A, ctx = {}) {
     note.hidden = true;
     if (!theirs) { if (k === "run") { S.stopped = false; run({ again: true }); } if (k === "stop") stop(); if (k === "take") run(); return; }
     S.conflict = null;
-    if (k === "theirs") { S.dirty = false; took(theirs); S.ed.setText(theirs.text, { external: true }); state(); toast("Theirs is in. Undo brings yours back.", { ms: 4000 }); return; }
+    if (k === "theirs") { S.dirty = false; unkeepWords(); took(theirs); S.ed.setText(theirs.text, { external: true }); state(); toast("Theirs is in. Undo brings yours back.", { ms: 4000 }); return; }
     // Their text stays in the version history; mine becomes the newest.
     const mine = S.ed.getText();
     took(theirs);
@@ -255,9 +260,42 @@ export async function startCode(A, ctx = {}) {
     flush();
   });
 
-  addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && S.dirty) flush(); });
+  // Words not saved yet are also kept in this browser, so a closed tab, a crash or a server that is gone loses nothing:
+  // the next visit saves them, put together with what changed since, or asks when the same lines changed.
+  const KEEP = `oa-code-unsaved:${A.id}`;
+  let keeping = false;           // a copy is kept: each change updates it, until a save has it all
+  function keepWords() {
+    if (ro() || !S.ed || (!S.dirty && !S.saving)) return;
+    keeping = true;
+    try { localStorage.setItem(KEEP, JSON.stringify({ base: S.c.hash, was: S.c.text, text: S.ed.getText(), at: Date.now() })); } catch {}
+  }
+  function unkeepWords() { keeping = false; try { localStorage.removeItem(KEEP); } catch {} }
+  async function recover() {
+    let k = null;
+    try { k = JSON.parse(localStorage.getItem(KEEP) || "null"); } catch {}
+    if (!k || typeof k.text !== "string" || ro()) return;
+    if (k.text === S.c.text) return unkeepWords();
+    const at = new Date(k.at || Date.now()), when = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const day = at.toDateString() === new Date().toDateString() ? when : `${at.toLocaleDateString([], { weekday: "long" })} ${when}`;
+    const m = k.base === S.c.hash ? { text: k.text } : typeof k.was === "string" ? merge3(k.was, k.text, S.c.text) : { conflict: true };
+    if (m.conflict) {
+      await setView("code", { focus: false });
+      S.ed.setText(k.text);
+      keeping = true;
+      conflict(S.c, `What you typed here at ${day} wasn't saved, and the same lines changed since.`);
+      return;
+    }
+    await editor();
+    S.ed.setText(m.text);
+    keeping = true;
+    flush().then((ok) => { if (ok) toast(`What you typed here at ${day} wasn't saved then. It is now.`, { ms: 8000, action: { label: "Undo", onClick: () => S.ed.undo() } }); });
+  }
+
+  addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && S.dirty) { keepWords(); flush(); } });
+  addEventListener("pagehide", keepWords);
   addEventListener("beforeunload", (e) => {
     if (!S.dirty && !S.saving) return;
+    keepWords();
     if (S.dirty && S.ed && !S.conflict) req("PUT", base, { text: S.ed.getText(), base: S.c.hash, client: CLIENT }, { keepalive: S.ed.getText().length < 60000 }).catch(() => {});
     e.preventDefault();
   });
@@ -806,6 +844,7 @@ export async function startCode(A, ctx = {}) {
   else {
     await serverInfo();
     await setView(want === "changes" && !version ? "code" : want || (plain() ? "code" : "preview"), { focus: false });
+    if (!version) await recover().catch((e) => console.error(e));
   }
 
   return {
