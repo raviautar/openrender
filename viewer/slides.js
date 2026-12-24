@@ -402,7 +402,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
       if (m.type === "edited") { typing.delete(f.file); if (S.typingZoom) { S.typingZoom = false; fit(); } if (f.file === curFile() && S.padFor === current()?.id) S.padFor = null; inside.settled().then(() => { syncFrames(); renderLayoutBar(); }); }
       if (m.type === "ready") { f.ready = true; typing.delete(f.file); f.frame.classList.add("ready"); fire("frame", f.file); if (f.file === curFile()) { fire("render"); } }
       if (m.type === "key" && !inside.state.editing) onFrameKey(m);
-      if (m.type === "files" && f.file === curFile() && !readOnly) takeFiles([...(m.files || [])].filter((x) => x instanceof File), { x: Number(m.x) || 0, y: Number(m.y) || 0 });
+      if (m.type === "files" && f.file === curFile() && !readOnly) droppedInFrame([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), { x: Number(m.x) || 0, y: Number(m.y) || 0 });
     }
   });
   // Slides with words typed that have not come back from their frame yet.
@@ -1686,6 +1686,14 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     takeFiles([...(e.dataTransfer.files || [])], stage.contains(e.target) ? { x: (e.clientX - r.left - o.x) / S.z, y: (e.clientY - r.top - o.y) / S.z } : null);
   });
   const isMedia = (f) => /^(image|video)\//.test(f.type) || /\.(png|jpe?g|gif|webp|svg|avif|bmp|mp4|webm|mov|m4v)$/i.test(f.name);
+  // Files the slide's frame says were let go on it. The slide's own script can say that too, with files it made up,
+  // so one line asks first: nothing goes on the slide or into your files until you say so.
+  function droppedInFrame(files, at) {
+    if (!files.length || S.presenting || document.querySelector("dialog[open]")) return;
+    const what = files.length === 1 ? `“${files[0].name.slice(0, 60)}”` : `${files.length} files`;
+    const label = files.every(isMedia) ? (files.length === 1 ? "Put it on the slide" : "Put them on the slide") : files.length === 1 ? "Bring it in" : "Bring them in";
+    toast(`Dropped on the slide: ${what}`, { ms: 10000, action: { label, onClick: () => takeFiles(files, at) } });
+  }
   async function takeFiles(files, at) {
     if (!files.length || S.presenting) return;
     const on = at && at.x >= 0 && at.y >= 0 && at.x <= S.w && at.y <= S.h ? at : null;

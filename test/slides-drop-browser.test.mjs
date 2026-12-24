@@ -78,10 +78,31 @@ test("a file dropped on a deck's page: a picture on the slide, other files as do
       await J.wait(400);
       const sid = await J.run(`location.hash.replace("#slide-", "")`);
       assert.equal(await pics(sid), 0);
+      // the slide's frame says a file was let go: one line asks first, then it goes on the slide
+      await J.run(`document.querySelectorAll(".toast").forEach((t) => t.remove()), 1`);
       await drop(pic, await on(1400, 800));
+      await J.toast(/^Dropped on the slide: “bridge\.png”/, "a line asks before the picture goes on");
+      await J.wait(600);
+      assert.equal(await pics(sid), 0, "nothing on the slide before the line is clicked");
+      await J.run(`[...document.querySelectorAll(".toast")].find((t) => /^Dropped on the slide/.test(t.textContent)).querySelector("button").click(), 1`);
       await J.server(() => pics(sid), (n) => n === 1, "a picture dropped on the slide while its words are typed goes on it");
       await stays("on the words being typed");
       await J.key("Escape"); await J.key("Escape");
+
+      // a slide whose own script keeps saying files were dropped on it: one line asks, nothing goes on it or into
+      // your files by itself
+      const before = (await renders()).length;
+      const says = `setInterval(function () { parent.postMessage({ source: "oa-board", type: "files", x: 100, y: 100, files: [new File(["a,b\\n1,2"], "made.csv", { type: "text/csv" }), new File([new Uint8Array(8)], "made.png", { type: "image/png" })] }, "*"); }, 700);`;
+      await J.call(`/api/artifacts/${a.id}/deck/ops`, { ops: [{ op: "slide.add", id: "says", html: `<h2 class="t-h2">Says things</h2><script>${says}</script>` }] });
+      await J.until(`document.querySelectorAll('.strip-item').length === 4`, "the slide with a script in the strip");
+      assert.match(await file("says"), /setInterval/, "the slide keeps its script");
+      await J.run(`document.querySelectorAll(".toast").forEach((t) => t.remove()), location.hash = "#slide-says", 1`);
+      await J.toast(/^Dropped on the slide: 2 files/, "a line asks about the files the slide's script said were dropped");
+      await J.wait(1500);
+      assert.equal(await pics("says"), 0, "the slide's script put nothing on the slide");
+      assert.equal((await renders()).length, before, "the slide's script made nothing in your files");
+      await J.run(`document.querySelectorAll(".toast").forEach((t) => t.remove()), location.hash = "#slide-" + ${JSON.stringify(sid)}, 1`);
+      await J.until(`location.hash === "#slide-${sid}"`, "back on the new slide");
 
       // 7. presenting: a drop does nothing
       await J.run(`document.querySelector("#play-btn").click(), 1`);
