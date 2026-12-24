@@ -310,8 +310,9 @@ test("before its first call an agent knows how a first draft becomes the person'
   const D = mcp({ OPENRENDER_URL: S.url, OPENRENDER_DATA: S.dataDir, OPENRENDER_AGENT: "Test agent" });
   try {
     const { instructions } = (await D.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } })).result;
-    for (const re of [/never Her Name, Lorem ipsum or Your Company/, /mark on the render itself one that would do harm/, /Never make up numbers in a sheet, a dashboard, a report or a chart, nor results, percentages, customers, reviews, quotes, logos or "trusted by"/,
-      /made-up data only when the page says so at the top/, /choose a direction from the subject/, /not the usual blue, indigo or purple/, /One thing leads/,
+    for (const re of [/never Her Name, Lorem ipsum or Your Company/, /mark on the render itself one that would do harm/, /Never make up numbers that could be taken as theirs: results, percentages, customers, reviews, quotes, logos, "trusted by", or figures in a report, a deck or a page that goes out/,
+      /a claim about what they sell or do/, /never an empty frame: where the picture is the point \(a mock-up, a design, a sheet they will fill in\), plainly marked sample numbers/,
+      /where the numbers are the point \(a report, a deck, their results\), ask for them/, /you make the rest anyway; after it, say in your answer what's missing/, /choose a direction from the subject/, /not the usual blue, indigo or purple/, /One thing leads/,
       /15 px or more on a page, 28 px or more on a slide/, /rather than centring everything/, /not a row of equal cards/, /No emoji or clip art in place of a picture/, /as an art director would/]) assert.match(instructions, re);
   } finally { await D.end(); }
 });
