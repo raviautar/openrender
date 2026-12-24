@@ -1526,9 +1526,10 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
 
   // What an agent says on a comment while the page is open is said here too, with its words, and Open goes to it:
   // otherwise only a small mark on the pin tells. Not what was there when the page opened, nor the comment open on the
-  // screen (it shows there), nor one resolved.
+  // screen (it shows there), nor one resolved. An agent working through many answers one a second: the ones that come
+  // while its toast is still up go into that one toast, with how many ask him.
   const heard = new Set();
-  let heardFirst = false;
+  let heardFirst = false, spoke = null;      // spoke: {el, list} the toast up now
   function agentSpoke() {
     if (!threads.state.loaded) return;
     const came = [];
@@ -1540,13 +1541,17 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     heardFirst = true;
     if (!came.length) return;
     const who = came[0].m.author?.name || "Your agent";
-    if (came.length > 1) {
-      toast(`${who} said something on ${came.length} comments`, { ms: 10000, action: { label: "See them", onClick: () => togglePanel(true) } });
+    const list = spoke?.el.isConnected ? [...spoke.list.filter((x) => !came.some((y) => y.t.id === x.t.id)), ...came] : came;
+    spoke?.el.remove();
+    if (list.length > 1) {
+      const asks = list.filter(({ m }) => asksQuestion(m.text)).length, all = new Set(list.map((x) => x.t.id)).size;
+      const el = toast(`${who} answered ${all} comments${asks ? `; ${asks} ask${asks === 1 ? "s" : ""} you` : ""}`, { ms: 10000, action: { label: "See them", onClick: () => togglePanel(true) } });
+      spoke = { el, list };
       return;
     }
-    const { t, m } = came[0], words = String(m.text || "").replace(/\s+/g, " ").trim();
+    const { t, m } = list[0], words = String(m.text || "").replace(/\s+/g, " ").trim();
     const said = words.length > 90 ? words.slice(0, 89) + "…" : words;
-    toast(`${who} ${m.author?.kind === "agent" && asksQuestion(m.text) ? "asks you" : m === t.messages[0] ? "commented" : "answered"}: “${said}”`, { ms: 10000, action: { label: "Open", onClick: () => focusThread(t.id) } });
+    spoke = { el: toast(`${who} ${m.author?.kind === "agent" && asksQuestion(m.text) ? "asks you" : m === t.messages[0] ? "commented" : "answered"}: “${said}”`, { ms: 10000, action: { label: "Open", onClick: () => focusThread(t.id) } }), list };
   }
   window.addEventListener("resize", place);
   setInterval(() => { if (C.panel) renderPanel(); if (C.pop && !C.pop.editing) renderPop(); }, 60000);

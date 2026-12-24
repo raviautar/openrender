@@ -76,7 +76,7 @@ To set up a vote, put each option on its own sticky or shape with room between t
 
 `turn_into {id, to: "doc" | "slides"}` keeps sections, flows, tables and votes. In a doc a section's title and the heading at its top become one heading, a plain flow a Mermaid diagram, any other a drawing with its steps in words, a page card or a mention a link. `left` in the answer names what didn't come along; the doc doesn't say it. It works best with titled sections and connectors tied to items. When the person wants the outcome of a workshop and not its stickies, write the doc yourself.
 
-A design, a doc or a deck you make from a whiteboard: `create_artifact` with `made_from` its id, so the whiteboard says so with a link and lists it under Related.
+A design, a doc or a deck you make from a whiteboard: `create_artifact {type, made_from}` with the whiteboard's id, so the whiteboard says so with a link and lists it under Related.
 
 A comment can sit on an item: `anchor.item` (see the comments skill).
 

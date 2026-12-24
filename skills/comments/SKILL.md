@@ -27,7 +27,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 4. `reply_to_comment {id, thread, text}` in one or two plain lines that say what changed: "Made the heading blue and 32 px.", not "Done!". Leave the thread open: the user reads your answer under their comment and resolves it.
 5. When you can't do it, or it needs a decision, reply with the question and leave it open. Two that ask for opposite things: do neither, and ask in both. End such a reply with the question itself: that is how the user's page shows it waits for them.
 
-Several at once, across a page and its files: read them all first, then change each artifact in one write (one `edit_code` with an edit for each comment there), so every file gets one version the user can compare and undo. Then reply to each.
+Several at once, across a page and its files: read them all first, then change each artifact in one write (one `edit_code` with an edit for each comment there; on a design one write per artboard), so every file gets one version the user can compare and undo. Reply to a comment as soon as the write it asked for is in, before the next one: the user watches them come in one by one, not all at the end. Ask what needs a decision first, so they can answer while you work.
 
 6. Asked to undo what you did for one comment: `undo_change {id, only: ["<the board, item or slide>"]}` takes back just that place.
 

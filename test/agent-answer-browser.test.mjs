@@ -57,5 +57,14 @@ test("an agent's answer that comes in while the page is open is said, with Open"
     assert.match(card, /rounder/);
     await wait(300);
     assert.equal(await toasts(), "", "an answer to the open comment isn't said again");
+    // An agent working through several, one a second: one toast that counts them, and how many ask him.
+    await run(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    const more = [];
+    for (const [i, text] of ["Rounder corners", "Bigger logo", "Which font?"].entries()) more.push(await person(id, { text, anchor: { board: "Home.dc.html", x: 150 + i * 120, y: 200 } }));
+    await wait(1500);
+    await run(`document.querySelectorAll(".toast").forEach((t) => t.remove())`);
+    for (const [i, text] of ["Corners are 12 px now.", "The logo is 64 px now.", "Serif or sans for the headings?"].entries()) { await ok("reply_to_comment", { id, thread: more[i].id, text }); await wait(1300); }
+    for (let i = 0; i < 50 && !/3 comments/.test(said); i++) { said = await toasts(); await wait(100); }
+    assert.equal(said, "Builder answered 3 comments; 1 asks youSee them", "one toast for the run of answers");
   } finally { b.close(); await s.stop(); fs.rm(dir, { recursive: true, force: true }, () => {}); }
 });
