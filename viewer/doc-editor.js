@@ -694,6 +694,8 @@ export function createEditor(root, opts = {}) {
     clearTimeout(histTimer);
     if (now) E.hist.settle(snapshot()); else histTimer = setTimeout(() => E.hist.settle(snapshot()), 800);
   }
+  // Typing still open as one Undo step ends here: what comes next (a paragraph taken from the doc beside) is a step of its own.
+  function sealTyping() { if (E.readOnly || !E.hist.typing) return; clearTimeout(histTimer); E.hist.settle(snapshot()); }
   // A change that is not the person's to undo (an agent's words, a toggle opened to show what is in it).
   function aside(fn) { const was = snapshot(); fn(); E.hist.absorb(was, snapshot()); }
   function step(which) {
@@ -2341,7 +2343,7 @@ export function createEditor(root, opts = {}) {
     get canUndo() { return E.hist.canUndo; }, get canRedo() { return E.hist.canRedo; },
     root, byId, indexOf, els: E.els, setBlocks, leave, replaceKeepingCaret, get composing() { return E.composing; }, renderAll, reconcile, draw, numberAll,
     markdown: () => serializeDoc(E.blocks), toEnd, getSel, setSel, caret, caretRect, restoreSel, plainLen, readRuns, txOf,
-    undo, redo, remember, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
+    undo, redo, remember, sealTyping, moveBy, toggleMark, setMark, state, setType, setAttr, indent, toggleList, insertBlocks, insertInline,
     insertMedia, insertMediaAll, replaceMedia, pasteMarkdown, moveBlock, removeBlock, updateBlock, tableAct, span, setDecorations, renameMark, setGhosts, selectText,
     selectedBlocks, ranges, deleteSelection, insertTextAt, setOpen, fold, words: () => wordCount(E.blocks), changed, held,
     renderStatic: (blocks, cls) => staticHtml(blocks, cls),

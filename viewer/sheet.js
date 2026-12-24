@@ -401,8 +401,8 @@ export async function startSheet(A, ctx) {
   const sortedOps = (ops, results) => ops.flatMap((o, i) => (o.op === "view.apply" && results[i]?.sorts ? [{ ...o, sort: false }, ...results[i].sorts.map((x) => ({ op: "sort", sheet: o.sheet, ...x }))]
     : o.op !== "sort" || o.order ? [o] : results[i]?.order ? [{ op: "sort", sheet: o.sheet, ...results[i] }] : []));
   function afterLocal(changed) {
-    if (changed.book || changed.structure.size) G.engine.rebuild();
-    else { for (const [sid, set] of changed.cells) G.engine.touch(sid, [...set]); if (changed.layout?.size) G.engine.relaid(); }
+    // (rows put in, taken out or moved, a tab put in: only those tabs, and what reads them, are worked out again)
+    G.engine.follow(changed);
     if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) {
       G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
       seeRows({ sort: true });
@@ -670,12 +670,13 @@ export async function startSheet(A, ctx) {
     const model = G.viewing ? G.viewing.liveModel : G.model;
     followMoves(d, model);
     const bookChanged = JSON.stringify(d.book) !== JSON.stringify(model.book);
-    let rebuild = bookChanged || want.all;
+    let added = false;
+    const big = new Set();
     const touched = new Map();
     let structure = false;
     for (const [sid, S] of Object.entries(d.sheets)) {
       const old = model.sheets[sid];
-      if (!old) { rebuild = true; model.sheets[sid] = S; continue; }
+      if (!old) { added = true; model.sheets[sid] = S; continue; }
       mine.carry(old, S);
       const metaOld = JSON.stringify({ ...old, cells: 0 }), metaNew = JSON.stringify({ ...S, cells: 0 });
       if (metaOld !== metaNew) structure = true;
@@ -683,7 +684,7 @@ export async function startSheet(A, ctx) {
       // a value this person sorts by is another one now
       const keys = Object.entries(S.mine?.tables || {}).flatMap(([id, x]) => { const t = S.tables.find((y) => y.id === id), g = t && x.sort?.length && parseRange(t.range); return g ? [{ g, cols: new Set(x.sort.map((s) => colIndex(s.col))) }] : []; });
       for (const a of d.delta ? Object.keys(d.cells[sid]) : new Set([...Object.keys(old.cells), ...Object.keys(S.cells)])) if (JSON.stringify(old.cells[a]) !== JSON.stringify(S.cells[a])) set.add(a);
-      if (set.size > 3000) rebuild = true;
+      if (set.size > 3000) big.add(sid);
       if (sid === G.sid && keys.length && [...set].some((a) => { const p = parseAddr(a); return keys.some((k) => p.r >= k.g.r1 && p.r <= k.g.r2 && k.cols.has(p.c)); })) sortLater = true;
       touched.set(sid, set);
       model.sheets[sid] = S;
@@ -691,8 +692,9 @@ export async function startSheet(A, ctx) {
     if (want.all) for (const sid of Object.keys(model.sheets)) if (!d.sheets[sid]) delete model.sheets[sid];
     model.book = d.book;
     if (G.viewing) return;
-    if (rebuild) G.engine.rebuild();
-    else { for (const [sid, set] of touched) if (set.size) G.engine.touch(sid, [...set]); if (structure) G.engine.relaid(); }
+    // (a tab put in, the next month, or most of one changed: only those, and what reads them, are worked out again)
+    // (the whole book fetched again too: a tab gone or renamed reads all of it again)
+    G.engine.follow({ book: bookChanged || added || !!want.all, structure: big, cells: touched, layout: new Set(structure ? ["meta"] : []) });
     if (!G.model.sheets[G.sid] || G.model.book.sheets.find((s) => s.id === G.sid)?.hidden) G.sid = G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
     // Not while a cell is open: the row being typed in stays under the finger.
     seeRows({ sort: sortLater && !G.editing });

@@ -163,7 +163,7 @@ export async function startDoc(A, ctx) {
   const comment = (bid = art.picked(true)) => side.startComment(bid);
 
   // This doc beside another (doc-beside.js).
-  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab) });
+  beside = initBeside({ A, E, stage, req, toast, say, tabOf: () => D.info.tabs.find((t) => t.id === D.tab), tabs: () => D.info.tabs });
   const side = initDocSide({
     E, threads: ctx.threads, id: A.id, window: CLIENT, margin, stage, origin, readOnly: () => !!D.version || A.readOnly,
     tab: () => D.tab, tabs: () => D.info.tabs, tabTitle: () => D.info.tabs.find((t) => t.id === D.tab)?.title || "",
@@ -320,7 +320,7 @@ export async function startDoc(A, ctx) {
   }
   function noteTab() {
     const h = new URLSearchParams(location.hash.slice(1));
-    if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}`);
+    if (h.get("tab") !== D.tab && !location.hash.startsWith("#comment-")) history.replaceState(null, "", `#tab=${enc(D.tab)}${beside?.other ? `&beside=${enc(beside.other.id)}` : ""}`);       // (side by side stays after a reload)
     try { localStorage.setItem(`oa-doc-tab-${A.id}`, D.tab); } catch {}
   }
 

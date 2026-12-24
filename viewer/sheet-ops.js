@@ -330,8 +330,10 @@ export function applySheetOps(model, ops, opts = {}) {
   let R = null, moving = false, ahead = false;
   // The values a sort or a pivot goes by are the ones the ops before it in the batch leave.
   const values = opts.engine && (() => {
-    if (changed.book || changed.structure.size) { ahead = true; opts.engine.rebuild(); }
-    else for (const [sid, set] of changed.cells) { ahead = true; opts.engine.touch(sid, [...set]); }
+    if (changed.book || changed.structure.size || changed.cells.size) ahead = true;
+    if (opts.engine.follow) opts.engine.follow(changed);
+    else if (changed.book || changed.structure.size) opts.engine.rebuild();
+    else for (const [sid, set] of changed.cells) opts.engine.touch(sid, [...set]);
     return opts.engine.value;
   });
   // A deleted sheet that comes back while another one has its name by now gets a new one, and the rest of its undo means it.

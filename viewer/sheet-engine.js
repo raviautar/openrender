@@ -74,6 +74,18 @@ const FMT_ARGS = { SUMIF: summed, AVERAGEIF: summed, SUMIFS: pickArgs(0), AVERAG
   PMT: pickArgs(2, 3), IPMT: pickArgs(3, 4), PPMT: pickArgs(3, 4), PV: pickArgs(2, 3), FV: pickArgs(2, 3), NPV: (a) => a.slice(1) };
 
 // opts.steps: how many steps inside LAMBDAs all formulas together may take (LOOP times as many outside them). opts.until: a time (ms) past which it gives up working out and throws, for a server that has others waiting.
+// A formula's text read once for every engine on the page (the copy a sort is tried on reads the same 1,000 formulas
+// again: 6 ms). A tree is never changed after it is read, so one serves them all; null for text that isn't a formula.
+const PARSED = new Map();
+function parsed(f) {
+  let ast = PARSED.get(f);
+  if (ast !== undefined) return ast;
+  try { ast = parse(f); } catch { ast = null; }
+  if (PARSED.size > 50000) PARSED.clear();
+  PARSED.set(f, ast);
+  return ast;
+}
+
 export function createEngine(model, opts = {}) {
   // opts.budget: the ms one recalculation may take; the formulas not worked out by then show #ERROR! (late()), for a server
   // that has others waiting. Finding which formulas a change reaches goes on past it: that is quick, and without it a
@@ -126,9 +138,12 @@ export function createEngine(model, opts = {}) {
 
   let standing = { sheet: null, r: 0, c: 0 };
 
+  let bookSeen = null;               // the book as the engine read it, all but its tabs: a change to it is read in full
+  const bookNow = () => JSON.stringify({ ...(model.book || {}), sheets: null });
   function rebuild() {
     sheets.clear();
     vols = new Set(); totals = new Set(); mix = null;
+    bookSeen = bookNow();
     loadNames();
     for (const s of model.book?.sheets || []) sheets.set(s.id, newSheet(s.id, s.name));
     const all = [];
@@ -148,6 +163,103 @@ export function createEngine(model, opts = {}) {
     recalc(new Set(all), []);
   }
 
+  // Rows put in, taken out, moved or sorted on some tabs (no tab or name of the book changed): those tabs are read again
+  // and worked out, with what reads them and the formulas elsewhere whose text the move rewrote; the rest stands. A full
+  // rebuild worked out every formula of the book again (200 ms on a year of 12 tabs of 400 rows, for a row put in).
+  function rebuildSheets(list) {
+    const ids = new Set(list);
+    for (const sid of ids) if (!sheets.has(sid) || !model.sheets?.[sid]) return rebuild();
+    mix = null;
+    const dirty = new Set(), positions = [];
+    for (const sid of ids) {
+      const S = sheets.get(sid);
+      for (const rec of S.cells.values()) { if (rec.f) unregister(rec); unanchor(S, rec); }
+      for (const k of S.spills.keys()) positions.push([sid, Math.floor(k / MAX_COLS), k % MAX_COLS]);
+      S.cells.clear(); S.spills.clear(); S.anchors.clear();
+      const was = { r: S.maxR, c: S.maxC };
+      S.maxR = -1; S.maxC = -1;
+      for (const [a, raw] of Object.entries(model.sheets[sid].cells || {})) {
+        const p = parseAddr(a);
+        if (!p || !raw) continue;
+        const rec = makeRec(S, p.r, p.c, raw);
+        S.cells.set(rec.key, rec);
+        grow(S, p.r, p.c);
+        if (rec.f) { register(rec); dirty.add(rec); }
+      }
+      // every cell of it may have moved: what reads any of it is worked out again
+      turned(S, 0, Math.max(0, was.c, S.maxC));
+      for (const other of sheets.values()) if (!ids.has(other.id)) for (const rec of other.cells.values()) if (rec.f && [...rec.deps, ...(rec.dyn || [])].some((d) => d.sid === sid)) dirty.add(rec);
+    }
+    // formulas elsewhere whose text the move rewrote (=Mar!C7 is =Mar!C8 now)
+    for (const S of sheets.values()) {
+      if (ids.has(S.id)) continue;
+      const cells = model.sheets?.[S.id]?.cells || {}, again = [];
+      for (const rec of S.cells.values()) { const raw = cells[addr(rec.r, rec.c)]; if (raw !== rec.raw && (raw?.f ?? null) !== (rec.raw?.f ?? null)) again.push(rec); }
+      for (const old of again) remake(S, old, cells[addr(old.r, old.c)], dirty, positions);
+    }
+    recalc(dirty, positions);
+  }
+  // A cell's formula read again from what the model holds now (its text, or the tabs it names, may be another now).
+  function remake(S, old, raw, dirty, positions) {
+    unregister(old); unanchor(S, old); S.cells.delete(old.key); dirty.delete(old);
+    if (old.area) for (let r = old.r; r <= old.area.r2; r++) for (let c = old.c; c <= old.area.c2; c++) if (S.spills.get(KEY(r, c)) === old) { S.spills.delete(KEY(r, c)); positions.push([S.id, r, c]); }
+    if (!raw) return;
+    const rec = makeRec(S, old.r, old.c, raw);
+    S.cells.set(rec.key, rec);
+    if (rec.f) { register(rec); dirty.add(rec); }
+    positions.push([S.id, old.r, old.c]);
+  }
+
+  // A change of the book that only puts in new tabs (the next month imported): those are read, and every formula that
+  // may reach one is read again (it names it, finds a tab by text as =SUMIF(INDIRECT(G$1&"!D:D"),…), counts the tabs or
+  // runs across them); the rest stands. The new tabs' ids, or null when the book changed in another way (a tab renamed, moved or gone, a name,
+  // the locale): then it is read in full. A full read took 190 ms on a year of 12 tabs of 400 rows.
+  function newSheets() {
+    const list = model.book?.sheets || [];
+    if (bookNow() !== bookSeen || Object.keys(model.book?.names || {}).length) return null;
+    const had = list.filter((s) => sheets.has(s.id));
+    if (had.length !== sheets.size) return null;
+    let i = 0;
+    for (const S of sheets.values()) { const s = had[i++]; if (s.id !== S.id || s.name !== S.name) return null; }
+    const added = list.filter((s) => !sheets.has(s.id));
+    if (!added.length) return [];
+    const kept = new Map(sheets); sheets.clear();
+    for (const s of list) sheets.set(s.id, kept.get(s.id) || newSheet(s.id, s.name));      // in the book's order
+    loadNames(); mix = null;
+    const dirty = new Set(), positions = [];
+    for (const s of added) {
+      const S = sheets.get(s.id);
+      for (const [a, raw] of Object.entries(model.sheets?.[s.id]?.cells || {})) {
+        const p = parseAddr(a);
+        if (!p || !raw) continue;
+        const rec = makeRec(S, p.r, p.c, raw);
+        S.cells.set(rec.key, rec);
+        grow(S, p.r, p.c);
+        if (rec.f) { register(rec); dirty.add(rec); }
+      }
+    }
+    const ids = new Set(added.map((s) => s.id)), named = added.map((s) => String(s.name).toLowerCase());
+    // what may reach a new tab: its name in the text, a tab found by text, the count of tabs, a run across tabs (Jan:Dec!C2)
+    const reaches = (rec) => rec.dyn || rec.vol || !rec.ast || /\b(INDIRECT|SHEETS?)\s*\(|:[^!(),]*!/i.test(rec.f) || named.some((n) => rec.f.toLowerCase().includes(n));
+    for (const S of sheets.values()) {
+      if (ids.has(S.id)) continue;
+      const again = [...S.cells.values()].filter((rec) => rec.f && reaches(rec));
+      for (const old of again) remake(S, old, old.raw, dirty, positions);
+    }
+    recalc(dirty, positions);
+    return [...ids];
+  }
+  // What a batch of ops changed (applySheetOps' changed), worked out: only what it reaches.
+  function follow(changed) {
+    const added = changed.book ? newSheets() : [];
+    if (!added) return rebuild();
+    const skip = new Set(added);
+    const moved = [...changed.structure].filter((sid) => !skip.has(sid));
+    if (moved.length) rebuildSheets(moved);
+    for (const [sid, set] of changed.cells) if (set.size && !skip.has(sid) && !changed.structure.has(sid)) touch(sid, [...set]);
+    if (changed.layout?.size) { const d = new Set(totals); if (d.size) recalc(d, []); }
+  }
+
   // The formulas that spill, or would: anchors is block of 256 rows -> those over it. g: what is spilled or wanted.
   function anchor(S, rec, g) { rec.spans = [rec.r >> 8, g.r2 >> 8]; for (let b = rec.r >> 8; b <= g.r2 >> 8; b++) { const set = S.anchors.get(b); if (set) set.add(rec); else S.anchors.set(b, new Set([rec])); } }
   function unanchor(S, rec) { if (!rec.spans) return; for (let b = rec.spans[0]; b <= rec.spans[1]; b++) { const set = S.anchors.get(b); if (set?.delete(rec) && !set.size) S.anchors.delete(b); } rec.spans = null; }
@@ -158,7 +270,7 @@ export function createEngine(model, opts = {}) {
     const rec = { sid: S.id, r, c, key: KEY(r, c), raw, f: null, ast: null, deps: [], v: null, arr: null, area: null, want: null, cyc: false, vol: false, dyn: null, costs: 0, lit: null, spans: null };
     if (typeof raw.f === "string" && raw.f.startsWith("=") && raw.f.length > 1) {
       rec.f = raw.f;
-      try { rec.ast = parse(raw.f); } catch { rec.ast = null; }
+      rec.ast = parsed(raw.f);
     } else rec.lit = raw.v === undefined ? null : raw.v;
     return rec;
   }
@@ -1190,7 +1302,20 @@ export function createEngine(model, opts = {}) {
 
   rebuild();
   return {
-    rebuild, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
+    // The tabs whose formulas a change to these tabs can reach: them, and every tab with a formula that reads one of them,
+    // and so on. A copy to try a sort on can hold the rest as the values they show.
+    sheetsReading(list) {
+      const out = new Set(list);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const S of sheets.values()) {
+          if (out.has(S.id)) continue;
+          for (const rec of S.cells.values()) if (rec.f && (!rec.ast || [...rec.deps, ...(rec.dyn || [])].some((d) => out.has(d.sid)) || rec.vol)) { out.add(S.id); grew = true; break; }
+        }
+      }
+      return out;
+    },
+    rebuild, rebuildSheets, newSheets, follow, touch, show, bounds, leftOut: (sid, r, c) => leftOut(sid, r, c), leftOutKnown: (sid, r, c) => (loSeen === settled ? loMemo.get(sid + " " + r + " " + c) : undefined), apart, evalText, evalAll: (text, sid, r, c) => evalText(text, sid, r, c, true), fmtOf,
     value: valueAt,
     read: (sid, g) => read(new Ref(sid, g.r1, g.c1, g.r2, g.c2)),
     spillAt(sid, r, c) { const o = sheets.get(sid)?.spills.get(KEY(r, c)); return o ? { r: o.r, c: o.c, f: o.f } : null; },
