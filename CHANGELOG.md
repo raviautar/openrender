@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- On a phone: the agent's sign ("● Claude") and the line of its last change no longer lie over each other in the top bar. On a deck, its card, the toasts and a reload offer stand above the tool bar instead of over the thumbnails and the notes. A toast is as wide as the screen lets it (it wrapped at half the screen, four lines), and its Undo, Reload or Look at it takes a thumb.
+- On a phone: a PowerPoint come back to a deck shows its line as wide as its words, with 40 px Take it and Keep this, and the toast after Take it has its own Undo (a phone has no ⌘Z). An Excel file come back to a sheet: its button and its Take these cells, Take all and Leave it are 40 px. A dashboard's Ask agent is as big as the tools beside it (it was 29 x 30).
+- Presenting from a phone with the notes on: the notes get almost half the screen and the controls stand above them (they lay over the lines being read), with 44 px buttons.
+- Agents: with each message the agent is handed which slide the person has in view on a deck it worked on in the last half hour (the plugin's hook asks the OpenRender on this computer), so "this one" lands right even when it answers without reading. An agent's change card waits till the agent is done, instead of coming up for a moment between two writes far apart.
+
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
 - The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
 - The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.
