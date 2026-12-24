@@ -123,3 +123,17 @@ test("the filter button on a table's column sorts too, first thing in it, as in 
     click(document.querySelector('.sx-filter [value="no"]'));
   } finally { await p.stop(); }
 });
+
+test("a new pivot starts from the column of words that groups (Room) and the amounts that matter (Cost), never a sum of dates", async () => {
+  const { guessPivot } = await import("../viewer/sheet-pivot-panel.js");
+  const head = ["Name", "Arrives", "Room", "Per night", "Cost", "Paid"];
+  const rooms = ["Double", "Single", "Dorm"];
+  const data = Array.from({ length: 12 }, (_, i) => [`P${i}`, 46458 + (i % 2), rooms[i % 3], 45, 90, i % 3 ? "Yes" : ""]);
+  const grid = [head, ...data];
+  const g = { r1: 0, c1: 0, r2: 12, c2: 5 };
+  const value = (r, c) => grid[r][c], fmtOf = (r, c) => (c === 1 ? "dddd, mmmm d, yyyy" : c >= 3 && c <= 4 ? "$#,##0.00" : null), cell = (r, c) => (c === 4 && r ? { f: `=C${r + 1}*D${r + 1}` } : {});
+  assert.deepEqual(guessPivot(g, value, fmtOf, cell), { rows: ["Room"], values: [{ field: "Cost", by: "sum" }] });
+  // only dates for numbers: the rows are counted
+  const g2 = { r1: 0, c1: 0, r2: 12, c2: 2 };
+  assert.deepEqual(guessPivot(g2, value, fmtOf, cell), { rows: ["Room"], values: [{ field: "Room", by: "counta" }] });
+});
