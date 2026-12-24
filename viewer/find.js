@@ -59,6 +59,9 @@ export function initFind(source) {
       if (e.key === "Enter") { e.preventDefault(); if (F.q !== input.value) run(input.value, true); else step(e.shiftKey ? -1 : 1); }
       if (e.key === "Escape") { e.preventDefault(); close(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); input.select(); }
+      // With Replace open, Tab goes from what to find to what to put instead, as in every find and replace.
+      const with_ = F.el.classList.contains("with-replace") && F.el.querySelector(".rrow input");
+      if (e.key === "Tab" && !e.shiftKey && with_) { e.preventDefault(); with_.focus(); with_.select(); }
     });
     el.addEventListener("click", (e) => {
       const f = e.target.closest("[data-f]")?.dataset.f;
@@ -102,6 +105,7 @@ export function initFind(source) {
         if (e.key === "Enter") { e.preventDefault(); replace(e.metaKey || e.ctrlKey); }
         if (e.key === "Escape") { e.preventDefault(); close(); }
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") { e.preventDefault(); F.el.querySelector("input").select(); F.el.querySelector("input").focus(); }
+        if (e.key === "Tab" && e.shiftKey) { e.preventDefault(); F.el.querySelector("input").focus(); }
       });
     }
     if (row) row.hidden = !show;
