@@ -1465,7 +1465,7 @@ export async function startSheet(A, ctx) {
         }
       }
     }
-    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null, cut: seen > MOST_SUMMED };
+    return { sum, count, n, min, max, average: n ? sum / n : 0, fmt: fmt && !isDateFormat(fmt) ? fmt : null, dateFmt: fmt && isDateFormat(fmt) ? fmt : null, cut: seen > MOST_SUMMED };
   }
   function updateSum() {
     const g = selRange();
@@ -1473,10 +1473,12 @@ export async function startSheet(A, ctx) {
     if (!many) { sumEl.hidden = true; return; }
     const s = stats();
     if (!s.count) { sumEl.hidden = true; return; }
-    const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[sumKind];
-    const val = sumKind === "count" ? s.count : !s.n ? null : s[sumKind];
+    // dates: a sum of them is no date (1,393,749), so their count; the earliest, the latest and the average as dates
+    const kind = sumKind === "sum" && s.dateFmt ? "count" : sumKind;
+    const label = { sum: "Sum", average: "Average", count: "Count", min: "Min", max: "Max" }[kind];
+    const val = kind === "count" ? s.count : !s.n ? null : s[kind];
     sumEl.hidden = false;
-    sumEl.innerHTML = `${label}${s.cut ? " of the first 2,000,000 cells" : ""} ${val == null ? "–" : esc(sumKind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt))}${icon("down", 12)}`;
+    sumEl.innerHTML = `${label}${s.cut ? " of the first 2,000,000 cells" : ""} ${val == null ? "–" : esc(kind === "count" ? fmtThousands(val) : fmtStat(val, s.fmt || s.dateFmt))}${icon("down", 12)}`;
     sumEl._stats = s;
   }
   // A sum, average, min or max in the cells' own format ($129,200.00, 100%) when they share one.
@@ -1493,8 +1495,8 @@ export async function startSheet(A, ctx) {
   }
   sumEl.addEventListener("click", () => {
     const s = sumEl._stats || stats();
-    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : k === "count" ? fmtThousands(v) : fmtStat(v, s.fmt), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
-    openMenu(sumEl, [it("sum", "Sum", s.n ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
+    const it = (k, label, v) => ({ label: `${label}`, hint: v == null ? "–" : k === "count" ? fmtThousands(v) : fmtStat(v, s.fmt || s.dateFmt), checked: sumKind === k, onSelect: () => { sumKind = k; try { localStorage.setItem("oa-sheet-sum", k); } catch {} updateSum(); } });
+    openMenu(sumEl, [it("sum", "Sum", s.n && !s.dateFmt ? s.sum : null), it("average", "Average", s.n ? s.average : null), it("count", "Count", s.count), it("min", "Min", s.n ? s.min : null), it("max", "Max", s.n ? s.max : null)], { align: "right" });
   });
 
   // An empty sheet's strip: ask the agent, or import.

@@ -367,3 +367,19 @@ test("lines with commas pasted into one column: one line offers to split them, a
     assert.ok(![...document.querySelectorAll(".toast")].some((x) => /^Pasted in one column/.test(x.textContent)));
   } finally { await p.stop(); }
 });
+
+test("dates picked: the bar counts them instead of a sum like 1,393,749, and Min and Max are dates", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Arrives"], [46458], [46459], [46458]] }, { op: "cells.format", range: "A2:A4", fmt: "yyyy-mm-dd" }, { op: "cells.set", at: "B1", values: [["Cost"], [90], [45], [55]] }]);
+  try {
+    const bar = (r1, c1, r2, c2) => { X().setSel(r1, c1, { range: { r1, c1, r2, c2 } }); X().updateBars(); return $(".sx-sum").textContent; };
+    assert.equal(bar(1, 0, 3, 0), "Count 3");
+    assert.equal(bar(1, 1, 3, 1), "Sum 190", "numbers as before");
+    bar(1, 0, 3, 0);
+    $(".sx-sum").dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    await sleep(10);
+    const hints = Object.fromEntries([...document.querySelectorAll(".menu button")].map((b) => [(b.querySelector(".label") || b).textContent.trim(), b.querySelector(".hint")?.textContent.trim()]));
+    assert.equal(hints.Sum, "–");
+    assert.equal(hints.Min, "2027-03-12");
+    assert.equal(hints.Max, "2027-03-13");
+  } finally { await p.stop(); }
+});
