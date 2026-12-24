@@ -415,7 +415,10 @@ export function outliner(type, design) {
 
 const WHAT = { added: "Added", removed: "Removed", changed: "Changed", sorted: "Sorted" };
 
-export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = async () => {} } = {}) {
+// firstRead: nobody had opened the render before this page (its openedAt was empty when read): what the agent wrote
+// before is how it came, not a change made under somebody's eyes, so it gets no card, now or on the next open (What
+// changed still lists it). What it writes while the page is open does.
+export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = async () => {}, firstRead = false } = {}) {
   const base = `/api/artifacts/${enc(A.id)}/agent`;
   const CLIENT = "al-" + Math.random().toString(36).slice(2, 10);
   const key = `oa-agent-seen-${A.id}`;
@@ -713,6 +716,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
       try { list = await req("GET", ""); } catch { break; }
       if (at !== heard) continue;                 // an event came in meanwhile: what was read may be older
       outline(L.load(list));
+      if (firstRead) { firstRead = false; L.dismiss(); }
       break;
     }
     render();

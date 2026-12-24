@@ -250,6 +250,19 @@ function numberOf(c, comma) {
   const n = Number(t) * c.k * (c.neg ? -1 : 1) * (c.unit === "%" ? 0.01 : 1);
   return Number.isFinite(n) ? { n, unit: c.unit } : null;
 }
+// A sheet's cell as a chart takes it: the value it holds, written so it reads back as that number in the unit it is shown
+// in ("(1,200)" holding -1200.4 is "-1200.4", "12%" holding 0.1234 is "12.34%", "€3" holding 2.6 is "€2.6"). Its text when it
+// holds no number, or when the text already reads as exactly the value.
+export function valueCell(shown, value) {
+  const t = String(shown ?? "");
+  if (typeof value !== "number" || !Number.isFinite(value)) return t;
+  const c = cellNumber(t);
+  if (c && Math.abs(c.n - value) <= 1e-9 * Math.max(1, Math.abs(value))) return t;
+  const v = (x) => String(Math.round(x * 1e9) / 1e9);
+  if (c?.unit === "%") return `${v(value * 100)}%`;
+  if (c?.unit) return `${value < 0 ? "-" : ""}${c.unit}${v(Math.abs(value))}`;
+  return v(value);
+}
 // A cell as a number with its unit: "$1,200" is 1200 in $, "12%" is 0.12 in %, "1.5M" is 1500000; null when it is none.
 export const cellNumber = (s) => columnNumbers([s])[0];
 // A column's cells as numbers: one that can be read two ways ("1.200") is read as the others in its column are written.

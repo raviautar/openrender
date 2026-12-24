@@ -130,7 +130,7 @@ test("merges, freeze, sizes, cell types and protection", () => {
   ]);
   const S = m.sheets.s1;
   assert.deepEqual(S.merges, ["E1:F1"]);
-  assert.deepEqual(S.frozen, { rows: 1, cols: 1 });
+  assert.deepEqual(S.frozen, { rows: 1, cols: 1, colsSet: true });      // colsSet: said, so a wide tab holds no column of its own
   assert.equal(S.cols.A.w ?? S.cols.A, 140);
   assert.equal(S.cells.D2.type, "checkbox");
   assert.deepEqual(S.cells.E2.options.map((o) => o.label ?? o), ["Open", "Done"]);

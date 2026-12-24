@@ -1945,7 +1945,8 @@ const OPS = {
     const S = model.sheets[s.id];
     const fr = { ...(S.frozen || { rows: 0, cols: 0 }) };
     if (op.rows != null) { const n = Number(op.rows); if (!Number.isInteger(n) || n < 0 || n > 100) fail("rows is 0 to 100"); fr.rows = n; }
-    if (op.cols != null) { const n = Number(op.cols); if (!Number.isInteger(n) || n < 0 || n > 26) fail("cols is 0 to 26"); fr.cols = n; }
+    // colsSet: somebody said how its columns freeze, none too (else a wide tab keeps its column of names in view)
+    if (op.cols != null) { const n = Number(op.cols); if (!Number.isInteger(n) || n < 0 || n > 26) fail("cols is 0 to 26"); fr.cols = n; fr.colsSet = true; }
     S.frozen = fr;
   },
   merge(model, op, R) {

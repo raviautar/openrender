@@ -28,10 +28,16 @@ async function req(method, url, body) {
   return data;
 }
 
-// A thread's state for the person: resolved, answered (the agent spoke last) or open.
+// A thread's state for the person: resolved; asks (it waits for him: the agent opened it, or its last words end in a
+// question to him, and he has said nothing since); answered (he asked, the agent answered last); open (his words are
+// the last: it waits for the agent). Kept in step with lib/comments.mjs stateOf, which says it to the agent.
+export const asksQuestion = (text) => /\?[\s"'”’»)\]*_]*$/.test(String(text || ""));
 export function statusOf(t) {
   if (t.resolved) return "resolved";
-  return t.messages[t.messages.length - 1]?.author?.kind === "agent" ? "answered" : "open";
+  const ms = t.messages || [], last = ms[ms.length - 1];
+  if (last?.author?.kind !== "agent") return "open";
+  const his = ms.some((m) => m.author?.kind !== "agent");
+  return !his || asksQuestion(last.text) ? "asks" : "answered";
 }
 
 // ?plain: the page as anybody may see it, for the picture that goes with a link to it: no comments, no suggestions.

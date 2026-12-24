@@ -32,6 +32,7 @@ test("versions and an agent's change: in place, said, and gone once an earlier v
   try {
     const post = async (p, body) => (await fetch(s.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
     const a = await post("/api/artifacts", { type: "design", title: "Swell" });
+    await post(`/api/artifacts/${a.id}/opened`, {});      // (read before: a first read gets no card)
     const screen = (fill) => `<!doctype html><html><head><script src="./support.js"></script><style>a{display:block;padding:12px;background:${fill};color:#fff}</style></head><body><h1>Today</h1><a href="#">See the spot</a></body></html>`;
     await post(`/api/artifacts/${a.id}/canvas/ops`, { ops: [
       { op: "board.add", file: "today.dc.html", entry: { x: 0, y: 0, w: 390, h: 844, title: "Today" }, html: screen("#f2545b") },

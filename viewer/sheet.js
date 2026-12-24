@@ -1427,6 +1427,7 @@ export async function startSheet(A, ctx) {
     sc.setPointerCapture(e.pointerId);
     const add = e.metaKey || e.ctrlKey;
     if (h.area === "corner") { setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } }); focusSink(); return; }
+    if (h.area === "leftout") { toLeftOut(h.r, h.c); return; }
     if (h.area === "colEdge" || h.area === "rowEdge") { startResize(h, e); return; }
     if (h.area === "fill" && !G.readOnly) {
       drag = { kind: "fill", src: G.fillHandle(), tap: e.pointerType === "touch" ? { r: h.r, c: h.c, x: e.clientX, y: e.clientY, t: e.timeStamp } : null };
@@ -1504,7 +1505,7 @@ export async function startSheet(A, ctx) {
     if (!drag && e.pointerType === "touch") return;
     const h = grid.hit(e.clientX, e.clientY);
     if (!drag) {
-      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
+      sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
       errTip(h, e);
       return;
@@ -1532,9 +1533,42 @@ export async function startSheet(A, ctx) {
     "#NULL!": "Two ranges that don't meet.",
   };
   let errTipEl = null;
+  // What a total leaves out without a word (engine leftOut()): a line for the text it skips, one for amounts it nets.
+  const where = (x) => (x.sid === G.sid ? "" : sheetRef(sheetName(x.sid)) + "!") + addr(x.r, x.c);
+  const money = (v) => (v > 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  function leftOutSays(o) {
+    const out = [], n = o.text.length, k = o.signs.length;
+    if (n) out.push({ head: n === 1 ? "1 cell isn't a number" : `${n} cells aren't numbers`, more: `and ${n === 1 ? "is" : "are"} left out of this: ${o.text.slice(0, 3).map((x) => `${where(x)} “${String(x.t).slice(0, 30)}”`).join(", ")}${n > 3 ? ` and ${n - 3} more` : ""}.` });
+    if (k) {
+      const up = o.signs.filter((x) => x.rest < 0).length;
+      out.push({ head: k === 1 ? `1 amount goes the other way` : `${k} amounts go the other way`, more: `from the rest it adds up, so ${k === 1 ? "it is" : "they are"} netted: ${o.signs.slice(0, 3).map((x) => `${where(x)} ${money(x.v)}`).join(", ")}${k > 3 ? ` and ${k - 3} more` : ""}${up === k ? " (a refund, or income without a rule?)" : ""}.` });
+    }
+    out.push({ head: "", more: "Click the ring to go there." });
+    return out;
+  }
+  // The ring at a total: to what it leaves out, the next one at each click.
+  const loNext = new Map();
+  function toLeftOut(r, c) {
+    const o = G.engine.leftOutKnown?.(G.sid, r, c);
+    if (!o) return;
+    const all = [...o.text, ...o.signs], key = G.sid + " " + r + " " + c, i = (loNext.get(key) || 0) % all.length, x = all[i];
+    loNext.set(key, i + 1);
+    errTip(null);
+    goTo(sheetRef(sheetName(x.sid)) + "!" + addr(x.r, x.c));
+    const what = x.t != null ? `“${String(x.t).slice(0, 40)}” isn't a number, so the total at ${addr(r, c)} leaves it out` : `${money(x.v)} goes the other way from the rest the total at ${addr(r, c)} adds up`;
+    toast(all.length > 1 ? `${i + 1} of ${all.length}: ${what}. The ring takes you to the next.` : `${what}.`, { ms: 6000 });
+  }
   function errTip(h, e) {
     const v = h && h.area === "cell" && !G.editing ? G.engine.value(G.sid, h.r, h.c) : null;
     const code = v && typeof v === "object" && v.error;
+    const lo = !code && h && (h.area === "cell" || h.area === "leftout") && !G.editing ? G.engine.leftOutKnown?.(G.sid, h.r, h.c) : null;
+    if (lo) {
+      if (!errTipEl) { errTipEl = document.createElement("div"); errTipEl.className = "sx-errtip"; document.body.append(errTipEl); }
+      errTipEl.replaceChildren(...leftOutSays(lo).map((x) => { const d = document.createElement("div"), b = document.createElement("b"); b.textContent = x.head; if (x.head) d.append(b, " "); d.append(x.more); return d; }));
+      errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
+      errTipEl.style.top = (e.clientY + 18) + "px";
+      return;
+    }
     if (!code) { errTipEl?.remove(); errTipEl = null; return; }
     let say = ERR_SAYS[code] || "The formula gives an error.";
     if (code === "#ERROR!") { const f = X.cell(h.r, h.c)?.f; try { if (f) { parse(f); say = "It takes too long to work out."; } } catch {} }
@@ -2128,6 +2162,16 @@ export async function startSheet(A, ctx) {
   renderTabs();
   updateBars();
   mine.draw();
+  // a cell linked from a dashboard by what it shows (#sheet=…&look=85 cash): the first one on the tab, read down the columns
+  const look = h0.get("look");
+  if (look != null && look !== "") {
+    const { rows, cols } = G.engine.bounds(G.sid), want = look.trim(), n = Number(want);
+    find: for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const v = G.engine.value(G.sid, r, c);
+      if (v == null || v === "") continue;
+      if ((typeof v === "string" && v.trim() === want) || (typeof v === "number" && want !== "" && !Number.isNaN(n) && Math.abs(v - n) < 1e-9)) { setSel(r, c); grid.reveal(r, c); break find; }
+    }
+  }
   // a comment linked from elsewhere
   const cm = /^#comment-(.+)$/.exec(location.hash);
   ctx.threads.load().then(() => { side.threadsLoaded(); if (cm) side.openThread(cm[1]); });

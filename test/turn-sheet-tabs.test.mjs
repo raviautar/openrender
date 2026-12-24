@@ -30,7 +30,7 @@ async function read({ title, ops }) {
   await tick(5);
   const said = (e) => e.textContent.replace(/\s+/g, " ").trim(), all = (s) => [...dom.document.querySelectorAll(s)].filter((e) => !e.hidden && !e.closest("[hidden]"));
   if (process.env.TOTALS_DEBUG) console.log(JSON.stringify(report()?.check), dom.posted.filter((m) => m.t === "report").map((m) => JSON.stringify(m).slice(0, 600)).join("\n"));
-  return { made, html, check: report()?.check, lede: all("#lede").map(said)[0] || "", tiles: all(".tiles section").map(said), notes: all(".note").map(said), text: all(".note").map(said).join(" ") };
+  return { made, html, check: report()?.check, lede: all("#lede").map(said)[0] || "", tiles: all(".tiles section").map(said), notes: all(".note").map(said), text: all(".note").map(said).join(" "), counted: all("#counted").map(said)[0] || "", links: all("#counted a").map((a) => a.getAttribute("href")) };
 }
 
 // a month: the export in H:K (Datum, Naam, Af Bij, Bedrag), its own columns in A:D read from it
@@ -60,4 +60,24 @@ test("a month a tab, each with the export it is read from: one table of the mont
   assert.ok(r.made.left.some((x) => /^4 tables that the table beside each is made from with formulas \(H1:K4 on “Jan”, H1:K4 on “Feb” and 2 more\)$/.test(x)), JSON.stringify(r.made.left));
   // counted by month: a month's sum each (the stacked rows go through monthly())
   assert.match(r.html, /_months", \{inputs: \["jan_to_apr_rows"/);
+});
+
+test("an amount typed as text and a refund among a category's costs are said under the headline, each with a link to its cell in the sheet", async () => {
+  const d = (m, day) => 45658 + [0, 31, 59, 90][m] + day - 1;
+  const mar = month("Mar", "m3", [[d(2, 1), "Huur", "Af", 1200, "Rent"], [d(2, 9), "Super", "Af", 250, "Food"], [d(2, 12), "Super retour", "Bij", 40, "Food"], [d(2, 24), "Salaris", "Bij", 3000, "Salary"]]);
+  const ops = [
+    ...month("Jan", "m1", [[d(0, 1), "Huur", "Af", 1200, "Rent"], [d(0, 5), "Super", "Af", 300, "Food"], [d(0, 24), "Salaris", "Bij", 3000, "Salary"]]),
+    ...month("Feb", "m2", [[d(1, 1), "Huur", "Af", 1200, "Rent"], [d(1, 8), "Super", "Af", 450, "Food"], [d(1, 24), "Salaris", "Bij", 3000, "Salary"]]),
+    ...mar, { op: "cells.set", sheet: "m3", at: "A6", values: [["14-03-2025", "Garage, cash", "85 cash", "Car"]] },
+    ...month("Apr", "m4", [[d(3, 1), "Huur", "Af", 1200, "Rent"], [d(3, 6), "Super", "Af", 610, "Food"], [d(3, 24), "Salaris", "Bij", 3000, "Salary"]]),
+  ];
+  const r = await read({ title: "Household", ops });
+  // by hand: 1,500 + 1,350 + (3,000 - 1,200 - 250 + 40 = 1,590) + 1,190 = 5,630; the garage's “85 cash” isn't counted
+  assert.match(r.lede, /Amount comes to 5,630(\.00)? in all/, r.lede);
+  assert.match(r.counted, /1 amount isn't a number, so it isn't counted: “85 cash” \(14-03-2025 Garage, cash Car\)\. Show it in the sheet/, r.counted);
+  assert.match(r.counted, /1 amount goes the other way from the rest of its category, so it is netted: Food \+40 \(a refund, or income without a rule\?\)\. Show it in the sheet/, r.counted);
+  assert.equal(r.links.length, 2);
+  const at = r.links.map((h) => Object.fromEntries(new URLSearchParams(h.split("#")[1])));
+  assert.deepEqual(at, [{ sheet: "m3", look: "85 cash" }, { sheet: "m3", look: "40" }]);
+  assert.ok(r.links.every((h) => h.startsWith("/a/")), JSON.stringify(r.links));
 });

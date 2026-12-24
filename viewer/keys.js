@@ -91,7 +91,7 @@ const SHEET = [
     ["fillDown", "Fill down", "⌘D"], ["fillRight", "Fill right", "⌘R"], ["tick", "Tick the checkbox", "Space"], ["at", "A date, person or render", "@"]]],
   ["While typing in a cell", [["done", "Done, and one cell down", "↵"], ["newline", "New line in the cell", "⌥↵"], ["dollar", "Fix a reference in a formula: $A$1", "F4"], ["cancel", "Leave it as it was", "Esc"]]],
   ["General", [...UNDO, ["cut", "Cut", "⌘X"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["pasteValues", "Paste the values only", "⇧⌘V"],
-    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["replace", "Find and replace", "⇧⌘H"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
+    ["comment", "Comment on the cell", "⌥⌘M"], ...ALWAYS, ["replace", "Find and replace", "⇧⌘H"], ["print", "Print the tab as you see it", "⌘P"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."], HELP]],
 ];
 const DATA_WALK = [...AREAS, ["next", "Next figure, chart, table or field", "⇥"], ["prev", "The one before", "⇧⇥"], ["in", "Go in: a figure’s source and comments, a chart’s numbers, a table’s cells", "↵"],
   ["cells", "One cell along, inside a table", "Arrows"], ["rowEnds", "First or last cell of the row", "Home", "End"]];

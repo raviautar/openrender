@@ -21,7 +21,7 @@ import { createSaves } from "./ds-saves.js";
 import { parseDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
 import { artAsCode } from "./doc-art.js";
-import { avatarColor, initial, face, shown, shortTime } from "./threads.js";
+import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
 import { K } from "./keys.js";
 import { typedHref } from "./links.js";
 import { draftStore, keepTyping } from "./comment-drafts.js";
@@ -556,8 +556,9 @@ export async function startDs(A, ctx = {}) {
   function pinOf(sec, name) {
     const list = dsThreads().filter((t) => !t.resolved && t.anchor.ds === sec && (t.anchor.name || "") === (name || ""));
     if (!list.length || document.body.classList.contains("hide-pins")) return "";
-    const agent = list.some((t) => t.messages.at(-1)?.author?.kind === "agent");
-    return `<button type="button" class="ds-pin${agent ? " agent" : ""}" data-act="thread" data-thread="${esc(list[0].id)}" aria-label="${list.length} comment${list.length === 1 ? "" : "s"}">${icon("comment", 12)}${list.length > 1 ? list.length : ""}</button>`;
+    // The agent asks him something there (threads.js statusOf): that shows first; else whether it answered.
+    const asks = list.some((t) => statusOf(t) === "asks"), agent = !asks && list.some((t) => statusOf(t) === "answered");
+    return `<button type="button" class="ds-pin${asks ? " asks" : agent ? " agent" : ""}" data-act="thread" data-thread="${esc(list[0].id)}" aria-label="${asks ? "The agent asks you. " : ""}${list.length} comment${list.length === 1 ? "" : "s"}">${icon("comment", 12)}${list.length > 1 ? list.length : ""}</button>`;
   }
   const secTitle = (id) => navItems().find((s) => s.id === id)?.label || id;
   const quoteOf = (a) => [secTitle(a.ds), a.name, a.theme ? S.model.themes.find((t) => t.id === a.theme)?.name || a.theme : null].filter(Boolean).join(" · ");

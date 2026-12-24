@@ -192,6 +192,7 @@ html.oa-pencil .oa-edit span[data-draw],html.oa-pencil .oa-edit b[data-draw],htm
 .oa-bar button:hover{background:rgba(61,109,242,.1)}
 .oa-pin{position:absolute;z-index:2147482990;width:24px;height:24px;display:grid;place-items:center;border-radius:12px 12px 12px 3px;border:0;background:var(--oa-accent);color:#fff;box-shadow:0 2px 8px rgba(21,32,56,.25);cursor:pointer;padding:0}
 .oa-pin.agent{background:#7b61ff}
+.oa-pin.asks{box-shadow:0 0 0 2px #fff,0 0 0 4px #7b61ff}
 .oa-area-layer{position:fixed;inset:0;z-index:2147482995;cursor:crosshair;touch-action:none;background:transparent}
 .oa-area{position:fixed;z-index:2147482996;border:2px dashed var(--oa-accent);background:color-mix(in srgb,var(--oa-accent) 10%,transparent);border-radius:4px;pointer-events:none;box-sizing:border-box}
 .oa-area.kept{z-index:2147482980}

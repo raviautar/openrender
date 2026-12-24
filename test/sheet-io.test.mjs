@@ -203,7 +203,7 @@ test("a list of ops refused at its end, or one that can't be written, leaves the
   const { data: a } = await j("POST", "/api/artifacts", { type: "sheet", title: "Whole or not at all" }), on = (ops, more) => j("POST", `/api/artifacts/${a.id}/sheet/ops`, { ops, ...more });
   await on([{ op: "cells.set", sheet: "s1", at: "A1", values: [["Item", "n"], ["a", 1], ["b", 2], ["sum", "=SUM(B2:B3)"]] }, { op: "sheet.add", id: "s2", name: "Two" }, { op: "cells.set", sheet: "s2", at: "A1", values: [["=Sheet1!B4*2"]] }, { op: "name.set", name: "All", ref: "Sheet1!B2:B3" }]);
   const was = await stateOf(a.id);
-  const much = [{ op: "rows.insert", sheet: "s1", at: 2, count: 3 }, { op: "cells.set", sheet: "s1", at: "B2", values: [[50]] }, { op: "rows.move", sheet: "s1", at: 6, to: 1 }, { op: "sheet.rename", sheet: "s2", name: "New" }, { op: "sort", sheet: "s1", range: "A1:B7", by: [{ col: "B" }] },
+  const much = [{ op: "rows.insert", sheet: "s1", at: 2, count: 3 }, { op: "cells.set", sheet: "s1", at: "B2", values: [[50]] }, { op: "rows.move", sheet: "s1", at: 6, to: 1 }, { op: "sheet.rename", sheet: "s2", name: "New" }, { op: "sort", sheet: "s1", range: "A1:A7", by: [{ col: "A" }] },      // (one that moves what a formula reads is refused itself)
     { op: "rows.group", sheet: "s1", at: 2, count: 2 }, { op: "sheet.duplicate", sheet: "s1" }, { op: "name.remove", name: "All" }, { op: "source.add", sheet: "s1", at: "F1", kind: "file", name: "x.csv", values: [["h"], ["1"]] }, { op: "sheet.delete", sheet: "s2" }];
   const one = [{ op: "cells.set", sheet: "s1", at: "B2", values: [[7]] }, { op: "cells.set", sheet: "s2", at: "B2", values: [[7]] }];
   for (const author of [undefined, "agent"]) for (let n = 1; n <= much.length; n++) {

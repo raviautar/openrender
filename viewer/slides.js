@@ -207,8 +207,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // what differs from the PowerPoint file it came from, in one line, until its ×
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
-  // A chart drawn from a sheet says when the sheet no longer has its numbers, with one click to draw it again (chart-line.js).
-  const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
+  // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
+  const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => ({ ...x, hash: S.hashes?.[x.file] ?? null })), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
   const imported = importedLine({ stage, id: A.id, deck: () => S.deck, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); }, go: (sid) => { const i = indexOf(sid); if (i < 0) return; if (S.view === "grid") setView_("one"); go(i); } });
   const box = el("div", { class: "slide-box board" });
   world.append(box);
@@ -1794,7 +1795,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     openPlayer({
       saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
-      notes: pref("oa-present-notes", "off") === "on", rejoin, talk: talkLink(A.id),
+      notes: pref("oa-present-notes", "off") === "on", rejoin, talk: talkLink(A.id, { present: true }),
       onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
     });
   }
