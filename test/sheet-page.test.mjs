@@ -165,6 +165,20 @@ test("writing over a row an agent put in a moment before, unseen here, says so w
   await done();
 });
 
+test("deleting a row an agent wrote in a moment before, unseen here, says what went with it", async () => {
+  await open([{ op: "cells.set", at: "A1", values: [["Item", "Qty"], ["Apples", 10], ["Pears", 20], ["Plums", 30]] }]);
+  await p.agent([{ op: "cells.set", at: "C3", values: [["Note from the agent"]] }]);      // the page hasn't heard of it
+  hooks.X.setSel(2, 0, { range: { r1: 2, r2: 2, c1: 0, c2: 16383 } });
+  hooks.X.menus.headerMenu("row", 2, 2);
+  click([...document.querySelectorAll(".menu button")].find((b) => /^Delete row 3/.test(b.textContent.trim())));
+  const said = () => [...document.querySelectorAll(".toast")].find((t) => /had just put/.test(t.textContent));
+  await until(() => said(), 5000).catch(() => {});
+  assert.match(said()?.textContent || "", /A had just put “Note from the agent” in C3, and it went with the row you deleted\./, [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+  assert.ok(![...said().querySelectorAll("button")].some((b) => /Put it back/.test(b.textContent)));
+  assert.equal((await p.cells()).A3, "Plums");
+  await done();
+});
+
 test("words an agent put in a cell while it was open here are said when what's typed there goes over them, and come back on a click", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["Item"], ["Apples"], ["Pears"]] }]);
   const name = $(".sx-name"), sink = $(".sx-sink"), ta = $(".sx-editor textarea");

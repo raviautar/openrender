@@ -463,12 +463,19 @@ export async function startSheet(A, ctx) {
   function sayGone(r, why = "Someone deleted the rows or columns they were in.") { if (r.gone?.length) toast(`Not saved: what you put in ${r.gone.slice(0, 5).join(", ")}${r.gone.length > 5 ? ` and ${r.gone.length - 5} more cells` : ""}. ${why}`, { error: true, ms: 15000 }); }
   // What this page wrote over that an agent or another person had put there a moment before, unseen here: said, with
   // their words, and put back on a click (a step of its own, to undo like any other).
-  function sayOver(over) {
-    if (!Array.isArray(over) || !over.length) return;
-    const by = [...new Set(over.map((o) => o.by))], cells = over.map((o) => (o.sheet && o.sid !== G.sid ? `${o.sheet}!${o.cell}` : o.cell));
-    const words = over.filter((o) => o.was).slice(0, 3).map((o) => `“${o.was.length > 40 ? o.was.slice(0, 39) + "…" : o.was}”`);
-    const where = cells.length > 4 ? `${cells.slice(0, 4).join(", ")} and ${cells.length - 4} more` : cells.length > 1 ? `${cells.slice(0, -1).join(", ")} and ${cells.at(-1)}` : cells[0];
-    const text = `${by.length > 1 ? `${by.slice(0, -1).join(", ")} and ${by.at(-1)}` : by[0]} had just put ${words.length ? words.join(", ") + (over.length > words.length ? " and more" : "") : "something"} in ${where}, and your edit wrote over it.`;
+  // One that went with a row, column or tab this page took out is said too, with nothing to put back there.
+  function sayOver(all) {
+    if (!Array.isArray(all) || !all.length) return;
+    const said = (list, end) => {
+      const by = [...new Set(list.map((o) => o.by))], cells = list.map((o) => (o.sheet && o.sid !== G.sid ? `${o.sheet}!${o.cell}` : o.cell));
+      const words = list.filter((o) => o.was).slice(0, 3).map((o) => `“${o.was.length > 40 ? o.was.slice(0, 39) + "…" : o.was}”`);
+      const where = cells.length > 4 ? `${cells.slice(0, 4).join(", ")} and ${cells.length - 4} more` : cells.length > 1 ? `${cells.slice(0, -1).join(", ")} and ${cells.at(-1)}` : cells[0];
+      return `${by.length > 1 ? `${by.slice(0, -1).join(", ")} and ${by.at(-1)}` : by[0]} had just put ${words.length ? words.join(", ") + (list.length > words.length ? " and more" : "") : "something"} in ${where}, and ${end}.`;
+    };
+    const took = all.filter((o) => o.took), over = all.filter((o) => !o.took);
+    const gone = took.length ? said(took, `it went with the ${[...new Set(took.map((o) => o.took))].join(" or ")} you deleted`) : "";
+    if (!over.length) { toast(gone, { ms: 20000 }); return; }
+    const text = [said(over, "your edit wrote over it"), gone].filter(Boolean).join(" ");
     toast(text, { ms: 20000, action: { label: "Put it back", onClick: () => {
       const per = new Map();
       for (const o of over) { if (!per.has(o.sid)) per.set(o.sid, {}); per.get(o.sid)[o.cell] = o.put; }
