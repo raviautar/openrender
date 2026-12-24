@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
 - The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.
 - Agents on the hosted site: deck_ops says to give a slide's base with slide.html (each call there stands alone), so a slide is rewritten at the first try; it was refused once first.
 - Sheets and agents: the cells you have selected reach your agent, so "add vat here" lands on them; it went by the sheet changed last. get_sheet says them.

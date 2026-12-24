@@ -568,7 +568,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
 
   // Just the rev: enough to know this instance's copy is current, without moving the whole content (a big design's
   // row is megabytes) on every request.
-  async function fetchHead(supabase, user, id, cols = "id, rev, kind") {
+  async function fetchHead(supabase, user, id, cols = "id, rev, kind, updated_at") {
     const { data, error } = await supabase.from("renders").select(cols).eq("id", id).eq("owner_id", user.id).is("deleted_at", null).maybeSingle();
     if (error) throw new HostError(502, `could not read the render: ${error.message}`);
     return data;
@@ -1597,6 +1597,22 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     await loadNamed(supabase, user, p, [...names].filter((n) => !at(n) && !waits.has(n)).slice(0, 1000));
   }
 
+  // A render's own answer (GET /api/artifacts/<id>) with its time as the row has it, when that is later: a suggestion, a
+  // comment or a file come back moves it there (any change to its files does) and not in the app's copy, whose
+  // updatedAt only its edits move. The hosted page reads the render again every few seconds and takes it up when this
+  // time moved (viewer/artifact.js), so an agent's suggestion shows within one read, not after a reload.
+  function rowTime(r, method, url, row) {
+    if (method !== "GET" || r.status !== 200 || !row?.updated_at || !/^\/api\/artifacts\/[^/?]+(\?|$)/.test(url)) return r;
+    try {
+      const j = JSON.parse(r.body.toString());
+      if (!j || typeof j !== "object" || Date.parse(row.updated_at) <= Date.parse(j.updatedAt || 0)) return r;
+      const body = Buffer.from(JSON.stringify({ ...j, updatedAt: new Date(Date.parse(row.updated_at)).toISOString() }));
+      const headers = { ...r.headers, "content-length": body.length };
+      delete headers.etag;
+      return { ...r, headers, body };
+    } catch { return r; }
+  }
+
   // A request about one render: load, answer, save; once more if someone else saved in between.
   async function forRender(supabase, user, id, method, url, headers, body) {
     const p = await personOf(user);
@@ -1643,7 +1659,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         if (light && fileOf(url)) await fetchLater(supabase, user, p, id, fileOf(url), early);
         if (light && pictures?.length) await fetchSome(supabase, user, p, id, pictures);
         if (goBack && alsoFor(p, id, url, body).some((x) => !seen.has(x) || (seen.get(x) && !p.loaded.has(x)))) return null;
-        const r = later(await runApp(p.app, method, url, headers, body));
+        const r = rowTime(later(await runApp(p.app, method, url, headers, body)), method, url, row);
         let ok;
         // Said to have failed, so it must not be saved after all by a later request: this copy goes, the row is read again.
         try { ok = await flush(supabase, user, p, id); } catch (e) { drop(p, id); throw e; }

@@ -82,3 +82,34 @@ test("on the hosted site (no live events) her file dropped on the open sheet sti
     } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
   });
 });
+
+test("on the hosted site her file brought in elsewhere (Your renders, an agent) shows on the open sheet within a read or two", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const info = await J.call("/api/info");
+    const sheet = await J.reimport("bank.csv", Buffer.from(CSV), "Café bank");
+    const id = sheet.body.id;
+    let bumped = null;      // the row's time the site answers with once the file came back (site/lib/supabase/host.mjs rowTime)
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/info*" }, { urlPattern: "*/api/events*" }, { urlPattern: `*/api/artifacts/${id}`, requestStage: "Response" }] }, J.S);
+    const off = J.b.on(async (m) => {
+      if (m.method !== "Fetch.requestPaused" || m.sessionId !== J.S) return;
+      const u = m.params.request.url, ok = (body, type) => J.b.send("Fetch.fulfillRequest", { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: type }], body: Buffer.from(body).toString("base64") }, J.S).catch(() => {});
+      if (/\/api\/events/.test(u)) return ok("retry: 3000\nevent: hello\ndata: {}\n\n", "text/event-stream");
+      if (/\/api\/info/.test(u)) return ok(JSON.stringify({ ...info, hosted: true, local: false, home: "/" }), "application/json");
+      try {
+        const r = await J.b.send("Fetch.getResponseBody", { requestId: m.params.requestId }, J.S), j = JSON.parse(r.base64Encoded ? Buffer.from(r.body, "base64").toString() : r.body);
+        return ok(JSON.stringify(bumped ? { ...j, updatedAt: bumped } : j), "application/json");
+      } catch { J.b.send("Fetch.continueRequest", { requestId: m.params.requestId }, J.S).catch(() => {}); }
+    });
+    try {
+      const sent = Buffer.from(await (await fetch(`${J.s.url}/api/artifacts/${id}/sheet/export?format=xlsx`)).arrayBuffer());
+      await J.open(`/a/${id}`);
+      await J.until(`document.querySelector(".sx-name")?.value === "A1"`, "the sheet is open");
+      await J.wait(4000);
+      const r = await fetch(`${J.s.url}/api/artifacts/import?${new URLSearchParams({ file: "Café bank (Mira).xlsx" })}`, { method: "POST", body: bookkeeper(sent) }).then((x) => x.json());
+      assert.equal(r.id, id);
+      bumped = new Date(Date.now() + 1000).toISOString();
+      await J.toast(/^Mira Smit’s Excel file came back: 2 cells changed, a column put in/, "a line says so", 15000);
+      await J.until(`!document.querySelector(".sx-back-chip").hidden`, "a button over the sheet");
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});

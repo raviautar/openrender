@@ -2077,7 +2077,10 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   let reloadTimer = null;
   // The hosted site reconnects every few seconds to catch edits made elsewhere: only the slides whose file changed load
   // again, and nothing while something of ours is on its way. Pictures still being taken are asked for.
-  async function refreshIfChanged() {
+  let backAt = A.updatedAt ?? null;
+  async function refreshIfChanged(at) {
+    // a PowerPoint come back elsewhere (Your renders, an agent): no event says so here, the render's time moving does
+    if (at != null && at !== backAt) { backAt = at; fromPptx.check(); }
     if (Q.pending.length) return;
     const n = S.answers;
     let d;
