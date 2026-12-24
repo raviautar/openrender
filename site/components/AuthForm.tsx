@@ -11,6 +11,8 @@ type Method = "google" | "github" | "email";
 const GOOGLE = process.env.NEXT_PUBLIC_GOOGLE_SIGNIN === "on";
 const GITHUB = process.env.NEXT_PUBLIC_GITHUB_SIGNIN === "on";
 const EMAIL = process.env.NEXT_PUBLIC_EMAIL_LINKS === "on";
+// Sign-in by a code in the app on a home screen (lib/supabase/app-code.mjs): off on the hosted site, where the app uses Google.
+const CODES = process.env.NEXT_PUBLIC_APP_CODE === "on";
 const LAST = "or-last-method";
 const PENDING = "or-pending";
 
@@ -133,7 +135,7 @@ export function AuthForm() {
                 {" "}to <b style={{ color: "var(--ink)" }}>{sent}</b>
               </>
             ) : null}
-            {inApp
+            {inApp && CODES
               ? ". Open it: your browser shows a code for this app. Type it here."
               : ". Open it on any device to sign in. It works once, within the hour."}
           </p>
@@ -142,7 +144,7 @@ export function AuthForm() {
               {notice.text}
             </div>
           )}
-          {sent && (inApp || typing) && (
+          {sent && CODES && (inApp || typing) && (
             <form method="post" action="/api/auth/code" className="gs-form gs-code" onSubmit={() => setBusy(true)}>
               <input type="hidden" name="email" value={sent} />
               {next && <input type="hidden" name="next" value={next} />}
@@ -167,7 +169,7 @@ export function AuthForm() {
             >
               Use another email
             </button>
-            {sent && !inApp && !typing && (
+            {sent && CODES && !inApp && !typing && (
               <button type="button" className="hm-linkbtn" onClick={() => setTyping(true)}>
                 Type a code instead
               </button>
@@ -175,7 +177,7 @@ export function AuthForm() {
             {sent && (
               <form method="post" action="/api/auth/magic" onSubmit={() => setBusy(true)}>
                 <input type="hidden" name="email" value={sent} />
-                {inApp && <input type="hidden" name="app" value="1" />}
+                {inApp && CODES && <input type="hidden" name="app" value="1" />}
                 {next && <input type="hidden" name="next" value={next} />}
                 <button className="hm-linkbtn" disabled={busy}>
                   {busy ? "Sending…" : "Send another"}
@@ -215,7 +217,11 @@ export function AuthForm() {
         </a>
       )}
 
-      {EMAIL && (
+      {/* In the app on a home screen an emailed link opens in the browser, which can't sign the app in: Google there. */}
+      {EMAIL && inApp && !CODES && GOOGLE && (
+        <p className="gs-fine" role="note">On your home screen, sign in with Google: an emailed link opens in your browser, not here.</p>
+      )}
+      {EMAIL && !(inApp && !CODES && GOOGLE) && (
         <>
           {(GOOGLE || GITHUB) && <div className="gs-or">or</div>}
           <form
@@ -230,7 +236,7 @@ export function AuthForm() {
           >
             {badge("email")}
             {next && <input type="hidden" name="next" value={next} />}
-            {inApp && <input type="hidden" name="app" value="1" />}
+            {inApp && CODES && <input type="hidden" name="app" value="1" />}
             <label className="gs-field">
               Email
               <input type="email" name="email" autoComplete="email" enterKeyHint="send" required placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />

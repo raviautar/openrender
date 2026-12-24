@@ -93,6 +93,10 @@ test("sign-in links: only a form on one of the site's own pages", () => {
   assert.equal(fromOwnPage(h({ host: "site.example", "sec-fetch-site": "same-origin" })), true);
   assert.equal(ipOf(h({ "x-real-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2" })), "1.1.1.1");
   assert.equal(ipOf(h({ "x-forwarded-for": "2.2.2.2, 3.3.3.3" })), "2.2.2.2");
+  // an IPv6 connection is a /64: a new address in it is the same connection
+  assert.equal(ipOf(h({ "x-real-ip": "2001:db8:1:2::9" })), ipOf(h({ "x-real-ip": "2001:db8:1:2:aaaa:bbbb:cccc:dddd" })));
+  assert.notEqual(ipOf(h({ "x-real-ip": "2001:db8:1:2::9" })), ipOf(h({ "x-real-ip": "2001:db8:1:3::9" })));
+  assert.equal(ipOf(h({ "x-real-ip": "::ffff:1.2.3.4" })), "1.2.3.4");
 });
 
 test("a batch runs a few at a time and answers in order", async () => {
@@ -194,13 +198,15 @@ test("what the site says of cookies, moving renders and SQLite is what the hoste
 test("the app on a home screen signs in by a code: the link it asks for ends on a page with a code, the code is typed in the app", () => {
   const read = (...p) => fs.readFileSync(path.join(ROOT, "site", ...p), "utf8");
   const magic = read("app", "api", "auth", "magic", "route.ts");
-  assert.match(magic, /f\.app === "1" \? `\/app-code\?next=/, "only the app's form lands the link on the code page");
+  assert.match(magic, /const app = f\.app === "1" && appCodesOn\(\);\n\s*const land = app \? `\/app-code\?next=/, "only the app's form, and only while codes are on, lands the link on the code page");
   const code = read("app", "api", "auth", "code", "route.ts");
+  assert.match(code, /POST\(request: Request\) \{\n\s*if \(!appCodesOn\(\)\) return new Response\("Not found", \{ status: 404 \}\);/, "codes off: the route isn't there");
   assert.match(code, /fromOwnPage\(request\.headers\)/, "a code is taken only from the site's own form");
   assert.match(code, /what: "code-ip"[^\n]*max: 10/);
   assert.match(code, /what: "code-email"[^\n]*max: 8/);
   assert.match(code, /\^\\d\{6,10\}\$/);
   const page = read("app", "app-code", "route.ts");
+  assert.ok(page.indexOf("if (!appCodesOn())") > 0 && page.indexOf("if (!appCodesOn())") < page.indexOf("generateLink("), "codes off: no code is made");
   assert.match(page, /FRESH_MS = 5 \* 60 \* 1000/, "a code only right after the link signed this browser in");
   assert.match(page, /"cache-control": "no-store"/);
   assert.match(page, /safeNext\(/);
@@ -209,4 +215,16 @@ test("the app on a home screen signs in by a code: the link it asks for ends on 
   const formSrc = read("components", "AuthForm.tsx");
   assert.match(formSrc, /autoComplete="one-time-code"/);
   assert.match(formSrc, /action="\/api\/auth\/code"/);
+  assert.match(formSrc, /\{sent && CODES && \(inApp \|\| typing\) && \(/, "no code field while codes are off");
+  assert.equal((formSrc.match(/name="app" value="1"/g) || []).length, (formSrc.match(/inApp && CODES && <input type="hidden" name="app"/g) || []).length, "app=1 only while codes are on");
+});
+
+test("sign-in by a code is off unless NEXT_PUBLIC_APP_CODE is on (off on the hosted site)", async () => {
+  const { appCodesOn } = await import("../site/lib/supabase/app-code.mjs");
+  const was = process.env.NEXT_PUBLIC_APP_CODE;
+  try {
+    delete process.env.NEXT_PUBLIC_APP_CODE; assert.equal(appCodesOn(), false);
+    process.env.NEXT_PUBLIC_APP_CODE = "1"; assert.equal(appCodesOn(), false);
+    process.env.NEXT_PUBLIC_APP_CODE = "on"; assert.equal(appCodesOn(), true);
+  } finally { if (was === undefined) delete process.env.NEXT_PUBLIC_APP_CODE; else process.env.NEXT_PUBLIC_APP_CODE = was; }
 });
