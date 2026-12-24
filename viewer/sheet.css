@@ -332,7 +332,7 @@ dialog.oa-dialog .actions .grow { flex: 1; }
 @media (max-width: 640px) {
   body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage, body.is-sheet.sx-panel-open .subbar, body.is-sheet.chat-open .subbar,
   body.sx-panel-open .sx-tabs, body.chat-open .sx-tabs { right: 0; }
-  .sx-vwhat { flex: 1 0 100%; }
+  .sx-vwhat { flex: 0 1 auto; min-width: 0; max-width: none; }      /* (Changes beside it on the first line) */
 }
 .sx-comment-cell { margin: 0 10px; }
 
