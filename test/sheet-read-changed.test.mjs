@@ -52,3 +52,19 @@ test("a chart, rows put in, a long while or a page that doesn't ask: the whole t
   assert.equal((await w.read(`?since=${now}&cells=1`)).body.delta, undefined);
   assert.equal((await w.read(q(now))).body.delta, true);
 });
+
+test("cells read with since and read=1 that are gone or can't be followed any more: said, not a 500", async () => {
+  const w = await sheet(20), first = (await w.read("/values?range=B5:C6")).body;
+  // another run of the sheet (or too much changed since): lost
+  const lost = await w.read("/values?range=B5:C6&since=zzz:0&read=1");
+  assert.equal(lost.status, 200);
+  assert.match(lost.body.lost, /too much was changed/);
+  assert.deepEqual(lost.body.rows, []);
+  // the rows the cells were in, deleted since: gone
+  await w.post([{ op: "rows.delete", at: 4, count: 4 }]);
+  const gone = await w.read(`/values?range=B5:C6&since=${first.run}:${first.seq}&read=1`);
+  assert.equal(gone.status, 200);
+  assert.ok(gone.body.gone, JSON.stringify(gone.body).slice(0, 300));
+  // still read as usual after
+  assert.equal((await w.read("/values?range=A1:A1&read=1")).status, 200);
+});
