@@ -22,6 +22,7 @@ import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } fr
 import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
 import { createMenus, SI } from "./sheet-menus.js";
 import { createSide } from "./sheet-side.js";
+import { createNotes } from "./sheet-notes.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createMine } from "./sheet-mine.js";
@@ -200,6 +201,7 @@ export async function startSheet(A, ctx) {
   const menus = createMenus(X);
   const side = createSide(X);
   const pivot = createPivotPanel(X);
+  const notes = X.notes = createNotes(X);
   // The rows of a tab its filters hide, for an op that leaves them alone.
   X.hiddenRows = (sid) => { const S = G.model.sheets[sid], set = sid === G.sid ? G.hiddenRows : S ? filteredRows(S, sid, (id, r, c) => G.engine.show(id, r, c)) : new Set(); return set.size ? { skip: [...set].map((r) => r + 1) } : {}; };
   hooks.X = X;
@@ -1628,9 +1630,11 @@ export async function startSheet(A, ctx) {
       sc.style.cursor = h.area === "colEdge" ? "col-resize" : h.area === "rowEdge" ? "row-resize" : h.area === "fill" ? "crosshair" : h.area === "cell" && h.edge && !G.readOnly ? "move" : h.area === "leftout" ? "pointer" : (h.area === "rowhead" || h.area === "colhead") && !G.readOnly && G.sel.ranges.length === 1 && (h.area === "rowhead" ? selRange().c2 >= FULL_C && h.r >= selRange().r1 && h.r <= selRange().r2 : selRange().r2 >= FULL_R && h.c >= selRange().c1 && h.c <= selRange().c2) ? "grab" : (h.area === "cell" && X.cell(h.r, h.c)?.type === "checkbox" && onCheckbox(h)) ? "pointer" : "cell";
       side.hover(h);
       errTip(h, e);
+      notes.hover(h);
       return;
     }
     errTip(null);
+    notes.close();
     dragTo(e.clientX, e.clientY);
     // scroll when the pointer leaves the grid
     const b = sc.getBoundingClientRect();
@@ -1713,13 +1717,13 @@ export async function startSheet(A, ctx) {
     errTipEl.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px";
     errTipEl.style.top = (e.clientY + 18) + "px";
   }
-  sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") errTip(null); });
+  sc.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") { errTip(null); notes.leave(); } });
   // A finger has no hover: a tap on the cell says what its error means, until the next tap, a scroll or typing.
   function tapTip(h, e) {
     errTip(null);
     const done = new AbortController();
     sc.addEventListener("pointercancel", () => done.abort(), { signal: done.signal });   // a swipe
-    sc.addEventListener("pointerup", (u) => { done.abort(); if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) <= 8) errTip(h, e); }, { signal: done.signal });
+    sc.addEventListener("pointerup", (u) => { done.abort(); if (Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) <= 8) { errTip(h, e); notes.tap(h); } }, { signal: done.signal });
   }
   function dragTo(x, y) {
     const h = grid.hit(x, y);
@@ -1942,6 +1946,7 @@ export async function startSheet(A, ctx) {
   sink.addEventListener("keydown", (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key;
     if (G.editing || e.isComposing || e.keyCode === 229) return;
+    if (notes.key(e)) return;
     if (k === "ArrowUp" || k === "ArrowDown" || k === "ArrowLeft" || k === "ArrowRight") {
       e.preventDefault();
       const dr = k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, dc = k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0;

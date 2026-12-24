@@ -769,6 +769,7 @@ export function createMenus(X) {
     const items = [
       ...(G.viewing ? [{ label: "Put these cells back", icon: "undo", onSelect: () => X.putBack() }, "-"] : []),
       { label: "Comment", icon: "comment", hint: K("⌥⌘M"), onSelect: () => X.side.commentOn(G.sel.r, G.sel.c) },
+      ...X.notes.items(G.sel.r, G.sel.c),
       { label: "Ask agent", icon: "sparkle", onSelect: () => askAgent() },
       "-",
       { label: "Cut", hint: K("⌘X"), onSelect: () => X.cutSel() },
@@ -1059,15 +1060,29 @@ export function createMenus(X) {
     const S = G.sheet();
     const here = (S.cf || []).filter((f) => { const x = parseRange(f.range); return x && x.r2 >= g.r1 && x.r1 <= g.r2 && x.c2 >= g.c1 && x.c1 <= g.c2; });
     const rule = (kind, label, two = false) => ({ label, onSelect: () => cfRule(kind, label, two) });
+    const add = (label, r) => ({ label, onSelect: () => apply([{ op: "cf.add", range: rangeText(g), rule: r }]) });
+    // the kinds Excel and Sheets have a name for, each said by a formula of its own for the first cell
+    const at = addr(g.r1, g.c1), all = `$${colName(g.c1)}$${g.r1 + 1}:$${colName(g.c2)}$${g.r2 + 1}`, own = (label, test, fill = "#dcf3e4") => add(label, { kind: "formula", value: `=${test}`, at, name: label.toLowerCase(), fill });
+    const number = (test) => `AND(ISNUMBER(${at}),${at}${test})`, RED = "#f8696b", YELLOW = "#ffeb84", GREEN = "#63be7b", PINK = "#fde2e1";
     return [
-      { label: "Colour scale", iconHtml: si("scale"), onSelect: () => apply([{ op: "cf.add", range: rangeText(g), rule: { kind: "scale" } }]) },
+      { label: "Colour scale", iconHtml: si("scale"), items: [
+        add("White to blue", { kind: "scale" }), add("White to green", { kind: "scale", colors: ["#ffffff", GREEN] }), add("White to red", { kind: "scale", colors: ["#ffffff", RED] }),
+        add("Red to green, high is good", { kind: "scale", colors: [RED, YELLOW, GREEN] }), add("Green to red, high is bad", { kind: "scale", colors: [GREEN, YELLOW, RED] }),
+      ] },
+      add("Bars", { kind: "bars" }),
+      { label: "Icons", items: [["Arrows", "3Arrows"], ["Traffic lights", "3TrafficLights1"], ["Ticks and crosses", "3Symbols"], ["Flags", "3Flags"], ["Stars", "3Stars"], ["Five steps", "5Rating"]].map(([l, icons]) => add(l, { kind: "icons", icons })) },
+      { label: "Highest, lowest, repeated", items: [
+        own("Highest 10", number(`>=LARGE(${all},MIN(10,COUNT(${all})))`)), own("Lowest 10", number(`<=SMALL(${all},MIN(10,COUNT(${all})))`), PINK),
+        own("Above the average", number(`>AVERAGE(${all})`)), own("Below the average", number(`<AVERAGE(${all})`), PINK),
+        own("More than once", `AND(${at}<>"",COUNTIF(${all},${at})>1)`, PINK), own("Only once", `AND(${at}<>"",COUNTIF(${all},${at})=1)`),
+      ] },
       rule("eq", "Is equal to…"), rule("gt", "Is greater than…"), rule("lt", "Is less than…"), rule("between", "Is between…", true), rule("contains", "Text contains…"), rule("formula", "Custom formula…"),
       ...(here.length ? ["-", ...here.map((f) => ({ label: `Remove: ${describeRule(f)}`, icon: "x", onSelect: () => apply([{ op: "cf.remove", id: f.id }]) }))] : []),
     ];
   }
   function describeRule(f) {
     const r = f.rule;
-    return `${f.range} ${r.kind === "scale" ? "colour scale" : r.kind === "between" ? `between ${r.value} and ${r.value2}` : r.kind === "contains" ? `contains “${r.value}”` : r.kind === "formula" ? `where ${r.value}` : r.kind === "eq" && typeof r.value === "string" && !r.value.startsWith("=") ? `is “${r.value}”` : `${r.kind === "gt" ? ">" : r.kind === "lt" ? "<" : "="} ${r.value}`}`;
+    return `${f.range} ${r.name ? r.name : r.kind === "scale" ? (r.show === "bars" ? "bars" : r.show === "icons" ? "icons" : "colour scale") : r.kind === "between" ? `between ${r.value} and ${r.value2}` : r.kind === "contains" ? `contains “${r.value}”` : r.kind === "formula" ? `where ${r.value}` : r.kind === "eq" && typeof r.value === "string" && !r.value.startsWith("=") ? `is “${r.value}”` : `${r.kind === "gt" ? ">" : r.kind === "lt" ? "<" : "="} ${r.value}`}`;
   }
   function cfRule(kind, label, two) {
     const g = X.clip(sel());

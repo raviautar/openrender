@@ -120,7 +120,7 @@ import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
 import { diffSheet, diffBook, undoSheet, undoBook, sheetSum } from "./sheet-undo.js";
 import { own } from "./own.js";
-import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule } from "./sheet-shape.js";
+import { CELL_TYPES, CHART_TYPES, chartSaved, fitCell, fitOptions, fitSizes, fitFrozen, fitTable, fitChart, fitRule, fitLink, MAX_NOTE } from "./sheet-shape.js";
 
 export class SheetOpError extends Error {}
 const fail = (m) => { throw new SheetOpError(m); };
@@ -135,9 +135,10 @@ const NONE = /^(none|transparent)$/i;
 // A table the sheet made by itself from headers typed or pasted, that nobody has filtered or sorted: it works (totals,
 // growing, an agent's reading) but shows nothing, no outline, no filter marks, no button, until somebody asks for it.
 export { quietTable };
+export const RULE_FLAGS = ["b", "i", "u", "st"];       // bold, italic, underline, strikethrough, as a cell's style has them
 export function ruleLook(rule) {
-  const color = rule.color || null;
-  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
+  const color = rule.color || null, flags = Object.fromEntries(RULE_FLAGS.filter((k) => rule[k]).map((k) => [k, true]));
+  return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color || Object.keys(flags).length ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color, ...flags };
 }
 // A rule may compare with a formula instead of a number: "=B3", written for its cell at (its range's first when it was
 // made), so each cell compares with its own row's B, as in Excel ("Spent is more than Budget").
@@ -149,6 +150,9 @@ export function ruleBound(rule, k, r, c, evalAt) {
   const x = rule[k], a = isFormula(x) && rule.at && parseAddr(rule.at);
   return a ? evalAt(moveFormula(x, r - a.r, c - a.c), r, c) : x;
 }
+// how many steps Excel's icon sets have: the first figure of their name (viewer/sheet-cf.js draws them)
+const ICON_NAMES = "3Arrows, 3ArrowsGray, 3TrafficLights1, 3Signs, 3Symbols, 3Flags, 3Triangles, 3Stars, 4Arrows, 4ArrowsGray, 4TrafficLights, 4RedToBlack, 4Rating, 5Arrows, 5ArrowsGray, 5Rating, 5Quarters, 5Boxes";
+const ICON_STEPS = (s) => (typeof s === "string" && (`${ICON_NAMES}, 3TrafficLights2, 3Symbols2`).split(", ").includes(s) ? Number(s[0]) : 0);
 // Whether a rule (not a scale) holds for v, the value of cell r, c. text(): what the cell shows (contains).
 export function ruleHolds(rule, v, r, c, { evalAt, text }) {
   const n = (k) => { const x = ruleBound(rule, k, r, c, evalAt); return typeof x === "number" ? x : x == null || x === "" || typeof x === "object" ? NaN : Number(x); };
@@ -348,7 +352,7 @@ const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 export const widthOf = (rows) => rows.reduce((n, r) => Math.max(n, r.length), 0);
 // The id an op gives for something new, else one made here.
 const idOr = (id, p) => (isSheetId(id) ? id : rid(p));
-const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected);
+const isEmptyCell = (c) => !c || (c.v == null && !c.f && !c.fmt && !c.s && !c.type && !c.options && !c.protected && !c.note && !c.link);
 const hasContent = (c) => !!c && (c.v != null && c.v !== "" || !!c.f);
 
 // ---------- applying
@@ -513,7 +517,7 @@ function cellFromValue(old, val, { raw, locale }) {
   if (val === null || val === "") { delete c.v; delete c.f; return c; }
   if (typeof val === "object" && !Array.isArray(val)) {
     for (const [k, v] of Object.entries(val)) {
-      if (!["v", "f", "fmt", "s", "type", "options", "protected"].includes(k)) fail(`a cell has v, f, fmt, s, type, options or protected, not ${k}`);
+      if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link"].includes(k)) fail(`a cell has v, f, fmt, s, type, options, protected, note or link, not ${k}`);
       if (v === null) delete c[k]; else c[k] = clone(v);
     }
     if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); delete c.v; }
@@ -1719,8 +1723,9 @@ const OPS = {
       if (!old) return;
       let nc;
       if (what === "all") nc = null;
-      else if (what === "contents") { nc = { ...old }; delete nc.v; delete nc.f; if (nc.type === "checkbox") nc.v = false; }
-      else { nc = {}; if (old.v != null) nc.v = old.v; if (old.f) nc.f = old.f; }
+      // a link goes with the words it is on, a note stays with the cell
+      else if (what === "contents") { nc = { ...old }; delete nc.v; delete nc.f; delete nc.link; if (nc.type === "checkbox") nc.v = false; }
+      else { nc = {}; for (const k of ["v", "f", "note", "link"]) if (old[k] != null) nc[k] = old[k]; }
       setCell(model, s.id, a, nc, R);
     });
   },
@@ -1736,9 +1741,12 @@ const OPS = {
     for (const [k, v] of Object.entries(op.style || {})) { const key = STYLE_WORDS[k] || k; if (!STYLE_KEYS.includes(key)) fail(`style has no ${k}; its keys are ${STYLE_KEYS.join(", ")}, or ${Object.keys(STYLE_WORDS).join(", ")}`); style[key] = v; }
     for (const k of [...Object.keys(STYLE_WORDS), ...STYLE_KEYS]) if (op[k] !== undefined) style[STYLE_WORDS[k] || k] ??= op[k];
     if (op.fmt !== undefined && op.fmt !== null && typeof op.fmt !== "string") fail("fmt is a number format like 0.00 or yyyy-mm-dd, or null");
+    if (op.note != null && typeof op.note !== "string") fail("note is text, or null");
+    const note = op.note ? op.note.trim().slice(0, MAX_NOTE) : null, link = op.link ? fitLink(op.link, fail) : null;
     const each = (r, c, a) => {
       const old = S.cells[a];
       const nc = { ...(old || {}) };
+      if (op.link !== undefined) { if (link) nc.link = link; else delete nc.link; }
       if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete nc.fmt; else nc.fmt = op.fmt; }
       if (Object.keys(style).length) {
         const st = { ...(nc.s || {}) };
@@ -1767,6 +1775,10 @@ const OPS = {
     // there later takes, however far down (colLook)
     if (op.type !== undefined || (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200000) forRange(g, each);
     else forUsed(S, g, each);
+    // a note stands on one cell, the range's first; taken off, it goes from each
+    const annotate = (a, text) => { const nc = { ...(S.cells[a] || {}) }; if (text) nc.note = text; else delete nc.note; setCell(model, s.id, a, nc, R); };
+    if (note) annotate(addr(g.r1, g.c1), note);
+    else if (op.note !== undefined) forUsed(S, g, (r, c, a) => { if (S.cells[a]?.note) annotate(a, null); });
     if (g.r1 === 0 && g.r2 >= MAX_ROWS - 1 && (op.fmt !== undefined || Object.keys(style).length)) {
       R.meta(s.id);
       S.cols ||= {};
@@ -2022,9 +2034,9 @@ const OPS = {
     R.renamed({ sheet: s.id, from, to: name });
     s.name = name;
     for (const x of model.book.sheets) for (const [a, cell] of Object.entries(model.sheets[x.id]?.cells || {})) {
-      if (!cell.f) continue;
-      const f = renameSheetIn(cell.f, from, name);
-      if (f !== cell.f) setCell(model, x.id, a, { ...cell, f }, R);
+      if (!cell.f && !cell.link?.startsWith("#")) continue;
+      const f = cell.f && renameSheetIn(cell.f, from, name), link = cell.link?.startsWith("#") ? `#${renameSheetIn(`=${cell.link.slice(1)}`, from, name).slice(1)}` : cell.link;
+      if (f !== cell.f || link !== cell.link) setCell(model, x.id, a, { ...cell, ...(f ? { f } : {}), ...(link ? { link } : {}) }, R);
     }
     eachChart(model, R, (ch) => renameInChart(ch, from, name));
     for (const [n, ref] of Object.entries(model.book.names)) model.book.names[n] = renameInName(ref, from, name);
@@ -2390,8 +2402,10 @@ const OPS = {
   "cf.add"(model, op, R) {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
-    const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
+    let rule = op.rule;
+    // said short: {kind: "bars", color} and {kind: "icons", icons: "3Arrows"} are scales that show so
+    if (rule && typeof rule === "object" && (rule.kind === "bars" || rule.kind === "icons")) rule = { ...rule, kind: "scale", show: rule.kind };
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | bars | icons | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?, bold?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
     if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
@@ -2399,7 +2413,13 @@ const OPS = {
     if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
     R.meta(s.id);
     const clean = { kind: rule.kind };
-    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid"]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
+    for (const k of ["value", "value2", "fill", "color", "min", "max", "mid", "name", "colors", "points", "show", "icons", "reverse", "bare", "stop", ...RULE_FLAGS]) if (rule[k] != null && rule[k] !== false) clean[k] = rule[k];
+    for (const [k, w] of [["b", "bold"], ["i", "italic"], ["u", "underline"], ["st", "strike"]]) if (rule[w]) clean[k] = true;
+    if (rule.kind === "scale") {
+      if (clean.show === "icons") { clean.icons ||= "3Arrows"; const n = ICON_STEPS(clean.icons); if (!n) fail(`icons is one of ${ICON_NAMES}`); clean.points ||= Array.from({ length: n }, (_, i) => (i ? `${Math.round((100 * i) / n)}%` : "min")); if (clean.points.length !== n) fail(`${clean.icons} has ${n} steps, so points has ${n}`); }
+      if (clean.colors && clean.colors.length === 3) clean.points ||= [clean.min ?? "min", clean.mid ?? "p50", clean.max ?? "max"];
+      if (clean.colors && clean.points && clean.points.length !== clean.colors.length) fail("a scale has a point for each colour");
+    }
     fitRule(clean, fail);
     // a formula, written for the range's first cell: each cell compares with what it gives for that cell ("=B3")
     if (rule.kind !== "contains" && rule.kind !== "scale") for (const k of BOUNDS) if (isFormula(rule[k])) {
@@ -2416,12 +2436,15 @@ const OPS = {
     let look = "white to blue, lowest to highest";
     if (rule.kind !== "scale") {
       if (rule.fill === null || rule.fill === false) clean.fill = "none";
-      const { fill, color } = ruleLook(clean);
-      if (!fill && !color) fail("the rule changes nothing: give a fill or a color");
+      const { fill, color, ...flags } = ruleLook(clean), said = Object.keys(flags).map((k) => ({ b: "bold", i: "italic", u: "underlined", st: "struck through" })[k]);
+      if (!fill && !color && !said.length) fail("the rule changes nothing: give a fill or a color");
       if (fill && !clean.fill) clean.fill = fill;
       else if (!fill) delete clean.fill;
-      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`].filter(Boolean).join(", ");
-    } else if (rule.fill || rule.color) look += " (a scale has no colours of its own)";
+      look = [fill && `fill ${fill}${rule.fill ? "" : " (none was given)"}`, color && `text ${color}`, ...said].filter(Boolean).join(", ");
+    } else if (clean.show === "bars") look = `bars as long as the number${clean.color ? `, ${clean.color}` : ""}`;
+    else if (clean.show === "icons") look = `icons ${clean.icons}, a third of the way up each, unless points says where`;
+    else if (clean.colors) look = `${clean.colors.join(" to ")}, lowest to highest`;
+    else if (rule.fill || rule.color) look += " (its colours go in colors: two or three, lowest to highest)";
     model.sheets[s.id].cf.push({ id, range: rangeText(g), rule: clean });
     return { id, sheet: s.id, range: rangeText(g), look };
   },
