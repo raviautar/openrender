@@ -1367,8 +1367,11 @@ function bind() {
 
 // Other folders on this machine with renders in them (server.mjs dataFolders): said under the heading, so renders kept
 // elsewhere never seem gone. Nothing is moved; the line says how to open those.
+// And a higher OpenRender already on this computer (lib/newer.mjs): the line that says how to get it.
 async function dataNote() {
-  const d = (await fetch("/api/info").then((r) => r.json()).catch(() => null))?.data;
+  const info = await fetch("/api/info").then((r) => r.json()).catch(() => null), d = info?.data;
+  const up = $("#newer-note");
+  if (up && typeof info?.newer === "string") { up.textContent = info.newer; up.hidden = false; }
   const el = $("#data-note");
   if (!d?.others?.length || !el) return;
   const each = d.others.map((o) => `<code>${esc(o.dir)}</code> (${o.renders} render${o.renders === 1 ? "" : "s"})`).join(" and ");
