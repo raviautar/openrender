@@ -1661,7 +1661,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
     const p = (async () => {
       const answers = await askPage({ url, key, topic: signTopic(secret, user.id, id) }).catch(() => null);
       if (!answers) return;
-      const { selected, viewing } = hereOf(answers), h = { "content-type": "application/json" }, out = (o) => Buffer.from(JSON.stringify(o));
+      // (no page open: what one told this instance is over, as its page's pagehide may have told another)
+      const { selected, viewing } = answers.length ? hereOf(answers) : { selected: { items: [] }, viewing: null }, h = { "content-type": "application/json" }, out = (o) => Buffer.from(JSON.stringify(o));
       try {
         if (selected) await forRender(supabase, user, id, "PUT", `/api/artifacts/${id}/selected`, h, out(selected));
         if (viewing) await forRender(supabase, user, id, "POST", `/api/artifacts/${id}/viewing`, h, out(viewing));

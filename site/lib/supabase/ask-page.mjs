@@ -6,7 +6,7 @@
 // with the server's secret, so only that person's pages are on it). Nothing is kept anywhere: a question only when an
 // agent reads, and an answer from each open page of that render.
 //
-// The page says it is there when it joins (presence), so with no page open the answer is "none" at once. Every step is
+// The page says it is there when it joins (presence), so with no page open the answer is [] at once (null: not known). Every step is
 // capped: an agent's call is never held up for long (ASK_MS at most) or fails through it, it only gets nothing.
 
 export const ASK_MS = 1200;     // at most, from the first byte to the last answer
@@ -16,13 +16,13 @@ export function askPage({ url, key, topic, ms = ASK_MS, WS = globalThis.WebSocke
   return new Promise((resolve) => {
     if (!url || !key || !topic || typeof WS !== "function") return resolve(null);
     const T = `realtime:${topic}`, q = Math.random().toString(36).slice(2, 10), answers = [];
-    let s, done = false, more = null, ref = 0;
+    let s, done = false, more = null, ref = 0, nobody = false;
     const end = () => {
       if (done) return;
       done = true;
       clearTimeout(cap); clearTimeout(more);
       try { s?.close(); } catch {}
-      resolve(answers.length ? answers : null);
+      resolve(answers.length ? answers : nobody ? [] : null);
     };
     const cap = setTimeout(end, ms);
     const raw = (event, payload) => { try { s.send(JSON.stringify({ topic: T, event, payload, ref: String(++ref) })); } catch { end(); } };
@@ -40,7 +40,7 @@ export function askPage({ url, key, topic, ms = ASK_MS, WS = globalThis.WebSocke
       // Who is there once joined: no page, no question.
       if (d.event === "presence_state") {
         const pages = Object.keys(d.payload || {}).filter((k) => !k.startsWith("ask-"));
-        if (!pages.length) return end();
+        if (!pages.length) { nobody = true; return end(); }
         if (!asked) { asked = true; ask(); }
       }
       // (A Realtime without presence: asked once joined, and the cap ends it.)

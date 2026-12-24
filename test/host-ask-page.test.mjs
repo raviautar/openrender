@@ -29,7 +29,7 @@ function fakeRealtime(pages, { presence = true } = {}) {
 test("no page open: nothing, at once; pages open: each one's answer, and the one he is at taken", async () => {
   const pages = new Map(), { WS, seen } = fakeRealtime(pages), o = { url: "http://rt.example", key: "anon", topic: "t1", WS };
   let t = Date.now();
-  assert.equal(await askPage(o), null);
+  assert.deepEqual(await askPage(o), [], "nobody there");
   assert.ok(Date.now() - t < 200, "no wait without a page");
   assert.equal(seen.asked, 0, "nobody asked");
   pages.set("t1", [() => ({ selected: { items: ["A1:B2"], ago: 9000 } }), () => ({ selected: { items: ["C3"], ago: 1000 }, viewing: { slide: "s2", ago: 500 } })]);
@@ -77,10 +77,15 @@ test("on the site's several instances an agent sees the cells selected and the s
   assert.equal(v.n, slides.length);
   assert.equal(v.did.label, "Typed");
 
-  // The page closed: what that instance had, as before; no question when nobody is there.
+  // The page closed (its last word may have gone to the other instance): nothing selected any more, and nobody asked.
   pages.delete(topic);
   const asked = seen.asked;
   await new Promise((r) => setTimeout(r, 1600));
-  assert.match(await text(mcp, ctx, "get_sheet", { id: sheet }), /Selected: B2:B3/);
+  assert.doesNotMatch(await text(mcp, ctx, "get_sheet", { id: sheet }), /Selected:/);
   assert.equal(seen.asked, asked);
+  // Without Realtime (no address): what this instance was told, as before.
+  await ann.call("PUT", `/api/artifacts/${sheet}/selected`, { items: ["C4"] }, two);
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.match(await text(mcp, ctx, "get_sheet", { id: sheet }), /Selected: C4/);
 });
