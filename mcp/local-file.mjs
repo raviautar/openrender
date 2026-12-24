@@ -1,7 +1,8 @@
 // A file on this computer an agent names instead of typing out its bytes: a picture, a font, sound or video, or data.
-// Nothing else is read: what goes into an artifact can be exported and shared. Hidden files and folders never are, nor
-// one whose name says it holds keys.
+// Nothing else is read: what goes into an artifact can be exported and shared. Hidden files and folders never are (but
+// a picture OpenRender itself just gave the agent), nor one whose name says it holds keys.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
@@ -15,6 +16,16 @@ const MAX = 100 << 20;
 // What fits in one call to the hosted site (its server takes 4.5 MB a request, and base64 is a third more).
 export const SENT_HOSTED = 3 << 20;
 
+// The pictures this process gave an agent (look_at). Claude Code keeps each in a hidden folder of its own
+// (~/.claude/projects/.../tool-results), and an agent puts one in a deck or beside a design by naming that file: those
+// bytes, and only those, are read from a hidden folder.
+const GIVEN = new Set();
+const sha = (buf) => createHash("sha256").update(buf).digest("hex");
+export function gaveOut(base64) {
+  GIVEN.add(sha(Buffer.from(String(base64 || ""), "base64")));
+  if (GIVEN.size > 2000) GIVEN.delete(GIVEN.values().next().value);
+}
+
 // kind: "media", "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
 export function localFile(from, { hosted = false, kind = "media", arg = "from", ToolError = Error } = {}) {
   if (hosted) throw new ToolError("a file can't be read from here: send its bytes, or the user adds it on the page");
@@ -23,16 +34,20 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   let real;
   try { real = fs.realpathSync(at); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${at}` : `cannot read ${at}: ${e.code || e.message}`); }
   const [ok, takes] = KINDS[kind];
+  let hidden = null;
   for (const p of [at, real]) {
     if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}`);
     if (kind !== "media" && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
-    const hid = p.split(path.sep).find((x) => x.startsWith("."));
-    if (hid) throw new ToolError(`${arg} doesn't read hidden files or folders (${hid}): copy the file to a folder that isn't hidden${kind === "media" ? ", or send its bytes as base64" : ""}`);
+    hidden ||= p.split(path.sep).find((x) => x.startsWith(".")) || null;
   }
+  const refuse = () => new ToolError(`${arg} doesn't read hidden files or folders (${hidden}): copy the file to a folder that isn't hidden${kind === "media" ? ", or send its bytes as base64" : ""}`);
+  if (hidden && !GIVEN.size) throw refuse();
   const st = fs.statSync(real);
   if (!st.isFile()) throw new ToolError(`${at} is not a file`);
   if (st.size > MAX) throw new ToolError(`${at} is ${Math.round(st.size / (1 << 20))} MB; at most ${MAX >> 20} MB`);
-  return fs.readFileSync(real);
+  const buf = fs.readFileSync(real);
+  if (hidden && !GIVEN.has(sha(buf))) throw refuse();
+  return buf;
 }
 
 // A file an agent gives to an import: its path on this computer, or what is in it with its name (the only way on the
