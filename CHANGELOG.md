@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Side by side: the other doc's changes (an agent writing in it) show within a few seconds, and Take this compares again first instead of putting in words that are no longer there; another tab is compared with the other doc's tab of the same name, else the one in the same place; Undo right after Take this takes back the paragraph and not the words typed just before; a reload keeps side by side.
 - Word files can't hold the server up any more: a file with more than 300 tracked changes brings them in as they stand (said), a file's comments and suggestions are made in one write, a header named many times goes out once (at most 50 kept parts or 20 MB), and comments and suggestions are found at once where they were; a 75 KB file of 8,000 tracked changes came in in 0.1 s (was 71 s), a header named 100 times goes out as 1.4 MB (was 400 MB).
 - Words no longer go missing: a tracked change in a Word table's cell comes in as it stands (the table was taken out and put in whole, and accepting one of the two lost it); a table row moved with Cmd+Shift+Up or Down while an agent changes a cell keeps the change and is there once; side by side compares with the tab shown and puts a paragraph into it (it compared with tab 1 and put tab 1's paragraph at the top of another tab).
 - Word out: a doc's open suggestions are Word's own tracked changes again, by who suggested them and when, so a reviewer's changes brought in from Word go back to Word.

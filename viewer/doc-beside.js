@@ -18,7 +18,7 @@ const textOf = (b) => (Array.isArray(b.inl) && TEXT_TYPES.includes(b.type) && !i
 // A block as it is put into this doc: its own copy, without the other doc's place in it.
 const copyOf = (b) => { const { id, raw, dirty, ...rest } = JSON.parse(JSON.stringify(b)); return rest; };
 
-export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = () => null }) {
+export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = () => null, tabs = () => [] }) {
   const S = { other: null, md: "", ops: [], left: [], timer: null, set: { left: null, right: null }, phoneThat: false };
   const pane = document.createElement("aside");
   pane.className = "doc-beside";
@@ -37,7 +37,8 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
   async function load(otherId) {
     const info = await req("GET", `/api/artifacts/${enc(otherId)}/doc`);
     const here = tabOf();
-    const tab = info.tabs.find((t) => here && t.title === here.title) || info.tabs[0];
+    const at = here ? tabs().findIndex((t) => t.id === here.id) : -1;
+    const tab = info.tabs.find((t) => here && t.title === here.title) || (at >= 0 && info.tabs[at]) || info.tabs[0];
     const t = await req("GET", `/api/artifacts/${enc(otherId)}/doc/tabs/${enc(tab.id)}`);
     return { id: otherId, title: info.title || "Untitled", tab, md: t.markdown || "" };
   }
@@ -52,7 +53,8 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     show.hidden = false;
     show.innerHTML = `${icon("doc", 14)} <span>${esc(S.other.title)}</span>`;
     draw();
-    history.replaceState(null, "", `${location.pathname}${location.search}#beside=${enc(otherId)}`);
+    const tabNow = /(?:^#|&)tab=([^&]+)/.exec(location.hash)?.[1];
+    history.replaceState(null, "", `${location.pathname}${location.search}#${tabNow ? `tab=${tabNow}&` : ""}beside=${enc(otherId)}`);
     say(`${S.other.title} beside this doc. ${summary()}`);
   }
   function close() {
@@ -62,7 +64,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     show.hidden = true;
     pane.textContent = "";
     document.body.classList.remove("doc-beside-on", "beside-that");
-    if (/^#beside=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+    if (/(?:^#|&)beside=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + location.hash.replace(/&?beside=[^&]*/, "").replace(/^#$/, ""));
   }
   const summary = () => {
     const n = counted(S.ops);
@@ -124,13 +126,27 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
 
   // One paragraph of the other into this doc, where it stands there: in place of the one it differs from, or after this
   // doc's paragraph that comes before it there. One Undo takes it back.
-  function take(k) {
+  // The other doc's words as they are now: changed since (an agent, another person), it is compared again. true: it was.
+  async function fresh() {
+    if (!S.other) return false;
+    const id = S.other.id, tab = S.other.tab;
+    let md;
+    try { md = (await req("GET", `/api/artifacts/${enc(id)}/doc/tabs/${enc(tab.id)}`)).markdown || ""; } catch { return false; }
+    if (S.other?.id !== id || S.other.tab !== tab || md === S.other.md) return false;
+    S.other.md = md;
+    draw();
+    return true;
+  }
+  async function take(k) {
     const o = S.ops[k];
     if (!o || A.readOnly || E.held("take a paragraph from the other doc")) return;
+    if (await fresh()) { toast("That doc changed since the two were compared: they are compared again, look once more"); return; }
     const live = (b) => b && E.blocks.includes(b) ? b : null;
     // Compared with another tab than the one shown, or with words no longer here: compared again, nothing put in.
     const stale = (tabOf()?.id ?? null) !== S.tab || (o.op === "add" && k > 0 && !S.left.slice(0, k).some(live) && S.left.slice(0, k).some(Boolean));
     if (stale) { draw(); toast("This doc changed since the two were compared: they are compared again, look once more"); return; }
+    // What was typed just before is an Undo step of its own: Undo takes back the paragraph, not the words too.
+    E.sealTyping?.();
     if (o.op === "chg" && live(o.was)) {
       const id = o.was.id, b = copyOf(o.block);
       E.updateBlock(id, (x) => { for (const key of Object.keys(x)) if (key !== "id") delete x[key]; Object.assign(x, b); });
@@ -191,6 +207,9 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
 
   // This doc changed: the marks again, after a pause in the typing.
   const changed = () => { if (!S.other) return; clearTimeout(S.timer); S.timer = setTimeout(draw, 400); };
+  // The other doc changing while it is beside this one (an agent writing in it): looked at every few seconds while the
+  // page is in front.
+  setInterval(() => { if (S.other && !document.hidden) fresh(); }, 5000)?.unref?.();
   // Another tab of this doc shown: the other doc's tab of that name (else its first) beside it, compared with this one.
   async function tabOpened() {
     if (!S.other || (tabOf()?.id ?? null) === S.tab) return;
@@ -219,7 +238,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
   function showThat() { if (!S.other) return; S.phoneThat = true; document.body.classList.add("beside-that"); }
 
   // The page's address asks for one (Switch sides, a reload): read now, before the page puts its tab there.
-  const asked = /^#beside=([^&]+)/.exec(location.hash)?.[1];
+  const asked = /(?:^#|&)beside=([^&]+)/.exec(location.hash)?.[1];
   function openFromHash() { if (asked) open(decodeURIComponent(asked)); }
   return { open, close, items, changed, tabOpened, openFromHash, showThat, get other() { return S.other; } };
 }
