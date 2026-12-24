@@ -73,6 +73,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
   // This doc's block for each of the other's places: the same paragraph, the one it differs from, or (only in this one) itself.
   function compare() {
     const mine = E.blocks, theirs = parseDoc(S.other.md);
+    S.tab = tabOf()?.id ?? null;          // the tab of this doc it was compared with
     const raw = diffBlocks(mine, theirs), sameAs = new Map();
     let i = 0;
     for (const o of raw) { if (o.op === "same") sameAs.set(o.block, mine[i++]); else if (o.op === "del") i++; }
@@ -127,6 +128,9 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     const o = S.ops[k];
     if (!o || A.readOnly || E.held("take a paragraph from the other doc")) return;
     const live = (b) => b && E.blocks.includes(b) ? b : null;
+    // Compared with another tab than the one shown, or with words no longer here: compared again, nothing put in.
+    const stale = (tabOf()?.id ?? null) !== S.tab || (o.op === "add" && k > 0 && !S.left.slice(0, k).some(live) && S.left.slice(0, k).some(Boolean));
+    if (stale) { draw(); toast("This doc changed since the two were compared: they are compared again, look once more"); return; }
     if (o.op === "chg" && live(o.was)) {
       const id = o.was.id, b = copyOf(o.block);
       E.updateBlock(id, (x) => { for (const key of Object.keys(x)) if (key !== "id") delete x[key]; Object.assign(x, b); });
@@ -187,6 +191,12 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
 
   // This doc changed: the marks again, after a pause in the typing.
   const changed = () => { if (!S.other) return; clearTimeout(S.timer); S.timer = setTimeout(draw, 400); };
+  // Another tab of this doc shown: the other doc's tab of that name (else its first) beside it, compared with this one.
+  async function tabOpened() {
+    if (!S.other || (tabOf()?.id ?? null) === S.tab) return;
+    const id = S.other.id;
+    try { const o = await load(id); if (S.other?.id === id) { S.other = o; draw(); } } catch { close(); }
+  }
 
   // The docs to put beside it: the ones it is related to first (made from it, it from them, the same agent session),
   // then the others, newest first.
@@ -211,5 +221,5 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
   // The page's address asks for one (Switch sides, a reload): read now, before the page puts its tab there.
   const asked = /^#beside=([^&]+)/.exec(location.hash)?.[1];
   function openFromHash() { if (asked) open(decodeURIComponent(asked)); }
-  return { open, close, items, changed, openFromHash, showThat, get other() { return S.other; } };
+  return { open, close, items, changed, tabOpened, openFromHash, showThat, get other() { return S.other; } };
 }

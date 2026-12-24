@@ -8,7 +8,8 @@ const real = globalThis.fetch;
 const { openPage, $ } = await import("./doc-page.mjs");
 const { tick, fire } = await import("./doc-dom.mjs");
 const { sheetCharts, sheetChartNow } = await import("../viewer/doc-sheet-chart.js");
-const { readChart, writeChart } = await import("../viewer/doc-art.js");
+const { readChart, writeChart, chartNumbers } = await import("../viewer/doc-art.js");
+const chartNumbersOf = (rows) => chartNumbers({ type: "bar", rows }).ys.map((s) => s.values);
 
 let S, rid, sid;
 const call = async (method, p, body) => {
@@ -65,4 +66,17 @@ test("the doc says when the sheet has changed since, and Update takes the new nu
   page.E.undo();
   assert.deepEqual(readChart(chart().text).rows[2], ["Feb", "20"]);
   globalThis.fetch = pretend;
+});
+
+test("a doc's chart from a sheet takes the values its cells hold, not their look (shown rounded, in brackets), a date as it is shown", async () => {
+  const r = (await call("POST", "/api/artifacts", { type: "sheet", title: "Made-up hours" })).id;
+  await call("POST", `/api/artifacts/${r}/sheet/ops`, { ops: [
+    { op: "cells.set", at: "A1", values: [["Day", "Hours", "Net"], ["2026-01-05", 1.4, -300], ["2026-01-06", 2.6, 50]] },
+    { op: "cells.format", range: "B2:B3", fmt: "0" }, { op: "cells.format", range: "C2:C3", fmt: "#,##0;(#,##0)" },
+    { op: "chart.add", type: "bar", range: "A1:C3", title: "Hours", id: "h1" }] });
+  const s = (await call("GET", `/api/artifacts/${r}/sheet/values?range=A1`)).sheet.id;
+  const now = await sheetChartNow(`${r}/${s}/h1`, { fetchFn: fromServer });
+  assert.deepEqual(now.rows.map((x) => x.slice(1)), [["Hours", "Net"], ["1.4", "(300)"], ["2.6", "50"]]);
+  assert.deepEqual(chartNumbersOf(now.rows), [[1.4, 2.6], [-300, 50]]);
+  assert.doesNotMatch(now.rows[1][0], /^\d{5}$/, "a date stays a date");
 });

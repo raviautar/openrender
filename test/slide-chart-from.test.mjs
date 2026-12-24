@@ -158,6 +158,34 @@ test("the page's side of a number: a person's own words stay until taken; a sum 
   const st = await staleFigures(html, get);
   assert.deepEqual(st.map((f) => [f.text, f.now]), [["€183", "€190"]]);
   assert.match(setFigure(html, st[0].index, st[0].now), /<h1 data-oa-from='[^']*'>€190<\/h1>/);
-  assert.deepEqual(numberIn("-12.5%"), { n: -12.5, pre: "", post: "%", comma: false, dp: 1 });
+  assert.deepEqual(numberIn("-12.5%"), { n: -12.5, pre: "", post: "%", comma: false, dp: 1, neg: true });
+  assert.equal(numberIn("(300)").n, -300);
+  assert.equal(numberIn("-€300.00").n, -300);
   assert.equal(numberIn("n/a"), null);
+});
+
+test("a sum adds the values the cells hold, never their look: brackets and a minus before the money are below zero, a cell shown rounded counts in full", async () => {
+  const s = await post("/api/artifacts", { type: "sheet", title: "Made-up ledger" });
+  await post(`/api/artifacts/${s.id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A1", values: [["Line", "Amount", "Hours"], ["Sales", 1200, 1.4], ["Refunds", -300, 1.4], ["Fees", -50, 1.4]] }, { op: "cells.format", range: "B2:B4", fmt: "#,##0;(#,##0)" }, { op: "cells.format", range: "C2:C4", fmt: "0" }] });
+  const v = await (await fetch(`${S.url}/api/artifacts/${s.id}/sheet/values?range=B2:C4&raw=1`)).json();
+  assert.deepEqual(v.rows, [["1,200", "1"], ["(300)", "1"], ["(50)", "1"]]);
+  assert.deepEqual(v.values, [[1200, 1.4], [-300, 1.4], [-50, 1.4]]);
+  const { id } = await ok("create_artifact", { type: "slides", title: "Made-up books" });
+  const r = await ok("add_slide", { id, html: `<p class="t-body">Net <span data-oa-from='{"sheet": "${s.id}", "sum": "B2:B4"}'></span>, <span data-oa-from='{"sheet": "${s.id}", "sum": "C2:C4"}'></span> hours.</p>` });
+  const file = (await ok("get_deck", { id })).slides.find((x) => x.id === r.added).file;
+  assert.match(await slideText(id, file), /Net <span[^>]*>850<\/span>, <span[^>]*>4<\/span> hours\./);
+  // A chart from the same cells: the numbers they hold.
+  const c = await ok("add_slide", { id, html: `<svg data-oa-chart='{"type": "bar", "from": {"sheet": "${s.id}", "range": "A1:C4"}}'></svg>` });
+  const spec = chartTags(await slideText(id, (await ok("get_deck", { id })).slides.find((x) => x.id === c.added).file))[0].spec;
+  assert.deepEqual(spec.series.map((x) => x.values), [[1200, -300, -50], [1.4, 1.4, 1.4]]);
+  assert.equal((await ok("get_deck", { id })).slides.find((x) => x.id === c.added).charts_behind_their_sheet, undefined);
+});
+
+test("a sum below zero is shown as the sheet shows its negative cells", async () => {
+  const say = async (rows, values) => (await fillFigures(`<b data-oa-from='{"sheet":"S","sum":"B2:B4"}'></b>`, { get: async () => ({ rows, values }) })).html.replace(/<[^>]+>/g, "");
+  assert.equal(await say([["100"], ["(300)"], ["(50)"]], [[100], [-300], [-50]]), "(250)");
+  assert.equal(await say([["€100.00"], ["-€300.00"]], [[100], [-300]]), "-€200.00");
+  assert.equal(await say([["100"], ["-300"]], [[100], [-300]]), "-200");
+  assert.equal(await say([["12.5%"], ["10.0%"]], [[0.125], [0.1]]), "22.5%");
+  assert.equal(await say([["(300)"], ["400"]], [[-300], [400]]), "100");
 });

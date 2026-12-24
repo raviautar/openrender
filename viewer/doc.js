@@ -315,6 +315,7 @@ export async function startDoc(A, ctx) {
     noteTab();
     renderOutline();
     side.refresh();
+    beside?.tabOpened();               // side by side compares with this tab now (doc-beside.js)
     return r;
   }
   function noteTab() {

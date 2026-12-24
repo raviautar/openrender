@@ -133,14 +133,15 @@ export function alike(a, b) {           // 0 to 1: how much two texts share, by 
 
 // Pairs [i, j]: the same item in a and x. Equal ones in order first, then equal ones that moved, then, between two
 // pairs, the ones that read most alike, and where as many are left on both sides, one for one.
-function pairUp(a, x, { key, like, kin = () => true, moves = true }) {
+// least: how long a key must be to pair as moved by itself (a short line, "OK", is too often somewhere else as well).
+function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9 }) {
   const ka = a.map(key), kx = x.map(key);
   const pairs = lcs(ka, kx);
   const inA = new Set(pairs.map((p) => p[0])), inX = new Set(pairs.map((p) => p[1]));
   const fixed = [...pairs, [a.length, x.length]];
   if (moves) {
     const free = new Map();
-    kx.forEach((k, j) => { if (!inX.has(j) && k.length > 8) { if (!free.has(k)) free.set(k, []); free.get(k).push(j); } });
+    kx.forEach((k, j) => { if (!inX.has(j) && k.length >= least) { if (!free.has(k)) free.set(k, []); free.get(k).push(j); } });
     ka.forEach((k, i) => { if (inA.has(i)) return; const j = free.get(k)?.shift(); if (j != null) { pairs.push([i, j]); inA.add(i); inX.add(j); } });
   }
   let i0 = 0, j0 = 0;
@@ -173,7 +174,8 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true }) {
   }
   // One that moved and changed: the same when most of it is.
   if (moves) {
-    const I = a.map((_, i) => i).filter((i) => !pairs.some((p) => p[0] === i)), J = new Set(x.map((_, j) => j).filter((j) => !pairs.some((p) => p[1] === j)));
+    const pa = new Set(pairs.map((p) => p[0])), px = new Set(pairs.map((p) => p[1]));
+    const I = a.map((_, i) => i).filter((i) => !pa.has(i)), J = new Set(x.map((_, j) => j).filter((j) => !px.has(j)));
     if (I.length * J.size <= 4e4) for (const i of I) {
       let best = -1, top = 0.6;
       for (const j of J) { const v = kin(a[i], x[j]) ? like(a[i], x[j]) : 0; if (v > top) { best = j; top = v; } }
@@ -528,8 +530,9 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   const wide = (b) => Math.max(1, ...b.rows.map((r) => r.length));
   const cols = (b) => Array.from({ length: wide(b) }, (_, k) => b.rows.map((r) => plainRuns(r[k])).join("\n"));
   const rows = (b) => b.rows.map((r) => r.map(cellKey).join("\t"));
-  const line = (x, y, same) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like: alike, moves: false }));
-  const colsOf = (X) => line(cols(A), cols(X), wide(A) === wide(X)), rowsOf = (X) => line(rows(A), rows(X), A.rows.length === X.rows.length && wide(A) === wide(X) && rows(A).filter((k, i) => k !== rows(X)[i]).length <= 1);
+  // (A row moved up or down, Cmd+Shift+Up or Down, is the same row: what the other side wrote in it goes with it.)
+  const line = (x, y, same, moves = false) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like: alike, moves, least: 1 }));
+  const colsOf = (X) => line(cols(A), cols(X), wide(A) === wide(X)), rowsOf = (X) => line(rows(A), rows(X), A.rows.length === X.rows.length && wide(A) === wide(X) && rows(A).filter((k, i) => k !== rows(X)[i]).length <= 1, true);
   const cc = colsOf(C), cp = colsOf(P), rc = rowsOf(C), rp = rowsOf(P);
   const changed = (ra, ca, rj, cj) => cellKey(A.rows[ra]?.[ca]) !== cellKey(C.rows[rj]?.[cj]);
   // A row or a column taken out while someone wrote in it stays.

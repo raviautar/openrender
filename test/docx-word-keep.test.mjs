@@ -99,8 +99,13 @@ test("Word in and out again: header, footer, landscape section, heading numbers,
   assert.ok(part("word/numbering.xml").indexOf('w:abstractNumId="2"') < part("word/numbering.xml").indexOf("<w:num "), "every abstractNum before the nums");
   assert.match(part("word/styles.xml"), /w:styleId="Heading2">.*?<w:numPr><w:ilvl w:val="1"\/><w:numId w:val="900"\/><\/w:numPr>/s);
   assert.match(part("word/document.xml"), /<w:pStyle w:val="Subtitle"\/>.*A made-up plan/s);
+  // Its suggestions are Word's tracked changes again, by who made them, when.
+  assert.match(part("word/document.xml"), /<w:del w:id="\d+" w:author="Mira Holt" w:date="2025-03-02T10:00:00Z"><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:delText xml:space="preserve">forty<\/w:delText><\/w:r><\/w:del><w:ins w:id="\d+" w:author="Mira Holt" w:date="2025-03-02T10:00:00Z"><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve">fifty<\/w:t><\/w:r><\/w:ins>/);
+  assert.match(part("word/document.xml"), /<w:ins w:id="\d+" w:author="Tom Reyes"[^>]*><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve"> Added by Tom\.<\/w:t>/);
+  assert.equal(decodeURIComponent(out.headers.get("x-openrender-left-out") || ""), "");
   // And in again, it is the same file to us.
   const d = readDocx(buf);
+  assert.deepEqual(d.changes.map((c) => [c.del, c.author, c.text]), [[true, "Mira Holt", "forty"], [false, "Mira Holt", "fifty"], [false, "Tom Reyes", " Added by Tom."]]);
   assert.equal(d.sections, 2);
   assert.ok(d.headFoot && d.landscape);
   assert.deepEqual(d.headNum, ["%1.", "%1.%2"]);
@@ -114,4 +119,38 @@ test("a Word file with tracked changes put into an open doc: as they stand, and 
   assert.match(r.markdown, /The budget is fifty thousand\./);
   assert.ok(r.notes.some((n) => /tracked changes came in as they stand/.test(n)));
   assert.ok(r.notes.some((n) => /header and footer stay in the Word file/.test(n)));
+});
+
+test("a tracked change in a table's cell: the table as it is after it, never taken out and put in whole; the words outside still suggestions", async () => {
+  const tc = (t) => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>
+<w:p><w:r><w:t xml:space="preserve">Prices </w:t></w:r><w:ins w:id="1" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:t>for spring</w:t></w:r></w:ins></w:p>
+<w:tbl><w:tr>${tc("Item")}${tc("Price")}</w:tr><w:tr>${tc("Pear")}<w:tc><w:p><w:del w:id="2" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:delText>3</w:delText></w:r></w:del><w:ins w:id="3" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:t>4</w:t></w:r></w:ins></w:p></w:tc></w:tr></w:tbl>
+<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+  const root = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const buf = zip([{ name: "[Content_Types].xml", data: ct }, { name: "_rels/.rels", data: root }, { name: "word/document.xml", data: doc }, { name: "word/_rels/document.xml.rels", data: rels }]);
+  const r = await (await fetch(`${S.url}/api/artifacts/import?file=prices.docx`, { method: "POST", headers: { "content-type": "application/zip" }, body: buf })).json();
+  const id = r.made[0];
+  assert.ok(r.notes.some((n) => /Tracked changes inside a table came in as they stand/.test(n)), r.notes.join(" | "));
+  const md = (await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown;
+  assert.match(md, /\| Pear \| 4 \|/);
+  const sg = (await get(`/api/artifacts/${id}/doc/suggestions`)).items;
+  assert.deepEqual(sg.map((s) => [s.kind, s.text.trim()]), [["text", "for spring"]]);
+  // accepted, the table is still there
+  await fetch(`${S.url}/api/artifacts/${id}/doc/suggestions/${sg[0].id}/accept`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.match((await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown, /Prices for spring[\s\S]*\| Pear \| 4 \|/);
+});
+
+test("suggestions out to Word: a paragraph taken out and paragraphs put in are tracked too, and come back as suggestions", async () => {
+  const { docx: write } = await import("../lib/docx.mjs");
+  const { parseDoc } = await import("../viewer/doc-md.js");
+  const blocks = parseDoc("Keep this.\n\nTake this out.\n\nThe end.\n");
+  const buf = write("Plan", blocks, { tracked: [{ kind: "del", bi: 1, author: "Ana Lind", at: "2025-01-02T03:04:05Z" }, { kind: "add", afterBi: 0, blocks: parseDoc("A new line.\n"), author: "Tom Reyes" }] });
+  const doc = unzipStored(buf)["word/document.xml"].toString();
+  assert.match(doc, /<w:ins w:id="\d+" w:author="Tom Reyes"><w:r><w:t xml:space="preserve">A new line\.<\/w:t><\/w:r><\/w:ins>/);
+  assert.match(doc, /<w:del w:id="\d+" w:author="Ana Lind" w:date="2025-01-02T03:04:05Z"><w:r><w:delText xml:space="preserve">Take this out\.<\/w:delText><\/w:r><\/w:del>/);
+  const d = readDocx(buf);
+  assert.deepEqual(d.changes.map((c) => [c.del, c.author]), [[false, "Tom Reyes"], [true, "Ana Lind"]]);
 });

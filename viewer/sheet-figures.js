@@ -1,7 +1,7 @@
 // A number on a slide that comes from a sheet: an element that holds only words, with data-oa-from naming a cell or a sum
 // of a range, e.g. <p class="t-display" data-oa-from='{"sheet": "<id>", "cell": "E11"}'></p> or, in a sentence,
 // <span data-oa-from='{"sheet": "<id>", "sum": "B2:B11"}'></span>. Written empty, it gets the sheet's number (as the sheet
-// shows it; a sum in the look of the cells it adds up). The slide keeps where it came from: when the sheet says otherwise
+// shows it; a sum of the values the cells hold, in the look of the cells it adds up). The slide keeps where it came from: when the sheet says otherwise
 // the deck says so (staleFigures) and takes the new one in (setFigure). Runs in Node (the MCP tools) and in the browser.
 //
 // from: {sheet: its id, tab?: a tab's name, cell: "E11"} or {sheet, tab?, sum: "B2:B11"}
@@ -30,33 +30,59 @@ export function fromOf(f) {
 }
 const named = (f) => f.cell || `the sum of ${f.sum}`;
 
-// "€ 1,234.5" -> {n: 1234.5, pre: "€ ", post: "", comma: true, dp: 1}; null when it isn't a number.
+// "€ 1,234.5" -> {n: 1234.5, pre: "€ ", post: "", comma: true, dp: 1}; "(300)" and "-€ 300" are below zero (neg). null when it isn't a number.
 export function numberIn(s) {
   const m = /^(\D*?)(-?[\d.,]*\d)(\D*)$/.exec(String(s ?? "").trim());
   if (!m) return null;
   const raw = m[2], comma = /,\d{3}(\D|$)/.test(raw), n = Number(raw.replace(/,/g, ""));
   if (!Number.isFinite(n)) return null;
-  return { n, pre: m[1], post: m[3], comma, dp: (raw.split(".")[1] || "").length };
+  const neg = n < 0 || /[-\u2212]/.test(m[1]) || (m[1].includes("(") && m[3].includes(")"));
+  return { n: neg ? -Math.abs(n) : n, pre: m[1], post: m[3], comma, dp: (raw.split(".")[1] || "").length, neg };
 }
-const shownAs = (n, like) => {
+const digitsOf = (n, like) => {
   const dp = Math.min(6, like?.dp || 0);
-  const body = like?.comma ? n.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : n.toFixed(dp);
-  return `${like?.pre || ""}${body}${like?.post || ""}`;
+  return like?.comma ? Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : Math.abs(n).toFixed(dp);
+};
+// n in the look of the cells: a positive one in the first's, one below zero in the first negative cell's ("(850)", "-€850.00"),
+// else with a "-" in front.
+const shownAs = (n, like, negLike) => {
+  if (n < 0 && negLike) return `${negLike.pre}${digitsOf(n, { ...negLike, dp: like.dp, comma: like.comma })}${negLike.post}`;
+  const pos = like?.neg ? { pre: like.pre.replace(/[-\u2212(]/g, "").replace(/^\s+/, ""), post: like.post.replace(/\)/g, "") } : like;
+  return `${n < 0 ? "-" : ""}${pos?.pre || ""}${digitsOf(n, like)}${pos?.post || ""}`;
 };
 
-// What the sheet says now, as words: a cell as it is shown; a sum in the look of its first number, with as many decimals as the most precise. get(sheet, tab, range) -> rows.
+// get(sheet, tab, range) -> rows as shown, or {rows, values}: the values the cells hold (numbers as numbers), what a sum adds up.
+const read = async (get, from) => {
+  const got = await get(from.sheet, from.tab || null, from.cell || from.sum);
+  return Array.isArray(got) || !got ? { rows: got || [], values: null } : { rows: got.rows || [], values: got.values || null };
+};
+
+// What the sheet says now, as words: a cell as it is shown; a sum of the values the cells hold (never of their look), shown
+// in the look of its first number, with as many decimals as the most precise.
 export async function valueOf(from, get) {
-  const rows = await get(from.sheet, from.tab || null, from.cell || from.sum);
+  const { rows, values } = await read(get, from);
   if (from.cell) {
     const v = rows?.[0]?.[0];
     if (v == null || String(v).trim() === "") throw new Error(`${from.cell} is empty`);
     return String(v);
   }
-  const nums = (rows || []).flat().map(numberIn).filter(Boolean);
-  if (!nums.length) throw new Error(`nothing in ${from.sum} is a number`);
-  const total = nums.reduce((t, x) => t + x.n, 0);
-  return shownAs(Math.round(total * 1e6) / 1e6, { ...nums[0], dp: Math.max(...nums.map((x) => x.dp)), comma: nums.some((x) => x.comma) || Math.abs(total) >= 10000 });
+  let total, used;
+  if (values) {
+    const cells = values.flatMap((r, i) => (r || []).map((v, k) => ({ v, look: numberIn(rows[i]?.[k]) })));
+    used = cells.filter((c) => typeof c.v === "number" && Number.isFinite(c.v));
+    total = used.reduce((t, c) => t + c.v, 0);
+    used = used.map((c) => c.look || { pre: "", post: "", comma: false, dp: decimals(c.v), neg: c.v < 0 });
+    // (a cell shown as 12% holds 0.12)
+    if (used.length && /%/.test(used[0].pre + used[0].post)) total *= 100;
+  } else {
+    used = rows.flat().map(numberIn).filter(Boolean);
+    total = used.reduce((t, x) => t + x.n, 0);
+  }
+  if (!used.length) throw new Error(`nothing in ${from.sum} is a number`);
+  const like = { ...used[0], dp: Math.max(...used.map((x) => x.dp)), comma: used.some((x) => x.comma) || Math.abs(total) >= 10000 };
+  return shownAs(Math.round(total * 1e6) / 1e6, like, used.find((x) => x.neg && (x.pre || x.post)));
 }
+const decimals = (v) => Math.min(6, (String(Math.round(v * 1e6) / 1e6).split(".")[1] || "").length);
 
 // Every empty figure in html filled from its sheet: {html, filled, problems}.
 export async function fillFigures(html, { get } = {}) {
