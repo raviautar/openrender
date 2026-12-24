@@ -2,10 +2,15 @@
 // second. Reading (at the node cap), tracked changes as suggestions (at the cap, and past it), comments (at the cap),
 // headers named many times over many sections, the biggest doc out to Word with many comments, many suggestions read
 // and accepted, side by side and compare of two big docs. Made-up words.
+// A step's worst file is the most of what that step goes through, not of what the file is counted by: one tracked
+// change can make thousands of suggestions, a doc holds 1,000 open suggestions (not the 300 a file brings), a block
+// taken out is found slower than a word, and the steps after reading (Markdown, the tracked changes compared) go by
+// the pieces in one paragraph, which the node cap lets reach 120,000. So each such step is fed that too, the whole
+// way in through the server, not only readDocx.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
-import { readDocx, DOCX_LIMITS, SUGGEST_MAX } from "../lib/docx-in.mjs";
+import { readDocx, DOCX_LIMITS, SUGGEST_MAX, RUNS_MAX } from "../lib/docx-in.mjs";
 import { unzipStored } from "../lib/docx.mjs";
 import { zip } from "../lib/zip.mjs";
 import { KEEP_LIMITS } from "../lib/docx-keep.mjs";
@@ -80,6 +85,17 @@ test("reading: a file at the node cap", async () => {
   assert.throws(() => readDocx(tracked(90000)), /more in it than fits here/);
 });
 
+// one paragraph of n pieces, bold and plain in turn, with a tracked change in it (so it is read twice and compared)
+const pieces = (n) => pkg(`<w:p><w:ins w:id="1" w:author="Ines" w:date="2025-03-02T10:00:00Z"><w:r><w:t xml:space="preserve">new </w:t></w:r></w:ins>${Array.from({ length: n }, (_, k) => (k % 2 ? `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">w${k} </w:t></w:r>` : `<w:r><w:t xml:space="preserve">w${k} </w:t></w:r>`)).join("")}</w:p>${sect}`);
+
+test("one paragraph of the most pieces comes in, the whole way, and one of more is refused", async () => {
+  const r = await timed(`a paragraph of ${RUNS_MAX.toLocaleString("en-US")} pieces with a tracked change`, () => bring("pieces.docx", pieces(RUNS_MAX)));
+  assert.ok(r.made?.length, JSON.stringify(r).slice(0, 300));
+  await timed("out to Word", () => out(r.made[0]));
+  const big = await timed("120,000 pieces, refused", () => bring("more.docx", pieces(120000)));
+  assert.match(big.error || "", /more in it than fits here: a paragraph whose look changes more than 20,000 times/);
+});
+
 test("tracked changes: as many as come in as suggestions, and many more as they stand", async () => {
   const r = await timed("the most suggestions", () => bring("at-cap.docx", tracked(SUGGEST_MAX / 2)));
   assert.equal((await j("GET", `/api/artifacts/${r.made[0]}/doc/suggestions`)).items.length, SUGGEST_MAX / 2);
@@ -123,4 +139,35 @@ test("the biggest doc: out to Word with comments, its suggestions read and one a
   const a = parseDoc(md), b = parseDoc(Array.from({ length: N }, (_, k) => (k % 2 ? para(k).replace("some", "other") : para((k * 7919) % N))).join("\n\n"));
   const raw = await timed("the blocks compared", () => diffBlocks(a, b), 3);
   await timed("the changed ones paired", () => pairBlocks(raw, (x) => (x.inl ? readText(x.inl) : "")), 3);
+});
+
+test("one tracked change around many paragraphs comes in as it stands, and many open suggestions that take blocks out are read and go out fast", async () => {
+  // one <w:del> around 4,000 paragraphs: one tracked change, 4,000 suggestions were it read before it
+  const wrap = pkg(`<w:p><w:r><w:t>Kept.</w:t></w:r></w:p><w:del w:id="1" w:author="Mira" w:date="2025-03-02T10:00:00Z">${Array.from({ length: 4000 }, (_, k) => `<w:p><w:r><w:delText>${para(k)}</w:delText></w:r></w:p>`).join("")}</w:del>${sect}`);
+  const r = await timed("a change around 4,000 paragraphs", () => bring("wrap.docx", wrap));
+  assert.ok(r.notes.some((n) => /would be 4,000 suggestions, more than come in \(300\)/.test(n)), JSON.stringify(r.notes));
+  assert.equal((await j("GET", `/api/artifacts/${r.made[0]}/doc/suggestions`)).items.length, 0);
+  // 1,000 open suggestions (the most a doc holds), each taking out one of 20,000 paragraphs
+  const N = 20000, md = Array.from({ length: N }, (_, k) => para(k)).join("\n\n") + "\n";
+  const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Big" });
+  await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: md });
+  const { suggestionsFor } = await import("../viewer/doc-edits.js");
+  const dels = suggestionsFor(md, Array.from({ length: N }, (_, k) => para(k)).filter((_, k) => k % 20).join("\n\n") + "\n").filter((x) => x.kind === "del");
+  assert.equal(dels.length, 1000);
+  for (const x of dels) await j("POST", `/api/artifacts/${id}/doc/suggestions`, { ...x, tab: "t1" });
+  const said = await timed("1,000 taken-out blocks read", () => j("GET", `/api/artifacts/${id}/doc/suggestions?describe=1`));
+  assert.equal((said.items || said).filter((s) => !s.gone).length, 1000);
+  await timed("out to Word with them as tracked changes", () => out(id));
+});
+
+test("suggested blocks go out to Word up to 1 MB of words together; the rest are said", async () => {
+  const { id } = await j("POST", "/api/artifacts", { type: "doc", title: "Adds" });
+  await j("PUT", `/api/artifacts/${id}/doc/tabs/t1`, { markdown: "One line.\n" });
+  const md = Array.from({ length: 4000 }, (_, k) => `**Bold ${k}** and *it ${k}* words`).join("\n\n").slice(0, 199990);
+  for (let k = 0; k < 30; k++) await j("POST", `/api/artifacts/${id}/doc/suggestions`, { tab: "t1", kind: "add", after: null, markdown: md });
+  const r = await timed("out to Word with 6 MB of suggested blocks", () => fetch(`${S.url}/api/artifacts/${id}/doc/export?format=docx`), 1);
+  const left = JSON.parse(decodeURIComponent(r.headers.get("x-openrender-left-out") || "[]"));
+  const out = 30 - Math.floor((1 << 20) / md.length);
+  assert.ok(left.some((x) => x.startsWith(`${out} suggestions that add more than 1 MB of words together`)), JSON.stringify(left));
+  await r.arrayBuffer();
 });

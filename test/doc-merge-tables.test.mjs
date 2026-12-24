@@ -1,5 +1,5 @@
 // A person and an agent in one table at once, in every order of their two writes (not by chance): the person puts in,
-// moves or takes out a row or a column, or writes in a cell, and may Undo it; the agent does any of these too, writing
+// moves or takes out a row or a column, or writes in a cell (also in a column just put in), and may Undo it; the agent does any of these too, or writes a row's figures over, writing
 // fresh or the whole tab from what it read before the person's change. The page merges as it does (merge3 when the
 // server's text comes in, revert for Undo). Whatever the order: no word the agent wrote is lost, a word nobody took out
 // stays, and no word is there more often than both sides together put it. Made-up words.
@@ -20,16 +20,22 @@ const OPS = {
   addRow: (k, w) => (bs) => onTable(bs, (rows) => rows.splice(Math.min(k, rows.length), 0, rows[0].map((_, c) => cell(c ? `${w}${c}` : w)))),
   moveRow: (k, d) => (bs) => onTable(bs, (rows) => { if (k + d >= 1 && k + d < rows.length && k < rows.length) { const [r] = rows.splice(k, 1); rows.splice(k + d, 0, r); } }),
   edit: (r, c, w) => (bs) => onTable(bs, (rows) => { if (rows[r]?.[c]) rows[r][c] = cell(`${plain(rows[r][c])} ${w}`.trim()); }),
+  // Add column at the end, named, and a word typed in one row of it (the rest empty)
+  addColIn: (r, name, w) => (bs) => onTable(bs, (rows) => rows.forEach((row, i) => row.push(cell(i === 0 ? name : i === r ? w : "")))),
+  // a row's figures written over, its first cell kept (| Plum | 3 | tisk | to | Plum | 12 | sold out |)
+  rewrite: (r, ws) => (bs) => onTable(bs, (rows) => { if (rows[r]) ws.forEach((w, k) => { if (rows[r][k + 1]) rows[r][k + 1] = cell(w); }); }),
 };
 const PERSON = [
   ["deletes column 1", OPS.delCol(1)], ["deletes column 2", OPS.delCol(2)], ["puts in a column", OPS.addCol(2, "pcol")],
   ["deletes row 1", OPS.delRow(1)], ["deletes row 2", OPS.delRow(2)], ["puts in a row", OPS.addRow(2, "prow")],
   ["moves row 1 down", OPS.moveRow(1, 1)], ["moves row 3 up", OPS.moveRow(3, -1)], ["writes in a cell", OPS.edit(2, 2, "pword")],
+  ["puts in a column at the end and writes in row 3", OPS.addColIn(3, "pname", "pword")], ["puts in a column at the end and writes in row 1", OPS.addColIn(1, "pname", "pword")],
 ];
 const AGENT = [
   ...[1, 2, 3].flatMap((r) => [0, 1, 2].map((c) => [`writes in cell ${r},${c}`, OPS.edit(r, c, "aword")])),
   ["deletes column 2", OPS.delCol(2)], ["deletes column 0", OPS.delCol(0)], ["puts in a column", OPS.addCol(1, "acol")],
   ["deletes row 2", OPS.delRow(2)], ["deletes row 3", OPS.delRow(3)], ["puts in a row", OPS.addRow(1, "arow")], ["moves row 2 up", OPS.moveRow(2, -1)],
+  ["rewrites row 3", OPS.rewrite(3, ["12", "sold out"])], ["rewrites row 1", OPS.rewrite(1, ["40", "ripe soon"])],
 ];
 
 // The page (E, and S what it last had from the server) and the server (V); the agent reads when told and writes fresh

@@ -222,7 +222,7 @@ The names and numbers are invented: take the timing and the layout, and put the 
 - **A child placed in frame pixels.** In a group x, y count from the group: 0, 0 is the group's own place.
 - **Long words in `marks`.** A mark has to be in the text letter for letter.
 - **A counter beside its bar that don't agree.** Give `value` and `w` the same times and the same ease.
-- **Made-up numbers.** Use the user's. If you need a stand-in, say so.
+- **Made-up numbers.** Use the user's. Without them, a number that could be taken as theirs isn't invented: where the picture is the point, a sample that says so on screen ("Sample data"); where the numbers are the point, ask for them.
 
 ## Getting it out
 
