@@ -3,6 +3,7 @@
 // as if he had dropped it. Made-up content (test/fake-supabase.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 import { inWord, MD } from "./fixtures/in-word.mjs";

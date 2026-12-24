@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 

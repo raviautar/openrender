@@ -3,6 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./fixtures/no-supabase-js.mjs";
 import { hosted } from "./fake-supabase.mjs";
 import { ROOT } from "./helpers.mjs";
 import { askPage, hereOf } from "../site/lib/supabase/ask-page.mjs";
