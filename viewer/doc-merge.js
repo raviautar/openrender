@@ -134,7 +134,9 @@ export function alike(a, b) {           // 0 to 1: how much two texts share, by 
 // Pairs [i, j]: the same item in a and x. Equal ones in order first, then equal ones that moved, then, between two
 // pairs, the ones that read most alike, and where as many are left on both sides, one for one.
 // least: how long a key must be to pair as moved by itself (a short line, "OK", is too often somewhere else as well).
-function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9 }) {
+// oneForOne: where as many are left on both sides between two pairs, they pair in order (paragraphs rewritten); a
+// table's rows and columns only pair when they read alike (a column whose every word differs isn't the same column).
+function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9, oneForOne = true }) {
   const ka = a.map(key), kx = x.map(key);
   const pairs = lcs(ka, kx);
   const inA = new Set(pairs.map((p) => p[0])), inX = new Set(pairs.map((p) => p[1]));
@@ -152,7 +154,7 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9 }) 
     i0 = i1 + 1; j0 = j1 + 1;
     if (!I.length || !J.length) continue;
     const n = I.length, m = J.length, got = [];
-    if (n * m <= 4e4 && (n > 1 || m > 1)) {
+    if (n * m <= 4e4 && (n > 1 || m > 1 || !oneForOne)) {
       const W = m + 1, t = new Float64Array((n + 1) * W), s = new Float64Array(n * m);
       for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
         const v = kin(a[I[i]], x[J[j]]) ? like(a[I[i]], x[J[j]]) : 0;
@@ -167,7 +169,7 @@ function pairUp(a, x, { key, like, kin = () => true, moves = true, least = 9 }) 
     }
     let p = 0, q = 0;
     for (const [i, j] of [...got, [n, m]]) {
-      if (i - p === j - q) for (; p < i; p++, q++) if (kin(a[I[p]], x[J[q]])) pairs.push([I[p], J[q]]);
+      if (oneForOne && i - p === j - q) for (; p < i; p++, q++) if (kin(a[I[p]], x[J[q]])) pairs.push([I[p], J[q]]);
       p = i + 1; q = j + 1;
       if (i < n) pairs.push([I[i], J[j]]);
     }
@@ -507,8 +509,10 @@ function mergeWords(A, C, P, undo) {
   });
 }
 
-// Rows or columns: those of c, without the ones the change took out (unless keep), with the ones it put in.
-function mergeLine(n, a2c, a2p, np, keep) {
+// Rows or columns: those of c, without the ones the change took out (unless keep: c wrote in it), with the ones it put in
+// and the ones c took out that the change wrote in (keepP). twin(jc, jp): one c put in and one p put in at the same
+// place are the same one (an Undo that puts back a column someone already brought back: there once).
+function mergeLine(n, a2c, a2p, np, keep, keepP = () => false, twin = null) {
   const c2a = new Map([...a2c].map(([i, j]) => [j, i])), p2a = new Map([...a2p].map(([i, j]) => [j, i]));
   const out = [];
   for (let j = 0; j < n; j++) {
@@ -516,13 +520,40 @@ function mergeLine(n, a2c, a2p, np, keep) {
     if (a != null && !a2p.has(a) && !keep(a, j)) continue;
     out.push({ a, c: j, p: a == null ? undefined : a2p.get(a) });
   }
+  // Where p's j goes: after the one that comes before it in p, else (for one c also has) after the one before it in a.
+  const place = (j) => {
+    for (let k = j - 1; k >= 0; k--) { const at = out.findIndex((x) => x.p === k); if (at >= 0) return at; }
+    return -1;
+  };
   for (let j = 0; j < np; j++) {
-    if (p2a.has(j)) continue;
-    let k = j - 1, at = -1;
-    for (; k >= 0 && at < 0; k--) at = out.findIndex((x) => x.p === k);
-    out.splice(at + 1, 0, { p: j });
+    const a = p2a.get(j);
+    if (a != null && (a2c.has(a) || !keepP(a, j))) continue;
+    const at = place(j);
+    if (a == null && twin) {
+      // the ones c put in right there
+      let k = at + 1, hit = -1;
+      for (; k < out.length && out[k].a == null && out[k].p == null; k++) if (twin(out[k].c, j)) { hit = k; break; }
+      // (or one back already in another place, moved since: the very same words)
+      if (hit < 0) hit = out.findIndex((x) => x.a == null && x.p == null && twin(x.c, j, true));
+      if (hit >= 0) { out[hit].p = j; continue; }
+    }
+    out.splice(at + 1, 0, { a, p: j });
   }
   return out;
+}
+// A cell where one side only took words out (x) and the other wrote (y): y's words without the ones x took out, or null.
+function onlyTaken(a, x, y) {
+  const ta = tokens(a), tx = tokens(x), ty = tokens(y), key = (k) => (k.atom ? `\u0000${k.atom}` : k.text);
+  let i = 0;
+  for (const k of ta) if (i < tx.length && key(tx[i]) === key(k)) i++;
+  if (i < tx.length) return null;                    // x put something in too
+  const gone = new Map();
+  let j = 0;
+  for (const k of ta) { if (j < tx.length && key(tx[j]) === key(k)) j++; else gone.set(key(k), (gone.get(key(k)) || 0) + 1); }
+  const out = [];
+  for (const k of ty) { const n = gone.get(key(k)) || 0; if (n && key(k).trim()) { gone.set(key(k), n - 1); continue; } out.push(k); }
+  // (the space a word took with it: one space between the words left)
+  return out.filter((k, n) => k.atom || k.text.trim() || (n > 0 && n < out.length - 1 && (out[n - 1].atom || out[n - 1].text.trim())));
 }
 // whole: a cell is one thing, not words. win: where both changed the same cell, p's.
 function mergeTable(A, C, P, undo, whole = false, win = false) {
@@ -531,13 +562,28 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   const cols = (b) => Array.from({ length: wide(b) }, (_, k) => b.rows.map((r) => plainRuns(r[k])).join("\n"));
   const rows = (b) => b.rows.map((r) => r.map(cellKey).join("\t"));
   // (A row moved up or down, Cmd+Shift+Up or Down, is the same row: what the other side wrote in it goes with it.)
-  const line = (x, y, same, moves = false) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like: alike, moves, least: 1 }));
-  const colsOf = (X) => line(cols(A), cols(X), wide(A) === wide(X)), rowsOf = (X) => line(rows(A), rows(X), A.rows.length === X.rows.length && wide(A) === wide(X) && rows(A).filter((k, i) => k !== rows(X)[i]).length <= 1, true);
+  const line = (x, y, same, moves = false) => new Map(same ? x.map((_, i) => [i, i]) : pairUp(x, y, { key: (s) => s, like: alike, moves, least: 1, oneForOne: false }));
+  // (column for column only when each still reads like the one in its place: as many columns isn't the same columns)
+  const colsOf = (X) => { const ca = cols(A), cx = cols(X); return line(ca, cx, ca.length === cx.length && ca.every((c, i) => c === cx[i] || alike(c, cx[i]) >= 0.4)); }, rowsOf = (X) => { const ra = rows(A), rx = rows(X); return line(ra, rx, ra.length === rx.length && wide(A) === wide(X) && ra.filter((k, i) => k !== rx[i]).length <= 1 && ra.every((k, i) => k === rx[i] || alike(k, rx[i]) >= 0.4), true); };
   const cc = colsOf(C), cp = colsOf(P), rc = rowsOf(C), rp = rowsOf(P);
   const changed = (ra, ca, rj, cj) => cellKey(A.rows[ra]?.[ca]) !== cellKey(C.rows[rj]?.[cj]);
-  // A row or a column taken out while someone wrote in it stays.
-  const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)));
-  const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)));
+  // the rows or columns a side put in, with words in them where the other line crosses
+  const newIn = (X, map, n) => { const had = new Set(map.values()); return Array.from({ length: n }, (_, j) => j).filter((j) => !had.has(j)); };
+  const addedRowsC = newIn(C, rc, C.rows.length), addedRowsP = newIn(P, rp, P.rows.length), addedColsC = newIn(C, cc, wide(C)), addedColsP = newIn(P, cp, wide(P));
+  const words = (x) => !!plainRuns(x || []).trim();
+  // A row or a column taken out while someone wrote in it stays: taken out on one side, written in on the other.
+  const changedP = (ra, ca, rj, cj) => cellKey(A.rows[ra]?.[ca]) !== cellKey(P.rows[rj]?.[cj]);
+  // (In an Undo, p is the text before the step: one it lacks that someone since took out stays out.)
+  const keepRowP = (a, j) => !undo && ([...cp].some(([ca, cj]) => changedP(a, ca, j, cj)) || addedColsP.some((cj) => words(P.rows[j]?.[cj])));
+  const keepColP = (a, j) => !undo && ([...rp].some(([ra, rj]) => changedP(ra, a, rj, j)) || addedRowsP.some((rj) => words(P.rows[rj]?.[j])));
+  // A row or column put back on both sides at the same place (an Undo, and an agent's write from before it): the same
+  // one, once. (Two put in new, alike in all their words, too.)
+  const same = (x, y) => x === y || alike(x, y) >= (undo ? 0.5 : 0.6);
+  const rowText = (X, j) => X.rows[j].map((c) => plainRuns(c)).join("\t");
+  const rowTwin = (jc, jp, exact) => (exact ? rowText(C, jc) === rowText(P, jp) : same(rowText(C, jc), rowText(P, jp)));
+  const colTwin = (jc, jp, exact) => (exact ? cols(C)[jc] === cols(P)[jp] : same(cols(C)[jc], cols(P)[jp]));
+  const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)) || addedColsC.some((cj) => words(C.rows[j]?.[cj])), keepRowP, rowTwin);
+  const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)) || addedRowsC.some((rj) => words(C.rows[rj]?.[j])), keepColP, colTwin);
   let clash = false;
   const out = R.map((r) => K.map((k) => {
     const c = r.c != null && k.c != null ? C.rows[r.c]?.[k.c] || [] : null, p = r.p != null && k.p != null ? P.rows[r.p]?.[k.p] || [] : null;
@@ -545,9 +591,15 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
     const a = r.a != null && k.a != null ? A.rows[r.a]?.[k.a] || [] : [];
     const ka = cellKey(a), kc = cellKey(c), kp = cellKey(p);
     if (kp === ka || kp === kc) return c;
+    if (r.a == null || k.a == null) {
+      // a twin (above): in an Undo what is there now; else the one that holds the other's words, or both
+      if (undo) return c;
+      const pc = plainRuns(c), pp = plainRuns(p);
+      return pc.includes(pp) ? c : pp.includes(pc) ? p : [...c, { text: " " }, ...p];
+    }
     if (kc === ka) return p;
     if (whole) { if (win) return p; if (!undo) clash = true; return c; }
-    const toks = (undo ? revertTokens : mergeTokens)(tokens(a), tokens(c), tokens(p));
+    const toks = (undo ? revertTokens : mergeTokens)(tokens(a), tokens(c), tokens(p)) || (!undo && onlyTaken(a, c, p)) || (!undo && onlyTaken(a, p, c));
     if (!toks) { clash = true; return c; }
     return runsOf(toks);
   }));
