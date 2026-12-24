@@ -20,6 +20,7 @@
 // once per frame. ?perf shows the numbers.
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, menuOpen, SHOWN_VERSION, artifactFileUrl, artifactReadUrl, takePrefetch } from "./ui.js";
+import { statusOf } from "./threads.js";
 import { applyOps, invertOps, normalize, randomId, pageOfItem, duplicatePageOps, changedBy, withWas } from "./canvas-ops.js";
 import { initPageList } from "./page-list.js";
 import { textHash } from "./board-source.js";
@@ -128,7 +129,10 @@ export async function startDesign(artifact) {
     back = await save.start();
     if (back.saved || back.refused.length) takePrefetch("canvas")?.catch(() => {});      // read before those were in
   }
+  const waits = EXPORTING || SHOWN_VERSION ? null : waitsFor(S.a);
   await Promise.all([loadData(), loadBackgrounds()]);
+  S.openAt = waitingSpot(await waits, S.a.openedAt);
+  if (S.openAt) setTimeout(() => { S.openAt = null; }, 8000);      // (the fonts' second look keeps it; later opens don't)
   E = initEdit(api);
   api.inside = initInspect(api, { readOnly: S.readOnly });
   api.E = E;
@@ -209,7 +213,7 @@ function fromHash(first) {
       return;
     }
   }
-  if (first || !S.pageId) go(null, false);
+  if (first || !S.pageId) go(first && S.openAt ? S.openAt.page : null, false);
 }
 
 // The page a design opens on: its launch page, unless nothing is on it and another page has something (an agent
@@ -1443,11 +1447,20 @@ function firstBoard() {
   const row = list.filter((it) => it.b.y < top.b.y + Math.min(top.b.h, it.b.h) / 2);   // starts beside the top one
   return row.reduce((a, c) => (c.b.x < a.b.x ? c : a));
 }
+// The first open in this tab of a design (no view kept): what waits for him opens first, an agent's question, else the
+// boards an agent added since he last opened it (S.openAt, from waitsFor). A page that fitted whole would be under
+// READ_FIT opens on its first row instead, at a size its names read and its screens show; Fit shows the rest.
+const READ_FIT = 0.2, READ_PX = 140;      // the smallest board of the row at least this wide on the screen
 function openView() {
   const vw = stage.clientWidth, vh = stage.clientHeight;
+  const phone = !EXPORTING && vw < NARROW && vh > 240 && matchMedia("(pointer: coarse)").matches;
+  if (!EXPORTING && S.openAt?.page === S.pageId) return viewOn(S.openAt.rect, S.openAt.minW, phone);
   // A phone opens on its first board; a narrow desktop window (split screen, devtools) still fits the page.
-  const it = !EXPORTING && vw < NARROW && vh > 240 && matchMedia("(pointer: coarse)").matches ? firstBoard() : null;
-  if (!it) return fit();
+  const it = phone ? firstBoard() : null;
+  if (!it) {
+    const row = !EXPORTING && fitZoom() < READ_FIT ? firstRow() : null;
+    return row ? viewOn(row.rect, row.minW, false) : fit();
+  }
   const { b } = it, pad = 12, top = 56;   // room for the board's name above it
   const z = Math.min(1, Math.max(MIN_Z, Math.min((vw - 2 * pad) / b.w, (vh - top - 96) / b.h)));
   setView(z, vw / 2 - (b.x + b.w / 2) * z, top - b.y * z, true);
@@ -1458,15 +1471,84 @@ function emptyAndUntouched() {
   return !!S.pageId && !S.boardsOnPage.length && !S.notes.size && !S.pending.length && !S.previewOps
     && S.z === 1 && S.tx === stage.clientWidth / 2 && S.ty === stage.clientHeight / 2;
 }
-function fit() {
-  if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
+// The view that shows the whole page: {z, tx, ty}.
+function fitted() {
   const { x0, y0, x1, y1 } = pageBounds();
   // The page in the room the bars leave: a narrow window pads less, and the bottom tool bar's strip is not room.
   const pad = EXPORTING ? 40 : Math.min(80, Math.max(24, Math.round(stage.clientWidth * 0.06)));
   const tb = $("#toolbar"), below = !EXPORTING && tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
   const vw = EXPORT_H ? EXPORT_W : stage.clientWidth, vh = EXPORT_H || stage.clientHeight - below;
   const z = zoomFor(Math.max(1, x1 - x0), Math.max(1, y1 - y0), vw, vh, pad, 1, MIN_Z);
-  setView(z, (vw - (x1 - x0) * z) / 2 - x0 * z, (vh - (y1 - y0) * z) / 2 - y0 * z, true);
+  return { z, tx: (vw - (x1 - x0) * z) / 2 - x0 * z, ty: (vh - (y1 - y0) * z) / 2 - y0 * z };
+}
+const fitZoom = () => (S.boardsOnPage.length || S.notes.size ? fitted().z : 1);
+function fit() {
+  if (!S.boardsOnPage.length && !S.notes.size) { setView(1, stage.clientWidth / 2, stage.clientHeight / 2, true); return; }
+  const { z, tx, ty } = fitted();
+  setView(z, tx, ty, true);
+}
+
+// A box of the canvas whole when it reads so (at most 100%); else from its top left at the size where a board minW
+// wide is READ_PX on the screen.
+function viewOn(r, minW = 390, phone = false) {
+  const tb = $("#toolbar"), below = tb && !tb.hidden && tb.offsetHeight ? 56 : 0;
+  const vw = stage.clientWidth, vh = stage.clientHeight - below, pad = phone ? 12 : 48, top = 56;   // room for the names above
+  const read = Math.max(MIN_Z, Math.min(1, READ_PX / Math.max(1, minW)));
+  const z = Math.min(1, zoomFor(Math.max(1, r.w), Math.max(1, r.h), vw, vh - top, pad, 1, MIN_Z));
+  if (z >= read) setView(z, (vw - r.w * z) / 2 - r.x * z, top + (vh - top - r.h * z) / 2 - r.y * z, true);
+  else setView(read, pad - r.x * read, top - r.y * read, true);
+}
+
+// The page's first row: its top boards, with what stands in that band (its title above, its cards, the notes under
+// the screens). -> {rect, minW} or null.
+function firstRow() {
+  const list = S.boardsOnPage.filter((it) => it.b && [it.b.x, it.b.y, it.b.w, it.b.h].every(Number.isFinite) && it.b.w > 0 && it.b.h > 0);
+  if (!list.length) return null;
+  const top = list.reduce((a, c) => (c.b.y < a.b.y ? c : a));
+  const row = list.filter((it) => it.b.y < top.b.y + Math.min(top.b.h, it.b.h) / 2);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y, w, h) => { if ([x, y, w, h].every(Number.isFinite)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h); } };
+  for (const { b } of row) add(b.x, b.y, b.w, b.h);
+  const band0 = y0 - 400, band1 = y1 + 200;
+  for (const { el } of S.notes.values()) {
+    const box = el instanceof SVGElement ? [parseFloat(el.style.left), parseFloat(el.style.top), parseFloat(el.getAttribute("width")) || 0, parseFloat(el.getAttribute("height")) || 0] : [el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight];
+    if (box[1] >= band0 && box[1] + box[3] <= band1) add(...box);
+  }
+  return { rect: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, minW: Math.min(...row.map((it) => it.b.w)) };
+}
+
+// What waits for him, the first time this tab opens the design: the comments and, if he opened it before, what agents
+// changed. At most a second and a half; null when a view is kept or nothing came.
+async function waitsFor(a) {
+  try { if (sessionStorage.getItem(viewKey())) return null; } catch {}
+  const get = (p) => fetch(`/api/artifacts/${encodeURIComponent(a.id)}/${p}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const both = Promise.all([get("comments"), a.openedAt ? get("agent") : null]).then(([c, g]) => ({ threads: c?.threads || [], changes: g?.changes || [] }));
+  return Promise.race([both, new Promise((r) => setTimeout(() => r(null), 1500))]);
+}
+// -> {page, rect, minW}: an agent's newest question on this design, else the boards of the newest change that added
+// some since he last opened it; null for none.
+function waitingSpot(w, openedAt) {
+  if (!w) return null;
+  const boards = S.shown.boards, box = (f) => ({ x: boards[f].x, y: boards[f].y, w: boards[f].w, h: boards[f].h });
+  const asks = w.threads.filter((t) => statusOf(t) === "asks").sort((a, b) => String(b.messages?.at(-1)?.at || "").localeCompare(String(a.messages?.at(-1)?.at || "")));
+  for (const t of asks) {
+    const an = t.anchor || {};
+    if (an.board && boards[an.board]) return { page: pageOf(boards[an.board]), rect: box(an.board), minW: boards[an.board].w };
+    const x = Number(an.cx ?? an.x), y = Number(an.cy ?? an.y);
+    if (Number.isFinite(x) && Number.isFinite(y) && t.page && S.shown.pages.some((p) => p.id === t.page)) return { page: t.page, rect: { x: x - 300, y: y - 200, w: 600, h: 400 }, minW: 390 };
+  }
+  const since = Date.parse(openedAt || "");
+  if (!Number.isFinite(since)) return null;
+  for (const c of w.changes) {
+    if (c.undone || !(Date.parse(c.at) > since)) continue;
+    const files = (c.places || []).filter((p) => p.what === "added" && p.board && boards[p.board]).map((p) => p.board);
+    if (!files.length) continue;
+    const page = pageOf(boards[files[0]]), on = files.filter((f) => pageOf(boards[f]) === page);
+    const x0 = Math.min(...on.map((f) => boards[f].x)), y0 = Math.min(...on.map((f) => boards[f].y));
+    const x1 = Math.max(...on.map((f) => boards[f].x + boards[f].w)), y1 = Math.max(...on.map((f) => boards[f].y + boards[f].h));
+    return { page, rect: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, minW: Math.min(...on.map((f) => boards[f].w)) };
+  }
+  return null;
 }
 
 // The board's pixels at x, y in this page, then the pointer's movement on the screen from where it was pressed.
@@ -1792,6 +1874,7 @@ const api = {
     return { x: (cx - r.left - S.tx) / S.z, y: (cy - r.top - S.ty) / S.z };
   },
   toScreen(x, y) { return { x: x * S.z + S.tx, y: y * S.z + S.ty }; },
+  lastStep: () => S.undo.at(-1) || null,      // the step an Undo now takes back
   setView, zoomAt, zoomTo, zoomToBox, zoomToSelection, stepBoard, fit, render, commit, preview, undo, redo, boardsFor, pageOf, boardUrl, boardHtmls,
   openFocus, showBoard, go, playOnCanvas, stopPlay, playing,
   get play() { return P; },
