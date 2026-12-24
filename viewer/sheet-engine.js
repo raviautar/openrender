@@ -434,11 +434,17 @@ export function createEngine(model, opts = {}) {
   const turned = (S, c1, c2 = c1) => { for (let c = c1; c <= c2; c++) S.news.set(c, (S.news.get(c) || 0) + 1); };
   function keeping(fn) { const was = reads; reads ||= new Map(); try { return fn(); } finally { reads = was; if (!was) kept = 0; } }
 
-  // A whole column or row, or most of one, goes as far as the sheet is filled.
-  function filled({ r1, c1, r2, c2 }, S) {
-    if (r2 === MAX_ROWS - 1 || r2 - r1 > 200000) r2 = Math.min(r2, Math.max(r1, S.maxR));
-    if (c2 === MAX_COLS - 1 || c2 - c1 > 2000) c2 = Math.min(c2, Math.max(c1, S.maxC));
-    return { r2, c2 };
+  // A whole column or row, or most of one, goes as far as the sheet is filled; in a formula that reads those of several
+  // tabs, as far as the longest of them, so (Orders!A:A="x")*Prices!B:B puts row beside row to the end of both.
+  // far: how far that is in the formula at work. again: a tab longer than the ones read before it came up.
+  let far = { r: -1, c: -1, again: false };
+  const tall = (g) => g.r2 === MAX_ROWS - 1 || g.r2 - g.r1 > 200000, broad = (g) => g.c2 === MAX_COLS - 1 || g.c2 - g.c1 > 2000;
+  function reach(g, S) {
+    for (const [is, k, max] of [[tall, "r", S.maxR], [broad, "c", S.maxC]]) if (is(g) && max > far[k]) { far.again ||= far[k] >= 0; far[k] = max; }
+  }
+  function filled(g, S) {
+    reach(g, S);
+    return { r2: tall(g) ? Math.min(g.r2, Math.max(g.r1, far.r)) : g.r2, c2: broad(g) ? Math.min(g.c2, Math.max(g.c1, far.c)) : g.c2 };
   }
   function read(ref) {
     const S = sheets.get(ref.sheet);
@@ -472,6 +478,8 @@ export function createEngine(model, opts = {}) {
     read, step,
     // the rows and columns a reference gives when it is read
     size(ref) { const S = sheets.get(ref.sheet), { r2, c2 } = S ? filled(ref, S) : ref; return { rows: r2 - ref.r1 + 1, cols: c2 - ref.c1 + 1 }; },
+    // the same reference as far as its own tab is filled, for what counts empty cells
+    own(ref) { const S = sheets.get(ref.sheet); return S && (tall(ref) || broad(ref)) ? new Ref(ref.sheet, ref.r1, ref.c1, tall(ref) ? Math.min(ref.r2, Math.max(ref.r1, S.maxR)) : ref.r2, broad(ref) ? Math.min(ref.c2, Math.max(ref.c1, S.maxC)) : ref.c2) : ref; },
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
@@ -735,7 +743,14 @@ export function createEngine(model, opts = {}) {
     const had = begin(), was = reading;
     X.here = { sheet: rec.sid, r: rec.r, c: rec.c };
     reading = uses; roll = 0;
-    try { return result(ev(ast, rec)); } catch (e) {
+    far = { r: -1, c: -1, again: false };
+    for (const d of rec.dyn ? [...rec.deps, ...rec.dyn] : rec.deps || []) { const S = sheets.get(d.sid); if (S) reach(d, S); }
+    far.again = false;
+    try {
+      let out = ev(ast, rec);
+      if (far.again) { far.again = false; roll = 0; if (uses) uses.length = 0; out = ev(ast, rec); }
+      return result(out);
+    } catch (e) {
       if (e instanceof Stop && left >= 0) throw e;         // the server's own time
       return { v: e instanceof Stop ? E.ERROR : e instanceof RangeError ? E.NUM : E.VALUE };
     } finally { reading = was; all -= had - Math.max(0, left); }

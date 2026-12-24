@@ -112,3 +112,36 @@ test("every quarter, ten and five minutes of a day: rounded up from a minute bef
   for (const step of [5, 10, 15, 50]) for (let m = step; m < 1440; m += step) if (calc(e, `=CEILING(TIME(0,${m - 1},0),TIME(0,${step},0))`) !== m * 60 / 86400) off.push([step, m]);
   assert.deepEqual(off, []);
 });
+
+test("whole columns of two tabs go as far as the longer one, in either order, and follow both", () => {
+  const cells = (rows) => Object.fromEntries(rows.flatMap((row, r) => row.map((v, c) => [`${"ABC"[c]}${r + 1}`, v == null ? null : { v }]).filter((x) => x[1])));
+  const m = { book: { ...emptyBook(), sheets: [{ id: "s1", name: "One" }, { id: "s2", name: "Two" }] },
+    sheets: { s1: { ...emptySheet(), cells: cells([["x", 1], ["y", 2]]) }, s2: { ...emptySheet(), cells: cells([["a", 1], ["x", 2], [null, null], ["b", 4], ["x", 8]]) } } };
+  const e = createEngine(m), plain = (v) => (Array.isArray(v) ? v.map((row) => row.map(plain)) : v?.error || v);
+  const is = (cases) => assert.deepEqual(cases.map(([f]) => [f, plain(e.evalAll(f, "s1", 90, 9))]), cases);
+  is([
+    ['=SUMPRODUCT((One!A:A="x")*Two!B:B)', 1],
+    ['=SUMPRODUCT((Two!A:A="x")*One!B:B)', 2],
+    ['=SUMPRODUCT(--(Two!A:A="x"),One!B:B)', 2],
+    ['=SUMPRODUCT(One!B:B,Two!B:B)', 5],
+    ['=SUM(IF(Two!A:A="x",One!B:B))', 2],
+    ['=FILTER(Two!B:B,One!A:A="x")', 1],
+    ['=FILTER(One!B:B,Two!A:A="x")', [[2], [null]]],
+    ['=XLOOKUP(8,Two!B:B,One!A:A)', 0],
+    ['=XLOOKUP("y",One!A:A,Two!B:B)', 2],
+    ['=SUMPRODUCT((INDIRECT("One!A:A")="x")*(INDIRECT("Two!A:A")<>"x"))', 1],
+    ['=SUMPRODUCT((One!A:A="x")*(INDIRECT("Two!B:B")>0))', 1],
+    ['=SUMXMY2(One!B:B,Two!B:B)', 0],                    // a pair with an empty cell is left out
+    ['=SUMPRODUCT(One!1:1*Two!4:4)', "#VALUE!"],
+    // two ranges of another length are that still, and what counts empty cells stays on its own tab
+    ['=SUM(Two!B1:B2+One!B1:B3)', "#N/A"],
+    ['=COUNTBLANK(One!A:A)+0*COUNTA(Two!A:A)', 0],
+    ['=COUNTIF(One!A:A,"<>x")+0*COUNTA(Two!A:A)', 1],
+  ]);
+  const set = (sheet, at, v) => e.follow(applySheetOps(m, [{ op: "cells.set", sheet, at, values: [[v]] }]).changed);
+  set("s1", "D1", '=SUMPRODUCT((One!A:A="x")*Two!B:B)');
+  set("s1", "A9", "x"); set("s2", "B9", 32);
+  assert.equal(e.value("s1", 0, 3), 33);
+  set("s2", "B12", 5); set("s1", "A12", "x");
+  assert.equal(e.value("s1", 0, 3), 38);
+});

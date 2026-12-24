@@ -31,6 +31,8 @@ def("SUM", "value1, [value2, …]", "Adds numbers and the numbers in ranges.", (
 def("AVERAGE", "value1, [value2, …]", "The mean of the numbers.", (a, X) => { let s = 0, k = 0; return eachNum(a, X, (n) => { s += n; k++; }) || (k ? s / k : E.DIV0); });
 def("MIN", "value1, [value2, …]", "The smallest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n < m) m = n; }) || m || 0; });
 def("MAX", "value1, [value2, …]", "The largest number.", (a, X) => { let m = null; return eachNum(a, X, (n) => { if (m === null || n > m) m = n; }) || m || 0; });
+// Of a whole column the empty cells below the last row of its tab aren't counted, whatever other tabs the formula reads.
+const ownPart = (a, X) => (isRef(a) ? X.own(a) : a);
 // How many values hold: in references and arrays by is, the others by own.
 function tally(args, X, is, own = is) {
   let k = 0;
@@ -41,7 +43,7 @@ function tally(args, X, is, own = is) {
 }
 def("COUNT", "value1, [value2, …]", "How many numbers there are.", (a, X) => tally(a, X, (v) => typeof v === "number", (v) => v != null && !isErr(toNum(v))));
 def("COUNTA", "value1, [value2, …]", "How many values are not empty.", (a, X) => tally(a, X, (v) => v != null));
-def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => (isErr(a[0]) ? a[0] : tally(a.slice(0, 1), X, (v) => v == null || v === "")));
+def("COUNTBLANK", "range", "How many cells in the range are empty.", (a, X) => (isErr(a[0]) ? a[0] : tally([ownPart(a[0], X)], X, (v) => v == null || v === "")));
 def("PRODUCT", "value1, [value2, …]", "Multiplies the numbers.", (a, X) => { const n = nums(a, X); return isErr(n) ? n : n.length ? n.reduce((s, x) => s * x, 1) : 0; });
 def("MEDIAN", "value1, [value2, …]", "The middle number.", (a, X) => { const n = nums(a, X); if (isErr(n)) return n; if (!n.length) return E.NUM; X.step(n.length * 6); n.sort((x, y) => x - y); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; });
 def("LARGE", "range, k", "The k-th largest number.", spread((i) => i === 1, (a, X) => { const n = nums([a[0]], X); if (isErr(n)) return n; const k = toNum(scalar(a[1], X)); if (isErr(k)) return k; X.step(n.length * 6); n.sort((x, y) => y - x); return k >= 1 && k <= n.length ? n[Math.ceil(k) - 1] : E.NUM; }));
@@ -89,13 +91,13 @@ def("SUMIFS", "sum_range, range1, criterion1, [range2, criterion2, …]", "Adds 
 }));
 def("COUNTIF", "range, criterion", "Counts the cells that meet a condition.", spread((i) => i === 1, (a, X) => {
   if (isErr(a[0])) return a[0];
-  const r = tested(a[0], X), test = criterion(scalar(a[1], X), X.locale);
+  const r = tested(ownPart(a[0], X), X), test = criterion(scalar(a[1], X), X.locale);
   let k = 0;
   for (const row of r) for (const v of row) if (test(v)) k++;
   return k;
 }));
 def("COUNTIFS", "range1, criterion1, [range2, criterion2, …]", "Counts the cells that meet every condition.", spread((i) => i % 2 === 1, (a, X) => {
-  const pairs = ifsCollect(a, X, 0);
+  const pairs = ifsCollect(a, X, 0, ownPart);
   if (isErr(pairs)) return pairs;
   if (!pairs.length) return E.VALUE;
   let k = 0;
