@@ -289,7 +289,7 @@ function colOf(v, what = "at") {
 }
 // A column of g (a table's or a range's) by its letter or number, else by its header in g's first row, as a person says
 // it: {col: "Arrives"}. A header that is also a column's letters (Day) goes by the header when that column isn't in g.
-function colIn(model, sid, g, v, what = "col") {
+function colIn(model, sid, g, v, what = "col", where = rangeText(g)) {
   const t = typeof v === "string" && !/^\s*\d+\s*$/.test(v) ? v.trim().toLowerCase() : null, at = t && /^[a-z]{1,3}$/.test(t) ? colIndex(t.toUpperCase()) : -1;
   if (t && !(at >= g.c1 && at <= g.c2)) {
     const heads = [];
@@ -298,10 +298,10 @@ function colIn(model, sid, g, v, what = "col") {
       if (h != null && String(h).trim().toLowerCase() === t) return c;
       if (h != null && h !== "") heads.push(String(h));
     }
-    if (at < 0) fail(`${what} ${JSON.stringify(v)} is not a column of ${rangeText(g)} (a letter like C, a number like 3${heads.length ? `, or a header: ${heads.slice(0, 12).join(", ")}` : ""})`);
+    if (at < 0) fail(`${what} ${JSON.stringify(v)} is not a column of ${where} (a letter like C, a number like 3${heads.length ? `, or a header: ${heads.slice(0, 12).join(", ")}` : ""})`);
   }
   const c = colOf(v, what);
-  if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${rangeText(g)}`);
+  if (c < g.c1 || c > g.c2) fail(`column ${colName(c)} is not in ${where}`);
   return c;
 }
 function rowOf(v, what = "at") {
@@ -2185,7 +2185,7 @@ const OPS = {
     R.meta(s.id);
     if (op.query !== undefined) { if (op.query) t.query = String(op.query).slice(0, 200); else delete t.query; }
     if (op.col != null) {
-      const c = colIn(model, s.id, g, op.col);
+      const c = colIn(model, s.id, g, op.col, "col", "the table");
       const f = filterFrom(op);
       t.filters = { ...(t.filters || {}) };
       if (!Object.keys(f).length) delete t.filters[c - g.c1]; else t.filters[c - g.c1] = f;
@@ -2195,7 +2195,7 @@ const OPS = {
   "filter.clear"(model, op, R) {
     const { t, s, g } = tableOp(model, op, true);
     R.meta(s.id);
-    if (op.col != null) { const c = colIn(model, s.id, g, op.col); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
+    if (op.col != null) { const c = colIn(model, s.id, g, op.col, "col", "the table"); if (t.filters) { delete t.filters[c - g.c1]; if (!Object.keys(t.filters).length) delete t.filters; } }
     else { delete t.filters; delete t.query; }
     for (let r = g.r1; r <= g.r2; r++) if (model.sheets[s.id].rows?.[r + 1]?.hidden === "filter") { const { hidden, ...o } = model.sheets[s.id].rows[r + 1]; if (Object.keys(o).length) model.sheets[s.id].rows[r + 1] = o; else delete model.sheets[s.id].rows[r + 1]; }
   },
@@ -2795,7 +2795,7 @@ function viewTables(model, op, was) {
   }
   if (op.filters == null && op.query == null && op.sort == null) return was;
   const { t, s, g } = tableOp(model, op, true), x = { ...was[t.id] };
-  const col = (v) => colName(colIn(model, s.id, g, v));
+  const col = (v) => colName(colIn(model, s.id, g, v, "col", "the table"));
   if (op.filters != null) {
     if (!Array.isArray(op.filters)) fail("filters is a list: [{col: \"B\", values: [\"Open\"]}]");
     x.filters = Object.fromEntries(op.filters.map((f) => [col(f?.col), filterFrom(f)]));
