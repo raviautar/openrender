@@ -399,8 +399,10 @@ test("PowerPoint from a real browser: words stay words, a drawing is a picture, 
     const pic = pixels(parts["ppt/media/image1.png"]);
     assert.ok(Math.abs(pic.w - 240) < 3 && Math.abs(pic.h - 240) < 3, "cut to the drawing, three times its size");
     assert.deepEqual([...pic.px.subarray(0, 4)], [0, 0, 0, 0], "see-through outside it");
-    assert.ok(!two.includes("<a:t>") && two.includes("<p:pic>"));
-    assert.ok(r.left.some((l) => l.boards.includes("B")));
+    // A board without the board shim gets it in its frame (lib/http.mjs shimmed, since 441b0399), so its words stay words too,
+    // and it isn't said to have gone over as a picture.
+    assert.match(two, /<a:t>no shim here<\/a:t>/, two.slice(0, 2500));
+    assert.ok(!r.left.some((l) => l.boards.includes("B")), JSON.stringify(r.left));
     assert.match(parts["ppt/notesSlides/notesSlide1.xml"].toString("utf8"), /Say hello/);
   } finally { await s.close(); }
 });
