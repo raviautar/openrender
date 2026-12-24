@@ -171,7 +171,12 @@ test("Claude never waits: the hook is gone at once, the message goes from a proc
     assert.equal(g.code, 0); assert.ok(g.ms < 1000);
   } finally { await L.close(); }
   const h = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
-  for (const k of ["UserPromptSubmit", "Stop"]) assert.equal(h[k][0].hooks[0].async, true, `${k} runs in the background`);
+  assert.equal(h.UserPromptSubmit[0].hooks[0].async, true, "asked runs in the background");
+  // done is waited for, the few milliseconds the hook takes: an async Stop hook goes with claude -p's process, and the page
+  // said at work for ten minutes after it stopped
+  assert.notEqual(h.Stop[0].hooks[0].async, true, "done is waited for");
+  const d = await hook("done", "no-server");
+  assert.equal(d.code, 0); assert.ok(d.ms < 1000);
 });
 
 test("the MCP server marks its session the moment it uses an OpenRender on this computer", async () => {
@@ -258,4 +263,25 @@ test("reading a sheet says where: the range and the tab, or the tab", async () =
   assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: true, where: "B1:E122 on Sheet1" });
   t += 7000;
   assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: false }, "then working, without a place");
+});
+
+test("reading a deck says which slide: a slide's file, or the deck read for one slide", async () => {
+  const post = (p, b) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+  const d = await post("/api/artifacts", { type: "slides", title: "Shed" });
+  await post(`/api/artifacts/${d.id}/deck/ops`, { ops: [
+    { op: "slide.add", id: "one", html: `<h2 class="t-h2">A shed for six bikes</h2>` },
+    { op: "slide.add", id: "two", html: `<h2 class="t-h2">The ask</h2>` },
+  ] });
+  heard.length = 0;
+  const as = { "x-openrender-session": "s-mcp-d", "x-openrender-agent": "Claude" };
+  await fetch(`${S.url}/api/artifacts/${d.id}/files/project/slide-two.html`, { headers: as });
+  await wait(100);
+  await fetch(`${S.url}/api/artifacts/${d.id}/deck?slide=one&html=1`, { headers: as });
+  await wait(100);
+  await fetch(`${S.url}/api/artifacts/${d.id}/deck`, { headers: as });
+  await wait(200);
+  assert.deepEqual(heard.filter((e) => e.state === "reading" && e.id === d.id).map((e) => e.where ?? null), ["slide 2", "slide 1", null]);
+  const L = createLive({ now: () => 1e12 });
+  L.event({ type: "agent", state: "reading", where: "slide 2", agent: { name: "Claude", kind: "agent" } });
+  assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: true, where: "slide 2" });
 });

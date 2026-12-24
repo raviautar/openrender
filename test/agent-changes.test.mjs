@@ -455,3 +455,20 @@ test("after a slide is put in before it, an agent's change names its slide by th
   assert.equal(u.status, 200, JSON.stringify(u.v));
   assert.deepEqual(u.v.places.map((p) => p.label), ["Slide 3"]);
 });
+
+test("after the person moves slides, an agent's change says them by the numbers they have now: its line, its parts and its undo", async () => {
+  const A = await make("slides");
+  await ok("POST", `${A.at}/deck/ops`, { ops: [1, 2, 3, 4].map((n) => ({ op: "slide.add", id: `s${n}`, html: `<h1>Slide ${n}</h1>` })) });
+  await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.update", slide: "s2", notes: "Two minutes on the costs" }], ...AG });
+  const c = (await changes(A))[0];
+  assert.deepEqual(c.places.map((p) => p.label), ["Slide 2"]);
+  // he moves slide 4 to the front: the agent's slide is the third now
+  await ok("POST", `${A.at}/deck/ops`, { ops: [{ op: "slide.move", slide: "s4", index: 0 }] });
+  const now = (await changes(A))[0];
+  assert.deepEqual(now.places.map((p) => p.label), ["Slide 3"]);
+  const d = await ok("GET", `${A.at}/agent/changes/${c.id}`);
+  assert.deepEqual(d.parts.map((p) => p.label), ["Slide 3"]);
+  const u = await undo(A, c.id, { only: [d.parts[0].key] });
+  assert.equal(u.status, 200, JSON.stringify(u.v));
+  assert.deepEqual(u.v.places.map((p) => p.label), ["Slide 3"]);
+});
