@@ -9,6 +9,7 @@ import { icon, esc, toast, openMenu, store } from "./ui.js";
 import * as B from "./board-source.js";
 import * as T from "./board-edits.js";
 import { serverInfo } from "./share.js";
+import { typedHref } from "./links.js";
 import { K, pressed, guidesOn } from "./keys.js";
 
 const key = (p) => (p ? p.join(".") : "");
@@ -304,7 +305,7 @@ export function initInspectMore(X) {
       { label: D.kind === "slides" ? "Copy link to slide" : "Copy link to artboard", icon: "link", hint: K("⌥⌘L"), onSelect: copyLink },
       { label: "Paste", icon: "page", hint: K("⌘V"), disabled: dis(!can() || !hasClip()), onSelect: () => paste(false) },
       { label: "Paste here", icon: "page", disabled: dis(!can() || !hasClip()), onSelect: () => paste(true) },
-      { label: "Duplicate", icon: "copy", hint: K("⌘D"), disabled: dis(!ok), onSelect: () => run("duplicate", "Duplicate") },
+      { label: "Duplicate", icon: "copy", hint: K("⌘D"), disabled: dis(!ok), onSelect: () => run("duplicate", "Duplicate", dupArg()) },
       { label: locked() ? "Unlock" : "Lock", icon: locked() ? "unlock" : "lock", hint: K("⇧⌘L"), disabled: dis(!can()), onSelect: toggleLock },
       "-",
       { label: "Copy as", icon: "image", items: [
@@ -359,6 +360,8 @@ export function initInspectMore(X) {
   // A delete of something out of sight (the view moved away from what stayed selected) says so, with an Undo.
   const saidGone = (n) => toast(`Deleted ${n === 1 ? "1 layer" : `${n} layers`}, out of sight`, { action: { label: "Undo", onClick: () => D.undo() } });
 
+  // On a slide a copy placed by position goes a little down and to the right of its original, as in Keynote.
+  const dupArg = () => (D.kind === "slides" ? { offset: 40 } : {});
   async function run(action, label, arg = {}) {
     if (!guard()) return;
     const src = I.src, away = action === "delete" && ![I.info?.rect, ...(I.also || []).map((o) => o.rect)].some(onScreen);
@@ -545,18 +548,31 @@ export function initInspectMore(X) {
     return null;
   }
 
-  function linkPop() {
+  // Link: where a link goes. On a slide a text that is no link yet becomes one as a whole (T.linkWords), as its other
+  // looks are the whole text's; typing in it ends first, so its words are written before.
+  async function linkPop(anchor = null) {
     if (!guard()) return;
-    if (I.info.tag !== "a") { toast("Select a link to set where it goes"); return; }
-    X.pop(I.bar || document.body, (el) => {
+    const words = D.kind === "slides" && (I.info.tag === "a" || X.textual() || ["Heading", "Text"].includes(I.node?.role));
+    if (I.info.tag !== "a" && !words) { toast("Select a link to set where it goes"); return; }
+    if (words && I.editing) { await X.ask(I.file, "stop-edit", { keep: true }, 1500).catch(() => null); await new Promise((r) => setTimeout(r, 80)); }
+    const file = I.file, src = I.src;
+    X.pop(anchor || I.bar || document.body, (el) => {
       el.classList.add("form");
       el.innerHTML = `<label class="pop-field"><span>Destination</span><input type="url" placeholder="https://…" value="${esc(I.info.attrs?.href || "")}"></label>`;
       const input = el.querySelector("input");
       input.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Enter") { const to = X.linkTyped(input.value); if (to === false) return; X.closePop(); X.commit({ attrs: { href: to } }, "Link"); }
+        if (e.key === "Enter") {
+          // (on a slide, an address typed as in a doc: mill.example is https://mill.example)
+          const typed = input.value.trim(), to = words ? (typed ? typedHref(typed) : null) : X.linkTyped(input.value);
+          if (to === false || (words && typed && !to)) { if (to !== false) toast("That isn't a web address. Paste the whole link.", { error: true }); return; }
+          X.closePop();
+          if (words) X.commitEdits(file, (text) => T.linkWords(text, src, to || ""), to ? "Link" : "Remove link");
+          else X.commit({ attrs: { href: to } }, "Link");
+        }
         if (e.key === "Escape") X.closePop();
       });
+      if (words) requestAnimationFrame(() => input.focus());
     });
   }
 
@@ -958,7 +974,7 @@ export function initInspectMore(X) {
     if (is.has("copyPng")) return done(copyPng);
     if (is.has("copy")) return done(() => copy(false));
     if (is.has("paste")) return true;          // the paste event that follows does it (pasteEvent)
-    if (is.has("duplicate")) return done(() => run("duplicate", "Duplicate"));
+    if (is.has("duplicate")) return done(() => run("duplicate", "Duplicate", dupArg()));
     if (is.has("lock")) return done(toggleLock);
     if (is.has("ungroup")) return done(() => run("ungroup", "Ungroup"));
     if (is.has("group")) return done(() => run("group", "Group"));
@@ -987,5 +1003,5 @@ export function initInspectMore(X) {
     pasteEvent(e);
   });
 
-  return { selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
+  return { linkPop, selected, left, draw, targets, tab, menu, addTable, addDrawn, pasteEvent, onKey, typingKey, menuHere, step, down, resizeDown, align, cancelDrag: () => M.drag?.cancel() };
 }

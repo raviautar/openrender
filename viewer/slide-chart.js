@@ -119,8 +119,15 @@ export function openChartEditor({ type = "bar", title = "", rows = START_ROWS, l
     const text = e.clipboardData?.getData("text/plain") || "";
     if (!/[\t\n]/.test(text.trim())) return;
     e.preventDefault();
-    const r0 = +e.target.dataset.r, c0 = +e.target.dataset.c;
+    let r0 = +e.target.dataset.r, c0 = +e.target.dataset.c;
     const lines = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n").map((l) => l.split("\t"));
+    // A block with its names on top: onto the table as it came (the example in it), or into the first row of numbers, it
+    // is the whole table, its names the table's names, not a row of labels with no numbers.
+    const num = (v) => /^[-−(]?[^\d-]{0,3}[\d.,]+[^\d]{0,3}\)?$/.test(String(v).trim());
+    const named = lines.length > 1 && lines[0].slice(1).every((v) => !num(v)) && lines.slice(1).some((l) => l.slice(1).some(num));
+    const example = JSON.stringify(R) === JSON.stringify(START_ROWS);
+    if (example) { R = []; r0 = 0; c0 = 0; }
+    else if (named && r0 === 1 && c0 === 0) r0 = 0;
     lines.forEach((l, i) => l.forEach((v, k) => { const r = r0 + i, c = c0 + k; if (r > MAX_ROWS || c > MAX_COLS) return; while (R.length <= r) R.push([]); R[r][c] = v.trim(); }));
     R = R.map((x) => x.slice()); const n = R.reduce((m, x) => Math.max(m, x.length), 0); R = R.map((x) => Array.from({ length: n }, (_, k) => x[k] ?? ""));
     drawGrid([r0, c0]); drawLook();

@@ -147,6 +147,8 @@ body.strip-off #slide-strip { display: none; }
 }
 .strip-item .thumb:focus-visible { outline: 0; box-shadow: var(--focus); }
 .strip-item.on .thumb { box-shadow: 0 0 0 2px var(--accent); }
+.strip-item.picked .thumb { box-shadow: 0 0 0 2px var(--accent); }
+.strip-item.picked:not(.on) .thumb { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent); }
 .strip-item.on .num { color: var(--accent); font-weight: 600; }
 .strip-item.skip .thumb { opacity: 0.42; }
 .strip-item.skip .thumb::after {

@@ -20,7 +20,7 @@ const ids = () => `id${++n}`;
 const apply = (deck, ops, files = {}) => applyDeckOps(deck, ops, { read: (f) => files[f] ?? null, makeId: ids });
 
 test("every op is known, and an empty or unknown list is refused", () => {
-  assert.deepEqual(DECK_OPS, ["slide.add", "slide.update", "slide.html", "slide.layout", "slide.remove", "slide.move", "section.add", "section.update", "section.remove", "sections.set", "deck.update"]);
+  assert.deepEqual(DECK_OPS, ["slide.add", "slide.update", "slide.html", "slide.layout", "slide.remove", "slide.move", "section.add", "section.update", "section.remove", "sections.set", "deck.update", "deck.theme"]);
   assert.throws(() => apply(emptyDeck(), []), /one or more/);
   assert.throws(() => apply(emptyDeck(), [{ op: "slide.fly" }]), /op 1 \(slide.fly\): unknown op/);
 });
