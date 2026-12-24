@@ -869,7 +869,8 @@ export function createSide(X) {
     } catch (e) { busy.remove(); toast(`Couldn't import it: ${e.message}`, { error: true }); }
   }
   // An Excel or CSV file dropped on the sheet: straight in when the sheet is still empty; else asked, a new tab here or a
-  // sheet of its own. Another file that can be imported (a PowerPoint, say) becomes a render of its own.
+  // sheet of its own. Another file that can be imported (a picture, a PDF, a PowerPoint) becomes a render of its own, and
+  // the sheet stays open (aside).
   const emptyBook = () => G.model.book.sheets.length === 1 && !Object.keys(G.model.sheets[G.model.book.sheets[0].id]?.cells || {}).length;
   const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
   const dropSign = document.createElement("div");
@@ -896,12 +897,20 @@ export function createSide(X) {
     if (files.length > 1) { toast("One file at a time", { error: true }); return; }
     const f = files[0];
     if (!f) return;
-    if (!isSheetFile(f)) { if (canImport(f)) importOwn(f); else toast(/\.(xls|xlsm|xlsb|ods|numbers)$/i.test(f.name) ? "Save it as an Excel workbook (.xlsx) or a CSV first, then drop that" : "Only an Excel file (.xlsx) or a CSV can be imported into a sheet", { error: true, ms: 6000 }); return; }
-    if (G.readOnly) { importOwn(f); return; }
+    if (!isSheetFile(f)) { if (canImport(f)) aside(f); else toast(/\.(xls|xlsm|xlsb|ods|numbers)$/i.test(f.name) ? "Save it as an Excel workbook (.xlsx) or a CSV first, then drop that" : "Only an Excel file (.xlsx) or a CSV can be imported into a sheet", { error: true, ms: 6000 }); return; }
+    if (G.readOnly) { aside(f); return; }
     if (emptyBook()) { importHere(f); return; }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });
-    if (a === true) importHere(f); else if (a === "other") importOwn(f);
+    if (a === true) importHere(f); else if (a === "other") aside(f);
   });
+  // A file the sheet doesn't hold (a picture, a PDF, a Word file), or a sheet of its own: a render of its own, and the
+  // sheet stays open; one line says where it went, with a way there. Nothing is thrown away, nobody is taken off the sheet.
+  const WHAT = { design: "a design", whiteboard: "a whiteboard", doc: "a doc", slides: "a deck", sheet: "a sheet", code: "a code render" };
+  async function aside(f) {
+    const r = await importOwn(f, { stay: true });
+    if (!r?.url) return;
+    toast(`${f.name} is ${WHAT[r.type] || "a render"} of its own now, in your files${r.skipped?.length ? `, without ${r.skipped.length} part${r.skipped.length > 1 ? "s" : ""} it couldn't bring` : ""}`, { ms: 12000, action: { label: "Open", onClick: () => { location.href = r.url; } } });
+  }
   // The rows as they are on this screen: the view's own, or what the filters everyone has leave. null when every row shows
   // in the sheet's order.
   function seenNow() {

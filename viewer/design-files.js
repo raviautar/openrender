@@ -77,8 +77,9 @@ function report(r) {
 
 
 let busy = false;
-// A file to a render of its own, and its page. folder: the one it goes in.
-export async function importFile(file, { folder } = {}) {
+// A file to a render of its own, and its page. folder: the one it goes in. stay: the page stays where it is (a file
+// dropped on a sheet): what was made comes back ({id, url, type, title}), and nothing else is said here.
+export async function importFile(file, { folder, stay = false } = {}) {
   if (!file || busy) return;
   if (!canImport(file)) { toast(`Not imported: ${whyNot(file)}`, { error: true, ms: 6000 }); return; }
   busy = true;
@@ -102,6 +103,7 @@ export async function importFile(file, { folder } = {}) {
     if (res.ok ? r : res.status < 500) forget(key);
     if (!res.ok || !r) throw new Error(r?.error || (res.status === 413 ? "the file is too big" : "something went wrong"));
     note.remove();
+    if (stay) { busy = false; return r; }
     if (r.type === "sheet") try { sessionStorage.setItem(`oa-tidy:${r.id}`, "1"); } catch {}      // the sheet says what's off in the file
     // a deck says what differs from the file itself, in one line over its slides
     if (r.skipped.length && r.type !== "slides") report(r);

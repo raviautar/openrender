@@ -220,3 +220,18 @@ test("a click on the edge of the selected cell picks the cell under the pointer,
     assert.ok(document.querySelector(".menu"), "the menu opens");
   } finally { await p.stop(); }
 });
+
+test("a picture or a Word file dropped on a sheet becomes a render of its own, the sheet stays open, and one line says where it went", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["kept"]] }]);
+  try {
+    const before = globalThis.location.href;
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    const file = new File([png], "photo.png", { type: "image/png" });
+    for (const fn of document._listeners.get("drop") || []) fn({ dataTransfer: { types: ["Files"], files: [file], items: [] }, preventDefault() {}, stopPropagation() {} });
+    await until(() => [...document.querySelectorAll(".toast")].some((t) => /photo\.png is a design of its own now/.test(t.textContent)));
+    assert.equal(globalThis.location.href, before, "still on the sheet");
+    const t = [...document.querySelectorAll(".toast")].find((x) => /photo\.png/.test(x.textContent));
+    assert.ok(t.querySelector("button"), "a way there: Open");
+    assert.equal(X().G.model.sheets.s1.cells.A1.v, "kept");
+  } finally { await p.stop(); }
+});
