@@ -28,7 +28,9 @@ export async function storeMedia(id, file, { sound = false } = {}) {
   if (!type) throw new Error(`${name} isn't a ${sound ? "sound" : "picture, video or sound"} OpenRender can use`);
   const buf = await file.arrayBuffer(), blob = new Blob([buf], { type: MIME[type] });
   let info;
-  try { info = pic ? await seen("img", blob, "onload") : await seen("video", blob, "onloadedmetadata"); } catch { throw new Error(`This browser can't read ${name}. ${pic ? "Save it again as PNG or JPEG" : sound ? "Save it as MP3, M4A or WAV" : "Save it as MP4 with H.264"}`); }
+  // (a sound dropped on the animation, not picked with Add > Sound, is a sound all the same: its advice is a sound's)
+  const heard = sound || /^(m4a|mp3|wav|ogg|flac|aac)$/.test(type);
+  try { info = pic ? await seen("img", blob, "onload") : await seen("video", blob, "onloadedmetadata"); } catch { throw new Error(`This browser can't read ${name}. ${pic ? "Save it again as PNG or JPEG" : heard ? "Save it as MP3, M4A or WAV" : "Save it as MP4 with H.264"}`); }
   const hash = crypto.subtle ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", buf))].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("") : `file-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const src = `assets/${hash}.${type}`, res = await fetch(`/api/artifacts/${encodeURIComponent(id)}/files/${src}`, { method: "PUT", body: buf, headers: { "content-type": "application/octet-stream" } });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `couldn't save it (${res.status})`);

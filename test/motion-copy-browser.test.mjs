@@ -161,3 +161,24 @@ test("an animation's bar at 320 wide has every button in sight", { skip, timeout
     } finally { await J.b.send("Emulation.clearDeviceMetricsOverride", {}, J.S); }
   });
 });
+
+// A sound the browser can't read, dropped on the animation: the line says to save it as a sound (MP3, M4A or WAV), not
+// "as MP4 with H.264", a video's advice.
+test("a dropped sound the browser can't read is told a sound's advice", { skip, timeout: 90000 }, async () => {
+  const dir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), "or-motion-sound-")));      // (Chrome reads the dropped file by this path)
+  try {
+    const file = path.join(dir, "broken-hum.wav");
+    fs.writeFileSync(file, Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(4, 255), Buffer.from("WAVE"), Buffer.alloc(2000, 7)]));
+    await journey(async (J) => {
+      const a = await J.call("/api/artifacts", { type: "motion", title: "Sound motion" });
+      await J.call(`/api/artifacts/${a.id}/motion`, { motion: MOTION }, "PUT");
+      await J.open(a.url);
+      await J.until(`!!document.querySelector(".mo-paper")`, "the animation is shown");
+      const at = await J.run(`(() => { const r = document.querySelector(".mo-paper").getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+      const data = { items: [], files: [file], dragOperationsMask: 1 };
+      for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x: at[0], y: at[1], data }, J.S);
+      await J.toast(/can't read “broken-hum\.wav”\. Save it as MP3, M4A or WAV/, "a sound's advice", 30000);
+      await J.run(`document.querySelectorAll(".toast").forEach((t) => t.remove()), 1`);
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
