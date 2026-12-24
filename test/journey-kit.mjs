@@ -249,6 +249,14 @@ async function walk(fn, { width = 1440, height = 900 } = {}) {
         if (!(await run(`location.pathname`)).endsWith(url.split("/").pop())) await open(url);
         try { await menu(...p); } catch (e) { if (!/it is on the page/.test(e.message)) throw e; await closeMenus(); continue; }
         await wait(250);
+        // Turn into makes the new render first (a dashboard's is read off its page, about a second) and then goes there:
+        // the next row waits for that, or its menu is opened on a page that is leaving
+        if (p[0] === "Turn into" && p.length === 2 && !/^Ask/.test(p[1])) {
+          for (const end = Date.now() + 15000; Date.now() < end; await wait(150)) {
+            const at = await run(`location.pathname`).catch(() => null);
+            if (at && !at.endsWith(url.split("/").pop())) break;
+          }
+        }
         await closeMenus(); await key("Escape");
         if (!(await run(`location.pathname`)).endsWith(url.split("/").pop()) || !(await run(`!!document.querySelector("#more-btn")?.getClientRects().length`))) await open(url);
       }
