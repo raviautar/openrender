@@ -35,7 +35,7 @@ export function createAsker(ms = 120) {
       const { signal } = ctl;
       const get = async () => {
         try {
-          const res = await fetch(`/api/search?${new URLSearchParams({ q, limit, ...filters })}`, { signal });
+          const res = await fetch(`/api/search?${new URLSearchParams({ q, limit, tz: new Date().getTimezoneOffset(), ...filters })}`, { signal });   // tz: the hosted site's days are UTC's, "yesterday" is this clock's
           return res.ok ? await res.json() : { failed: true, results: [] };
         } catch { return { failed: true, results: [] }; }
       };

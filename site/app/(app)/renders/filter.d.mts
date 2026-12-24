@@ -20,6 +20,7 @@ export function toggleType(types: string[], type: string): string[];
 export function typesOn(choice: Choice, kinds: string[]): string[];
 export function filtersOn(choice: Choice, kinds: string[]): number;
 export function inWords(choice: Choice, kinds: string[]): string;
+export function dayWord(iso: string, now?: number): string | null;
 export function filterRenders<T extends Item>(items: T[], opts: { choice: Choice; q?: string; inside?: { has(id: string): boolean } | null; now?: number }): T[];
 export function titled(r: { title?: string }): boolean;
 export function sortRenders<T extends Item>(items: T[], sort: Sort): T[];
