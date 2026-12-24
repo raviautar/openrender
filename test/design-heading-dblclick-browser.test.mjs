@@ -1,0 +1,69 @@
+// A double-click on a design's heading opens its words with the word under the pointer picked, as anywhere else; End,
+// Home and the arrows put the caret in the heading, and typing never leaves it for the next paragraph. Keys typed at
+// machine speed while the words open are all kept (viewer/edit.js, inspect.js editAt, dc-shim.js edit and typeKeys).
+// Needs Chrome (skipped without it), OPENRENDER_TEST_BROWSER=0 skips it too.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { startServer } from "./helpers.mjs";
+import { findBrowser, launchArgs } from "../lib/thumbs.mjs";
+import { openCdp } from "../lib/cdp.mjs";
+
+const chrome = findBrowser();
+const skip = process.env.OPENRENDER_TEST_BROWSER === "0" ? "OPENRENDER_TEST_BROWSER=0" : !chrome ? "no Chrome here" : false;
+const CODES = { End: 35, Home: 36, ArrowRight: 39, ArrowLeft: 37, Escape: 27 };
+
+test("a double-click on a heading picks the word; End and the arrows stay in it; keys at machine speed are kept", { skip, timeout: 180000 }, async () => {
+  const s = await startServer({ watch: false, browser: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-heading-"));
+  const b = openCdp(chrome, launchArgs(["--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", `--user-data-dir=${dir}`]));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const call = async (p, body) => (await fetch(s.url + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
+  const html = `<!doctype html><html><head><script src="./support.js"></script></head><body style="margin:0;font:16px sans-serif"><main style="padding:40px"><h1 style="margin:0 0 12px;font-size:40px">Fresh bread</h1><p>Baked every morning.</p></main></body></html>`;
+  try {
+    const { sessionId: S } = await b.page(1280, 800);
+    const run = async (e) => (await b.send("Runtime.evaluate", { expression: e, returnByValue: true, awaitPromise: true }, S)).result?.value;
+    const key = async (k) => {
+      if (CODES[k]) { for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: CODES[k] }, S); return; }
+      const code = `Key${k.toUpperCase()}`, vk = k.toUpperCase().charCodeAt(0);
+      await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, text: k, windowsVirtualKeyCode: vk }, S);
+      await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk }, S);
+    };
+    const cases = [
+      ["typed at once", "XY", 0, "XY bread"],
+      ["typed 90 ms apart", "XY", 90, "XY bread"],
+      ["End, then typed", ["End", ..."XY"], 0, "Fresh breadXY"],
+      ["Right, then typed", ["ArrowRight", ..."XY"], 0, "FreshXY bread"],
+      ["Left, then typed", ["ArrowLeft", ..."XY"], 0, "XYFresh bread"],
+      ["Home, then typed", ["Home", ..."XY"], 0, "XYFresh bread"],
+      ["End a moment later, then typed", ["End", ..."XY"], -1, "Fresh breadXY"],
+    ];
+    for (const [label, keys, delay, want] of cases) {
+      const d = await call("/api/artifacts", { type: "design", title: "Heading" });
+      await call(`/api/artifacts/${d.id}/canvas/ops`, { ops: [{ op: "board.add", file: "home.dc.html", entry: { x: 0, y: 0, w: 600, h: 400, title: "Home" }, html }] });
+      await b.load(S, `${s.url}${d.url}`, { settle: 1000 });
+      await run(`localStorage.setItem("oa-asked-agent:${d.id}", "1")`);
+      await run(`window.openRender.centerOn(300, 200, 1)`);
+      await wait(1200);
+      const r = await run(`(() => { const r = document.querySelector('.board[data-file="home.dc.html"]').getBoundingClientRect(); return [r.left, r.top]; })()`);
+      const [x, y] = [r[0] + 40 + 60, r[1] + 40 + 24];       // on "Fresh"
+      await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none" }, S);
+      for (const c of [1, 2]) { await b.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: c }, S); await b.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: c }, S); }
+      if (delay === -1) await wait(800);
+      for (const k of keys) { await key(k); if (delay > 0) await wait(delay); }
+      await wait(600);
+      await key("Escape"); await wait(200); await key("Escape");
+      let text = "", h1, p;
+      for (let i = 0; i < 40; i++) {
+        text = await (await fetch(`${s.url}/a/${d.id}/files/project/home.dc.html`)).text();
+        [h1, p] = [(text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1], (text.match(/<p>([\s\S]*?)<\/p>/) || [])[1]];
+        if (h1 === want) break;
+        await wait(150);
+      }
+      assert.equal(h1, want, `${label}: the heading`);
+      assert.equal(p, "Baked every morning.", `${label}: the paragraph after it is untouched`);
+    }
+  } finally { b.close(); await s.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+});

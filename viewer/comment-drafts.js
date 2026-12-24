@@ -4,11 +4,17 @@
 // draftStore(artifactId) -> {get(key), set(key, value), map(prefix)}
 //   set(key, null) or an empty text removes it; map(prefix) is a Map-like view (get, has, set, delete) of one kind.
 // keepTyping(box, drafts, key): a text box gets back what was typed in it before, and keeps what is typed from now on.
+// leftOver(now, sent): what a box holds beyond the words that were just sent from it (typed while they were on their way).
 
 export function keepTyping(box, drafts, key) {
   if (!box || !key) return;
   if (drafts.has(key)) { box.value = drafts.get(key); box.setSelectionRange?.(box.value.length, box.value.length); }
   box.addEventListener("input", () => drafts.set(key, box.value));
+}
+
+export function leftOver(now, sent) {
+  const v = String(now ?? "").trimStart();
+  return v.startsWith(sent) ? v.slice(sent.length).replace(/^\s+/, "") : v.trim() === sent ? "" : String(now ?? "");
 }
 
 export function draftStore(artifactId) {

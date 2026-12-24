@@ -465,7 +465,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   (sign.isConnected ? sign : document.querySelector(".topbar .spacer"))?.after(chip);
   chip.addEventListener("click", () => { placed = false; seenFor = null; render(); card.querySelector("[data-al]")?.focus({ preventScroll: true }); });
   const takenTo = () => /[?&]find=/.test(location.search) || /^#(?!page-|tab=|chat$)./.test(location.hash);
-  let placed = takenTo();
+  // A phone's doc or sheet: the card would lie over the words or cells being read or typed, so it waits there too.
+  const reading = () => (A.type === "doc" || A.type === "sheet") && !!globalThis.matchMedia?.("(max-width: 640px)").matches;
+  let placed = takenTo() || reading();
   globalThis.addEventListener?.("hashchange", () => { if (takenTo() && !card.hidden) { placed = true; render(); } });
   // Seen (SEEN_MS on the screen, the page in view): it goes at the next touch, key or scroll elsewhere, or AWAY_MS on.
   let seenFor = null, seenAt = 0, seenTimer = null;
@@ -733,6 +735,11 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
   vv?.addEventListener("resize", () => card.classList.toggle("al-kb", innerWidth <= 640 && keyboardUp()));
 
   load();
+  // A page in the background has its timers held back by the browser: what it says is drawn again as it comes back,
+  // so "is writing" never outlasts the agent there either.
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") render(); });
+  globalThis.addEventListener?.("pageshow", () => render());
+  globalThis.addEventListener?.("focus", () => render());
   // An earlier version was restored: the agents' changes on the card were made to what isn't there any more, so the card
   // and its Undo go (their versions stay in the history).
   function restored() { L.dismiss(); render(); }
