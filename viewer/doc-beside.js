@@ -12,6 +12,7 @@ import { diffBlocks } from "./doc-edits.js";
 import { pairBlocks, markWords, counted } from "./doc-compare.js";
 import { isArt } from "./doc-art.js";
 import { icon, esc } from "./ui.js";
+import { K } from "./keys.js";
 
 const enc = encodeURIComponent;
 const textOf = (b) => (Array.isArray(b.inl) && TEXT_TYPES.includes(b.type) && !isArt(b) ? readText(b.inl) : null);
@@ -162,7 +163,9 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     } else return;
     // The keys work on this doc again: ⌘Z takes it back, as the toast's Undo does.
     E.root.focus({ preventScroll: true });
-    toast(o.op === "del" ? "Taken out of this doc" : "Put into this doc", { action: { label: "Undo", onClick: () => E.undo() } });
+    // (Its Undo takes back only this, not words typed since: doc-editor.js undoOnly.)
+    const back = E.undoOnly();
+    toast(o.op === "del" ? "Taken out of this doc" : "Put into this doc", { action: { label: "Undo", onClick: () => { if (!back()) toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
     draw();
   }
 

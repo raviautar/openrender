@@ -112,7 +112,7 @@ const SYSTEM = [["General", [...ALWAYS, FULL, ["commit", "Keep a value typed in"
 const DOC_OUTLINE = ["Tabs and outline", [["moveTab", "Along the tabs or the headings", "↑", "↓", "Home", "End"], ["openTab", "Open the tab, or go to the heading", "↵"], ["renameTab", "Rename the tab", "F2"], ["tabMenu", "The tab’s menu", "⇧F10"], ["deleteTab", "Delete the tab", "⌫"]]];
 const HIDE_COMMENTS = ["hideComments", "Hide or show comments", "⇧⌥⌘M"];
 const DOC = [
-  ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"],
+  ["General", [["help", "Keyboard shortcuts", "⌘/", "?"], ["undo", "Undo", "⌘Z"], ["redo", "Redo", "⇧⌘Z", "⌘Y"], ["all", "Select all", "⌘A"], ["find", "Find", "⌘F"], ["replace", "Find and replace", "⇧⌘H"],
     ["search", "Search every render", "⇧⌘K"], ["area", "Out of the text to the next area; in a table or on a chart, its menu first", "F6", "⌘F6"], ["areaBack", "Area before", "⇧F6", "⇧⌘F6"],
     ["bar", "To the toolbar, and back", "⌥F10"],
     ["close", "Close a menu, a card or a comment", "Esc"], FULL, ["toolbar", "Show or hide the bottom toolbar", "⌥⌘."]]],

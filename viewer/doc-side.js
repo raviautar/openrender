@@ -5,6 +5,7 @@
 //       onPanel(which), showVersion}
 
 import { icon, esc, toast, say, openMenu, menuOpen, relTime, confirmDialog, promptDialog, glide, touchOnly } from "./ui.js";
+import { K } from "./keys.js";
 import { pairBlocks, markWords, counted, saidOf } from "./doc-compare.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf, sameName, PLAIN } from "./threads.js";
 import { parseDoc, plainOf, plainRuns, readText, hashText, TEXT_TYPES } from "./doc-md.js";
@@ -1554,6 +1555,8 @@ export function initDocSide(ctx) {
     return [
       one("docx", "Word (.docx)"), one("pdf", "PDF", !!info.export), one("md", "Markdown (.md)"), one("html", "HTML"), one("txt", "Plain text"),
       "-", { label: ctx.tabs().length > 1 ? "Paper, every tab…" : "Paper…", onSelect: () => openExport(info) },
+      // (The browser's own print of the tab on screen, as ⌘P does: the page's print styles leave the bars out.)
+      { label: "Print…", hint: K("⌘P"), onSelect: () => setTimeout(() => window.print(), 50) },
     ];
   }
   async function openExport(info) {

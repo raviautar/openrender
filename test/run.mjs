@@ -28,7 +28,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 // with the browsers it started counted: test/run-lanes.test.mjs checks that one that starts its own is here.)
 export const ONE_AT_A_TIME = [
   "code-empty-browser.test.mjs",
-  "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs",
+  "versions-compare-browser.test.mjs", "versions-bar-browser.test.mjs", "doc-by-hand-browser.test.mjs",
   "comment-reply-at-once-browser.test.mjs",
   "design-heading-dblclick-browser.test.mjs",
   "render-links-browser.test.mjs",
