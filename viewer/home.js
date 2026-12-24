@@ -1213,7 +1213,15 @@ function openSearch() {
   $("#search").focus();
 }
 
+// The words searched are in the address (?q=), so a reload, or the link sent on, shows the same search.
+function keepQuery(q) {
+  const u = new URL(location.href);
+  if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
+  if (u.href !== location.href) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+}
+
 function closeSearch() {
+  keepQuery("");
   S.query = "";
   S.found = null;
   asker.stop();
@@ -1260,7 +1268,9 @@ function swapDarkPictures() {
 function bind() {
   $("#btn-search").addEventListener("click", openSearch);
   $("#side-search").addEventListener("click", openSearch);
-  $("#search").addEventListener("input", (e) => { S.query = e.target.value; S.found = null; renderResults(); look(); });
+  $("#search").addEventListener("input", (e) => { S.query = e.target.value; S.found = null; keepQuery(S.query.trim() ? S.query : ""); renderResults(); look(); });
+  const asked = TRASH ? null : new URLSearchParams(location.search).get("q");
+  if (asked) setTimeout(() => { openSearch(); $("#search").value = asked; S.query = asked; S.found = null; renderResults(); look(); });      // (once the page's code has all loaded)
   $("#search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeSearch(); $("#btn-search").focus(); } });
   $("#search").addEventListener("blur", () => { if (!S.query) closeSearch(); });
 
