@@ -144,6 +144,10 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 .by-keys #stage[data-ring]:focus-visible::after {
   content: ""; position: absolute; inset: 0; z-index: 30; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none;
 }
+/* The links between artboards (link-arrows.js): thin, over the artboards, under the bars, never in the way of a click. */
+.link-arrows { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 6; }
+.link-arrows path { fill: none; stroke: var(--accent); stroke-width: 1.5; }
+.link-arrows marker path, .link-arrows circle { fill: var(--accent); stroke: none; }
 #stage.hand { cursor: grab; }
 #stage.panning { cursor: grabbing; }
 #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }

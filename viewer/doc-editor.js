@@ -10,7 +10,7 @@
 // decorations: marks over words and inserted words that are not part of the model (doc-side.js makes them).
 
 import {
-  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES,
+  parseDoc, serializeDoc, parseInline, serializeInline, plainRuns, bareUrl, urlHref, plainOf, normRuns, ATOM, TEXT_TYPES, LIST_TYPES, sumRow, sumCols,
   headings, tocOf, readText, prettyDate, cssColor, cssFont, COLORS, HIGHLIGHTS, escHtml, blockKey, docHtml, wordCount, picHtml, pushRun, notesIn, noteNumbers, calloutName, looksLikeMarkdown, plainBlocks, scriptText,
 } from "./doc-md.js";
 import { sliceRuns, spliceRuns, textOver, marksAt, hasMark, markRuns, concatRuns, mapOffset } from "./doc-edits.js";
@@ -315,10 +315,13 @@ export function createEditor(root, opts = {}) {
         // A column of amounts (every cell under the header a number, with a unit or a % at most) lines up on the right.
         const NUM = /^[-+−(]?[€$£¥]?\s?\d[\d.,\s]*\s?(%|€|\$|£|euros?|eur|usd|dollars?|pounds?|gbp|k|m|bn|x)?\)?$/i;
         const numCols = Array.from({ length: n }, (_, ci) => { const body = b.rows.slice(b.header === false ? 0 : 1).map((r) => plainRuns(r[ci] || []).trim()).filter(Boolean); return body.length > 0 && body.every((t) => NUM.test(t)); });
-        const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ""}>${Array.from({ length: n }, (_, ci) => {
-          const head = ri === 0 && b.header !== false;
-          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : numCols[ci] ? ' class="num"' : "";
-          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell" contenteditable="${!E.readOnly}"${E.readOnly ? "" : ' role="textbox" aria-multiline="true"'} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
+        // A total row (the table's menu): its added-up cells follow the cells above them, and aren't typed in.
+        if (b.total) sumRow(b);
+        const sums = new Set(sumCols(b)), totalAt = b.total && b.rows.length > 1 ? b.rows.length - 1 : -1;
+        const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}${ri === totalAt ? " total" : ""}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ri === totalAt ? ' class="total"' : ""}>${Array.from({ length: n }, (_, ci) => {
+          const head = ri === 0 && b.header !== false, sum = ri === totalAt && sums.has(ci), edit = !E.readOnly && !sum;
+          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : numCols[ci] || sum ? ' class="num"' : "";
+          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell${sum ? " sum" : ""}" contenteditable="${edit}"${edit ? ' role="textbox" aria-multiline="true"' : ""}${sum ? ' title="The total of the column: it follows its cells"' : ""} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
         }).join("")}</tr>`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}">${colsHtml(b, n)}<tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
@@ -751,17 +754,21 @@ export function createEditor(root, opts = {}) {
     if (sel.a.cell) {
       // Return in a cell goes to the cell below (a new row at the end). Return again in that new row, still empty,
       // leaves the table: the row goes and the caret goes to the line under it (a new one when the table ends the doc).
-      const [r, c] = sel.a.cell;
-      if (E.addedRow?.bid === b.id && E.addedRow.r === r && r === b.rows.length - 1 && b.rows[r].every((x) => !plainRuns(x).length)) {
+      const [r, c] = sel.a.cell, end = rowsEnd(b);
+      if (E.addedRow?.bid === b.id && E.addedRow.r === r && r === end - 1 && b.rows[r].every((x) => !plainRuns(x).length)) {
         E.addedRow = null;
-        b.rows.pop(); dirty(b); draw(b);
+        b.rows.splice(r, 1); dirty(b); draw(b);
         let nx = E.blocks[i + 1];
         if (!nx || !isText(nx)) { nx = { type: "p", inl: [], indent: b.indent || 0, attrs: {} }; replaceBlocks(i + 1, 0, [nx]); reconcile(); }
         caret(nx.id, 0);
         return;
       }
       // (a new row is written from its first cell: the next item starts with its name)
-      if (r + 1 >= b.rows.length) { b.rows.push(b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: r + 1 }; say(`Row added, ${b.rows.length} rows`); caret(b.id, 0, [r + 1, 0]); return; }
+      if (r + 1 >= end) {
+        // (with a total row, the new row goes above it: what is added up stays last)
+        const at = end;
+        b.rows.splice(at, 0, b.rows[0].map(() => [])); dirty(b); draw(b); E.addedRow = { bid: b.id, r: at }; say(`Row added, ${b.rows.length} rows`); caret(b.id, 0, [at, 0]); return;
+      }
       caret(b.id, 0, [r + 1, c]);
       return;
     }
@@ -1356,6 +1363,8 @@ export function createEditor(root, opts = {}) {
       const tx = txOf(el, sel.a.cell);
       b.rows[r][c] = readRuns(tx);
       nameCells(el, b, sel.a.cell);
+      // (a total row follows at once: its added-up cells drawn again, the caret where it is)
+      if (b.total && sumRow(b)) for (const sc of sumCols(b)) { const t = txOf(el, [b.rows.length - 1, sc]); if (t && t !== tx) t.innerHTML = inlineHtml(b.rows[b.rows.length - 1][sc] || []); }
     } else if (b.type === "code") {
       b.text = readRuns(el.querySelector(":scope > .tx")).map((r) => r.text || "").join("");
       if (b.lang === "math") { const v = el.querySelector(":scope > .math-view"); if (v) v.innerHTML = mathView(b); }
@@ -1558,13 +1567,16 @@ export function createEditor(root, opts = {}) {
     changed("shape");
   }
 
+  // Where a table's rows of its own end: before its total row, when it has one.
+  function rowsEnd(b) { return b.total && b.rows.length > 1 ? b.rows.length - 1 : b.rows.length; }
   function tabCell(b, [r, c], back) {
-    const n = b.rows[0].length;
+    const n = b.rows[0].length, end = rowsEnd(b);
     let nr = r, nc = c + (back ? -1 : 1);
     if (nc >= n) { nc = 0; nr++; }
     if (nc < 0) { nc = n - 1; nr--; }
     if (nr < 0) return;
-    if (nr >= b.rows.length) { if (held("add rows or columns")) return; tableAct(b.id, "rowAdd", [r, c]); }
+    // Tab on from the last cell of the rows: a new row, above the total row when there is one.
+    if (!back && nr >= end && (r < end || nr >= b.rows.length)) { if (held("add rows or columns")) return; tableAct(b.id, "rowAdd", [end - 1, n - 1]); nr = end; nc = 0; }
     const el = E.els.get(b.id);
     const cell = txOf(el, [nr, nc]);
     const s = getSelection(), rg = document.createRange();
@@ -1787,7 +1799,18 @@ export function createEditor(root, opts = {}) {
     const sel = getSel() || restoreSel();
     remember(true);
     // Over several lines: all of them become the type, unless every one already is it (then they all go back to text).
-    const list = selectedBlocks().filter(isText);
+    let list = selectedBlocks().filter(isText);
+    // The caret in one item of a list, another kind of list asked for (⇧⌘7, 8, 9 or the buttons): the whole list at
+    // that level changes, as in Google Docs, its deeper items as they were. Taking the list off stays with the item.
+    const one = list.length === 1 && list[0];
+    if (!extra.force && one && LIST_TYPES.includes(one.type) && LIST_TYPES.includes(type) && one.type !== type) {
+      // (the list: the items of its kind at that level, with deeper items of any kind between them)
+      const lvl = one.indent || 0, i = indexOf(one.id), inList = (x) => x && LIST_TYPES.includes(x.type) && ((x.indent || 0) > lvl || ((x.indent || 0) === lvl && x.type === one.type));
+      let a = i, z = i;
+      while (inList(E.blocks[a - 1])) a--;
+      while (inList(E.blocks[z + 1])) z++;
+      list = E.blocks.slice(a, z + 1).filter((x) => (x.indent || 0) === lvl);
+    }
     const off = !extra.force && list.length && list.every((b) => b.type === type);
     for (const b of list) {
       if (off) { if (type !== "p") setBlockType(b, "p"); }
@@ -2298,8 +2321,11 @@ export function createEditor(root, opts = {}) {
     if (b?.type !== "table") return;
     const row = act.startsWith("row"), add = act.endsWith("Add"), size = () => (row ? b.rows.length : b.rows[0].length), noun = row ? "row" : "column";
     if (!add && size() < 2) { opts.onToast?.(`A table keeps one ${noun}`); return; }
-    const [r, c] = cell || [b.rows.length - 1, b.rows[0].length - 1], at = (row ? r : c) + (add ? 1 : 0);
+    const [r, c] = cell || [b.rows.length - 1, b.rows[0].length - 1];
+    // (a row put in after a total row goes above it; a total row taken out is no total row any more)
+    const at = row && add && b.total && b.rows.length > 1 && r >= b.rows.length - 1 ? b.rows.length - 1 : (row ? r : c) + (add ? 1 : 0);
     updateBlock(id, () => {
+      if (row && !add && b.total && r === b.rows.length - 1) b.total = false;
       if (row) b.rows.splice(at, add ? 0 : 1, ...(add ? [b.rows[0].map(() => [])] : []));
       else for (const list of [...b.rows, ...(b.aligns ? [b.aligns] : [])]) list.splice(at, add ? 0 : 1, ...(add ? [list === b.aligns ? "" : []] : []));
     });

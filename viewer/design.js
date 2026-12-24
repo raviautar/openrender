@@ -39,6 +39,7 @@ import { inRows } from "./walk.js";
 import { createDesignSave } from "./design-save.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPlay, playTarget as playTargetOf, playMenuItems, boardNamed, readingOrder } from "./play.js";
+import { initLinkArrows } from "./link-arrows.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), world = $("#world"), labelsEl = $("#labels");
@@ -98,6 +99,7 @@ export function on(name, fn) { (listeners[name] ||= []).push(fn); }
 const fire = (name, ...args) => { for (const fn of listeners[name] || []) { try { fn(...args); } catch (e) { console.error(e); } } };
 
 let E = null;                   // the editor
+let arrows = null;              // the links between artboards, drawn (link-arrows.js)
 let P = null;                   // play mode (play.js)
 let save = null;                // edits on their way (design-save.js)
 
@@ -135,6 +137,7 @@ export async function startDesign(artifact) {
   if (S.openAt) setTimeout(() => { S.openAt = null; }, 8000);      // (the fonts' second look keeps it; later opens don't)
   E = initEdit(api);
   api.inside = initInspect(api, { readOnly: S.readOnly });
+  arrows = initLinkArrows(api, on);
   api.E = E;
   // After the editor's own (inspect.js): the words being typed in an artboard are in the queue by then.
   if (save) bindSaveQueue(save.Q, { before: () => { E.finishTyping(); PL?.finishTyping(); }, draft: () => [...(E.typedOps() || []), ...(PL?.typedOps() || [])] });
@@ -1833,6 +1836,7 @@ function bindUi() {
       // (N inside an artboard is nothing; Page Up and Down go on to the next one from there too.)
       if (e.key.length > 1 || !api.inside?.active) take(() => stepBoard(is.has("nextBoard") ? 1 : -1));
     } else if (is.has("guides")) take(() => { setGuides(!guidesOn()); toast(guidesOn() ? "Layout guides on" : "Layout guides off"); fire("view"); });
+    else if (is.has("links") && arrows) take(() => toast(arrows.toggleAll() ? "Every link between artboards shows" : "Links show for what is picked"));
   });
 }
 

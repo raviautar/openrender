@@ -172,6 +172,22 @@
     return out;
   }
 
+  // The links to other artboards (what Play follows): the link's path, where it points and its box, for the arrows
+  // the canvas draws from a linked button to its screen (link-arrows.js).
+  function boardLinks() {
+    var out = [], as = document.querySelectorAll("a[href]");
+    for (var i = 0; i < as.length && out.length < 200; i++) {
+      var href = as[i].getAttribute("href") || "";
+      if (!/^#play-.|\.dc\.html(?:[?#].*)?$|^#[^#\s]+$/.test(href) || /^#slide-/.test(href)) continue;
+      var r = as[i].getBoundingClientRect(), inner = as[i].querySelectorAll("img, svg, div, span, button");
+      var x0 = r.width ? r.left : Infinity, y0 = r.width ? r.top : Infinity, x1 = r.width ? r.right : -Infinity, y1 = r.width ? r.bottom : -Infinity;
+      for (var j = 0; j < inner.length && j < 20; j++) { var q = inner[j].getBoundingClientRect(); if (q.width && q.height) { x0 = Math.min(x0, q.left); y0 = Math.min(y0, q.top); x1 = Math.max(x1, q.right); y1 = Math.max(y1, q.bottom); } }
+      var path = pathOf(as[i]);
+      if (path && x1 > x0) out.push({ path: path, href: href.slice(0, 400), x: x0 + scrollX, y: y0 + scrollY, w: x1 - x0, h: y1 - y0 });
+    }
+    return out;
+  }
+
   // The colour behind the top of the screen, so the viewer can stand a plain box of it in for the board when it
   // is too small to be worth drawing.
   function background() {
@@ -913,6 +929,7 @@
         }
         case "magic": out = magicList(); break;
         case "links": out = linkRects(); break;
+        case "boardLinks": out = boardLinks(); break;
         case "flip": out = flip(m.items || [], m.ms || 600); break;
         case "pan": PAN.on = !!m.on; out = true; break;
         case "keys": KEYS.on = !!m.on; KEYS.only = m.only || null; out = true; break;
