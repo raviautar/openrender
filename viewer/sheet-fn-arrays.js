@@ -186,7 +186,7 @@ def("PERCENTOF", "data_subset, data_all", "How much of a total a part of it is."
 // ---------- lookups
 
 def("LOOKUP", "lookup_value, lookup_vector, [result_vector]", "Finds a value in a sorted row or column, or the nearest smaller one, and gives what sits beside it.", spread((i) => i === 0, (a, X) => {
-  const key = scalar(a[0], X); if (isErr(key)) return key;
+  const key = scalar(a[0], X); if (firstErr(key, a[1], a[2])) return firstErr(key, a[1], a[2]);
   const t = toArr(a[1], X), [R, C] = shape(a[1], t), across = C > R;
   const i = lookupIn(across ? t[0] : t.map((r) => r[0]), key, 1);
   let out;
@@ -195,7 +195,7 @@ def("LOOKUP", "lookup_value, lookup_vector, [result_vector]", "Finds a value in 
   return i < 0 || (!isRef(a[2]) && i >= out.length) ? E.NA : out[i] ?? null;
 }));
 def("XMATCH", "lookup_value, lookup_array, [match_mode], [search_mode]", "The position of a value in a row or column. Match: 0 exact, -1 or the next smaller, 1 or the next larger, 2 with * and ?.", spread((i) => i === 0, (a, X) => {
-  const key = scalar(a[0], X), mode = int(a[2], X, 0), search = int(a[3], X, 1); if (firstErr(key, mode, search)) return firstErr(key, mode, search);
+  const key = scalar(a[0], X), mode = int(a[2], X, 0), search = int(a[3], X, 1); if (firstErr(key, a[1], mode, search)) return firstErr(key, a[1], mode, search);
   const list = line(a[1], X);
   if (!list || ![-1, 0, 1, 2].includes(mode) || ![1, -1, 2, -2].includes(search) || (mode === 2 && Math.abs(search) === 2)) return E.VALUE;
   const n = list.length, alike = (v) => (key == null ? v == null : v != null && typeof v === typeof key);

@@ -264,8 +264,10 @@ export const cmpOp = (op, k) => (op === "<" ? k < 0 : op === ">" ? k > 0 : op ==
 
 export const size = (v) => (isRef(v) ? `${v.rows}x${v.cols}` : isArr(v) ? `${v.length}x${v[0]?.length || 0}` : "1x1");
 export function ifsCollect(args, X, from) {
-  // pairs of (range, criterion) starting at index from; every range has the first one's size
-  const pairs = [];
+  // pairs of (range, criterion) starting at index from; every range has the first one's size. A range that is an error
+  // itself (its tab or column deleted: =Gone!A:A is #REF!, or its name misspelt: #NAME?) is the answer, never 0.
+  const pairs = [], gone = firstErr(...args.filter((_, i) => i < from || (i - from) % 2 === 0));
+  if (gone) return gone;
   for (let i = from; i + 1 < args.length; i += 2) {
     if (size(args[i]) !== size(args[0])) return E.VALUE;
     const t = toArr(args[i], X);
