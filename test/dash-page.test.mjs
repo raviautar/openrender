@@ -247,11 +247,18 @@ test("words that can't be saved wait on the page, leaving asks first, and they g
   net.fault = (m, u) => (/pencil/.test(u) ? "offline" : null);
   await p.type("#p", "Typed offline."); await sleep(60);
   assert.equal(leave(), true);
+  // ⌘S doesn't say Saved while they wait
+  const saveKey = () => p.fire("keydown", { type: "keydown", key: "s", code: "KeyS", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: false, target: p.doc.body, preventDefault() {}, stopPropagation() {} });
+  saveKey();
+  await until(() => p.toasts().some((t) => /^Not saved yet: your words are still on the page/.test(t)), "⌘S says they aren't saved yet", 8000);
+  assert.ok(!p.toasts().some((t) => /^Saved\./.test(t)), "never Saved");
   await p.poll();
   assert.equal(p.text("#p"), "Typed offline.", "a read meanwhile leaves them");
   net.fault = null;
   await until(async () => /Typed offline\./.test(await d.stored()), "saved by itself", 6000);
   await until(() => !leave(), "nothing left to ask about");
+  saveKey();
+  await until(() => p.toasts().some((t) => /^Saved\. Changes are saved as you make them/.test(t)), "⌘S says Saved once they are");
   // and words the frame holds, not sent yet
   p.fire("message", { source: p.st.frame.el.contentWindow, data: { oa: "dash", t: "typing" } });
   assert.equal(leave(), true);

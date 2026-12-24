@@ -807,6 +807,15 @@ export async function startDash(A, ctx = {}) {
     pencilQ = pencilQ.then(() => putWords(f, edits)).catch((e) => console.error(e)).finally(() => { pencilBusy--; });
     return pencilQ;
   }
+  // ⌘S: changes are saved as they are made, so it says whether they are, words written with the pencil included
+  // (still on their way: it waits for them, 5 s at most).
+  async function saveKey() {
+    if (A.readOnly || document.body.classList.contains("vh-viewing")) return toast("Nothing to save: this can't be changed here");
+    const notYet = () => toast("Not saved yet: your words are still on the page", { error: true, ms: 15000, action: { label: "Try again", onClick: () => S.unsaved && savePencil(S.unsaved.f, []) } });
+    if (S.unsaved) return notYet();
+    if (pencilBusy && !(await pencilSaved())) return S.unsaved ? notYet() : toast("Not saved yet: your words are still on the page, and go by themselves once the server answers", { error: true, ms: 15000 });
+    toast("Saved. Changes are saved as you make them");
+  }
   // Are the words written with the pencil saved? Waits for them, 5 s at most.
   async function pencilSaved() {
     await Promise.race([pencilQ, new Promise((r) => setTimeout(r, 5000))]);
@@ -2033,7 +2042,7 @@ export async function startDash(A, ctx = {}) {
   addEventListener("keydown", (e) => {
     if (pressed("data", e).has("print") && !bare) { e.preventDefault(); print(); }
     // ⌘S: what is made here is saved as it is made; not Chrome's "Save page as", a copy of the app's page
-    else if (pressed("data", e).has("save") && !bare && !e.defaultPrevented) { e.preventDefault(); toast(A.readOnly || document.body.classList.contains("vh-viewing") ? "Nothing to save: this can't be changed here" : "Saved. Changes are saved as you make them"); }
+    else if (pressed("data", e).has("save") && !bare && !e.defaultPrevented) { e.preventDefault(); saveKey(); }
   });
 
   // ---------- the title menu, as for docs: what Claude's has, but no desktop app, browser shortcut or Move to
