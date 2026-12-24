@@ -13,7 +13,7 @@ test("the Trash emptied too early: Undo brings it back; left alone, it goes for 
       await J.click(`document.querySelector("#empty-trash")`, "Empty the Trash");
       await J.until(`/Once the line at the bottom goes, this can't be undone/.test(document.querySelector("dialog[open]")?.textContent || "")`, "it asks first, and says how long Undo lasts");
       await J.click(`[...document.querySelectorAll("dialog[open] button")].find((b) => /^Empty trash$/.test(b.textContent.trim()))`, "the question's Empty trash button");
-      await J.toast(/Emptying the Trash: “Bakery opening plan”…/, "a line says so, with Undo");
+      await J.toast(/Emptying the Trash: “Bakery opening plan” in a few seconds\. Leaving this page deletes it at once\./, "a line says so, with Undo");
     };
     await J.open("/trash");
     await J.until(`!!document.querySelector('[data-id="${trashId}"]')`, "the Trash shows it");

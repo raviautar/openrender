@@ -415,7 +415,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const loadStore = async () => (storeMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href));
   const loadComments = async () => (commentsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "comments.mjs")).href));
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
-  const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot });
+  const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot, picture: !!offersExport });
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
 
@@ -986,9 +986,43 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   // What it can miss: a word typed without the accent it has inside a render (cafe for café; titles are fine), words a
   // raw file holds in pieces (half of one in bold), a formula's result that is text, files in the bucket, and, for
   // words that very many renders hold, renders past the newest SEARCH_ROWS: unread says how many those are.
-  async function search(supabase, q, { types = null, limit = 50, user = null } = {}) {
-    const { wordsOf, fold, passagesOf, commentPassages, searchPassages } = await loadSearch();
+  // A day in the words ("what did I do on tuesday", "yesterday", "last week"), as on the laptop (lib/search.mjs dayIn):
+  // the renders made, changed or opened then, the last first, then any that has the words themselves ("Tuesday
+  // stand-up"); with other words ("rye on tuesday"), those words in what was touched then, or anywhere when nothing then
+  // has them (the day's word was just a word). offset: the person's clock (the browser's getTimezoneOffset), since this
+  // server's days are UTC's. The days a render was opened (activity.days) are kept as UTC days, so an open within
+  // those hours of midnight may count for the day next to it.
+  async function search(supabase, q, { types = null, limit = 50, user = null, offset = null } = {}) {
+    const { wordsOf, dayIn } = await loadSearch();
     q = String(q ?? "").slice(0, 200).replace(/\s+/g, " ").trim();
+    if (!wordsOf(q).length) return { q, total: 0, results: [] };
+    const day = dayIn(q, Date.now(), offset ?? 0);
+    if (!day) return searchWords(supabase, q, { types, limit, user, near: true });
+    let query = supabase.from("renders").select("id, kind, title, pinned, created_at, updated_at, opened_at, days:activity->days").is("deleted_at", null);
+    if (types?.length) query = query.in("kind", types);
+    const { data, error } = await query.order("updated_at", { ascending: false });
+    if (error) throw new HostError(502, error.message);
+    const on = (t) => { const x = Date.parse(t || ""); return x >= day.from && x < day.to; };
+    const touched = data.filter((r) => on(r.updated_at) || on(r.created_at) || on(r.opened_at) || day.keys.some((k) => r.days?.[k]));
+    if (wordsOf(day.rest).length) {
+      const within = await searchWords(supabase, day.rest, { types, limit, user, only: new Set(touched.map((r) => r.id)) });
+      if (within.total) return { ...within, q, day: day.said };
+      const anywhere = await searchWords(supabase, q, { types, limit, user });
+      return anywhere.total ? anywhere : { ...within, q, day: day.said };
+    }
+    const words = await searchWords(supabase, q, { types, limit, user });
+    const had = new Set(touched.map((r) => r.id));
+    const both = [
+      ...touched.map((r) => ({ id: r.id, type: r.kind, title: r.title || "", updatedAt: r.updated_at, openedAt: r.opened_at ?? null, pinned: !!r.pinned, url: `/a/${encodeURIComponent(r.id)}`, titleMarks: [], hits: [], more: 0, day: day.said })),
+      ...words.results.filter((x) => !had.has(x.id)),
+    ];
+    return { q, total: touched.length + words.results.filter((x) => !had.has(x.id)).length, ...(words.unread ? { unread: words.unread } : {}), day: day.said, results: both.slice(0, Math.max(1, limit)) };
+  }
+
+  // only: the ids it may find (a day's renders). near: when nothing has the words as typed, names a slip away
+  // ("sordough", "croisant", "loaves" for "loaf"), each said as near, as on the laptop.
+  async function searchWords(supabase, q, { types = null, limit = 50, user = null, only = null, near = false } = {}) {
+    const { wordsOf, fold, passagesOf, commentPassages, searchPassages, nearName } = await loadSearch();
     const want = wordsOf(q);
     if (!want.length) return { q, total: 0, results: [] };
     const typed = q.split(" ");
@@ -998,8 +1032,9 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const query = supabase.from("renders").select(cols).is("deleted_at", null);
       return types?.length ? query.in("kind", types) : query;
     };
-    const { data: rows, error } = await live("id, rev, kind, title, pinned, updated_at, opened_at").order("updated_at", { ascending: false });
+    const { data: all, error } = await live("id, rev, kind, title, pinned, updated_at, opened_at").order("updated_at", { ascending: false });
     if (error) throw new HostError(502, error.message);
+    const rows = only ? all.filter((r) => only.has(r.id)) : all;
 
     // What each render must hold inside: the words that aren't in its title or type. A sheet shows its numbers as
     // formats and formulas make them, so a number is never looked for in its raw cells.
@@ -1070,6 +1105,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       const hit = searchPassages(as(r), known.get(r.id) || [], q);
       if (hit) found.push({ r, hit });
     }
+    if (!found.length && near) for (const r of rows) if (nearName(r.title || "", want)) found.push({ r, hit: { rank: 0, near: true, titleMarks: [], hits: [], more: 0 } });
     found.sort((a, b) => b.hit.rank - a.hit.rank);          // rows are newest first, and sort keeps that
     return {
       q, total: found.length,
@@ -1734,7 +1770,8 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
         let types;
         try { types = (await loadSearch()).typesOf(u.searchParams.get("type")); } catch (e) { return jsonOut(400, { error: e.message }); }
         const limit = Math.min(200, Number(u.searchParams.get("limit")) || 50);
-        return jsonOut(200, await search(supabase, u.searchParams.get("q"), { types, limit, user }));
+        const tz = u.searchParams.get("tz"), offset = tz != null && /^-?\d{1,4}$/.test(tz) && Math.abs(+tz) <= 900 ? +tz : null;
+        return jsonOut(200, await search(supabase, u.searchParams.get("q"), { types, limit, user, offset }));
       }
       if (/^\/api\/folders(\/|$)/.test(p)) return jsonOut(404, { error: NO_FOLDERS });
       if (p === "/api/defaults") {

@@ -153,3 +153,15 @@ dialog.al-dialog .al-v p { margin: 0; color: var(--ink-2); overflow-wrap: anywhe
 body.is-motion .al-card { bottom: calc(clamp(150px, 32vh, 300px) + 44px + 12px); }
 body.is-motion.mo-filled .al-card { bottom: 60px; }
 @media (max-width: 640px) { body.is-motion .al-card { bottom: calc(136px + 56px + 10px + env(safe-area-inset-bottom)); } }
+
+/* A code render's change: its changed lines, each with a line around it (agent-live.js codeLines) */
+dialog.al-dialog .al-code-diff { margin: 6px 0 0; max-height: 260px; overflow: auto; border: 1px solid var(--line, #e5e5e5); border-radius: 8px; font: 12px/1.5 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
+dialog.al-dialog .al-cl { display: flex; gap: 6px; padding: 0 8px; white-space: pre; }
+dialog.al-dialog .al-cl .n { flex: none; width: 3ch; text-align: right; color: var(--ink-3, #999); }
+dialog.al-dialog .al-cl .op { flex: none; width: 1ch; }
+dialog.al-dialog .al-cl code { font: inherit; white-space: pre; background: none; padding: 0; border: 0; }
+dialog.al-dialog .al-hunk { display: flex; align-items: center; justify-content: space-between; padding: 3px 8px; font: 500 12px/1.4 system-ui, sans-serif; color: var(--ink-2, #555); background: var(--surface-2, #f6f6f6); }
+dialog.al-dialog .al-hunk:not(:first-child) { border-top: 1px solid var(--line, #e5e5e5); }
+dialog.al-dialog .al-cl.add { background: color-mix(in srgb, #1a7f37 12%, transparent); }
+dialog.al-dialog .al-cl.del { background: color-mix(in srgb, #cf222e 12%, transparent); }
+dialog.al-dialog .al-cl.gap { color: var(--ink-3, #999); justify-content: center; }

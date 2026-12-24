@@ -182,6 +182,10 @@ test("who may ask: only this server's own page, at this computer's own address",
     assert.equal((await s.rt(id, "GET", "", undefined, h)).status, 403);
   }
   assert.equal((await s.rt(id, "OPTIONS", "/claude")).headers.get("access-control-allow-origin"), null);
+  // The page's own GET of its connectors carries no Origin; the browser's sec-fetch-site says it is the same page.
+  const own = await fetch(`${s.url}/api/artifacts/${id}/runtime/servers?hash=h1`, { headers: { "sec-fetch-site": "same-origin" } });
+  assert.notEqual(own.status, 403, await own.text());
+  for (const site of ["cross-site", "same-site"]) assert.equal((await fetch(`${s.url}/api/artifacts/${id}/runtime/servers?hash=h1`, { headers: { "sec-fetch-site": site } })).status, 403, site);
 });
 
 test("a yes is for one question: one use, one render, one code, not for ever", async (t) => {

@@ -3,10 +3,12 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-// A render's page with its own title and the tab icon of its kind (lib/page-head.mjs), from its row: so the tab says what
-// it is before its scripts run. Only for a row read as its owner's; the site sends nothing of a render to anybody else,
-// so there is no picture or text in it for a link's preview.
-export function openPageHead({ repoRoot }) {
+// A render's page with its own title, the tab icon of its kind and its picture (lib/page-head.mjs), from its row: so the
+// tab and a link to it say what it is before its scripts run. Only for a row read as its owner's, and the picture's
+// address answers only them too; the site sends nothing of a render to anybody else, so a link's preview made by
+// somebody signed out (a chat's server) gets none of it. No words from inside it. picture: the site has a browser to
+// take it.
+export function openPageHead({ repoRoot, picture = false }) {
   let mod = null, app = null;
   return async function titled(r, row, url) {
     if (r.status !== 200 || !r.body?.length || typeof row?.title !== "string") return r;
@@ -15,7 +17,7 @@ export function openPageHead({ repoRoot }) {
       app ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "app-manifest.mjs")).href);
       const at = new URL(url, "http://localhost");
       // Installable as an app of its own, in its own window, as on a computer (appManifest below answers its manifest).
-      const body = Buffer.from(mod.pageHead(r.body.toString("utf8"), { type: row.kind, title: row.title, words: [], url: `${at.origin}/a/${encodeURIComponent(row.id)}`, picture: null, app: { manifest: app.manifestUrl(row.id), icon: app.appIcon(row.kind) } }));
+      const body = Buffer.from(mod.pageHead(r.body.toString("utf8"), { type: row.kind, title: row.title, words: [], url: `${at.origin}/a/${encodeURIComponent(row.id)}`, picture: picture ? `${at.origin}/a/${encodeURIComponent(row.id)}/picture.jpg` : null, app: { manifest: app.manifestUrl(row.id), icon: app.appIcon(row.kind) } }));
       const headers = { ...r.headers, "content-length": body.length };
       delete headers.etag;
       return { ...r, headers, body };

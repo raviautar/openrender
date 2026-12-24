@@ -23,6 +23,8 @@ import { start, publicBase, DEFAULT_PORT, defaultDataDir, dataFolders, othersLin
 import { makeTools, ToolError } from "./tools.mjs";
 import { downloaded } from "./file-tools.mjs";
 import { askerOf } from "../lib/asker.mjs";
+import { newerOnDisk, newerLine } from "../lib/newer.mjs";
+import { fileURLToPath } from "node:url";
 
 // Nothing but protocol on stdout, whatever a library might print.
 console.log = console.info = console.debug = (...a) => console.error(...a);
@@ -48,6 +50,9 @@ const wanted = new URL(process.env.OPENRENDER_URL || `http://127.0.0.1:${Number(
 const named = !!(process.env.OPENRENDER_URL || "").trim();
 // What the user should know about where renders are, said once with the next tool answer (and in the log).
 let notice = null;
+// A higher OpenRender already on this computer (lib/newer.mjs): said once, with the first tool answer.
+let newer = null;
+try { newer = newerLine(newerOnDisk(fileURLToPath(new URL("..", import.meta.url)))) || null; } catch {}
 const local = ["127.0.0.1", "localhost", "[::1]"].includes(wanted.hostname);
 // A server that asks for an access token (OPENRENDER_ACCESS_TOKEN, lib/gate.mjs) gets it with every request.
 const TOKEN = (process.env.OPENRENDER_ACCESS_TOKEN || "").trim();
@@ -289,6 +294,7 @@ async function handle(msg) {
         const content = await tools.run(name, params.arguments ?? {});
         // Where renders are, when there's something to know about it: once, for the agent to pass on.
         if (notice) { content.push({ type: "text", text: `For the user: ${notice}` }); notice = null; }
+        if (newer) { content.push({ type: "text", text: `For the user: ${newer}` }); log(newer); newer = null; }
         return result(id, { content, isError: false });
       } catch (e) {
         if (!(e instanceof ToolError)) log(e.stack || e);

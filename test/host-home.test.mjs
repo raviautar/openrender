@@ -120,6 +120,62 @@ test("hosted search: the trash is left out, other people's are never in it, type
   assert.equal((await ann.call("POST", "/api/search?q=zebra")).status, 405);
 });
 
+test("hosted search: a day in the words (yesterday, a day's name, last week) on the person's clock, as on the laptop", async (t) => {
+  const { person, row } = setup(t), ann = person("ann");
+  const a = await ann.doc("Weekend shift rota", "# Weekend shift rota\n\nrye loaves");
+  const b = await ann.doc("Flour supplier notes", "# Flour supplier notes\n\nrye flour");
+  const c = await ann.doc("Shop sign ideas", "# Shop sign ideas\n\nblue sign");
+  const d = await ann.doc("Yesterday's list", "# Yesterday's list\n\nnothing");
+  // the person is in Tokyo (UTC+9: getTimezoneOffset -540); their days are UTC days moved 9 hours
+  const tz = -540, local = new Date(Date.now() + 9 * 3600000);
+  const at = (back, h) => new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - back, h) - 9 * 3600000).toISOString();
+  const key = (back) => new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - back)).toISOString().slice(0, 10);
+  const old = at(40, 12);
+  for (const id of [a, b, c, d]) Object.assign(row(id), { created_at: old, updated_at: old, opened_at: null, activity: null });
+  Object.assign(row(a), { updated_at: at(1, 1) });                    // changed yesterday at 01:00 their time (still the day before in UTC)
+  Object.assign(row(b), { activity: { views: 1, days: { [key(1)]: 1 } } });   // opened yesterday
+  Object.assign(row(c), { created_at: at(1, 23) });                   // made yesterday at 23:00
+  const y = await ann.find("what did I do yesterday", `&tz=${tz}`);
+  assert.equal(y.day, "yesterday");
+  assert.deepEqual(new Set(ids(y).slice(0, 3)), new Set([a, b, c]));
+  assert.ok(y.results.slice(0, 3).every((x) => x.day === "yesterday"));
+  assert.equal(y.total, 3);
+  assert.deepEqual(ids(await ann.find("yesterday", `&tz=${tz}`)).slice(3), [d], "then a name with the word itself");
+  const name = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() - 1)).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+  const named = await ann.find(name.toLowerCase(), `&tz=${tz}`);
+  assert.equal(named.day, "yesterday", "yesterday's name is said as yesterday");
+  assert.deepEqual(new Set(ids(named)), new Set([a, b, c]));
+  const rye = await ann.find("rye yesterday", `&tz=${tz}`);
+  assert.deepEqual([new Set(ids(rye)), rye.day], [new Set([a, b]), "yesterday"], "with other words: those words in that day's renders");
+  assert.equal(rye.results.find((x) => x.id === a).hits[0].marks.length, 1);
+  const blue = await ann.find("blue yesterday", `&tz=${tz}`);
+  assert.deepEqual(ids(blue), [c]);
+  const none = await ann.find("sign yesterday", `&tz=${tz}`);
+  assert.deepEqual(ids(none), [c]);
+  // a day's word that's only a word: nothing from that day has the rest, so the words as typed, anywhere, no day said
+  Object.assign(row(c), { created_at: old });
+  const anywhere = await ann.find("blue yesterday", `&tz=${tz}`);
+  assert.deepEqual([anywhere.total, anywhere.day], [0, "yesterday"], "nothing then, nothing anywhere: the day still said");
+  const week = await ann.find("last week", `&tz=${tz}`);
+  assert.equal(week.day, "last week");
+  // without tz: UTC's days. The bad one is left out, not an error.
+  assert.equal((await ann.call("GET", `/api/search?q=today&tz=abc`)).status, 200);
+});
+
+test("hosted search: a name with a slip in it is found when nothing has the words as typed, said as near", async (t) => {
+  const ann = setup(t).person("ann");
+  const a = await ann.doc("Croissant recipe trials", "# Croissant recipe trials\n\nbutter");
+  const b = await ann.doc("Sourdough loaves", "# Sourdough loaves\n\nrye");
+  await ann.doc("Shop sign ideas", "# Shop sign ideas\n\nblue");
+  const c = await ann.find("croisant");
+  assert.deepEqual([ids(c), c.results[0].near], [[a], true]);
+  assert.deepEqual(ids(await ann.find("sordough")), [b]);
+  assert.deepEqual(ids(await ann.find("loaf")), [b], "one for many");
+  const typed = await ann.find("butter");
+  assert.deepEqual([ids(typed), typed.results[0].near], [[a], undefined], "found as typed: not near");
+  assert.equal((await ann.find("zebra")).total, 0);
+});
+
 test("hosted search: typing on reads no render twice, and a changed one is read again", async (t) => {
   const { db, person } = setup(t), ann = person("ann");
   const id = await ann.doc("Notes", "# Notes\n\nzebra crossing");
@@ -439,4 +495,14 @@ test("hosted: old cards get what an agent asks once; one the database refuses ne
   const before = reads();
   await ann.call("GET", "/api/artifacts");
   assert.equal(reads(), before, "the refused one is left alone for a while");
+});
+
+test("Your renders: within the week a time says yesterday or the day's name, as the laptop's relTime", () => {
+  const now = +new Date(2026, 11, 24, 18, 0);    // a Thursday, this computer's time
+  assert.equal(F.dayWord(new Date(2026, 11, 23, 23, 50).toISOString(), now), "yesterday");
+  assert.equal(F.dayWord(new Date(2026, 11, 22, 9).toISOString(), now), "Tuesday");
+  assert.equal(F.dayWord(new Date(2026, 11, 18, 9).toISOString(), now), "Friday");
+  assert.equal(F.dayWord(new Date(2026, 11, 17, 9).toISOString(), now), null, "a week back: the date");
+  assert.equal(F.dayWord(new Date(2026, 11, 24, 1).toISOString(), now), null, "today: the hours");
+  assert.equal(F.dayWord("nope", now), null);
 });

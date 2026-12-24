@@ -5,7 +5,7 @@ import { CardMenu, type MenuItem } from "./card-menu";
 import { CardPreview, type Card } from "./card-preview";
 import { TRASH_DAYS } from "@/lib/trash-days.mjs";
 import {
-  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
+  CHANGED, FRESH, SORTS, VIEWS, asksYou, byAgent, dayWord, filterRenders, filtersOn, hitLabel, inWords, kindLabel, kindsOf, readChoice, segments, sortRenders, titled, toggleType, typesOn,
   type Changed, type Choice, type Sort, type View,
 } from "./filter.mjs";
 import type { HostFound, HostSearch } from "@/lib/supabase/host.mjs";
@@ -67,14 +67,17 @@ const ICON: Record<string, React.ReactNode> = {
 
 const PIN = "M6 2h4l-.6 4.2L12 8.5V10H8.7v4L8 14.6 7.3 14v-4H4V8.5l2.6-2.3z";
 
-function when(iso: string, now: number) {
+// The same words as the laptop's home and every ··· menu: "just now", "5m ago", "3h ago", then within the week
+// "yesterday" or the day's name (filter.mjs dayWord, in the browser's own days once it runs), then "Dec 18".
+function when(iso: string, now: number, local = true) {
   const d = new Date(iso);
   const s = (now - d.getTime()) / 1000;
-  // the same words as the laptop's home and every ··· menu: "just now", "5m ago", "3h ago", then "Dec 18"
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
-  return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  // (until the page runs in the browser, the date as UTC has it on both sides, so the server's page and the browser's agree)
+  if (local) return dayWord(iso, now) || d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
+  return d.toLocaleDateString("en", { day: "numeric", month: "short", year: d.getUTCFullYear() === new Date(now).getUTCFullYear() ? undefined : "numeric", timeZone: "UTC" });
 }
 
 const url = (r: { id: string }) => `/a/${encodeURIComponent(r.id)}`;
@@ -109,7 +112,7 @@ const VIEW_ICON: Record<View, React.ReactNode> = {
   list: <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" /></svg>,
 };
 const CHOICE_KEY = "or-renders-choice";
-const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false };
+const NOTHING_FOUND = { q: "", hits: new Map<string, HostFound>(), total: 0, unread: 0, stuck: false, failed: false, day: "", inDay: false, near: false };
 
 // The list: pinned renders first, find by name or by what's inside, filter and sort, and a ··· menu on each card.
 // Deleting is done at once, with Undo (it goes to the trash first).
@@ -123,6 +126,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [local, setLocal] = useState(false);   // in the browser now, so local times can show
   useEffect(() => setLocal(true), []);
   const [q, setQ] = useState("");
+  // The search stays in the address (?q=), so a reload, or Back from a render, finds it again, as on the laptop.
+  const askedRead = useRef(false);
+  useEffect(() => {
+    const asked = new URLSearchParams(location.search).get("q");
+    if (asked) setQ(asked);
+    askedRead.current = true;
+  }, []);
   // The filters, the order and the view picked last time, on this browser (read once in the browser, so the first paint
   // matches the server's).
   const [choice, setChoice] = useState<Choice>(FRESH);
@@ -161,13 +171,20 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
   const [answer, setAnswer] = useState(NOTHING_FOUND);
   const term = q.trim().replace(/\s+/g, " ");
   useEffect(() => {
+    if (!askedRead.current) return;
+    const u = new URL(location.href);
+    if (term) u.searchParams.set("q", term); else u.searchParams.delete("q");
+    if (u.href !== location.href) history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+  }, [term]);
+  useEffect(() => {
     if (term.length < 2) return;
     const ctl = new AbortController();
-    const get = () => fetch(`/api/search?limit=200&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
+    // tz: this browser's clock, so "yesterday" and "tuesday" are its days, not the server's.
+    const get = () => fetch(`/api/search?limit=200&tz=${new Date().getTimezoneOffset()}&q=${encodeURIComponent(term)}`, { signal: ctl.signal })
       .then((r) => (r.ok ? (r.json() as Promise<HostSearch>) : Promise.reject(new Error(String(r.status)))));
     const t = setTimeout(() => {
       // Past the newest renders: asked again while it gets further (search-on.mjs).
-      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false }), () => ctl.signal.aborted)
+      searchOn(get, (j) => setAnswer({ q: term, hits: new Map(j.results.map((r) => [r.id, r])), total: j.total, unread: j.unread || 0, stuck: !!j.stuck, failed: false, day: j.day || "", inDay: !!j.results[0]?.day, near: !!j.results[0]?.near }), () => ctl.signal.aborted)
         .catch((e) => { if (e?.name !== "AbortError" && !ctl.signal.aborted) setAnswer({ ...NOTHING_FOUND, q: term, failed: true }); });
     }, 350);
     return () => { clearTimeout(t); ctl.abort(); };
@@ -447,6 +464,13 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
           </p>
         );
       })()}
+      {/* A day asked for ("tuesday", "last week"): which day it is taken to be, above what was made, changed or opened then. */}
+      {answered && found.day && shown.length > 0 && (() => {
+        const on = /^(today|yesterday|last week|this week)$/.test(found.day) ? found.day : `on ${found.day}`;
+        return <p className="app-trash-foot app-found-day">{found.inDay ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`}</p>;
+      })()}
+      {/* Nothing had the words as typed: what came are names close to them, and that is said above them. */}
+      {answered && !found.day && found.near && shown.length > 0 && <p className="app-trash-foot app-found-day">Nothing has “{term}”. Names close to it:</p>}
       {shown.length === 0 ? (
         <div className="app-empty">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -497,8 +521,8 @@ export function RendersList({ initial, now }: { initial: Render[]; now: number }
                     ? <span className="app-summary" title={r.summary}>{r.summary}</span> : null}
                 </span>
                 {opened
-                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Opened {when(opened, clock)}</time>
-                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now)}</time>}
+                  ? <time className="app-when" dateTime={opened} title={local ? `Opened ${stamp(opened, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : null}Opened {when(opened, clock, local)}</time>
+                  : <time className="app-when" dateTime={r.updatedAt} title={local ? `${byAgent(r) ? `Changed by ${r.card!.by!.name}` : "Edited"} ${stamp(r.updatedAt, true)}` : undefined}>{asksYou(r) ? <><span className="app-asks">Asks you</span> · </> : byAgent(r) ? <><span className="app-by">{r.card!.by!.name}</span> · </> : null}{when(r.updatedAt, now, local)}</time>}
               </a>
               <button type="button" className="app-dots" data-menu={r.id} aria-label={`More for ${name(r, local)}`} aria-haspopup="menu" aria-expanded={menu?.id === r.id}
                 onClick={(e) => setMenu(menu?.id === r.id ? null : { id: r.id, anchor: e.currentTarget })}

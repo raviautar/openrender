@@ -89,7 +89,7 @@ export async function startCode(A, ctx = {}) {
   const left = $(".subbar .left"), right = $(".subbar .right");
   const btn = (id, ic, label, tip = label) => `<button type="button" class="icon-btn" id="${id}" aria-label="${label}" data-tip="${esc(tip)}" data-tip-pos="left">${ic}</button>`;
   if (!bare) {
-    left.insertAdjacentHTML("beforeend", `<div class="cv-seg" role="group" aria-label="View"></div><button type="button" class="text-btn cv-lang" aria-haspopup="menu" hidden></button><span class="cv-state" role="status"></span>`);
+    left.insertAdjacentHTML("beforeend", `<div class="cv-seg" role="group" aria-label="View"></div><nav class="cv-files" aria-label="Files of this page" hidden></nav><button type="button" class="text-btn cv-lang" aria-haspopup="menu" hidden></button><span class="cv-state" role="status"></span>`);
     if (!version) right.insertAdjacentHTML("afterbegin", `<span class="cv-edit" hidden>${btn("cv-undo", icon("undo", 16), "Undo", `Undo  ${K("⌘Z")}`)}${btn("cv-redo", icon("redo", 16), "Redo", `Redo  ${K("⇧⌘Z")}`)}</span>
       ${btn("cv-copy", icon("copy", 16), "Copy the code")}${btn("cv-download", icon("download", 16), "Download")}${btn("cv-reload", icon("refresh", 16), "Reload")}${btn("cv-full", icon("fullscreen", 16), "Full screen")}`);
     $(".cv-seg", left).addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
@@ -110,6 +110,7 @@ export async function startCode(A, ctx = {}) {
     if (bare) return;
     const views = [...(plain() ? [] : [["preview", "Preview", CI.eye]]), ["code", "Code", CI.code], ...(version ? [["changes", "Changes", CI.diff]] : [])];
     $(".cv-seg", left).innerHTML = views.map(([v, label, ic]) => `<button type="button" data-view="${v}" aria-pressed="${S.view === v}">${svg(ic, 15)}<span>${label}</span></button>`).join("");
+    files();
     const lang = $(".cv-lang", left);
     lang.hidden = !(S.view === "code" && kind() === "code");
     lang.disabled = ro();
@@ -121,6 +122,16 @@ export async function startCode(A, ctx = {}) {
     if (full) full.hidden = S.view !== "preview";
     syncUndo();
     state();
+  }
+  // A page in several files: its own .css and .js, each a render of its own, a press away; on a file, the page it is in.
+  function files() {
+    const nav = $(".cv-files", left);
+    if (!nav) return;
+    const go = (id, text, tip) => `<a class="cv-file" href="/a/${encodeURIComponent(id)}" data-tip="${esc(tip)}">${esc(text)}</a>`;
+    const list = kind() === "html" ? (S.c.files || []).map((f) => f.id ? go(f.id, f.name, `Open ${f.name}`) : `<span class="cv-file missing" data-tip="${esc(`No code file titled ${f.name} made with this page`)}">${esc(f.name)}</span>`)
+      : [...(S.c.pages || []).map((p) => go(p.id, `In ${p.title}`, `The page that loads this file`).replace("cv-file", "cv-file in")), ...(S.sibs || []).map((f) => go(f.id, f.name, `Open ${f.name}`))];
+    nav.innerHTML = list.join("");
+    nav.hidden = !list.length;
   }
   function syncUndo() {
     const u = $("#cv-undo"), r = $("#cv-redo");
@@ -764,6 +775,22 @@ export async function startCode(A, ctx = {}) {
     describeAt: (f, x, y) => ask("at", { x: x * S.scroll.z - S.scroll.x, y: y * S.scroll.z - S.scroll.y }, 1500).then((r) => words(r?.element, 160).replace(/\s+/g, " ").trim() || null),
     onView: (fn) => on.view.add(fn), onRender: (fn) => on.render.add(fn),
     focusOpen: () => false, clearSelection() {}, typingInto: () => !!document.activeElement?.closest?.(".cv-code"),
+    // A page's files beside it, the page a file is in, and that page's other files: their comments count with these.
+    async related() {
+      if (version) return [];
+      const out = new Map();
+      for (const f of S.c.files || []) if (f.id) out.set(f.id, f.name);
+      const sibs = new Map();
+      for (const p of S.c.pages || []) {
+        out.set(p.id, p.title);
+        try { for (const f of (await req("GET", `/api/artifacts/${enc(p.id)}/code`)).files || []) if (f.id) { out.set(f.id, f.name); if (f.id !== A.id) sibs.set(f.id, f.name); } } catch {}
+      }
+      out.delete(A.id);
+      if (sibs.size) { S.sibs = [...sibs].map(([id, name]) => ({ id, name })); files(); }
+      group = new Set(out.keys());
+      return [...out].map(([id, title]) => ({ id, title }));
+    },
+    marks(list) { S.marks = list; drawMarks(); },
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
   shield.addEventListener("wheel", (e) => {
@@ -772,6 +799,77 @@ export async function startCode(A, ctx = {}) {
     tell("scrollTo", { x: S.scroll.x + e.deltaX, y: S.scroll.y + e.deltaY });
   }, { passive: false });
   addEventListener("resize", () => fire("view"));
+
+  // ---------- comments on words picked in the code: a Comment button by them (and ⌥⌘M), and a mark on each one's words
+
+  let group = new Set();
+  const pick = document.createElement("button");
+  pick.type = "button";
+  pick.className = "cv-pick";
+  pick.hidden = true;
+  pick.innerHTML = `${icon("comment", 14)}<span>Comment</span>`;
+  pick.setAttribute("data-tip", `Comment on these words  ${K("⌥⌘M")}`);
+  pick.addEventListener("pointerdown", (e) => e.preventDefault());       // the words stay picked
+  pick.addEventListener("click", () => commentPicked());
+  if (!bare && !version) stage.append(pick);
+  function picked() {
+    const v = cm();
+    if (!v || !inCode() || ro() || bare || version) return null;
+    const { from, to } = v.state.selection.main;
+    if (from === to || !v.state.sliceDoc(from, to).trim()) return null;
+    return { from, to };
+  }
+  function placePick() {
+    const p = picked(), c = p && cm().coordsAtPos(p.to, -1);
+    if (!c) { pick.hidden = true; return; }
+    const r = rect();
+    pick.hidden = false;
+    pick.style.left = `${Math.max(8, Math.min(c.right - r.left + 6, r.width - pick.offsetWidth - 8))}px`;
+    pick.style.top = `${Math.max(8, Math.min(c.bottom - r.top + 4, r.height - 36))}px`;
+  }
+  function commentPicked() {
+    const p = picked(), comments = ctx.comments?.();
+    if (!p || !comments?.commentOnWords) return false;
+    const v = cm(), l = v.state.doc.lineAt(p.from), c = v.coordsAtPos(p.to, -1) || v.coordsAtPos(p.from);
+    if (!c) return false;
+    pick.hidden = true;
+    comments.commentOnWords(`L${l.number} ${l.text.trim().slice(0, 160)}`, v.state.sliceDoc(p.from, p.to), host.toWorld(c.right, c.bottom));
+    return true;
+  }
+  document.addEventListener("keydown", (e) => {
+    if (!(e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyM") || !picked()) return;
+    e.preventDefault();
+    commentPicked();
+  }, true);
+  for (const type of ["mouseup", "keyup"]) cv.addEventListener(type, () => requestAnimationFrame(placePick));
+  on.view.add(() => { if (!pick.hidden || picked()) placePick(); drawMarks(); });
+
+  // Where a comment's words are now: in its line, else the nearest place they are.
+  function wordsAt(m) {
+    const l = lineFor(m.item), v = cm();
+    if (!l || !v) return null;
+    const doc = v.state.doc.toString(), at = doc.indexOf(m.words, l.from);
+    const near = at >= 0 && at <= l.to ? at : (() => { let best = -1; for (let i = doc.indexOf(m.words); i >= 0; i = doc.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - l.from) < Math.abs(best - l.from)) best = i; return best; })();
+    return near >= 0 ? { from: near, to: near + m.words.length } : null;
+  }
+  function drawMarks() {
+    const v = cm();
+    if (!v) return;
+    let layer = v.scrollDOM.querySelector(".cv-marks");
+    if (!layer) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); v.scrollDOM.style.position ||= "relative"; v.scrollDOM.append(layer); }
+    const sr = v.scrollDOM.getBoundingClientRect(), html = [];
+    for (const m of S.marks || []) {
+      const r = wordsAt(m);
+      if (!r) continue;
+      for (let pos = r.from; pos < r.to;) {
+        const line = v.state.doc.lineAt(pos), end = Math.min(r.to, line.to);
+        const a = v.coordsAtPos(pos, 1), b = v.coordsAtPos(end, -1);
+        if (a && b && b.right > a.left) html.push(`<i class="${m.open ? "on" : ""}" style="left:${a.left - sr.left + v.scrollDOM.scrollLeft}px;top:${a.top - sr.top + v.scrollDOM.scrollTop}px;width:${b.right - a.left}px;height:${a.bottom - a.top}px"></i>`);
+        pos = line.to + 1;
+      }
+    }
+    layer.innerHTML = html.join("");
+  }
 
   // ---------- the title menu
 
@@ -833,6 +931,22 @@ export async function startCode(A, ctx = {}) {
     live = setTimeout(() => { if (!S.conflict) bringIn().catch(() => {}); }, 60);
   }
   async function refresh() { if (S.dirty) await flush(); await bringIn(); if (S.view === "preview") run({ again: true }); }
+  // A file a page loads beside it (style.css, app.js: lib/code.mjs files) changed, or one of that name came or went:
+  // the preview runs again with it.
+  let other = null;
+  function onOther(evt) {
+    if (evt.type === "comments" && group.has(evt.id)) document.dispatchEvent(new Event("or-recount"));
+    if (version || kind() !== "html" || !/<(?:link|script)\b[^>]*\b(?:href|src)\s*=\s*["']?(?:\.\/)?[\w-][\w.-]*\.(?:css|m?js|json|txt)\b/i.test(S.ed?.getText() ?? S.c.text ?? "")) return;
+    const mine = (S.c.files || []).some((f) => f.id === evt.id);
+    if (!mine && !/^(renamed|created|deleted|restored|folders)$/.test(evt.type)) return;
+    clearTimeout(other);
+    other = setTimeout(async () => {
+      const was = JSON.stringify(S.c.files || []);
+      try { const r = await req("GET", base); S.c = { ...S.c, files: r.files || [] }; } catch { return; }
+      files();
+      if ((mine || JSON.stringify(S.c.files) !== was) && S.view === "preview") run({ again: true });
+    }, 150);
+  }
 
   const restyle = () => { S.ed?.setDark(dark()); if (kind() === "mermaid" && S.ran) { S.ran = null; if (S.view === "preview") run(); } };
   matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", restyle);
@@ -850,7 +964,7 @@ export async function startCode(A, ctx = {}) {
   }
 
   return {
-    onChange, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
+    onChange, onOther, onRuntime: (evt) => S.frame?.rt?.onEvent?.(evt), refresh, moreMenu, exportItems, commentHost: () => host, find,
     closePanels() {}, refocus() {},
     view: () => S.view,
     flush, unsaved: () => S.dirty || !!S.saving || !!S.conflict,       // agent-live.js waits for them before it undoes anything

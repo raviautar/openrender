@@ -308,6 +308,17 @@ test("a render's page is sent with its title and its kind's icon to its owner, a
   assert.match(String((await a.call("GET", `/a/${id}`, null, w.newHost())).body), /<title>Renamed · OpenRender/);
 });
 
+test("where the site has a browser, its owner's page of a render names its picture too, at an address only they get", async () => {
+  const { openPageHead } = await import("../site/lib/supabase/host-page.mjs");
+  const page = { status: 200, headers: { "content-type": "text/html" }, body: Buffer.from('<html><head><title>OpenRender</title><link rel="icon" href="x"></head><body></body></html>') };
+  const row = { id: "r1", kind: "doc", title: "Bakery plan" };
+  const with_ = String((await openPageHead({ repoRoot: ROOT, picture: true })(page, row, "https://site.example/a/r1")).body);
+  assert.match(with_, /<title>Bakery plan · OpenRender<\/title>/);
+  assert.match(with_, /<meta property="og:image" content="https:\/\/site\.example\/a\/r1\/picture\.jpg">/);
+  assert.match(with_, /<meta property="og:title" content="Bakery plan">/);
+  assert.doesNotMatch(String((await openPageHead({ repoRoot: ROOT })(page, row, "https://site.example/a/r1")).body), /og:image/, "no browser, no picture");
+});
+
 test("installed as an app: a render's page names its own manifest, a window that opens on it, for its owner only; the site's opens on Your renders", async (t) => {
   const w = hosted(t), a = w.person("ann"), b = w.person("bob"), id = await a.doc("Bakery plan", "# Plan\n\nBread.\n");
   for (const h of [undefined, w.newHost()]) {

@@ -63,6 +63,16 @@ export const byAgent = (r) => !!r.card?.by?.name;
 // An agent asks him something there and waits for his answer (host.mjs: the card's asks, gone once he answers).
 export const asksYou = (r) => (r.card?.asks?.n || 0) > 0;
 
+// Within the week, a time as the day is said ("what did I do on Tuesday"), in this computer's days: "yesterday" or the
+// day's name ("Tuesday"); null before yesterday's day began, or a week or more back. The laptop's viewer/ui.js relTime
+// says the same.
+export function dayWord(iso, now = Date.now()) {
+  const d = new Date(iso), n = new Date(now);
+  if (Number.isNaN(+d)) return null;
+  const days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / DAY);
+  return days === 1 ? "yesterday" : days > 1 && days < 7 ? d.toLocaleDateString("en-US", { weekday: "long" }) : null;
+}
+
 function changedSince(changed, now) {
   if (changed === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); }
   return changed === "week" ? now - 7 * DAY : changed === "month" ? now - 30 * DAY : -Infinity;

@@ -250,7 +250,7 @@ async function start() {
   } else if (A.type === "code") {
     await threads.load();
     const mod = await import("./code.js");
-    design = await mod.startCode(A, { threads, chat: () => chat, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
+    design = await mod.startCode(A, { threads, chat: () => chat, comments: () => comments, versions: () => versions, newMenu: openNewMenu, renamed: (a) => { Object.assign(A, a); renderBar(); } });
     startTalk(design.commentHost());
     find = { open: (q) => design.find(q, q && FOUND?.near) };
   } else if (A.type === "motion") {

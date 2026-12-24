@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
         { source: "/v/:version/viewer/:path*", destination: "/viewer/:path*" },
         { source: "/api/artifacts/:id/export", destination: "/api/browser/:id/export" },
         { source: "/api/artifacts/:id/thumbs", destination: "/api/browser/:id/thumbs" },
+        // The picture a render's page names for a link to it (site/lib/supabase/host-page.mjs), for its owner.
+        { source: "/a/:id/picture.jpg", destination: "/api/browser/:id/picture.jpg" },
         { source: "/api/artifacts/:id/doc/export", has: [{ type: "query", key: "format", value: "pdf" }], destination: "/api/browser/:id/doc/export" },
         { source: "/api/artifacts/:id/sheet/export", has: [{ type: "query", key: "format", value: "pdf" }], destination: "/api/browser/:id/sheet/export" },
         // Word and HTML from a link alone: a doc's diagrams need drawing. A page that sent them drawn says here=1

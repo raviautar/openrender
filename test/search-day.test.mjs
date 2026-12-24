@@ -21,6 +21,26 @@ test("dayIn: today, yesterday, a day's name (the last one before today), short n
   assert.equal(dayIn("monday or tuesday", NOW), null);
 });
 
+test("dayIn: last week is Monday to Sunday before this week, this week is from Monday; \"week\" alone is just a word", () => {
+  const last = dayIn("what did I do last week", NOW);
+  assert.deepEqual([last.said, last.keys[0], last.keys.at(-1), last.keys.length, last.rest], ["last week", "2026-12-14", "2026-12-20", 7, ""]);
+  assert.equal(last.from, +new Date(2026, 11, 14));
+  assert.equal(last.to, +new Date(2026, 11, 21));
+  const now = dayIn("rye this week", NOW);
+  assert.deepEqual([now.said, now.keys, now.rest], ["this week", ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24"], "rye"]);
+  assert.equal(dayIn("week plan", NOW), null);
+  assert.equal(dayIn("last week tuesday", NOW), null, "a week and a day: neither");
+});
+
+test("dayIn with the person's clock (offset as getTimezoneOffset) where this computer's isn't theirs", () => {
+  const at = Date.UTC(2026, 11, 24, 2, 30);            // Thursday 02:30 UTC: still Wednesday evening in New York
+  const ny = dayIn("yesterday", at, 300);
+  assert.deepEqual([ny.key, ny.from, ny.to], ["2026-12-22", Date.UTC(2026, 11, 22, 5), Date.UTC(2026, 11, 23, 5)]);
+  const tokyo = dayIn("tuesday", at, -540);           // 11:30 Thursday in Tokyo
+  assert.deepEqual([tokyo.key, tokyo.said, tokyo.from], ["2026-12-22", "Tuesday, Dec 22", Date.UTC(2026, 11, 21, 15)]);
+  assert.equal(dayIn("today", at, 0).key, "2026-12-24");
+});
+
 test("search: a day's renders, by changed, made or opened that day; with words, those words in them", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-search-day-"));
   try {

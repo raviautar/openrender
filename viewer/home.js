@@ -225,7 +225,7 @@ function renderResults() {
   if (asking && list.length && S.found?.day) {
     const day = document.createElement("p");
     day.className = "found-rest found-near found-day";
-    const on = /^(today|yesterday)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
+    const on = /^(today|yesterday|last week|this week)$/.test(S.found.day) ? S.found.day : `on ${S.found.day}`;
     day.textContent = S.found.results?.[0]?.day ? `Made, changed or opened ${on}:` : `With those words, in what was made, changed or opened ${on}:`;
     box.prepend(day);
   }
@@ -1094,7 +1094,7 @@ async function purgeMany(list, { all = false } = {}) {
     refresh();
   };
   leavingAll ||= all;
-  toast(all ? `Emptying the Trash: ${one ? `“${list[0].title}”` : `${list.length} renders`}…` : `Deleting ${one ? `“${list[0].title}”` : `${list.length} renders`}…`, { ms: Math.max(leavingMs(), 1), action: { label: "Undo", onClick: undo } });
+  toast(`${all ? `Emptying the Trash: ${one ? `“${list[0].title}”` : `${list.length} renders`}` : `Deleting ${one ? `“${list[0].title}”` : `${list.length} renders`} for good`} in a few seconds. Leaving this page deletes ${one ? "it" : "them"} at once.`, { ms: Math.max(leavingMs(), 1), action: { label: "Undo", onClick: undo } });
   clearTimeout(leavingTimer);
   leavingTimer = setTimeout(goForGood, leavingMs());
 }
@@ -1367,8 +1367,11 @@ function bind() {
 
 // Other folders on this machine with renders in them (server.mjs dataFolders): said under the heading, so renders kept
 // elsewhere never seem gone. Nothing is moved; the line says how to open those.
+// And a higher OpenRender already on this computer (lib/newer.mjs): the line that says how to get it.
 async function dataNote() {
-  const d = (await fetch("/api/info").then((r) => r.json()).catch(() => null))?.data;
+  const info = await fetch("/api/info").then((r) => r.json()).catch(() => null), d = info?.data;
+  const up = $("#newer-note");
+  if (up && typeof info?.newer === "string") { up.textContent = info.newer; up.hidden = false; }
   const el = $("#data-note");
   if (!d?.others?.length || !el) return;
   const each = d.others.map((o) => `<code>${esc(o.dir)}</code> (${o.renders} render${o.renders === 1 ? "" : "s"})`).join(" and ");
