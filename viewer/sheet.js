@@ -473,7 +473,8 @@ export async function startSheet(A, ctx) {
       return `${by.length > 1 ? `${by.slice(0, -1).join(", ")} and ${by.at(-1)}` : by[0]} had just put ${words.length ? words.join(", ") + (list.length > words.length ? " and more" : "") : "something"} in ${where}, and ${end}.`;
     };
     // a tab both gave a name: theirs, and a click gives it back
-    for (const o of all.filter((x) => x.tab)) toast(`${o.by[0].toUpperCase() + o.by.slice(1)} had just named the tab “${o.was}”, and you renamed it “${o.sheet}”.`, { ms: 20000, action: { label: `Call it “${o.was.length > 30 ? o.was.slice(0, 29) + "…" : o.was}”`, onClick: () => apply([{ op: "sheet.rename", sheet: o.sid, name: o.was }]) } });
+    for (const o of all.filter((x) => x.tab && x.took)) toast(`${o.by[0].toUpperCase() + o.by.slice(1)} had just named the tab “${o.was}”, and you deleted it. Undo brings it back.`, { ms: 20000 });
+    for (const o of all.filter((x) => x.tab && !x.took)) toast(`${o.by[0].toUpperCase() + o.by.slice(1)} had just named the tab “${o.was}”, and you renamed it “${o.sheet}”.`, { ms: 20000, action: { label: `Call it “${o.was.length > 30 ? o.was.slice(0, 29) + "…" : o.was}”`, onClick: () => apply([{ op: "sheet.rename", sheet: o.sid, name: o.was }]) } });
     all = all.filter((x) => !x.tab);
     if (!all.length) return;
     const took = all.filter((o) => o.took), over = all.filter((o) => !o.took);

@@ -32,6 +32,10 @@ test("a tab both gave a name: the page that named it last is told the other name
   app.sheets.ops(id, [{ op: "sheet.rename", sheet: "s2", name: "Notes for May" }], { author: AGENT, client: "agent-1" });
   const r = page(id, on, [{ op: "sheet.rename", sheet: "s2", name: "Notes, mine" }]);
   assert.deepEqual(r.over, [{ tab: true, sheet: "Notes, mine", sid: "s2", by: "Agent", agent: true, was: "Notes for May" }]);
+  // and one deleted after someone gave it another name
+  const two = sheet();
+  app.sheets.ops(two.id, [{ op: "sheet.rename", sheet: "s2", name: "Notes for June" }], { author: AGENT, client: "agent-1" });
+  assert.deepEqual(page(two.id, two.on, [{ op: "sheet.delete", sheet: "s2" }]).over, [{ tab: true, sheet: "Notes for June", sid: "s2", by: "Agent", agent: true, was: "Notes for June", took: "tab" }]);
   // one it had heard of is no news
   const now = app.sheets.read(id);
   assert.equal(page(id, { seq: now.seq, run: now.run, by: ["page"] }, [{ op: "sheet.rename", sheet: "s2", name: "Notes again" }]).over, undefined);
