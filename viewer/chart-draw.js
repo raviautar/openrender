@@ -15,7 +15,9 @@ export function deckColours(accent) {
 export const seriesColours = (spec, look = {}) => (Array.isArray(spec?.colours) && spec.colours.length ? spec.colours : spec?.deck && look?.accent ? deckColours(look.accent) : null);
 // How the lines of a line chart are drawn when chart.dashes asks for it, so that they differ by more than their colour.
 export const DASHES = ["", "7 4", "2 3.5", "11 4 2 4"];
-export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter", donut: "Donut", combo: "Bars and a line", waterfall: "Waterfall", histogram: "Histogram", radar: "Radar" };
+// Excel's and Google Sheets' names: what is kept as "bar" stands up (a Column chart), "column" lies across (a Bar chart).
+// The kept names stay as they are, so a chart made before draws the same everywhere.
+export const CHART_LABELS = { bar: "Column", line: "Line", stacked: "Stacked column", column: "Bar", area: "Area", pie: "Pie", scatter: "Scatter", donut: "Donut", combo: "Columns and a line", waterfall: "Waterfall", histogram: "Histogram", radar: "Radar" };
 // The colours of a waterfall: what goes up, what goes down, and a total.
 export const WATERFALL = { up: "#1fa67a", down: "#e5484d", total: "#3d6df2" };
 // A row of a waterfall that is a total, by its name.

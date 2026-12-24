@@ -52,7 +52,7 @@ test("subtotals and a grand total are no rows: in the middle, at the bottom, wor
     const p = await turned(`Region|Product|Sales / North|A|100 / North|B|200 / North total||${a} / South|A|300 / South|B|400 / South total||${b} / Grand total||${c}`);
     assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 700.");
     assert.deepEqual(p.tiles, ["Sales, total 1,000 Highest: South, 70% of it"]);
-    assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Sales by Region. South: 700; North: 300."]);
+    assert.deepEqual(p.charts, ["Bar chart: Sales by Region. South: 700; North: 300."]);
     assert.equal(p.rows[0], "North|A|100 / North|B|200 / South|A|300 / South|B|400");
   }
 });
@@ -67,7 +67,7 @@ test("totals typed over the rows they add up are no rows: a grand total on top, 
   ]) {
     const p = await turned(data);
     assert.equal(p.lede, "Sales comes to 1,000 in all. The highest is South, with 400.", shape);
-    assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Sales by Region. South: 400; North: 300; East: 300."], shape);
+    assert.deepEqual(p.charts, ["Bar chart: Sales by Region. South: 400; North: 300; East: 300."], shape);
     assert.equal(p.rows[0], "North|Anna|120 / North|Bram|180 / South|Cees|150 / South|Dirk|250 / East|Eva|100 / East|Femke|200", shape);
   }
   // a name with a total word in it over rows that don't add up to it stays a row
@@ -325,7 +325,7 @@ test("the last one is the latest, however the sheet is sorted", async () => {
   const NEW = "Month|Revenue / Apr 2026|400 / Mar 2026|300 / Feb 2026|200 / Jan 2026|100";
   const p = await turned(NEW);
   assert.equal(p.tiles[0], "Revenue, total 1,000 Apr 2026: 400, 33% up on Mar 2026");
-  assert.equal(p.charts[0], "Bar chart: Revenue by Month. Jan 2026: 100; Feb 2026: 200; Mar 2026: 300; Apr 2026: 400.");
+  assert.equal(p.charts[0], "Column chart: Revenue by Month. Jan 2026: 100; Feb 2026: 200; Mar 2026: 300; Apr 2026: 400.");
   assert.equal(p.rows[0].split(" / ")[0], "Apr 2026|400", "the rows stay as the sheet has them");
   // North has no February
   const q = await turned("Month|Region|Sales / Jan|North|100 / Mar|North|300 / Jan|South|100 / Feb|South|200 / Mar|South|300");
@@ -354,7 +354,7 @@ test("days are put in order by the sheet's own dates, whichever way they are wri
 test("a month that comes back with another year is another month", async () => {
   const p = await turned("Month|Year|Sales / Nov|2025|100 / Dec|2025|200 / Nov|2026|10 / Dec|2026|50");
   assert.equal(p.tiles[0], "Sales, total 360 Dec 2026: 50, 400% up on Nov 2026");
-  assert.equal(p.charts[0], "Bar chart: Sales by Month and Year. Nov 2025: 100; Dec 2025: 200; Nov 2026: 10; Dec 2026: 50.");
+  assert.equal(p.charts[0], "Column chart: Sales by Month and Year. Nov 2025: 100; Dec 2025: 200; Nov 2026: 10; Dec 2026: 50.");
   assert.equal(p.rows[0].split(" / ")[0], "Nov|2025|100");
   assert.equal((await turned("Quarter|Year|Stock / Q1|2025|10 / Q2|2025|20 / Q1|2026|40 / Q2|2026|30")).tiles[0], "Stock, latest 30 Q2 2026: 30, 25% down on Q1 2026");
   const one = await turned("Month|Year|Sales / Nov|2026|100 / Dec|2026|200");
@@ -492,7 +492,7 @@ test("the page's stops are its figures, charts and table, each with its own name
   const p = await turned("Month|Region|Sales / Jan|North|100 / Jan|South|200 / Feb|North|110 / Feb|South|210");
   const s = stopsOf(p);
   assert.ok(s.some((t) => /^Sales, total, 620\. Feb: 320, 7% up on Jan/.test(t)), s.join("\n"));
-  assert.ok(s.some((t) => /^Stacked bar chart: .*Feb: North 110 and South 210/.test(t)), s.join("\n"));
+  assert.ok(s.some((t) => /^Stacked column chart: .*Feb: North 110 and South 210/.test(t)), s.join("\n"));
   assert.ok(s.some((t) => /^Every row/.test(t)), s.join("\n"));
   const levels = p.all("h1, h2, h3, h4").map((h) => Number(h.getAttribute("aria-level") || h.tagName[1]));
   levels.forEach((l, i) => assert.ok(l <= (levels[i - 1] || 0) + 1, levels.join()));

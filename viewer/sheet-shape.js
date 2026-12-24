@@ -79,6 +79,14 @@ export function fitCell(cell, bad = quiet) {
 // ---------- the rest of a sheet's file
 
 // {B: {w, hidden?}} or {"2": {h, hidden?}}; a size alone is the width or the height.
+// A whole column's format, {fmt?, s?}: what a cell written there later takes (viewer/sheet-ops.js cells.format).
+function lookOf(v) {
+  if (!isObj(v)) return undefined;
+  const out = {};
+  if (typeof own(v, "fmt") === "string" && v.fmt) out.fmt = v.fmt;
+  if (isObj(own(v, "s"))) { const s = fitStyle(v.s, quiet); if (s && Object.keys(s).length) out.s = s; }
+  return Object.keys(out).length ? out : undefined;
+}
 export function fitSizes(bag, axis) {
   const out = {}, size = axis === "cols" ? "w" : "h";
   for (const [k, v] of Object.entries(isObj(bag) ? bag : {})) {
@@ -86,7 +94,7 @@ export function fitSizes(bag, axis) {
     if (i < 0 || i >= (axis === "cols" ? MAX_COLS : MAX_ROWS)) continue;
     const o = isObj(v) ? v : { [size]: v };
     const px = (n) => (n > 0 ? clamp(n, 1, 2000) : undefined);
-    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") === "filter" ? "filter" : own(o, "hidden") ? true : undefined });
+    const fit = withFields(o, { w: px(numOf(own(o, "w"))), h: px(numOf(own(o, "h"))), hidden: own(o, "hidden") === "filter" ? "filter" : own(o, "hidden") ? true : undefined, look: axis === "cols" ? lookOf(own(o, "look")) : undefined });
     if (Object.keys(fit).length) out[axis === "cols" ? colName(i) : String(i + 1)] = fit;
   }
   return out;

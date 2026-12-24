@@ -9,7 +9,7 @@ const s = (name, values, unit = "", more = {}) => ({ name, values, unit, ...more
 
 test("a few values are all said, an empty one as empty", () => {
   assert.equal(chartSays({ type: "bar", title: "Revenue" }, { labels: M.slice(0, 3), series: [s("Sales", [10, null, 30], "€")], over: "Month" }),
-    "Bar chart: Revenue. Sales by Month. Jan: €10; Feb: empty; Mar: €30.");
+    "Column chart: Revenue. Sales by Month. Jan: €10; Feb: empty; Mar: €30.");
   assert.equal(chartSays({ type: "line" }, { labels: [], series: [] }), "Line chart. No numbers in it.");
   assert.match(chartSays({ type: "bar" }, { labels: ["2024"], series: [s("V", [5], "", { cells: ["5"] }), s("Note", [null], "", { cells: ["late"] })] }), /2024: 5/);
 });
@@ -20,14 +20,14 @@ test("many values: highest, lowest, last and how many are empty", () => {
   // bars that are no row of time have no last one
   const shops = M.map((m) => `Shop ${m}`);
   assert.equal(chartSays({ type: "column" }, { labels: [...shops, "Shop X"], series: [s("Sales", [...M.map((_, i) => i + 1), 2])] }),
-    "Bar chart, the bars lie across. Sales, 13 bars. Highest 12 (Shop Dec), lowest 1 (Shop Jan).");
+    "Bar chart. Sales, 13 bars. Highest 12 (Shop Dec), lowest 1 (Shop Jan).");
   assert.match(chartSays({ type: "line" }, { labels: [...M, "Jan 27"], series: [s("", Array(13).fill(3))] }), /3 all the way/);
 });
 
 test("stacked: each part, and what they come to together; below zero apart; shares as shares", () => {
   const up = { labels: M, series: [s("A", M.map((_, i) => i + 1), "$"), s("B", M.map((_, i) => 5 + i), "$"), s("Target", M.map(() => 9), "$", { line: true })] };
   const t = chartSays({ type: "stacked" }, up);
-  assert.match(t, /^Stacked bar chart with a line\./);
+  assert.match(t, /^Stacked column chart with a line\./);
   assert.match(t, /12 points\. Together: highest and last \$28 \(Dec\), lowest \$6 \(Jan\)\. A: .*Target, the line: \$9 all the way\.$/);
   assert.match(chartSays({ type: "stacked" }, { labels: M, series: [s("A", M.map(() => 10)), s("B", M.map((_, i) => -i))] }), /Above zero the bars go up to 10 \(Jan and 11 more\), below zero down to minus 11 \(Dec\)\./);
   assert.match(chartSays({ type: "bar", stacked: "percent" }, { labels: ["x", "y"], series: [s("A", [1, 1]), s("B", [3, 1])] }), /Each is a share of its bar\. x: A 25% and B 75%; y: A 50% and B 50%\./);
@@ -68,7 +68,7 @@ test("the numbers as a table", () => {
 
 test("what a cell says is the number that is drawn, and a word in one is told", () => {
   const V = { name: "V", values: [8e8, -41, 15], unit: "", signs: ["€", "€", "%"], cells: ["€800m", "(41€)", "15"] };
-  assert.equal(chartSays({ type: "bar" }, { labels: ["A", "B", "C"], series: [V] }), "Bar chart. V. A: €800 million; B: minus €41; C: 1,500%.");
+  assert.equal(chartSays({ type: "bar" }, { labels: ["A", "B", "C"], series: [V] }), "Column chart. V. A: €800 million; B: minus €41; C: 1,500%.");
   const late = chartSays({ type: "bar" }, { labels: [...M, "x"], series: [{ ...s("V", [1, 2, null, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), cells: M.map((_, i) => (i === 2 ? "late" : "1")) }] });
   assert.match(late, /nothing drawn at Mar/);
 });
@@ -102,6 +102,6 @@ test("a cloud: its edges, which way it goes when that is plain, and rows without
 });
 
 test("a title that is what it shows isn't said again, and what isn't one of our kinds has values, not bars", () => {
-  assert.equal(chartSays({ type: "bar", title: "Sales by Month" }, { labels: ["Jan", "Feb"], series: [s("Sales", [1, 2])], over: "Month" }), "Bar chart: Sales by Month. Jan: 1; Feb: 2.");
+  assert.equal(chartSays({ type: "bar", title: "Sales by Month" }, { labels: ["Jan", "Feb"], series: [s("Sales", [1, 2])], over: "Month" }), "Column chart: Sales by Month. Jan: 1; Feb: 2.");
   assert.match(chartSays({ type: "bubbles", title: "Shops" }, { labels: Array.from({ length: 14 }, (_, i) => `Shop ${i}`), series: [s("Sales", Array.from({ length: 14 }, (_, i) => i))] }), /^Chart: Shops\. Sales, 14 values\./);
 });

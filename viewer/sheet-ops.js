@@ -2,7 +2,7 @@
 // server: both apply the same ops, the server to the latest files, in order, all or none.
 //
 //   project/sheet.json        {v: 1, sheets: [{id, name, hidden?, protected?}], locale, timeZone, names: {Name: "Sheet1!A1:B4" | "=a formula"}}
-//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
+//   project/sheets/<id>.json  {cells: {A1: cell}, cols: {A: {w?, hidden?, fit?: w is from cols.fit, look?: {fmt?, s?}}}, rows: {"1": {h?, hidden?: true | "filter"}}, frozen: {rows, cols},
 //                              merges: ["A1:B2"], tables: [table], charts: [chart], cf: [rule], protectedRanges: ["A1:B3"],
 //                              groups: [group], views: [view], sources: [source]}
 //   a cell                    {v} a typed value (number, text, true/false), or {f: "=SUM(B2:B3)"}; and fmt (a number format,
@@ -24,7 +24,8 @@
 //                             fills from a web address or a file, its first row the columns' names; read again on asking
 //                             (lib/sheets.mjs pull()), never by itself
 //   a conditional format      {id, range, rule: {kind: "scale", min?, max?} | {kind: "gt"|"lt"|"between"|"contains"|"eq",
-//                             value, value2?, fill?, color?}}
+//                             value, value2?, fill?, color?} | {kind: "formula", value: "=$G2=\"No\"", at, fill?, color?}}
+//                             (formula: a cell is coloured where its formula, written for the cell at, is true there)
 //
 // The ops (sheet is a sheet's id or name; leave it out for the first sheet):
 //   cells.set {sheet, at, values: [[...]], raw?, rows?: the row of each}   a block from at: "=..." is a formula, text is read as typed ("12%",
@@ -63,6 +64,9 @@
 //                                                  lines touch, or with neither every one
 //   sheet.add {name?, at?, id?}, sheet.rename {sheet, name}, sheet.move {sheet, to}, sheet.duplicate {sheet, name?, id?},
 //   sheet.hide {sheet, hidden}, sheet.protect {sheet, on}, sheet.delete {sheet}
+//   sheet.print {sheet, landscape?: true | false | null, fit?: "page" | "width" | null}   how its PDF and print go (null: as
+//                                       fits best): on its side or upright, on one page or as wide as the page; kept as
+//                                       the sheet's entry's print: {side?, fit?}, and in Excel's page setup
 //   freeze {sheet, rows?, cols?}; merge | unmerge {sheet, range}
 //   table.add {sheet, range, name?, id?, auto?: made by the sheet itself, own?: a person asked for it}, table.update {sheet, table, range?, grow?, name?, header?}, table.remove {sheet, table}
 //   sort {sheet, range | table, by: [{col: "B" | 1-based, desc?}], header?}   last rows that add up the rows above
@@ -110,7 +114,7 @@ import { parseInput, isDateFormat, dateKind, finer, editText } from "./sheet-for
 import { readColumns } from "./sheet-read.js";
 import { compareValues, FUNCS } from "./sheet-funcs.js";
 import { chartParts, partsText, partsProblem, madeByRows, shiftChart, renameInChart, dropFromChart, moveInChart } from "./sheet-chart-range.js";
-import { fitColumns } from "./sheet-fit.js";
+import { fitColumns, quietTable } from "./sheet-fit.js";
 import { rangesWithout, shownCells, headed, TOTAL } from "./sheet-op-parts.js";
 import { linesOf } from "./sheet-lines.js";
 import { readPivot, pivotFormula, PIVOT_VALUE_KINDS, PIVOT_GROUPS } from "./sheet-pivot.js";
@@ -128,6 +132,9 @@ export { CELL_TYPES, CHART_TYPES };
 // red for too low, else green.
 export const RULE_FILL = { lt: "#fde2e1" }, RULE_FILL_ELSE = "#dcf3e4";
 const NONE = /^(none|transparent)$/i;
+// A table the sheet made by itself from headers typed or pasted, that nobody has filtered or sorted: it works (totals,
+// growing, an agent's reading) but shows nothing, no outline, no filter marks, no button, until somebody asks for it.
+export { quietTable };
 export function ruleLook(rule) {
   const color = rule.color || null;
   return { fill: rule.fill ? (NONE.test(rule.fill) ? null : rule.fill) : color ? null : RULE_FILL[rule.kind] || RULE_FILL_ELSE, color };
@@ -150,6 +157,8 @@ export function ruleHolds(rule, v, r, c, { evalAt, text }) {
   if (rule.kind === "between") { const a = n("value"), b = n("value2"); return typeof v === "number" && v >= Math.min(a, b) && v <= Math.max(a, b); }
   if (rule.kind === "eq") { const x = ruleBound(rule, "value", r, c, evalAt); return typeof v === "number" ? v === n("value") : String(v ?? "").toLowerCase() === String(typeof x === "object" ? "" : x ?? "").toLowerCase(); }
   if (rule.kind === "contains") return v != null && String(text()).toLowerCase().includes(String(rule.value ?? "").toLowerCase());
+  // a formula of one's own, as in Sheets and Excel: true (or a number not 0) where it colours; =$G2="No" a whole row
+  if (rule.kind === "formula") { const x = ruleBound(rule, "value", r, c, evalAt); return x === true || (typeof x === "number" && x !== 0); }
   return false;
 }
 // A rule with a formula after rows or columns of its sheet (name) were put in, taken out or moved: the formula and its
@@ -185,13 +194,20 @@ const isName = (n) => /^[A-Za-z_][A-Za-z0-9_.]{0,60}$/.test(n) && n !== "__proto
 export function emptyBook(name = "Sheet1") { return { v: 1, sheets: [{ id: "s1", name }], locale: "en-US", timeZone: null, names: {} }; }
 export function emptySheet() { return { cells: {}, cols: {}, rows: {}, frozen: { rows: 0, cols: 0 }, merges: [], tables: [], charts: [], cf: [], protectedRanges: [], groups: [], views: [], sources: [] }; }
 
+// A tab's print settings, {side?: landscape | portrait, fit?: page | width}, or null.
+export function printOf(p) {
+  if (!p || typeof p !== "object") return null;
+  const out = { ...(["landscape", "portrait"].includes(p.side) ? { side: p.side } : {}), ...(["page", "width"].includes(p.fit) ? { fit: p.fit } : {}) };
+  return Object.keys(out).length ? out : null;
+}
 export function normalizeBook(b) {
   const out = { v: 1, sheets: [], locale: typeof b?.locale === "string" ? b.locale : "en-US", timeZone: typeof b?.timeZone === "string" ? b.timeZone : null, names: {} };
   const seen = new Set();
   for (const s of Array.isArray(b?.sheets) ? b.sheets : []) {
     if (!s || !isSheetId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}) });
+    const pr = printOf(s.print);
+    out.sheets.push({ id: s.id, name: String(typeof s.name === "object" ? s.id : s.name || s.id).slice(0, 100), ...(s.hidden ? { hidden: true } : {}), ...(s.protected ? { protected: true } : {}), ...(pr ? { print: pr } : {}) });
   }
   if (!out.sheets.length) out.sheets.push({ id: "s1", name: "Sheet1" });
   if (out.sheets.every((s) => s.hidden)) delete out.sheets[0].hidden;      // a workbook keeps at least one sheet shown
@@ -521,6 +537,17 @@ function withRead(c, p) {
   // the cell keeps its format, but $9.50 in $#,##0 has cents, and 25:30 in a cell for a clock's time is no 01:30
   if (p.fmt && (!c.fmt || c.fmt === "General" || finer(c.fmt, p.fmt) || (isDateFormat(p.fmt) && !isDateFormat(c.fmt)) || (p.fmt.startsWith("[h]") && dateKind(c.fmt) === "time" && !/\[/.test(c.fmt)))) c.fmt = p.fmt;
   return c;
+}
+
+// A whole column's format ({fmt, s}, set by cells.format on the whole column), or null; a new cell there takes it, its own
+// format and style first.
+export const colLook = (S, c) => S.cols?.[colName(c)]?.look || null;
+function withLook(nc, lk) {
+  if (!lk) return nc;
+  const out = { ...nc };
+  if (lk.fmt && !out.fmt) out.fmt = lk.fmt;
+  if (lk.s) out.s = { ...lk.s, ...(out.s || {}) };
+  return out;
 }
 
 // The format a plain number typed into an empty cell takes from the column above, as in any spreadsheet: the last three
@@ -1649,6 +1676,7 @@ const OPS = {
       const a = addr(r, c);
       if (val === undefined) return;
       let nc = cellFromValue(S.cells[a], val, { raw: !!op.raw, locale: model.book.locale });
+      if (!op.raw && !S.cells[a] && nc && (nc.v != null || nc.f)) nc = withLook(nc, colLook(S, c));
       if (!op.raw && !S.cells[a] && typeof nc?.v === "number" && !nc.fmt && !nc.f) { const fmt = formatAbove(S, r, c); if (fmt) nc = { ...nc, fmt }; }
       if (nc !== S.cells[a]) setCell(model, s.id, a, nc, R);
     }));
@@ -1724,9 +1752,25 @@ const OPS = {
       if (op.protected !== undefined) { if (op.protected) nc.protected = true; else delete nc.protected; }
       setCell(model, s.id, a, nc, R);
     };
-    // A whole column or row formats the cells there are (the rest take it from the column when typed into).
+    // A whole column or row formats the cells there are; a whole column keeps it as its look too, which a cell written
+    // there later takes, however far down (colLook)
     if (op.type !== undefined || (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) <= 200000) forRange(g, each);
     else forUsed(S, g, each);
+    if (g.r1 === 0 && g.r2 >= MAX_ROWS - 1 && (op.fmt !== undefined || Object.keys(style).length)) {
+      R.meta(s.id);
+      S.cols ||= {};
+      for (let c = g.c1; c <= Math.min(g.c2, g.c1 + 199); c++) {
+        const k = colName(c), col = { ...(S.cols[k] || {}) }, lk = { ...(col.look || {}) };
+        if (op.fmt !== undefined) { if (op.fmt === null || op.fmt === "General") delete lk.fmt; else lk.fmt = op.fmt; }
+        if (Object.keys(style).length) {
+          const st = { ...(lk.s || {}) };
+          for (const [x, v] of Object.entries(style)) { if (v === null || v === false || v === "") delete st[x]; else st[x] = v; }
+          if (Object.keys(st).length) lk.s = st; else delete lk.s;
+        }
+        if (Object.keys(lk).length) col.look = lk; else delete col.look;
+        if (Object.keys(col).length) S.cols[k] = col; else delete S.cols[k];
+      }
+    }
   },
 
   "cells.borders"(model, op, R) {
@@ -2009,6 +2053,17 @@ const OPS = {
     if (op.hidden !== false && model.book.sheets.filter((x) => !x.hidden && x !== s).length === 0) fail("a workbook keeps at least one sheet shown");
     R.book();
     if (op.hidden === false) delete s.hidden; else s.hidden = true;
+  },
+  "sheet.print"(model, op, R) {
+    const s = sheetOf(model, op.sheet);
+    if (op.landscape != null && typeof op.landscape !== "boolean") fail("landscape is true (on its side), false (upright) or null (as fits best)");
+    if (op.fit != null && !["page", "width"].includes(op.fit)) fail("fit is page (all on one page), width (as wide as the page, over more pages) or null (as fits best)");
+    R.book();
+    const pr = { ...(s.print || {}) };
+    if (op.landscape !== undefined) { if (op.landscape == null) delete pr.side; else pr.side = op.landscape ? "landscape" : "portrait"; }
+    if (op.fit !== undefined) { if (op.fit == null) delete pr.fit; else pr.fit = op.fit; }
+    if (Object.keys(pr).length) s.print = pr; else delete s.print;
+    return { sheet: s.id, print: s.print || null };
   },
   "sheet.protect"(model, op, R) {
     const s = sheetOf(model, op.sheet);
@@ -2325,8 +2380,9 @@ const OPS = {
     const s = sheetOf(model, op.sheet);
     const g = rangeOf(op.range);
     const rule = op.rule;
-    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
+    if (!rule || typeof rule !== "object" || !["scale", "gt", "lt", "between", "contains", "eq", "formula"].includes(rule.kind)) fail("rule is {kind: scale | gt | lt | between | contains | eq | formula, value?, value2?, fill?, color?}; value may be a formula written for the range's first cell, as =B3");
     if (rule.kind !== "scale" && rule.value == null) fail("the rule needs value");
+    if (rule.kind === "formula" && !isFormula(rule.value)) fail(`formula colours where its value, a formula written for ${addr(g.r1, g.c1)}, is true: =$G${g.r1 + 1}="No" for each row whose G says No`);
     if (rule.kind === "between" && rule.value2 == null) fail("between needs value and value2");
     const id = idOr(op.id, "f");
     if (model.sheets[s.id].cf.some((x) => x.id === id)) fail(`there is a rule ${id} already`);
@@ -2510,7 +2566,7 @@ const OPS = {
     const prev = model.book.sheets.findIndex((x) => x.id === op.after);
     const at = prev >= 0 ? prev + 1 : Math.max(0, Math.min(model.book.sheets.length, Number(op.at) || 0));
     model.sheets[id] = normalizeSheet(clone(op.data));
-    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}) });
+    model.book.sheets.splice(at, 0, { id, name: uniqueName(model, cleanName(entry?.name)), ...(entry?.hidden ? { hidden: true } : {}), ...(entry?.protected ? { protected: true } : {}), ...(printOf(entry?.print) ? { print: printOf(entry.print) } : {}) });
     R.moved({ sheet: id, back: true });
     R.undoWith({ op: "undo.added", sheet: id });
     return { id, name: model.book.sheets[at].name };

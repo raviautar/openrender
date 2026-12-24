@@ -150,6 +150,14 @@ export async function startSheet(A, ctx) {
   if (!startSid) try { startSid = localStorage.getItem(`oa-sheet-tab-${A.id}`); } catch {}
   G.sid = G.model.book.sheets.find((s) => s.id === startSid && !s.hidden)?.id || G.model.book.sheets.find((s) => !s.hidden)?.id || G.model.book.sheets[0].id;
 
+  // How much of the grid's bottom the floating format toolbar covers, in screen pixels (0 when it sits elsewhere).
+  G.bottomInset = () => {
+    const dock = document.querySelector(".sx-dock"), el = stage.querySelector(".sx-grid");
+    if (!dock || dock.hidden || !el) return 0;
+    const d = dock.getBoundingClientRect?.(), g = el.getBoundingClientRect?.();
+    if (!d || !g || !d.height || !(d.top > g.top && d.top < g.bottom)) return 0;
+    return g.bottom - d.top;
+  };
   const grid = createGrid(G, stage.querySelector(".sx-grid"));
 
   // the controller the menus and side parts use

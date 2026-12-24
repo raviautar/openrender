@@ -10,6 +10,7 @@
 // The first row names the series, the first column labels the points, as in the chart editor's table.
 
 import { chartSvg, seriesColours } from "./chart-draw.js";
+import { keptKind } from "./chart-kinds.js";
 import { chartSpec } from "./slide-chart.js";
 import { valueCell } from "./doc-art.js";
 
@@ -90,8 +91,9 @@ export function drawTag(attrs, spec, look = {}) {
 // Every empty chart tag in html drawn: get(sheet, tab, range) reads a sheet's shown rows. -> {html, drawn, problems}
 export async function drawCharts(html, { get, look } = {}) {
   const tags = chartTags(html);
-  if (!tags.some((t) => t.empty)) return { html, drawn: 0, problems: [] };
+  if (!tags.some((t) => t.empty)) return { html, drawn: 0, problems: [], kinds: [] };
   let out = "", last = 0, drawn = 0;
+  const kinds = [];
   const problems = [];
   for (const t of tags) {
     if (!t.empty) continue;
@@ -104,14 +106,16 @@ export async function drawCharts(html, { get, look } = {}) {
         ({ rows, to } = r);
       } catch (e) { problems.push(`the chart from ${from.sheet} ${from.range}: ${e.message}`); continue; }
     }
-    // (drawn now: it follows the deck's colours, unless it names its own)
-    const spec = t.spec && specWith({ ...t.spec, ...(t.spec.colours ? {} : { deck: true }) }, rows, to);
+    // (drawn now: it follows the deck's colours, unless it names its own. A new one's kind as an agent says it: column
+    // and bar stand up, bar across lies across; it is kept by the old names, viewer/chart-kinds.js)
+    const spec = t.spec && specWith({ ...t.spec, ...(typeof t.spec.type === "string" ? { type: keptKind(t.spec.type) } : {}), ...(t.spec.colours ? {} : { deck: true }) }, rows, to);
     if (!spec) { problems.push(from ? `nothing in ${from.range} is a number (the first row names the lines, the first column labels the points)` : "a chart needs labels and series with numbers, or from: {sheet, range}"); continue; }
     out += html.slice(last, t.at) + drawTag(t.attrs, spec, look);
     last = t.end;
     drawn++;
+    kinds.push(spec.type);
   }
-  return { html: out + html.slice(last), drawn, problems };
+  return { html: out + html.slice(last), drawn, problems, kinds };
 }
 
 // A chart from a sheet whose numbers the sheet no longer has: what differs, in a few words ("Oct, Waiting list: 171 → 183"), or [].

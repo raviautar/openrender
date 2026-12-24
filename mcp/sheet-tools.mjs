@@ -9,12 +9,13 @@ import path from "node:path";
 import { parseAddr, parseRange, rangeText, blocksOf } from "../viewer/sheet-formula.js";
 import { say } from "./say.mjs";
 import { FUNCS } from "../viewer/sheet-funcs.js";
+import { keptKind, agentKind, kindSaid } from "../viewer/chart-kinds.js";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
-const sheet = str("Else the first.");
+const sheet = str("Else first.");
 const base = str("From your last read; refused if rows moved.");
 const over = { type: "boolean", description: "Protected cells too, if asked." };
 
@@ -48,7 +49,7 @@ export const SHEET_TOOLS = [
   },
   {
     name: "set_cells",
-    description: "Write cells from at: =SUM(B2:B9) is a formula, \"12%\" reads as typed unless raw, null clears. Answers with them as shown, and errors.",
+    description: "Write cells from at: =SUM(B2:B9) is a formula, \"12%\" reads as typed unless raw, null clears. Answers with them as shown.",
     inputSchema: obj({
       id, sheet, at: str("Top left: A1."),
       values: { type: "array", description: "Rows: [[\"Tea\", 3.5]]", items: { type: "array", items: {} } },
@@ -73,22 +74,22 @@ export const SHEET_TOOLS = [
   },
   {
     name: "fill_from_source",
-    description: "Fill cells from a web address or a file (CSV, TSV, JSON), or refresh a source. Cells it would overwrite come back: ask, then over: true.",
+    description: "Fill cells from a web address or a file, or refresh a source. Cells it would overwrite come back: ask, then over: true.",
     inputSchema: obj({ id, sheet, url: { type: "string" }, path: { type: "string" }, at: str("Else A1."), source: str("To refresh: its id."), format: { enum: ["csv", "tsv", "json"] }, over: { type: "boolean" }, base }, ["id"]),
   },
   {
     name: "edit_sheet",
     description: [
-      "Ops in order, all or none; each takes sheet (else the first); | is or.",
+      "In order, all or none; each takes sheet (else the first); | is or.",
       "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
-      "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5 or \"C\", count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
-      "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}",
-      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes while open, 0 when asked}",
-      "chart.add {type: bar|column|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}} (value \"=B3\" on C3:C20: by row), cf.remove, name.set|remove {name, ref}, book.update",
+      "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5|C, count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
+      "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}, sheet.print {landscape?, fit?: page}",
+      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: when asked}",
+      "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
+      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq|formula, value?, fill?}} (\"=B3\" on C3:C20: by row; formula \"=$G3>0\": rows), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
-    inputSchema: obj({ id, ops: { type: "array", description: "[{\"op\": \"rows.insert\", \"at\": 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
+    inputSchema: obj({ id, ops: { type: "array", description: "[{op: rows.insert, at: 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),
   },
 ];
 
@@ -270,7 +271,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       if (v.views?.length) out.push("Views (a saved filter and order, for who opens it): " + v.views.map((x) => `${x.id} “${x.name}” ${JSON.stringify(x.tables)}`).join("; "));
       if (v.sources?.length) out.push("Filled from elsewhere (fill_from_source with source refreshes one): " + v.sources.map((x) => `${x.id} ${x.range} from ${x.url || `the file ${x.name}`}, last read ${x.at}`).join("; "));
       if (v.groups?.length) out.push("Groups: " + v.groups.map((g) => `${g.range}${g.closed ? " (closed)" : ""}`).join(", "));
-      if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${c.type} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}${c.plots ? `: ${c.plots}` : ""}`).join("; "));
+      if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${agentKind(c.type)} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}${c.plots ? `: ${c.plots}` : ""}`).join("; "));
       if (v.merges?.length) out.push("Merged: " + v.merges.join(", "));
       if (v.frozen?.rows || v.frozen?.cols) out.push(`Frozen: ${v.frozen.rows} row(s), ${v.frozen.cols} column(s)`);
       if (v.protection) {
@@ -344,13 +345,16 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
     async edit_sheet({ id: aid, ops: list, base: given, over }) {
       await sheetOf(aid);
       if (!Array.isArray(list) || !list.length) throw new ToolError("ops is a list with at least one op, e.g. [{\"op\": \"rows.insert\", \"at\": 5}]");
+      // a chart's kind as the agent says it: column and bar stand up, bar across lies across (viewer/chart-kinds.js)
+      list = list.map((o) => (o && /^chart\.(add|update)$/.test(o.op) && typeof o.type === "string" ? { ...o, type: keptKind(o.type) } : o));
       const r = await ops(aid, list, { base: given, over });
       const made = r.results.map((x, i) => {
         const op = list[i].op, chart = r.charts?.find((c) => c.id === (x?.id ?? list[i].chart));
         if (x?.first) return x.first === "yes" ? `sort: row ${x.row} stayed on top, as the header (header: false sorts it too)` : `sort: row ${x.row} was sorted along (header: true keeps it on top)`;
         if (x?.formula) return `${op}: ${x.at} on ${x.name ? `“${x.name}” (${x.sheet})` : x.sheet} ${x.formula}`;
-        if (chart && op.startsWith("chart.")) return `${op}: ${chart.id} on ${called(r, chart.sheet)}, ${chart.plots}`;
+        if (chart && op.startsWith("chart.")) return `${op}: ${chart.id} on ${called(r, chart.sheet)}, ${kindSaid(list[i].type) ? `${kindSaid(list[i].type)}, ` : ""}${chart.plots}`;
         if (x?.look) return `${op}: ${x.id} on ${called(r, x.sheet)} ${x.range}, ${x.look}`;
+        if (op === "sheet.print" && x) return `sheet.print: ${called(r, x.sheet)} prints ${x.print?.side === "landscape" ? "on its side" : x.print?.side ? "upright" : "either way round, as it fits best"}, ${x.print?.fit === "page" ? "all on one page" : x.print?.fit === "width" ? "as wide as the page" : "on one page if it can be read there"}`;
         if (!x || !(x.id || x.range)) return null;
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;
       }).filter(Boolean);

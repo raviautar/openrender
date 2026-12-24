@@ -70,21 +70,22 @@ Errors: `#DIV/0!`, `#REF!` (a reference to a deleted row, column or tab), `#NAME
 | `cells.copy` | `from`, `to`, `fromSheet?`, `cut?`: formulas move with the block; after a cut, references to the cut cells follow them; `values: true` copies what they show, without formulas |
 | `cells.replace` | `find`, `replace`, `all?: true` (every tab), `range?`, `matchCase?`, `whole?` (only cells that are all of it), `in?`: values, formulas or both. Answers how many it changed; a formula that would break stays and is listed in `kept`. |
 | `sheet.add`, `sheet.rename`, `sheet.move`, `sheet.duplicate`, `sheet.hide`, `sheet.protect`, `sheet.delete` | `name`, `sheet`, `to`, `hidden`, `on` |
+| `sheet.print` | `landscape` (true, false, or null: as fits best), `fit` (`page`: all on one page; `width`: as wide as the page; null); its PDF, print and Excel follow them |
 | `freeze` | `rows?`, `cols?`. A long title in a frozen column is cut at its edge: freeze only rows, or wrap it. |
 | `merge`, `unmerge` | `range` |
 | `table.add`, `table.update`, `table.remove` | `range`, `name?`, `table`, `header?` |
 | `sort` | `table` or `range`, `by: [{col: "B", desc?}]`, `header?`: true keeps the first row of a range on top (done by itself over numbers or dates; the answer says). Last rows that add up the rows above (a total) stay at the bottom. |
 | `filter.set`, `filter.clear` | `table`, `col: "B"`, `values` (the ones to show) or `test` (gt, lt, gte, lte, eq, ne, between, contains, empty, notEmpty) with `value`, `value2`; `query` shows rows holding a text |
 | `view.add`, `view.update`, `view.remove`, `view.apply` | `name`, `table?`, `filters?: [{col, values or test, value?}]`, `sort?: [{col, desc?}]`, `query?`; `view` (id or name) for the others |
-| `chart.add`, `chart.update`, `chart.remove` | `type` (bar, column, stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`, `group?` (`"label"`: one bar per label, summed, for thousands of rows of a few regions; `"month"`: days summed by month), `auto?` (the title follows the data); `chart` for the others |
+| `chart.add`, `chart.update`, `chart.remove` | `type` (column or bar: standing; bar across; stacked, line, area, pie, scatter), `range`, `title?`, `at?`, `w?`, `h?`, `legend?`, `byRows?`, `group?` (`"label"`: one bar per label, summed, for thousands of rows of a few regions; `"month"`: days summed by month), `auto?` (the title follows the data); `chart` for the others |
 | `pivot.add` | `from: "Sheet1!A1:D9"` (the data, header row first), `rows: ["Day"]`, `cols?: ["Sport"]` (one; a field of dates can be `{field: "Day", group: "month"}`, or "quarter" or "year"), `values: [{field: "km", by: "sum"}]`, `filters?: [{field, keep: [values]} or {field, match: ">=2"}]`, `at?` ("Sheet2!F1"; left out, a new sheet "Pivot table" after the data's) |
 | `pivot.update` | `sheet`, `at?` (A1), and any of `from`, `rows`, `cols`, `values`, `filters`; what is left out stays |
 | `name.set`, `name.remove` | `name`, `ref: "Sheet1!B2:B9"`, or a formula |
-| `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale"}` or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?}`; `id` |
+| `cf.add`, `cf.remove` | `range`, `rule`: `{kind: "scale"}` or `{kind: gt, lt, between, contains or eq, value, value2?, fill?, color?}`, or `{kind: formula, value: "=$G2=\"No\""}`: a formula written for the range's first cell, true where it colours (a `$` before the column colours whole rows); `id` |
 | `protect.range` | `range`, `on` (false also for a part of a protected range) |
 | `book.update` | `locale?` (en-US, en-GB, nl-NL, de-DE or fr-FR), `timeZone?` (like Europe/Amsterdam; TODAY and NOW follow it) |
 
-A header typed over rows becomes a table, with filters on each column. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` holds the names and labels too, may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`). Series in rows work as well: the header row and the rows you want (`A3:M3,A7:M7,A12:M12`). The answer says what the chart plots; check that it's what you meant.
+A header typed over rows becomes a table that shows nothing (no filter buttons) until someone filters or sorts it; `table.add` makes one that shows. Put totals in the row under a table: sorting keeps them at the bottom. A chart left without `at` sits one empty column right of its data. Its `range` holds the names and labels too, may name another tab (`Data!A1:C9`) and leave columns out (`A1:A9,C1:C9`). Series in rows work as well: the header row and the rows you want (`A3:M3,A7:M7,A12:M12`). The answer says what the chart plots; check that it's what you meant.
 
 ## For everyone, or a view
 

@@ -432,3 +432,65 @@ test("the dropdown options dialog opens at a set height with room for four optio
   assert.match(css, /dialog\.sx-options\[open\]\s*\{[^}]*margin-top:\s*14vh/);
   assert.match(css, /\.sx-options \.sx-opts\s*\{[^}]*min-height:\s*138px/);
 });
+
+test("headers typed make a table that shows nothing (no button, no filter marks) until it is filtered or sorted; one made on purpose shows as before", async () => {
+  const { quietTable } = await import("../viewer/sheet-ops.js");
+  assert.equal(quietTable({ auto: true }, {}), true);
+  assert.equal(quietTable({ auto: true, filters: { 0: { values: ["x"] } } }, {}), false);
+  assert.equal(quietTable({ id: "t", auto: true }, { mine: { tables: { t: { sort: [{ col: "A" }] } } } }), false);
+  assert.equal(quietTable({ own: true }, {}), false);
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Name", "Paid"], ["Ana", "Yes"], ["Ben", "No"]] }, { op: "table.add", range: "A1:B3", auto: true, id: "ta" }, { op: "cells.set", at: "E1", values: [["Room", "Cost"], ["Oak", 45]] }, { op: "table.add", range: "E1:F2", own: true, id: "tb" }]);
+  try {
+    X().grid.layout?.(); X().updateBars?.();
+    await sleep(30);
+    const btn = (id) => document.querySelector(`.sx-tbtn[data-t="${id}"]`);
+    assert.equal(btn("ta").hidden, true, "no button on a typed table");
+    assert.equal(btn("tb").hidden, false, "a table made on purpose has its button");
+    // a click on the right end of a typed header opens no filter
+    X().side.cellClicked(0, 1, { vx: HW + 2 * 92 - 5 });
+    assert.ok(!document.querySelector("dialog[open]"), "nothing opened");
+    // filtered from the menu: it shows
+    X().apply([{ op: "filter.set", table: "ta", col: "B", values: ["Yes"] }]);
+    X().grid.layout?.(); X().updateBars?.();
+    await sleep(30);
+    assert.equal(btn("ta").hidden, false);
+  } finally { await p.stop(); }
+});
+
+test("a cell gone to near the bottom is scrolled up clear of the format toolbar that floats over the grid", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: Array.from({ length: 30 }, (_, i) => [`row ${i + 1}`]) }]);
+  const dock = $(".sx-dock"), grid = $(".sx-grid"), sc = $(".sg-scroll");
+  grid.getBoundingClientRect = () => ({ left: 0, top: 0, right: 600, bottom: 200, width: 600, height: 200, x: 0, y: 0 });
+  dock.getBoundingClientRect = () => ({ left: 100, top: 150, right: 500, bottom: 194, width: 400, height: 44, x: 100, y: 150 });
+  sc.scrollTop = 0;
+  go("A6"); await sleep(20);
+  assert.equal(at(), "A6");
+  // A6 ends at 6 rows down; with the toolbar's 50 px off the view it has to come up from under it
+  assert.ok(sc.scrollTop > 0, `scrollTop ${sc.scrollTop}`);
+  const bottom = HH + 6 * 23 - sc.scrollTop;
+  assert.ok(bottom <= 150, `A6 ends at ${bottom}, under the toolbar at 150`);
+  await p.stop();
+});
+
+test("Conditional formatting: Custom formula… with =$B2=\"No\" over A2:C4 colours the whole row of each guest who hasn't paid", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Name", "Paid", "Notes"], ["Ana", "Yes", ""], ["Ben", "No", "late"], ["Cleo", "no", ""]] }]);
+  try {
+    X().setSel(1, 0); X().setSel(3, 2, { extend: true });
+    click(X().grid.scroller, "contextmenu", { clientX: HW + 40, clientY: HH + 23 + 10 });
+    await sleep(10);
+    const item = (w) => [...document.querySelectorAll(".menu button")].find((b) => (b.querySelector(".label") || b).textContent.trim() === w);
+    const press = (el) => el.dispatchEvent({ type: "click", bubbles: true, preventDefault() {}, stopPropagation() {} });
+    press(item("Conditional formatting")); await sleep(10);
+    press(item("Custom formula…")); await sleep(10);
+    const d = document.querySelector("dialog.sx-cf");
+    assert.match(d.textContent, /Write it for A2: =\$C2="No" colours each row whose C says No/);
+    d.querySelector(".v1").value = '$B2="No"';
+    press(d.querySelector('[value="yes"]'));
+    await sleep(10);
+    const [f] = X().G.sheet().cf;
+    assert.deepEqual([f.range, f.rule.kind, f.rule.value, f.rule.at], ["A2:C4", "formula", '=$B2="No"', "A2"]);
+    const { ruleHolds } = await import("../viewer/sheet-ops.js");
+    const holds = (r, c) => ruleHolds(f.rule, null, r, c, { evalAt: (t, rr, cc) => X().G.engine.evalText(t, X().G.sid, rr, cc), text: () => "" });
+    assert.deepEqual([[1, 0], [1, 2], [2, 0], [2, 2], [3, 1]].map(([r, c]) => holds(r, c)), [false, false, true, true, true]);
+  } finally { await p.stop(); }
+});

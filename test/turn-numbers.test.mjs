@@ -293,7 +293,7 @@ test("a drawing that says what it shows keeps that as its words, cut where a sen
     document.querySelector("[data-oa-says]").appendChild(svg);
   };
   const drawn = async (says) => (await take(`<h2>Sales</h2><div data-oa-says="${says}"></div>`, svgIn)).parts[0].blocks.find((b) => b.type === "drawing").alt;
-  assert.equal(await drawn("Bar chart: Sales. Jan: 1; Feb: 2."), "Bar chart: Sales. Jan: 1; Feb: 2.");
+  assert.equal(await drawn("Column chart: Sales. Jan: 1; Feb: 2."), "Column chart: Sales. Jan: 1; Feb: 2.");
   const long = `Line chart: Sales. ${"A: highest 1.5 (Jan), lowest 1 (Feb). ".repeat(12)}`, cut = await drawn(long);
   assert.ok(cut.length <= 300 && cut.length > 200 && long.startsWith(cut) && cut.endsWith("(Feb)."), cut);
 });

@@ -24,7 +24,7 @@ const KIND_ICONS = {
   pie: svg('<circle cx="12" cy="12" r="8"/><path d="M12 12V4M12 12l6.5 4.5"/>'),
   scatter: svg('<path d="M4 4v16h16"/><circle cx="9" cy="14" r="1.3" fill="currentColor"/><circle cx="13" cy="9" r="1.3" fill="currentColor"/><circle cx="17.5" cy="12" r="1.3" fill="currentColor"/><circle cx="17" cy="6" r="1.3" fill="currentColor"/>'),
 };
-const KIND_NAMES = { ...KIND_LABELS, column: "Bars across" };
+const KIND_NAMES = { ...KIND_LABELS };
 export const kindName = (k) => KIND_NAMES[k] || k;
 const SIZES = [[0, "Full width"], [75, "Large"], [50, "Medium"], [33, "Small"]];
 const MAX_ROWS = 200;

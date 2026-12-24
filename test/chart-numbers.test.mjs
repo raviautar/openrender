@@ -175,8 +175,8 @@ test("a chart says what its picture can't show as meant: below zero in a pie, pe
 
 test("a chart in words: each column's own numbers, and a fall is a fall", () => {
   const alt = (t, type = "bar") => artAlt({ type: "chart", text: `type: ${type}\n\n${t}` });
-  assert.equal(alt("Quarter,,\nQ1,10,90\nQ2,20,80"), "Bar chart. Series 1 and Series 2 by Quarter. Q1: Series 1 10 and Series 2 90; Q2: Series 1 20 and Series 2 80.");
-  assert.equal(alt("Quarter,Sales,Sales\nQ1,10,90\nQ2,20,80"), "Bar chart. Sales and Sales by Quarter. Q1: Sales 10 and Sales 90; Q2: Sales 20 and Sales 80.");
+  assert.equal(alt("Quarter,,\nQ1,10,90\nQ2,20,80"), "Column chart. Series 1 and Series 2 by Quarter. Q1: Series 1 10 and Series 2 90; Q2: Series 1 20 and Series 2 80.");
+  assert.equal(alt("Quarter,Sales,Sales\nQ1,10,90\nQ2,20,80"), "Column chart. Sales and Sales by Quarter. Q1: Sales 10 and Sales 90; Q2: Sales 20 and Sales 80.");
   assert.equal(alt("x,y\n1,10\n2,20", "scatter"), "Scatter chart. y against x: 2 points, x from 1 to 2, y from 10 to 20.");
   // 100, 97, 94 ... 28 over 25 weeks
   const weeks = Array.from({ length: 25 }, (_, i) => `W${i + 1},${100 - 3 * i}`).join("\n");

@@ -3,6 +3,12 @@
 // so the person's open page shows each change at once and keeps their own words.
 
 import { contentHash } from "../lib/base.mjs";
+import { docChartsShown, docChartsTaken, chartLinesTaken } from "../viewer/chart-kinds.js";
+
+// The pieces of a doc an edit names, with a chart's type as it is kept: only a piece that is a chart's, by its fence or
+// another of a chart's settings beside its type line, so a line of words that starts with "Type:" stays as it is.
+const CHART_PIECE = /```+[ \t]*chart|^[ \t]*(title|id|caption|alt|width|from|line)[ \t]*:/im;
+const chartEdits = (list) => (Array.isArray(list) ? list.map((e) => (e && typeof e === "object" ? Object.fromEntries(Object.entries(e).map(([k, v]) => [k, typeof v === "string" && ["find", "replace", "insert", "markdown", "append"].includes(k) && CHART_PIECE.test(v) ? chartLinesTaken(v) : v])) : e)) : list);
 import { parseDoc, wordCount } from "../viewer/doc-md.js";
 import { pendingIn } from "../viewer/doc-pending.js";
 import { artName, artProblem } from "../viewer/doc-art.js";
@@ -246,7 +252,8 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
         ch ? `Changed${ch.by ? ` by ${ch.by}` : ""} since you last read it:\n${ch.where.map((l) => `- ${l}`).join("\n")}` : null,
         "---",
       ].filter(Boolean).join("\n");
-      let out = `${head}\n${r.markdown || "(this tab is empty)\n"}`;
+      // a chart lying across reads as type: bar across, as an agent says it (viewer/chart-kinds.js); writes take it back
+      let out = `${head}\n${docChartsShown(r.markdown) || "(this tab is empty)\n"}`;
       if (suggestions && sg.length) {
         out += "\n--- suggestions\n" + sg.map((s) => `${s.id} by ${s.by}${s.section ? ` in “${s.section}”` : ""}${s.gone ? " (its words are gone)" : ""}: ${s.what}${s.replies.length ? `\n  replies: ${s.replies.map((x) => `${x.from}: ${x.text}`).join(" | ")}` : ""}`).join("\n");
       }
@@ -256,6 +263,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     async write_doc({ id: aid, tab: t, title, markdown, base: given }) {
       await docOf(aid);
       if (typeof markdown !== "string") throw new ToolError("markdown is needed: the tab's whole text");
+      markdown = docChartsTaken(markdown);
       let tid, from;
       if (t === "new") {
         const n = await client.call("POST", `${base(aid)}/tabs`, { title: title || undefined, ...as() });
@@ -286,6 +294,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
       if (suggest) return handlers.suggest_doc({ id: aid, tab: t, edits: list });
       await docOf(aid);
       checkEdits(list);
+      list = chartEdits(list);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       return inTurn(keyOf(aid, tid), async () => {
         const at = `${base(aid)}/tabs/${enc(tid)}`, { markdown: was } = await client.call("GET", at);
@@ -306,6 +315,7 @@ export function makeDocTools({ client, artifactLink, agent, ToolError, seen = ma
     async suggest_doc({ id: aid, tab: t, edits: list }) {
       await docOf(aid);
       checkEdits(list);
+      list = chartEdits(list);
       const tid = (await tabId(aid, t)) || (await client.call("GET", base(aid))).tabs[0].id;
       const { markdown: now } = await client.call("GET", `${base(aid)}/tabs/${enc(tid)}`);
       const r = await client.call("POST", `${base(aid)}/tabs/${enc(tid)}/edits`, { edits: list, suggest: true, client: "mcp", ...as() });

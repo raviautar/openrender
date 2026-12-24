@@ -661,7 +661,7 @@ body.doc-viewing-version .doc-title { pointer-events: none; }
   body.chat-open .doc-dock, body.doc-panel-open .doc-dock { left: 50%; }
   /* A version opened from the list shows on its own, with its Back and Restore; the list comes back with Back. */
   body.doc-viewing-version .doc-panel, body.sx-viewing .doc-panel { display: none; }
-  .doc-version-bar .vb-what { flex: 1 0 100%; max-width: none; }
+  .doc-version-bar .vb-what { flex: 0 1 auto; min-width: 0; max-width: none; }      /* (Changes beside it on the first line) */
 }
 @media print {
   .topbar, .subbar, .doc-dock, .doc-margin, .doc-handle { display: none !important; }

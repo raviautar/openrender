@@ -10,7 +10,7 @@
 // the drawing go by the places on the screen, everything asked and answered outside (a click, a selection) by the sheet's rows.
 
 import { parseRange, parseAddr, addr, colName, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow } from "./sheet-ops.js";
+import { DEFAULT_W, DEFAULT_H, mergeAt, tableAt, ruleLook, ruleHolds, foldedLines, totalsRow, quietTable } from "./sheet-ops.js";
 import { fitNumber } from "./sheet-fit.js";
 import { isDateFormat } from "./sheet-format.js";
 
@@ -111,7 +111,7 @@ export function createGrid(G, stage) {
     const merges = (S.merges || []).map(parseRange).filter(Boolean);
     L = { sid: G.sid, nRows, nCols, rowY, colX, fr, fc, frH: rowY[fr], fcW: colX[fc], merges };
     spacer.style.width = (HW + colX[nCols] + 200) * Z + "px";
-    spacer.style.height = (HH + rowY[nRows] + 60) * Z + "px";
+    spacer.style.height = (HH + rowY[nRows] + under()) * Z + "px";
     schedule();
     return L;
   }
@@ -213,12 +213,16 @@ export function createGrid(G, stage) {
     return { top, bottom, count: Math.max(1, bottom - top) };
   }
 
+  // What the page's toolbar covers of the grid's bottom (G.bottomInset, in screen pixels), in the sheet's: a cell gone to
+  // is kept clear of it, and the last rows can always be scrolled up out from under it.
+  const inset = () => Math.max(0, Number(G.bottomInset?.()) || 0) / Z;
+  const under = () => Math.max(60, inset() + 24);
   // Scroll so a cell shows.
   function reveal(r, c) {
     if (r >= L.nRows - 1 || c >= L.nCols - 1) layout();
     r = placeOf(r);
     const box = { y: L.rowY[r], h: heightAt(r), x: L.colX[c], w: colW(c) };
-    const viewH = H - HH - L.frH - 16, viewW = W - HW - L.fcW - 16;
+    const viewH = H - HH - L.frH - 16 - inset(), viewW = W - HW - L.fcW - 16;
     const { sx, sy } = scrolled();
     if (r >= L.fr) {
       const top = sy + L.frH;
@@ -267,7 +271,7 @@ export function createGrid(G, stage) {
     rowY.set(L.rowY.subarray(0, from + 1));
     for (let p = from; p < L.nRows; p++) rowY[p + 1] = rowY[p] + heightOf(S, rowAt(p));
     L.rowY = rowY;
-    spacer.style.height = (HH + rowY[L.nRows] + 60) * Z + "px";
+    spacer.style.height = (HH + rowY[L.nRows] + under()) * Z + "px";
   }
 
   const fontOf = (s) => `${s?.i ? "italic " : ""}${s?.b ? "600" : "400"} ${Math.round(((Number(s?.size) || 10) * 4) / 3 * 10) / 10}px "Public Sans", system-ui, sans-serif`;
@@ -390,7 +394,7 @@ export function createGrid(G, stage) {
       // tables: an outline and a filter mark in each header cell
       for (const { t, g } of tables) {
         // (a table's places are its rows: only the order in it is one's own)
-        if (g.r2 < p1 || g.r1 > p2 || g.c2 < c1 || g.c1 > c2) continue;
+        if (g.r2 < p1 || g.r1 > p2 || g.c2 < c1 || g.c1 > c2 || quietTable(t, S)) continue;
         const x = X(g.c1), y = Y(g.r1), w = L.colX[g.c2 + 1] - L.colX[g.c1], h = L.rowY[g.r2 + 1] - L.rowY[g.r1];
         ctx.strokeStyle = theme.lineStrong; ctx.lineWidth = 1;
         ctx.strokeRect(x - 0.5, y - 0.5, w, h);
@@ -511,7 +515,7 @@ export function createGrid(G, stage) {
   function fillOf(S, cell, r, c, cfs, tables) {
     const cf = cfs.length ? cfOf(cfs, r, c) : null;
     if (cf?.fill) return cf.fill;
-    const f = cell?.s?.fill;
+    const f = cell ? cell.s?.fill : S.cols?.[colName(c)]?.look?.s?.fill;      // an empty cell: its column's look
     if (f) return f;
     for (const { t, g } of tables) if (t.header !== false && r === g.r1 && c >= g.c1 && c <= g.c2) return theme.head;
     return null;
@@ -820,7 +824,7 @@ export function createGrid(G, stage) {
     const cx = px / Z - HW + sx, cy = py / Z - HH + sy;      // the sheet's point under it
     Z = z; W = cssW / Z; H = cssH / Z;
     spacer.style.width = (HW + L.colX[L.nCols] + 200) * Z + "px";
-    spacer.style.height = (HH + L.rowY[L.nRows] + 60) * Z + "px";
+    spacer.style.height = (HH + L.rowY[L.nRows] + under()) * Z + "px";
     scroller.scrollLeft = Math.max(0, (HW + cx - px / Z) * Z);
     scroller.scrollTop = Math.max(0, (HH + cy - py / Z) * Z);
     draw();

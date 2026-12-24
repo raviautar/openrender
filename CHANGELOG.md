@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Version history on a phone: a doc's and a sheet's bar of an older version has Changes beside the date, a line shorter.
 - Docs: Find and replace: ⇧⌘H opens it, as in Google Docs, and Tab goes from what to find to what to put instead (it went to the Previous button, the words typed were lost, and All then took every match out).
 - Docs: a file dropped on the words or beside them goes between lines, never into the middle of one (a picture cut a word in two), and the page never leaves the doc: a .csv comes in as a table, a Word file as its words, a .md or .txt as its words; a PDF or anything else says in one line why it isn't added.
 - Docs: a web page or a Google Doc pasted with pictures says the pictures didn't come along and how to bring them; Word's list marks no longer stay in the words when Word didn't mark them.
