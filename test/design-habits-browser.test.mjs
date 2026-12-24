@@ -44,7 +44,7 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     const { sessionId: S } = await b.page(1440, 900);
     const run = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, S)).result?.value;
     const key = async (k, mod = 0) => {
-      const code = k.length === 1 ? `Key${k.toUpperCase()}` : k, vk = k === "Enter" ? 13 : k === "Escape" ? 27 : k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0;
+      const code = k.length === 1 ? `Key${k.toUpperCase()}` : k, vk = k === "Enter" ? 13 : k === "Escape" ? 27 : k === "Tab" ? 9 : k === "F6" ? 117 : k.length === 1 ? k.toUpperCase().charCodeAt(0) : 0;
       for (const type of ["rawKeyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: k, code, windowsVirtualKeyCode: vk, modifiers: mod }, S);
       await wait(250);
     };
@@ -71,6 +71,23 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     await until(() => run(`document.querySelectorAll(".board iframe").length === 3 && !!window.openRender?.view`), "the design drawn");
     await run("window.openRender.fit()");
     await wait(1500);
+
+    // 0. No blue ring round the canvas from keys used on it (Tab goes from artboard to artboard); it shows for whoever
+    // comes to the canvas with F6 or Tab from the bars
+    const ring = () => run(`getComputedStyle(document.querySelector("#stage"), "::after").boxShadow`);
+    await click([1300, 450]);
+    assert.equal(await run("document.activeElement.id"), "stage");
+    await key("Tab");
+    await key("Tab");
+    assert.equal(await run("document.activeElement.id"), "stage");
+    assert.equal(await ring(), "none", "no ring after Tab on the canvas");
+    await key("F6", SHIFT);
+    assert.notEqual(await run("document.activeElement.id"), "stage");
+    await key("F6");
+    assert.equal(await run("document.activeElement.id"), "stage");
+    assert.match(await ring(), /inset/, "the ring where F6 landed");
+    await key("Tab");
+    assert.equal(await ring(), "none", "gone once keys are used on it");
 
     // 1. ⌘D twice on the card: beside it, then a row under it (no room for a third beside)
     await pick("w.dc.html", 100, 150);
@@ -130,6 +147,13 @@ test("⌘D, ⌥-drag, ⇧-click, a link to a screen, a picture swapped, a colour
     await key("Enter");
     await until(async () => (await file("w.dc.html")).includes("#d6409f") && (await file("l.dc.html")).includes("#d6409f"), "the grey changed in both");
     assert.ok(!/#e4e7ee/i.test((await file("w.dc.html")) + (await file("l.dc.html"))), "no grey left");
+    // one ⌘Z takes it back in both
+    await key("Escape");
+    await key("z", CMD);
+    await until(async () => /#e4e7ee/i.test(await file("w.dc.html")) && /#e4e7ee/i.test(await file("l.dc.html")), "both grey again after one undo");
+    assert.ok(!/#d6409f/.test((await file("w.dc.html")) + (await file("l.dc.html"))));
+    await key("z", CMD | SHIFT);
+    await until(async () => (await file("w.dc.html")).includes("#d6409f") && (await file("l.dc.html")).includes("#d6409f"), "both again after one redo");
 
     // 7. The Extra artboard made a desktop: it would cover Welcome; it goes to clear space, and says so
     await key("Escape"); await key("Escape");

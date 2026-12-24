@@ -1162,7 +1162,7 @@ function saveHistory(force = false) {
     if (e.custom) {
       const d = e.custom.data;
       if (!d) return null;
-      boards[d.board] = api.inside?.hashOf(d.board) || histHashes[d.board] || null;
+      for (const f of [d.board, ...(d.also || []).map((x) => x.board)]) boards[f] = api.inside?.hashOf(f) || histHashes[f] || null;
       return { board: d, label: e.label };
     }
     return { ops: e.ops, inverse: e.inverse, label: e.label, ...(e.from ? { from: e.from } : {}) };

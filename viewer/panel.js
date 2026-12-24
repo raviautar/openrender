@@ -386,7 +386,7 @@ export function initPanel(host, hooks = {}) {
       if (!list.length) { hint.textContent = "No colours of their own yet."; return; }
       hint.remove();
       for (const c of list) s.append(field(`${c.n}×`, colorIn(c.colour, async (to) => {
-        for (const f of files) await inside.commitEdits(f, (text) => recolour(text, c.colour, to), "Change colour");
+        await inside.commitEditsMany(files.map((f) => [f, (text) => recolour(text, c.colour, to)]), "Change colour");
         render();
       }, ro)));
     });
