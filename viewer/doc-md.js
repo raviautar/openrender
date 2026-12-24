@@ -77,7 +77,8 @@ export function hashText(s) {
   return (h2 & 0xfffff).toString(16).padStart(5, "0") + h1.toString(16).padStart(8, "0");
 }
 
-const sameRun = (a, b) => !a.atom && !b.atom && RUN_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
+// (trk: a tracked change on the way out to Word, lib/docx.mjs; words of two never run together)
+const sameRun = (a, b) => !a.atom && !b.atom && a.trk === b.trk && RUN_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null));
 export const runMarks = (r) => { const o = {}; for (const k of RUN_KEYS) if (r[k] != null && r[k] !== false) o[k] = r[k]; return o; };
 
 export function pushRun(out, r) {

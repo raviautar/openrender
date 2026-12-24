@@ -99,8 +99,13 @@ test("Word in and out again: header, footer, landscape section, heading numbers,
   assert.ok(part("word/numbering.xml").indexOf('w:abstractNumId="2"') < part("word/numbering.xml").indexOf("<w:num "), "every abstractNum before the nums");
   assert.match(part("word/styles.xml"), /w:styleId="Heading2">.*?<w:numPr><w:ilvl w:val="1"\/><w:numId w:val="900"\/><\/w:numPr>/s);
   assert.match(part("word/document.xml"), /<w:pStyle w:val="Subtitle"\/>.*A made-up plan/s);
+  // Its suggestions are Word's tracked changes again, by who made them, when.
+  assert.match(part("word/document.xml"), /<w:del w:id="\d+" w:author="Mira Holt" w:date="2025-03-02T10:00:00Z"><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:delText xml:space="preserve">forty<\/w:delText><\/w:r><\/w:del><w:ins w:id="\d+" w:author="Mira Holt" w:date="2025-03-02T10:00:00Z"><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve">fifty<\/w:t><\/w:r><\/w:ins>/);
+  assert.match(part("word/document.xml"), /<w:ins w:id="\d+" w:author="Tom Reyes"[^>]*><w:r>(<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve"> Added by Tom\.<\/w:t>/);
+  assert.equal(decodeURIComponent(out.headers.get("x-openrender-left-out") || ""), "");
   // And in again, it is the same file to us.
   const d = readDocx(buf);
+  assert.deepEqual(d.changes.map((c) => [c.del, c.author, c.text]), [[true, "Mira Holt", "forty"], [false, "Mira Holt", "fifty"], [false, "Tom Reyes", " Added by Tom."]]);
   assert.equal(d.sections, 2);
   assert.ok(d.headFoot && d.landscape);
   assert.deepEqual(d.headNum, ["%1.", "%1.%2"]);
@@ -136,4 +141,16 @@ test("a tracked change in a table's cell: the table as it is after it, never tak
   // accepted, the table is still there
   await fetch(`${S.url}/api/artifacts/${id}/doc/suggestions/${sg[0].id}/accept`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.match((await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown, /Prices for spring[\s\S]*\| Pear \| 4 \|/);
+});
+
+test("suggestions out to Word: a paragraph taken out and paragraphs put in are tracked too, and come back as suggestions", async () => {
+  const { docx: write } = await import("../lib/docx.mjs");
+  const { parseDoc } = await import("../viewer/doc-md.js");
+  const blocks = parseDoc("Keep this.\n\nTake this out.\n\nThe end.\n");
+  const buf = write("Plan", blocks, { tracked: [{ kind: "del", bi: 1, author: "Ana Lind", at: "2025-01-02T03:04:05Z" }, { kind: "add", afterBi: 0, blocks: parseDoc("A new line.\n"), author: "Tom Reyes" }] });
+  const doc = unzipStored(buf)["word/document.xml"].toString();
+  assert.match(doc, /<w:ins w:id="\d+" w:author="Tom Reyes"><w:r><w:t xml:space="preserve">A new line\.<\/w:t><\/w:r><\/w:ins>/);
+  assert.match(doc, /<w:del w:id="\d+" w:author="Ana Lind" w:date="2025-01-02T03:04:05Z"><w:r><w:delText xml:space="preserve">Take this out\.<\/w:delText><\/w:r><\/w:del>/);
+  const d = readDocx(buf);
+  assert.deepEqual(d.changes.map((c) => [c.del, c.author]), [[false, "Tom Reyes"], [true, "Ana Lind"]]);
 });
