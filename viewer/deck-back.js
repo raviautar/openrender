@@ -29,11 +29,43 @@ export function edited(text, changes) {
     if (!at) { (c.now && all.some((x) => x.words === c.now) ? done : gone).push(c); continue; }
     if (!c.now) { edits.push({ op: "remove", path: at.path }); continue; }
     const n = at.n, open = text.slice(n.start, n.openEnd);
-    edits.push({ op: "replace", path: at.path, html: `${open}${esc(c.now)}</${n.tag}>` });
+    edits.push({ op: "replace", path: at.path, html: keepingLook(text, n, c.was, c.now) ?? `${open}${esc(c.now)}</${n.tag}>` });
   }
   // a paragraph taken out moves the ones after it: those go last, the latest first
   edits.sort((a, b) => (a.op === "remove") - (b.op === "remove") || (a.op === "remove" ? b.path.join(".").localeCompare(a.path.join("."), undefined, { numeric: true }) : 0));
   return { edits, gone, done };
+}
+
+// A paragraph with words of its own look in it (a coloured word, a bold figure): when what they changed lies in one run of
+// its words, only that run changes, so the look stays ("up 12%" in bold becomes "up 14%" in bold). Else null: the
+// paragraph takes the new words as plain ones.
+function keepingLook(text, n, was, now) {
+  if (!n.children.some((k) => !k.text)) return null;
+  const segs = [];
+  let odd = false;
+  const walk = (x) => { for (const k of x.children) { if (k.text) { if (!k.raw) segs.push({ start: k.start, end: k.end, t: B.decode(text.slice(k.start, k.end)) }); } else if (k.tag === "br" || B.SKIP.has(k.tag) || k.tag === "svg") odd = true; else walk(k); } };
+  walk(n);
+  if (odd || !segs.length) return null;
+  // the words as one line, spaces collapsed, each letter knowing its run and place in it
+  let flat = "";
+  const at = [];
+  segs.forEach((g, si) => { for (let i = 0; i < g.t.length; i++) { const ch = /[ \t\r\n\f]/.test(g.t[i]) ? " " : g.t[i]; if (ch === " " && (!flat.length || flat.endsWith(" "))) continue; flat += ch; at.push([si, i]); } });
+  while (flat.endsWith(" ")) { flat = flat.slice(0, -1); at.pop(); }
+  if (flat !== was) return null;
+  let p = 0;
+  while (p < was.length && p < now.length && was[p] === now[p]) p++;
+  let q = 0;
+  while (q < was.length - p && q < now.length - p && was[was.length - 1 - q] === now[now.length - 1 - q]) q++;
+  const from = p, to = was.length - q, put = now.slice(p, now.length - q);
+  let si, a, b;
+  if (from < to) {
+    [si, a] = at[from]; const [sj, bj] = at[to - 1];
+    if (sj !== si) return null;
+    b = bj + 1;
+  } else if (from > 0) { [si, a] = at[from - 1]; a += 1; b = a; }
+  else { [si, a] = at[0]; b = a; }
+  const g = segs[si], t = g.t.slice(0, a) + put + g.t.slice(b);
+  return text.slice(n.start, g.start) + esc(t) + text.slice(g.end, n.end);
 }
 
 export function backLine({ stage, id, readOnly = false, slide, slides, commit, go, shown = () => {} }) {
