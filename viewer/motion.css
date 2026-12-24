@@ -173,6 +173,8 @@ body.mo-filled .mo-seek { display: block; }
   .mx-set select { font-size: 16px; min-width: 170px; height: 40px; }
   .broken.mo-problem { bottom: 8px; width: calc(100% - 16px); }
 }
+/* A very narrow window (320): the slider and the clock give way, so the last button (full screen) isn't cut off */
+@media (max-width: 360px) { .mo-seek { min-width: 32px; } .mo-clock input { width: 6.6ch; } }
 @media (max-width: 640px) and (hover: none) { body.is-motion #new-btn { display: none !important; } }
 @media (hover: none) and (pointer: coarse) { .mt-eye { opacity: 1; } .mt-g { width: 14px; } }
 @media (prefers-reduced-motion: reduce) { body.mo-filled .mo-bar { transition: none; } }

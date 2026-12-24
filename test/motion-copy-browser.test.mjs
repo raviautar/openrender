@@ -146,3 +146,18 @@ test("an animation's words picked on the timeline open with Return", { skip, tim
     await J.server(async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion.scenes[0].elements[0].text, (t) => t === "Warm rolls", "the words are saved");
   });
 });
+
+// A very narrow window (320 wide): every button of the bar under the animation is in sight; full screen was cut off.
+test("an animation's bar at 320 wide has every button in sight", { skip, timeout: 90000 }, async () => {
+  await journey(async (J) => {
+    const a = await J.call("/api/artifacts", { type: "motion", title: "Narrow motion" });
+    await J.call(`/api/artifacts/${a.id}/motion`, { motion: MOTION }, "PUT");
+    await J.b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 640, deviceScaleFactor: 1, mobile: false }, J.S);
+    try {
+      await J.open(a.url);
+      await J.until(`!!document.querySelector(".mo-paper") && !!document.querySelector(".mo-bar")`, "the animation is shown");
+      const out = await J.run(`[...document.querySelectorAll(".mo-bar button, .mo-bar input")].filter((b) => b.getClientRects().length).filter((b) => { const r = b.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth + 0.5; }).map((b) => b.getAttribute("aria-label") || b.dataset.b || b.className)`);
+      if (out.length) throw new Error(`cut off at the edge: ${out.join(", ")}`);
+    } finally { await J.b.send("Emulation.clearDeviceMetricsOverride", {}, J.S); }
+  });
+});
