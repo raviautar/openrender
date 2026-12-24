@@ -107,3 +107,19 @@ test("⌘Enter with a range picked puts what was typed in each of its cells, a f
     assert.equal((await p.cells()).G3, "no", "one Undo: the last fill only");
   } finally { await p.stop(); }
 });
+
+test("the filter button on a table's column sorts too, first thing in it, as in Sheets and Excel", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Name", "Cost"], ["Ana", 90], ["Ben", 120], ["Cleo", 25]] }, { op: "table.add", range: "A1:B4", id: "t1" }]);
+  try {
+    const t = X().G.sheet().tables[0];
+    X().menus.filterColumn(t, 1);
+    const sorts = [...document.querySelectorAll(".sx-fsort button")].map((b) => b.textContent.trim());
+    assert.deepEqual(sorts, ["Sort Smallest first", "Sort Largest first"]);
+    click(document.querySelector('.sx-fsort [data-sort="d"]'));
+    assert.deepEqual(X().mine.seen(X().G.sheet().tables[0]).sort, [{ col: "B", desc: true }]);
+    assert.ok(!document.querySelector(".sx-filter"), "the dialog closes");
+    X().menus.filterColumn(X().G.sheet().tables[0], 0);
+    assert.deepEqual([...document.querySelectorAll(".sx-fsort button")].map((b) => b.textContent.trim()), ["Sort A to Z", "Sort Z to A"], "words: A to Z");
+    click(document.querySelector('.sx-filter [value="no"]'));
+  } finally { await p.stop(); }
+});

@@ -294,6 +294,9 @@ dialog.sx-options, dialog.sx-filter, dialog.sx-sort, dialog.sx-cf { width: min(4
 .sx-addopt, .sx-addsort { margin: 4px 0 14px; }
 .sx-filter .dp-tabs { padding: 4px 0 8px; }
 .sx-fbtns { font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sx-fsort { display: flex; gap: 8px; margin: 2px 0 12px; }
+.sx-fsort .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sx-fsort .btn svg { width: 15px; height: 15px; }
 .link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .sx-vals { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px; margin-bottom: 16px; }
 .sx-vals label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; }

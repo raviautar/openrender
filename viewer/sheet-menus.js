@@ -940,7 +940,12 @@ export function createMenus(X) {
     const still = X.still();
     d.setAttribute("aria-label", "Filter");
     const title = (t.header !== false ? G.engine.show(G.sid, g.r1, c).text : "") || `Column ${colName(c)}`;
+    // sorting by it, first, as from a column's menu in Sheets and Excel
+    let nums = 0;
+    for (let r = r0; r <= Math.min(last, r0 + 200); r++) { const v = G.engine.value(G.sid, r, c); if (typeof v === "number") nums++; else if (v != null && v !== "") nums--; }
+    const [up, down] = nums > 0 ? ["Smallest first", "Largest first"] : ["A to Z", "Z to A"];
     d.innerHTML = `<h2>Filter by ${esc(title)}</h2>${X.mine.switchHtml(X.mine.who(t))}
+      <div class="sx-fsort"><button type="button" class="btn" data-sort="a">${si("sortUp")}Sort ${up}</button><button type="button" class="btn" data-sort="d">${si("sortDown")}Sort ${down}</button></div>
       <div class="dp-tabs" role="tablist"><button type="button" role="tab" data-t="values" aria-selected="${!f.op}">Values</button><button type="button" role="tab" data-t="cond" aria-selected="${!!f.op}">Condition</button></div>
       <div class="sx-fv" ${f.op ? "hidden" : ""}><div class="sx-fbtns"><button type="button" class="link-btn" data-all="1">Select all</button> · <button type="button" class="link-btn" data-all="0">Clear</button></div>
         <div class="sx-vals">${values.map((v, i) => `<label><input type="checkbox" data-i="${i}" ${shown.has(v) ? "checked" : ""}><span>${esc(v || "(empty)")}</span><span class="n">${counts.get(v)}</span></label>`).join("")}</div></div>
@@ -956,6 +961,8 @@ export function createMenus(X) {
     d.addEventListener("click", (e) => {
       const tab = e.target.closest("[data-t]");
       if (tab) { d.querySelectorAll("[data-t]").forEach((x) => x.setAttribute("aria-selected", String(x === tab))); d.querySelector(".sx-fv").hidden = tab.dataset.t !== "values"; d.querySelector(".sx-fc").hidden = tab.dataset.t !== "cond"; return; }
+      const so = e.target.closest("[data-sort]");
+      if (so) { const w = X.mine.readSwitch(d); d.close(); if (still()) X.mine.set(t, { sort: [{ col: colName(c), ...(so.dataset.sort === "d" ? { desc: true } : {}) }] }, w); return; }
       const all = e.target.closest("[data-all]");
       if (all) { d.querySelectorAll(".sx-vals input").forEach((x) => { x.checked = all.dataset.all === "1"; }); return; }
       const b = e.target.closest(".actions button");
