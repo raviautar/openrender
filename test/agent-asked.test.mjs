@@ -223,8 +223,8 @@ test("the page: asked says working at once, until it reads, writes or is done", 
 
 test("Claude Code runs the hooks: UserPromptSubmit says asked, Stop says done", () => {
   const h = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
-  assert.match(h.UserPromptSubmit[0].hooks[0].command, /bin\/at-work\.mjs" asked$/);
-  assert.match(h.Stop[0].hooks[0].command, /bin\/at-work\.mjs" done$/);
+  assert.match(h.UserPromptSubmit[0].hooks[0].command, /bin\/at-work\.mjs" asked 2>\/dev\/null \|\| true$/);
+  assert.match(h.Stop[0].hooks[0].command, /bin\/at-work\.mjs" done 2>\/dev\/null \|\| true$/);
   assert.match(fs.readFileSync(new URL("../mcp/server.mjs", import.meta.url), "utf8"), /"x-openrender-asker": ASKER/);
   // said where he'd look: what the hooks send, only to his computer, and the switch that turns them off
   for (const f of ["../README.md", "../site/lib/pages.ts"]) {
@@ -284,4 +284,32 @@ test("reading a deck says which slide: a slide's file, or the deck read for one 
   const L = createLive({ now: () => 1e12 });
   L.event({ type: "agent", state: "reading", where: "slide 2", agent: { name: "Claude", kind: "agent" } });
   assert.deepEqual(L.view().reading, { names: ["Claude"], fresh: true, where: "slide 2" });
+});
+
+// The commands as Claude Code runs them (through the shell): with no node on the PATH (Claude Code's own installer needs
+// none), with a node too old to read the hook, or with nothing to do, each ends at once with nothing said, so Claude Code
+// never shows a hook error on every message.
+test("no node, an old node, or nothing to do: the hook commands end at once and say nothing", { skip: process.platform === "win32" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "or-hook-path-"));
+  const run = (cmd, PATH) => new Promise((res) => {
+    const t0 = Date.now(), p = spawn("/bin/sh", ["-c", cmd], { env: { ...ENV, PATH, CLAUDE_PLUGIN_ROOT: path.resolve(new URL("..", import.meta.url).pathname) }, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "";
+    p.stdout.on("data", (d) => { out += d; }); p.stderr.on("data", (d) => { out += d; });
+    p.on("close", (code) => res({ code, out, ms: Date.now() - t0 }));
+    p.stdin.end(JSON.stringify({ session_id: "never-used-openrender", hook_event_name: "Stop" }));
+  });
+  try {
+    fs.mkdirSync(path.join(dir, "old"));
+    fs.writeFileSync(path.join(dir, "old", "node"), "#!/bin/sh\necho 'SyntaxError: Unexpected token' >&2\nexit 1\n", { mode: 0o755 });
+    fs.mkdirSync(path.join(dir, "real"));
+    fs.symlinkSync(process.execPath, path.join(dir, "real", "node"));
+    const h = JSON.parse(fs.readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
+    for (const cmd of [h.UserPromptSubmit[0].hooks[0].command, h.Stop[0].hooks[0].command]) {
+      for (const [what, PATH] of [["no node", path.join(dir, "none")], ["an old node", `${path.join(dir, "old")}:/bin:/usr/bin`], ["nothing to do", `${path.join(dir, "real")}:/bin:/usr/bin`]]) {
+        const r = await run(cmd, PATH);
+        assert.deepEqual([r.code, r.out], [0, ""], `${what}: ${cmd}`);
+        assert.ok(r.ms < 1500, `${what}: ${r.ms} ms`);
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

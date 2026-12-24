@@ -1,7 +1,7 @@
 {
   "description": "OpenRender: an open page shows the agent at work the moment it is asked something, and stops when it does",
   "hooks": {
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" asked", "async": true, "timeout": 5 }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" done", "timeout": 5 }] }]
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" asked 2>/dev/null || true", "async": true, "timeout": 5 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/bin/at-work.mjs\" done 2>/dev/null || true", "timeout": 5 }] }]
   }
 }
