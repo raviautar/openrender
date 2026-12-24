@@ -79,13 +79,13 @@ export const SHEET_TOOLS = [
   {
     name: "edit_sheet",
     description: [
-      "Sheet ops in order, all or none; each takes sheet (else the first); | is or.",
+      "Ops in order, all or none; each takes sheet (else the first); | is or.",
       "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
       "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5 or \"C\", count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
       "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}",
       "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove",
-      "chart.add {type: bar|column|stacked|line|area|pie|donut|combo|waterfall|scatter, range: \"A1:A9,C1:C9\", title?, group?: label|month}, chart.update|remove {chart}",
-      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}} (value \"=B3\" for C3:C20: each cell against its own row's B), cf.remove, name.set|remove {name, ref}, book.update",
+      "chart.add {type: bar|column|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
+      "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}} (value \"=B3\" for C3:C20: each row's own B), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
     inputSchema: obj({ id, ops: { type: "array", description: "[{\"op\": \"rows.insert\", \"at\": 5}]", items: { type: "object" } }, base, over }, ["id", "ops"]),

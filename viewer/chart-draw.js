@@ -7,7 +7,7 @@ export const PALETTE = ["#3d6df2", "#f08c3a", "#1fa67a", "#9b5de5", "#e5484d", "
   "#5a9bd0", "#a5520e", "#7ba428", "#d16ba5", "#8f2438", "#0b6e68", "#8a6a4a", "#5b4a9c"];
 // How the lines of a line chart are drawn when chart.dashes asks for it, so that they differ by more than their colour.
 export const DASHES = ["", "7 4", "2 3.5", "11 4 2 4"];
-export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter", donut: "Donut", combo: "Bars and a line", waterfall: "Waterfall" };
+export const CHART_LABELS = { bar: "Bar", line: "Line", stacked: "Stacked bar", column: "Column", area: "Area", pie: "Pie", scatter: "Scatter", donut: "Donut", combo: "Bars and a line", waterfall: "Waterfall", histogram: "Histogram", radar: "Radar" };
 // The colours of a waterfall: what goes up, what goes down, and a total.
 export const WATERFALL = { up: "#1fa67a", down: "#e5484d", total: "#3d6df2" };
 // A row of a waterfall that is a total, by its name.
@@ -138,17 +138,40 @@ export function waterfallSteps(d) {
   });
 }
 
+// A histogram's buckets from the first series' numbers: round edges, about as many as the root of how many numbers there are
+// (5 to 20), each bucket from its first edge up to the next (the last takes its top edge too). -> {labels, values, edges,
+// step, count} or null when there are no numbers.
+export function histogramBins(d) {
+  const s = d.series[0], xs = (s?.values || []).filter((v) => v != null && Number.isFinite(v));
+  if (!xs.length) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (const x of xs) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  const unit = s.unit ?? d.unit, say = (x, step) => withUnit(x, unit, step);
+  if (lo === hi) return { labels: [say(lo)], values: [xs.length], edges: [lo, hi], step: 0, count: xs.length };
+  const k = Math.max(5, Math.min(20, Math.ceil(Math.sqrt(xs.length)))), raw = (hi - lo) / k, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map((m) => m * p).reduce((a, b) => (Math.abs(Math.log(b / raw)) < Math.abs(Math.log(a / raw)) ? b : a)), start = Math.floor(lo / step + 1e-9) * step;
+  let n = Math.max(1, Math.ceil((hi - start) / step - 1e-9));
+  if (n > 60) n = 60;
+  const edges = Array.from({ length: n + 1 }, (_, i) => Number((start + i * step).toPrecision(12))), values = new Array(n).fill(0);
+  for (const x of xs) values[Math.max(0, Math.min(n - 1, Math.floor((x - start) / step + 1e-9)))]++;
+  return { labels: values.map((_, i) => `${say(edges[i], step)}–${say(edges[i + 1], step)}`), values, edges, step, count: xs.length };
+}
+
 export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", muted = "#5b6886", line = "#dbe4f3", bg = "transparent", font = "Public Sans, system-ui, sans-serif" }) {
   // What goes into the SVG as it is (the page puts it in with innerHTML) is a number or escaped.
   w = Number(w) > 0 ? Number(w) : 400; h = Number(h) > 0 ? Number(h) : 240;
   [ink, muted, line, bg] = [ink, muted, line, bg].map(esc);
   const type = chart.type || "bar", round = type === "pie" || type === "donut";
-  const piled = type === "area" && !!chart.stacked, stacked = type === "stacked" || (!!chart.stacked && !["line", "area", "pie", "donut", "scatter", "waterfall"].includes(type));
+  // A histogram: the first series counted into buckets, drawn as bars that touch.
+  if (type === "histogram" && d.series.length) {
+    const b = histogramBins(d), s = d.series[0];
+    d = { ...d, labels: b ? b.labels : [], unit: "", series: b ? [{ name: s.name, values: b.values, unit: "" }] : [], empty: d.empty || "No numbers to count" };
+  }
+  const piled = type === "area" && !!chart.stacked, stacked = type === "stacked" || (!!chart.stacked && !["line", "area", "pie", "donut", "scatter", "waterfall", "histogram", "radar"].includes(type));
   if (chart.stacked === "percent" && (stacked || piled)) d = shares(d);
   // a tip: in its own series' unit, and for a share the value it is of
   const sv = (s, n) => withUnit(n, s?.unit ?? d.unit);
   const said = (s, i) => (s.of ? `${sv(s.of, s.of.values[i])} (${Math.round(s.values[i] * 1000) / 10}%)` : sv(s, s.values[i]));
-  const legend = chart.legend !== false && type !== "waterfall" && (d.series.length > 1 || round);
+  const legend = chart.legend !== false && type !== "waterfall" && type !== "histogram" && (d.series.length > 1 || round);
   const title = chart.title ?? "";
   const top = title ? 34 : 12;
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" font-family="${esc(font)}">`];
@@ -210,6 +233,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     return out.join("");
   }
 
+  if (type === "radar") { radar(out, d, { w, h, top, legH, color, ink, muted, line, sv }); out.push("</svg>"); return out.join(""); }
   const horizontal = type === "column";
   const n = d.labels.length;
   // A waterfall: the first series, each value a step from where the one before ended, a row named as a total (Total, Net,
@@ -319,7 +343,7 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
     const combo = type === "combo" && d.series.length > 1 ? d.series.at(-1) : null;
     const over = (s) => (!!s.line || s === combo) && !horizontal, bars = d.series.filter((s) => !over(s));
     const k = stacked ? 1 : Math.max(1, bars.length);
-    const inner = band * 0.72, bw = inner / k;
+    const inner = band * (type === "histogram" ? 1 : 0.72), bw = inner / k;
     const pos = new Array(n).fill(0), neg = new Array(n).fill(0);
     // More bars than pixels (thousands of rows): one bar per pixel, from the lowest to the highest value it stands for,
     // with the rows it covers in its tip. It looks the same and draws in a moment instead of a sixth of a second.
@@ -364,4 +388,36 @@ export function chartSvg(chart, d, { w, h, colours = null, ink = "#152038", mute
   else out.push(`<line x1="${L}" y1="${zero.toFixed(1)}" x2="${R}" y2="${zero.toFixed(1)}" stroke="${muted}" stroke-opacity="0.5"/>`);
   out.push("</svg>");
   return out.join("");
+}
+
+// A radar: a spoke for each label, round from the top, each series a shape through its values, rings at round numbers.
+function radar(out, d, { w, h, top, legH, color, ink, muted, line, sv }) {
+  const n = d.labels.length, room = h - top - legH, names = cutNames(d.labels);
+  const longest = names.reduce((x, t) => Math.max(x, wordsW(t)), 0);
+  const rr = Math.max(10, Math.min((w - 2 * Math.min(110, longest + 12)) / 2, (room - 36) / 2)), cx = w / 2, cy = top + room / 2;
+  let lo = 0, hi = 0;
+  for (const s of d.series) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const sc = niceScale(lo, hi, 4), r = (v) => ((v - sc.min) / (sc.max - sc.min || 1)) * rr;
+  const ang = (i) => -Math.PI / 2 + (i / Math.max(1, n)) * Math.PI * 2, at = (i, rad) => [cx + rad * Math.cos(ang(i)), cy + rad * Math.sin(ang(i))];
+  const poly = (pts) => pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  // rings, and their numbers up the first spoke
+  for (const t of sc.ticks) {
+    if (t === sc.min) continue;
+    out.push(n >= 3 ? `<polygon points="${poly(d.labels.map((_, i) => at(i, r(t))))}" fill="none" stroke="${line}"/>` : `<circle cx="${cx}" cy="${cy}" r="${r(t).toFixed(1)}" fill="none" stroke="${line}"/>`);
+    out.push(`<text x="${(cx + 4).toFixed(1)}" y="${(cy - r(t) + 11).toFixed(1)}" font-size="10" fill="${muted}">${esc(withUnit(t, d.unit, sc.step))}</text>`);
+  }
+  // spokes and their names
+  names.forEach((t, i) => {
+    const [x, y] = at(i, rr), [lx, ly] = at(i, rr + 8), c = Math.cos(ang(i));
+    out.push(`<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${line}"/>`);
+    out.push(`<text x="${lx.toFixed(1)}" y="${(ly + 3.5 + Math.sin(ang(i)) * 5).toFixed(1)}" text-anchor="${c > 0.25 ? "start" : c < -0.25 ? "end" : "middle"}" font-size="10.5" fill="${muted}">${esc(t)}</text>`);
+  });
+  // each series: missing values sit at the middle
+  d.series.forEach((s, si) => {
+    if (s.hidden) return;
+    const pts = s.values.map((v, i) => at(i, v == null ? 0 : r(Math.max(sc.min, v))));
+    out.push(`<polygon points="${poly(pts)}" fill="${color(si)}" fill-opacity="0.14" stroke="${color(si)}" stroke-width="2" stroke-linejoin="round"/>`);
+    pts.forEach(([x, y], i) => { if (s.values[i] != null) out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" fill="${color(si)}"><title>${esc(s.name)} · ${esc(d.labels[i])}: ${esc(sv(s, s.values[i]))}</title></circle>`); });
+  });
+  if (!n) out.push(`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="12.5" fill="${ink}">No labels</text>`);
 }

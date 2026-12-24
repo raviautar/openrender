@@ -147,7 +147,7 @@ test("a chart left without a place sits one empty column right of its table", ()
   applySheetOps(m, [{ op: "chart.update", chart: c.id, type: "line", title: "Moons", w: 500 }]);
   const after = m.sheets.s1.charts[0];
   assert.deepEqual([after.type, after.title, after.w, after.at], ["line", "Moons", 500, "E1"]);
-  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "radar", range: "A1:B3" }]), /type is one of/);
+  assert.throws(() => applySheetOps(m, [{ op: "chart.add", type: "gauge", range: "A1:B3" }]), /type is one of/);
 });
 
 test("sheets: add, rename, move, duplicate, hide and delete; the last sheet stays", () => {
