@@ -259,10 +259,11 @@ function applyOne(d, op, ctx, undo) {
       if (typeof op.html !== "string") throw new Error("html is the slide's whole file");
       const was = text(s.file), html = slideFromHtml(op.html, bodyClass(was));
       write.set(s.file, html);
-      // A whole slide written with another layout's body is that layout now.
-      const layout = LAYOUT_IDS.find((l) => new RegExp(`<body[^>]*\\blayout-${l}(?![\\w-])`, "i").test(html));
-      if (layout) s.layout = layout;
-      return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html) }] } : {}) };
+      // A whole slide written with another layout's body is that layout now; an undo says which it had.
+      const layout = "had" in op ? layoutOf(op.had)?.id : LAYOUT_IDS.find((l) => new RegExp(`<body[^>]*\\blayout-${l}(?![\\w-])`, "i").test(html));
+      const had = s.layout ?? null;
+      if (layout) s.layout = layout; else if ("had" in op) delete s.layout;
+      return { id: s.id, file: s.file, ...(undo && was != null ? { undo: [{ op: "slide.html", slide: s.id, html: was, base: textHash(html), had }] } : {}) };
     }
     case "slide.layout": {
       const s = slideOf(d, op.slide), l = layoutOf(op.layout), was = s.layout, html = text(s.file);
@@ -274,7 +275,7 @@ function applyOne(d, op, ctx, undo) {
         const now = relayout(html, l.id, { decor: decorOf(d, l.id), was: was ? decorOf(d, was) : null });
         s.layout = l.id;
         write.set(s.file, now);
-        return { id: s.id, file: s.file, ...(undo ? { undo: [{ op: "slide.html", slide: s.id, html, base: textHash(now) }] } : {}) };
+        return { id: s.id, file: s.file, ...(undo ? { undo: [{ op: "slide.html", slide: s.id, html, base: textHash(now), had: was ?? null }] } : {}) };
       }
       s.layout = l.id;
       write.set(s.file, layoutHtml(l.id, null, decorOf(d, l.id)));

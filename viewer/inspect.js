@@ -792,7 +792,7 @@ export function initInspect(D, { readOnly = false } = {}) {
         const node = m?.bySrc.get(pathKey(ch.path));
         if (!node) { models.delete(file); D.reloadFrame(file); return false; }
         const patch = { ...ch };
-        delete patch.path; delete patch.tag; delete patch.was;
+        delete patch.path; delete patch.tag; delete patch.was; delete patch.raw;
         await ask(file, "apply", { path: node.run, change: patch });
         if (patch.attrs && "data-oa-locked" in patch.attrs) node.locked = patch.attrs["data-oa-locked"] != null;
         if (patch.text != null) renamed(file, [node.run]);

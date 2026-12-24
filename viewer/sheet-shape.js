@@ -101,7 +101,7 @@ export function fitSizes(bag, axis) {
 }
 export function fitFrozen(f) {
   const whole = (v, max) => clamp(Math.floor(numOf(v) ?? 0), 0, max - 1);
-  return { rows: whole(f?.rows, MAX_ROWS), cols: whole(f?.cols, MAX_COLS) };
+  return { rows: whole(f?.rows, MAX_ROWS), cols: whole(f?.cols, MAX_COLS), ...(f?.colsSet === true ? { colsSet: true } : {}) };
 }
 
 const idOf = (x) => wordOf(own(x, "id")) ?? undefined;
