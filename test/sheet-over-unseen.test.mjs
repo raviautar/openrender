@@ -69,3 +69,18 @@ test("a sort a page planned on the sheet before a tab that reads those rows came
   const r2 = app.sheets.read(id);
   assert.doesNotThrow(() => app.sheets.ops(id, [{ op: "sort", sheet: "s1", at: 2, c1: 0, c2: 1, order: [1, 0] }], { client: "page2", batch: "c2", on: { seq: r2.seq, run: r2.run, by: ["page2"] } }));
 });
+
+test("a row moved away and moved back by Undo, while another tab put a row in right under it: it comes back where it was, in the name and the chart", () => {
+  const id = app.store.create({ type: "sheet", title: "Moved back" }).id;
+  app.sheets.ops(id, [{ op: "cells.set", at: "A1", values: [["Name", "Amount"], ["Rent", 100], ["Food", 30], ["Fuel", 50], ["Gym", 20], ["Total", "=SUM(B2:B5)"]] }, { op: "chart.add", type: "bar", range: "A1:B5", at: "F2", id: "ch1" }, { op: "name.set", name: "Amounts", ref: "Sheet1!B2:B5" }]);
+  const r0 = app.sheets.read(id), on = { seq: r0.seq, run: r0.run, by: ["page"] };
+  // the other tab puts a row in over the total
+  app.sheets.ops(id, [{ op: "rows.insert", sheet: "s1", at: 6, widen: true }, { op: "cells.set", sheet: "s1", at: "A6", values: [["Bike", 5]] }], { client: "page2", batch: "c1", on: { seq: r0.seq, run: r0.run, by: ["page2"] } });
+  // the page, not having heard of it, moves Gym to the top and takes that back
+  app.sheets.ops(id, [{ op: "rows.move", sheet: "s1", at: 5, to: 2 }], { client: "page", batch: "b1", on });
+  app.sheets.ops(id, [{ op: "undo.move", sheet: "s1", axis: "rows", at: 1, count: 1, to: 5 }], { client: "page", batch: "b2", on });
+  const m = app.sheets.live(id).model;
+  assert.deepEqual([2, 3, 4, 5, 6, 7].map((r) => m.sheets.s1.cells[`A${r}`].v), ["Rent", "Food", "Fuel", "Gym", "Bike", "Total"]);
+  assert.equal(m.book.names.Amounts, "Sheet1!$B$2:$B$5");
+  assert.equal(m.sheets.s1.charts[0].range, "A1:B5");
+});

@@ -64,7 +64,7 @@ const WRITES = {
   tabMove: () => (m) => m.sheets.s2 && [{ op: "sheet.move", sheet: "s2", to: 0 }],
   tabOut: () => (m) => m.sheets.s2 && m.book.sheets.length > 1 && [{ op: "sheet.delete", sheet: "s2" }],
   named: () => (m) => rowOf(m, "Gym") && [{ op: "name.set", name: "Gym_amount", ref: `Money!B${rowOf(m, "Gym")}` }],
-  chart: () => (m) => m.sheets.s1?.charts?.length && rowOf(m, "Gym") && [{ op: "chart.update", sheet: "s1", chart: "ch1", range: `A1:B${rowOf(m, "Gym")}` }],
+  chart: () => (m) => m.sheets.s1?.charts?.length && rowOf(m, "Total") && colOf(m, "Double") && [{ op: "chart.update", sheet: "s1", chart: "ch1", range: `A1:${colOf(m, "Double")}${rowOf(m, "Total") - 1}` }],
   putBack: () => (m) => rowOf(m, "Food") && [{ op: "cells.put", sheet: "s1", cells: { [`B${rowOf(m, "Food")}`]: { v: 30 } } }],
 };
 const PERSON = ["type", "typeOver", "amount", "formula", "fill", "paste", "sort", "filter", "rowIn", "rowMove", "rowOut", "colIn", "colMove", "colOut", "merge", "under", "tabName", "tabMove", "tabOut", "named", "chart", "putBack"];
@@ -195,6 +195,20 @@ function formulasRight(m) {
     const got = val("s1", `${amount}${total}`);
     if (got !== want) bad.push(`the total ${amount}${total} ${S.cells[`${amount}${total}`].f} shows ${JSON.stringify(got)}, its cells add up to ${want}`);
   }
+  // the named range and the chart's range take in every row of the list (its own four and what was put in between them;
+  // a row put in under it, over the total, is the total's and not the list's: so it is when one person does it alone),
+  // and the name the amounts
+  const own = ["Rent", "Food", "Fuel", "Gym"].map((n) => rowOf(m, n)).filter(Boolean), list = rows.filter((r) => r >= Math.min(...own) && r <= Math.max(...own));
+  const inside = (text, what) => {
+    const g = parseRange(String(text).replace(/^.*!/, "").replace(/\$/g, ""));
+    if (!g) return;
+    const out = list.filter((r) => r - 1 < g.r1 || r - 1 > g.r2);
+    if (out.length) bad.push(`${what} ${text} leaves out row${out.length > 1 ? "s" : ""} ${out.join(", ")} of the list`);
+    if (what === "the name Costs_amounts" && amount && (g.c1 !== amount.charCodeAt(0) - 65 || g.c2 !== g.c1)) bad.push(`${what} ${text} isn't the Amount column ${amount}`);
+  };
+  if (m.book.names?.Costs_amounts && !/#REF/.test(m.book.names.Costs_amounts)) inside(m.book.names.Costs_amounts, "the name Costs_amounts");
+  const ch = S.charts?.find((c) => c.id === "ch1");
+  if (ch && !/#REF/.test(ch.range)) inside(ch.range, "the chart's range");
   const rent = rowOf(m, "Rent");
   if (m.sheets.s2?.cells.B1?.f && rent && amount && JSON.stringify(val("s2", "B1")) !== JSON.stringify(val("s1", `${amount}${rent}`))) bad.push(`Notes!B1 ${m.sheets.s2.cells.B1.f} shows ${JSON.stringify(val("s2", "B1"))}, Rent's amount is ${JSON.stringify(val("s1", `${amount}${rent}`))}`);
   return bad;

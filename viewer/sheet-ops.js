@@ -1431,6 +1431,13 @@ function without(seq, ids) {
 }
 function joined(seq) { const out = []; for (const r of seq) { const l = out.at(-1); if (l && l.k === r.k && l.at + l.n === r.at) l.n += r.n; else out.push({ ...r }); } return out; }
 // rows put into seq behind the last of the rows before gap (one not in shy while there is one), else in front of the first after it
+// rows put in right in front of the row that was at gap; null when that row is no more
+function putBefore(seq, gap, rows) {
+  const out = seq.map((r) => ({ ...r }));
+  let p = 0;
+  for (const r of out) { if (r.k === "o" && gap >= r.at && gap < r.at + r.n) { out.splice(cutAt(out, p + gap - r.at), 0, ...rows); return joined(out); } p += r.n; }
+  return null;
+}
 function putBehind(seq, gap, rows, shy = []) {
   const find = (list) => { let best = null; for (const r of list) if (r.k === "o" && r.at < gap) { const id = Math.min(r.at + r.n, gap) - 1; if (best == null || id > best) best = id; } return best; };
   let id = find(without(seq, shy).left);
@@ -1497,7 +1504,10 @@ export function carryRuns(move, op) {
     s3 = parts.got.length ? putBehind(parts.left, move.to, parts.got, block(op)) : s2;
   } else if (move.count > 0) {
     const inBlock = op.to != null && move.at > op.at && move.at < op.at + op.count;
-    s3 = putBehind(s2, move.at, [{ k: "m", at: 0, n: move.count }], inBlock ? [] : block(op));
+    // an Undo that puts rows back right where others put rows in meanwhile puts them back in front of those, next to the
+    // rows they were next to (the others' went in after them, or with them away, where they leave room for them again)
+    const back = op.op === "undo.move" && op.to === move.at && !inBlock && putBefore(s2, move.at, [{ k: "m", at: 0, n: move.count }]);
+    s3 = back || putBehind(s2, move.at, [{ k: "m", at: 0, n: move.count }], inBlock ? [] : block(op));
   } else s3 = without(s2, [{ k: "o", at: move.at, n: -move.count }]).left;
   s3 = joined(s3);
   return {
