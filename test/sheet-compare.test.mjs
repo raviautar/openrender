@@ -25,6 +25,14 @@ test("a cell changed: its old and new words, nothing else marked", () => {
   assert.equal(m.rows.size + m.cols.size + m.gapRows.size, 0);
 });
 
+test("a table under a title: most of a column's figures changed and a column put in beside it, the column is the same one, changed", () => {
+  const a = book([["Stock report"], [], ...ROWS]);
+  const b = ops(a, { op: "cells.set", at: "B4", values: [[60], [37], [5], [42], [67]] }, { op: "cells.set", at: "D3", values: [["Note"], ["agent"]] });
+  const c = compareBooks(a, b), t = c.tabs[0];
+  assert.deepEqual([t.cols.onlyO, t.cols.onlyN], [[], [3]]);
+  assert.equal(c.said, "5 cells changed, a column put in on “Stock”");
+});
+
 test("a row put in and one taken out: only those, and the formulas under them that moved aren't changed", () => {
   const a = book([...ROWS, ["Total", "=SUM(B2:B6)", ""]]);
   for (let r = 2; r <= 6; r++) applySheetOps(a, [{ op: "cells.set", sheet: "s1", at: `D${r}`, values: [[`=B${r}*C${r}`]] }]);
