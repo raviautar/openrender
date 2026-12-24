@@ -415,7 +415,7 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
   const loadStore = async () => (storeMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "store.mjs")).href));
   const loadComments = async () => (commentsMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "comments.mjs")).href));
   const loadSearch = async () => (searchMod ||= await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path.join(repoRoot, "lib", "search.mjs")).href));
-  const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot });
+  const defaults = openDefaults({ bucketOf: ownBucket, HostError }), titled = openPageHead({ repoRoot, picture: !!browser });
   const people = new Map();   // user id -> {app, dataDir, loaded: Map<id, {rev, snap: Map<rel, hash>}>}
   const chains = new Map();   // "<user>/<render>" -> the tail of the work queued for it
 
