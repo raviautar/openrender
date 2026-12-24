@@ -137,3 +137,55 @@ test("a new pivot starts from the column of words that groups (Room) and the amo
   const g2 = { r1: 0, c1: 0, r2: 12, c2: 2 };
   assert.deepEqual(guessPivot(g2, value, fmtOf, cell), { rows: ["Room"], values: [{ field: "Room", by: "counta" }] });
 });
+
+test("typed as people type them: 0612345678 keeps its 0, 10% is ten percent, 3-5 and 1/2 stay as written, =1+1 is 2", async () => {
+  const { parseInput } = await import("../viewer/sheet-format.js");
+  assert.deepEqual(parseInput("0612345678"), { v: "0612345678", text: true });
+  assert.deepEqual(parseInput("01234"), { v: "01234", text: true });
+  assert.deepEqual(parseInput("0"), { v: 0 });
+  assert.deepEqual(parseInput("0.5"), { v: 0.5 });
+  assert.deepEqual(parseInput("10%"), { v: 0.1, fmt: "0%" });
+  assert.equal(parseInput("3-5").v, "3-5");
+  assert.equal(parseInput("1/2").v, "1/2");
+  assert.deepEqual(parseInput("=1+1"), { f: "=1+1" });
+});
+
+test("⌘; puts today's date in the cell, or where you type in it", async () => {
+  const { todayIn } = await import("../viewer/sheet-format.js");
+  const p = await openSheet([]);
+  try {
+    go("F1");
+    key(sink(), ";", { metaKey: true });
+    assert.ok(X().G.editing, "it opens with the date in it");
+    key($(".sx-editor textarea"), "Enter");
+    const c = X().G.model.sheets.s1.cells.F1;
+    assert.equal(c.v, todayIn(X().G.model.book.timeZone));
+    assert.match(c.fmt, /yyyy/);
+    go("G1");
+    key(sink(), "a");
+    const ta = $(".sx-editor textarea");
+    ta.value = "paid "; ta.selectionStart = ta.selectionEnd = 5;
+    key(ta, ";", { metaKey: true });
+    assert.match(ta.value, /^paid \d{1,2}\/\d{1,2}\/\d{4}$/);
+    key(ta, "Escape");
+    await sleep(50);
+  } finally { await p.stop(); }
+});
+
+test("a cell dragged by its edge moves there, and a formula that reads it follows it", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "E2", values: [[3]] }, { op: "cells.set", at: "A1", values: [["=E2*2"]] }]);
+  try {
+    const sc = $(".sg-scroll"), mouse = (x, y, t) => ({ pointerType: "mouse", pointerId: 1, button: 0, buttons: 1, clientX: x, clientY: y, offsetX: x, offsetY: y, timeStamp: t, target: sc, preventDefault() {}, stopPropagation() {} });
+    sc.scrollLeft = sc.scrollTop = 0;
+    go("E2");
+    const x = HW + 4 * 92 + 1, mid = HH + 23 + 10;          // E2's left edge
+    sc.dispatchEvent({ type: "pointerdown", ...mouse(x, mid, 1000) });
+    sc.dispatchEvent({ type: "pointermove", ...mouse(x, HH + 4 * 23 + 10, 1050) });
+    fire("pointerup", mouse(x, HH + 4 * 23 + 10, 1100));
+    await until(async () => (await p.cells()).E5 === 3);
+    const c = await p.cells();
+    assert.equal(c.E2, undefined);
+    assert.equal(c.A1, "=E5*2");
+    assert.equal($(".sx-name").value, "E5");
+  } finally { await p.stop(); }
+});
