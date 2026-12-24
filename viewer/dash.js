@@ -18,6 +18,7 @@ import { webHref } from "./links.js";
 import { own } from "./own.js";
 import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
+import { keepAside } from "./design-files.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
@@ -528,6 +529,7 @@ export async function startDash(A, ctx = {}) {
         break;
       case "calcs": if (f === live()) { S.calcs = m.list || []; renderSub(); refreshPanel("calcs"); } break;
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
+      case "drop": dropped([...(m.files || [])].filter((x) => x instanceof File), !f.version && !f.draft); break;
       case "repick": if (!f.version) onRepick(m.info); break;
       case "bar": if (!f.version) onBar(m.action, m.info); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
@@ -1176,6 +1178,19 @@ export async function startDash(A, ctx = {}) {
     renderSub();
     if (S.docs.datasets?.[added.at(-1)]) openSources({ view: added.at(-1) });
     else refreshPanel("docs");
+  }
+  // A file dropped on the dashboard (the frame sends its drops here) or on the bars around it. A data file (CSV, TSV,
+  // JSON) is added as a source, as Add file does; on a dashboard that can't be changed here (read-only, a figure shown on
+  // its own, an older version) it becomes a sheet of its own. Any other file becomes a render of its own, or one line says
+  // why it can't come in. The dashboard stays open; one line says what happened.
+  const holdsFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  document.addEventListener("dragover", (e) => { if (!holdsFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = document.querySelector("dialog[open]") ? "none" : "copy"; });
+  document.addEventListener("drop", (e) => { if (!holdsFiles(e)) return; e.preventDefault(); dropped([...e.dataTransfer.files]); });
+  async function dropped(files, here = true) {
+    if (!files.length || document.querySelector("dialog[open]")) return;
+    const isData = (f) => /\.(csv|tsv|json|txt)$/i.test(f.name), data = here && !A.readOnly && !S.embed && !bare ? files.filter(isData) : [];
+    if (data.length) addFiles(data);
+    for (const f of files) if (!data.includes(f)) await keepAside(f);
   }
   // "The page shows 99, but Runs (km) is 41.2"
   function offText(m) {

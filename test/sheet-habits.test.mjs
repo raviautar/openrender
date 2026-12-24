@@ -232,6 +232,11 @@ test("a picture or a Word file dropped on a sheet becomes a render of its own, t
     assert.equal(globalThis.location.href, before, "still on the sheet");
     const t = [...document.querySelectorAll(".toast")].find((x) => /photo\.png/.test(x.textContent));
     assert.ok(t.querySelector("button"), "a way there: Open");
+    // a PDF can't come in at all: one line says why, and the sheet stays as it was
+    const pdf = new File(["%PDF-1.4\n"], "invoice.pdf", { type: "application/pdf" });
+    for (const fn of document._listeners.get("drop") || []) fn({ dataTransfer: { types: ["Files"], files: [pdf], items: [] }, preventDefault() {}, stopPropagation() {} });
+    await until(() => [...document.querySelectorAll(".toast")].some((t) => /^invoice\.pdf isn't brought in: a PDF can't be read yet/.test(t.textContent)));
+    assert.equal(globalThis.location.href, before);
     assert.equal(X().G.model.sheets.s1.cells.A1.v, "kept");
   } finally { await p.stop(); }
 });
