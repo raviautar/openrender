@@ -90,3 +90,17 @@ test("D: the Sorted line's Undo after another step takes nothing back; after Und
     console.log("D: toasts now:", [...document.querySelectorAll(".toast")].map((x) => x.textContent).join(" | "));
   } finally { await p.stop(); }
 });
+
+test("D: the Sorted line's Undo after another step takes nothing back, and a line says why", async () => {
+  const p = await start();
+  try {
+    await sortB();
+    const t = [...document.querySelectorAll(".toast")].find((x) => /^Sorted\./.test(x.textContent));
+    const undoBtn = [...t.querySelectorAll("button")].find((b) => b.textContent === "Undo");
+    X().apply([{ op: "cells.set", at: "D2", values: [["typed"]] }]);
+    press(undoBtn); await sleep(200);
+    assert.equal(X().G.model.sheets.s1.cells.A2.v, "Ana", "still sorted");
+    assert.equal(X().G.model.sheets.s1.cells.D2.v, "typed", "the later step stays");
+    assert.ok([...document.querySelectorAll(".toast")].some((x) => /^Couldn't undo that: something changed since/.test(x.textContent)), "a line says why");
+  } finally { await p.stop(); }
+});
