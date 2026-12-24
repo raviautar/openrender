@@ -9,20 +9,21 @@
 
 import { icon, esc, decoded, toast, openMenu, relTime, confirmDialog, promptDialog, TYPES, openNewMenu, api, shownBottom, menuButton, touchOnly } from "./ui.js";
 import {
-  parseTokens, compileCss, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
+  parseTokens, compileCss, fontRules, colorIn, cleanName, contrastBadge, fmtRatio, toRgb, hexOf, rgbToHsv, hsvToRgb, checkColor,
   checkLength, firstFamily, styleCss, componentsOf, assetsOf, sectionsOf, authorPart, describeFile, GENERATED, NAME, sizeCap,
 } from "./ds-compile.js";
 import {
-  tokenOf, styleOf, usedNames, freshName, freshStyle, addToken, removeToken, putBack, renameToken, setPlain, setValue, setUsage,
+  tokenOf, styleOf, usedNames, freshName, freshStyle, addToken, removeToken, renameToken, setPlain, setValue, setUsage,
   addTheme, renameTheme, removeTheme, addStyle, setStyle, removeStyle, removeGroup, setFamily, removeFamily, removeFont,
   addSet, setTile, removeSet, safeName, dropPaths,
 } from "./ds-edits.js";
 import { createSaves } from "./ds-saves.js";
+import { createUndo, between, changedIn, differing } from "./ds-undo.js";
 import { parseDoc, docHtml } from "./doc-md.js";
 import { createEditor } from "./doc-editor.js";
 import { artAsCode } from "./doc-art.js";
 import { avatarColor, initial, face, shown, shortTime, statusOf } from "./threads.js";
-import { K } from "./keys.js";
+import { K, pressed } from "./keys.js";
 import { typedHref } from "./links.js";
 import { draftStore, keepTyping, leftOver } from "./comment-drafts.js";
 import { jsonFrom } from "./save-wait.js";
@@ -114,6 +115,7 @@ export async function startDs(A, ctx = {}) {
   const left = $(".subbar .left"), right = $(".subbar .right");
   left.insertAdjacentHTML("afterbegin", `<button type="button" class="text-btn ds-sections-btn" aria-haspopup="menu">${DI.book}<span>Sections</span>${icon("down", 12)}</button>`);
   right.insertAdjacentHTML("afterbegin", `<span class="split" id="ds-comments-split"><button type="button" class="icon-btn" id="ds-comments" aria-pressed="false" aria-label="Comments" data-tip="Comments" data-tip-pos="left">${icon("comment", 16)}</button><button type="button" class="icon-btn caret" id="ds-comments-more" aria-label="Comment options" aria-haspopup="menu">${icon("down", 12)}</button></span>`);
+  if (!A.readOnly) right.insertAdjacentHTML("afterbegin", `<button type="button" class="icon-btn ds-back1" id="ds-undo" aria-label="Undo" data-tip="Undo  ${K("⌘Z")}" data-tip-pos="left" disabled>${icon("undo", 16)}</button><button type="button" class="icon-btn ds-back1" id="ds-redo" aria-label="Redo" data-tip="Redo  ${K("⇧⌘Z")}" data-tip-pos="left" disabled>${icon("redo", 16)}</button>`);
   $("#more-btn").insertAdjacentHTML("afterend", `<button type="button" class="icon-btn" id="ds-new-btn" aria-label="New" aria-haspopup="menu" data-tip="New">${icon("plus", 16)}</button>`);
   $("#ds-new-btn").addEventListener("click", (e) => openNewMenu(e.currentTarget));
   $(".ds-sections-btn").addEventListener("click", (e) => openMenu(e.currentTarget, navItems().map((s) => ({ label: s.label, onSelect: () => go(s.id) }))));
@@ -135,6 +137,16 @@ export async function startDs(A, ctx = {}) {
       set: (v) => (v ? localStorage.setItem(`oa-ds-unsaved:${A.id}`, JSON.stringify(v)) : localStorage.removeItem(`oa-ds-unsaved:${A.id}`)),
     },
   });
+  // What the person did here, to take back one by one (ds-undo.js): kept for this tab, over a reload too.
+  const undoKey = `oa-ds-undo:${A.id}`;
+  const U = createUndo({
+    keep: { get: () => sessionStorage.getItem(undoKey), set: (v) => (v ? sessionStorage.setItem(undoKey, v) : sessionStorage.removeItem(undoKey)) },
+    changed: () => drawUndo(),
+  });
+  function drawUndo() {
+    for (const [sel, on] of [["#ds-undo", canStep(true)], ["#ds-redo", canStep(false)]]) { const b = $(sel); if (b) b.disabled = !on; }
+  }
+  const canStep = (back) => !ro() && (back ? U.canUndo : U.canRedo);
   // data: the system as it is now, shown with the person's unsaved changes on it; or an old version, as it was.
   function derive(data) {
     const live = !S.viewing;
@@ -152,8 +164,9 @@ export async function startDs(A, ctx = {}) {
     const cs = componentsOf(texts, S.index);
     S.sys = { ...cs, assets: assetsOf([...S.files.keys()], S.index), sections: sectionsOf(texts) };
     if (!S.theme || !S.model.themes.some((x) => x.id === S.theme)) S.theme = (night && nightOf(S.model)?.id) || S.model.themes[0].id;
-    fontsStyle.textContent = compileCss({ ...S.model, colors: [], shadow: null, spacing: [], radius: [], others: [], type: { ...S.model.type, families: {}, groups: [] } }, { fontBase: `/a/${enc(A.id)}/files/project/` }).split("\n").filter((l) => l.startsWith("@font-face")).join("\n");
+    showFonts();
   }
+  function showFonts() { const css = fontRules(S.model, `/a/${enc(A.id)}/files/project/`); if (fontsStyle.textContent !== css) fontsStyle.textContent = css; }
   let back = null;
   {
     const d = await req("GET", base);
@@ -288,6 +301,7 @@ export async function startDs(A, ctx = {}) {
       if (cover) stays.insertBefore(cover, stays.firstChild);
       next = stays.nextElementSibling;
     }
+    for (const [sec, el] of held) if (S.dirty.has(sec) && !el.querySelector("[data-md]")) { S.dirty.delete(sec); rerender(sec); }
     mountEditors();
     mountFrames();
     renderDrops();
@@ -295,21 +309,40 @@ export async function startDs(A, ctx = {}) {
     scroller.scrollTop = keep;
     refocus(spot);
   }
-  // One section again, unless something in it has the focus (then once it lets go).
+  // One section again. With the focus in one of its fields, all but that field: an agent's new colours show at once, and
+  // what is being typed stays as it is. (A field that isn't there any more: once it lets go.)
   function rerender(id) {
     const el = col.querySelector(`[data-sec="${CSS.escape(id)}"]`);
     if (!el) return render();
-    if (typingIn(el)) { S.dirty.add(id); return; }
+    const field = typingIn(el) ? document.activeElement : null;
+    if (field && !field.matches("input[data-act]")) { S.dirty.add(id); return; }
     const html = id === "colors" ? renderColors() : id === "type" ? renderType() : id === "spacing" ? renderScale("spacing", "Spacing") : id === "radius" ? renderScale("radius", "Corner radius")
       : id === "shadow" ? renderShadows() : id === "components" ? renderComponents() : id === "assets" ? renderAssets() : id.startsWith("o-") ? renderOther(S.model.others.find((f) => `o-${f.key}` === id) || { key: id.slice(2), title: id.slice(2), tokens: [] }) : null;
     if (html == null) return render();
     const t = document.createElement("div");
     t.innerHTML = html;
+    if (field) { if (!aroundField(el, t.firstElementChild, field)) S.dirty.add(id); applySearch(); return; }
     const spot = focusSpot();
     el.replaceWith(t.firstElementChild);
     refocus(spot);
     if (id === "components") mountFrames();
     applySearch();
+  }
+  // `old` becomes `fresh`, but for the field someone is in: that very element stays where it is, with the focus and the
+  // words typed in it, and everything beside it on the way up is taken from `fresh`. False when `fresh` has no such field.
+  function aroundField(old, fresh, field) {
+    const same = (x) => ["act", "name", "fam", "theme", "key"].every((k) => (x.dataset[k] ?? "") === (field.dataset[k] ?? ""));
+    const twin = [...fresh.querySelectorAll("input[data-act]")].find(same);
+    const up = (from, top) => { const out = []; for (let x = from; x && x !== top; x = x.parentNode) out.push(x); return out; };
+    if (!twin || up(field, old).length !== up(twin, fresh).length) return false;
+    if (field.value === field.defaultValue && field.value !== twin.defaultValue) { field.defaultValue = twin.defaultValue; field.value = twin.defaultValue; }
+    for (let a = field, b = twin; a !== old; a = a.parentNode, b = b.parentNode) {
+      const pa = a.parentNode, pb = b.parentNode, kids = [...pb.childNodes], at = kids.indexOf(b);
+      for (const c of [...pa.childNodes]) if (c !== a) c.remove();
+      kids.forEach((c, i) => { if (i < at) pa.insertBefore(c, a); else if (i > at) pa.insertBefore(c, null); });
+      for (const k of ["class", "data-row", "data-find", "data-group"]) { const v = pb.getAttribute(k); if (v == null) pa.removeAttribute(k); else pa.setAttribute(k, v); }
+    }
+    return true;
   }
   col.addEventListener("focusout", () => setTimeout(() => {
     if (col.contains(document.activeElement) && document.activeElement.matches("input, textarea")) return;
@@ -344,7 +377,7 @@ export async function startDs(A, ctx = {}) {
       const E = createEditor(el, {
         readOnly: ro(),
         assetUrl: (src) => (/^(https?:|data:|\/)/.test(src) ? src : fileUrl(src)),
-        onChange: () => { el.classList.remove("empty"); saves.typed(); },
+        onChange: (what) => { el.classList.remove("empty"); saves.typed(); U.words(p, E.depth, titleOf(p), { byItself: what === "history" }); },
         onKey: (e) => {
           const mod = e.metaKey || e.ctrlKey;
           if (mod && ["b", "i", "e"].includes(e.key.toLowerCase())) { e.preventDefault(); E.toggleMark(e.key.toLowerCase() === "e" ? "code" : e.key.toLowerCase()); return true; }
@@ -358,6 +391,7 @@ export async function startDs(A, ctx = {}) {
       if (!S.viewing) saves.open(p, () => E.markdown());
       if (p === "README.md") el.classList.add(ro() ? "ds-ro" : "ds-book");
       editors.set(p, E);
+      if (!S.viewing) U.words(p, E.depth, titleOf(p));          // (drawn anew: what the one before it could undo is gone)
     }
   }
   // What changed elsewhere goes into an editor once nobody is typing in it and its own words are saved.
@@ -367,8 +401,10 @@ export async function startDs(A, ctx = {}) {
       if (typingIn(E.root) || !saves.moved(p)) continue;
       E.setBlocks(artAsCode(parseDoc(authored(p))));
       saves.open(p, () => E.markdown());
+      U.words(p, E.depth, titleOf(p));
     }
   }
+  const titleOf = (p) => (p === "README.md" ? "the brand book" : S.sys.sections.find((x) => x.path === p)?.title || p);
   // A small bar over selected words: bold, italic, code, link.
   let bar = null;
   function textBar(E, host, sel) {
@@ -790,6 +826,7 @@ export async function startDs(A, ctx = {}) {
     const files = Object.entries(data.files).map(([p, x]) => ({ path: p, size: typeof x === "string" ? x.length : x.size || 0, ...describeFile(p), ...(typeof x === "string" ? { text: x } : {}) }));
     derive({ ...S.current, files });
     document.body.classList.add("ds-viewing");
+    drawUndo();
     const bar = $(".ds-version", stage);
     bar.hidden = false;
     bar.innerHTML = `<span>Viewing the version from ${esc(day(v.at))} by ${esc((v.authors || [v.author]).map((a) => a?.name || "someone").join(", "))}. Previews show today's files.</span><span class="grow"></span><button type="button" class="btn ds-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary ds-restore">Restore this version</button>`}`;
@@ -808,6 +845,7 @@ export async function startDs(A, ctx = {}) {
     S.viewing = null;
     document.body.classList.remove("ds-viewing");
     $(".ds-version", stage).hidden = true;
+    drawUndo();
     derive(S.current);
     render();
     reload().catch(() => {});
@@ -887,30 +925,129 @@ export async function startDs(A, ctx = {}) {
     if (d) {
       const p = d.dataset.delFile;
       if (!await confirmDialog({ title: `Delete “${p}”?`, body: "It goes from the design system. Version history keeps it.", confirm: "Delete", danger: true })) return;
-      await writeNow({ files: { [p]: null }, ...(S.model.type.fonts.some((f) => f.file === p) ? { json: { "tokens.json": (raw) => removeFont(raw, p) } } : {}) });
+      await writeNow({ files: { [p]: null }, ...(S.model.type.fonts.some((f) => f.file === p) ? { json: { "tokens.json": (raw) => removeFont(raw, p) } } : {}) }, p.split("/").pop());
       S.filesSel = "README.md";
     }
   });
 
   // ---------- writing
 
-  // One action on the files, saved right away: what it wrote, or null when it didn't work.
-  async function writeNow(what) {
+  // One action on the files, saved right away: what it wrote, or null when it didn't work. label: what it is about, for Undo
+  // (the files as they were are read first, so it can put them back; without them it can't).
+  async function writeNow(what, label = null) {
     if (ro()) return null;
     try {
+      const was = label ? await contentsOf(Object.keys(what.files || {})) : null, texts = label ? jsonNow(Object.keys(what.json || {})) : null;
       const r = await saves.act(what);
       if (r.drops?.length) dropNotice(r.drops);
+      if (was) didFiles(label, was, what.files || {}, texts);
       return r;
     } catch (e) { toast(e.message, { error: true }); reload().catch(() => {}); return null; }
   }
+  // Files as they are now, as a write takes them: text, {base64}, or null for one that isn't there; null when one can't be
+  // read or they are more than a tab should hold.
+  const HOLD = 24 << 20;
+  async function contentsOf(paths) {
+    if (paths.reduce((n, p) => n + (S.files.get(p)?.size || 0), 0) > HOLD) return null;
+    const out = {};
+    for (const p of paths) {
+      const f = S.files.get(p);
+      if (!f) { out[p] = null; continue; }
+      if (f.text != null) { out[p] = f.text; continue; }
+      const res = await fetch(`${base}/file?path=${enc(p)}`).catch(() => null), buf = res?.ok && !res.redirected ? await res.arrayBuffer().catch(() => null) : null;
+      if (buf?.byteLength !== f.size) return null;
+      out[p] = { base64: b64(new Uint8Array(buf)) };
+    }
+    return out;
+  }
+  const jsonNow = (paths) => Object.fromEntries(paths.map((p) => { let v = {}; try { v = JSON.parse(S.files.get(p)?.text || "{}"); } catch {} delete v.lastChange; return [p, v]; }));
+  function didFiles(label, was, files, texts) {
+    const json = {};
+    for (const [p, before] of Object.entries(texts)) { const [a, b] = differing(before, jsonNow([p])[p]); if (Object.keys(a).length || Object.keys(b).length) json[p] = { was: a, now: b }; }
+    U.files(label, { files: Object.fromEntries(Object.entries(files).map(([p, now]) => [p, { was: was[p], now }])), json });
+  }
+  const isNow = (p, v) => { const f = S.files.get(p); return v == null ? !f : !!f && (typeof v === "string" ? (f.text ?? "").trimEnd() === v.trimEnd() : f.size === Math.floor((v.base64.replace(/=+$/, "").length * 3) / 4)); };
   // tokens.json: an edit changes the file as it is (unknown keys kept), then the model and every view follow at once.
-  function setTokens(edit, sections = ["colors"], opts) {
+  // label: what it is about, for Undo; merge: one drag, one step; rename: [family, from, to].
+  function setTokens(edit, sections = ["colors"], { label = null, merge = null, rename = null, ...opts } = {}) {
+    const was = saves.tokens;
     try { S.raw = saves.edit(edit, opts); } catch (e) { toast(e.message, { error: true }); return false; }
+    if (rename) U.renamed(label, ...rename); else if (label) U.did(label, was, S.raw, { merge });
     S.model = parseTokens(S.raw);
     pushTokens();
+    if (sections.includes("type")) showFonts();
     for (const s of sections) rerender(s);
     if (sections.includes("colors") || sections.includes("type")) renderNav();
     renderDrops();
+    return true;
+  }
+  // Undo and Redo: one step of the list, on the system as it is by now. The rows it is about show themselves.
+  const sectionsOfFams = (fams) => [...new Set(fams.flatMap((f) => (f === "color" ? ["colors", "shadow", "components"] : f === "type" ? ["type"] : FIXED_FAMS.includes(f) ? [f] : [`o-${f}`])))];
+  const FIXED_FAMS = ["spacing", "radius", "shadow"];
+  let stepping = false;
+  const waiting = [];          // pressed again while a step with files is being saved: they follow, in that order
+  async function step(back = true) {
+    if (stepping) { if (waiting.length < 50) waiting.push(back); return; }
+    if (!canStep(back)) { waiting.length = 0; return; }
+    const spot = focusSpot();
+    if (document.activeElement?.matches?.("input[data-act]")) document.activeElement.blur();
+    closePicker(); closePop();
+    const t = U.take(back);
+    if (!t) { waiting.length = 0; return; }
+    stepping = true;
+    const it = t.step, what = `“${it.label}”`;
+    try {
+      if (it.words) {
+        U.done(it, back);          // first: the editor says what it can undo by then
+        const E = editors.get(it.words);
+        if (back) E?.undo(); else E?.redo();
+        return;
+      }
+      if (it.files) {
+        const files = {}, kept = [];
+        for (const [p, x] of Object.entries(it.files)) { const [from, to] = back ? [x.now, x.was] : [x.was, x.now]; if (isNow(p, to)) continue; if (isNow(p, from)) files[p] = to; else kept.push(p); }
+        const json = Object.fromEntries(Object.entries(it.json).map(([p, x]) => [p, back ? between(x.now, x.was) : between(x.was, x.now)]));
+        if (!Object.keys(files).length && (kept.length || !Object.keys(json).length)) { U.gone(); toast(`${what} was changed since somewhere else, so it stays as it is`); return; }
+        const r = await writeNow({ files, json });
+        if (!r) { U.gone(); return; }
+        U.done(it, back);
+        if (kept.length) toast(`${back ? "Undone" : "Done again"}, except ${kept.length === 1 ? `“${kept[0].split("/").pop()}”` : `${kept.length} files`} changed since somewhere else`);
+        const p = Object.keys(it.files)[0] || "";
+        reveal(goTarget(p) || "assets", /^components\//.test(p) ? p.split("/")[1] : p);
+        return;
+      }
+      const fams = it.rename ? [it.rename[0], "color"] : [...new Set([...Object.keys(it.was), ...Object.keys(it.now)])];
+      const rows = it.rename ? [{ fam: it.rename[0], name: it.rename[back ? 1 : 2] }] : back ? changedIn(it.now, it.was) : changedIn(it.was, it.now);
+      if (!setTokens(t.edit, sectionsOfFams(fams).filter((x) => col.querySelector(`[data-sec="${CSS.escape(x)}"]`)), { now: true })) { U.gone(); return; }
+      if (navItems().map((s) => s.id).join() !== [...nav.querySelectorAll("[data-go]")].map((b) => b.dataset.go).join()) render();
+      if (t.said.none) { U.gone(); toast(t.said.kept ? `${what} was changed since somewhere else, so it stays as it is` : `${what} is as it was already`); return; }
+      U.done(it, back);
+      if (t.said.kept) toast(`${back ? "Undone" : "Done again"}, except ${t.said.kept === 1 ? "a value" : `${t.said.kept} values`} changed since somewhere else`);
+      const row = rows.find((x) => x.name && !x.gone) || rows[0];
+      if (row) reveal(row.fam === "color" ? "colors" : row.fam === "type" ? "type" : FIXED_FAMS.includes(row.fam) ? row.fam : `o-${row.fam}`, row.gone ? null : row.name);
+    } finally {
+      stepping = false;
+      refocus(spot);
+      if (waiting.length) step(waiting.shift());
+    }
+  }
+  // A row brought into sight and marked for a moment; its section, when it isn't there.
+  function reveal(sec, name) {
+    const el = col.querySelector(`[data-sec="${CSS.escape(sec)}"]`), row = name != null && el?.querySelector(`[data-row="${CSS.escape(name)}"]`), to = row || el;
+    if (!to) return;
+    const r = to.getBoundingClientRect(), box = scroller.getBoundingClientRect();
+    if (r.bottom < box.top + 40 || r.top > box.bottom - 40 || (row && (r.top < box.top || r.bottom > box.bottom))) to.scrollIntoView({ block: row ? "center" : "nearest" });
+    if (row) { row.classList.remove("ds-flash"); void row.offsetWidth; row.classList.add("ds-flash"); setTimeout(() => row.classList.remove("ds-flash"), 1200); }
+  }
+  const undoStep = () => step(true), redoStep = () => step(false);
+  $("#ds-undo")?.addEventListener("click", undoStep);
+  $("#ds-redo")?.addEventListener("click", redoStep);
+  // ⌘Z and ⇧⌘Z anywhere on the page but in words being typed: those have their own.
+  function stepKey(e) {
+    const is = pressed("design-system", e), back = is.has("undo");
+    if (e.defaultPrevented || !(back || is.has("redo")) || document.querySelector("dialog[open]")) return false;
+    e.preventDefault();
+    step(back);
     return true;
   }
   const reload = () => saves.refresh();
@@ -963,46 +1100,46 @@ export async function startDs(A, ctx = {}) {
       const g = b.dataset.group;
       const stem = g && g !== "Palette" ? g : "color";
       const name = freshName(S.raw, stem), tok = { name, value: { [first()]: "#7f8a99" }, usage: "" };
-      if (!setTokens((raw) => addToken(raw, "color", tok, stem), ["colors"], { now: true })) return;
+      if (!setTokens((raw) => addToken(raw, "color", tok, stem), ["colors"], { now: true, label: name })) return;
       setTimeout(() => { const i = col.querySelector(`[data-sec="colors"] [data-row="${CSS.escape(name)}"] .ds-nm`); i?.focus(); i?.select(); }, 30);
     } else if (act === "del-group") {
       const g = b.dataset.group;
       const names = stemGroups().find(([x]) => x === g)?.[1].map((c) => c.name) || [];
       if (!await confirmDialog({ title: `Delete “${g}”?`, body: `${names.length} colour${names.length === 1 ? "" : "s"}: ${names.join(", ")}.`, confirm: "Delete", danger: true })) return;
-      setTokens((raw) => { for (const n of names) removeToken(raw, "color", n); }, ["colors"], { now: true });
+      setTokens((raw) => { for (const n of names) removeToken(raw, "color", n); }, ["colors"], { now: true, label: g });
     } else if (act === "delete") {
       const sec = b.closest("[data-sec]").dataset.sec, name = b.dataset.name;
-      if (sec === "type") setTokens((raw) => removeStyle(raw, name), ["type"], { now: true });
+      if (sec === "type") setTokens((raw) => removeStyle(raw, name), ["type"], { now: true, label: name });
       else if (sec === "components") { deleteComponent(name); }
       else {
         const fam = famOf(sec);
-        let was = null;          // as it was the last time it was taken out
-        if (!setTokens((raw) => { was = removeToken(raw, fam, name) || was; }, [sec], { now: true })) return;
-        toast(`Deleted “${name}”`, { action: { label: "Undo", onClick: () => { const back = was; if (back) setTokens((raw) => putBack(raw, fam, structuredClone(back)), [sec], { now: true }); } } });
+        if (!setTokens((raw) => removeToken(raw, fam, name), [sec], { now: true, label: name })) return;
+        const mine = U.last;
+        toast(`Deleted “${name}”`, { action: { label: "Undo", onClick: () => { if (U.last === mine) step(true); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time.`); } } });
       }
     } else if (act === "add-theme") {
       const nm = await promptDialog({ title: "Add a theme", label: "Name", placeholder: "Dark", confirm: "Add" });
       if (!nm) return;
       const id = nm.toLowerCase().trim().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "") || "theme";
       if (S.model.themes.some((t) => t.id === id)) { toast(`There's already a theme called “${id}”`, { error: true }); return; }
-      if (!setTokens((raw) => addTheme(raw, id, nm.trim().slice(0, 60)), ["colors", "shadow", "components"], { now: true })) return;
+      if (!setTokens((raw) => addTheme(raw, id, nm.trim().slice(0, 60)), ["colors", "shadow", "components"], { now: true, label: nm.trim() })) return;
       toast(`Added “${nm}”. Each colour takes the first theme's value until you give it one.`);
     } else if (act === "theme") {
       const id = b.dataset.theme;
       const t = S.model.themes.find((x) => x.id === id);
       openMenu(b, [
-        { label: "Rename", icon: "edit", onSelect: async () => { const nm = await promptDialog({ title: "Rename the theme", label: "Name", value: t.name }); if (!nm) return; setTokens((raw) => renameTheme(raw, id, nm), ["colors", "shadow", "components"], { now: true }); } },
-        ...(S.model.themes.length > 1 && id !== first() ? [{ label: "Delete theme", icon: "trash", danger: true, onSelect: async () => { if (!await confirmDialog({ title: `Delete “${t.name}”?`, body: "Its colour and shadow values go too.", confirm: "Delete", danger: true })) return; setTokens((raw) => removeTheme(raw, id), ["colors", "shadow", "components"], { now: true }); } }] : []),
+        { label: "Rename", icon: "edit", onSelect: async () => { const nm = await promptDialog({ title: "Rename the theme", label: "Name", value: t.name }); if (!nm) return; setTokens((raw) => renameTheme(raw, id, nm), ["colors", "shadow", "components"], { now: true, label: t.name }); } },
+        ...(S.model.themes.length > 1 && id !== first() ? [{ label: "Delete theme", icon: "trash", danger: true, onSelect: async () => { if (!await confirmDialog({ title: `Delete “${t.name}”?`, body: "Its colour and shadow values go too.", confirm: "Delete", danger: true })) return; setTokens((raw) => removeTheme(raw, id), ["colors", "shadow", "components"], { now: true, label: t.name }); } }] : []),
       ]);
     } else if (act === "add-style") {
       const gi = Number(b.dataset.gi || 0), group = S.model.type.groups[gi]?.name;
       const name = freshStyle(S.raw);
-      if (!setTokens((raw) => addStyle(raw, { name, fontSize: 16, lineHeight: 1.5, fontWeight: 400 }, gi, group), ["type"], { now: true })) return;
+      if (!setTokens((raw) => addStyle(raw, { name, fontSize: 16, lineHeight: 1.5, fontWeight: 400 }, gi, group), ["type"], { now: true, label: name })) return;
       setTimeout(() => { const el = col.querySelector(`[data-sec="type"] [data-row="${name}"] .ds-nmb`); if (el) openStyle(el, name); }, 40);
     } else if (act === "del-tgroup") {
       const gi = Number(b.dataset.gi), g = S.model.type.groups[gi];
       if (!g || !await confirmDialog({ title: `Delete “${g.name}”?`, body: "The styles in it go too.", confirm: "Delete", danger: true })) return;
-      setTokens((raw) => removeGroup(raw, gi, g.name), ["type"], { now: true });
+      setTokens((raw) => removeGroup(raw, gi, g.name), ["type"], { now: true, label: g.name });
     } else if (act === "add-family") {
       const nm = await promptDialog({ title: "Add a family", label: "Name, like sans or serif", placeholder: "sans", confirm: "Next" });
       if (!nm) return;
@@ -1011,32 +1148,32 @@ export async function startDs(A, ctx = {}) {
       if (S.model.type.families[key]) { toast(`${key} is used already`, { error: true }); return; }
       const stack = await promptDialog({ title: `The ${key} family`, label: "Fonts, first choice first", value: '"Source Sans 3", system-ui, sans-serif', confirm: "Add" });
       if (!stack) return;
-      setTokens((raw) => setFamily(raw, key, stack), ["type"], { now: true });
-    } else if (act === "del-family") { const key = b.dataset.key; setTokens((raw) => removeFamily(raw, key), ["type"], { now: true }); }
+      setTokens((raw) => setFamily(raw, key, stack), ["type"], { now: true, label: key });
+    } else if (act === "del-family") { const key = b.dataset.key; setTokens((raw) => removeFamily(raw, key), ["type"], { now: true, label: key }); }
     else if (act === "upload-font") pickFiles(".woff2,.woff,.ttf,.otf", (fs) => uploadAll(dropPaths(fs.map((file) => ({ file })))));
     else if (act === "del-font") {
       const p = b.dataset.file;
       if (!await confirmDialog({ title: `Delete “${p.split("/").pop()}”?`, confirm: "Delete", danger: true })) return;
-      await writeNow({ json: { "tokens.json": (raw) => removeFont(raw, p) }, files: S.files.has(p) ? { [p]: null } : {} });
+      await writeNow({ json: { "tokens.json": (raw) => removeFont(raw, p) }, files: S.files.has(p) ? { [p]: null } : {} }, p.split("/").pop());
     } else if (act === "add-len") {
       const fam = b.dataset.fam;
       const stem = fam === "spacing" ? "space" : "radius";
       const last = S.model[fam].at(-1);
       const name = freshName(S.raw, stem), tok = { name, value: last?.px != null ? last.px * 2 || 4 : 4, usage: "" };
-      if (!setTokens((raw) => addToken(raw, fam, tok, stem), [fam], { now: true })) return;
+      if (!setTokens((raw) => addToken(raw, fam, tok, stem), [fam], { now: true, label: name })) return;
       setTimeout(() => { const i = col.querySelector(`[data-sec="${fam}"] [data-row="${CSS.escape(name)}"] .ds-nm`); i?.focus(); i?.select(); }, 30);
     } else if (act === "add-shadow") {
       const tok = { name: freshName(S.raw, "shadow"), value: { [first()]: "0 1px 2px rgba(0, 0, 0, 0.12)" }, usage: "" };
-      setTokens((raw) => addToken(raw, "shadow", tok, "shadow"), ["shadow"], { now: true });
+      setTokens((raw) => addToken(raw, "shadow", tok, "shadow"), ["shadow"], { now: true, label: tok.name });
     } else if (act === "add-plain") {
       const fam = b.dataset.fam;
       const stem = fam.toLowerCase().slice(0, 12), tok = { name: freshName(S.raw, stem), value: "1", usage: "" };
-      setTokens((raw) => addToken(raw, fam, tok, stem), [`o-${fam}`], { now: true });
+      setTokens((raw) => addToken(raw, fam, tok, stem), [`o-${fam}`], { now: true, label: tok.name });
     } else if (act === "new-set") {
       const nm = await promptDialog({ title: "New set", label: "Name", placeholder: "Logos", confirm: "Add" });
       const g = nm && nm.trim().replace(/[\\/]+/g, "-").slice(0, 60);
       if (!g) return;
-      await writeNow({ json: { "design-system.json": (idx) => addSet(idx, g) } });
+      await writeNow({ json: { "design-system.json": (idx) => addSet(idx, g) } }, g);
     } else if (act === "add-asset") pickFiles("", (fs) => uploadAll(fs.map((f) => ({ file: f, path: `assets/${b.dataset.group}/${safeName(f.name)}` }))));
     else if (act === "del-set") {
       const g = b.dataset.group;
@@ -1045,11 +1182,11 @@ export async function startDs(A, ctx = {}) {
       const files = {};
       for (const p of set?.files || []) if (S.files.has(p)) files[p] = null;
       if (S.files.has(`assets/${g}/README.md`)) files[`assets/${g}/README.md`] = null;
-      await writeNow({ json: { "design-system.json": (idx) => removeSet(idx, g) }, files });
+      await writeNow({ json: { "design-system.json": (idx) => removeSet(idx, g) }, files }, g);
     } else if (act === "tile") {
       const g = b.dataset.group;
       const cur = S.sys.assets.find((x) => x.name === g)?.tile || "m";
-      openMenu(b, [{ head: "Tile size" }, ...[["l", "Large"], ["m", "Medium"], ["s", "Small"], ["xs", "Extra small"]].map(([k, l]) => ({ label: l, checked: cur === k, onSelect: () => writeNow({ json: { "design-system.json": (idx) => setTile(idx, g, k) } }) }))], { align: "right" });
+      openMenu(b, [{ head: "Tile size" }, ...[["l", "Large"], ["m", "Medium"], ["s", "Small"], ["xs", "Extra small"]].map(([k, l]) => ({ label: l, checked: cur === k, onSelect: () => writeNow({ json: { "design-system.json": (idx) => setTile(idx, g, k) } }, g) }))], { align: "right" });
     }
   });
   // right-click a row: comment, ask the agent, copy its name
@@ -1078,6 +1215,7 @@ export async function startDs(A, ctx = {}) {
     // Return saves and stays on the field (drawn again, the same field of the same row), so Tab goes on from it
     if (e.key === "Enter") { e.preventDefault(); const spot = focusSpot(); e.target.blur(); setTimeout(() => { refocus(spot); document.activeElement?.select?.(); }, 0); }
     if (e.key === "Escape") { e.target.value = e.target.defaultValue; e.target.blur(); }
+    if (e.target.value === e.target.defaultValue) stepKey(e);          // (with something typed in it, ⌘Z is the field's own)
     e.stopPropagation();
   });
   // (a change comes as the field lets go, before the focus has landed on the next one: drawn again then, the Tab had
@@ -1094,35 +1232,35 @@ export async function startDs(A, ctx = {}) {
       if (!nn) return bad("Use letters, digits, _ . and - in a name, starting with a letter or digit");
       if (nn === name) return;
       if (usedNames(S.raw).has(nn)) return bad(`${nn} is used already`);
-      setTokens((raw) => renameToken(raw, fam, name, nn), [sectionOfFam(fam), "colors"]);
+      setTokens((raw) => renameToken(raw, fam, name, nn), [sectionOfFam(fam), "colors"], { label: name, rename: [fam, name, nn] });
     } else if (act === "color") {
       let v = el.value.trim();
       const th = el.dataset.theme;
-      if (!v) return setTokens((raw) => setValue(raw, "color", name, th, undefined), ["colors"]);
+      if (!v) return setTokens((raw) => setValue(raw, "color", name, th, undefined), ["colors"], { label: name });
       if (/^[0-9a-f]{3,8}$/i.test(v)) v = "#" + v;
       if (/^\{.+\}$/.test(v)) { if (!S.model.colors.some((c) => c.name === cleanName(v.slice(1, -1)))) return bad(`There's no colour called “${v.slice(1, -1)}”`); }
       else { const c = checkColor(v); if (!c.css) return bad(`Not saved: ${c.reason}`); v = /^#/.test(v) ? v.toUpperCase() : v; }
-      setTokens((raw) => setValue(raw, "color", name, th, v), ["colors"]);
+      setTokens((raw) => setValue(raw, "color", name, th, v), ["colors"], { label: name });
     } else if (act === "len") {
       const fam = el.dataset.fam;
       const v = el.type === "number" ? (el.value === "" ? null : Number(el.value)) : el.value.trim();
       const c = checkLength(v);
       if (!c.css) return bad(`Not saved: ${c.reason}`);
-      setTokens((raw) => setPlain(raw, fam, name, v), [fam]);
+      setTokens((raw) => setPlain(raw, fam, name, v), [fam], { label: name });
     } else if (act === "plain") {
       const fam = el.dataset.fam, v = el.value.trim();
-      setTokens((raw) => setPlain(raw, fam, name, v), [`o-${fam}`]);
+      setTokens((raw) => setPlain(raw, fam, name, v), [`o-${fam}`], { label: name });
     } else if (act === "shadow") {
       const v = el.value.trim() || undefined, th = el.dataset.theme;
-      setTokens((raw) => setValue(raw, "shadow", name, th, v), ["shadow"]);
+      setTokens((raw) => setValue(raw, "shadow", name, th, v), ["shadow"], { label: name });
     } else if (act === "family") {
       const key = el.dataset.key, v = el.value.trim();
-      setTokens((raw) => setFamily(raw, key, v), ["type"]);
+      setTokens((raw) => setFamily(raw, key, v), ["type"], { label: key });
     }
   }
   // ---------- the colour picker: square, hue, alpha, an alias to another token, hex and alpha fields
 
-  let picker = null;
+  let picker = null, drags = 0;
   function closePicker() { picker?.el.remove(); picker = null; document.removeEventListener("pointerdown", pickerAway, true); }
   function pickerAway(e) { if (picker && !picker.el.contains(e.target) && !e.target.closest(".menu")) closePicker(); }
   function openPicker(anchor, name, th) {
@@ -1154,19 +1292,20 @@ export async function startDs(A, ctx = {}) {
       if (document.activeElement !== hex) hex.value = hexOf({ ...c2, a: 1 }).toUpperCase();
       if (document.activeElement !== pa) pa.value = String(Math.round(st.a * 100));
     };
-    let t = null;
+    let t = null, held = null;          // held: the drag under way, one step of Undo however many colours it passes
     const apply = () => {
       draw();
       clearTimeout(t);
       t = setTimeout(() => {
         const c2 = hsvToRgb(st);
         const v = hexOf({ ...c2, a: st.a }).toUpperCase();
-        setTokens((raw) => setValue(raw, "color", name, th, v), ["colors"]);
+        setTokens((raw) => setValue(raw, "color", name, th, v), ["colors"], { label: name, merge: held || `field ${++drags}` });
       }, 40);
     };
     const drag = (box, fn) => box.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       box.setPointerCapture(e.pointerId);
+      held = `drag ${++drags}`;
       const move = (ev) => { const b = box.getBoundingClientRect(); fn(Math.max(0, Math.min(1, (ev.clientX - b.left) / b.width)), Math.max(0, Math.min(1, (ev.clientY - b.top) / b.height))); apply(); };
       move(e);
       box.onpointermove = move;
@@ -1182,10 +1321,10 @@ export async function startDs(A, ctx = {}) {
     el.querySelector(".ds-link").addEventListener("click", (e) => {
       openMenu(e.currentTarget, [{ head: "Link to another colour" }, ...S.model.colors.filter((x) => x.name !== name).slice(0, 80).map((x) => ({
         label: x.name, iconHtml: `<span class="ds-msw" style="background:${esc(colorIn(S.model, x.name, th)?.css || "")}"></span>`,
-        onSelect: () => { setTokens((raw) => setValue(raw, "color", name, th, `{${x.name}}`), ["colors"]); closePicker(); },
+        onSelect: () => { setTokens((raw) => setValue(raw, "color", name, th, `{${x.name}}`), ["colors"], { label: name }); closePicker(); },
       }))]);
     });
-    el.querySelector("[data-unlink]")?.addEventListener("click", () => { setTokens((raw) => setValue(raw, "color", name, th, hexOf(rgb).toUpperCase()), ["colors"]); closePicker(); });
+    el.querySelector("[data-unlink]")?.addEventListener("click", () => { setTokens((raw) => setValue(raw, "color", name, th, hexOf(rgb).toUpperCase()), ["colors"], { label: name }); closePicker(); });
     draw();
     setTimeout(() => document.addEventListener("pointerdown", pickerAway, true), 0);
   }
@@ -1224,7 +1363,7 @@ export async function startDs(A, ctx = {}) {
     p.querySelector("[data-x]").addEventListener("click", closePop);
     ta.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") closePop(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) ta.blur(); });
     let was = String(tok.usage || "").trim();
-    const keep = () => { const v = ta.value.trim(); if (ro() || v === was) return; if (setTokens((raw) => setUsage(raw, kind, name, v), [kind === "style" ? "type" : sectionOfFam(kind)])) was = v; };
+    const keep = () => { const v = ta.value.trim(); if (ro() || v === was) return; if (setTokens((raw) => setUsage(raw, kind, name, v), [kind === "style" ? "type" : sectionOfFam(kind)], { label: name })) was = v; };
     ta.addEventListener("change", keep);
     p.leave = keep;
   }
@@ -1249,7 +1388,12 @@ export async function startDs(A, ctx = {}) {
   function saveBox(p, ta, path, md, opts) {
     const save = p.querySelector("[data-save]");
     let sent = md;
-    const put = () => saves.put(path, md, sent = ta.value, opts);
+    const put = async () => {
+      const was = S.files.get(path)?.text ?? null, now = sent = ta.value, gone = !now.trim() && opts?.clear;
+      const ok = await saves.put(path, md, now, opts);
+      if (ok && (was || "").trim() !== now.trim()) U.files(path.split("/").slice(-2)[0], { files: { [path]: { was, now: gone ? null : now } } });
+      return ok;
+    };
     save?.addEventListener("click", async () => {
       save.disabled = true;
       const ok = await put();
@@ -1272,7 +1416,7 @@ export async function startDs(A, ctx = {}) {
     if (!await confirmDialog({ title: `Delete “${name}”?`, body: "Its preview and usage notes go too. The code of the component stays.", confirm: "Delete", danger: true })) return;
     const files = {};
     for (const p of S.files.keys()) if (p.startsWith(`components/${name}/`)) files[p] = null;
-    if (Object.keys(files).length) await writeNow({ files });
+    if (Object.keys(files).length) await writeNow({ files }, name);
   }
 
   // a type style: family, size, line height, weight, letter spacing, sample
@@ -1294,7 +1438,7 @@ export async function startDs(A, ctx = {}) {
       if (k === "name") { v = cleanName(v); if (!v) { toast("Use letters, digits, _ . and - in a style's name", { error: true }); return; } }
       else if (v === "") v = undefined;
       else if (["fontSize", "lineHeight", "fontWeight"].includes(k) && /^-?\d+(\.\d+)?$/.test(v)) v = Number(v);
-      if (!setTokens((raw) => setStyle(raw, name, k, v), ["type"])) return;
+      if (!setTokens((raw) => setStyle(raw, name, k, v), ["type"], { label: name })) return;
       if (k === "name") { closePop(); }
     });
   }
@@ -1315,7 +1459,7 @@ export async function startDs(A, ctx = {}) {
     d.addEventListener("close", () => d.remove());
     d.querySelector("[data-x]").addEventListener("click", () => d.close());
     d.querySelector("[data-com]").addEventListener("click", () => { d.close(); newComment({ ds: "assets", name: path, what: "Asset" }, col.querySelector(`[data-row="${CSS.escape(path)}"]`)); });
-    d.querySelector("[data-del]")?.addEventListener("click", async () => { d.close(); if (await confirmDialog({ title: `Delete “${path.split("/").pop()}”?`, confirm: "Delete", danger: true })) await writeNow({ files: { [path]: null } }); });
+    d.querySelector("[data-del]")?.addEventListener("click", async () => { d.close(); if (await confirmDialog({ title: `Delete “${path.split("/").pop()}”?`, confirm: "Delete", danger: true })) await writeNow({ files: { [path]: null } }, path.split("/").pop()); });
     d.querySelector("[data-ren]")?.addEventListener("click", async () => {
       const nm = await promptDialog({ title: "Rename", label: "Name", value: path.split("/").pop(), confirm: "Rename" });
       if (!nm || nm === path.split("/").pop()) return;
@@ -1326,7 +1470,7 @@ export async function startDs(A, ctx = {}) {
       const res = await fetch(`${base}/file?path=${enc(path)}`).catch(() => null);
       const buf = res?.ok && !res.redirected ? await res.arrayBuffer().catch(() => null) : null;
       if (buf?.byteLength !== S.files.get(path)?.size) { toast(`Couldn't read “${path.split("/").pop()}” just now, so it keeps its name. Try again.`, { error: true }); reload().catch(() => {}); return; }
-      await writeNow({ files: { [to]: { base64: b64(new Uint8Array(buf)) }, [path]: null } });
+      await writeNow({ files: { [to]: { base64: b64(new Uint8Array(buf)) }, [path]: null } }, path.split("/").pop());
     });
     d.showModal();
   }
@@ -1355,17 +1499,25 @@ export async function startDs(A, ctx = {}) {
       else for (const x of taken) x.path = there.get(x.path.toLowerCase());
     }
     if (!list.length) return;
+    const before = await contentsOf(list.map((x) => x.path)), texts = before && jsonNow(["tokens.json", "design-system.json"]), put = {};
     const busy = toast(`Adding ${list.length} file${list.length === 1 ? "" : "s"}…`, { ms: 60000 });
     let ok = 0;
     for (const { file, path } of list) {
       try {
         const bytes = await file.arrayBuffer();
         await saves.turn(() => req("POST", `${base}/upload?path=${enc(path)}&client=${CLIENT}`, bytes, "application/octet-stream"));
+        if (before && file.size <= HOLD) put[path] = { base64: b64(new Uint8Array(bytes)) };
         ok++;
       } catch (e) { toast(`${file.name}: ${e.message}`, { error: true, ms: 6000 }); }
     }
     busy.remove();
     await reload().catch(() => {});
+    // Undo takes them out again, with what a font added to the font list and a set to the order of the sets, and no more
+    if (before && Object.keys(put).length === ok && ok) {
+      const only = { "tokens.json": (v) => ({ type: { fonts: v.type?.fonts || [] } }), "design-system.json": (v) => ({ groups: v.groups || [] }) }, json = {};
+      for (const [p, pick] of Object.entries(only)) { const [a, b] = differing(pick(texts[p]), pick(jsonNow([p])[p])); if (Object.keys(b).length) json[p] = { was: a, now: b }; }
+      U.files(ok === 1 ? Object.keys(put)[0].split("/").pop() : `${ok} files`, { files: Object.fromEntries(Object.entries(put).map(([p, now]) => [p, { was: before[p], now }])), json });
+    }
     // where they went, and a way there: a file dropped on the Overview lands out of sight
     if (ok) toast(`Added ${ok} file${ok === 1 ? "" : "s"}${list.every((x) => /^assets\//.test(x.path)) ? " to Assets" : ""}`, list.every((x) => /^assets\//.test(x.path)) ? { action: { label: "Show", onClick: () => go("assets") } } : undefined);
   }
@@ -1415,6 +1567,10 @@ export async function startDs(A, ctx = {}) {
       { label: "Version history", icon: "history", onSelect: () => openHistory() },
       ...(H.agentChanges ? [{ label: "What agents changed", icon: "sparkle", onSelect: () => H.agentChanges() }] : []),
       "-",
+      ...(A.readOnly ? [] : [{ label: "Edit", icon: "undo", items: [
+        { label: "Undo", hint: K("⌘Z"), disabled: !canStep(true), onSelect: undoStep },
+        { label: "Redo", hint: K("⇧⌘Z"), disabled: !canStep(false), onSelect: redoStep },
+      ] }]),
       { label: "Export", icon: "download", items: exportItems() },
       handoffItem(A),
       ...(H.systemItems?.length ? ["-", ...H.systemItems] : []),
@@ -1471,12 +1627,14 @@ export async function startDs(A, ctx = {}) {
     return out.slice(0, 200);
   }
   addEventListener("keydown", (e) => {
+    if (!e.target.closest?.("input, textarea, select, [contenteditable]")) stepKey(e);
     if (e.key === "Escape" && !filesEl.hidden && !e.defaultPrevented && !document.querySelector("dialog[open]")) closeFiles();
   });
 
   // ---------- start
 
   render();
+  drawUndo();
   const h = decoded(location.hash.slice(1));
   const cm = /^comment-(.+)$/.exec(h);
   if (cm && threads) threads.load().then(() => openThread(cm[1]));
@@ -1494,7 +1652,7 @@ export async function startDs(A, ctx = {}) {
     onChange, refresh, refreshIfChanged, moreMenu, exportItems, findIn,
     closePanels() { closePanel(); },
     renamed: () => {},
-    history: { canUndo: false, canRedo: false, undo() {}, redo() {} },
+    history: { get canUndo() { return canStep(true); }, get canRedo() { return canStep(false); }, undo: undoStep, redo: redoStep },
     _state: S,
   };
 }
