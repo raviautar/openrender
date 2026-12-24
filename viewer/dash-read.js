@@ -388,6 +388,8 @@
     }
     if (e.key === "Enter" && plain && !e.shiftKey && (stop || (t === cell && tableCells.has(t)))) { e.preventDefault(); if (stop) goIn(t); else openBar(t); return; }
     if (STATIC) return;
+    // ⇧F10 or the menu key on a part gone to: its menu (Show as, Full width, Move, Comment), as a right-click gives
+    if ((is.has("menu") || e.key === "ContextMenu") && !typing && stop) { e.preventDefault(); act("menu", infoOf(t)); return; }
     if (PAGES.some((id) => is.has(id))) { tell(e); return; }
     // ⌘Z in words nothing was typed in since they got the focus (the page drawn again after an Undo leaves the focus in
     // them): the browser has nothing to take back there, so it is the page's Undo, as it is outside them.

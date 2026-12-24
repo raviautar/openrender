@@ -663,9 +663,19 @@ async function moveTo(a, folder) {
 async function newFolder({ parent = null, renders } = {}) {
   const name = await promptDialog({ title: parent ? `New folder in ${folderOf(parent) ? `“${folderOf(parent).name}”` : "this folder"}` : "New folder", placeholder: "Name", confirm: "Make folder" });
   if (!name) return null;
+  // the folders the renders were in: Undo puts each back there and takes the new folder away, as Move to a folder does
+  const was = new Map((renders || []).map((id) => [id, folderOf(S.items.find((x) => x.id === id)?.folder)?.id || null]));
   try {
     const f = await req("POST", "/api/folders", { name, ...(parent ? { parent } : {}), ...(renders ? { renders } : {}) });
-    toast(renders?.length ? `Moved to “${f.name}”` : `Made the folder “${f.name}”`);
+    toast(renders?.length ? `Moved to “${f.name}”` : `Made the folder “${f.name}”`, renders?.length ? { action: { label: "Undo", onClick: () => batch(async () => {
+      try {
+        for (const [id, folder] of was) await api.patch(id, { folder });
+        await req("DELETE", `/api/folders/${encodeURIComponent(f.id)}`);
+        if (S.place.folder === f.id) goPlace(f.parent ? folderUrl(f.parent) : "/");
+        toast(`Put back, without the folder “${f.name}”`);
+      } catch (e) { toast(e.message, { error: true }); }
+      await refresh();
+    }) } } : {});
     await refresh();
     return f;
   } catch (e) { toast(e.message, { error: true }); return null; }

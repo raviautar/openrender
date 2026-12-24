@@ -144,7 +144,7 @@ test("every key of the list does something, on the page or in the dashboard", as
   const toolbar = p.st.tool, silent = [];
   let printed = 0; globalThis.print = () => { printed++; };
   for (const { id, keys: ks } of presses.rowsOf("data")) {
-    if (["find", "search", "help", "full", "toolbar", "playShort", "chapter", "next", "prev", "post", "done", "newline", "bold", "italic", "cells", "rowEnds", "in", "undo", "cancel"].includes(id)) continue;      // every page's, the browser's, a short's; and in and out: above and in dash-reader.test.mjs
+    if (["find", "search", "help", "full", "toolbar", "playShort", "chapter", "next", "prev", "post", "done", "newline", "bold", "italic", "cells", "rowEnds", "in", "menu", "undo", "cancel"].includes(id)) continue;      // every page's, the browser's, a short's; and in and out, and a part's menu: above, in dash-reader.test.mjs and dash-kind-browser.test.mjs
     for (const k of ks) for (const x of presses.pressesOf(k)) {
       p.q("#dx-sources").focus();
       const state = () => JSON.stringify([p.st.tool, !!p.q(".dx-panel"), p.q(".dx-card")?.hidden, p.doc.activeElement === p.q("#dx-sources")]), was = state();

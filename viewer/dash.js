@@ -531,7 +531,7 @@ export async function startDash(A, ctx = {}) {
       case "pick": if (!f.version) onPick(m.info, !!m.key); break;
       case "drop": dropped([...(m.files || [])].filter((x) => x instanceof File), !f.version && !f.draft); break;
       case "repick": if (!f.version) onRepick(m.info); break;
-      case "bar": if (!f.version) onBar(m.action, m.info); break;
+      case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
       case "settled": if (f === onShow() && !bare) say(m.text); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
@@ -937,10 +937,129 @@ export async function startDash(A, ctx = {}) {
     const w = (info.text || "").slice(0, 50);
     return w ? `About “${w}${(info.text || "").length > 50 ? "…" : ""}”: ` : "";
   }
-  function onBar(action, info) {
+  function onBar(action, info, f) {
     if (action === "ask") ctx.chat?.()?.open(aboutText(info));
     else if (action === "comment") newComment(info);
     else if (action === "source") showSource(info);
+    else if (action === "kind") kindMenu(info, f);
+    else if (action === "menu") partMenu(info, f);
+  }
+  // A chart's kind by hand (Show as, on its bar and its right-click menu): its line in the page's script,
+  // dash.draw("chart1", (el) => chart(el, "rows", {"type": "bars", ...})), gets the kind; one step for Undo. A chart the
+  // page draws another way is the agent's to change.
+  const KINDS = [["bars", "Bars"], ["columns", "Columns"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
+  function chartCall(text, draw) {
+    if (!/^[\w-]+$/.test(draw || "")) return null;
+    const m = new RegExp(`(dash\\.draw\\(\\s*"${draw}"\\s*,\\s*\\(el\\)\\s*=>\\s*chart\\(el,\\s*"[^"\\n]*",\\s*)(\\{[^\\n]*\\})(\\)\\))`).exec(text);
+    if (!m) return null;
+    try { const o = JSON.parse(m[2]); return o && typeof o === "object" && typeof o.type === "string" ? { o, at: m.index + m[1].length, len: m[2].length } : null; } catch { return null; }
+  }
+  // what Show as offers for a chart, or null when it isn't one the page draws in that way
+  function kindItems(info, f) {
+    const c = info.kind === "chart" ? chartCall(S.docs.files?.["index.html"] || "", info.draw) : null;
+    if (!c) return null;
+    const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
+    return KINDS.map(([k, label]) => ({ label, checked: c.o.type === k, disabled: !can, onSelect: () => setKind(info.draw, k, label) }));
+  }
+  const atOf = (info, below = false) => { const r = (S.frame?.el || stage).getBoundingClientRect(), p = info.at && !below ? info.at : { x: info.rect.x + info.rect.w / 2, y: info.rect.y + info.rect.h }; return { x: r.left + p.x, y: r.top + p.y + (info.at && !below ? 0 : 8) }; };
+  function kindMenu(info, f) {
+    const items = kindItems(info, f);
+    if (!items) { toast("This chart is drawn its own way. Ask your agent to show it differently."); return; }
+    openMenu(null, [{ head: "Show as" }, ...items], atOf(info, true));
+  }
+  // A chart's card across the whole row, or back beside the others: its opening tag in the page gets grid-column 1 / -1.
+  const WIDE = "grid-column:1/-1";
+  function cardTag(text, id) {
+    if (!/^[\w-]+$/.test(id || "")) return null;
+    const m = new RegExp(`<section\\b[^>]*\\bid="${id}"[^>]*>`).exec(text);
+    return m ? { tag: m[0], at: m.index, wide: m[0].includes(WIDE) } : null;
+  }
+  async function setWide(id, on) {
+    const now = S.docs.files?.["index.html"] || "", c = cardTag(now, id);
+    if (!c || c.wide === on) return;
+    const tag = on ? (/\sstyle="/.test(c.tag) ? c.tag.replace(/\sstyle="/, ` style="${WIDE};`) : c.tag.replace(/>$/, ` style="${WIDE}">`)) : c.tag.replace(new RegExp(`${WIDE};?`), "").replace(/\sstyle=""/, "");
+    const text = now.slice(0, c.at) + tag + now.slice(c.at + c.tag.length);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], on ? "Across the whole width" : "Beside the others again");
+  }
+  // A card before the one ahead of it, or after the one behind it: its whole <section> and its neighbour's change places
+  // in the page (only a neighbour right beside it, in the same row of cards).
+  function sectionEnd(text, start) {
+    const re = /<section\b|<\/section>/g; let depth = 0, m;
+    re.lastIndex = start;
+    while ((m = re.exec(text))) { if (m[0] === "</section>") { if (--depth === 0) return re.lastIndex; } else depth++; }
+    return -1;
+  }
+  function cardPlaces(text, id) {
+    const c = cardTag(text, id), end = c ? sectionEnd(text, c.at) : -1;
+    if (end < 0) return null;
+    const gap = /^\s*/.exec(text.slice(end))[0].length, next = text.startsWith("<section", end + gap) ? end + gap : -1;
+    const ws = /\s*$/.exec(text.slice(0, c.at))[0].length, prevEnd = text.slice(0, c.at - ws).endsWith("</section>") ? c.at - ws : -1;
+    let prev = -1;
+    if (prevEnd >= 0) {
+      const marks = [...text.slice(0, prevEnd).matchAll(/<section\b|<\/section>/g)];
+      for (let i = marks.length - 1, depth = 0; i >= 0; i--) { if (marks[i][0] === "</section>") depth++; else if (--depth === 0) { prev = marks[i].index; break; } }
+    }
+    return { at: c.at, end, prev: prev >= 0 ? [prev, prevEnd] : null, next: next >= 0 ? [next, sectionEnd(text, next)] : null };
+  }
+  async function moveCard(id, later) {
+    const now = S.docs.files?.["index.html"] || "", p = cardPlaces(now, id), o = p && (later ? p.next : p.prev);
+    if (!o || o[1] < 0) return;
+    const me = now.slice(p.at, p.end), it = now.slice(o[0], o[1]);
+    const text = later ? now.slice(0, p.at) + it + now.slice(p.end, o[0]) + me + now.slice(o[1]) : now.slice(0, o[0]) + me + now.slice(o[1], p.at) + it + now.slice(p.end);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "move");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], later ? "Moved later" : "Moved earlier");
+  }
+  // Another filter by hand, on a dashboard made from a sheet that has one (Loaf, say): one of the sheet's other word
+  // columns (Month) gets its list at the top, and the rows it lets through are what the page counts. Three lines of the
+  // page: the list, the column in picked(), and what fills the list.
+  function filterPlan(text) {
+    const pm = /picked\(rows, (\{[^}\n]*\})\)/.exec(text);
+    let map = null, words = [];
+    try { map = pm && JSON.parse(pm[1]); } catch {}
+    const ids = map ? Object.keys(map) : [];
+    if (!ids.length || ids.some((k) => !/^pick\d+$/.test(k))) return null;
+    const draw = new RegExp(`dash\\.draw\\("${ids[0]}", \\(el\\) => choices\\(el, ("[^"\\n]*"), "[^"\\n]*", "${ids[0]}"\\)\\);`).exec(text);
+    const label = new RegExp(`<label>[^<\\n]*<select data-draw="${ids.at(-1)}"[^>]*></select></label>`).exec(text);
+    try { words = JSON.parse(/"words":(\[[^\]\n]*\])/.exec(text)?.[1] || "[]"); } catch {}
+    if (!draw || !label) return null;
+    return { pm, map, draw, label, left: words.filter((w) => typeof w === "string" && w && !Object.values(map).includes(w)) };
+  }
+  async function addFilter(col) {
+    const now = S.docs.files?.["index.html"] || "", p = filterPlan(now);
+    if (!p || !p.left.includes(col)) return;
+    const id = `pick${Math.max(...Object.keys(p.map).map((k) => Number(k.slice(4)))) + 1}`;
+    const text = now
+      .replace(p.label[0], () => `${p.label[0]}\n<label>${esc(col)} <select data-draw="${id}" aria-label="${esc(col)}"></select></label>`)
+      .replace(p.pm[0], () => `picked(rows, ${JSON.stringify({ ...p.map, [id]: col })})`)
+      .replace(p.draw[0], () => `${p.draw[0]}\ndash.draw("${id}", (el) => choices(el, ${p.draw[1]}, ${JSON.stringify(col)}, "${id}"));`);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `A filter by ${col} is at the top`);
+  }
+  function partMenu(info, f) {
+    const kinds = kindItems(info, f), text = S.docs.files?.["index.html"] || "", card = cardTag(text, info.elId), places = card ? cardPlaces(text, info.elId) : null;
+    const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
+    openMenu(null, [
+      ...(kinds ? [{ label: "Show as", icon: "chart", items: kinds }] : []),
+      ...(card ? [{ label: "Full width", checked: card.wide, disabled: !can, onSelect: () => setWide(info.elId, !card.wide) },
+        { label: "Move earlier", disabled: !can || !places?.prev, onSelect: () => moveCard(info.elId, false) }, { label: "Move later", disabled: !can || !places?.next, onSelect: () => moveCard(info.elId, true) }] : []),
+      ...(kinds || card ? ["-"] : []),
+      ...((filters) => filters?.left.length ? [{ label: "Filter by", icon: "filter", items: filters.left.map((col) => ({ label: col, disabled: !can, onSelect: () => addFilter(col) })) }, "-"] : [])(filterPlan(text)),
+      ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
+      { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
+      { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },
+    ], atOf(info));
+  }
+  async function setKind(draw, kind, label) {
+    const now = S.docs.files?.["index.html"] || "", c = chartCall(now, draw);
+    if (!c || c.o.type === kind) return;
+    const text = now.slice(0, c.at) + JSON.stringify({ ...c.o, type: kind }) + now.slice(c.at + c.len);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "change");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], `Shown as ${label.toLowerCase()}`);
   }
   const titleOf = (id) => S.docs.datasets?.[id]?.title || S.calcs.find((c) => c.id === id)?.title || id || "";
 
