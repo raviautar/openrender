@@ -27,6 +27,7 @@ import { checkFile } from "./save-wait.js";
 import { importedLine } from "./slides-imported.js";
 import { docLine } from "./deck-follow.js";
 import { chartLine, sheetRows } from "./chart-line.js";
+import { backLine } from "./deck-back.js";
 import { readFrom } from "./chart-from.js";
 import { chartHtml, specOf, lookOf, openChartEditor, START_ROWS } from "./slide-chart.js";
 import { keepAside } from "./design-files.js";
@@ -217,6 +218,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   // what differs from the PowerPoint file it came from, in one line, until its ×
   // A deck made from a doc says when the doc changed since, with one click to take it in (deck-follow.js).
   const fromDoc = docLine({ stage, id: A.id, docId: A.basedOn?.id || A.origin?.duplicatedFrom || null, readOnly, run: (ops, label) => run(ops, label), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  // A PowerPoint of this deck come back from someone: what they changed in the slide in view's words, to take or leave.
+  const fromPptx = backLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : current()), slides: () => slides(), commit: (file, fn, label) => inside.commitEdits(file, fn, label), go: (i) => go(i), shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
+  fromPptx.check();
   // A chart or a number from a sheet says when the sheet no longer has it, with one click to take it in; slides other than
   // the shown one too: once for the whole deck, one click takes them all (chart-line.js).
   const behind = chartLine({ stage, id: A.id, readOnly, slide: () => (S.view === "grid" || !current() ? null : { ...current(), hash: S.hashes?.[current().file] ?? null }), slides: () => slides().map((x) => ({ ...x, hash: S.hashes?.[x.file] ?? null })), run: (ops, label) => run(ops, label), look: () => chartLook(), slideW: () => S.w, shown: () => { if (S.fit && S.view === "one") requestAnimationFrame(fit); } });
@@ -565,6 +569,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   function render() {
     if (S.cur >= slides().length) S.cur = Math.max(0, slides().length - 1);
     behind.check();             // the shown slide's charts against their sheets (asked again only now and then)
+    fromPptx.paint();
     layoutChanged();
     document.body.classList.toggle("strip-off", !S.strip || S.view === "grid");
     document.body.classList.toggle("notes-off", !S.notes || S.view === "grid" || !slides().length);
@@ -2070,6 +2075,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     render();
   }
   function onChange(p, evt) {
+    fromPptx.onChange(p);
     if (evt?.client === CLIENT) return;
     KB.speaker.because("Changed by someone else");
     const files = [...new Set([p, ...(evt?.files || [])])].map((x) => String(x || "").replace(/^project\//, ""));
