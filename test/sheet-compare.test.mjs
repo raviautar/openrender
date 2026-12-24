@@ -89,3 +89,22 @@ test("12 tabs of 400 rows, a few changes in each: compared in well under half a 
   for (const t of c.tabs) { assert.deepEqual(t.rows.onlyN, [49]); assert.deepEqual(t.rows.onlyO, [298]); assert.equal(t.cells.length, 1, JSON.stringify(t.cells.slice(0, 3))); }
   if (process.env.SHOW_MS) console.log("12 x 400", Math.round(ms));
 });
+
+test("very different lengths: 50,000 rows against 100,000, and 130,000 against 131,000, quick and without overflowing", () => {
+  // (the rows only the longer one has, past the last row both have, all go after it: worked out once, not per row)
+  const tab = (n) => { const cells = {}; for (let r = 0; r < n; r++) { cells[`A${r + 1}`] = { v: `Item ${r}` }; cells[`B${r + 1}`] = { v: r }; } return { ...emptySheet(), cells }; };
+  const of = (n) => ({ book: { ...emptyBook("Long"), sheets: [{ id: "s1", name: "Long" }] }, sheets: { s1: tab(n) } });
+  for (const [a, b] of [[50000, 100000], [130000, 131000]]) {
+    const older = of(a), newer = of(b);
+    const t0 = performance.now();
+    const c = compareBooks(older, newer);
+    for (const t of c.tabs) if (t.rows) { marksFor(t, "newer"); marksFor(t, "older"); }
+    const ms = performance.now() - t0;
+    assert.ok(ms < 3000, `${a} against ${b}: ${Math.round(ms)} ms`);
+    const t = c.tabs[0];
+    assert.equal(t.rows.onlyN.length, b - a);
+    assert.equal(t.rows.onlyO.length, 0);
+    assert.equal(t.cells.length, 0);
+    if (process.env.SHOW_MS) console.log(`${a} x ${b}`, Math.round(ms));
+  }
+});
