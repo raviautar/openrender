@@ -1,6 +1,10 @@
 // An animation's shape copied with ⌘C and pasted with ⌘V, a step for Undo; words copied elsewhere since aren't
 // pasted as the shape. A real Chrome, real mouse, keys and clipboard (test/journey-kit.mjs).
 import { test } from "node:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
 import { journey, skip } from "./journey-kit.mjs";
 
 const MOTION = { size: [1920, 1080], fps: 30, scenes: [{ id: "a", length: 4, elements: [
@@ -57,4 +61,41 @@ test("an animation's scene is copied with ⌘C and pasted with ⌘V right after 
     await J.key("meta+z");
     await J.server(scenes, (l) => l.length === 2, "one Undo takes it back");
   });
+});
+
+function png(w = 40, h = 30) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = 200; raw[o + 1] = 120 + y; raw[o + 2] = 60; }
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let x = 0xffffffff; for (const v of b) x = table[(x ^ v) & 255] ^ (x >>> 8); return (x ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("a picture dropped on an animation's frame lands where it was let go, not on the title in the middle", { skip, timeout: 90000 }, async () => {
+  const dir = path.resolve(fs.mkdtempSync(path.join(os.tmpdir(), "or-motion-drop-")));      // (Chrome reads the dropped file by this path)
+  try {
+    const file = path.join(dir, "crust.png"); fs.writeFileSync(file, png());
+    await journey(async (J) => {
+      const a = await J.call("/api/artifacts", { type: "motion", title: "Drop motion" });
+      await J.call(`/api/artifacts/${a.id}/motion`, { motion: MOTION }, "PUT");
+      const els = async () => (await J.call(`/api/artifacts/${a.id}/motion`)).motion.scenes[0].elements;
+      const onPicture = async (x, y) => J.run(`(() => { const r = document.querySelector(".mo-paper").getBoundingClientRect(); return [r.left + ${x} / 1920 * r.width, r.top + ${y} / 1080 * r.height]; })()`);
+      const drop = async ([x, y]) => { const data = { items: [], files: [file], dragOperationsMask: 1 }; for (const type of ["dragEnter", "dragOver", "drop"]) await J.b.send("Input.dispatchDragEvent", { type, x, y, data }, J.S); };
+      await J.open(a.url);
+      await J.until(`!!document.querySelector(".mo-paper") && document.querySelectorAll(".mo-time .mt-row").length > 0`, "the animation is shown");
+
+      await drop(await onPicture(1500, 800));
+      const l = await J.server(els, (l) => l.length === 3, "the dropped picture is added");
+      const pic = l.find((e) => e.type === "image");
+      if (Math.abs(pic.x - 1500) > 20 || Math.abs(pic.y - 800) > 20) throw new Error(`it lands where it was dropped, at 1500, 800: ${pic.x}, ${pic.y}`);
+
+      // by the edge: all of it stays on the frame
+      await drop(await onPicture(4, 4));
+      const l2 = await J.server(els, (l) => l.length === 4, "a second one is added");
+      const corner = l2.filter((e) => e.type === "image").find((e) => e.id !== pic.id);
+      if (corner.x !== corner.w / 2 || corner.y !== corner.h / 2) throw new Error(`by the corner it stays whole on the frame: ${JSON.stringify(corner)}`);
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

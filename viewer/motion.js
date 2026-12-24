@@ -593,8 +593,8 @@ export async function startMotion(A, ctx = {}) {
   // ---------- adding
 
   const here = () => { const s = now(); return s ? s.scene.id : m().scenes[0].id; };
-  function add(kind, media = null) {
-    const place = here(), lt = S.t - placeOf(m(), place).start, el = newElement(m(), kind, { lt, media });
+  function add(kind, media = null, at = null) {
+    const place = here(), lt = S.t - placeOf(m(), place).start, el = newElement(m(), kind, { lt, media, at });
     if (!edit([{ op: "el.add", scene: place, el }])) return;
     select({ kind: "el", id: el.id }, { at: "in" });
     const w = spanOfSel(S.sel);
@@ -615,12 +615,12 @@ export async function startMotion(A, ctx = {}) {
     { label: "Scene", icon: "plus", onSelect: addScene }, { label: "Caption", icon: "caption", onSelect: addCaption }, { label: "Captions from a file…", icon: "caption", onSelect: pickCaptions },
   ];
   function pick(accept, then) { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.className = "mp-hidden"; document.body.append(i); i.addEventListener("change", () => { const f = i.files[0]; i.remove(); if (f) then(f); }); i.addEventListener("cancel", () => i.remove()); i.click(); }
-  async function bring(file, { sound: asSound = false } = {}) {
+  async function bring(file, { sound: asSound = false, at = null } = {}) {
     const busy = toast(`Adding ${file.name ? `“${file.name.slice(0, 40)}”` : "it"}…`, { ms: 120000 });
     try {
       const r = await storeMedia(A.id, file, { sound: asSound });
       files.delete(r.src);
-      if (r.kind !== "sound") { add(r.kind, r); return; }
+      if (r.kind !== "sound") { add(r.kind, r, at); return; }
       const id = freshId(m(), "sound"), room = L.total - (r.seconds || 0);
       if (edit([{ op: "sound.add", sound: { id, name: r.name || "Sound", src: r.src, at: 0, ...(room < 0 ? { fadeOut: 1 } : {}) } }])) { select({ kind: "sound", id }); if (room < -0.5) toast(`It is ${Math.round(-room)} s longer than the animation, so it fades out at the end`); }
     } catch (e) { toast(e.message, { error: true, ms: 6000 }); } finally { busy?.remove?.(); }
@@ -636,7 +636,13 @@ export async function startMotion(A, ctx = {}) {
   if (!ro()) {
     root.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
     root.addEventListener("dragleave", (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove("drop"); });
-    root.addEventListener("drop", async (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); root.classList.remove("drop"); for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? f.text().then((t) => edit(captionOps(m(), readCaptions(t)))) : bring(f)); });
+    // a picture dropped on the frame lands where it was let go, the next ones a step down and right of it
+    root.addEventListener("drop", async (e) => {
+      if (!e.dataTransfer?.files.length) return; e.preventDefault(); root.classList.remove("drop");
+      const p = view.contains(e.target) ? toFrame(e.clientX, e.clientY) : null, [W, H] = m().size, on = p && p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H, step = Math.round(Math.min(W, H) * 0.03);
+      let n = 0;
+      for (const f of [...e.dataTransfer.files].slice(0, 10)) await (/\.(srt|vtt)$/i.test(f.name) ? f.text().then((t) => edit(captionOps(m(), readCaptions(t)))) : bring(f, { at: on ? { x: p.x + step * n, y: p.y + step * n++ } : null }));
+    });
     addEventListener("paste", (e) => {
       if (typingIn(e.target)) return;
       const f = [...(e.clipboardData?.files || [])][0];
