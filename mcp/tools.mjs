@@ -1085,8 +1085,8 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // And there are no files of the person's computer to take, no code renders and animations, no default design system, and no
 // refusal that a confirm would answer.
 const NOT_HOSTED = [" A web page, React, SVG, Mermaid or code file: create_code.", ", motion: its id; else the user's default, null for none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
- " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change only if asked.", "Put a design, deck, doc, whiteboard, animation or web page on"];
-const FOR_HOSTED = ["", ": its id; null for none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", "", "Put a design, deck, doc or whiteboard on"];
+ " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change only if asked.", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
+const FOR_HOSTED = ["", ": its id; null for none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
