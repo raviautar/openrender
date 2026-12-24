@@ -57,3 +57,28 @@ test("her Excel file comes back onto the open sheet: said without moving it, loo
     assert.equal((await cells()).C3.v, -164.2);
   });
 });
+
+test("on the hosted site (no live events) her file dropped on the open sheet still says so, with the button over it", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const info = await J.call("/api/info");
+    // the server answers as the hosted site does: hosted, and events that say hello and close
+    await J.b.send("Fetch.enable", { patterns: [{ urlPattern: "*/api/info*" }, { urlPattern: "*/api/events*" }] }, J.S);
+    const off = J.b.on((m) => {
+      if (m.method !== "Fetch.requestPaused" || m.sessionId !== J.S) return;
+      const events = /\/api\/events/.test(m.params.request.url);
+      const body = Buffer.from(events ? "retry: 5000\nevent: hello\ndata: {}\n\n" : JSON.stringify({ ...info, hosted: true, local: false, home: "/" })).toString("base64");
+      J.b.send("Fetch.fulfillRequest", { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: "content-type", value: events ? "text/event-stream" : "application/json" }], body }, J.S).catch(() => {});
+    });
+    try {
+      const sheet = await J.reimport("bank.csv", Buffer.from(CSV), "Café bank");
+      const id = sheet.body.id;
+      const sent = Buffer.from(await (await fetch(`${J.s.url}/api/artifacts/${id}/sheet/export?format=xlsx`)).arrayBuffer());
+      await J.open(`/a/${id}`);
+      await J.until(`document.querySelector(".sx-name")?.value === "A1"`, "the sheet is open");
+      await J.run(`(() => { const f = new File([new Uint8Array(${JSON.stringify([...bookkeeper(sent)])})], "Café bank (Mira).xlsx"), dt = new DataTransfer(); dt.items.add(f); const at = document.querySelector(".sg-scroll"); for (const type of ["dragenter", "dragover", "drop"]) at.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true, clientX: 400, clientY: 300 })); return true; })()`);
+      await J.toast(/^Mira Smit’s Excel file came back: 2 cells changed, a column put in/, "a line says so");
+      await J.until(`!document.querySelector(".sx-back-chip").hidden && document.querySelector(".sx-back-chip").textContent === "Mira Smit’s changes"`, "a button over the sheet");
+      assert.equal((await J.toasts()).filter((t) => /came back/.test(t)).length, 1, "said once");
+    } finally { off(); await J.b.send("Fetch.disable", {}, J.S); }
+  });
+});

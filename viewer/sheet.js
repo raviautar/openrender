@@ -168,6 +168,8 @@ export async function startSheet(A, ctx) {
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (values) => pasteFromClipboard(values),
     focus: () => focusSink(), settled, shownRuns,
+    // a file dropped here came back onto this sheet: shown from its own answer (the hosted site sends no event of it)
+    cameBack: (back) => loadBacks({ back }),
   };
   // While something is asked or read, others may move rows and columns. pin({r, c}): a cell that goes along (gone: it was
   // deleted), until unpin(it). still() -> ask(): whether none were moved on this tab since; if some were, it says that
@@ -2395,12 +2397,13 @@ export async function startSheet(A, ctx) {
   chip.addEventListener("click", () => backs[0] && showBack(backs[0].id));
   const whose = (b) => (b?.by ? `${b.by}’s` : "An");
   const saidOf = (b) => (b?.said ? `${b.said[0].toUpperCase()}${b.said.slice(1)}` : "");
+  const toldBack = new Set();     // said once, whether its event or the drop's answer comes first
   async function loadBacks(evt = null) {
     if (G.readOnly) return;
     try { backs = await req("GET", `${base}/back`); } catch { backs = []; }
     renderBackBar();
     const b = evt?.back && backs.find((x) => x.id === evt.back);
-    if (b && !G.viewing) toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
+    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
   }
   function renderBackBar() {
     const b = backs[0];
