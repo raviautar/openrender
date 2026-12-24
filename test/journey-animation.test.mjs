@@ -1,5 +1,5 @@
 // An animation, the way through it as a person goes: its words typed over on the picture, a shape deleted, undone and
-// redone, a shape duplicated, a picture pasted from outside, comment on the picture, reply and
+// redone, a shape duplicated, copied and pasted, a picture pasted from outside, comment on the picture, reply and
 // resolve with its Undo, rename, every export, every row of the title menu once, duplicate, Delete and back from the
 // Trash. Real mouse, keys, clipboard and downloads (test/journey-kit.mjs); each step checked on the page and on the
 // server. Made-up words.
@@ -54,7 +54,7 @@ test("an animation, the whole way through as a person goes", { skip, timeout: 18
     await J.key("meta+shift+z");
     await J.server(motion, (m) => text(m, "title") === "Fresh bread today", "and Redo puts it back");
 
-    // duplicate a shape (an animation has no copy and paste of its own shapes: ⌘D, on main too)
+    // duplicate a shape with ⌘D, then copy and paste it with ⌘C and ⌘V
     J.mark("duplicate a shape");
     const count = async () => els(await motion()).length;
     const n0 = await count();
@@ -64,8 +64,16 @@ test("an animation, the whole way through as a person goes", { skip, timeout: 18
     await J.server(count, (n) => n === n0 + 1, "⌘D makes one more");
     await J.key("meta+z");
     await J.server(count, (n) => n === n0, "Undo takes the copy off");
+    await J.clickAt(await onPicture(300, 300));
+    await J.until(`document.querySelector(".mo-props")?.textContent.startsWith("Dot")`, "a click on the shape picks it");
+    await J.key("meta+c");
+    await J.wait(200);
+    await J.key("meta+v");
+    await J.server(count, (n) => n === n0 + 1, "⌘C and ⌘V make one more");
+    await J.key("meta+z");
+    await J.server(count, (n) => n === n0, "Undo takes the pasted one off");
 
-    // a picture from outside (pasted words do nothing here: the animation takes pasted files only, on main too)
+    // a picture from outside
     J.mark("paste from outside");
     await J.clickAt(await onPicture(1700, 900));
     await J.clipboard({ png: PNG });

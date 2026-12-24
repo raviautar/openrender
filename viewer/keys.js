@@ -139,7 +139,7 @@ const MOTION = [
   ["Play", [["play", "Play or pause", "Space"], ["frameBack", "One frame back", ","], ["frameOn", "One frame on", "."], ["step", "One frame, or move what is selected", "Arrows"],
     ["stepMore", "One second, or move it more", "⇧Arrows"], ["prevScene", "Scene before", "Page Up"], ["nextScene", "Next scene", "Page Down"], ["start", "To the start", "Home"], ["end", "To the end", "End"],
     ["full", "Full screen", "F", "⇧⌘F"], ["mute", "Sound on or off", "M"], ["loop", "Loop", "L"]]],
-  ["Change", [...UNDO, ["text", "Add a text", "T"], ["split", "Split the scene here", "S"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"],
+  ["Change", [...UNDO, ["text", "Add a text", "T"], ["split", "Split the scene here", "S"], ["copy", "Copy", "⌘C"], ["paste", "Paste", "⌘V"], ["duplicate", "Duplicate", "⌘D"], ["delete", "Delete", "⌫"],
     ["front", "Bring to front", "]"], ["back", "Send to back", "["], ["order", "Change the order", "⌥Arrows"]]],
   ["View", [["zoomIn", "Zoom in on the timeline", "+"], ["zoomOut", "Zoom out on the timeline", "-"], ["fit", "Whole timeline in view", "0"], ["cancel", "Let go, or leave full screen", "Esc"], COMMENT, ...ALWAYS, HELP]],
 ];

@@ -96,6 +96,22 @@ export function duplicateElement(m, id) {
   return { id: ids.get(id), ops };
 }
 
+// A thing copied (⌘C) with what it holds: the things as they are, the copied one first, for pasteElements.
+export function copyElements(m, id) {
+  const { list } = findEl(m, id), gone = new Set([id]);
+  for (let n = -1; n !== gone.size;) { n = gone.size; for (const e of list) if (gone.has(e.parent)) gone.add(e.id); }
+  const items = list.filter((e) => gone.has(e.id)).map((e) => clone(e)).sort((a, b) => (b.id === id) - (a.id === id));
+  delete items[0].parent;      // what it was in isn't copied
+  return { root: id, items };
+}
+// Pasted (⌘V) into a scene (or over, under): new ids, on top; a little down and right where the copied one still is.
+export function pasteElements(m, { root, items }, place) {
+  const { ids, list } = copied(m, items), d = Math.round(Math.min(...m.size) * 0.03);
+  const ops = list.map((e) => ({ op: "el.add", scene: place, el: e }));
+  if (findEl(m, root)?.place === place) ops.push({ op: "el.shift", el: ids.get(root), x: d, y: d });
+  return { id: ids.get(root), ops };
+}
+
 // A scene cut in two at lt. What runs across the cut runs on in the second one as if nothing happened.
 export function splitScene(m, id, lt) {
   const i = m.scenes.findIndex((s) => s.id === id), s = m.scenes[i], place = placeOf(m, id), t = snapFrame(lt, m.fps);

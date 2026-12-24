@@ -70,15 +70,19 @@ test("an agent's renders: said on the open page, opened in tabs, kept on reload,
     const run2 = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, p2.sessionId)).result?.value;
     await b.load(p2.sessionId, `${s.url}/a/${own.id}`, { settle: 800 });
     assert.deepEqual(await run2(`[!!document.querySelector(".tabs-row"), !!document.querySelector(".making-note"), document.querySelectorAll(".made-line").length]`), [false, false, 0]);
-    // a phone, a fresh browser tab on the plan: no row, "1 more" under the title (the whole read out), with the poster in its list
+    // a phone, a fresh browser tab on the plan: no row, a small "+1" right of the title (the whole read out), never a line
+    // of its own, with the poster in its list
     const p3 = await b.page(390, 844);
     await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }, p3.sessionId);
     const run3 = async (expression) => (await b.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, p3.sessionId)).result?.value;
     await b.load(p3.sessionId, `${s.url}/a/${plan.id}`, { settle: 300 });
     let more = null;
-    for (const end = Date.now() + 8000; !more && Date.now() < end; await wait(100)) more = await run3(`document.querySelector(".title-wrap .tabs-job")?.textContent`);
-    assert.equal(more, "1 more");
-    assert.equal(await run3(`document.querySelector(".title-wrap .tabs-job").getAttribute("aria-label")`), "1 more from this job");
+    for (const end = Date.now() + 8000; !more && Date.now() < end; await wait(100)) more = await run3(`document.querySelector(".topbar .tabs-job")?.textContent`);
+    assert.equal(more, "+1");
+    assert.equal(await run3(`document.querySelector(".topbar .tabs-job").getAttribute("aria-label")`), "1 more from this job");
+    // two lines at most: the count sits beside the title, inside the bar, not under it
+    const box = JSON.parse(await run3(`JSON.stringify((() => { const r = (q) => document.querySelector(q).getBoundingClientRect(), t = r("#title-btn"), c = r(".topbar .tabs-job"), w = r(".title-wrap"), bar = r(".topbar"); return { t: t.top, tb: t.bottom, c: c.top, cb: c.bottom, cl: c.left, tr: w.right, bar: bar.bottom }; })())`));
+    assert.ok(box.cl >= box.tr - 1 && box.cb <= box.bar && box.c < box.tb + 8, `the count beside the title, in the bar: ${JSON.stringify(box)}`);
     assert.equal(await run3(`!!document.querySelector(".tabs-row")`), false);
     await run3(`document.querySelector(".tabs-job").click()`);
     await wait(300);
