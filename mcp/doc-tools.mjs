@@ -69,7 +69,7 @@ export const DOC_TOOLS = [
   },
   {
     name: "answer_suggestion",
-    description: "Reply to a suggestion in a doc, or change or take back your own; only the user accepts one.",
+    description: "Reply to a suggestion in a doc, change or take back your own; only the user accepts one.",
     inputSchema: obj({ id, suggestion: { type: "string" }, reply: { type: "string" }, edit: { type: "object", description: "One, in place of yours." }, withdrawn: { type: "boolean", description: "false brings it back." } }, ["id", "suggestion"]),
   },
   {

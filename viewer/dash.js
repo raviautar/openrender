@@ -232,7 +232,7 @@ export async function startDash(A, ctx = {}) {
       if (b.dataset.tool) setTool(b.dataset.tool);
       else if (b.classList.contains("dx-undo")) undoPencil();
       else if (b.classList.contains("dx-add")) openMenu(b, [{ head: "Add" }, ...addItems(S.pick?.part ? S.pick : null)]);
-      else if (b.classList.contains("ask")) ctx.chat?.()?.open("");
+      else if (b.classList.contains("ask")) ctx.chat?.()?.open(aboutText(S.pick));
     });
     $(".dx-updated").addEventListener("click", () => reloadData());
     $("#dx-refresh-more").addEventListener("click", (e) => openMenu(e.currentTarget, refreshItems()));

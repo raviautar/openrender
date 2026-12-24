@@ -770,6 +770,7 @@ export function createMenus(X) {
       ...(G.viewing ? [{ label: "Put these cells back", icon: "undo", onSelect: () => X.putBack() }, "-"] : []),
       { label: "Comment", icon: "comment", hint: K("⌥⌘M"), onSelect: () => X.side.commentOn(G.sel.r, G.sel.c) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => askAgent() },
+      ...(G.readOnly || G.viewing ? [] : X.fix.items(G.sel.r, G.sel.c)),
       "-",
       { label: "Cut", hint: K("⌘X"), onSelect: () => X.cutSel() },
       { label: "Copy", icon: "copy", hint: K("⌘C"), onSelect: () => X.copySel() },

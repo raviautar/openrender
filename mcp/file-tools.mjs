@@ -23,14 +23,14 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 
 const FORMATS = {
   design: ["html", "source", "pptx", "pdf", "png"], slides: ["pdf", "pptx", "png", "zip"], whiteboard: ["png"],
-  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv"], "design-system": ["zip", "css"],
+  doc: ["docx", "pdf", "html", "md", "txt"], sheet: ["xlsx", "csv", "tsv", "pdf"], "design-system": ["zip", "css"],
   data: ["html", "pdf", "csv"], code: ["file", "svg", "png"],
   motion: ["html", "json", "srt", "vtt", "png"],
 };
 // Which options a type's export has, and for which formats (null: all). Another one is refused, not dropped.
 const OPTIONS = {
   design: { board: ["html", "pptx", "png", "pdf"], page: ["html", "pptx", "png"], boards: ["png"], fonts: ["pptx"] },
-  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv"], view: ["csv", "tsv"] }, motion: { time: ["png"] },
+  slides: { slide: ["png"], fonts: ["pptx"] }, whiteboard: { page: null }, doc: { tab: null }, data: { source: ["csv"] }, sheet: { sheet: ["csv", "tsv", "pdf"], view: ["csv", "tsv", "pdf"] }, motion: { time: ["png"] },
 };
 const ASKED = ["board", "boards", "page", "slide", "tab", "fonts", "source", "sheet", "view", "time"];
 // These were always taken, and left aside where they do nothing: that is said with the file, not refused.
@@ -54,7 +54,7 @@ export const FILE_TOOLS = [
   },
   {
     name: "export_artifact",
-    description: "Save as a file, get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
+    description: "Save as a file, get its path; tell the user what didn't come along. Formats (first: the default): design html|source|pptx|pdf|png, slides pdf|pptx|png|zip, whiteboard png, doc docx|pdf|html|md|txt, sheet xlsx|csv|tsv|pdf, design system zip|css, dashboard html|pdf|csv, code file|svg|png, animation html|json|srt|vtt|png.",
     inputSchema: obj({
       id: { type: "string" },
       format: { type: "string" },
@@ -95,14 +95,14 @@ export function exportUrl(a, opt = {}) {
   if (!has) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} can't be exported to a file; look_at shows it as a picture${a.type === "data" ? ", and turn_into makes a doc or slides of it" : a.type === "code" ? ", and get_code gives its text" : ""}`);
   const format = String(opt.format || (boards ? "png" : has[0])).toLowerCase();
   if (a.type === "motion" && /^(mp4|gif|webm|mov|video)$/.test(format)) throw new Error(`an animation's ${format === "video" ? "video" : format === "gif" ? "GIF" : "MP4"} is made in the user's own browser: they open its page and choose it under Export. From here it goes out as html (plays by itself), json, srt, vtt or png (one frame)`);
-  if (!has.includes(format)) throw new Error(`a ${{ data: "dashboard", code: "code render" }[a.type] || a.type} exports as ${has.join(", ")}, not ${format}`);
+  if (!has.includes(format)) throw new Error(`${{ data: "a dashboard", code: "a code render", slides: "a deck", motion: "an animation", "design-system": "a design system" }[a.type] || `a ${a.type}`} exports as ${has.join(", ")}, not ${format}`);
   const q = new URLSearchParams();
   if (format !== "png" || ["slides", "data", "code"].includes(a.type)) q.set("format", format);
   if (a.type === "design" && (format === "source" ? board || page : format === "pdf" && page)) throw new Error(format === "pdf" ? "pdf is the whole design, or one board as a page its own size (board); html, pptx and png take a page" : "source is always the whole design; html, pptx and png take a board or a page");
   for (const k of ASKED.filter((x) => opt[x] != null && opt[x] !== "")) {
     const takes = OPTIONS[a.type] || {}, name = { data: "dashboard", code: "code render" }[a.type] || a.type;
     const why = !Object.hasOwn(takes, k) ? `${k} does nothing for a ${name}${Object.keys(takes).length ? `, which takes ${Object.keys(takes).join(", ")}` : ""}`
-      : k === "sheet" && format === "xlsx" ? "xlsx always has every tab; csv and tsv take one, with sheet"
+      : k === "sheet" && format === "xlsx" ? "xlsx always has every tab; csv, tsv and pdf take one, with sheet"
       : takes[k] && !takes[k].includes(format) ? `${k} goes with ${takes[k].join(", ")}, not ${format}` : null;
     if (!why) { if (k !== "boards") q.set(k, opt[k]); } else if (LENIENT.has(k)) aside.push(`${why}: it was left aside.`); else throw new Error(why);
   }

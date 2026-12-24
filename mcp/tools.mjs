@@ -149,7 +149,7 @@ export const TOOLS = [
   },
   {
     name: "open_url",
-    description: "The link to an artifact or a part of it.",
+    description: "The link to an artifact or part of it.",
     inputSchema: obj({
       id, page: { type: "string" }, board: { type: "string" }, slide: { type: "string" }, tab: { type: "string" }, item: { type: "string" },
       play: { type: "boolean", description: "A board as a prototype." },
