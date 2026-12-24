@@ -407,6 +407,8 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
 // ---------- the presenter window: this slide, the next, the notes, the time; it drives the audience window
 
 export async function startPresenter() {
+  // a file let go on the presenter view does nothing: never the browser opening it in place of the talk
+  for (const t of ["dragover", "drop"]) document.addEventListener(t, (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
   const q = new URLSearchParams(location.search);
   const id = q.get("id") || "";
   const res = await fetch(`/api/artifacts/${enc(id)}/deck`).catch(() => null);

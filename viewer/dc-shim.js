@@ -1003,7 +1003,19 @@
     panPost("menu", e);
   }, true);
 
-  // ---------- slides: Magic move, and what the PowerPoint export needs
+  // ---------- slides: a file let go on one, Magic move, and what the PowerPoint export needs
+
+  // A file let go on a slide while its words are typed (the frame has the pointer then): to the deck page, which puts it
+  // on the slide where it was let go (viewer/slides.js takeFiles); never the browser opening it in place of the deck.
+  // Presenting, or in a picture of the slide: nothing.
+  function slideFiles(e) { return !!document.body && document.body.classList.contains("slide") && !!e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0; }
+  document.addEventListener("dragover", function (e) { if (slideFiles(e)) e.preventDefault(); });
+  document.addEventListener("drop", function (e) {
+    if (!slideFiles(e)) return;
+    e.preventDefault();
+    if (/[?&](present|measure|print)\b/.test(QUERY)) return;
+    post({ type: "files", x: e.clientX + (window.scrollX || 0), y: e.clientY + (window.scrollY || 0), files: Array.prototype.slice.call(e.dataTransfer.files || []) });
+  });
 
   // The elements a slide shows, each with a key another slide can share: its id, its data-oa-key, a shape's kind,
   // a picture's or a video's source, a table's words or a text's words. Two elements with the same key are paired
