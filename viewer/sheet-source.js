@@ -11,7 +11,7 @@
 // createSources(X, {redraw}) -> {place(), items(r, c): the cell menu's part, refresh(id), fill({url | file, at}), tick()}
 
 import { parseRange, parseAddr, addr, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
-import { fillOver, sourceGrew, fillPlan } from "./sheet-ops.js";
+import { fillOver, sourceGrew, fillPlan, changedSince, changedText } from "./sheet-ops.js";
 import { INTERVALS as EVERY, everyText } from "./dash-refresh.js";
 import { saidOf } from "./sheet-read.js";
 import { icon, toast, openMenu, confirmDialog, promptDialog, relTime } from "./ui.js";
@@ -72,12 +72,16 @@ export function createSources(X, { redraw }) {
   // ---------- read again by itself (every): when it was last looked at here and found the same, what the last one said
   const checked = new Map(), notes = new Map(), tried = new Map();
   const clock = (ms = Date.now()) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  function say(x, text) {
+  // raw: said as it is ("B3 was changed here, so it no longer refreshes by itself…"), not as a reading at a time
+  function say(x, text, raw = false) {
     const was = notes.get(x.id);
-    if (!text) { notes.delete(x.id); return; }
-    notes.set(x.id, `Not refreshed at ${clock()}: ${text}`);
+    if (!text) { notes.delete(x.id); place(); return; }
+    notes.set(x.id, raw ? text : `Not refreshed at ${clock()}: ${text}`);
     if (was?.replace(/^Not refreshed at [^:]+:\s*/, "") !== text) toast(notes.get(x.id), { ms: 6000 });
+    place();
   }
+  // The server said no to a reading by itself: something in the range was changed there meanwhile (another tab, an agent).
+  function kept(sid, id, message) { const x = find(sid, id); if (x) say(x, message, true); }
   const whyKept = (x, p, host) => p.kind === "fewer" ? `${host} gave ${p.rows.toLocaleString("en-US")} row${p.rows === 1 ? "" : "s"}, the sheet has ${p.had.toLocaleString("en-US")}. Refresh now to take ${p.rows === 1 ? "it" : "them"}.`
     : p.kind === "columns" ? `${host} has other columns now (${some(p.columns)}). Refresh now to take them.`
     : p.kind === "inside" ? `rows or columns were put in inside ${x.range}. Refresh now to fill it anyway.`
@@ -95,6 +99,9 @@ export function createSources(X, { redraw }) {
       const x = was?.(), S = G.model.sheets[sid];
       if (!S || (was && !x) || at?.gone) { if (auto) return { kept: null }; toast(was && find(sid, op.source) ? "Nothing changed: it fills from somewhere else by now. Refresh it again." : "Nothing changed: the range is gone", { error: true }); return null; }
       const g = x ? parseRange(x.range) : { r1: at.r, c1: at.c, r2: at.r - 1, c2: at.c };
+      // read by itself: nothing changed in the range since the last reading (else it waits, and says so)
+      const changed = auto && x ? changedSince(S, x, got.values) : [];
+      if (changed.length) return { kept: { kind: "changed", cells: changed } };
       const plan = x && !op.url && !op.name ? fillPlan(G.model, sid, x.id, got.values, { raw: got.raw }) : null;
       if (plan?.kind === "same") return { same: true, rows: plan.rows };
       if (auto && plan && ["fewer", "columns", "inside"].includes(plan.kind)) return { kept: plan };
@@ -113,7 +120,7 @@ export function createSources(X, { redraw }) {
       const span = x ? { r1: g.r1, c1: g.c1, r2: Math.min(MAX_ROWS - 1, Math.max(g.r2, to.r2)), c2: Math.min(MAX_COLS - 1, Math.max(g.c2, to.c2)) } : to;
       if (auto && locked(sid, span)) return { kept: { kind: "protected" } };
       if (!guarded) { guarded = true; if (!auto && !(await X.guard([span], sid))) return null; continue; }
-      const fillOp = { ...op, ...(at ? { at: addr(at.r, at.c) } : {}), sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}) };
+      const fillOp = { ...op, ...(at ? { at: addr(at.r, at.c) } : {}), sheet: sid, values: got.values, ...(got.raw ? { raw: true } : {}), time: got.at, ...(over ? { over: true } : {}), ...(auto ? { auto: true } : {}) };
       const out = X.apply([...(room ? [{ op: "rows.insert", sheet: sid, at: g.r2 + 2, count: room, widen: true }] : []), fillOp], { refused: "Nothing changed: " });
       if (!out) return null;
       if (sid === G.sid) redraw();
@@ -146,6 +153,9 @@ export function createSources(X, { redraw }) {
   async function refresh(id, { url = null, again = false, auto = false, sid = G.sid } = {}) {
     const x = find(sid, id);
     if (!x || G.readOnly || busy.has(id)) return null;
+    // by itself, after something in the range was changed: nothing is read (Refresh now replaces it; an undo of the
+    // change lets it go on)
+    if (auto) { const changed = changedSince(G.model.sheets[sid], x); if (changed.length) { say(x, changedText(changed), true); return null; } }
     busy.add(id);
     place();
     try {
@@ -169,7 +179,7 @@ export function createSources(X, { redraw }) {
         // someone gave it another address while the old one was read: what came is not what it fills from
         return now && (now.kind !== x.kind || (now.url !== x.url && !url)) ? null : now;
       }, null, { auto });
-      if (r?.kept !== undefined) { if (r.kept) say(x, whyKept(x, r.kept, nameOf(x))); return null; }
+      if (r?.kept !== undefined) { if (r.kept?.kind === "changed") say(x, changedText(r.kept.cells), true); else if (r.kept) say(x, whyKept(x, r.kept, nameOf(x))); return null; }
       if (r?.same) { checked.set(id, Date.now()); say(x, null); if (!auto) toast(`Nothing changed: ${nameOf(x)} gives the same ${r.rows.toLocaleString("en-US")} row${r.rows === 1 ? "" : "s"}`); return r; }
       if (r) say(x, null);
       if (r && handle) shelf.put(key(id), handle);
@@ -270,5 +280,5 @@ export function createSources(X, { redraw }) {
     if (x) openMenu(b, menuOf(x));
   });
 
-  return { place, items, refresh, fill, tick };
+  return { place, items, refresh, fill, tick, kept };
 }
