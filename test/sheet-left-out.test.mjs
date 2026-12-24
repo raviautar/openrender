@@ -77,3 +77,10 @@ test("on the page: a ring at the total, its tip says what, and a click on it goe
   assert.ok([...document.querySelectorAll(".toast")].some((t) => /“85 cash” isn't a number, so the total at B4 leaves it out/.test(t.textContent)));
   await p.stop();
 });
+
+test("a link from a dashboard (#look=85 cash) opens the sheet on that cell, found by what it shows", async () => {
+  p = await openSheet([{ op: "cells.set", at: "A1", values: [["Shop", -40], ["Garage", "85 cash"], ["Refund", 212.64]] }], { before: () => { location.hash = "#look=85%20cash"; } });
+  try { assert.deepEqual([hooks.X.G.sel.r, hooks.X.G.sel.c], [1, 1]); } finally { await p.stop(); }
+  p = await openSheet([{ op: "cells.set", at: "A1", values: [["Shop", -40], ["Garage", "85 cash"], ["Refund", 212.64]] }], { before: () => { location.hash = "#look=212.64"; } });
+  try { assert.deepEqual([hooks.X.G.sel.r, hooks.X.G.sel.c], [2, 1]); } finally { location.hash = ""; await p.stop(); }
+});

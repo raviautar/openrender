@@ -2162,6 +2162,16 @@ export async function startSheet(A, ctx) {
   renderTabs();
   updateBars();
   mine.draw();
+  // a cell linked from a dashboard by what it shows (#sheet=…&look=85 cash): the first one on the tab, read down the columns
+  const look = h0.get("look");
+  if (look != null && look !== "") {
+    const { rows, cols } = G.engine.bounds(G.sid), want = look.trim(), n = Number(want);
+    find: for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const v = G.engine.value(G.sid, r, c);
+      if (v == null || v === "") continue;
+      if ((typeof v === "string" && v.trim() === want) || (typeof v === "number" && want !== "" && !Number.isNaN(n) && Math.abs(v - n) < 1e-9)) { setSel(r, c); grid.reveal(r, c); break find; }
+    }
+  }
   // a comment linked from elsewhere
   const cm = /^#comment-(.+)$/.exec(location.hash);
   ctx.threads.load().then(() => { side.threadsLoaded(); if (cm) side.openThread(cm[1]); });
