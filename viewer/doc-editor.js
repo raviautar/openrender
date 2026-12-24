@@ -2273,20 +2273,21 @@ export function createEditor(root, opts = {}) {
 
   // ---------- moving blocks (the drag handle)
 
-  function span(i) {
+  // Where what hangs under block i ends. lvl: a heading's section, folded or not, up to the next heading at that level or above.
+  function span(i, lvl = null) {
     const b = E.blocks[i];
     let j = i + 1;
     if (b.type === "toggle" || LIST_TYPES.includes(b.type)) while (j < E.blocks.length && (E.blocks[j].indent || 0) > (b.indent || 0)) j++;
-    if (/^h[1-6]$/.test(b.type) && E.folded.has(b.id)) {
-      const lvl = Number(b.type[1]);
+    if (/^h[1-6]$/.test(b.type) && (lvl != null || E.folded.has(b.id))) {
+      lvl ??= Number(b.type[1]);
       while (j < E.blocks.length && !(/^h[1-6]$/.test(E.blocks[j].type) && Number(E.blocks[j].type[1]) <= lvl)) j++;
     }
     return j;
   }
-  function moveBlock(id, toIndex) {
+  function moveBlock(id, toIndex, section = false) {
     const i = indexOf(id);
     if (i < 0) return;
-    const j = span(i);
+    const j = section ? span(i, Number(E.blocks[i].type[1])) : span(i);
     if (toIndex > i && toIndex <= j) return;
     remember(true);
     const moved = E.blocks.splice(i, j - i);
@@ -2313,6 +2314,19 @@ export function createEditor(root, opts = {}) {
       return true;
     }
     const seen = (k) => !E.els.get(E.blocks[k]?.id)?.classList.contains("hidden");
+    // A heading takes its section along, past the section next to it, as Word's navigation pane and an agent's move_section
+    // do (alone, it went into the words of the section above and left its own words behind under another heading).
+    const lvl = /^h[1-6]$/.test(b.type) ? Number(b.type[1]) : null, head = (k) => /^h[1-6]$/.test(E.blocks[k]?.type) && Number(E.blocks[k].type[1]) <= lvl;
+    if (lvl != null) {
+      let to;
+      if (dir < 0) { to = i - 1; while (to > 0 && !head(to)) to--; if (to < 0) return false; }
+      else { const n = span(i, lvl); if (n >= E.blocks.length) return false; to = span(n, lvl); }
+      moveBlock(id, to, true);
+      caret(id, Math.min(off, textOf(b).length));
+      E.els.get(id)?.scrollIntoView({ block: "nearest" });
+      say(`Section moved ${dir < 0 ? "up" : "down"}`);
+      return true;
+    }
     if (dir < 0) {
       let p = i - 1;
       while (p >= 0 && !seen(p)) p--;
@@ -2393,7 +2407,55 @@ export function createEditor(root, opts = {}) {
   // Blocks merged in from elsewhere (an agent's edit): the caret stays where it was, by the same words, and Undo leaves
   // them alone. own: the person did it, somewhere else on the page (a suggestion accepted, a version restored), so it
   // is a step Undo takes back.
-  function replaceKeepingCaret(blocks, { own = false } = {}) {
+  function replaceKeepingCaret(blocks, opts2 = {}) {
+    // The view stays too: the caret's line, else the line at the top of the screen, where it was on the screen. (Words
+    // that grow or shrink above it, a list turned into a table, would move what the person reads.)
+    const hold = viewAnchor();
+    try { replaceKeeping(blocks, opts2); } finally { if (hold) holdView(hold); }
+  }
+  function scroller() {
+    for (let el = root.parentElement; el; el = el.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) return el;
+    }
+    return document.scrollingElement;
+  }
+  function viewAnchor() {
+    const sc = scroller(), box = sc === document.scrollingElement ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+    const seen = (el) => { const r = el.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; };
+    const out = [];
+    const s = getSelection(), cb = s.rangeCount && root.contains(s.anchorNode) ? (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement)?.closest(".blk") : null;
+    if (cb && seen(cb)) out.push(cb.dataset.bid);
+    for (const el of root.querySelectorAll(":scope > .blk")) { if (out.length > 6) break; if (el.getBoundingClientRect().bottom > box.top && seen(el)) out.push(el.dataset.bid); }
+    const ids = [...new Set(out.filter(Boolean))];
+    return ids.length ? { sc, at: ids.map((id) => [id, E.els.get(id)?.getBoundingClientRect().top]) } : null;
+  }
+  function holdView({ sc, at }) {
+    for (const [id, top] of at) {
+      const el = E.els.get(id);
+      if (top == null || !el?.isConnected) continue;
+      const d = el.getBoundingClientRect().top - top;
+      if (Math.abs(d) > 1) sc.scrollTop += d;
+      return;
+    }
+  }
+  // The words right before the caret, gone from its line to one near it (a paragraph made into a list, cut in two): the
+  // caret goes after them there. Matched without case, as an edit may put a capital on them.
+  function movedWords(from, off, b, gone = false) {
+    const low = (t) => String(t || "").toLowerCase(), to = low(plainOf(b));
+    for (const n of [24, 12]) {
+      const ctx = low(from.slice(Math.max(0, off - n), off));
+      if (ctx.trim().length < 6 || (!gone && to.includes(ctx))) return null;
+      const i = indexOf(b.id);
+      for (let k = Math.max(0, i - 8); k < Math.min(E.blocks.length, i + 9); k++) {
+        const x = E.blocks[k];
+        if ((k === i && !gone) || !(isText(x) || x.type === "code")) continue;
+        const at = low(plainOf(x)).indexOf(ctx);
+        if (at >= 0) return { bid: x.id, off: at + ctx.length };
+      }
+    }
+    return null;
+  }
+  function replaceKeeping(blocks, { own = false } = {}) {
     const hadFocus = root.contains(document.activeElement) || document.activeElement === root, shown = hadFocus && getSel();
     const sel = shown || E.lastSel;          // (out of the doc, the place to go back to)
     const was = snapshot(), order = E.blocks.map((b) => b.id);
@@ -2410,9 +2472,11 @@ export function createEditor(root, opts = {}) {
     const move = (p) => {
       let b = byId(p.bid);
       if (!b) {
-        // Its line is gone: the end of the nearest one above that is still there.
+        // Its line is gone: after its words where they went (near it), else the end of the nearest one above still there.
         for (let i = order.indexOf(p.bid) - 1; i >= 0 && !b; i--) { const x = byId(order[i]); if (x && (isText(x) || x.type === "code")) b = x; }
         b ||= E.blocks.find((x) => isText(x) || x.type === "code");
+        const went = b && before.has(p.bid) && movedWords(before.get(p.bid), p.off, b, true);
+        if (went) return went;
         return b ? { bid: b.id, off: plainOf(b).length } : null;
       }
       if (p.cell) {
@@ -2435,7 +2499,8 @@ export function createEditor(root, opts = {}) {
       }
       const from = before.get(p.bid), to = plainOf(b);
       // (ins, insOff: its place among words only suggested, which nobody else writes in.)
-      return from === to ? p : { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
+      if (from === to) return p;
+      return movedWords(from, p.off, b) || { ...p, bid: b.id, off: mapOffset(from, to, p.off) };
     };
     const a = move(sel.a), f = move(sel.f);
     if (!a || !f) { if (!shown) E.lastSel = null; } else if (shown) setSel(a, f); else E.lastSel = { a, f };
