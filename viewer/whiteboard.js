@@ -8,7 +8,7 @@
 
 import { icon, typeMark, esc, decoded, toast, confirmDialog, openMenu, artifactFileUrl, artifactReadUrl, SHOWN_VERSION } from "./ui.js";
 import { wheelZoom, recentred } from "./view.js";
-import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, FILLS } from "./board-ops.js";
+import { applyBoardOps, ordered, pageOfItem, randomId, duplicatePageOps, wordsOfItem, FILLS } from "./board-ops.js";
 import { createBoardSync } from "./wb-sync.js";
 import { bindSaveQueue, saveNotice } from "./save-queue.js";
 import { initPageList } from "./page-list.js";
@@ -601,6 +601,8 @@ function pageList() {
       const set = new Set(ids);
       return { items: Object.values(S.shown.items).filter((it) => set.has(pageOf(it))).length };
     },
+    // What the pages hold as shown here: what somebody put there since is said when they are deleted (board-ops.js).
+    saw: (ids) => Object.fromEntries(Object.entries(S.data.items).filter(([, it]) => ids.includes(pageOf(it))).map(([id, it]) => [id, wordsOfItem(it)])),
     commit: (ops, opts) => sync.commit(ops, opts),
     go: (id) => go(id),
     // On a phone the page's named sections are in the list too, top to bottom, a tap centres one.
