@@ -128,7 +128,7 @@ export async function startCode(A, ctx = {}) {
     const nav = $(".cv-files", left);
     if (!nav) return;
     const go = (id, text, tip) => `<a class="cv-file" href="/a/${encodeURIComponent(id)}" data-tip="${esc(tip)}">${esc(text)}</a>`;
-    const list = kind() === "html" ? (S.c.files || []).map((f) => f.id ? go(f.id, f.name, `Open ${f.name}`) : `<span class="cv-file missing" data-tip="${esc(`No code file titled ${f.name} in this folder`)}">${esc(f.name)}</span>`)
+    const list = kind() === "html" ? (S.c.files || []).map((f) => f.id ? go(f.id, f.name, `Open ${f.name}`) : `<span class="cv-file missing" data-tip="${esc(`No code file titled ${f.name} made with this page`)}">${esc(f.name)}</span>`)
       : [...(S.c.pages || []).map((p) => go(p.id, `In ${p.title}`, `The page that loads this file`).replace("cv-file", "cv-file in")), ...(S.sibs || []).map((f) => go(f.id, f.name, `Open ${f.name}`))];
     nav.innerHTML = list.join("");
     nav.hidden = !list.length;

@@ -859,6 +859,8 @@ export function createSide(X) {
         r = await send(order);
       }
       busy.remove();
+      // this sheet's own Excel file, come back: its changes wait beside it (said by the sheet-back event, with Look at it)
+      if (r.backTo) { if (!r.back) toast(r.comments ? "Nothing in its cells differs from the sheet. Its comments are on the sheet now." : "Nothing in this file differs from the sheet."); return; }
       await X.settled();      // the sheet is read once our own edits are in
       await X.refetch();
       const target = r.sheet || r.sheets?.[0]?.id;
@@ -900,6 +902,13 @@ export function createSide(X) {
     if (!isSheetFile(f)) { keepAside(f); return; }
     if (G.readOnly) { keepAside(f); return; }
     if (emptyBook()) { importHere(f); return; }
+    // this sheet's own Excel file, come back: its changes beside it, nothing to ask
+    if (/\.xlsx$/i.test(f.name)) {
+      try {
+        const res = await fetch(`${X.base}/import?format=xlsx&name=${enc(f.name)}&back=1`, { method: "POST", body: await f.arrayBuffer() }), r = await res.json();
+        if (res.ok && r.backTo) { if (!r.back) toast(r.comments ? "Nothing in its cells differs from the sheet. Its comments are on the sheet now." : "Nothing in this file differs from the sheet."); return; }
+      } catch {}
+    }
     const a = await confirmDialog({ title: `Import ${f.name}`, body: "This sheet has something in it already. Put the file in a new tab here, or in a sheet of its own?", confirm: "New tab here", other: "Sheet of its own" });
     if (a === true) importHere(f); else if (a === "other") keepAside(f);
   });

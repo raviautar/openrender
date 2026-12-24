@@ -79,6 +79,8 @@ body.sx-viewing #sheet-stage { display: flex; flex-direction: column; }
 body.sx-viewing .sx-grid { position: relative; inset: auto; flex: 1; min-height: 0; }
 .sx-version { flex: none; order: -1; position: relative; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 13.5px; }
 .sx-version[hidden] { display: none; }
+.sx-back-chip { height: 28px; padding: 0 10px; margin-right: 6px; font-size: 13px; border-color: var(--accent, #2563eb); color: var(--accent, #2563eb); white-space: nowrap; }
+.sx-back-chip[hidden] { display: none; }
 .sx-version .grow { flex: 1; }
 .sx-vwhat { flex: 0 1 auto; min-width: 90px; max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sx-version > :not(.sx-vwhat, .grow) { flex: none; }

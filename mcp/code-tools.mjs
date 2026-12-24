@@ -20,11 +20,12 @@ const language = str("A code file's language (python, .py); react with types: ts
 export const CODE_TOOLS = [
   {
     name: "create_code",
-    description: "Make a code render: a live web page (html) or React component, SVG or Mermaid diagram, or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
+    description: "Make a code render: a web page (html), React component, SVG or Mermaid diagram, or a file in any language (code). Pages keep data (window.storage), own or shared; onChange hears others' edits.",
     inputSchema: obj({
       kind, language,
       title: { type: "string" },
       code: str("react: a default export, no props; html: one page."),
+      page: { type: "string" },
     }, ["code"]),
   },
   {
@@ -105,8 +106,8 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       ...(r.files ? { files: r.files } : {}),
       url: artifactLink(aid),
       next: r.problem ? "It doesn't run like this. Fix the problem and write it again."
-        : missing(r) ? `It loads ${missing(r)}, and there is no code file of that title in its folder yet: create_code {kind: "code", title: "${missing(r).split(", ")[0]}"}, beside it.`
-        : r.kind === "code" && r.language === "html" ? "A code file is shown, not run. A page that runs is kind html; its own .css and .js files are kind code, titled as it names them, in its folder."
+        : missing(r) ? `It loads ${missing(r)}, and none is made with it yet: create_code {kind: "code", title: "${missing(r).split(", ")[0]}", page: "${aid}"}.`
+        : r.kind === "code" && r.language === "html" ? "A code file is shown, not run. A page that runs is kind html; its own .css and .js files are kind code, titled as it names them, made with create_code {page}."
         : runs ? "get_code with run: true says whether it runs without errors."
         : r.language === "text" ? "It is kept as plain text. If it is in a language, edit_code with language names it." : "Say in a line what changed.",
     });
@@ -124,8 +125,9 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
   const onPage = (r) => (r.by === "server" ? "in OpenRender's own browser" : "on the user's open page");
   const seen = (r) => (r.watched == null ? "" : r.watched ? `, watched for ${one(r.watched, "second")}` : ", in its first moment");
   const handlers = {
-    async create_code({ kind: k, language: l, title, code }) {
+    async create_code({ kind: k, language: l, title, code, page }) {
       text(code, "code");
+      if (page != null && (typeof page !== "string" || !String(title ?? "").trim())) throw new ToolError("page goes with a title, the name the page loads it by (style.css)");
       if (Buffer.byteLength(code) > MAX_TEXT) throw new ToolError("A code render can be at most 23 MB.");
       const want = kindFor(code, { kind: k, language: l });
       if (want.error) throw new ToolError(want.error);
@@ -133,7 +135,13 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
       let r;
       try { r = await client.call("PUT", base(a.id), { text: code, ...as() }); }
       catch (e) { throw new ToolError(`Made ${a.id} (${artifactLink(a.id)}), but its text wasn't written: ${e.message}. Write it with edit_code and code.`); }
-      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), tell: "Give the user this link now; the page updates live while you work." });
+      // The page loads this one by its title from now on, whichever session made either (lib/code.mjs beside).
+      let linked = null;
+      if (page != null) {
+        try { await client.call("PATCH", `/api/artifacts/${enc(page)}`, { loads: { [String(a.title).trim()]: a.id } }); linked = `${page} loads it as ${String(a.title).trim()}.`; }
+        catch (e) { linked = `Not linked to ${page}: ${e.message}`; }
+      }
+      return pretty({ title: a.title, ...JSON.parse(written(a.id, r)), ...(linked ? { page: linked } : {}), tell: "Give the user this link now; the page updates live while you work." });
     },
 
     async get_code({ id: aid, version, from, to, run, wait }) {
@@ -157,7 +165,7 @@ export function makeCodeTools({ client, artifactLink, agent, ToolError }) {
         c.untouched && c.text ? "It still holds the text a new one starts with: nobody has written in it." : null,
         c.external?.length ? `Loads from the web, so it needs a connection: ${JSON.stringify(c.external)}` : null,
         c.refused?.length ? `Asks for scripts or styles from hosts that are blocked: ${JSON.stringify(c.refused)}` : null,
-        c.files ? `Loads the code files titled so in its folder: ${c.files.map((f) => `${f.name} ${f.id ? `(${f.id})` : "(none yet)"}`).join(", ")}` : null,
+        c.files ? `Loads the code files made with it by these titles: ${c.files.map((f) => `${f.name} ${f.id ? `(${f.id})` : "(none yet)"}`).join(", ")}${c.files.some((f) => !f.id) ? `; one made elsewhere joins it by create_code {kind: "code", title, page: "${aid}"}` : ""}` : null,
         c.problem ? `It doesn't run: ${quoted(c.problem)}` : null,
         ran,
         said ? SAID : null,
