@@ -254,6 +254,15 @@ function rootText(n) { while (n.parent) n = n.parent; return n.text || ""; }
 
 // No element inside but line breaks: its words can be typed over.
 export const isLeaf = (node) => !node.children.some((c) => isEl(c) && c.tag !== "br");
+// Words with marks in them (<h1>Fresh <em>bread</em></h1>): nothing inside but inline elements and line breaks.
+export const isInline = (node) => node.children.every((c) => !isEl(c) || c.tag === "br" || (INLINE.has(c.tag) && isInline(c)));
+// Words with their marks, as typed in the page (dc-shim.js inlineHtml): only inline elements and line breaks, no
+// handlers, no script addresses. -> the HTML, or a ChangeError.
+function inlineHtml(html) {
+  const bad = (n) => n.children.some((c) => isEl(c) && (!(c.tag === "br" || INLINE.has(c.tag)) || c.attrs.some((a) => /^on/i.test(a.name) || (a.hasValue && badUrl(a.name, decode(a.value)))) || bad(c)));
+  if (bad(parse(String(html)))) throw new ChangeError("words with marks take only inline elements (em, strong, a, span...)");
+  return String(html);
+}
 
 // ---------- styles
 
@@ -335,7 +344,13 @@ export function applyChange(s, change) {
   let root = parse(s);
   let node = target(root, change);
   // Text first (it does not move the start tag), then attributes from the end of the tag backwards.
-  if (change.text != null) {
+  if (change.html != null) {
+    if (!isInline(node)) throw new ChangeError("that element holds other elements; change their words instead");
+    if (VOID.has(node.tag) || node.innerEnd == null) throw new ChangeError("that element holds no words");
+    s = splice(s, node.openEnd, node.innerEnd, inlineHtml(change.html));
+    root = parse(s);
+    node = target(root, change);
+  } else if (change.text != null) {
     if (!isLeaf(node)) throw new ChangeError("that element holds other elements; change their words instead");
     if (VOID.has(node.tag) || node.innerEnd == null) throw new ChangeError("that element holds no words");
     const words = escText(change.text).replace(/\n/g, "<br>");
@@ -363,7 +378,8 @@ const posOf = (node, name) => node.attrs.find((a) => a.name === name)?.start ?? 
 export function inverseChange(s, change) {
   const node = target(parse(s), change);
   const inv = { path: change.path, tag: node.tag };
-  if (change.text != null) inv.text = textOf(node, s);
+  if (change.html != null) inv.html = node.innerEnd == null ? "" : s.slice(node.openEnd, node.innerEnd);
+  else if (change.text != null) inv.text = textOf(node, s);
   if (change.css != null) inv.css = attrOf(node, "style") || "";
   else if (change.style) {
     const cur = Object.fromEntries(styleOf(node));
@@ -456,6 +472,7 @@ function valuesOf(s, e) {
 function norm(v) {
   const o = { ...v };
   if (o.text != null) o.text = words(o.text);
+  if (o.html != null) o.html = String(o.html).replace(/\s+/g, " ").trim();
   if (o.css != null) o.css = styleSig(o.css);
   return JSON.stringify(o);
 }
