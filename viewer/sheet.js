@@ -914,6 +914,39 @@ export async function startSheet(A, ctx) {
   ed.innerHTML = `<div class="sx-hl" aria-hidden="true"></div><textarea spellcheck="false" autocomplete="off" aria-label="Edit cell" rows="1"></textarea>`;
   grid.over.append(ed);
   const edText = ed.querySelector("textarea"), edHl = ed.querySelector(".sx-hl");
+  // A phone's keys for a number cell: the number pad, and what it lacks (a minus, =, the letters) in a small bar on the
+  // cell. A tap there keeps the cell open and its keys up.
+  const numKeys = document.createElement("div");
+  numKeys.className = "sx-numkeys";
+  numKeys.hidden = true;
+  numKeys.innerHTML = `<button type="button" data-k="-" aria-label="Minus">−</button><button type="button" data-k="=" aria-label="Start a formula">=</button><button type="button" data-k="abc" aria-label="Letters">abc</button>`;
+  ed.append(numKeys);
+  for (const t of ["pointerdown", "mousedown", "touchstart"]) numKeys.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+  numKeys.addEventListener("click", (e) => {
+    const k = e.target.closest?.("button")?.dataset.k;
+    if (!k || !G.editing) return;
+    let v = edText.value;
+    if (k === "-") v = v.startsWith("-") ? v.slice(1) : `-${v}`;
+    if (k === "=" && !v.startsWith("=")) v = `=${v}`;
+    if (k !== "-") { edText.inputMode = "text"; numKeys.hidden = true; edText.blur(); edText.focus({ preventScroll: true }); }      // (a phone changes its keys on a new focus)
+    edText.value = v;
+    edText.setSelectionRange(v.length, v.length);
+    onEditInput(edText);
+  });
+  // A cell that takes a number: one holds a plain number now, or, empty, the column over it does (not a date, which
+  // needs - or /).
+  function numberCell(r, c) {
+    const S = G.sheet(), num = (x) => !!x && !x.f && typeof x.v === "number" && !isDateFormat(x.fmt || "");
+    const cell = S.cells[addr(r, c)];
+    if (cell?.f || (cell?.v != null && cell.v !== "")) return num(cell);
+    for (let k = r - 1; k >= Math.max(0, r - 6); k--) { const x = S.cells[addr(k, c)]; if (x?.f || (x?.v != null && x.v !== "")) return num(x); }
+    return false;
+  }
+  function keysFor(target, text) {
+    const num = touchOnly() && target === edText && /^-?[\d.,]*$/.test(text) && numberCell(G.editing.r, G.editing.c);
+    edText.inputMode = num ? "decimal" : "text";
+    numKeys.hidden = !num;
+  }
   const sugg = document.createElement("div");
   sugg.className = "menu sx-suggest";
   sugg.hidden = true;
@@ -958,6 +991,7 @@ export async function startSheet(A, ctx) {
     placeEditor();
     inKeyboardView();
     const target = from === "bar" ? inputEl : edText;
+    keysFor(target, start);
     // the layer the editor is on never scrolls: a browser bringing the focused box into view would move it off its cell
     target.focus({ preventScroll: true });
     if (ed.parentElement) ed.parentElement.scrollLeft = ed.parentElement.scrollTop = 0;

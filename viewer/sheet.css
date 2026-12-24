@@ -54,6 +54,9 @@ body.sx-panel-open #sheet-stage, body.chat-open #sheet-stage { right: 360px; }
   white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; letter-spacing: 0; text-align: inherit;
 }
 .sx-editor .sx-hl { position: absolute; inset: 0; color: var(--ink); pointer-events: none; overflow: hidden; }
+.sx-numkeys { position: absolute; left: 0; top: 100%; margin-top: 4px; display: flex; gap: 4px; padding: 3px; background: var(--surface); border-radius: 8px; box-shadow: var(--shadow-menu); }
+.sx-numkeys[hidden] { display: none; }
+.sx-numkeys button { min-width: 44px; height: 36px; border: 0; border-radius: 6px; background: var(--surface-2, #eef1f6); color: var(--ink); font: 600 17px/1 var(--sx-font); }
 .sx-editor textarea { position: relative; display: block; background: transparent; color: transparent; caret-color: var(--ink); outline: 0; resize: none; overflow: hidden; min-height: 21px; }
 .sx-editor textarea::selection { background: var(--accent-soft); color: transparent; }
 .sx-resize { position: absolute; background: var(--accent); z-index: 6; pointer-events: none; }

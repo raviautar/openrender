@@ -327,6 +327,30 @@ test("held sideways in a Safari that makes the window as short as what the keybo
   } finally { Object.assign(globalThis, size); globalThis.matchMedia = mm; delete globalThis.visualViewport; await done(); }
 });
 
+test("on a phone a number cell opens the number keys, with a minus, = and the letters beside the cell", async () => {
+  const mm = globalThis.matchMedia;
+  try {
+    await open([{ op: "cells.set", at: "A1", values: [["Item", "Amount", "When"], ["Rent", 100, "2025-03-01"], ["Food", 30, "2025-03-02"]] }]);
+    globalThis.matchMedia = () => ({ matches: true, addEventListener() {} });
+    const ta = $(".sx-editor textarea"), bar = $(".sx-numkeys"), go = (a, k) => { $(".sx-name").value = a; key($(".sx-name"), "Enter"); key($(".sx-sink"), k); };
+    go("B3", "Enter");
+    assert.deepEqual([ta.inputMode, bar.hidden], ["decimal", false]);
+    click(bar.querySelector('[data-k="-"]'));
+    assert.equal(ta.value, "-30");
+    click(bar.querySelector('[data-k="abc"]'));
+    assert.deepEqual([ta.inputMode, bar.hidden, ta.value], ["text", true, "-30"]);
+    key(ta, "Escape");
+    // under the numbers, an empty cell takes a number too; = starts a formula with the letters
+    go("B4", "5");
+    assert.deepEqual([ta.inputMode, bar.hidden], ["decimal", false]);
+    click(bar.querySelector('[data-k="="]'));
+    assert.deepEqual([ta.inputMode, ta.value], ["text", "=5"]);
+    key(ta, "Escape");
+    // words and dates keep the letters
+    for (const a of ["A3", "C3"]) { go(a, "Enter"); assert.deepEqual([ta.inputMode, bar.hidden], ["text", true], a); key(ta, "Escape"); }
+  } finally { globalThis.matchMedia = mm; await done(); }
+});
+
 test("on a phone the keyboard's Done saves what was typed in a cell; a formula being written stays open", async () => {
   await open([{ op: "cells.set", at: "A1", values: [["x"]] }]);
   const mm = globalThis.matchMedia, ta = $(".sx-editor textarea");
