@@ -18,6 +18,7 @@ import { pressed, K } from "./keys.js";
 import { initKeyboard } from "./keyboard.js";
 import { cutTo } from "./comment-area.js";
 import { openPlayer, composing, canFullScreen, canPresenterView, presentingAfterReload } from "./present.js";
+import { talkLink, phoneRemote } from "./talk.js";
 import { pinchGesture, noPageZoom, touchKeyboard } from "./pinch.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { checkFile } from "./save-wait.js";
@@ -1793,7 +1794,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     openPlayer({
       saved,
       id: A.id, deck: S.deck, w: S.w, h: S.h, start: slides()[from]?.id, mode,
-      notes: pref("oa-present-notes", "off") === "on", rejoin,
+      notes: pref("oa-present-notes", "off") === "on", rejoin, talk: talkLink(A.id),
       onExit: (lastId) => { S.presenting = false; const i = indexOf(lastId); if (i >= 0) go(i); stage.focus({ preventScroll: true }); sayBlank(); },
     });
   }
@@ -1926,6 +1927,8 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     const was = presentingAfterReload(A.id);
     if (was && indexOf(was.slide) >= 0) setTimeout(() => { present({ mode: was.mode === "presenter" ? "presenter" : "window", from: indexOf(was.slide), rejoin: was.mode === "presenter" }); cover?.remove(); }, 0);
     else cover?.remove();
+    // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
+    if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l }); });
     lose(refusedOps);
     const other = back.refused.length - htmlOps(refusedOps).length;
     if (other > 0) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused.at(-1))}`, { error: true, ms: 8000 });

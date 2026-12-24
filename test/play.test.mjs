@@ -527,3 +527,25 @@ test("a reload of the room's window: the tab knows it was presenting and where, 
     assert.equal(P.presentingAfterReload("x"), null);
   } finally { delete globalThis.sessionStorage; }
 });
+
+test("the same person's phone is the talk's remote: the talk says where it is, goes where the phone says, and says when it ends", async () => {
+  const w = show({ drawMs: 1 });
+  const said = [], fns = new Set();
+  const link = { on: (fn) => { fns.add(fn); return () => fns.delete(fn); }, send: (m) => said.push(m), close() { link.closed = true; } };
+  const phone = (m) => fns.forEach((fn) => fn(m));
+  const room = play({ talk: Promise.resolve(link) });
+  await until(() => said.some((m) => m.type === "at"));
+  assert.deepEqual(said.at(-1), { type: "at", slide: "a", i: 0, total: 5 });
+  phone({ type: "go", slide: "c" });
+  await until(() => room.index === 2 && said.at(-1)?.slide === "c");
+  assert.equal(w.count(), "3 / 5");
+  phone({ type: "go", slide: "nothere" });
+  phone({ type: "hello" });
+  await until(() => said.filter((m) => m.slide === "c").length >= 2);
+  assert.equal(room.index, 2, "a slide it doesn't have moves nothing; a phone that came hears where it is");
+  w.click(w.$('[data-a="next"]'));
+  await until(() => said.at(-1)?.slide === "d", "a step here is said too");
+  room.close();
+  assert.deepEqual(said.at(-1), { type: "end" });
+  assert.equal(link.closed, true);
+});

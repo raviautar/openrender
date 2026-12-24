@@ -26,3 +26,25 @@ test("a line chart's points go to PowerPoint as dots, as the slide shows them, a
   const combo = chartPart({ type: "bar", labels: ["Jan", "Feb"], series: [{ name: "Rides", values: [5, 6] }, { name: "Trend", values: [5, 7], line: true }] }, { fontPx: 16, when: new Date(2026, 0, 5) }).xml;
   assert.match(combo, /<c:lineChart>.*<c:symbol val="circle"\/>/s, "a line over bars the same");
 });
+
+test("a whole board file an agent writes without the board shim gets it, so it can be edited and goes to PowerPoint as words", async () => {
+  const { boardHtml } = await import("../mcp/tools.mjs");
+  const plain = '<!doctype html><html><head><meta charset="utf-8"><style>p{color:red}</style></head><body><p>Hi</p></body></html>';
+  assert.match(boardHtml(plain, 400, 300), /<head><script src="\.\/support\.js"><\/script><meta charset="utf-8">/);
+  assert.match(boardHtml("<!doctype html><html><body><p>Hi</p></body></html>", 400, 300), /<html><head><script src="\.\/support\.js"><\/script><\/head><body>/);
+  const own = '<!doctype html><html><head><script src="./support.js"></script></head><body><x-dc>Hi</x-dc></body></html>';
+  assert.equal(boardHtml(own, 400, 300), own, "one that has it is kept as it is");
+});
+
+test("a slide's title for PowerPoint is its top heading, else its top words in a title style; its body only when there is one", async () => {
+  const { placesOf } = await import("../lib/pptx.mjs");
+  const t = (text, more) => ({ kind: "text", x: 100, w: 800, h: 80, paras: [{ runs: [{ text }] }], ...more });
+  const h2 = t("The year in numbers", { y: 80, style: "t-h2", head: 2 }), big = t("€412k", { y: 300, style: "t-display" }), note = t("sales, up 31%", { y: 400, style: "t-body" });
+  assert.equal(placesOf([big, h2, note]).title, h2, "a heading before a big number in the display style");
+  assert.equal(placesOf([big, h2, note]).body, note);
+  assert.equal(placesOf([big, h2, note, t("loaves a week", { y: 400, x: 900, style: "t-body" })]).body, null, "two bodies: neither");
+  const display = t("Crumb & Co", { y: 100, style: "t-display" });
+  assert.equal(placesOf([t("Eyebrow", { y: 40, style: "t-eyebrow" }), display]).title, display, "no heading: the title style");
+  assert.deepEqual(placesOf([t("just words", { y: 40 })]), { title: null, body: null });
+  assert.equal(placesOf([t("in the master", { y: 10, head: 1, master: "master-1" })]).title, null, "the master's words aren't a slide's title");
+});

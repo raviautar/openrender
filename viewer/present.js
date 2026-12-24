@@ -134,7 +134,7 @@ export const PRESENTING = (id) => `oa-presenting-${id}`;
 export function presentingAfterReload(id) {
   try { const v = JSON.parse(sessionStorage.getItem(PRESENTING(id)) || "null"); return v && typeof v.slide === "string" ? v : null; } catch { return null; }
 }
-export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {}, rejoin = false }) {
+export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false, saved = null, onExit = () => {}, rejoin = false, talk = null }) {
   const after = saved && Promise.race([saved.catch(() => {}), new Promise((r) => setTimeout(r, 2000))]);
   const list = shownOf(deck).length ? shownOf(deck) : deck.slides;
   let at = Math.max(0, list.findIndex((s) => s.id === start));
@@ -251,7 +251,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     notesEl.hidden = !root.classList.contains("with-notes");
     size();
     // Where the show is, for the presenter window: not while it is still on its way somewhere else.
-    if (walk.settled) chan?.postMessage({ type: "at", slide: list[at]?.id, n: heard });
+    if (walk.settled) { chan?.postMessage({ type: "at", slide: list[at]?.id, n: heard }); sayAt(); }
     try { sessionStorage.setItem(PRESENTING(id), JSON.stringify({ mode, slide: list[at]?.id, notes: root.classList.contains("with-notes") })); } catch {}
   }
 
@@ -352,9 +352,27 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     else if (m.type === "end") close();
   });
 
+  // The same person's phone in this deck is the talk's remote (viewer/talk.js): it hears where the talk is, and says
+  // where to go.
+  let link = null;
+  const sayAt = () => link?.send({ type: "at", slide: list[at]?.id, i: at, total: list.length });
+  Promise.resolve(talk).then((l) => {
+    if (!l) return;
+    if (closed) { l.close(); return; }
+    link = l;
+    l.on((m) => {
+      if (closed) return;
+      if (m.type === "go") { const i = list.findIndex((s) => s.id === m.slide); if (i >= 0) goTo(i); }
+      else if (m.type === "hello") sayAt();
+    });
+    sayAt();
+  }, () => {});
+
   function close() {
     if (closed) return;
     closed = true;
+    link?.send({ type: "end" });
+    link?.close();
     document.removeEventListener("keydown", onKey, true);
     document.removeEventListener("fullscreenchange", onFs);
     ro.disconnect();
