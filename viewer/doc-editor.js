@@ -321,18 +321,24 @@ export function createEditor(root, opts = {}) {
         // A row a comment is on: marked like commented words; a click in it opens the comment.
         const rowMark = new Map((deco?.marks || []).filter((m) => Number.isInteger(m.row)).map((m) => [m.row, m]));
         // Words a comment is on in a cell: marked as in a paragraph.
-        const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => m.cell && m.cell[0] === r && m.cell[1] === c); return marks.length ? { marks } : null; };
+        const inCell = (m, r, c) => m.cell && m.cell[0] === r && m.cell[1] === c;
+        const cellMarks = (r, c) => { const marks = (deco?.marks || []).filter((m) => inCell(m, r, c)), inserts = (deco?.inserts || []).filter((m) => inCell(m, r, c)); return marks.length || inserts.length ? { marks, inserts } : null; };
+        // Suggested on the table: a column struck, rows and columns put in (shown, not typed in; a click opens the card).
+        const colDel = new Map((deco?.cols || []).map((m) => [m.col, m])), colsIn = deco?.colsIn || [], rowsIn = deco?.rowsIn || [];
+        const sgAttrs = (m) => Object.entries(m.data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ");
+        const newCols = (ri, after, tag) => colsIn.filter((m) => m.after === after).map((m) => m.cols.map((cells) => `<${tag} class="sg-colin ${escHtml(m.cls)}" ${sgAttrs(m)} title="${escHtml(m.label || "Suggested")}"><div class="tx">${inlineHtml(cells[ri] || [])}</div></${tag}>`).join("")).join("");
+        const newRows = (after) => rowsIn.filter((m) => m.after === after).map((m) => m.rows.map((cells) => `<tr class="sg-rowin ${escHtml(m.cls)}" ${sgAttrs(m)} title="${escHtml(m.label || "Suggested")}">${newCols(-1, -1, "td")}${Array.from({ length: n }, (_, ci) => `<td><div class="tx">${inlineHtml(cells[ci] || [])}</div></td>${newCols(-1, ci, "td")}`).join("")}</tr>`).join("")).join("");
         // A column of amounts (every cell under the header a number, with a unit or a % at most) lines up on the right.
         const NUM = /^[-+−(]?[€$£¥]?\s?\d[\d.,\s]*\s?(%|€|\$|£|euros?|eur|usd|dollars?|pounds?|gbp|k|m|bn|x)?\)?$/i;
         const numCols = Array.from({ length: n }, (_, ci) => { const body = b.rows.slice(b.header === false ? 0 : 1).map((r) => plainRuns(r[ci] || []).trim()).filter(Boolean); return body.length > 0 && body.every((t) => NUM.test(t)); });
         // A total row (the table's menu): its added-up cells follow the cells above them, and aren't typed in.
         if (b.total) sumRow(b);
         const sums = new Set(sumCols(b)), totalAt = b.total && b.rows.length > 1 ? b.rows.length - 1 : -1;
-        const rows = b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}${ri === totalAt ? " total" : ""}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ri === totalAt ? ' class="total"' : ""}>${Array.from({ length: n }, (_, ci) => {
-          const head = ri === 0 && b.header !== false, sum = ri === totalAt && sums.has(ci), edit = !E.readOnly && !sum;
-          const al = b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : numCols[ci] || sum ? ' class="num"' : "";
-          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell${sum ? " sum" : ""}" contenteditable="${edit}"${edit ? ' role="textbox" aria-multiline="true"' : ""}${sum ? ' title="The total of the column: it follows its cells"' : ""} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>`;
-        }).join("")}</tr>`).join("");
+        const rows = newRows(-1) + b.rows.map((row, ri) => `<tr${rowMark.has(ri) ? ` class="dm ${escHtml(rowMark.get(ri).cls || "")}${ri === totalAt ? " total" : ""}" ${Object.entries(rowMark.get(ri).data || {}).map(([k, v]) => `data-${k}="${escHtml(v)}"`).join(" ")}` : ri === totalAt ? ' class="total"' : ""}>${newCols(ri, -1, ri === 0 && b.header !== false ? "th" : "td")}${Array.from({ length: n }, (_, ci) => {
+          const head = ri === 0 && b.header !== false, sum = ri === totalAt && sums.has(ci), edit = !E.readOnly && !sum, gone = colDel.get(ci);
+          const al = (b.aligns?.[ci] ? ` style="text-align:${b.aligns[ci]}"` : "") + ((numCols[ci] || sum) && !b.aligns?.[ci] || gone ? ` class="${numCols[ci] || sum ? "num" : ""}${gone ? ` dm ${escHtml(gone.cls)}` : ""}"${gone ? ` ${sgAttrs(gone)}` : ""}` : "");
+          return `<${head ? 'th scope="col"' : "td"}${al}><div class="tx cell${sum ? " sum" : ""}" contenteditable="${edit}"${edit ? ' role="textbox" aria-multiline="true"' : ""}${sum ? ' title="The total of the column: it follows its cells"' : ""} data-r="${ri}" data-c="${ci}">${inlineHtml(row[ci] || [], cellMarks(ri, ci))}</div></${head ? "th" : "td"}>${newCols(ri, ci, head ? "th" : "td")}`;
+        }).join("")}</tr>${newRows(ri)}`).join("");
         el.innerHTML = `<div class="tbl-wrap"><table class="borders-${b.borders || "all"}${b.header === false ? " no-head" : ""}">${colsHtml(b, n)}<tbody>${rows}</tbody></table></div>`
           + (E.readOnly ? "" : `<button type="button" class="tbl-add col" tabindex="-1" aria-label="Add a column" title="Add a column">${icon("plus", 12)}</button><button type="button" class="tbl-add row" tabindex="-1" aria-label="Add a row" title="Add a row">${icon("plus", 12)}</button>`);
         if (!E.readOnly) nameCells(el, b);

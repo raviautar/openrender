@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Docs: a suggestion on a table is one cell's words, or one row or column put in or taken out, shown there in the table, never the whole table taken out and put in again. An agent's three suggestions on three rows stand side by side and each is kept or left on its own; a Word file back with changes in a table brings each cell's change as a suggestion by who made it, and a cell's suggestion goes out to Word as a tracked change in that cell.
 - On the site, an open render says "Claude is reading" and "is working" from the agent's first call, as it does locally: the site sends it over Supabase Realtime's broadcast on a name only the owner's page gets, after the agent's answer has gone.
 - The hosted site: an agent's suggestion in a doc, and a Word, Excel or PowerPoint file brought back elsewhere, show on the open page within a read (about 5 s); they showed only after a reload.
 - The hosted site: a Word, Excel or PowerPoint file that came back, dropped on Your renders or given to an agent, is saved with the render it goes onto. It stayed in one server's copy only (lost when another answered), or came in as a second render where that server had no copy.

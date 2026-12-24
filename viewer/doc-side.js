@@ -16,7 +16,8 @@ import { isArt, isWhole } from "./doc-art.js";
 import { tellLeft } from "./design-files.js";
 import { fetchExport } from "./doc-send.js";
 import { acceptSwap, anchorCell, anchorTable } from "./doc-art-edits.js";
-import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan } from "./doc-edits.js";
+import { locate, locateSpan, anchorIn, anchorSpan, anchorAt, placeOf, linesOf, spotOf, carrySpot, findAgain, diffBlocks, sgParts, suggestSpan, ofTable } from "./doc-edits.js";
+import { rowCells, colCells } from "./doc-table-edits.js";
 
 const enc = encodeURIComponent;
 async function req(method, url, body, { wait = 0 } = {}) {
@@ -256,6 +257,18 @@ export function initDocSide(ctx) {
     }
     // One suggestion, or one part of a group: drawn in the text under the suggestion's id. Returns where it sits.
     const draw = (s, p, at, on, who) => {
+      // On a table: words in a cell, a row or a column, each where it is in the table (doc-table-edits.js).
+      if (ofTable(p)) {
+        const b = blocks[at.bi], d = deco(b.id), data = { sg: s.id }, del = "sg-del" + on + who, ins = "sg-ins" + on + who;
+        if (p.kind === "text") {
+          if (p.quote) d.marks.push({ start: at.start, end: at.end, cell: at.cell, cls: del, data });
+          if (p.text) d.inserts.push({ at: at.end, cell: at.cell, pure: !p.quote, text: p.text, cls: ins, data });
+        } else if (p.kind === "row" && p.del) d.marks.push({ start: 0, end: 0, row: at.row, cls: del, data });
+        else if (p.kind === "row") (d.rowsIn ||= []).push({ after: at.afterRow, rows: p.rows.map((c) => rowCells(b, c, p.heads)), cls: ins, data, label: suggestedBy(s) });
+        else if (p.del) (d.cols ||= []).push({ col: at.col, cls: del, data });
+        else (d.colsIn ||= []).push({ after: at.afterCol, cols: p.cols.map((one) => colCells(b, one)), cls: ins, data, label: suggestedBy(s) });
+        return { bid: b.id };
+      }
       if (p.kind === "text") {
         const b = blocks[at.bi];
         if (p.quote) deco(b.id).marks.push({ start: at.start, end: at.end, cls: "sg-del" + on + who, data: { sg: s.id } });

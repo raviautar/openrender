@@ -14,6 +14,8 @@ import { isArt, isWhole, artName, artAsCode } from "./doc-art.js";
 import { anchorArt, anchorTable, anchorCell, locateArt, artSwap, acceptSwap, swapText, swapParts } from "./doc-art-edits.js";
 export { lcs, merge3, mergeText };
 import { fillPending } from "./doc-pending.js";
+import { tableParts, tablePlace, acceptTable, tableCard, describeTable, ofTable } from "./doc-table-edits.js";
+export { ofTable };
 
 export class EditError extends Error {}
 
@@ -598,7 +600,9 @@ function unpaired(s, open, shut) {
 
 // The suggestions that turn one Markdown into another: paired blocks that changed become text suggestions; blocks
 // only on one side become add or del.
-export function suggestionsFor(oldMd, newMd) {
+// cells: a table that changed comes as what changed in it, each cell, row and column a suggestion of its own
+// (doc-table-edits.js), instead of taken out and put in whole.
+export function suggestionsFor(oldMd, newMd, { cells = false } = {}) {
   const a = parseDoc(oldMd), b = parseDoc(newMd);
   const pairs = lcs(a.map(blockKey), b.map(blockKey));
   const out = [];
@@ -617,6 +621,7 @@ export function suggestionsFor(oldMd, newMd) {
     while (k < olds.length || k < news.length) {
       const o = olds[k], n = news[k];
       const oi = i + k;
+      let tp = null;
       if (o && n && isText(o) && isText(n) && o.type === n.type && (o.indent || 0) === (n.indent || 0)) {
         flushAdds(oi - 1);
         const po = plainOf(o), pn = plainOf(n);
@@ -641,6 +646,9 @@ export function suggestionsFor(oldMd, newMd) {
             flushAdds(oi);
           } else out.push({ kind: "text", ...anchorIn(a, oi, pre, po.length - suf), text });
         }
+      } else if (cells && o?.type === "table" && n?.type === "table" && (tp = tableParts(a, oi, o, n))) {
+        flushAdds(oi - 1);
+        out.push(...tp);
       } else if (o && n && artSwap(o, n)) {
         // A chart or a diagram changed: taken out and put in again for whoever doesn't know better, with what changed in it
         // for who does, so accepting it keeps what the person changed in the block since.
@@ -673,10 +681,14 @@ export function suggestionsForEdits(md, edits) {
       if (!(err instanceof EditError) || edits.length < 2) throw err;
       throw new EditError(`edit ${k + 1}: ${err.message}${k ? "; each suggestion is made on the tab as it is now, so an edit can't change what another edit in the same call adds" : ""}`);
     }
-    const found = suggestionsFor(md, next);
+    const all = suggestionsFor(md, next, { cells: true });
     // Appended blocks stay at the end, even when the block they followed goes.
-    if ("append" in e && found.length === 1 && found[0].kind === "add") found[0].end = true;
+    if ("append" in e && all.length === 1 && all[0].kind === "add") all[0].end = true;
+    // What changed in a table stands on its own, cell by cell, row by row: another suggestion on the same table is then
+    // kept or left beside it.
+    const found = all.filter((p) => !ofTable(p));
     if (found.length) out.push(found.length === 1 ? found[0] : { kind: "group", parts: found });
+    out.push(...all.filter(ofTable));
   });
   return out;
 }
@@ -699,6 +711,7 @@ function findBlock(blocks, key, hint, text, plains = null) {
 
 // Apply a suggestion to blocks (changed in place). Throws EditError when its words are gone.
 export function acceptInto(blocks, s) {
+  if (ofTable(s)) return acceptTable(blocks, s, spliceRuns, (m) => new EditError(m));
   if (s.kind === "text") {
     const at = locate(blocks, s);
     if (!at) throw new EditError("the words this suggestion changes are no longer there");
@@ -768,6 +781,7 @@ export function acceptInto(blocks, s) {
 
 // Where a suggestion shows: {bi, start, end} for text, {bi} for del, {afterBi} for add (-1: the top), or null.
 export function placeOf(blocks, s, plains = null) {
+  if (ofTable(s)) return tablePlace(blocks, s);
   if (s.kind === "text") return locate(blocks, s, false, plains);
   if (s.kind === "del") {
     const was = s.swap && locateArt(blocks, s.swap);
@@ -825,6 +839,7 @@ export function suggestSpan(mine, a, f, text = "", join = false) {
 // removes and the words it adds; added blocks keep a line break between them, never run together.
 export function sgParts(s) {
   if (s.kind === "group") return (s.parts || []).flatMap((p) => (p.swap ? swapParts(p.swap) : p.swapped ? [] : sgParts(p)));
+  if (ofTable(s)) return tableCard(s);
   if (s.kind === "text") return [...(s.quote ? [["Delete", s.quote]] : []), ...(s.text ? [["Add", s.text]] : [])];
   if (s.kind === "add") {
     const words = parseDoc(s.markdown || "").map((b) => (b.inl ? readText(b.inl) : isArt(b) ? artName(b) : plainOf(b)).trim()).filter(Boolean).join("\n");
@@ -837,6 +852,7 @@ export function sgParts(s) {
 // A suggestion in words, for the agent: replace “a” with “b”, add blocks, delete a block; a group's parts in turn.
 export function describeSuggestion(s) {
   if (s.kind === "group") return (s.parts || []).filter((p) => !p.swapped).map((p) => (p.swap ? swapText(p.swap) : describeSuggestion(p))).join("; ");
+  if (ofTable(s)) return describeTable(s);
   if (s.kind === "text") return s.quote && s.text ? `replace “${s.quote}” with “${s.text}”` : s.quote ? `delete “${s.quote}”` : `add “${s.text}”`;
   if (s.kind === "add") return `add blocks:\n${s.markdown}`;
   if (s.pending != null) return `take out the placeholder “${s.pending}”`;
