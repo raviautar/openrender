@@ -15,7 +15,7 @@ import { bindPalette } from "./palette-key.js";
 import { saveName, withName, renamed } from "./names.js";
 import { stickerSvg } from "./stickers.js";
 import { copiedWords, many } from "./render-call.js";
-import { createPicks, eachOf, count, named, outcome, afterGood } from "./home-select.js";
+import { createPicks, eachOf, count, named, outcome } from "./home-select.js";
 import { initMade } from "./tabs.js";
 
 // Old links (/#/<canvas>/<page>) open the artifact's page.
@@ -85,7 +85,7 @@ async function refresh() {
     S.items = items.map((a) => keepPlace(withName(renderAt(a.id), a)));
     S.groups = groupsOf(S.items);
     S.folders = folders.map((f) => withName(folderAt(f.id), f));
-    S.trash = trash;
+    S.trash = trash.filter((t) => !leaving.has(t.trashId));     // (deleted for good in a moment: not shown)
     S.loaded = true;
   } catch (e) {
     toast("Couldn't load your renders. Reload the page to try again.", { error: true });
@@ -396,20 +396,7 @@ function dropUnsaved(id) {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith(`oa-unsaved:${id}:`)) localStorage.removeItem(k); } catch {}
 }
 
-async function purge(a) {
-  const ok = await confirmDialog({
-    title: `Delete “${a.title}” for good?`,
-    body: `It's gone for good, with its versions and comments.${a.files ? ` The ${many(a.files, "file")} it keeps ${a.files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
-    confirm: "Delete for good", danger: true,
-  });
-  if (!ok) return;
-  try {
-    await api.purge(a.trashId);
-    if (!S.items.some((x) => x.id === a.id)) dropUnsaved(a.id);
-    toast(`Deleted “${a.title}” for good`);
-    await refresh();
-  } catch (e) { toast(e.message, { error: true }); }
-}
+const purge = (a) => purgeMany([a]);
 
 // A card's picture: a design's first page as boxes, or the type's icon on a white sheet.
 // The home shown dark (the app's theme, or the system's): a dashboard's card uses its dark picture.
@@ -1064,21 +1051,50 @@ async function restoreMany(list) {
   });
 }
 
-// For good: asked once, with how many, and never undone.
+// For good: asked once, with how many; then gone from the list at once, and from the disk only after a few seconds in
+// which the line at the bottom can undo it (as Gmail's Undo send): the wrong one emptied too early comes back with one
+// click. Leaving the page meanwhile deletes them then. (The server deletes at once when asked: the wait is here, so
+// it is the same on the hosted site.)
+const LEAVING_MS = 10000;
+const leaving = new Map();          // trashId -> the Trash's row, deleted for good when its few seconds are up
+let leavingTimer = null;
+addEventListener("pagehide", () => {
+  for (const id of leaving.keys()) fetch(`/api/trash/${encodeURIComponent(id)}`, { method: "DELETE", keepalive: true }).catch(() => {});
+  leaving.clear();
+});
 async function purgeMany(list, { all = false } = {}) {
   const files = list.reduce((n, a) => n + (a.files || 0), 0), one = list.length === 1;
   const ok = await confirmDialog({
     title: all ? "Empty the Trash?" : `Delete ${named(list)} for good?`,
-    body: `${all ? (one ? `“${list[0].title}” is deleted` : `All ${list.length} renders in it are deleted`) : one ? "It's gone" : "They're gone"} for good, with ${one ? "its" : "their"} versions and comments.${files ? ` The ${many(files, "file")} ${one ? "it keeps" : "they keep"} ${files === 1 ? "goes" : "go"} too.` : ""} This can't be undone.`,
+    body: `${all ? (one ? `“${list[0].title}” is deleted` : `All ${list.length} renders in it are deleted`) : one ? "It's gone" : "They're gone"} for good, with ${one ? "its" : "their"} versions and comments.${files ? ` The ${many(files, "file")} ${one ? "it keeps" : "they keep"} ${files === 1 ? "goes" : "go"} too.` : ""} Once the line at the bottom goes, this can't be undone.`,
     confirm: all ? (one ? "Empty trash" : `Delete all ${list.length}`) : one ? "Delete for good" : `Delete ${list.length} for good`, danger: true,
   });
   if (!ok) return;
+  S.picks.clear();
+  for (const a of list) leaving.set(a.trashId, a);
+  S.trash = S.trash.filter((t) => !leaving.has(t.trashId));
+  render();
+  const mine = new Set(list.map((a) => a.trashId));
+  const undo = () => {
+    if (![...mine].some((id) => leaving.has(id))) { toast("Too late: it was deleted for good a moment ago", { error: true }); return; }
+    for (const id of mine) leaving.delete(id);
+    toast(one ? `“${list[0].title}” is back in the Trash` : `The ${list.length} renders are back in the Trash`);
+    refresh();
+  };
+  toast(all ? (one ? `Emptied the Trash: “${list[0].title}” is deleted for good` : `Emptied the Trash: ${list.length} renders deleted for good`) : one ? `Deleted “${list[0].title}” for good` : `Deleted ${list.length} renders for good`, { ms: LEAVING_MS, action: { label: "Undo", onClick: undo } });
+  clearTimeout(leavingTimer);
+  leavingTimer = setTimeout(goForGood, LEAVING_MS);
+}
+// The few seconds are up: what is still waiting goes for good. Said only when some couldn't be deleted.
+async function goForGood() {
+  const list = [...leaving.values()];
+  leaving.clear();
+  if (!list.length) return;
   await batch(async () => {
     const r = await eachOf(list, (a) => api.purge(a.trashId));
-    S.picks.clear();
     for (const x of r.done) if (!S.items.some((i) => i.id === x.item.id)) dropUnsaved(x.item.id);
-    // What is said comes from the Trash read again: exactly what went, what's still there, what came in meanwhile.
-    tell(await refresh() ? afterGood(list, S.trash, r, { all }) : outcome("Deleted", r, " for good"));
+    await refresh();
+    if (r.failed.length) tell(outcome("Deleted", r, " for good"));
   });
 }
 
