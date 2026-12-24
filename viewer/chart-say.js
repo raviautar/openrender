@@ -11,7 +11,7 @@
 //   sayShown(text)       -> a figure as it stands on a page, as a person says it: "▲ 0.6 pp" is "up 0.6 percentage points"
 //   chartRows(chart, d)  -> {head: [...], rows: [[...]]}: the numbers as a table, in the order they are drawn
 
-const NAMES = { bar: "Bar chart", column: "Bar chart, the bars lie across", stacked: "Stacked bar chart", line: "Line chart", area: "Area chart", pie: "Pie chart", scatter: "Scatter chart" };
+const NAMES = { bar: "Column chart", column: "Bar chart", stacked: "Stacked column chart", line: "Line chart", area: "Area chart", pie: "Pie chart", scatter: "Scatter chart" };
 const joined = (a) => (a.length < 3 ? a.join(" and ") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`);
 const count = (n) => n.toLocaleString("en-US");
 
@@ -103,7 +103,7 @@ export function chartSays(chart, d) {
   const all = g.series.filter((s) => !s.hidden || type === "pie" || type === "scatter"), shown = all.filter((s) => s.values.some((v) => v != null)), blank = all.filter((s) => !shown.includes(s));
   const lines = shown.filter((s) => g.over(s) && (type === "bar" || type === "stacked")), bars = shown.filter((s) => !lines.includes(s));
   const name = lines.length && !bars.length ? NAMES.line
-    : `${type === "bar" && g.pile ? NAMES.stacked : type === "column" && g.pile ? "Stacked bar chart, the bars lie across" : type === "area" && g.pile ? "Stacked area chart" : NAMES[type] || "Chart"}${lines.length ? ` with ${lines.length === 1 ? "a line" : `${lines.length} lines`}` : ""}`;
+    : `${type === "bar" && g.pile ? NAMES.stacked : type === "column" && g.pile ? "Stacked bar chart" : type === "area" && g.pile ? "Stacked area chart" : NAMES[type] || "Chart"}${lines.length ? ` with ${lines.length === 1 ? "a line" : `${lines.length} lines`}` : ""}`;
   const title = String(chart.title || "").trim(), head = `${name}${title ? `: ${title.replace(/[.:]$/, "")}` : ""}${/[?!]$/.test(title) ? "" : "."}`;
   const n = labels.length, few = d.of > n ? [`Only ${count(n)} of the ${count(d.of)} ${n === 1 ? "is" : "are"} drawn.`] : [];
   if (type === "scatter") return [head, ...few, ...dots()].join(" ");

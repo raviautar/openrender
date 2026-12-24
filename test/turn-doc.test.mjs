@@ -76,7 +76,7 @@ test("a doc into slides: its charts are drawn with their numbers in the notes, i
   const { r, slides } = of(new Map([["flowchart LR\n  A --> B", { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80"></svg>', w: 200, h: 80 }]]));
   assert.deepEqual(r.left, ["a part not written yet, “the numbers”"]);
   const sales = slides.find((s) => /<h2[^>]*>Sales</.test(s.html));
-  assert.match(sales.html, /<svg[^>]*aria-label="Bar chart: Sales\./);
+  assert.match(sales.html, /<svg[^>]*aria-label="Column chart: Sales\./);
   assert.equal(sales.html.replace(/aria-label="[^"]*"/g, "").match(/Sales/g).length, 1, "the heading's name isn't in the chart again");
   assert.match(sales.html, /In euros/);
   assert.match(sales.notes, /Jan, 12[\s\S]*Not in the picture: Feb, Bread: late\./);

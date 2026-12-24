@@ -9,6 +9,7 @@ import path from "node:path";
 import { parseAddr, parseRange, rangeText, blocksOf } from "../viewer/sheet-formula.js";
 import { say } from "./say.mjs";
 import { FUNCS } from "../viewer/sheet-funcs.js";
+import { keptKind, agentKind, kindSaid } from "../viewer/chart-kinds.js";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
@@ -83,8 +84,8 @@ export const SHEET_TOOLS = [
       "cells.set {at, values}, cells.clear {range}, cells.format {range, fmt?: 0.00|0%|yyyy-mm-dd|@, bold, italic, color, fill, size, align, wrap, type?: checkbox|dropdown|date|person, options?}, cells.borders {range, kind: all|outer|none}, cells.fill {from, to}, cells.copy {from, to}, cells.replace {find, replace}",
       "rows|cols.insert|delete|group|ungroup|move|fold|resize|hide {at: 5 or \"C\", count?, to?, size?}, freeze {rows?, cols?}, merge|unmerge {range}",
       "sheet.add|rename|move|duplicate|delete|hide|protect, protect.range {range, on}",
-      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes while open, 0 when asked}",
-      "chart.add {type: bar|column|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
+      "table.add {range}, table.update|remove {table}, sort {range|table, by: [{col, desc?}]}, filter.set|clear {table, col, values?}, view.add|update|remove|apply, source.update|remove {source, url?, every?: minutes, 0: when asked}",
+      "chart.add {type: column|bar across|stacked|line|area|pie|donut|combo|waterfall|histogram|radar|scatter, range: \"A1:A9,C1:C9\" (or in rows), title?, group?: label|month}, chart.update|remove {chart}",
       "cf.add {range, rule: {kind: scale|gt|lt|between|contains|eq, value?, fill?}} (value \"=B3\" on C3:C20: by row), cf.remove, name.set|remove {name, ref}, book.update",
       "pivot.add {from, rows: [field], values: [{field, by: sum|count|average}]}, pivot.update",
     ].join("\n"),
@@ -270,7 +271,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       if (v.views?.length) out.push("Views (a saved filter and order, for who opens it): " + v.views.map((x) => `${x.id} “${x.name}” ${JSON.stringify(x.tables)}`).join("; "));
       if (v.sources?.length) out.push("Filled from elsewhere (fill_from_source with source refreshes one): " + v.sources.map((x) => `${x.id} ${x.range} from ${x.url || `the file ${x.name}`}, last read ${x.at}`).join("; "));
       if (v.groups?.length) out.push("Groups: " + v.groups.map((g) => `${g.range}${g.closed ? " (closed)" : ""}`).join(", "));
-      if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${c.type} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}${c.plots ? `: ${c.plots}` : ""}`).join("; "));
+      if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${agentKind(c.type)} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}${c.plots ? `: ${c.plots}` : ""}`).join("; "));
       if (v.merges?.length) out.push("Merged: " + v.merges.join(", "));
       if (v.frozen?.rows || v.frozen?.cols) out.push(`Frozen: ${v.frozen.rows} row(s), ${v.frozen.cols} column(s)`);
       if (v.protection) {
@@ -344,12 +345,14 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
     async edit_sheet({ id: aid, ops: list, base: given, over }) {
       await sheetOf(aid);
       if (!Array.isArray(list) || !list.length) throw new ToolError("ops is a list with at least one op, e.g. [{\"op\": \"rows.insert\", \"at\": 5}]");
+      // a chart's kind as the agent says it: column and bar stand up, bar across lies across (viewer/chart-kinds.js)
+      list = list.map((o) => (o && /^chart\.(add|update)$/.test(o.op) && typeof o.type === "string" ? { ...o, type: keptKind(o.type) } : o));
       const r = await ops(aid, list, { base: given, over });
       const made = r.results.map((x, i) => {
         const op = list[i].op, chart = r.charts?.find((c) => c.id === (x?.id ?? list[i].chart));
         if (x?.first) return x.first === "yes" ? `sort: row ${x.row} stayed on top, as the header (header: false sorts it too)` : `sort: row ${x.row} was sorted along (header: true keeps it on top)`;
         if (x?.formula) return `${op}: ${x.at} on ${x.name ? `“${x.name}” (${x.sheet})` : x.sheet} ${x.formula}`;
-        if (chart && op.startsWith("chart.")) return `${op}: ${chart.id} on ${called(r, chart.sheet)}, ${chart.plots}`;
+        if (chart && op.startsWith("chart.")) return `${op}: ${chart.id} on ${called(r, chart.sheet)}, ${list[i].type ? `${kindSaid(list[i].type) || agentKind(list[i].type)}, ` : ""}${chart.plots}`;
         if (x?.look) return `${op}: ${x.id} on ${called(r, x.sheet)} ${x.range}, ${x.look}`;
         if (!x || !(x.id || x.range)) return null;
         return `${op}: ${[x.id, x.name ? `“${x.name}”` : !x.id && x.sheet ? called(r, x.sheet) : null, x.range].filter(Boolean).join(" ")}`;

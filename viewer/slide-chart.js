@@ -10,7 +10,7 @@
 import { chartSvg, seriesColours } from "./chart-draw.js";
 import { chartNumbers } from "./doc-art.js";
 
-export const SLIDE_CHART_KINDS = [["bar", "Bar"], ["column", "Bars across"], ["stacked", "Stacked bar"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
+export const SLIDE_CHART_KINDS = [["bar", "Column"], ["column", "Bar"], ["stacked", "Stacked column"], ["line", "Line"], ["area", "Area"], ["pie", "Pie"]];
 const KINDS = new Set(SLIDE_CHART_KINDS.map(([k]) => k));
 export const START_ROWS = [["", "Value"], ["A", "4"], ["B", "7"], ["C", "5"]];
 const MAX_ROWS = 60, MAX_COLS = 12;

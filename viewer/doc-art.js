@@ -41,7 +41,7 @@ export const CHART_KINDS = ["bar", "stacked", "column", "line", "area", "pie", "
 export const KIND_LABELS = CHART_LABELS;
 const KIND_WORDS = {
   bars: "bar", "bar chart": "bar", columns: "bar", "stacked bar": "stacked", "stacked bars": "stacked", "stacked-bar": "stacked",
-  horizontal: "column", "horizontal bar": "column", "horizontal-bar": "column", "bars across": "column", hbar: "column",
+  horizontal: "column", "horizontal bar": "column", "horizontal-bar": "column", "bars across": "column", "bar across": "column", hbar: "column",
   lines: "line", "line chart": "line", "area chart": "area", "pie chart": "pie", donut: "pie", doughnut: "pie", points: "scatter", "scatter plot": "scatter",
 };
 const SETTINGS = ["type", "title", "line", "caption", "alt", "width", "id", "from"];
@@ -138,7 +138,7 @@ export function readChart(text) {
     if (k === "type") {
       const w = v.toLowerCase();
       c.type = CHART_KINDS.includes(w) ? w : KIND_WORDS[w] || "bar";
-      if (v && c.type === "bar" && w !== "bar" && KIND_WORDS[w] !== "bar") { c.kind = v; c.problem = `“${v}” isn't a kind of chart. Use ${CHART_KINDS.slice(0, -1).join(", ")} or ${CHART_KINDS.at(-1)}.`; }
+      if (v && c.type === "bar" && w !== "bar" && KIND_WORDS[w] !== "bar") { c.kind = v; c.problem = `“${v}” isn't a kind of chart. Use column (or bar: they stand up), bar across, stacked, line, area, pie or scatter.`; }
     } else if (k === "width") c.width = widthOf(v);
     else if (SETTINGS.includes(k)) c[k] = v;
     else c.more.push(l.trim());

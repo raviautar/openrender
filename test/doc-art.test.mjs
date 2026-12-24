@@ -79,7 +79,7 @@ test("every kind draws, at any width, with words escaped and no number left out 
     assert.ok(!/<b>|<i>a|NaN|undefined/.test(p.svg), k);
   }
   const b = parseDoc(CHART)[0];
-  assert.equal(artAlt(b), "Bar chart: Revenue. 2025 and 2026 by Quarter. Q1: 2025 12 and 2026 18; Q2: 2025 15 and 2026 21.");
+  assert.equal(artAlt(b), "Column chart: Revenue. 2025 and 2026 by Quarter. Q1: 2025 12 and 2026 18; Q2: 2025 15 and 2026 21.");
   assert.equal(artAlt({ ...b, text: setArt(b, { alt: "Up all year" }) }), `Up all year. ${artAlt(b)}`, "typed words first, then what the numbers are now");
 });
 
@@ -95,7 +95,7 @@ test("in HTML: a picture with its alt text; hostile words and code stay words", 
   const evil = `${F}chart\ntitle: </svg><script>x()</script>\n\na,b\n"<img src=x onerror=y>",1\n${F}\n\n${F}mermaid\nflowchart LR\n  A["</code><script>z()</script>"]\n${F}\n`;
   const html = docPage("T", parseDoc(evil), {});
   assert.ok(!/<script>(x|z)\(\)/.test(html) && !/<img src=x/.test(html));
-  assert.match(docPage("T", parseDoc(DOC), {}), /<svg role="img" aria-label="Bar chart: Revenue\. /);
+  assert.match(docPage("T", parseDoc(DOC), {}), /<svg role="img" aria-label="Column chart: Revenue\. /);
   const pictures = new Map([["flowchart LR\n  A[Order] --> B{In stock?}", { svg: "<svg onload='a()'/>", w: 300, h: 80 }]]);
   const drawn = docPage("T", parseDoc(DOC), { art: { pictures } });
   assert.match(drawn, /<img src="data:image\/svg\+xml[^"]+" width="300" height="80" alt="Flowchart: Order; In stock\?">/);

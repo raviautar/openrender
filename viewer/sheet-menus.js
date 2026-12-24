@@ -1145,7 +1145,7 @@ export function createMenus(X) {
     add(row({ label: "Line chart", iconHtml: svg('<path d="M4 18l5-6 4 3 7-9"/>') }), () => { closePop(); addChart("line"); });
     add(row({ label: "Stacked column chart", iconHtml: svg('<path d="M4 20h16"/><rect x="5.5" y="11" width="3" height="6"/><rect x="10.5" y="6" width="3" height="11"/><rect x="15.5" y="9" width="3" height="8"/><path d="M5.5 14h3M10.5 11h3M15.5 13h3"/>') }), () => { closePop(); addChart("stacked"); });
     const more = add(row({ label: "More types", icon: "more", sub: true }));
-    const moreItems = [["column", "Bar"], ["area", "Area"], ["pie", "Pie"], ["donut", "Donut"], ["combo", "Bars and a line"], ["waterfall", "Waterfall"], ["histogram", "Histogram"], ["radar", "Radar"], ["scatter", "Scatter"]].map(([t, l]) => ({ label: `${l} chart`, onSelect: () => addChart(t) }));
+    const moreItems = [["column", "Bar"], ["area", "Area"], ["pie", "Pie"], ["donut", "Donut"], ["combo", "Columns and a line"], ["waterfall", "Waterfall"], ["histogram", "Histogram"], ["radar", "Radar"], ["scatter", "Scatter"]].map(([t, l]) => ({ label: `${l} chart`, onSelect: () => addChart(t) }));
     more.addEventListener("pointerenter", () => subBeside(more, moreItems));
     more.addEventListener("click", () => subBeside(more, moreItems));
     add(row({ label: "Quick chart", icon: "sparkle" }), () => { closePop(); addChart(null); });

@@ -37,7 +37,7 @@ const on = (f) => hear(f.doc.activeElement);
 
 test("Tab stops at each field, figure, chart and table in the order of the page, and each says what it is", async () => {
   const f = await open(SAYS + PAGE);
-  assert.deepEqual(stops(f), ["select Region", "Total sales, €600. From Sales.", "Bar chart: Sales by month. Amount by Month. Jan: €150; Feb: €450. From Sales.", "All rows | From Sales."]);
+  assert.deepEqual(stops(f), ["select Region", "Total sales, €600. From Sales.", "Column chart: Sales by month. Amount by Month. Jan: €150; Feb: €450. From Sales.", "All rows | From Sales."]);
   assert.equal(f.check().state, "passed");
   assert.deepEqual(f.hints(), []);
 });
@@ -143,7 +143,7 @@ test("the page's own keys stay its own: Return on its button, letters in its fie
 test("what is put on the page is in nothing an agent reads, the pencil saves or the check sees", async () => {
   const f = await open(SAYS + PAGE), html = () => f.posted("report").at(-1).page.html;
   assert.doesNotMatch(html(), /tabindex|aria-roledescription|aria-description|data-oa-own|role="img"/);
-  assert.match(html(), /aria-label="Bar chart: Sales by month\./, "only what the drawing said of itself");
+  assert.match(html(), /aria-label="Column chart: Sales by month\./, "only what the drawing said of itself");
   await f.post({ t: "mode", mode: "pencil" });
   assert.ok(f.all("[aria-roledescription]").every(theirs), "not while the pencil is out");
   assert.equal(f.all("[aria-roledescription]").length, 0);

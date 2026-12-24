@@ -5,6 +5,7 @@
 import crypto from "node:crypto";
 import { LAYOUTS, LAYOUT_IDS, rescaleSlide, layoutKeys, slideParts, bodyClass, layoutHtml, themeCss, TEXT_STYLES, sizeOf } from "../viewer/slide-layouts.js";
 import { drawCharts, staleCharts } from "../viewer/chart-from.js";
+import { agentKind, kindSaid } from "../viewer/chart-kinds.js";
 import { fillFigures, staleFigures, sayFigure, valuesGot } from "../viewer/sheet-figures.js";
 import { lookOf } from "../viewer/slide-chart.js";
 import { liftAside } from "../viewer/deck-ops.js";
@@ -105,7 +106,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     catch (e) { throw new Error(/^no |not found|404/i.test(e.message) ? `no sheet ${sheet} (from.sheet is a sheet's id)` : e.message); }
   }
   // An empty <svg data-oa-chart> in a slide's html drawn (viewer/chart-from.js), with its numbers or a sheet's.
-  async function withCharts(aid, d, html) {
+  // said: a list the kinds of the charts drawn go in, as what the tool answers says they became
+  async function withCharts(aid, d, html, said = null) {
     if (typeof html !== "string" || !/data-oa-(chart|from)/.test(html)) return html;
     // A number from a sheet's cell or sum, written empty, gets the sheet's number.
     if (/data-oa-from/.test(html)) {
@@ -119,6 +121,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
     const look = { ...lookOf(css, d.deck.background), slideW: sizeOf(d.deck.size).w };
     const r = await drawCharts(html, { get: sheetRows, look });
     if (r.problems.length) throw new ToolError(`Nothing was written: ${r.problems.join("; ")}`);
+    if (said) for (const k of r.kinds) said.push(kindSaid(k) || agentKind(k));
     return r.html;
   }
   async function ops(aid, list, extra = {}) {
@@ -162,7 +165,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
         const hash = html ? seen.note(aid, slidePath(s.file), contentHash(text)) : null;
         const notesHash = seen.note(aid, notesPath(s.id), contentHash(s.notes || ""));
         const words = slideParts(text).map((p) => p.image ? (p.empty ? `[picture placeholder]` : `[picture ${p.src}]`)
-          : p.missing && !p.words ? `[missing: ${p.placeholder}${p.chart ? `; its numbers: ${chartWords(p.chart)}` : ""}]` : p.chart ? `[${p.chart.type} chart${p.chart.title ? ` "${p.chart.title}"` : ""}: ${chartWords(p.chart)}]`
+          : p.missing && !p.words ? `[missing: ${p.placeholder}${p.chart ? `; its numbers: ${chartWords(p.chart)}` : ""}]` : p.chart ? `[${agentKind(p.chart.type)} chart${p.chart.title ? ` "${p.chart.title}"` : ""}: ${chartWords(p.chart)}]`
           : p.shape && !p.words ? `[shape ${p.shape}]` : p.empty ? `[placeholder: ${p.placeholder}]` : p.words);
         const layout = s.layout || /layout-([\w-]+)/.exec(bodyClass(text))?.[1] || null;
         // A chart drawn from a sheet that now says otherwise.
@@ -192,7 +195,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const place = afterOf(d, after), copy = isCopy ? await copied(aid, at, copy_of, from) : null;
       if (copy) { html = copy.html; notes ??= copy.notes; }
       // A bare <aside> or <aside class="notes"> is speaker notes (as in reveal.js): it goes to the notes, not on the slide.
-      if (html != null) { const l = liftAside(html); html = await withCharts(aid, d, l.html); if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
+      const charts = [];
+      if (html != null) { const l = liftAside(html); html = await withCharts(aid, d, l.html, charts); if (l.notes) notes = notes ? `${notes}\n\n${l.notes}` : l.notes; }
       if (layout == null && html == null) layout = "blank";
       const op = { op: "slide.add", ...(layout != null ? { layout } : {}), ...(text ? { text } : {}), ...(html != null ? { html } : {}), ...place, ...copy?.more };
       // Beside the original, it is in its section too.
@@ -203,7 +207,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       const made = r.results[0];
       const s = r.deck.slides.find((x) => x.id === made.id);
       if (s) { seen.wrote(aid, slidePath(s.file), r.bases?.[s.file]); seen.wrote(aid, notesPath(s.id), contentHash(s.notes || "")); }
-      return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, ...(copy?.said.length ? { notes: copy.said } : {}), url: `${artifactLink(aid)}#slide-${made.id}` });
+      return pretty({ added: made.id, number: made.index + 1, of: r.deck.slides.length, ...(charts.length ? { charts_drawn_as: charts } : {}), ...(copy?.said.length ? { notes: copy.said } : {}), url: `${artifactLink(aid)}#slide-${made.id}` });
     },
 
     async write_slide({ id: aid, slide: ref, html, base: given }) {
@@ -212,8 +216,8 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       if (typeof html !== "string" || !html.trim()) throw new ToolError("html is needed: the slide's whole file");
       const how = `Read it with get_deck (html: true, slide: "${s.id}")`;
       const from = await slideBase(aid, d, s, given, "write_slide");
-      const l = liftAside(html);
-      l.html = await withCharts(aid, d, l.html);
+      const l = liftAside(html), charts = [];
+      l.html = await withCharts(aid, d, l.html, charts);
       let r;
       for (let tries = 0; ; tries++) {
         const notes = d.deck.slides.find((x) => x.id === s.id)?.notes || "";
@@ -229,7 +233,7 @@ export function makeSlideTools({ client, artifactLink, agent, ToolError, seen = 
       }
       const hash = seen.wrote(aid, slidePath(s.file), r.bases?.[s.file] ?? r.hashes[s.file]);
       if (l.notes) seen.note(aid, notesPath(s.id), null);
-      return pretty({ written: s.id, number: r.deck.slides.findIndex((x) => x.id === s.id) + 1, base: hash, url: `${artifactLink(aid)}#slide-${s.id}` });
+      return pretty({ written: s.id, number: r.deck.slides.findIndex((x) => x.id === s.id) + 1, base: hash, ...(charts.length ? { charts_drawn_as: charts } : {}), url: `${artifactLink(aid)}#slide-${s.id}` });
     },
 
     async update_slide({ id: aid, slide: ref, notes, notes_base: given, skip, transition: tr, section }) {

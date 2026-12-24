@@ -52,7 +52,7 @@ For Magic move, set `transition: "magic"` on the second of two slides. An elemen
 
 ## Charts
 
-A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is bar (upright), column (lying across), stacked, line, area, pie or scatter. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`. A person makes one by hand with Chart under the slide, and changes it with Edit chart (or a double-click); theirs also has `title` and `rows`, the cells as they typed them. When you draw it again, update `rows` too or leave them out; the editor shows the numbers when the cells no longer match.
+A chart on a slide is a drawn `<svg>` with its numbers beside it in `data-oa-chart`, so it can be read and drawn again: `{type, labels, series: [{name, values}], unit, colours}`. `type` is column or bar (both stand up), bar across, stacked, line, area, pie or scatter. To change one, draw a new one from those numbers and keep the attribute up to date. A sheet's chart doesn't come over by itself: read its numbers and draw it here. A dashboard's do, with `turn_into`. A person makes one by hand with Chart under the slide, and changes it with Edit chart (or a double-click); theirs also has `title` and `rows`, the cells as they typed them. When you draw it again, update `rows` too or leave them out; the editor shows the numbers when the cells no longer match.
 
 ## From a PowerPoint file
 

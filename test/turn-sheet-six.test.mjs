@@ -50,7 +50,7 @@ test("sales: orders on single days are added up by month, the last month says up
   // by hand: January 650, February 1,110, March 627.50; 627.50 is 43% under 1,110
   assert.equal(p.lede, "Amount comes to €2,387.50 in all. The highest is Feb 2026, with €1,110.00.");
   assert.deepEqual(p.tiles, ["Amount, total €2,387.50 Mar 2026, up to 26-03-2026: €627.50, 43% down on Feb 2026"]);
-  assert.deepEqual(p.charts, ["Stacked bar chart: Amount by month, for each Region. North, South and East by Month. Together: highest €1,110 (Feb 2026), lowest and last €627.5 (Mar 2026). Jan 2026: North €200, South €140 and East €310; Feb 2026: North €265, South €130 and East €715; Mar 2026: North €160, South €397.5 and East €70."]);
+  assert.deepEqual(p.charts, ["Stacked column chart: Amount by month, for each Region. North, South and East by Month. Together: highest €1,110 (Feb 2026), lowest and last €627.5 (Mar 2026). Jan 2026: North €200, South €140 and East €310; Feb 2026: North €265, South €130 and East €715; Mar 2026: North €160, South €397.5 and East €70."]);
   assert.equal(p.first, "S-1001|04-01-2026|North|Chair|€120.00");
 });
 
@@ -61,7 +61,7 @@ test("hours: a few entries a day, within one month, stay by day; a last day with
   assert.equal(p.lede, "Hours comes to 76.5 in all. The highest is 02-03-2026, with 13.5.");
   // by hand: 09-03 is 7 + 6 = 13, 06-03 is 8 + 5 = 13; 10-03 has one row where the days before have two
   assert.deepEqual(p.tiles, ["Hours, total 76.5 09-03-2026: 13, the same as 06-03-2026; 10-03-2026 left out, with only 1 row"]);
-  assert.match(p.charts[0], /^Stacked bar chart: Hours by Date, for each Name\. Ada, Ben and Cleo by Date, 7 bars\. Together: highest 13\.5 \(02-03-2026\), lowest 6\.5 \(05-03-2026\)/);
+  assert.match(p.charts[0], /^Stacked column chart: Hours by Date, for each Name\. Ada, Ben and Cleo by Date, 7 bars\. Together: highest 13\.5 \(02-03-2026\), lowest 6\.5 \(05-03-2026\)/);
 });
 
 test("budget: the headline is how far over the budget it went, and where most; the total row left out", async () => {
@@ -69,7 +69,7 @@ test("budget: the headline is how far over the budget it went, and where most; t
   // by hand: 2,370.40 - 2,300 = 70.40 over; Groceries 512.40 - 450 = 62.40, Fun 260 - 200 = 60
   assert.equal(p.lede, "Spent comes to €2,370.40, €70.40 over the budget of €2,300.00. Most over: Groceries, by €62.40.");
   assert.deepEqual(p.tiles, ["Budget, total €2,300.00 Highest: Rent, 52% of it", "Spent, total €2,370.40 Highest: Rent, 51% of it"]);
-  assert.deepEqual(p.charts, ["Bar chart: Budget and Spent by Category. Rent: Budget €1,200 and Spent €1,200; Groceries: Budget €450 and Spent €512.4; Transport: Budget €150 and Spent €98; Fun: Budget €200 and Spent €260; Savings: Budget €300 and Spent €300."]);
+  assert.deepEqual(p.charts, ["Column chart: Budget and Spent by Category. Rent: Budget €1,200 and Spent €1,200; Groceries: Budget €450 and Spent €512.4; Transport: Budget €150 and Spent €98; Fun: Budget €200 and Spent €260; Savings: Budget €300 and Spent €300."]);
 });
 
 test("survey: a score is averaged, by age group, its Yes and No counted, and respondent numbers are no figure", async () => {
@@ -77,14 +77,14 @@ test("survey: a score is averaged, by age group, its Yes and No counted, and res
   const p = await read({ title: "Workshop survey", rows: [["Respondent", "Age group", "Score", "Recommend"], ...R] });
   assert.equal(p.lede, "Score is 3.6 on average. The highest is 18-29, with 4.");
   assert.deepEqual(p.tiles, ["Score, average 3.6 Highest: 18-29, 4", "Recommend: Yes 7 of 10 70% answered Yes"]);
-  assert.deepEqual(p.charts, ["Bar chart, the bars lie across: Score by Age group. 18-29: 4; 30-44: 3.333; 45+: 3.333."]);
+  assert.deepEqual(p.charts, ["Bar chart: Score by Age group. 18-29: 4; 30-44: 3.333; 45+: 3.333."]);
 });
 
 test("stock: a reorder level is never added up, and stands beside the stock it is for", async () => {
   const p = await read({ title: "Stock list", rows: [["Item", "SKU", "In stock", "Reorder at", "Unit price"], ["Paper A4", "P-100", 40, 20, 4.5], ["Pens blue", "P-210", 8, 25, 0.8], ["Stapler", "S-300", 12, 5, 7.95], ["Toner", "T-410", 2, 3, 59], ["Folders", "F-120", 150, 50, 0.35], ["Tape", "T-115", 0, 10, 1.2]], f: { "E2:E7": "€#,##0.00" } });
   assert.equal(p.lede, "In stock comes to 212 in all. The highest is Folders, with 150.");
   assert.deepEqual(p.tiles, ["In stock, total 212 Highest: Folders, 71% of it", "Unit price, average €12.30 Highest: Toner, €59.00"]);
-  assert.equal(p.charts[0], "Bar chart: In stock and Reorder at by Item. Paper A4: In stock 40 and Reorder at 20; Pens blue: In stock 8 and Reorder at 25; Stapler: In stock 12 and Reorder at 5; Toner: In stock 2 and Reorder at 3; Folders: In stock 150 and Reorder at 50; Tape: In stock 0 and Reorder at 10.");
+  assert.equal(p.charts[0], "Column chart: In stock and Reorder at by Item. Paper A4: In stock 40 and Reorder at 20; Pens blue: In stock 8 and Reorder at 25; Stapler: In stock 12 and Reorder at 5; Toner: In stock 2 and Reorder at 3; Folders: In stock 150 and Reorder at 50; Tape: In stock 0 and Reorder at 10.");
 });
 
 test("stock of a shop by SKU: named by product, a price on a chart of its own, and one product of 40 said by its number", async () => {
@@ -122,7 +122,7 @@ test("a messy export: every month from the one names row, subtotals and the TOTA
   // by hand: Jan 179,600, Feb 182,700, Mar 177,760 (with 28-03-2026), Apr 177,940, May 176,860, Jun 178,000
   assert.equal(p.lede, "Sales comes to €1,072,860 in all. The highest is Feb 2026, with €182,700.");
   assert.deepEqual(p.tiles, ["Sales, total €1,072,860 Jun 2026, up to 6/28/2026: €178,000, 0.6% up on May 2026", "Target, total €1,116,000 Jun 2026, up to 6/28/2026: €186,000, the same as May 2026"]);
-  assert.match(p.charts[0], /^Stacked bar chart: Sales by month, for each Region\. North, South, East and West by Calendar month, Jan 2026 to Jun 2026, 6 points\. Together: highest €182,700 \(Feb 2026\), lowest €176,860 \(May 2026\)/);
+  assert.match(p.charts[0], /^Stacked column chart: Sales by month, for each Region\. North, South, East and West by Calendar month, Jan 2026 to Jun 2026, 6 points\. Together: highest €182,700 \(Feb 2026\), lowest €176,860 \(May 2026\)/);
   assert.ok(!p.charts.join(" ").includes("No month"));
   assert.match(p.notes.join(" "), /\d+ rows counted; left out as totals: “Q1 subtotal”, “Q2 subtotal” and “TOTAL”\./);
   // with a chart of the sheet that adds the rows up by month (Quick chart makes one): the same six months, not 24 points
