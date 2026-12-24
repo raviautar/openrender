@@ -2417,7 +2417,7 @@ export async function startSheet(A, ctx) {
     const V = G.viewing;
     V.v = { id: bid, at: d.at }; V.list = []; V.against = "";
     V.data = { book: d.book, sheets: d.sheets };
-    V.back = { id: bid, by: d.by, cmp: compareValues(d.base || V.liveModel, V.data) };
+    V.back = { id: bid, by: d.by, base: d.base, cmp: compareValues(d.base || V.liveModel, V.data) };
     G.model = { book: d.book, sheets: d.sheets };
     G.engine = createEngine(G.model);
     if (!G.model.sheets[G.sid] || !V.back.cmp.tabs.some((t) => t.sid === G.sid && tabChanged(t))) G.sid = V.back.cmp.tabs.find(tabChanged)?.sid || G.model.book.sheets[0].id;
@@ -2446,7 +2446,7 @@ export async function startSheet(A, ctx) {
     if (!V?.back) return;
     const ranges = G.sel.ranges.map(X.clip), sid = G.sid;
     const pick = all ? () => true : (s, r, c) => s === sid && r != null && ranges.some((g) => r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
-    const r = takeOps(V.back.cmp, V.data, V.liveModel, pick);
+    const r = takeOps(V.back.cmp, V.data, V.liveModel, pick, V.back.base);
     if (!r.ops.length) { toast(all ? "Nothing in this file differs from the sheet as it went out." : "None of these cells were changed in the file. Select cells marked as changed, or Take all."); return; }
     if (r.clash.length) {
       const ok = await confirmDialog({ title: "Take theirs over yours?", body: `${r.clash.slice(0, 3).join(", ")}${r.clash.length > 3 ? ` and ${r.clash.length - 3} more` : ""} changed here too since the file went out. Theirs goes over ${r.clash.length === 1 ? "it" : "them"}.`, confirm: "Take theirs" });

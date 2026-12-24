@@ -82,11 +82,27 @@ function lineUp(keysA, keysB, { sorts = true, labelsA = null, labelsB = null } =
   keysA.forEach((_, i) => { if (!a2b.has(i)) { const g = gapOf(i, 0); (leftA.get(g) || leftA.set(g, []).get(g)).push(i); } });
   keysB.forEach((_, j) => { if (!b2a.has(j)) { const g = gapOf(j, 1); (leftB.get(g) || leftB.set(g, []).get(g)).push(j); } });
   const onlyA = [], onlyB = [], changed = [];
+  // (as many on each side: paired in place. More on one side: a row taken out next to one changed, or put in next to it;
+  // each paired with the most alike in order, by the cells they have the same, so the changed row isn't paired with its
+  // neighbour that went. Small gaps only: past 200 x 200, in place.)
+  const alike = (x, y) => { const p = keysA[x].split("\u0001"), q = keysB[y].split("\u0001"); let n = 0; for (let k = 0; k < p.length; k++) if (p[k] && p[k] === q[k]) n++; return n; };
   for (const g of new Set([...leftA.keys(), ...leftB.keys()])) {
     const xs = leftA.get(g) || [], ys = leftB.get(g) || [];
-    const n = Math.min(xs.length, ys.length);
-    for (let k = 0; k < n; k++) { a2b.set(xs[k], ys[k]); b2a.set(ys[k], xs[k]); changed.push([xs[k], ys[k]]); }
-    onlyA.push(...xs.slice(n)); onlyB.push(...ys.slice(n));
+    let got = null;
+    if (xs.length !== ys.length && xs.length && ys.length && xs.length * ys.length <= 40000) {
+      const best = Array.from({ length: xs.length + 1 }, () => new Float64Array(ys.length + 1));
+      for (let i = xs.length - 1; i >= 0; i--) for (let j = ys.length - 1; j >= 0; j--) { const l = alike(xs[i], ys[j]); best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], l ? l + best[i + 1][j + 1] : 0); }
+      got = [];
+      for (let i = 0, j = 0; i < xs.length && j < ys.length;) {
+        const l = alike(xs[i], ys[j]);
+        if (l && best[i][j] === l + best[i + 1][j + 1]) { got.push([xs[i], ys[j]]); i++; j++; }
+        else if (best[i][j] === best[i + 1][j]) i++;
+        else j++;
+      }
+    }
+    if (!got) { const n = Math.min(xs.length, ys.length); got = xs.slice(0, n).map((x, k) => [x, ys[k]]); }
+    for (const [x, y] of got) { a2b.set(x, y); b2a.set(y, x); changed.push([x, y]); }
+    onlyA.push(...xs.filter((x) => !a2b.has(x))); onlyB.push(...ys.filter((y) => !b2a.has(y)));
   }
   // Rows still left that start with the same label are the same row, changed (and moved, or in a sorted tab).
   let moved2 = 0;
