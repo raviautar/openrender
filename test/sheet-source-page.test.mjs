@@ -41,18 +41,14 @@ test("fill, refresh, the question before cells are written over, and undo after 
   assert.equal(X.sources.items(0, 0)[0].label, "Fill from the web or a file");
   assert.equal(document.querySelectorAll(".sx-tbtn[data-s]").length, 1);
 
-  // someone types under it: a longer answer asks, No changes nothing, Yes writes over just what was named
+  // someone types under it: a longer answer puts rows in for its new ones, and what was typed goes down with its row
   await (await p.agent([{ op: "cells.set", at: "B5", values: [["total", 25]] }])).hear();
   await until(() => val("B5") === "total");
   csv = "Name,Amount\nAnn,12\nBo,13\nCy,14\nDi,15\n";
-  let go = X.sources.refresh(src()[0].id);
-  assert.match(await answer(false), /Write over 2 cells\?.*Cells B5, C5 are in the way/);
-  assert.equal(await go, null);
-  assert.deepEqual([val("B5"), val("B6"), src()[0].range], ["total", null, "B2:C4"]);
-  go = X.sources.refresh(src()[0].id);
-  await answer(true);
+  const go = X.sources.refresh(src()[0].id);
   assert.equal((await go).range, "B2:C6");
-  assert.deepEqual([val("B5"), val("B6")], ["Cy", "Di"]);
+  assert.equal(document.querySelector("dialog.oa-dialog"), null);
+  assert.deepEqual([val("B5"), val("B6"), val("B7"), val("C7")], ["Cy", "Di", "total", 25]);
   await saved(p);
 
   // rows put in above by someone else, then undo here: the total is back, three rows further down
@@ -64,11 +60,11 @@ test("fill, refresh, the question before cells are written over, and undo after 
   assert.deepEqual([val("B8"), val("B9"), src()[0].range], ["Cy", "Di", "B5:C9"]);
   await saved(p);
   const c = await p.cells();
-  assert.deepEqual([c.B8, c.B9, c.E12], ["Cy", "Di", "far"]);
+  assert.deepEqual([c.B8, c.B9, c.B10, c.E14], ["Cy", "Di", "total", "far"]);      // (far: two rows went in over it, and three)
   await p.stop();
 });
 
-test("what someone types while the address is read is asked about; a range that went is said", async () => {
+test("what someone types under it while the address is read goes down for the new rows; columns put in inside are asked about; a range that went is said", async () => {
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["x"]] }]);
   const X = hooks.X;
   csv = "Name,Amount\nAnn,12\n";
@@ -81,17 +77,16 @@ test("what someone types while the address is read is asked about; a range that 
   let go = X.sources.refresh(id);
   X.apply([{ op: "cells.set", at: "C4", values: [["typed"]] }]);
   open();
-  assert.match(await answer(false), /Cell C4 is in the way/);
-  await go;
-  assert.equal(val("C4"), "typed");
+  assert.equal((await go).range, "B2:C4");
+  assert.deepEqual([val("B4"), val("C5")], ["Bo", "typed"]);
   X.apply([{ op: "cols.insert", at: "C", count: 1 }]);
   go = X.sources.refresh(id);
-  assert.match(await answer(false), /Rows or columns were added inside B2:D3/);
+  assert.match(await answer(false), /Rows or columns were added inside B2:D4/);
   await go;
   const late = new Promise((ok) => { open = ok; });
   net.gate = async (u, o, g) => { if (u.includes("/pull")) await late; return g(); };
   go = X.sources.refresh(id);
-  X.apply([{ op: "rows.delete", at: 2, count: 2 }]);
+  X.apply([{ op: "rows.delete", at: 2, count: 3 }]);
   open();
   assert.equal(await go, null);
   net.gate = null;

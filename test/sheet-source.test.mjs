@@ -190,12 +190,11 @@ test("a refresh that finds nothing, an error or someone's cells changes nothing"
   }
   await post("ops", { ops: [{ op: "cells.set", at: "A4", values: [["mine"]] }] });
   answer = { type: "text/csv", body: "Name,Amount\na,1\nb,2\nc,3\n" };
+  // a longer answer with something typed right under it: rows go in for the new one, and what was typed goes down
   const r = await post(`sources/${src}/refresh`, {});
-  assert.equal(r.status, 400);
-  assert.match(JSON.stringify(r.body), /A4 holds something/);
-  assert.equal((await shown()).rows[3][0], "mine");
-  assert.equal((await post(`sources/${src}/refresh`, { over: true })).status, 200);
-  assert.equal((await shown()).rows[3][0], "c");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.range, "A1:B4");
+  assert.deepEqual([(await shown()).rows[3][0], (await shown()).rows[4][0]], ["c", "mine"]);
 });
 
 test("private addresses, passwords and other people's files are refused", async () => {
@@ -277,13 +276,16 @@ test("one id or range on two sheets: which one is asked, not guessed", async () 
   assert.equal((await post(`sources/${encodeURIComponent("B2:C4")}/refresh`, { sheet: "Two" })).status, 200);
 });
 
-test("two refreshes at once leave one whole answer, and each is undone on its own", async () => {
+test("two refreshes at once leave one whole answer, written once: the second finds the same rows; undone, it is all back", async () => {
   const src = await fresh();
   answer = { type: "text/csv", body: "Name,Amount\nCy,3\nDi,4\nEd,5\n" };
   const both = await Promise.all([1, 2].map((n) => post(`sources/${src.source}/refresh`, { as: "agent", name: `A${n}` })));
   assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  assert.equal(both.filter((r) => r.body.unchanged).length, 1, JSON.stringify(both.map((r) => r.body.note)));
   assert.equal((await files()).sheets.s1.cells.B5.v, "Ed");
-  for (const n of [2, 1]) { const r = await srv.api("POST", `/api/artifacts/${id}/agent/changes/latest/undo`, { as: "agent", name: `A${n}`, overlaps: "keep" }); assert.equal(r.status, 200, JSON.stringify(r.body)); }
+  const wrote = both.findIndex((r) => !r.body.unchanged) + 1;
+  const r = await srv.api("POST", `/api/artifacts/${id}/agent/changes/latest/undo`, { as: "agent", name: `A${wrote}`, overlaps: "keep" });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
   const { s1 } = (await files()).sheets;
   assert.deepEqual([s1.cells.B3.v, s1.cells.B4.v, s1.cells.B5, s1.sources[0].range], ["Ann", "Bo", undefined, "B2:C4"]);
 });
