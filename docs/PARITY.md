@@ -39,7 +39,7 @@ Ours, not a match for anything Claude documents (no public page says whether Cla
 | Feature | Status |
 | --- | --- |
 | Top bar: home, type icon, title, the ... menu (export, edit details, duplicate, pin, refresh, delete), Hand off to an agent, Details (Activity, Storage, hide the header, comment pins or the bottom toolbar) | ✅ |
-| The page as it is sent has the render's own title, first words, picture and a tab icon of its kind, so a tab, a bookmark and a pasted link show them | ✅ on your own machine; someone without access gets none of it. The icon goes by kind, you can't pick one. On the hosted site: title, icon and picture, for the owner signed in; no words, and nothing at all for anybody signed out, since nobody else can open it until sharing is there |
+| The page as it is sent has the render's own title, first words, picture and a tab icon of its kind, so a tab, a bookmark and a pasted link show them | ✅ on your own machine; someone without access gets none of it. The icon goes by kind until you or your agent pick an emoji for the render; that one shows on home, in search and in the tabs too, hosted as well. On the hosted site: title, icon and picture, for the owner signed in; no words, and nothing at all for anybody signed out, since nobody else can open it until sharing is there |
 | Second bar: page picker; Play, tweaks, comments and Share on the right | ✅ |
 | Chat with the agent beside the artifact | 🟡 a chat panel. The agent reads it when you ask it to, and answers there; a message doesn't wake it |
 | Share and a share link | 🟡 copy link and export; no invites (a local app) |
@@ -132,7 +132,7 @@ browser yet.
 | Point at a part of the page and ask for a change there | 🟡 a comment on that spot, which the agent reads when asked |
 | A link to one spot of a page, `#name` | ✅ |
 | Code renders on the hosted site | ⬜ it says so when you try to make one |
-| Install as an app | 🟡 on your own machine, any render: Details in the ... menu installs it in Chrome and Edge and says how in Safari and on a phone. Its own window, name and an icon of its kind, opening on it. No notifications, nothing on the computer, nothing in the background, as no service worker is used: opened while OpenRender is stopped, the browser shows its own page that it can't be reached. Claude's can ask for access to the computer |
+| Install as an app | 🟡 on your own machine, any render: Details in the ... menu installs it in Chrome and Edge and says how in Safari and on a phone. Its own window, name and icon, opening on it. Notices when your agent is done, once you turn them on (Details, in a browser's tab too, hosted as well); nothing on the computer, nothing in the background, as no service worker is used: opened while OpenRender is stopped, the browser shows its own page that it can't be reached. Claude's can ask for access to the computer |
 | Embed code and a public link | ⬜ a local app |
 
 ## Motion
