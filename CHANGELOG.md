@@ -13,6 +13,8 @@
 - Hosted render pages name their picture for a link, for you signed in; somebody signed out still gets nothing of a render.
 - A newer OpenRender already on your computer is said in one line on the home page and with the agent's first answer: the plugin's copy Claude Code refreshed ("claude plugin update openrender@openrender, then a new session") or a clone's last fetch ("git pull"). Nothing is asked of any server.
 
+- Code: a web page's style.css and app.js are the ones made with it in the same agent session, one linked to it (create_code with page), or ones a person keeps with it in a folder. Two pages from two jobs never take each other's file of the same name, and an old page never takes one made since.
+
 ## 0.17.0, 25 December 2026
 
 - Two new kinds of render. Code: a web page, a React component, an SVG, a Mermaid diagram or a code file, with Preview and Code side by side. Animations: short pieces made from code, up to 5 minutes, exported to MP4, GIF and PNG in your own browser.
