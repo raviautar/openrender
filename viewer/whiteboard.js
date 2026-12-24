@@ -686,6 +686,7 @@ const api = {
   toScreen(x, y) { return { x: x * S.z + S.tx, y: y * S.z + S.ty }; },
   setView, zoomAt, zoomTo, fit, render, preview, pageOf, go,
   commit: (ops, opts) => sync.commit(ops, opts), undo: () => sync.undo(), redo: () => sync.redo(), dropLastUndo: (ops) => sync.dropLastUndo(ops),
+  lastStep: () => S.undo.at(-1) || null,      // the step an Undo now takes back
   idsOnPage: () => idsOnPage(), itemBox: (id) => itemBox(id), routeOf: (id) => S.routes.get(id) || null,
   el: (id) => S.els.get(id)?.el || null, assetUrl, pageInfo,
   // A mention, a link or a card opens its page.

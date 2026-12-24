@@ -1041,7 +1041,7 @@ export function initEdit(D) {
   stage.addEventListener("dblclick", (e) => {
     // On a board's name: rename it. (The press on a name holds the pointer for a move, so the double-click comes here,
     // not to the name.)
-    const under = document.elementFromPoint(e.clientX, e.clientY), name = under?.closest?.(".board-label");
+    const under = document.elementFromPoint?.(e.clientX, e.clientY), name = under?.closest?.(".board-label");
     if (name && !e.target.closest(".board-label")) { if (!under.closest("button, input") && E.tool === "select") rename(name.dataset.file); return; }
     if (e.target.closest("#float-bar, .handle, .board-label, .note-edit")) return;
     if (E.tool !== "select") return;

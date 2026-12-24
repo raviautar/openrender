@@ -544,7 +544,8 @@ export function createSide(X) {
   });
   // The box typed in is never emptied by the answer of the post before it: what was typed while the
   // comment or reply was on its way waits in the reply box, with the caret.
-  let sending = false;
+  // (One at a time for each comment and each cell: a Return in another comment meanwhile still sends.)
+  const sending = new Set();
   function keepIn(rest, typing) {
     const box = card.querySelector(".mc-reply textarea");
     if (!box || !(rest || typing)) return;
@@ -556,10 +557,14 @@ export function createSide(X) {
     // the server has to have the rows we put in or moved before it hears of a cell among them
     await X.settled();
     if (!cardFor?.new) return;
-    const { sid, a, to } = cardFor.new;
+    const was = cardFor, { sid, a, to } = was.new, key = cellKey(sid, a + (to ? `:${to}` : ""));
     const t = await threads.create({ text, anchor: { sheet: sid, cell: a, ...(to ? { to } : {}) }, page: sid });
-    drafts.delete(cellKey(sid, a + (to ? `:${to}` : "")));
-    const box = card.querySelector(".mc-compose textarea"), typing = !!box && document.activeElement === box, rest = leftOver(box?.value ?? "", text);
+    // The card closed, or opened on another cell, meanwhile: what was typed after the words sent waits as this
+    // comment's reply, and the card stays where the person is now (their words there stay theirs).
+    const here = cardFor === was && !card.hidden;
+    const box = card.querySelector(".mc-compose textarea"), typing = here && !!box && document.activeElement === box, rest = leftOver((here ? box?.value : drafts.get(key)) ?? "", text);
+    drafts.delete(key);
+    if (!here) { if (rest) drafts.set(t.id, rest); rebuildMarks(); return; }
     cardFor = { thread: t.id };
     rebuildMarks(); renderCard();
     keepIn(rest, typing);
@@ -572,22 +577,24 @@ export function createSide(X) {
       if (k === "cancel") { drafts.delete(draftKey()); closeCard(); X.focusSink(); return; }
       if (k === "close") { closeCard(); X.focusSink(); return; }
       if (k === "post") {
-        const text = card.querySelector("textarea").value.trim();
-        if (!text || sending) return;
-        sending = true;
-        try { await postNew(text); } finally { sending = false; }
+        const text = card.querySelector("textarea").value.trim(), key = draftKey();
+        if (!text || sending.has(key)) return;
+        sending.add(key);
+        try { await postNew(text); } finally { sending.delete(key); }
         return;
       }
       const t = threads.thread(cardFor.thread);
       if (k === "reply") {
         const text = card.querySelector(".mc-reply textarea").value.trim();
-        if (!text || sending) return;
-        sending = true;
-        try { await threads.reply(t.id, text); } finally { sending = false; }
+        if (!text || sending.has(t.id)) return;
+        sending.add(t.id);
+        try { await threads.reply(t.id, text); } finally { sending.delete(t.id); }
+        // The card closed, or on another comment, meanwhile: what was typed after the words sent stays this one's draft.
+        const here = cardFor?.thread === t.id && !card.hidden;
+        const box = card.querySelector(".mc-reply textarea"), typing = here && !!box && document.activeElement === box, rest = leftOver((here ? box?.value : drafts.get(t.id)) ?? "", text);
         drafts.delete(t.id);
-        const box = card.querySelector(".mc-reply textarea"), typing = !!box && document.activeElement === box, rest = leftOver(box?.value ?? "", text);
-        renderCard();
-        keepIn(rest, typing);
+        if (!here) { if (rest) drafts.set(t.id, rest); }
+        else { renderCard(); keepIn(rest, typing); }
       }
       if (k === "resolve") { await threads.resolve(t.id, true); closeCard(); toast("Comment resolved", { action: { label: "Undo", onClick: () => threads.resolve(t.id, false) } }); }
       if (k === "more") openMenu(b, [

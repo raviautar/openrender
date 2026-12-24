@@ -60,3 +60,34 @@ test("a comment and a reply on their way: words typed meanwhile stay in the repl
   reply = p.q(".sx-card .mc-reply textarea");
   assert.equal(reply.value, "too", "the words after it stay, the sent ones go");
 });
+
+test("a comment or reply on its way while the card closes or opens on another part: what was typed after it waits as its reply, and Return in another comment still sends", async () => {
+  const a = await api("POST", "/api/artifacts", { type: "data", title: "Page" });
+  await api("POST", `/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: '<h1 id="p">Runs</h1>\n<p id="q">April 1,320</p>\n' } }], as: "agent", name: "Writer" });
+  const p = await openPage({ a });
+  const on = (elId) => p.fire("message", { source: p.st.frame.el.contentWindow, data: { oa: "dash", t: "bar", action: "comment", info: { elId, kind: "element" } } });
+  const box = () => p.q(".sx-card textarea"), esc = () => box().dispatchEvent({ type: "keydown", key: "Escape", bubbles: true, stopPropagation() {}, preventDefault() {} });
+  const list = {}, made = [], replies = [], held = [];
+  const later = (v) => new Promise((ok) => held.push(() => ok(v())));
+  p.threads.thread = (id) => list[id] || null;
+  p.threads.create = (b) => { made.push(b.text); return later(() => (list["t" + made.length] = { id: "t" + made.length, anchor: b.anchor, messages: [{ text: b.text, author: { name: "You" } }] })); };
+  p.threads.reply = (id, text) => { replies.push(text); return later(() => { list[id].messages.push({ text, author: { name: "You" } }); return list[id]; }); };
+  const answer = async () => { held.shift()(); await sleep(20); };
+
+  on("p"); p.input(box(), "Why runs?"); p.q('.sx-card [data-k="post"]').click(); await sleep(5);
+  p.input(box(), "Why runs? And walks"); esc();
+  on("q"); p.input(box(), "About April");
+  await answer();
+  assert.equal(p.q(".sx-card .mc-reply textarea"), null, "the card stays on the new comment being written");
+  assert.equal(box().value, "About April");
+  esc();
+  p.fire("message", { source: p.st.frame.el.contentWindow, data: { oa: "dash", t: "openthread", id: "t1" } });
+  assert.equal(box().value, "And walks", "what was typed after it waits as its reply");
+
+  p.input(box(), "First reply"); p.q('.sx-card [data-k="reply"]').click(); await sleep(5);
+  esc();
+  on("q"); p.q('.sx-card [data-k="post"]').click(); await sleep(5);
+  while (held.length) await answer();
+  assert.deepEqual(made, ["Why runs?", "About April"], "Return in another comment sends while a reply is on its way");
+  assert.deepEqual(replies, ["First reply"]);
+});
