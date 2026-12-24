@@ -1323,19 +1323,34 @@
     else post({ t: "bar", action: a, ...key, info });
   });
 
-  document.addEventListener("click", (e) => {
-    if (!started) return;
-    if (e.target.closest && e.target.closest(".oa-ui")) return;
+  // what a click or a tap on the page picks: true when it did
+  function pickAt(e) {
+    if (!started) return false;
+    if (e.target.closest && e.target.closest(".oa-ui")) return false;
     if (mode === "pencil") {
       const ed = e.target.closest && e.target.closest(".oa-edit");
-      if (ed) { if (!sel || sel.el !== ed) select(ed); return; }
-      const t = pickTarget(e.target);
-      select(t);
-      return;
+      if (ed) { if (!sel || sel.el !== ed) select(ed); return true; }
+      select(pickTarget(e.target));
+      return true;
     }
-    if (e.target.closest && e.target.closest("input, select, textarea, button, a[href], label, summary, [contenteditable='true']")) return;
-    const t = pickTarget(e.target);
-    select(t);
+    if (e.target.closest && e.target.closest("input, select, textarea, button, a[href], label, summary, [contenteditable='true']")) return false;
+    select(pickTarget(e.target));
+    return true;
+  }
+  // A tap on a phone: Safari on an iPhone sends no click for a tap on what isn't made to be clicked (a figure, a heading,
+  // a chart, a cell), so a short touch that didn't move picks by itself, and the click that may come after is let go.
+  let touch = null, tapped = 0;
+  const touchy = (e) => e.pointerType === "touch" || e.pointerType === "pen";
+  document.addEventListener("pointerdown", (e) => { touch = touchy(e) && e.isPrimary !== false ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; }, true);
+  document.addEventListener("pointercancel", () => { touch = null; }, true);
+  document.addEventListener("pointerup", (e) => {
+    const d = touch; touch = null;
+    if (!d || !touchy(e) || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10 || Date.now() - d.t > 700) return;
+    if (pickAt(e)) tapped = Date.now();
+  }, true);
+  document.addEventListener("click", (e) => {
+    if (tapped && Date.now() - tapped < 1000) { tapped = 0; return; }
+    pickAt(e);
   }, true);
   window.addEventListener("scroll", () => placeSel(), { passive: true });
   window.addEventListener("resize", () => { placeSel(); rerunAll(); });
