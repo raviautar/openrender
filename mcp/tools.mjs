@@ -686,11 +686,11 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       // the hosted site: a picture or font sent to the address import_file gave (mcp/upload.mjs)
       const up = platform === "hosted" && upload != null ? await takeUpload(client, upload, ToolError) : null;
       if (up && (content != null || local != null)) throw new ToolError("upload goes alone: the file is what was sent to it");
-      if (!up && local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
+      if (!up && local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: its path on this computer");
       if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (MOTION_PATH.test(path) && (await getArtifact(aid)).type === "motion") throw new ToolError("Nothing was written: an animation is changed with edit_motion, or written whole with write_motion, which keep the user's edits. write_file puts its pictures, sounds and fonts in assets/");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", kind: "file", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       const theme = THEME_CSS.test(path) && (await getArtifact(aid)).type === "slides", old = theme ? await readBytes(aid, path) : null;
