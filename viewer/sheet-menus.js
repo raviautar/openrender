@@ -147,7 +147,10 @@ export function createMenus(X) {
   const curStyle = () => curCell()?.s || {};
   async function fmtRanges(patch) {
     if (!(await X.guard())) return;
-    apply(shownSel().map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })));
+    const gs = shownSel();
+    // a format that shows more (a long date, money with cents) widens columns nobody sized, in the same step, as for
+    // an agent's cells: it isn't drawn small or cut
+    apply([...gs.map((g) => ({ op: "cells.format", range: rangeText(g), ...patch })), ...("fmt" in patch && gs.length ? [{ op: "cols.fit", sheet: G.sid, ranges: gs.map((g) => rangeText(X.clip(g))) }] : [])]);
   }
   // What is selected, without the rows a filter hides: those are left as they are.
   const shownSel = () => X.selRanges().flatMap((g) => X.shownRuns(clipFormat(g)));
@@ -184,6 +187,17 @@ export function createMenus(X) {
   const B = (a, ic, tip, { caret = false, wide = false, text = null, pressed = null } = {}) =>
     `<button type="button" class="icon-btn${caret || text ? " wide" : ""}" data-a="${a}" aria-label="${esc(tip)}" data-tip="${esc(tip)}" data-tip-pos="top"${pressed != null ? ` aria-pressed="${pressed}"` : ""}>${text != null ? `<span class="tx">${esc(text)}</span>` : (SI[ic] ? si(ic) : icon(ic, 16))}${caret ? icon("down", 11) : ""}</button>`;
   let dockKind = "";
+  // A range whose cells are numbers more than anything else (whole columns of amounts under their names): the bar's
+  // money and percent buttons, as for one number. Up to 2,000 cells of what the tab uses are looked at.
+  function mostlyNumbers(g) {
+    const b = G.engine.bounds(G.sid), r2 = Math.min(g.r2, b.rows - 1), c2 = Math.min(g.c2, b.cols - 1);
+    let nums = 0, other = 0, seen = 0;
+    for (let r = g.r1; r <= r2 && seen < 2000; r++) for (let c = g.c1; c <= c2 && seen < 2000; c++, seen++) {
+      const v = G.engine.value(G.sid, r, c);
+      if (typeof v === "number") nums++; else if (v != null && v !== "") other++;
+    }
+    return nums > other;
+  }
   const dockRoom = () => innerWidth - (innerWidth > 640 && document.body.classList.contains("sx-panel-open") || innerWidth > 640 && document.body.classList.contains("chat-open") ? 360 : 0);
   function updateDock() {
     if (G.viewing || X.A.readOnly) { dock.hidden = true; return; }
@@ -191,7 +205,7 @@ export function createMenus(X) {
     const g = sel();
     const many = G.sel.ranges.length > 1 || g.r1 !== g.r2 || g.c1 !== g.c2;
     const v = G.engine.value(G.sid, G.sel.r, G.sel.c);
-    const kind = typeof v === "number" && !curCell()?.type ? "number" : many ? "range" : "cell";
+    const kind = typeof v === "number" && !curCell()?.type || many && mostlyNumbers(g) ? "number" : many ? "range" : "cell";
     const st = curStyle();
     const align = st.al === "center" ? "alignCenter" : st.al === "right" ? "alignRight" : "alignLeft";
     // A narrow window (a phone), or the room left beside an open panel (an iPad upright), keeps the bar on screen:

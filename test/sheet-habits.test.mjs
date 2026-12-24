@@ -2,7 +2,7 @@
 // cost and signup list from an empty sheet. Made-up words.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { openSheet, sleep, until, key, fire, $ } from "./sheet-page.mjs";
+import { openSheet, sleep, until, key, fire, click, $ } from "./sheet-page.mjs";
 import { HW, HH } from "../viewer/sheet-grid.js";
 import { hooks } from "../viewer/sheet.js";
 
@@ -62,5 +62,19 @@ test("a double-click on the fill handle fills down as far as the column beside i
     // one Undo takes the fill back
     X().undo();
     await until(async () => (await p.cells()).C2 == null);
+  } finally { await p.stop(); }
+});
+
+test("money or a long date put on a column by hand widens it, in the same step, instead of drawing the numbers small", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "E1", values: [["Per night"], [123456789.5], [45]] }]);
+  try {
+    go("E1:E3");
+    assert.equal(X().G.sheet().cols?.E?.w, undefined);
+    click($('.sx-dock [data-a="dollar"]'));
+    await until(() => X().G.sheet().cols?.E?.w > 92);
+    assert.equal(X().G.model.sheets.s1.cells.E2.fmt, "$#,##0.00");
+    X().undo();
+    assert.equal(X().G.sheet().cols?.E?.w, undefined, "one Undo: the width and the format");
+    assert.equal(X().G.model.sheets.s1.cells.E2.fmt, undefined);
   } finally { await p.stop(); }
 });
