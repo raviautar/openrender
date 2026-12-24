@@ -983,10 +983,43 @@ export async function startDash(A, ctx = {}) {
     if (!r) return;
     await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], on ? "Across the whole width" : "Beside the others again");
   }
+  // A card before the one ahead of it, or after the one behind it: its whole <section> and its neighbour's change places
+  // in the page (only a neighbour right beside it, in the same row of cards).
+  function sectionEnd(text, start) {
+    const re = /<section\b|<\/section>/g; let depth = 0, m;
+    re.lastIndex = start;
+    while ((m = re.exec(text))) { if (m[0] === "</section>") { if (--depth === 0) return re.lastIndex; } else depth++; }
+    return -1;
+  }
+  function cardPlaces(text, id) {
+    const c = cardTag(text, id), end = c ? sectionEnd(text, c.at) : -1;
+    if (end < 0) return null;
+    const gap = /^\s*/.exec(text.slice(end))[0].length, next = text.startsWith("<section", end + gap) ? end + gap : -1;
+    const ws = /\s*$/.exec(text.slice(0, c.at))[0].length, prevEnd = text.slice(0, c.at - ws).endsWith("</section>") ? c.at - ws : -1;
+    let prev = -1;
+    if (prevEnd >= 0) {
+      const marks = [...text.slice(0, prevEnd).matchAll(/<section\b|<\/section>/g)];
+      for (let i = marks.length - 1, depth = 0; i >= 0; i--) { if (marks[i][0] === "</section>") depth++; else if (--depth === 0) { prev = marks[i].index; break; } }
+    }
+    return { at: c.at, end, prev: prev >= 0 ? [prev, prevEnd] : null, next: next >= 0 ? [next, sectionEnd(text, next)] : null };
+  }
+  async function moveCard(id, later) {
+    const now = S.docs.files?.["index.html"] || "", p = cardPlaces(now, id), o = p && (later ? p.next : p.prev);
+    if (!o || o[1] < 0) return;
+    const me = now.slice(p.at, p.end), it = now.slice(o[0], o[1]);
+    const text = later ? now.slice(0, p.at) + it + now.slice(p.end, o[0]) + me + now.slice(o[1]) : now.slice(0, o[0]) + me + now.slice(o[1], p.at) + it + now.slice(p.end);
+    const r = await swapPage(text, S.docs.bases?.[PAGE], "move");
+    if (!r) return;
+    await showPage(text, [...S.undo, { before: now, base: r.bases?.[PAGE] }], [], later ? "Moved later" : "Moved earlier");
+  }
   function partMenu(info, f) {
-    const kinds = kindItems(info, f), card = kinds ? cardTag(S.docs.files?.["index.html"] || "", info.elId) : null;
+    const kinds = kindItems(info, f), text = S.docs.files?.["index.html"] || "", card = cardTag(text, info.elId), places = card ? cardPlaces(text, info.elId) : null;
+    const can = !A.readOnly && !bare && f === live() && !S.draftFrame;
     openMenu(null, [
-      ...(kinds ? [{ label: "Show as", icon: "chart", items: kinds }, ...(card ? [{ label: "Full width", checked: card.wide, disabled: kinds[0].disabled, onSelect: () => setWide(info.elId, !card.wide) }] : []), "-"] : []),
+      ...(kinds ? [{ label: "Show as", icon: "chart", items: kinds }] : []),
+      ...(card ? [{ label: "Full width", checked: card.wide, disabled: !can, onSelect: () => setWide(info.elId, !card.wide) },
+        { label: "Move earlier", disabled: !can || !places?.prev, onSelect: () => moveCard(info.elId, false) }, { label: "Move later", disabled: !can || !places?.next, onSelect: () => moveCard(info.elId, true) }] : []),
+      ...(kinds || card ? ["-"] : []),
       ...(info.source && !bare ? [{ label: "Source", icon: "data", onSelect: () => showSource(info) }] : []),
       { label: "Comment", icon: "comment", onSelect: () => newComment(info) },
       { label: "Ask agent", icon: "sparkle", onSelect: () => ctx.chat?.()?.open(aboutText(info)) },

@@ -48,3 +48,35 @@ test("a dashboard's chart: Show as Line by hand, one Undo; right-click opens the
     await J.server(wide, (w) => !w, "⌘Z puts it back beside the others");
   });
 });
+
+// Two charts side by side: the second one moved before the first from its right-click menu (its whole card changes
+// places in the page), one Undo; the first has no Move earlier.
+test("a dashboard's card moves earlier by hand, one Undo", { skip, timeout: 120000 }, async () => {
+  await journey(async (J) => {
+    const made = await J.reimport("buns.csv", Buffer.from("Bun,Count\nCurrant,4\nCinnamon,6\nPlain,3\n"), "Sweet buns");
+    const a = await J.call(`/api/artifacts/${made.body.id}/turn-into`, { to: "data" });
+    const dash = await J.call(`/api/artifacts/${a.id}/dash`), was = dash.files["index.html"];
+    const card = /<section class="card" id="chart1"[\s\S]*?<\/section>/.exec(was)[0], line = /dash\.draw\("chart1"[^\n]*/.exec(was)[0];
+    const two = was.replace(card, `${card}\n${card.replace(/chart1/g, "chart2").replace("Count by Bun", "Buns in columns")}`).replace(line, `${line}\n${line.replace("chart1", "chart2").replace('"bars"', '"columns"')}`);
+    await J.call(`/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: two }, base: dash.bases["files/index.html"] }] });
+    const order = async () => [...((await J.call(`/api/artifacts/${a.id}/dash`)).files["index.html"]).matchAll(/<section class="card" id="(chart\d)"/g)].map((m) => m[1]).join(",");
+    assert.equal(await order(), "chart1,chart2");
+    await J.open(`/a/${a.id}`);
+    await J.until(`!!document.querySelector(".dx-frame")`, "the dashboard is drawn");
+    await J.server(async () => (await J.frameTexts()).map((f) => f.text).join(" "), (t) => t.includes("Buns in columns"), "both charts show");
+    const onPage = async (js) => { const f = await J.run(`(() => { const r = document.querySelector(".dx-frame").getBoundingClientRect(); return [r.left, r.top]; })()`), x = await J.frameSpot(js); assert.ok(x, js); return [f[0] + x[0], f[1] + x[1]]; };
+    const row = (label) => `[...document.querySelectorAll(".menu [role^=menuitem]")].find((b) => (b.querySelector(".label")?.firstChild?.textContent || b.textContent).trim() === ${JSON.stringify(label)})`;
+
+    await J.clickAt(await onPage(`document.querySelector('[data-draw="chart1"]')`), { button: "right" });
+    await J.until(`!!(${row("Move earlier")})`, "the menu");
+    assert.equal(await J.run(`${row("Move earlier")}.getAttribute("aria-disabled") === "true" || ${row("Move earlier")}.disabled`), true, "the first card has nothing before it");
+    await J.key("Escape");
+    await J.clickAt(await onPage(`document.querySelector('[data-draw="chart2"]')`), { button: "right" });
+    await J.click(row("Move earlier"), "Move earlier on the second chart");
+    await J.server(order, (o) => o === "chart2,chart1", "the second card is first now, on the server");
+    await J.toast(/Moved earlier/, "a line says so");
+    await J.wait(800);
+    await J.key("meta+z");
+    await J.server(order, (o) => o === "chart1,chart2", "⌘Z puts it back");
+  });
+});
