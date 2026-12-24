@@ -354,6 +354,56 @@ export function initBoardEdit(D) {
     });
   }
 
+  // A finger held still a moment on an item (a section, a sticky) lifts it: a drag then moves it with its group, as a
+  // drag does once it is selected. One that moves sooner pans, a lift before then is a tap, and one held on without
+  // moving opens the menu, a little later than elsewhere so the drag can start first (as on a design, edit.js).
+  const LIFT_MS = 300, LIFT_MENU_MS = 900;
+  function touchLift(e, w, ids, tap) {
+    if (D.readOnly || ids.every(isLocked)) { touchPan(e, tap); return; }
+    const sx = e.clientX, sy = e.clientY, target = e.target;
+    let a = null, lifted = false, timer = 0, menuAt = 0, up = [];      // up: the items shown lifted
+    // Lifted, the phone's own long-press menu waits until the finger lifts (also once it moves).
+    const hold = (ev) => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+    const unhold = (ev) => {
+      if (ev && ev.pointerId !== e.pointerId) return;
+      window.removeEventListener("contextmenu", hold, true);
+      for (const t of ["pointerup", "pointercancel"]) window.removeEventListener(t, unhold, true);
+    };
+    const drop = () => { clearTimeout(timer); clearTimeout(menuAt); for (const el of up) el.classList.remove("lifting"); up = []; };
+    const act = {
+      move(ev) {
+        const far = Math.hypot(ev.clientX - sx, ev.clientY - sy);
+        if (far < 8) return;
+        if (lifted) { drop(); startMove(e, w, ids, true); E.act.move(ev); return; }
+        if (!a) { clearTimeout(timer); a = panner.act(e, false); }
+        a.move(ev);
+      },
+      up(ev) { drop(); if (a) a.up(ev); else tap?.(); },
+      cancel() { drop(); a?.cancel(); },
+    };
+    begin(e, act);
+    timer = setTimeout(() => {
+      if (E.act !== act || a) return;
+      lifted = true;
+      if (!ids.every((k) => E.sel.has(k))) setSel(ids);
+      up = ids.map((k) => S.els.get(k)?.el).filter(Boolean);
+      for (const el of up) el.classList.add("lifting");
+      navigator.vibrate?.(8);
+      window.addEventListener("contextmenu", hold, true);
+      for (const t of ["pointerup", "pointercancel"]) window.addEventListener(t, unhold, true);
+      menuAt = setTimeout(() => {
+        if (E.act !== act) return;
+        drop();
+        unhold();
+        E.act = null;
+        try { stage.releasePointerCapture(e.pointerId); } catch {}
+        const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, view: window, button: 2, clientX: sx, clientY: sy });
+        ev.held = true;
+        (target.isConnected ? target : stage).dispatchEvent(ev);
+      }, LIFT_MENU_MS - LIFT_MS);
+    }, LIFT_MS);
+  }
+
   function selectDown(e, w) {
     const hit = hitTest(w);
     // A mention, a link to a page or a page card: a click (no drag) opens the page.
@@ -370,7 +420,8 @@ export function initBoardEdit(D) {
       if (!hit) { touchPan(e, () => { if (E.sel.size) setSel([]); }); return; }
       const ids = groupOf(hit);
       if (E.sel.has(hit) && !D.readOnly) { startMove(e, w, ids, true, ref); return; }
-      touchPan(e, () => { if (ref) { setSel([]); D.openPage(ref); } else setSel(ids); });
+      const tap = () => { if (ref) { setSel([]); D.openPage(ref); } else setSel(ids); };
+      if (ref) touchPan(e, tap); else touchLift(e, w, ids, tap);
       return;
     }
     if (hit) {

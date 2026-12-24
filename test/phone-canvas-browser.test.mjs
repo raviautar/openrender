@@ -123,3 +123,34 @@ test("a phone: an artboard moves by holding its name, then dragging; a swipe pan
     assert.deepEqual([still.x, still.y], [at.x, at.y], "and it didn't move");
   });
 });
+
+test("a phone: a whiteboard's section moves by holding its title, then dragging; a quick drag pans", { skip, timeout: 180000 }, async () => {
+  await phone(test, async ({ s, b, S, run, touch, drag, rect, wait, call }) => {
+    const wb = await call("/api/artifacts", { type: "whiteboard", title: "Phone sections" });
+    await call(`/api/artifacts/${wb.id}/board/ops`, { ops: [
+      { op: "item.add", id: "s", item: { kind: "section", x: 0, y: 0, w: 300, h: 300, title: "Now" } },
+      { op: "item.add", id: "n", item: { kind: "sticky", x: 60, y: 80, w: 160, h: 160, text: "Hot showers", fill: "yellow", parent: "s" } },
+    ] });
+    const at = async (id) => { const it = (await call(`/api/artifacts/${wb.id}/board`)).board.items[id]; return [it.x, it.y]; };
+    await b.load(S, `${s.url}${wb.url}`, { settle: 1200 });
+    await run(`window.openRender.centerOn(150, 150, 1)`);
+    await wait(400);
+    const title = async () => { const t = await rect(".wb-section .wb-sec-title"); return [t.l + 20, t.t + t.h / 2]; };
+    let t = await title();
+    await drag(t, [t[0] + 60, t[1] + 40]);
+    await wait(400);
+    assert.deepEqual(await at("s"), [0, 0], "a quick drag on the title pans, it moves nothing");
+    t = await title();
+    await touch("touchStart", [t]);
+    await wait(420);
+    assert.equal(await run(`document.querySelector(".wb-section").classList.contains("lifting")`), true, "held, the section lifts");
+    for (let i = 1; i <= 8; i++) { await touch("touchMove", [[t[0] + i * 10, t[1] + i * 5]]); await wait(16); }
+    await touch("touchEnd", []);
+    let s1 = null, n1 = null;
+    for (let i = 0; i < 40; i++) { s1 = await at("s"); if (s1[0] !== 0) break; await wait(100); }
+    n1 = await at("n");
+    assert.ok(Math.abs(s1[0] - 80) <= 4 && Math.abs(s1[1] - 40) <= 4, `the section moved by the drag (${s1})`);
+    assert.ok(Math.abs(n1[0] - 140) <= 4 && Math.abs(n1[1] - 120) <= 4, `with the sticky in it (${n1})`);
+    assert.equal(await run(`!!document.querySelector(".lifting")`), false, "and is put down");
+  });
+});
