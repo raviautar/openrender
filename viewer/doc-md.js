@@ -1404,6 +1404,7 @@ function parseLines(lines, from, to, base, top) {
         ...(lenient ? { codePipes: true } : {}),
       };
       // (a total row is added up again on every read: what an agent or another app wrote under it follows its cells)
+      if (tb.total && totalLast(tb)) tb.dirty = true;
       if (tb.total && sumRow(tb)) tb.dirty = true;
       block(tb, z);
       continue;
@@ -2096,6 +2097,17 @@ export function sumCols(b) {
     const ts = body.map((r) => plainRuns(r[c] || []).trim()).filter(Boolean);
     return ts.length > 0 && ts.every((t) => amountOf(t));
   });
+}
+// Rows an agent or another app wrote under the total row (it knows it by its label, Total) are rows of the table: the
+// total row goes last again, so their amounts are kept and added up, not written over with the sum.
+export const TOTAL_LABEL = /^(total|totals|sum|grand total|totaal|summe|gesamt)\b/i;
+function totalLast(b) {
+  const first = b.header === false ? 0 : 1, n = b.rows.length;
+  let t = -1;
+  for (let r = n - 1; r >= first; r--) if (TOTAL_LABEL.test(plainRuns(b.rows[r][0] || []).trim())) { t = r; break; }
+  if (t < 0 || t === n - 1) return false;
+  b.rows.push(...b.rows.splice(t, 1));
+  return true;
 }
 export function sumRow(b) {
   if (!b?.total || b.rows.length < 2) return false;

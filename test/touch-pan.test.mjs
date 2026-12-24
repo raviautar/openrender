@@ -309,23 +309,29 @@ test("whiteboard, mouse: a drag on a sticky still moves it at once", () => {
 
 // ---------- the first view of a design on a phone (design.js)
 
-// firstBoard() and openView() are private to design.js, which starts a whole viewer when imported; they read only
-// S, stage, EXPORTING, fit, setView and matchMedia, so they are lifted out of the source and run against stand-ins.
+// firstBoard() and openView() are private to design.js, which starts a whole viewer when imported; they read S, stage,
+// EXPORTING, fit, setView, matchMedia, and for a wide page its bounds (fitted, firstRow, viewOn), so they are lifted
+// out of the source and run against stand-ins.
+const { zoomFor } = await import("../viewer/view.js");
 function phoneView({ boards, vw = 390, vh = 844, exporting = false, coarse = true }) {
   const src = fs.readFileSync(new URL("../viewer/design.js", import.meta.url), "utf8");
   const from = src.indexOf("const NARROW"), to = src.indexOf("\nfunction fit()");
   assert.ok(from > 0 && to > from, "design.js has firstBoard and openView before fit");
+  const fn = (name) => { const i = src.indexOf(`\nfunction ${name}(`), j = src.indexOf("\n}\n", i); assert.ok(i > 0 && j > i, name); return src.slice(i, j + 3); };
   const calls = { fit: 0, view: null };
-  const S = { boardsOnPage: boards.map(([file, x, y, w, h]) => ({ file, b: { x, y, w, h } })) };
-  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", "MIN_Z", src.slice(from, to) + "\nreturn { firstBoard, openView };");
-  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }), 0.01);
+  const S = { pageId: "p1", openAt: null, notes: new Map(), boardsOnPage: boards.map(([file, x, y, w, h]) => ({ file, b: { x, y, w, h } })) };
+  const bounds = () => { const l = S.boardsOnPage.map((it) => it.b); return { x0: Math.min(...l.map((b) => b.x)), y0: Math.min(...l.map((b) => b.y)), x1: Math.max(...l.map((b) => b.x + b.w)), y1: Math.max(...l.map((b) => b.y + b.h)) }; };
+  const make = new Function("S", "stage", "EXPORTING", "fit", "setView", "matchMedia", "MIN_Z", "pageBounds", "$", "EXPORT_H", "EXPORT_W", "zoomFor",
+    src.slice(from, to) + fn("viewOn") + fn("firstRow") + "\nreturn { firstBoard, openView };");
+  const api = make(S, { clientWidth: vw, clientHeight: vh }, exporting, () => { calls.fit++; }, (z, tx, ty) => { calls.view = { z, tx, ty }; }, (q) => ({ matches: /pointer: coarse/.test(q) ? coarse : false }), 0.01,
+    bounds, () => null, 0, 0, zoomFor);
   return { ...api, calls };
 }
-// Ravani Mobile's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.
-const RAVANI = [["home.dc.html", -536, 42, 390, 844], ["main.dc.html", 859, 42, 6334, 6400], ["piece.dc.html", -2937, 1332, 1800, 1374]];
+// A phone app's first page: a phone-sized Home beside a very tall Main, and a Piece further down on the left.
+const TALL_ROW = [["home.dc.html", -536, 42, 390, 844], ["main.dc.html", 859, 42, 6334, 6400], ["piece.dc.html", -2937, 1332, 1800, 1374]];
 
 test("design on a phone: the first board is the top row's leftmost, though a very tall board sits beside it", () => {
-  const { firstBoard } = phoneView({ boards: RAVANI });
+  const { firstBoard } = phoneView({ boards: TALL_ROW });
   assert.equal(firstBoard().file, "home.dc.html", "not Piece, which is further left but a row down");
   // A board that starts a little lower but beside the top one is in the top row.
   assert.equal(phoneView({ boards: [["b.dc.html", 0, 0, 400, 800], ["a.dc.html", -500, 100, 400, 800]] }).firstBoard().file, "a.dc.html");
@@ -335,7 +341,7 @@ test("design on a phone: the first board is the top row's leftmost, though a ver
 });
 
 test("design on a phone: it opens on that board, fitted to the screen with a margin, with its name in view", () => {
-  const { openView, calls } = phoneView({ boards: RAVANI });
+  const { openView, calls } = phoneView({ boards: TALL_ROW });
   openView();
   assert.equal(calls.fit, 0);
   const { z, tx, ty } = calls.view;
@@ -347,11 +353,27 @@ test("design on a phone: it opens on that board, fitted to the screen with a mar
   assert.ok(Math.abs(42 * z + ty - 56) < 1e-9);
 });
 
-test("design on a wide screen, a short one, a narrow desktop window or an export: it fits the whole page as before", () => {
-  for (const o of [{ vw: 1280, vh: 800 }, { vw: 390, vh: 200 }, { exporting: true }, { vw: 600, vh: 900, coarse: false }]) {
-    const { openView, calls } = phoneView({ boards: RAVANI, ...o });
-    openView();
-    assert.equal(calls.fit, 1, JSON.stringify(o));
-    assert.equal(calls.view, null);
+test("design on a wide screen, a short one or a narrow desktop window: the whole page when it reads at that size, else its first row; an export always the whole page", () => {
+  const TWO = [["a.dc.html", 0, 0, 390, 844], ["b.dc.html", 470, 0, 390, 844]];
+  for (const o of [{ vw: 1280, vh: 800 }, { vw: 600, vh: 900, coarse: false }]) {
+    const fits = phoneView({ boards: TWO, ...o });
+    fits.openView();
+    assert.deepEqual([fits.calls.fit, fits.calls.view], [1, null], `two phones fit: ${JSON.stringify(o)}`);
   }
+  // A window 200 px high would show even two phones under 20%: their row, at a size their names read.
+  const low = phoneView({ boards: TWO, vw: 390, vh: 200 });
+  low.openView();
+  assert.equal(low.calls.fit, 0);
+  assert.ok(low.calls.view.z >= 140 / 390 - 1e-9, `${low.calls.view.z}`);
+  // That page is 10,000 px wide: whole it would be a few per cent, so it opens on its top row (Home and Main),
+  // Home's left edge in view.
+  const wide = phoneView({ boards: TALL_ROW, vw: 1280, vh: 800 });
+  wide.openView();
+  assert.equal(wide.calls.fit, 0);
+  const { z, tx } = wide.calls.view;
+  assert.ok(z >= 140 / 390 - 1e-9 || z > 0.2, `at a size the names read: ${z}`);
+  assert.ok(-536 * z + tx >= 0 && -536 * z + tx < 1280, "Home's left edge on screen");
+  const out = phoneView({ boards: TALL_ROW, exporting: true });
+  out.openView();
+  assert.deepEqual([out.calls.fit, out.calls.view], [1, null], "an export fits the whole page");
 });

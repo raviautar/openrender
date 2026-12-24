@@ -10,7 +10,7 @@
 // flags them; revert leaves the words that are there now.
 
 import { isArt, readArt, writeArt } from "./doc-art.js";
-import { serializeInline, blockKey, plainOf, plainRuns, normRuns, runMarks, ATOM, TEXT_TYPES } from "./doc-md.js";
+import { serializeInline, blockKey, plainOf, plainRuns, normRuns, runMarks, ATOM, TEXT_TYPES, sumCols, sumRow } from "./doc-md.js";
 
 const isText = (b) => !!b && TEXT_TYPES.includes(b.type);
 const isWords = (b) => isText(b) || b?.type === "code";          // a block that is a run of words
@@ -606,12 +606,17 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   const R = mergeLine(C.rows.length, rc, rp, P.rows.length, (a, j) => [...cc].some(([ca, cj]) => changed(a, ca, j, cj)) || addedColsC.some((cj) => words(C.rows[j]?.[cj])), keepRowP, rowTwin);
   const K = mergeLine(wide(C), cc, cp, wide(P), (a, j) => [...rc].some(([ra, rj]) => changed(ra, a, rj, j)) || addedRowsC.some((rj) => words(C.rows[rj]?.[j])), keepColP, colTwin);
   let clash = false;
+  // A total row's sums ({total=on}) follow the cells above them: added up on each side, they differ whenever both changed
+  // a figure, which is no clash. They are added up again on what the merge makes.
+  const sumsC = C.total && P.total ? new Set(sumCols(C)) : null, sumsP = sumsC && new Set(sumCols(P));
+  const isSum = (r, k) => !!sumsC && r.c === C.rows.length - 1 && r.p === P.rows.length - 1 && sumsC.has(k.c) && sumsP.has(k.p);
   const out = R.map((r) => K.map((k) => {
     const c = r.c != null && k.c != null ? C.rows[r.c]?.[k.c] || [] : null, p = r.p != null && k.p != null ? P.rows[r.p]?.[k.p] || [] : null;
     if (!c || !p) return c || p || [];
     const a = r.a != null && k.a != null ? A.rows[r.a]?.[k.a] || [] : [];
     const ka = cellKey(a), kc = cellKey(c), kp = cellKey(p);
     if (kp === ka || kp === kc) return c;
+    if (isSum(r, k)) return c;
     if (r.a == null || k.a == null) {
       // a twin (above): in an Undo what is there now; else the one that holds the other's words, or both
       if (undo) return c;
@@ -626,7 +631,9 @@ function mergeTable(A, C, P, undo, whole = false, win = false) {
   }));
   if (clash) return null;
   const al = (b, i) => (i == null ? undefined : b.aligns?.[i] || "");
-  return { ...meta(A, C, P), rows: out, aligns: K.map((k) => (k.c == null ? al(P, k.p) : k.p == null || k.a == null ? al(C, k.c) : pick(al(A, k.a), al(C, k.c), al(P, k.p))) || "") };
+  const merged = { ...meta(A, C, P), rows: out, aligns: K.map((k) => (k.c == null ? al(P, k.p) : k.p == null || k.a == null ? al(C, k.c) : pick(al(A, k.a), al(C, k.c), al(P, k.p))) || "") };
+  if (merged.total) sumRow(merged);
+  return merged;
 }
 
 // Lines changed on both sides: line by line, theirs where both changed the same one, and the lines either added. Null when

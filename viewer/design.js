@@ -1457,7 +1457,7 @@ const READ_FIT = 0.2, READ_PX = 140;      // the smallest board of the row at le
 function openView() {
   const vw = stage.clientWidth, vh = stage.clientHeight;
   const phone = !EXPORTING && vw < NARROW && vh > 240 && matchMedia("(pointer: coarse)").matches;
-  if (!EXPORTING && S.openAt?.page === S.pageId) return viewOn(S.openAt.rect, S.openAt.minW, phone);
+  if (!EXPORTING && S.openAt && S.openAt.page === S.pageId) return viewOn(S.openAt.rect, S.openAt.minW, phone);
   // A phone opens on its first board; a narrow desktop window (split screen, devtools) still fits the page.
   const it = phone ? firstBoard() : null;
   if (!it) {
