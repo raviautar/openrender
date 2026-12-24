@@ -150,7 +150,7 @@ const TOP = 5, END = 2;  // the rows a bigger one shows, at its start and its en
 function colIdx(s) { let n = 0; for (const ch of s) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
 function colName(c) { let s = ""; c += 1; while (c > 0) { const k = (c - 1) % 26; s = String.fromCharCode(65 + k) + s; c = Math.floor((c - 1) / 26); } return s; }
 
-export function makeSheetTools({ client, artifactLink, agent, platform, ToolError }) {
+export function makeSheetTools({ when = (t) => t, client, artifactLink, agent, platform, ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const url = (aid) => `/api/artifacts/${enc(aid)}/sheet`;
   const pretty = say;
@@ -272,7 +272,7 @@ export function makeSheetTools({ client, artifactLink, agent, platform, ToolErro
       if (v.everyone?.length) out.push(`The totals count this view's rows. In the sheet they count everyone's: ${v.everyone.map((x) => `${x.cell} ${x.text}`).join(", ")}`);
       if (v.filteredRows?.length) out.push(`Rows hidden by filters: ${v.filteredRows.join(", ")}`);
       if (v.views?.length) out.push("Views (a saved filter and order, for who opens it): " + v.views.map((x) => `${x.id} “${x.name}” ${JSON.stringify(x.tables)}`).join("; "));
-      if (v.sources?.length) out.push("Filled from elsewhere (fill_from_source with source refreshes one): " + v.sources.map((x) => `${x.id} ${x.range} from ${x.url || `the file ${x.name}`}, last read ${x.at}`).join("; "));
+      if (v.sources?.length) out.push("Filled from elsewhere (fill_from_source with source refreshes one): " + v.sources.map((x) => `${x.id} ${x.range} from ${x.url || `the file ${x.name}`}, last read ${when(x.at)}`).join("; "));
       if (v.groups?.length) out.push("Groups: " + v.groups.map((g) => `${g.range}${g.closed ? " (closed)" : ""}`).join(", "));
       if (v.charts?.length) out.push("Charts: " + v.charts.map((c) => `${c.id} ${agentKind(c.type)} of ${c.range}${c.title ? ` “${c.title}”` : ""} at ${c.at}${c.plots ? `: ${c.plots}` : ""}`).join("; "));
       if (v.merges?.length) out.push("Merged: " + v.merges.join(", "));

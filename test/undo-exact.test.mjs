@@ -8,6 +8,7 @@ import { applyDeckOps, emptyDeck, undoOf } from "../viewer/deck-ops.js";
 import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
 import { invertOps } from "../viewer/canvas-ops.js";
 import { rescaleSlide } from "../viewer/slide-layouts.js";
+import { applyOps as applyMotion, emptyMotion, patchOf } from "../viewer/motion-ops.js";
 import { applySheetOps, emptyBook, emptySheet, normalizeSheet } from "../viewer/sheet-ops.js";
 
 let srv;
@@ -106,4 +107,11 @@ test("a sheet's frozen columns: Undo, Redo, and a choice of none is still there 
   assert.deepEqual(m.sheets.s1.frozen, { rows: 0, cols: 1, colsSet: true });
   run([{ op: "freeze", sheet: "s1", cols: 0 }]);
   assert.deepEqual(normalizeSheet(JSON.parse(JSON.stringify(m.sheets.s1))).frozen, { rows: 0, cols: 0, colsSet: true });
+});
+
+test("an animation's caption style set, undone and done again is on the server too", () => {
+  const was = emptyMotion(), now = applyMotion(was, [{ op: "doc.set", set: { captionStyle: { size: 40 } } }]).motion;
+  const back = applyMotion(now, [patchOf(now, was)]).motion;
+  assert.equal(back.captionStyle, undefined);
+  assert.deepEqual(applyMotion(back, [patchOf(back, now)]).motion.captionStyle, { size: 40 });
 });

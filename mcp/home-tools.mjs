@@ -58,7 +58,7 @@ export function boldHit(h, on = "**", off = on) {
   return out + h.text.slice(i);
 }
 
-export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }) {
+export function makeHomeTools({ when = (t) => t, client, link, agent = () => "Agent", ToolError }) {
   const as = () => ({ as: "agent", name: agent() || "Agent" });
   const pretty = say;
   const folders = () => client.call("GET", "/api/folders");
@@ -105,7 +105,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
       return pretty({
         total: r.total, ...(unread ? { notAll: unread } : {}),
         results: r.results.map((a) => ({
-          id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
+          id: a.id, type: a.type, title: a.title, updatedAt: when(a.updatedAt), ...(a.archivedAt ? { archived: true } : {}), url: link(a.url),
           ...(a.titleMarks?.length ? { titleMatches: true } : {}),
           hits: a.hits.map((h) => ({ kind: h.kind, ...(h.where ? { where: h.where } : {}), text: boldHit(h), url: link(h.url) })),
           ...(a.more ? { moreHits: a.more } : {}),
@@ -113,7 +113,7 @@ export function makeHomeTools({ client, link, agent = () => "Agent", ToolError }
       });
     },
     async restore_artifact({ id }) {
-      const all = await client.call("GET", "/api/trash"), brief = (x) => ({ id: x.id, trashId: x.trashId, type: x.type, title: x.title, deletedAt: x.deletedAt });
+      const all = await client.call("GET", "/api/trash"), brief = (x) => ({ id: x.id, trashId: x.trashId, type: x.type, title: x.title, deletedAt: when(x.deletedAt) });
       if (id == null || id === "") return all.length ? pretty(all.map(brief)) : "The trash is empty.";
       const same = all.filter((x) => x.trashId === id || x.id === id);
       if (!same.length) {

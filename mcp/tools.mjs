@@ -24,6 +24,7 @@ import { spawn } from "node:child_process";
 import { BOARD_TOOLS, makeBoardTools } from "./board-tools.mjs";
 import { DOC_TOOLS, makeDocTools } from "./doc-tools.mjs";
 import { CHANGE_TOOLS, makeChangeTools } from "./change-tools.mjs";
+import { localTime } from "./when.mjs";
 import { SLIDE_TOOLS, makeSlideTools } from "./slide-tools.mjs";
 import { TURN_TOOLS, makeTurnTools } from "./turn-tools.mjs";
 import { SHEET_TOOLS, makeSheetTools } from "./sheet-tools.mjs";
@@ -43,6 +44,7 @@ import { contentHash } from "../lib/base.mjs";
 import { BLANK_BOARD, merge, normalize, pageOfItem } from "../viewer/canvas-ops.js";
 import { FILE_TOOLS, makeFileTools } from "./file-tools.mjs";
 import { COMMENT_TOOLS, makeCommentTools } from "./comment-tools.mjs";
+import { takeUpload } from "./upload.mjs";
 
 export class ToolError extends Error {}
 
@@ -51,13 +53,13 @@ const enc = encodeURIComponent;
 async function versionCount(client, aid) { try { return (await client.call("GET", `/api/artifacts/${enc(aid)}/versions`)).length; } catch { return 0; } }
 // When the user last opened it and what changed after that, version by version (by whom, what), so an agent coming to
 // it later can say what is new to them without guessing a date.
-async function sinceOpened(client, a) {
+async function sinceOpened(client, a, when) {
   if (!a.openedAt) return { userOpened: "never" };
   let list = [];
-  try { list = await client.call("GET", `/api/artifacts/${enc(a.id)}/versions?read=0`); } catch { return { userOpened: a.openedAt }; }
+  try { list = await client.call("GET", `/api/artifacts/${enc(a.id)}/versions?read=0`); } catch { return { userOpened: when(a.openedAt) }; }
   const after = list.filter((v) => Date.parse(v.at) > Date.parse(a.openedAt));
   const who = (v) => [...new Set((v.authors?.length ? v.authors : [v.author]).filter(Boolean).map((x) => x.name + (x.kind === "agent" ? " (agent)" : "")))].join(", ");
-  return { userOpened: a.openedAt, changedSince: after.length ? [...after.slice(0, 8).map((v) => ({ at: v.at, by: who(v), ...(v.changes ? { changes: v.changes } : {}) })), ...(after.length > 8 ? [`${after.length - 8} more before those: list_versions`] : [])] : "nothing" };
+  return { userOpened: when(a.openedAt), changedSince: after.length ? [...after.slice(0, 8).map((v) => ({ at: when(v.at), by: who(v), ...(v.changes ? { changes: v.changes } : {}) })), ...(after.length > 8 ? [`${after.length - 8} more before those: list_versions`] : [])] : "nothing" };
 }
 const encPath = (p) => String(p).split("/").map(enc).join("/");
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -321,6 +323,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
   const calls = new AsyncLocalStorage();
   client = checkedClient(client, calls);
   const seen = makeSeen();
+  const when = platform === "hosted" ? (t) => t : localTime; // the site's clock is nobody's
   const artifactLink = (aid, hash = "") => link(`/a/${enc(aid)}`) + hash;
   const pretty = say;
 
@@ -555,7 +558,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (limit > 0 && list.length > limit) list = [...list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, limit);
       if (!list.length) return all ? `None of the ${all} artifacts here are that.` : "No artifacts yet: create_artifact makes one.";
       return pretty(list.map((a) => ({
-        id: a.id, type: a.type, title: a.title, updatedAt: a.updatedAt, pinned: a.pinned,
+        id: a.id, type: a.type, title: a.title, updatedAt: when(a.updatedAt), pinned: a.pinned,
         ...(a.type === "code" ? { kind: a.kind, language: a.language } : {}),
         ...(a.session ? { madeIn: a.session } : {}), ...(a.folder ? { folder: a.folder } : {}), ...(a.archivedAt ? { archived: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), url: artifactLink(a.id),
@@ -679,13 +682,16 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       return shown(buf, note);
     },
 
-    async write_file({ id: aid, path, content, encoding = "utf8", from: local, base }) {
+    async write_file({ id: aid, path, content, encoding = "utf8", from: local, base, upload }) {
       need(aid, "id"); need(path, "path");
-      if (local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
+      // the hosted site: a picture or font sent to the address import_file gave (mcp/upload.mjs)
+      const up = platform === "hosted" && upload != null ? await takeUpload(client, upload, ToolError) : null;
+      if (up && (content != null || local != null)) throw new ToolError("upload goes alone: the file is what was sent to it");
+      if (!up && local == null && typeof content !== "string") throw new ToolError("content is needed: the file's text, or from: a picture's path on this computer");
       if (local != null && content != null) throw new ToolError("give content or from, not both");
       if (MOTION_PATH.test(path) && (await getArtifact(aid)).type === "motion") throw new ToolError("Nothing was written: an animation is changed with edit_motion, or written whole with write_motion, which keep the user's edits. write_file puts its pictures, sounds and fonts in assets/");
       if (encoding !== "utf8" && encoding !== "base64") throw new ToolError(`encoding is utf8 or base64, not ${JSON.stringify(encoding)}`);
-      const body = local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
+      const body = up ? up.buf : local != null ? localFile(local, { hosted: platform === "hosted", ToolError }) : encoding === "base64" ? fromBase64(content, "content") : Buffer.from(content, "utf8");
       const how = `Read it with read_file (path: ${JSON.stringify(path)})`;
       let from = base ?? seen.get(aid, path);
       if (from == null) {
@@ -698,6 +704,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         if (isStale(e)) throw new ToolError(staleText(path, how, "write_file"));
         throw e;
       }
+      if (up) await up.used();
       const { hash, ...rest } = r;
       // A board or a slide is in project/: it names a picture one folder up.
       const kind = /^assets\//.test(path) ? (await getArtifact(aid).catch(() => null))?.type : null;
@@ -739,7 +746,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       const versions = a.readOnly ? 0 : await versionCount(client, aid);
       const head = sys ? sys + "\n" : "";
       if (page == null) noteCanvasWords(seen, aid, c.notes);
-      const opened = a.readOnly ? {} : await sinceOpened(client, a);
+      const opened = a.readOnly ? {} : await sinceOpened(client, a, when);
       const picked = a.readOnly ? {} : await selectedNow(client, aid);
       if (page == null) return head + pretty({ versions, ...opened, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
@@ -918,24 +925,24 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   const board = makeBoardTools({ client, artifactLink, agent, ToolError });
   Object.assign(handlers, board.handlers);
-  const doc = makeDocTools({ client, artifactLink, agent, ToolError, seen });
+  const doc = makeDocTools({ when, client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, doc.handlers);
-  Object.assign(handlers, makeChangeTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeChangeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   const slides = makeSlideTools({ client, artifactLink, agent, ToolError, seen });
   Object.assign(handlers, slides.handlers);
   Object.assign(handlers, makeOpsTools({ ToolError, seen, artifactLink, who: (aid, path) => whoChanged(client, aid, seen.when(aid, path), agent() || "Agent"), canvas: { loadCanvas, ops, readBytes, boardHtml, boards: { file: boardFile, patch: boardPatch, spot: freeSpot, copier } }, deck: slides.deck }).handlers);
   // What turn_into made is this connection's own write: its slides and tabs count as read, so the next write needs no read first.
   const madeHere = async (id, type) => { if (platform === "hosted") return; if (type === "slides") await handlers.get_deck({ id, html: true }); else if (type === "doc") await handlers.get_doc({ id }); };
   Object.assign(handlers, makeTurnTools({ client, artifactLink, agent, ToolError, made: madeHere }).handlers);
-  const sheets = makeSheetTools({ client, artifactLink, agent, platform, ToolError });
+  const sheets = makeSheetTools({ when, client, artifactLink, agent, platform, ToolError });
   Object.assign(handlers, sheets.handlers);
-  Object.assign(handlers, makeDashTools({ platform, client, artifactLink, agent, ToolError, seen }).handlers);
-  Object.assign(handlers, makeHomeTools({ client, link, agent, ToolError }).handlers);
+  Object.assign(handlers, makeDashTools({ when, platform, client, artifactLink, agent, ToolError, seen }).handlers);
+  Object.assign(handlers, makeHomeTools({ when, client, link, agent, ToolError }).handlers);
   Object.assign(handlers, makeFileTools({ client, link, agent, platform, ToolError, sheetMade: sheets.first }).handlers);
   Object.assign(handlers, makeCommentTools({ client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeDsTools({ client, artifactLink, agent, ToolError, platform, seen }).handlers);
-  Object.assign(handlers, makeRuntimeTools({ client, artifactLink, agent, platform, ToolError }).handlers);
-  Object.assign(handlers, makeCodeTools({ client, artifactLink, agent, ToolError }).handlers);
+  Object.assign(handlers, makeRuntimeTools({ when, client, artifactLink, agent, platform, ToolError }).handlers);
+  Object.assign(handlers, makeCodeTools({ when, client, artifactLink, agent, ToolError }).handlers);
   Object.assign(handlers, makeMotionTools({ client, artifactLink, agent, ToolError, seen }).handlers);
   async function typeOf(aid) { return (await getArtifact(aid)).type; }
   async function isBoard(aid) { return (await typeOf(aid)) === "whiteboard"; }
@@ -1020,7 +1027,9 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
 
   // What a tool answers, as MCP content: its text, and for a read also the base of what it read, in a part of its own
   // so the text stays exactly what is in the file.
-  const byName = new Map(TOOLS.map((t) => [t.name, t])), told = new Set();
+  // (on the hosted site import_file and write_file also take upload: an address a file was sent to, mcp/upload.mjs)
+  const upload = (t) => (platform === "hosted" && (t.name === "import_file" || t.name === "write_file") ? { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, upload: { type: "string" } } } } : t);
+  const byName = new Map(TOOLS.map((t) => [t.name, upload(t)])), told = new Set();
   async function run(name, args = {}) {
     const h = has(name) ? handlers[name] : null;
     if (!h) throw new ToolError(`no tool ${name}`);
@@ -1047,24 +1056,12 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
     }
     // The write went through, and what it replaced may be the user's newest.
     if (c.replaced.length) parts.push({ type: "text", text: platform === "hosted" ? `This wrote over: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` : `This replaced something you hadn't read, or that changed between two reads on this connection: ${replacedList(c.replaced)}. If you didn't mean to, undo_change brings it back.` });
-    // Times as the clock on this computer says them, the person's: "17:38Z" was said back to someone at 18:38 as UTC.
-    if (platform !== "hosted") for (const p of parts) if (p?.type === "text" && typeof p.text === "string") p.text = localTimes(p.text);
     return parts;
   }
   // The first part alone, as text.
   const call = async (name, args) => (await run(name, args)).find((c) => c.type === "text").text;
 
   return { list: platform === "hosted" ? HOSTED : LIST, call, run, has };
-}
-
-// An ISO time in UTC (2026-12-24T17:38:05.123Z) as the same moment in this computer's zone (2026-12-24T18:38:05+01:00).
-export function localTimes(text) {
-  return text.replace(/\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b/g, (m) => {
-    const d = new Date(m);
-    if (Number.isNaN(d.getTime())) return m;
-    const o = -d.getTimezoneOffset(), two = (n) => String(Math.abs(n)).padStart(2, "0");
-    return `${new Date(d.getTime() + o * 60000).toISOString().slice(0, 19)}${o < 0 ? "-" : "+"}${two(Math.trunc(o / 60))}:${two(o % 60)}`;
-  });
 }
 
 // The tools as a client gets them, in as few words: an argument a tool doesn't have is taken as meant or refused by
@@ -1094,10 +1091,12 @@ const LIST = unbased(JSON.parse(JSON.stringify(ALL).replaceAll(` ${MEANT}`, "").
 // refusal that a confirm would answer.
 const NOT_HOSTED = [" A web page, React, SVG, Mermaid, code file: create_code.", "; else the user's default; null: none.", ", code file|svg|png, animation html|json|srt|vtt|png.",
  " Give its path on this computer, or the file itself as content or base64 with name.", ", a deck or an animation use", " Without id: the one new designs and decks start on; change only if asked.", "Put a design, deck, doc, whiteboard, animation or web page on", "slide.html {slide, html}"];
-const FOR_HOSTED = ["", "; null: none.", ".", " Send the file itself in the call, as content (a text file) or base64, with name; up to 3 MB.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
+const FOR_HOSTED = ["", "; null: none.", ".", " Give name (its path if known) for an address to curl it to once, then upload: that address. Small: content or base64 with name.", " or a deck use", "", "Put a design, deck, doc or whiteboard on", "slide.html {slide, html, base: get_deck's with html and slide}"];
 const HOSTED = JSON.parse(NOT_HOSTED.reduce((s, x, i) => s.replace(x, FOR_HOSTED[i]), JSON.stringify(ALL).replaceAll(MEANT, "Always give it.").replaceAll("Your last reads' when left out.", "Always give them."))).map((t) => {
   const p = t.inputSchema.properties;
   if (["write_file", "upload_dashboard_file", "upload_design_system_asset"].includes(t.name)) delete p.from;
+  // a file too big for a call: sent to an address import_file gives (mcp/upload.mjs)
+  if (t.name === "write_file" || t.name === "import_file") p.upload = { type: "string", description: t.name === "write_file" ? "Or the address import_file gave, the file sent to it." : undefined };
   if (t.name === "create_artifact") { delete p.motion; p.type.enum = p.type.enum.filter((x) => !["code", "html", "react", "svg", "mermaid", "motion"].includes(x)); }
   if (t.name === "look_at") { delete p.times; delete p.url; t.inputSchema.required = ["id"]; t.description = t.description.replace(" or a local page (url)", ""); }
   if (t.name === "import_file") delete p.path;

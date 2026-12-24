@@ -13,6 +13,11 @@ import { invertOps, normalize as normalizeCanvas, OpError, BLANK_BOARD, duplicat
 import { applyEdits, undoOp } from "../viewer/canvas-undo.js";
 import { applySheetOps, emptyBook, emptySheet, SheetOpError } from "../viewer/sheet-ops.js";
 import { createEngine } from "../viewer/sheet-engine.js";
+import { applyOps as applyMotion, checkMotion, emptyMotion, patchOf, same as sameMotion, undoMotion } from "../viewer/motion-ops.js";
+import { createHistory } from "../viewer/doc-history.js";
+import { cloneBlock } from "../viewer/doc-merge.js";
+import { parseDoc, serializeDoc, plainOf } from "../viewer/doc-md.js";
+import { concatRuns, markRuns, sliceRuns, spliceRuns } from "../viewer/doc-edits.js";
 import { parseAddr } from "../viewer/sheet-formula.js";
 import { applyDeckOps, emptyDeck, normalizeDeck, undoOf as undoOfDeck, TRANSITIONS } from "../viewer/deck-ops.js";
 import { LAYOUT_IDS, SIZES } from "../viewer/slide-layouts.js";
@@ -24,9 +29,9 @@ export function chance(seed) {
   const n = (k) => Math.floor(next() * k);
   return { next, n, p: (x) => next() < x, pick: (l) => l[n(l.length)], some: (l, most = 3) => { const c = [...l], out = []; for (let i = 1 + n(most); i > 0 && c.length; i--) out.push(...c.splice(n(c.length), 1)); return out; } };
 }
-const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
-const NAMES = ["Plan", "Ideas", "Oven", "Bread  rolls", "Été", "計画", "constructor"];
-const WORDS = ["flour", "salt", "oven at 220", "two\nlines", "", "naïve café", "計画", "a & b <c>", ];
+export const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+export const NAMES = ["Plan", "Ideas", "Oven", "Bread  rolls", "Été", "計画", "constructor"];
+export const WORDS = ["flour", "salt", "oven at 220", "two\nlines", "", "naïve café", "計画", "a & b <c>", ];
 
 // What each kind needs: start(R) a render, step(R, state) one step's ops or null, and how the page does, undoes and shows it.
 export const KINDS = {};
@@ -190,7 +195,7 @@ KINDS.sheet = {
   run(m, ops) { m = clone(m); const engine = createEngine(m), out = applySheetOps(m, sheetIds(ops), { engine }); return { m, out }; },
   // (the order cells were first written in is nothing one sees; an empty thing is the same as none)
   shown: ({ m }) => {
-    const plain = (x) => (Array.isArray(x) ? x.map(plain) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined && !(v && typeof v === "object" && !Object.keys(v).length)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, plain(v)])) : x);
+    const plain = (x) => (Array.isArray(x) ? x.map(plain) : x && typeof x === "object" ? Object.fromEntries(Object.entries(x).filter(([, v]) => v != null && !(typeof v === "object" && !Object.keys(v).length)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, plain(v)])) : x);
     const engine = createEngine(m), values = {};
     for (const [id, s] of Object.entries(m.sheets)) values[id] = Object.fromEntries(Object.keys(s.cells).filter((a) => s.cells[a].f).sort().map((a) => { const p = parseAddr(a), v = engine.value(id, p.r, p.c); return [a, typeof v === "object" ? JSON.stringify(v) : v]; }));
     return plain({ book: m.book, sheets: m.sheets, values });
@@ -270,6 +275,112 @@ KINDS.inside = {
     if (x === 7) return [R.p(0.5) ? { op: "move", path, index: R.n(4) } : { op: "replace", path, html: R.p(0.7) ? `<span>${R.pick(INSIDE)}</span>` : "" }];
     // (a list's item or a cell in any other element isn't HTML: a browser and board-source.js take it apart)
     return [{ op: "insert", parent: ["div", "section"].includes(tag) ? path : [], index: R.p(0.5) ? R.n(3) : undefined, html: markup(R, 1).trim() }];
+  },
+};
+
+// ---------- an animation, as viewer/motion-sync.js does it: the page's step, sent as a patch the server puts on what it has
+
+KINDS.motion = {
+  start: () => ({ m: checkMotion({ ...emptyMotion(), scenes: [{ id: "s1", name: "One", length: 4, elements: [] }, { id: "s2", length: 3, elements: [], camera: { zoom: 1 } }] }) }),
+  // (sounds play by their time, not their place in the list; keys go by their times; captions at one time in any order)
+  shown: ({ m }) => {
+    const o = clone(m), by = (f) => (a, b) => (f(a) < f(b) ? -1 : 1);
+    o.sounds.sort(by((x) => x.id)); o.captions.sort(by((x) => `${String(x.from).padStart(9)} ${x.id}`));
+    for (const l of ["under", "over"]) if (o[l] && !o[l].length) delete o[l];
+    for (const x of [...(o.under || []), ...o.scenes.flatMap((q) => [...q.elements, q.camera || {}]), ...(o.over || [])]) for (const k of Object.values(x.keys || {})) k.sort(by((q) => String(q[0]).padStart(9)));
+    for (const q of o.scenes) if (q.camera && !Object.keys(q.camera).length) delete q.camera;
+    const plain = (x) => (Array.isArray(x) ? x.map(plain) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, plain(x[k])])) : x);
+    return plain(o);
+  },
+  do({ m }, ops) { const next = applyMotion(m, ops).motion; return sameMotion(next, m) ? null : [{ m: next }, { from: m, to: next }]; },
+  back({ m }, e) {
+    const next = e.undone ? undoMotion(m, e.to, e.from) : undoMotion(m, e.from, e.to);
+    if (sameMotion(next, m)) return null;
+    const server = applyMotion(m, [patchOf(m, next)]).motion;
+    try { assert.deepEqual(this.shown({ m: server }), this.shown({ m: next })); } catch { assert.fail("the server's is another than the page's"); }
+    return [{ m: next }, { ...e, undone: !e.undone }];
+  },
+  step(R, { m }, id) {
+    const places = ["under", ...m.scenes.map((x) => x.id), "over"], scene = () => R.pick(m.scenes).id, t = () => R.n(40) / 10, n = () => R.n(900);
+    const all = [...(m.under || []), ...m.scenes.flatMap((x) => x.elements), ...(m.over || [])], el = R.pick(all), at = el && [...(m.under ? [["under", m.under]] : []), ...m.scenes.map((x) => [x.id, x.elements]), ...(m.over ? [["over", m.over]] : [])].find(([, l]) => l.includes(el));
+    const mates = at ? at[1].filter((x) => x !== el) : [], prop = R.pick(["x", "y", "opacity", "scale"]), val = () => (prop === "opacity" ? R.n(10) / 10 : n());
+    const x = R.n(20);
+    if (x < 4 || !el) {
+      const type = R.pick(["text", "shape", "group", "image"]), list = R.pick(places), there = list === "under" ? m.under || [] : list === "over" ? m.over || [] : m.scenes.find((q) => q.id === list).elements, g = there.filter((q) => q.type === "group");
+      return [{ op: "el.add", scene: list, el: { id: id("e"), type, x: n(), y: n(), ...(type === "text" ? { text: R.pick(WORDS) } : type === "shape" ? { shape: "rect", w: 50, h: 50 } : type === "image" ? { src: "assets/a.png" } : {}), ...(g.length && R.p(0.4) ? { parent: R.pick(g).id } : {}), ...(R.p(0.3) ? { from: t(), in: { type: "fade" } } : {}), ...(R.p(0.2) ? { keys: { opacity: [[2, 1], [0, 0, "hold"]] } } : {}) }, ...(R.p(0.3) ? { at: R.n(3) } : {}) }];
+    }
+    if (x < 7) return [{ op: "el.set", el: el.id, set: R.pick([{ x: n() }, { name: R.pick(NAMES) }, { rotate: n(), opacity: 0.5 }, { from: t(), to: "end-0.4" }, { hidden: true }, { hidden: null }, { shadow: { x: 1, blur: 4 } }, { loop: { type: "spin" } }, { parent: null }, { parent: R.pick(mates.filter((q) => q.type === "group"))?.id ?? null }, { clip: R.pick(mates)?.id ?? null }, { keys: { x: [[0, 5], [1, 50, "hold"]] } }, { keys: { x: null } }]) }];
+    if (x === 7) return [{ op: "el.shift", el: el.id, by: R.n(3), x: R.n(50) }];
+    if (x === 8) return [{ op: "el.remove", el: el.id }];
+    if (x === 9) return [{ op: "el.move", el: el.id, to: R.n(4), ...(R.p(0.4) ? { scene: R.pick(places) } : {}) }];
+    if (x < 12) return [{ op: "key.set", ...(R.p(0.8) ? { el: el.id, prop, value: val() } : { scene: scene(), prop: "zoom", value: 1 + R.n(3) }), t: R.pick([0, 1, 2.5, "end"]), ...(R.p(0.3) ? { ease: "hold" } : {}) }];
+    if (x === 12) { const p = R.pick(Object.keys(el.keys || {})), k = p && R.pick(el.keys[p]); return p ? [R.p(0.5) ? { op: "key.move", el: el.id, prop: p, t: k[0], to: t() } : { op: "key.remove", el: el.id, prop: p, ...(R.p(0.5) ? { t: k[0] } : {}) }] : null; }
+    if (x === 13) return [R.p(0.5) ? { op: "scene.add", scene: { id: id("q"), length: 1 + R.n(4) }, at: R.n(3) } : { op: "scene.move", scene: scene(), to: R.n(3) }];
+    if (x === 14) return [R.p(0.4) ? { op: "scene.remove", scene: scene() } : { op: "scene.set", scene: scene(), set: R.pick([{ name: R.pick(NAMES) }, { length: 1 + R.n(5) }, { transition: { type: "fade" } }, { transition: null }, { camera: { x: 5, keys: { zoom: [[0, 1], [1, 2]] } } }, { camera: null }, { background: "#123456" }]) }];
+    if (x === 15) return [{ op: "scene.trim", scene: scene(), edge: R.pick(["start", "end"]), by: R.pick([0.5, 1, -1]) }];
+    if (x === 16) return [{ op: "scene.stretch", scene: scene(), length: 1 + R.n(6) }];
+    if (x === 17) return [{ op: "doc.set", set: R.pick([{ size: [1080, 1080] }, { fps: 60 }, { theme: { accent: "#ff0000" } }, { theme: { accent: null } }, { background: "#fff" }, { captionStyle: { size: 40 } }]) }];
+    if (x === 18) { const c = R.pick(m.captions); return [c && R.p(0.6) ? R.pick([{ op: "caption.remove", caption: c.id }, { op: "caption.set", caption: c.id, set: { text: R.pick(WORDS), to: c.from + 2 } }]) : { op: "caption.add", caption: { id: id("k"), text: "Say", from: t(), to: 9, ...(R.p(0.5) ? { scene: scene() } : {}) } }]; }
+    const q = R.pick(m.sounds);
+    return [q && R.p(0.6) ? R.pick([{ op: "sound.remove", sound: q.id }, { op: "sound.set", sound: q.id, set: { volume: 0.5, at: t() } }]) : { op: "sound.add", sound: { id: id("w"), src: "assets/a.mp3", ...(R.p(0.5) ? { scene: scene() } : {}) } }];
+  },
+};
+
+// ---------- a doc, as viewer/doc-editor.js keeps its steps (doc-history.js), its text as the file has it
+
+export const MD = ["Plain words here.", "## A heading", "- one\n- two\n  - deeper\n- three", "1. first\n2. second", "- [ ] to do\n- [x] done", "> a quote", "```js\nlet a = 1;\n\nb();\n```", "| A | B |\n| --- | ---: |\n| x | 1 |\n| y | 2 |", "---", "![pic](assets/a.png)", "Words with **bold**, *italic*, `code` and a [link](https://example.com).", "$$\na^2\n$$", "Caf\u00e9 \u8a08\u753b \u0645\u0631\u062d\u0628\u0627 \ud83c\udf5e", "<details>\n<summary>More</summary>\n\nInside.\n\n</details>", "Two lines<br>in one"];
+let blockIds = 0;
+const withIds = (l) => l.map((b) => (b.id ? b : { ...b, id: `b${++blockIds}` }));
+KINDS.doc = {
+  start() { const h = createHistory(), blocks = withIds(parseDoc("# Title\n\nFirst line of words.\n\nSecond line of words.\n")); h.settle(h.capture(blocks)); return { h, blocks }; },
+  // (each block written afresh: a line break as <br> or as \\ and a list's own numbers are the same doc)
+  shown: ({ blocks }) => ({ md: serializeDoc(blocks.map((b) => ({ ...cloneBlock(b), raw: null, dirty: true }))) }),
+  do(s, ops) {
+    const next = withIds(this.edit(s.blocks.map(cloneBlock), ops[0]) || []);
+    if (!next.length || this.shown({ blocks: next }).md === this.shown(s).md) return null;
+    s.h.begin(() => s.h.capture(s.blocks), null);
+    s.h.settle(s.h.capture(next));
+    return [{ h: s.h, blocks: next }, {}];
+  },
+  back(s, e) {
+    const at = s.h.capture(s.blocks), live = new Map(at.blocks.map((b, i) => [b, s.blocks[i]])), to = s.h[e.undone ? "redo" : "undo"](at);
+    if (!to) return null;
+    const blocks = to.blocks.map((b) => live.get(b) || cloneBlock(b));
+    to.done(s.h.capture(blocks));
+    return [{ h: s.h, blocks }, { undone: !e.undone }];
+  },
+  edit(l, o) {
+    const b = l[o.i], own = () => { b.raw = null; b.dirty = true; };
+    if (o.op !== "add" && !b) return null;
+    if (o.op === "add") { l.splice(o.i, 0, ...parseDoc(o.md)); return l; }
+    if (o.op === "delete") { l.splice(o.i, o.n || 1); return l.length ? l : null; }
+    if (o.op === "move") { l.splice(o.to, 0, ...l.splice(o.i, 1)); return l; }
+    if (o.op === "kind" && b.inl) { b.type = o.type; b.level = o.level; own(); return l; }
+    if (o.op === "indent" && b.inl) { b.indent = Math.max(0, (b.indent || 0) + o.by); own(); return l; }
+    if (o.op === "cell" && b.rows) { const r = o.r % b.rows.length, c = o.c % b.rows[r].length; b.rows = b.rows.map((row, k) => (k === r ? row.map((x, q) => (q === c ? [{ text: o.text }] : x)) : row)); own(); return l; }
+    if (o.op === "row" && b.rows) { b.rows = b.rows.slice(); if (o.out && b.rows.length > 1) b.rows.splice(1, 1); else b.rows.splice(1, 0, b.rows[0].map(() => [{ text: "n" }])); own(); return l; }
+    const size = b.type === "code" ? b.text.length : b.inl ? plainOf(b).length : -1, a = Math.min(size, o.a ?? 0), z = Math.min(size, o.z ?? a);
+    if (size < 0) return null;
+    if (o.op === "type") { if (b.type === "code") b.text = b.text.slice(0, a) + o.text + b.text.slice(z); else b.inl = spliceRuns(b.inl, a, z, o.text); own(); return l; }
+    if (!b.inl) return null;
+    if (o.op === "mark") { b.inl = markRuns(b.inl, a, z, o.k, true); own(); return l; }
+    if (o.op === "split") { const rest = { ...b, id: null, inl: sliceRuns(b.inl, a), raw: null, dirty: true }; b.inl = sliceRuns(b.inl, 0, a); own(); l.splice(o.i + 1, 0, rest); return l; }
+    if (o.op === "join" && o.i && l[o.i - 1].inl) { const up = l[o.i - 1]; up.inl = concatRuns(up.inl, b.inl); up.raw = null; up.dirty = true; l.splice(o.i, 1); return l; }
+    return null;
+  },
+  step(R, { blocks }) {
+    const i = R.n(blocks.length), a = R.n(30), z = a + R.n(12), x = R.n(18);
+    if (x < 6) return [{ op: "type", i, a, z: R.p(0.6) ? a : z, text: R.pick(["new ", "x", "", "caf\u00e9 ", "*not bold*", "1. ", "# ", "\ud83c\udf5e"]) }];
+    if (x < 8) return [{ op: "add", i: R.n(blocks.length + 1), md: R.some(MD, 3).join("\n\n") }];
+    if (x === 8) return [{ op: "delete", i, n: 1 + R.n(3) }];
+    if (x === 9) return [{ op: "move", i, to: R.n(blocks.length) }];
+    if (x < 12) return [{ op: "split", i, a }];
+    if (x === 12) return [{ op: "join", i }];
+    if (x === 13) return [{ op: "mark", i, a, z, k: R.pick(["b", "i", "code"]) }];
+    if (x === 14) return [{ op: "kind", i, type: R.pick([...new Set(blocks.filter((b) => b.inl).map((b) => b.type))]) }];
+    if (x === 15) return [{ op: "indent", i, by: R.pick([1, -1]) }];
+    const t = blocks.findIndex((b) => b.rows);
+    return t < 0 ? null : [x === 16 ? { op: "cell", i: t, r: R.n(4), c: R.n(3), text: R.pick(["9", "", "a|b", "two words"]) } : { op: "row", i: t, out: R.p(0.5) }];
   },
 };
 
@@ -357,7 +468,7 @@ export function shorten(kind, script) {
         if (bad(t)) { l = t; again = true; }
       }
       for (const o of l[i].do) for (const at of [o, o.set, o.item, o.note, o.entry, o.style, o.attrs]) for (const k of Object.keys(at || {})) {
-        if (["op", "id", "file", "kind", "path", "tag", "parent", "page", "sheet"].includes(k)) continue;
+        if (["op", "id", "file", "kind", "path", "tag", "parent", "page", "sheet", "md", "i"].includes(k)) continue;
         const v = at[k];
         delete at[k];
         if ((at !== o.set || Object.keys(at).length) && bad(l)) again = true; else at[k] = v;

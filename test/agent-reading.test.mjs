@@ -6,7 +6,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { startServer } from "./helpers.mjs";
 import { createLive, READING_MS } from "../viewer/agent-live.js";
-import { localTimes } from "../mcp/tools.mjs";
+import { localTime } from "../mcp/when.mjs";
+import { makeTools, ToolError } from "../mcp/tools.mjs";
 
 let S;
 const heard = [], stop = new AbortController();
@@ -66,10 +67,29 @@ test("the page: reading, then working, until a write or quiet; after a write, a 
   assert.equal(L.view().reading, null);
 });
 
-test("times in a tool's answer are this computer's", () => {
-  const out = localTimes(`"at": "2026-12-24T17:47:44.955Z", "undone": "by You, 2026-12-24T17:45:48Z"`);
-  assert.doesNotMatch(out, /\d\dZ\b/);
-  const d = new Date("2026-12-24T17:47:44Z"), o = -d.getTimezoneOffset();
-  assert.match(out, new RegExp(`"at": "2026-12-24T${String(new Date(d.getTime() + o * 60000).getUTCHours()).padStart(2, "0")}:47:44[+-]\\d\\d:\\d\\d"`));
-  assert.equal(Date.parse(/"at": "([^"]+)"/.exec(out)[1]), Date.parse("2026-12-24T17:47:44Z"), "the same moment");
+const HERE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/;
+test("one of OpenRender's own times is said as this computer's clock says it", () => {
+  const out = localTime("2026-12-24T17:47:44.955Z");
+  assert.match(out, HERE);
+  assert.equal(Date.parse(out), Date.parse("2026-12-24T17:47:44Z"), "the same moment");
+  for (const x of [undefined, null, 1758822464955, "yesterday", "seen 2026-12-24T17:47:44Z"]) assert.equal(localTime(x), x);
+});
+
+test("a time in what the person wrote is shown to an agent as it stands there, and written back the same", async () => {
+  const client = { async call(method, p, body) { const r = await fetch(S.url + p, { method, headers: { ...as("times"), ...(body == null ? {} : { "content-type": "application/json" }) }, body: body == null ? undefined : JSON.stringify(body) }), j = await r.json(); if (!r.ok) throw new ToolError(j.error); return j; } };
+  const tools = makeTools({ client, link: (p) => S.url + p, agent: () => "Claude" });
+  const text = 'const events = [\n  { "at": "2026-12-24T17:38:05.123Z", what: "door" },\n];\n';
+  const code = await client.call("POST", "/api/artifacts", { type: "code", kind: "code", language: "javascript", title: "events.js" });
+  await client.call("PUT", `/api/artifacts/${code.id}/code`, { text });
+  assert.ok((await tools.call("get_code", { id: code.id })).includes('"at": "2026-12-24T17:38:05.123Z"'));
+  await tools.call("edit_code", { id: code.id, edits: [{ find: '"2026-12-24T17:38:05.123Z", what: "door"', replace: '"2026-12-24T17:38:05.123Z", what: "front door"' }] });
+  assert.equal((await client.call("GET", `/api/artifacts/${code.id}/code`)).text, text.replace("door", "front door"));
+  const doc = await client.call("POST", "/api/artifacts", { type: "doc", title: "Log" });
+  await client.call("PUT", `/api/artifacts/${doc.id}/doc/tabs/t1`, { markdown: "Down from 2026-12-24T17:38:05Z on." });
+  assert.ok((await tools.call("get_doc", { id: doc.id })).includes("Down from 2026-12-24T17:38:05Z on."));
+  // its own times are this computer's, wherever they are said
+  for (const v of JSON.parse(await tools.call("list_versions", { id: doc.id }))) assert.match(v.at, HERE);
+  for (const a of JSON.parse(await tools.call("list_artifacts", {}))) assert.match(a.updatedAt, HERE);
+  assert.match(JSON.parse(await tools.call("undo_change", { id: code.id })).undone ?? "", /./);
+  assert.match(JSON.stringify(JSON.parse(await tools.call("list_changes", { id: code.id }))), /"undone":"by Claude, [^"Z]+[+-]\d\d:\d\d"/);
 });

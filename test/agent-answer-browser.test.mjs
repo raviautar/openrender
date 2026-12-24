@@ -42,6 +42,7 @@ test("an agent's answer that comes in while the page is open is said, with Open"
     for (let i = 0; i < 100 && !(await run("document.querySelectorAll('.pin').length === 2")); i++) await wait(100);
     await wait(800);
     assert.equal(await toasts(), "", "what was there when the page opened isn't said");
+    await ok("design_ops", { id, ops: [{ op: "board.html", file: "Home.dc.html", html: "<h1 style=\"color:#c60\">Crumb</h1>" }] });
     await ok("reply_to_comment", { id, thread: two.id, text: "Done: the oranges are warmer now." });
     let said = "";
     for (let i = 0; i < 100 && !/warmer now/.test(said); i++) { said = await toasts(); await wait(100); }
@@ -50,6 +51,16 @@ test("an agent's answer that comes in while the page is open is said, with Open"
     let card = "";
     for (let i = 0; i < 50 && !/warmer now/.test(card); i++) { card = await run(`document.querySelector(".c-thread")?.innerText || ""`); await wait(100); }
     assert.match(card, /Warmer colours\?[\s\S]*warmer now/, "Open shows the comment with the answer");
+    // what the answer changed on its artboard, one press away: the change, at that artboard
+    let see = false;
+    for (let i = 0; i < 50 && !see; i++) { see = await run(`!!document.querySelector(".c-thread .c-see")`); await wait(100); }
+    assert.ok(see, "See what changed under the answer");
+    await run(`document.querySelector(".c-thread .c-see").click()`);
+    let focus = "";
+    for (let i = 0; i < 50 && !focus; i++) { focus = await run(`document.querySelector("dialog.al-look[open] .al-focus strong")?.textContent || ""`); await wait(100); }
+    assert.equal(focus, "Home", "the change opens at the comment's artboard");
+    await run(`document.querySelector("dialog.al-look")?.close()`);
+    assert.equal(await run(`[...document.querySelectorAll(".c-thread .c-msg")].filter((m) => !m.classList.contains("agent")).some((m) => m.querySelector(".c-see"))`), false, "his own words have none");
     // An answer to the comment open on the screen shows there: nothing more is said.
     await run(`document.querySelectorAll(".toast").forEach((t) => t.remove())`);
     await ok("reply_to_comment", { id, thread: two.id, text: "And the button is rounder." });
