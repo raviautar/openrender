@@ -61,7 +61,7 @@ test("look_at url: a page on this computer, with steps and a width; never elsewh
     const here = await T.run("look_at", { url: `${at}/pop`, steps: [{ click: "Here" }, { wait: 300 }] });
     assert.doesNotMatch(here[1].text, /It tried to go to/, here[1].text);
     await assert.rejects(T.run("look_at", { url: "http://example.com/" }), /url is a page on this computer \(127\.0\.0\.1 or localhost, any port\), not http:\/\/example\.com/);
-    await assert.rejects(T.run("look_at", { url: "file:///etc/hosts" }), /url is a page on this computer/);
+    await assert.rejects(T.run("look_at", { url: "file:///etc/hosts" }), /url is a page on this computer[^]*To see a file you made, put it on the artifact it is for/);
     await assert.rejects(T.run("look_at", { url: "http://127.0.0.1:1/" }), /nothing answers at http:\/\/127\.0\.0\.1:1\/ \(is its server running\?\)/);
     await assert.rejects(T.run("look_at", { id: "x", url: `${at}/` }), /id or url, not both/);
     // the picture goes straight into a deck, from where the agent's client keeps it

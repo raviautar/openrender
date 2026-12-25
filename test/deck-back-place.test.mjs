@@ -8,7 +8,7 @@ import { startServer } from "./helpers.mjs";
 import { pptx } from "../lib/pptx.mjs";
 import { readZip, zip } from "../lib/zip.mjs";
 import { openDeckBack, readBack, slideChanges } from "../lib/deck-back.mjs";
-import { edited } from "../viewer/deck-back.js";
+import { edited } from "../viewer/deck-take.js";
 import * as B from "../viewer/board-source.js";
 import { rng, makeCase } from "./fixtures/deck-fuzz.mjs";
 

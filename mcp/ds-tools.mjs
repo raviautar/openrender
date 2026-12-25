@@ -47,7 +47,7 @@ export const DS_TOOLS = [
   },
   {
     name: "use_design_system",
-    description: "Put any render on a design system, so var(--name) and its classes work. Without id: the one new designs and decks start on; change only if asked.",
+    description: "Put a render on a design system, so var(--name) and its classes work (no SVG, Mermaid, part or code file). Without id: the one new designs and decks start on; change only if asked.",
     inputSchema: obj({ id, system: { type: ["string", "null"], description: "Its id; null for none." }, charts: { type: "boolean" } }),
   },
   {
