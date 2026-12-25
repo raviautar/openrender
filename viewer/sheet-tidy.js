@@ -30,7 +30,8 @@ const either = (t) => { const m = /^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}$/.exec(t
 // words written back as the words they are: with ' when typing them would make a number, a date or a formula of them
 const asWords = (t, locale) => { const p = parseInput(t, locale); return p.v === t && !p.f ? t : `'${t}`; };
 export const keepsText = (t) => either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t) || /^[+-]?\d{1,3}[.,]\d{3}$/.test(t);
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const count = (n) => n.toLocaleString("en-US");
+const plural = (n, one, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
 
 // The used block of a tab: from A1 to the last row and column with something in them.
 export function usedBlock(model, sid) {
@@ -55,20 +56,25 @@ export function deleteRows(sid, rows) {
   return ops;
 }
 
-// The rows of g (under its names) that repeat an earlier row, judged by the columns cols (all of g's by default); empty
-// rows don't count.
+// The rows of g (under its names) that repeat an earlier row, judged by the columns cols (all of g's by default) and by
+// what their cells hold, a formula by what it comes to: Anna and anna are the same, 1 and the text 1 are not. Rows with
+// nothing in them don't count, nor those that only show what a formula above spreads over them. listed: a list's own rows
+// only, not its totals nor the formulas filled down under it.
 export function repeatsIn(model, sid, g, value, cols = null) { return drain(repeatSteps(model, sid, g, value, cols)); }
 const drain = (steps) => { for (;;) { const x = steps.next(); if (x.done) return x.value; } };
 const PIECE = 1500;       // rows between two pieces
-function* repeatSteps(model, sid, g, value, cols = null, L = null) {
+const heldAs = (v) => JSON.stringify(typeof v === "string" ? v.toLowerCase() : typeof v === "number" && !Number.isInteger(v) ? Number(v.toPrecision(15)) : v ?? "");
+function* repeatSteps(model, sid, g, value, cols = null, L = null, listed = false) {
   const S = model.sheets[sid]; L ||= linesOf(S, g, value, true);
   const from = L.head != null ? L.head + 1 : g.r1;
   const by = cols || Array.from({ length: g.c2 - g.c1 + 1 }, (_, i) => g.c1 + i);
-  const seen = new Map(), out = [];
+  const seen = new Map(), out = [], sums = new Set(listed ? L.totals || [] : []);
   for (let r = from; r <= g.r2; r++) {
     if (!((r - from + 1) % PIECE)) yield;
-    const cells = by.map((c) => { const cell = S.cells[addr(r, c)]; return cell?.f ? `=${cell.f}` : JSON.stringify(cell?.v ?? null); });
-    if (cells.every((x) => x === "null")) continue;
+    if (sums.has(r)) continue;
+    let own = false;
+    const cells = by.map((c) => { const cell = S.cells[addr(r, c)], v = value(r, c); if (cell && !empty(v) && !(listed && cell.f)) own = true; return heldAs(v); });
+    if (!own) continue;
     const k = cells.join("\u0001");
     if (seen.has(k)) out.push({ r, first: seen.get(k) }); else seen.set(k, r);
   }
@@ -82,9 +88,9 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
   const out = [], L = linesOf(S, g, value, true), from = L.head != null ? L.head + 1 : g.r1;
 
   yield;
-  const reps = yield* repeatSteps(model, sid, g, value, null, L);
+  const reps = yield* repeatSteps(model, sid, g, value, null, L, true);
   yield;
-  if (reps.length) out.push({ kind: "repeats", text: `${reps.length === 1 ? "A row is" : `${reps.length} rows are`} there twice (row ${reps.slice(0, 3).map((x) => x.r + 1).join(", ")}${reps.length > 3 ? "…" : ""})`, label: reps.length === 1 ? "Remove it" : "Remove them", cells: reps.map((x) => x.r), ops: deleteRows(sid, reps.map((x) => x.r)) });
+  if (reps.length) out.push({ kind: "repeats", text: `${reps.length === 1 ? "A row is" : `${count(reps.length)} rows are`} there twice (row ${reps.slice(0, 3).map((x) => x.r + 1).join(", ")}${reps.length > 3 ? "…" : ""})`, label: reps.length === 1 ? "Remove it" : "Remove them", cells: reps.map((x) => x.r), ops: deleteRows(sid, reps.map((x) => x.r)) });
 
   const spaced = [];
   for (const [a, cell] of Object.entries(S.cells)) if (!cell.f && typeof cell.v === "string" && cell.v.trim() && cell.v !== cell.v.trim()) spaced.push([a, cell]);
@@ -114,8 +120,8 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
   if (renamed.length) {
     const ways = [...new Map(renamed.map((x) => [x.v, `“${x.v}” for ${x.to}`])).values()];
     // asked first, always: what each cell becomes changes what counts together
-    const becomes = renamed.slice(0, 3).map((x) => `“${x.v}” (${x.a}) becomes ${x.to}`).join(", ") + (renamed.length > 3 ? `, and ${renamed.length - 3} more` : "");
-    out.push({ kind: "names", warn: becomes, text: `${renamed.length === 1 ? "A name is" : `${renamed.length} names are`} written another way than the rest of their column (${ways.slice(0, 3).join(", ")}${ways.length > 3 ? "…" : ""}), so ${renamed.length === 1 ? "it counts" : "they count"} apart`, label: "Write them one way", cells: renamed.map((x) => x.a), ops: renamed.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[asWords(x.to, locale)]] })) });
+    const becomes = renamed.slice(0, 3).map((x) => `“${x.v}” (${x.a}) becomes ${x.to}`).join(", ") + (renamed.length > 3 ? `, and ${count(renamed.length - 3)} more` : "");
+    out.push({ kind: "names", warn: becomes, text: `${renamed.length === 1 ? "A name is" : `${count(renamed.length)} names are`} written another way than the rest of their column (${ways.slice(0, 3).join(", ")}${ways.length > 3 ? "…" : ""}), so ${renamed.length === 1 ? "it counts" : "they count"} apart`, label: "Write them one way", cells: renamed.map((x) => x.a), ops: renamed.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[asWords(x.to, locale)]] })) });
   }
 
   // a typed total: a row that says total, with a plain number under a column of numbers (what it reads and adds up to)
@@ -181,7 +187,7 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
     if (unsure.length && all >= 2) into(twoWays, unsure);
   }
   const put = (list) => list.map((x) => ({ op: "cells.set", sheet: sid, at: x.a, values: [[x.p.v]] })).concat(list.filter((x) => x.p.fmt).map((x) => ({ op: "cells.format", sheet: sid, range: x.a, fmt: x.p.fmt })));
-  if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${asText.length} numbers are`} kept as text (“${(asText.find((x) => !isDateFormat(x.p.fmt)) || asText[0]).was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
+  if (asText.length) out.push({ kind: "text", text: `${asText.length === 1 ? "A number is" : `${count(asText.length)} numbers are`} kept as text (“${(asText.find((x) => !isDateFormat(x.p.fmt)) || asText[0]).was}”), so sums and charts leave ${asText.length === 1 ? "it" : "them"} out`, label: asText.length === 1 ? "Make it a number" : "Make them numbers", cells: asText.map((x) => x.a), ops: put(asText) });
   // a date kept as text among days: read the way the column writes them (d-m when its format puts the day first)
   const days = [], taken = new Set(asText.map((x) => x.a));
   for (let c = g.c1; c <= g.c2; c++) {
@@ -198,13 +204,13 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
     const dmy = /^\W*d/i.test(fmt) ? true : /^\W*m/i.test(fmt) ? false : null;
     for (const x of texts) { const day = textDay(x.was, locale, dmy); if (day != null) days.push({ ...x, day, fmt }); }
   }
-  if (days.length) out.push({ kind: "dates", warn: days.slice(0, 3).map((x) => `“${x.was}” (${x.a}) becomes ${show(x.day, x.fmt)}`).join(", ") + (days.length > 3 ? `, and ${days.length - 3} more` : ""), text: `${days.length === 1 ? "A date is" : `${days.length} dates are`} kept as text (“${days[0].was}”), so ${days.length === 1 ? "it falls" : "they fall"} in no month`, label: days.length === 1 ? "Make it a date" : "Make them dates", cells: days.map((x) => x.a), ops: days.flatMap((x) => [{ op: "cells.set", sheet: sid, at: x.a, values: [[x.day]] }, { op: "cells.format", sheet: sid, range: x.a, fmt: x.fmt }]) });
+  if (days.length) out.push({ kind: "dates", warn: days.slice(0, 3).map((x) => `“${x.was}” (${x.a}) becomes ${show(x.day, x.fmt)}`).join(", ") + (days.length > 3 ? `, and ${count(days.length - 3)} more` : ""), text: `${days.length === 1 ? "A date is" : `${count(days.length)} dates are`} kept as text (“${days[0].was}”), so ${days.length === 1 ? "it falls" : "they fall"} in no month`, label: days.length === 1 ? "Make it a date" : "Make them dates", cells: days.map((x) => x.a), ops: days.flatMap((x) => [{ op: "cells.set", sheet: sid, at: x.a, values: [[x.day]] }, { op: "cells.format", sheet: sid, range: x.a, fmt: x.fmt }]) });
 
   if (twoWays.length) {
     // the mark in 1.234 as what stands between thousands, or as the decimal one
     const read = (x, thousands) => ({ ...x, p: parseInput(x.t, byMark(thousands ? (x.t.includes(".") ? "," : ".") : x.t.includes(".") ? "." : ",")) });
     const n = twoWays.length;
-    out.push({ kind: "twoways", text: `${n === 1 ? "A number" : `${n} numbers`} can be read two ways (“${twoWays[0].was}”): a thousand and more, or one and a bit`, cells: twoWays.map((x) => x.a),
+    out.push({ kind: "twoways", text: `${n === 1 ? "A number" : `${count(n)} numbers`} can be read two ways (“${twoWays[0].was}”): a thousand and more, or one and a bit`, cells: twoWays.map((x) => x.a),
       choices: [{ label: "Read as thousands", ops: put(twoWays.map((x) => read(x, true))) }, { label: "Read as decimals", ops: put(twoWays.map((x) => read(x, false))) }] });
   }
 
