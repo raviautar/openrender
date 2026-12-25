@@ -94,12 +94,13 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
   for (let c = 0; c < width; c++) {
     const named = head != null && typeof rows[head][c] === "string" && rows[head][c].trim();
     const name = named ? `“${rows[head][c].trim()}”` : `Column ${colName(c)}`, dec = { ",": 0, ".": 0, "": null }, day = { dmy: 0, mdy: 0, "": null };
-    let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, long = new Map();
+    let texts = 0, figures = 0, dates = 0, plain = 0, digits = 0, minus = null, zeros = null, zeroed = 0, whole = 0, long = new Map();
     for (let r = 0; r < rows.length; r++) {
       const v = rows[r][c];
-      if (typeof v === "number") { plain++; continue; }
+      if (typeof v === "number") { plain++; if (r >= top && Number.isInteger(v) && v >= 0) { whole++; const n = String(v).length; long.set(n, (long.get(n) || 0) + 1); } continue; }
       if (typeof v !== "string" || !v.trim()) continue;
-      const t = v.trim(), m = DAY.exec(t);
+      // ('07773: a code, with the mark that keeps it as written: viewer/sheet-io.js)
+      const t = v.trim().replace(/^'(?=0\d+$)/, ""), m = DAY.exec(t);
       if (r < top) continue;                           // a title over the table, the names
       texts++;
       if (m) {
@@ -108,7 +109,7 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
         dates++;
         continue;
       }
-      if (/^\d+$/.test(t)) { digits++; long.set(t.length, (long.get(t.length) || 0) + 1); if (/^0\d/.test(t)) zeros ??= t; }
+      if (/^\d+$/.test(t)) { digits++; long.set(t.length, (long.get(t.length) || 0) + 1); if (/^0\d/.test(t)) { zeros ??= t; zeroed++; } }
       const b = bare(t);
       if (!NUMBER.test(b)) continue;
       if (LATE.test(t)) minus ??= t;
@@ -119,10 +120,11 @@ export function readColumns(rows, locale = "en-US", { order: asked = null } = {}
     }
     const mostly = (n) => n > 0 && n * 5 >= texts * 4;       // a list of notes with "2,5" in it proves nothing
     // whole numbers as long as each other, and one that starts with a 0: codes (a postcode, an item), all of them kept as
-    // written, or 07773 is a word and 89232 a number, and they sort and match apart
-    if (zeros && digits > 1 && digits === figures && mostly(digits) && long.get(zeros.length) * 5 >= digits * 4) {
+    // written, or 07773 is a word and 89232 a number, and they sort and match apart (89232 may be a number here already)
+    const codes = digits + whole;
+    if (zeros && codes > 1 && digits === figures && plain === digits + whole && codes * 5 >= (texts + whole) * 4 && long.get(zeros.length) * 5 >= codes * 4 && (zeroed > 1 || codes < 20)) {
       let others = false;
-      for (let r = top; r < rows.length; r++) { const v = rows[r][c]; if (typeof v === "string" && /^\d+$/.test(v.trim())) { if (!/^0\d/.test(v.trim())) others = true; out[r][c] = { v: v.trim() }; } }
+      for (let r = top; r < rows.length; r++) { const w = rows[r][c], v = typeof w === "number" ? String(w) : typeof w === "string" ? w.trim().replace(/^'(?=0\d+$)/, "") : w; if (typeof v === "string" && /^\d+$/.test(v.trim())) { if (!/^0\d/.test(v.trim())) others = true; out[r][c] = { v: v.trim() }; } }
       if (others) said.push(`${name} has codes that start with a 0 (${zeros}), so all of it stays as written`);
       continue;
     }

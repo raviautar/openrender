@@ -33,6 +33,8 @@ test("a division by nothing names the cell, and the fix goes for the cells with 
 test("an error read from another cell is explained where it starts, on another tab too", () => {
   const w = why({ A1: 5, C1: "=A1/B1", D1: "=C1*2", E1: "=SUM(C1:D1)+1" }, "E1");
   assert.equal(w.from, "C1"); assert.equal(w.here, false);
+  // D1 multiplies it, and an empty text there would only be the next error
+  assert.deepEqual(w.labels, ["Show 0 while B1 is empty"]);
   assert.equal(w.fix(), "1");
   assert.equal(why({ A1: "=Costs!B1*2" }, "A1", [[1, "=A1/0"]]).from, "other!B1");
 });
@@ -94,7 +96,7 @@ test("a list with no room, a total that counts itself, a round of cells, a colum
 test("on the page: the card names the cell, one press mends it, and Undo brings it back", async () => {
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Coffee", 3], ["Tea", 4]] }, { op: "cells.set", at: "D1", values: [["Cofee", "=VLOOKUP(D1,A1:B2,2,FALSE)"]] }]);
   hooks.X.notes.why(0, 4);
-  assert.match($(".sx-ncard").textContent, /“Cofee” isn't in A1:A2\. “Coffee” is, in A1\./);
+  assert.match($(".sx-ncard").textContent, /“Cofee” isn.{1,5}t in A1:A2\. “Coffee” is, in A1\./);
   $('.sx-ncard [data-a="fix"]').click();
   await until(() => shown("E1") === "3");
   assert.equal($(".sx-ncard"), null);

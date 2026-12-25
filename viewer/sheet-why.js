@@ -4,7 +4,9 @@
 //   whyError(engine, model, sid, r, c) -> {code, say, at: {sid, r, c}, here, fixes: [{label, ops, done, more?}]} or null
 //     at: the cell the error starts in (here: it is this one); more: the same fix in the cells beside it that hold the same
 //     formula, {range, ops}; done: what the cell shows from then on, for the line that says it
-import { parse, addr, rangeText, sheetRef, moveFormula, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { parse, addr, rangeText, sheetRef, moveFormula, rewriteRefs, MAX_ROWS, MAX_COLS } from "./sheet-formula.js";
+import { createEngine } from "./sheet-engine.js";
+import { applySheetOps } from "./sheet-ops.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { amountIn } from "./sheet-read.js";
 import { parseInput, isDateFormat } from "./sheet-format.js";
@@ -89,7 +91,13 @@ export function whyError(engine, model, sid, r, c) {
   out ||= { say: PLAIN[code] || "The formula gives an error." };
   const fixes = [];
   // (or: only when none before it worked)
-  for (const x of out.fixes || []) { if (x.or && fixes.length) continue; const done = x.ops && tried(X, x.ops); if (done !== false && done !== null) fixes.push({ label: x.label, ops: x.ops, done, ...(x.alike ? alike(X, f, x.alike) : {}) }); }
+  for (let x of out.fixes || []) {
+    if (x.or && fixes.length) continue;
+    // nothing, or 0 where another formula would trip over an empty text
+    if (x.zero && breaks(X, x.ops) > breaks(X, x.zero.ops)) x = x.zero;
+    const done = tried(X, x.ops);
+    if (done !== false) fixes.push({ label: x.label, ops: x.ops, done, ...(x.alike ? alike(X, f, x.alike) : {}) });
+  }
   return { code, say: out.say, at, here, fixes, ...(out.go ? { go: out.go } : {}) };
 }
 // the sentence when nothing more can be said
@@ -147,6 +155,25 @@ function tried(X, ops) {
   if (typeof own === "string" && own.startsWith("=")) { const v = engine.evalText(own, at.sid, at.r, at.c); return isErr(v) ? (v.error === X.code ? false : v.error) : v == null || v === "" ? "" : quoted(v); }
   return undefined;      // another cell changed: what that does is seen when it is done
 }
+// How many formulas show an error with a fix that didn't before: tried on a copy of the workbook, or, in one too big for
+// that, in the formulas that read the cell by itself.
+const SMALL = 20000;
+function breaks(X, ops) {
+  const { engine, model, at } = X;
+  X.size ??= Object.values(model.sheets).reduce((n, S) => n + Object.keys(S.cells).length, 0);
+  if (X.size <= SMALL) {
+    try {
+      const m = structuredClone({ book: model.book, sheets: model.sheets });
+      applySheetOps(m, ops, { undo: false });
+      return createEngine(m).errors().length;
+    } catch { return 0; }
+  }
+  const v = engine.evalText(ops[0].values[0][0], at.sid, at.r, at.c), lit = typeof v === "number" ? String(v) : `"${String(v ?? "").replace(/"/g, '""')}"`;
+  return engine.readers(at.sid, at.r, at.c).slice(0, 50).filter((p) => {
+    const f = rewriteRefs(p.f, (t) => (t.kind === "cell" && (t.sheet == null ? p.sid : engine.sheetId(t.sheet)) === at.sid && t.parts[0].r === at.r && t.parts[0].c === at.c ? lit : null));
+    return f !== p.f && isErr(engine.evalText(f, p.sid, p.r, p.c));
+  }).length;
+}
 // The cells right over and under this one with the same formula, one row further each.
 function alike(X, f, fix) {
   const { model, at } = X, cells = model.sheets[at.sid].cells;
@@ -186,26 +213,28 @@ function explain(X, f) {
   const cellOf = (x) => { while (x?.t === "group") x = x.a; if (x?.t !== "ref") return null; const id = x.sheet == null ? at.sid : engine.sheetId(x.sheet); return id ? { sid: id, r: x.r, c: x.c } : null; };
   const typed = (p) => { const cell = p && model.sheets[p.sid]?.cells[addr(p.r, p.c)]; return !!cell && !cell.f && !engine.isSpill(p.sid, p.r, p.c); };
   const said = (x) => { const p = cellOf(x); return p ? X.where(p) : textOf(x); };
-  const orNothing = (what) => [setF(what, `=IFERROR(${body},"")`)];
+  // nothing in the cell, with 0 to fall back on (what breaks() asks for)
+  const blank = (say, wrap) => ({ ...setF(`Show nothing ${say}`, wrap('""')), zero: setF(`Show 0 ${say}`, wrap("0")) });
+  const orNothing = (say) => [blank(say, (v) => `=IFERROR(${body},${v})`)];
 
   if (code === "#DIV/0!") {
     const by = n.t === "bin" && n.op === "/" ? n.b : n.t === "fn" && /^(MOD|QUOTIENT)$/.test(n.name) ? n.args[1] : null;
     if (by) {
       const p = cellOf(by), v = p && engine.value(p.sid, p.r, p.c), empty = p && (v == null || v === ""), t = said(by);
       if (by.t === "num") return { say: "It divides by 0, and nothing can be divided by 0." };
-      return { say: `It divides by ${t}, which is ${empty ? "empty" : "0"}.`, go: p, fixes: [setF(`Show nothing while ${t} is ${empty ? "empty" : "0"}`, `=IF(${textOf(by)}=0,"",${body})`), { ...setF("Show nothing when there's an error", `=IFERROR(${body},"")`), or: true }] };
+      return { say: `It divides by ${t}, which is ${empty ? "empty" : "0"}.`, go: p, fixes: [blank(`while ${t} is ${empty ? "empty" : "0"}`, (v) => `=IF(${textOf(by)}=0,${v},${body})`), { ...orNothing("when there's an error")[0], or: true }] };
     }
-    if (n.t === "fn" && MEANS.test(n.name)) return { say: `${n.name === "AVERAGE" ? "There are no numbers" : "There are too few numbers"} in ${n.args.map(textOf).filter(Boolean).join(", ")}.`, fixes: orNothing("Show nothing until there are") };
-    if (n.t === "fn" && /^AVERAGEIFS?$/.test(n.name)) return { say: "No row fits what it asks for, so there's nothing to average.", fixes: orNothing("Show nothing when no row fits") };
-    return { say: PLAIN[code], fixes: orNothing("Show nothing when there's an error") };
+    if (n.t === "fn" && MEANS.test(n.name)) return { say: `${n.name === "AVERAGE" ? "There are no numbers" : "There are too few numbers"} in ${n.args.map(textOf).filter(Boolean).join(", ")}.`, fixes: orNothing("until there are") };
+    if (n.t === "fn" && /^AVERAGEIFS?$/.test(n.name)) return { say: "No row fits what it asks for, so there's nothing to average.", fixes: orNothing("when no row fits") };
+    return { say: PLAIN[code], fixes: orNothing("when there's an error") };
   }
-  if (code === "#N/A" && n.t === "fn" && LOOKS.has(n.name)) return notFound(X, n, { ev, cellOf, typed, said, setF, setCell, body, f });
+  if (code === "#N/A" && n.t === "fn" && LOOKS.has(n.name)) return notFound(X, n, { ev, cellOf, typed, said, setF, setCell, blank, body, f });
   if (code === "#VALUE!") return wrongKind(X, n, { ev, cellOf, typed, setCell });
   if (code === "#NAME?") return noName(X, f, ast, setF);
   if (code === "#REF!") return pointsNowhere(X, f, ast, n, { ev, setF });
   if (code === "#NUM!" && n.t === "fn" && /^(SQRT|LN|LOG|LOG10)$/.test(n.name)) { const v = ev(n.args[0]); if (typeof v === "number" && v <= 0) return { say: `${n.name} needs a number above 0, and ${said(n.args[0])} is ${quoted(v)}.`, go: cellOf(n.args[0]) }; }
   if (code === "#NUM!" && n.t === "fn" && /^(IRR|XIRR|MIRR)$/.test(n.name)) return { say: `${n.name} needs at least one amount paid (below 0) and one received (above 0).` };
-  if ((code === "#CALC!" || code === "#N/A") && n.t === "fn" && n.name === "FILTER") return { say: "No row fits what it asks for.", fixes: [setF("Show nothing when no row fits", `=IFERROR(${body},"")`)] };
+  if ((code === "#CALC!" || code === "#N/A") && n.t === "fn" && n.name === "FILTER") return { say: "No row fits what it asks for.", fixes: orNothing("when no row fits") };
   return null;
 }
 
@@ -228,13 +257,13 @@ function unreadable(X, f, e, setF) {
 }
 
 // ---------- a lookup that found nothing
-function notFound(X, n, { ev, cellOf, typed, said, setF, setCell, body, f }) {
+function notFound(X, n, { ev, cellOf, typed, said, setF, setCell, blank, body, f }) {
   const { engine, at, model } = X, p = cellOf(n.args[0]), want = p ? engine.value(p.sid, p.r, p.c) : ev(n.args[0]);
   let t = n.args[1];
   while (t?.t === "group") t = t.a;
   const g = t?.t === "range" || t?.t === "ref" ? within(engine, model, at.sid, t.t === "ref" ? { sheet: t.sheet, r1: t.r, c1: t.c, r2: t.r, c2: t.c } : t) : null;
-  const orWord = setF("Show “Not found” instead", `=IFNA(${body},"Not found")`);
-  if (want == null || want === "") return { say: `${said(n.args[0])}, what it looks for, is empty.`, go: p, fixes: [setF(`Show nothing while ${said(n.args[0])} is empty`, `=IF(${textOf(n.args[0])}="","",${body})`)] };
+  const orWord = { ...setF("Show “Not found” instead", `=IFNA(${body},"Not found")`), zero: setF("Show 0 instead", `=IFNA(${body},0)`) };
+  if (want == null || want === "") return { say: `${said(n.args[0])}, what it looks for, is empty.`, go: p, fixes: [blank(`while ${said(n.args[0])} is empty`, (v) => `=IF(${textOf(n.args[0])}="",${v},${body})`)] };
   if (!g || isErr(want) || typeof want === "boolean") return { say: `${quoted(want)} isn't there.`, fixes: [orWord] };
   // the row or column it looks in
   const across = n.name === "HLOOKUP" || (n.name !== "VLOOKUP" && g.r1 === g.r2 && g.c2 > g.c1), list = [];
@@ -257,7 +286,7 @@ function notFound(X, n, { ev, cellOf, typed, said, setF, setCell, body, f }) {
       const there = near.v !== near.v.replace(/[\s\u00a0]+/g, " ").trim(), one = there ? near : p;
       return { say: `${X.where(there ? near : p || near)} has a space ${/^[\s\u00a0]/.test(there ? near.v : want) ? "in front of" : "after"} ${quoted((there ? near.v : want).trim())}, so the two aren't the same.`, go: one, fixes: [...(one && typed(one) ? [setCell("Take the space off", one, String(there ? near.v : want).replace(/[\s\u00a0]+/g, " ").trim())] : []), orWord] };
     }
-    const like = closest(want, [...new Set(have.slice(0, 20000).map((x) => x.v).filter((v) => typeof v === "string"))]);
+    const like = closest(want, [...new Set(have.map((x) => x.v).filter((v) => typeof v === "string"))]);
     if (like != null) { const q = have.find((x) => x.v === like); return { say: `${quoted(want)} isn't in ${place}. ${quoted(like)} is, in ${X.where(q)}.`, go: q, fixes: [...(typed(p) ? [setCell(`Make ${X.where(p)} ${quoted(like)}`, p, like)] : []), orWord] }; }
   }
   // the nearest smaller one was asked for, in a list that isn't in order, and the word itself is there
