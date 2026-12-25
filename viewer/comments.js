@@ -327,7 +327,17 @@ export function initComments(host, threads, { onPanel = () => {}, title = () => 
     if (it) return { x: it.x + a.x, y: it.y + a.y };
     if (kind !== "canvas") return a.cx != null ? { x: a.cx, y: a.cy } : null;
     const o = overOf(t);
-    return o ? { x: o.x, y: o.y } : { x: a.x, y: a.y };
+    if (o) return { x: o.x, y: o.y };
+    // A spot on the page that an artboard has come over since (an agent drew its answer there): the pin shows just
+    // outside that artboard, at its nearest edge, so it isn't read as on it; where it was left is kept (0c24a2).
+    const on = host.kind === "design" && a.w == null ? (host.areas?.() || []).find((x) => x.board && a.x > x.box.x && a.x < x.box.x + x.box.w && a.y > x.box.y && a.y < x.box.y + x.box.h) : null;
+    return on ? clearOf(a, on.box) : { x: a.x, y: a.y };
+  }
+  function clearOf(p, b) {
+    // (a pin hangs right of and below its point: on the left or top it goes back by its own size too)
+    const GAP = 8, PIN = 30 / Math.max(0.05, host.z?.() || 1), d = [[p.x - b.x, b.x - GAP - PIN, p.y], [b.x + b.w - p.x, b.x + b.w + GAP, p.y], [p.y - b.y, p.x, b.y - GAP - PIN], [b.y + b.h - p.y, p.x, b.y + b.h + GAP]];
+    const [, x, y] = d.sort((m, n) => m[0] - n[0])[0];
+    return { x, y };
   }
   // An area on the canvas over artboards or notes (lib/comments.mjs keeps which): on the first of them still there.
   const overOf = (t) => overNow(t.anchor, (o) => (o.board ? host.board?.(o.board) : o.note ? host.note?.(o.note) : null) || null);
