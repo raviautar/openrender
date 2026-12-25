@@ -8,13 +8,13 @@ import { startServer } from "./helpers.mjs";
 import { openDeck, until, sleep } from "./deck-page.mjs";
 
 let S = null;
-after(async () => { await sleep(200); await S?.stop(); });
+after(async () => { await sleep(200); await S?.stop(); setTimeout(() => process.exit(), 50); });
 const post = (p, body) => fetch(S.url + p, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify(body) }).then(async (r) => { const j = await r.json(); assert.ok(r.ok, JSON.stringify(j)); return j; });
 async function deck() {
   S ||= await startServer({ watch: false, browser: null });
   const { id } = await post("/api/artifacts", { type: "slides", title: "T" });
   await post(`/api/artifacts/${id}/deck/ops`, { ops: [["a", "Apple", "one"], ["b", "Pear", "two"], ["c", "Plum", "three"]].map(([k, t, notes]) => ({ op: "slide.add", id: k, html: `<h1>${t}</h1>`, notes })) });
-  const p = await openDeck(S.url, id);
+  const p = Object.assign(await openDeck(S.url, id), { id });
   // Somebody else writes: this page hears nothing of it.
   p.theirs = (...ops) => post(`/api/artifacts/${id}/deck/ops`, { ops });
   await p.frame();
@@ -99,5 +99,54 @@ test("notes typed on before the first ones are saved, over somebody else's: both
   let_go();
   await until(async () => (await p.server()).slides[0].notes === "late one mine too", "both");
   assert.doesNotMatch(said(p), /not saved/i);
+  p.closed = true;
+});
+
+test("notes an earlier visit couldn't save, refused once the server is back: said, with their words, and the notes are what the server has", async () => {
+  const p = await deck(), id = p.id;
+  p.net = "down";
+  p.write(p.$("#slide-notes textarea"), "ask about the budget");
+  await until(() => [...Array(p.storage.length).keys()].some((i) => /ask about the budget/.test(p.storage.getItem(p.storage.key(i)))), "kept in the browser");
+  p.leave();
+  await p.theirs({ op: "slide.update", slide: "a", notes: "late one" });
+  // The next visit can read, and its first try to save them gets no answer.
+  const q = await openDeck(S.url, id, { storage: p.storage, net: (r) => (r.method === "POST" ? "down" : "up") });
+  await sleep(60);
+  assert.doesNotMatch(said(q), /budget/);
+  q.net = "up";
+  q.fire("online");
+  await until(() => /Speaker notes from your last visit weren't saved.*ask about the budget/.test(said(q)), "the notes are said");
+  assert.equal(said(q).match(/budget/g).length, 1, said(q));
+  await until(() => q.$("#slide-notes textarea").value === "late one", "theirs shows");
+  q.closed = true;
+});
+
+test("words typed in one part of a slide and then in the next, the server slow, and the page closed: both parts are saved", async () => {
+  const p = await deck();
+  await p.theirs({ op: "slide.html", slide: "a", html: "<h1>Apple</h1><p>round</p>" });
+  await p.in(() => p.deck.refresh());
+  await until(async () => /round/.test((await p.frame("slide-a.html")).text));
+  await p.type([0], "Apples"); (await p.frame("slide-a.html")).blur();
+  await until(async () => /Apples</.test(await p.file("slide-a.html")), "the first words");
+  p.net = (r) => (r.method === "GET" && /slide-a\.html/.test(r.url) ? "hang" : "up");
+  for (const [i, t] of [[0, "Apple pie"], [1, "round and warm"]]) { await p.type([i], t); (await p.frame("slide-a.html")).blur(); await sleep(30); }
+  p.leave();
+  await until(async () => /Apple pie<\/h1><p>round and warm</.test(await p.file("slide-a.html")), "both");
+});
+
+test("words typed on a slide while the server is away, then another slide and back: it shows them once they are in", async () => {
+  const p = await deck(), go = (n) => p.click(p.all(".strip-item .thumb")[n]);
+  p.net = (r) => (r.method === "POST" ? "down" : "up");
+  await p.type([0], "Apple pie");
+  (await p.frame("slide-a.html")).blur();
+  await until(() => p.requests.some((r) => r.method === "POST" && /Apple pie/.test(r.body)), "sent");
+  go(2);          // (two on: the first one's frame goes, and is made again)
+  await until(() => p.cur.id === "c" && !p.all(".slide-box iframe").some((f) => f.contentWindow.src?.includes("/slide-a.html?")));
+  go(0);
+  await until(() => p.cur.id === "a");
+  p.net = "up";
+  p.fire("online");
+  await until(async () => /Apple pie/.test(await p.file("slide-a.html")), "saved");
+  await until(async () => (await p.frame("slide-a.html")).shown([0]) === "Apple pie", "shown");
   p.closed = true;
 });

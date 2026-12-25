@@ -68,12 +68,19 @@ const realTimeout = globalThis.setTimeout;
 // The hosted code waits a moment before it asks again: not here.
 globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, inServer.getStore() && ms > 1 && ms <= 1000 ? 0 : ms, ...a);
 
+// A page's stream of events (lib/events.mjs), held by this process.
+const quiet = () => ({ socket: { setTimeout() {}, setNoDelay() {}, setKeepAlive() {} }, on() {} });
+function listener(tell) {
+  const bye = [];
+  return { writableLength: 0, writeHead() {}, flushHeaders() {}, on(t, fn) { if (t === "close") bye.push(fn); }, end() { for (const fn of bye.splice(0)) fn(); }, destroy() { this.end(); }, write(m) { const d = /^id: .*\ndata: (.*)\n\n$/s.exec(m); if (d) tell(JSON.parse(d[1])); } };
+}
+
 // A render's server: ask(method, url, body, headers) -> {status, text}; onWrite(before files, after files, request) after
 // each write of the render's folder or row; files(): what it holds now.
 async function localServer({ type, tell }) {
   const dirs = tempDirs();
   let app;
-  const up = () => { app = createApp({ root: ROOT, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, watch: false, browser: null, secret: SECRET }); const emit = app.hub.emit; app.hub.emit = (e) => { tell(e); return emit(e); }; };
+  const up = () => { app = createApp({ root: ROOT, dataDir: dirs.dataDir, canvasesDir: dirs.canvasesDir, watch: false, browser: null, secret: SECRET }); app.hub.connect(quiet(), listener(tell)); };
   up();
   let id = null;
   const read = () => {
@@ -153,6 +160,7 @@ async function hostedServer({ type, R }) {
 //   open(w, p): a page of it: {start(), edit(R) -> edit | null, undo(), redo(), again(), hear(events), poll(updatedAt),
 //               refresh(), leave(), kill(), stop(), busy(), shown()}, its queue calling p.add's
 //   agent(w, R): what an agent does
+//   whole: its saves hold a whole text, not ops: what is there is held against what was typed at the end only (end)
 //   parse(files) -> its state as a page holds it; check(state) -> what is broken in it; alike(shown, state)
 //   others(before, after, ops) -> what changed that the ops don't speak of
 // An edit is {ops, adds, removes, copies, label}: the words it brings, takes out on purpose, and has twice from now on.
@@ -165,11 +173,13 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   w.batchesOf = (p, label) => [...batches.values()].filter((e) => e.page === p && e.label.includes(label));
   const twice = new Set();                // words that were copied: may be in more than once
   const typed = new Map();                // word -> who typed it
+  Object.assign(w, { typed, twice });
   const faults = [];
   const say = (s) => log.push(s);
   w.say = say;
   w.word = () => `w${++nWord}x`;
   w.name = () => `p${++nName}x`;
+  w.hosted = hosted;
   const server = w.server = hosted ? await hostedServer({ type: K.type, R: chance(seed + 7e6) }) : await localServer({ type: K.type, tell: (e) => { for (const p of w.pages) if (p.hears) p.heard.push(e); } });
   w.id = server.id;
   const at = w.at = `/api/artifacts/${w.id}`;
@@ -178,13 +188,24 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   // ---------- every write, held against its edits
   const listsOf = (files) => { try { const b = JSON.parse(files[".batches.json"]); return { in: new Set([...(b.sent || []), ...(b.left || []), ...(b.last || []).map(([, x]) => x)]), no: new Set((b.refused || []).map(([x]) => x)) }; } catch { return { in: new Set(), no: new Set() }; } };
   const count = (words) => { const m = new Map(); for (const x of words) m.set(x, (m.get(x) || 0) + 1); return m; };
+  // Several edits in one request go by an id of its own (save-queue.js together).
+  const units = new Map();
+  const noteUnits = (p, body) => {
+    let j = null; try { j = JSON.parse(body); } catch { return; }
+    const from = (list) => { for (const x of list || []) if (x?.parts) units.set(x.id, x.parts.map((q) => q.id)); };
+    from(j?.batches);
+    if (!j?.joined || units.has(j.batch)) return;
+    const now = (p.Q?.pending || []).filter((b) => b.unit?.id === j.batch).flatMap((b) => (b.parts ? b.parts.map((x) => x.id) : [b.id]));
+    if (now.length) units.set(j.batch, now); else for (let i = 0; i < p.storage.length; i++) try { from(JSON.parse(p.storage.getItem(p.storage.key(i))).batches); } catch {}
+  };
   const wordsIn = (files) => count(Object.entries(files).filter(([f]) => !/^\.|(^|\/)\.|^comments\.json$/.test(f)).flatMap(([, t]) => wordsOf(t)));
   // An edit the page sent again without what was deleted meanwhile (save-queue.js amend) goes by another id.
   const amended = () => { for (const m of made) if (m.b.id !== m.id) { const e = batches.get(m.id); if (e.status !== "in") { batches.delete(m.id); batches.set(m.b.id, Object.assign(e, { id: m.b.id, text: JSON.stringify(m.b.ops), status: "sent" })); } m.id = m.b.id; } };
   server.onWrite = (was, now, req) => {
+    if (K.whole) { faults.push(...K.check(K.parse(now)).map((m) => `after ${req.method} ${req.url}: ${m}`)); K.wrote?.(w, was, now, req); if (process.env.TRACE) say(`      in: ${req.page || "agent"} ${req.method} ${req.url} ${String(req.body || "").slice(0, 300)}`); return; }
     amended();
     const a = listsOf(was), b = listsOf(now);
-    const ids = [...b.in].filter((x) => !a.in.has(x) && batches.has(x)), no = [...b.no].filter((x) => !a.no.has(x) && batches.has(x));
+    const ids = [...b.in].filter((x) => !a.in.has(x)).flatMap((x) => units.get(x) || [x]).filter((x) => batches.has(x)), no = [...b.no].filter((x) => !a.no.has(x) && batches.has(x));
     const edits = ids.map((x) => batches.get(x));
     for (const x of no) batches.get(x).status = "refused";
     for (const e of edits) { if (e.status === "in") faults.push(`${e.label} is applied twice`); e.status = "in"; }
@@ -194,17 +215,22 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     for (const [x] of before) {
       if (after.has(x)) continue;
       const by = edits.find((e) => e.removes.includes(x) || (e.undo && wordsOf(e.text).includes(x)));
-      const said = !by && (/went with|meanwhile|is removed: |"replaced"/.test(note) || (/"batches":/.test(req.body || "") && edits.length > 1));
+      const said = !by && (K.said?.(note, x) && !edits[0]?.page || /went with|meanwhile|is removed: |"replaced"/.test(note) || (/"batches":/.test(req.body || "") && edits.length > 1));
       // (a kind whose page finds that out from the answer: it has to say so then)
+      if (!by && !said && K.canTell && !K.canTell(w, was, req)) continue;
       if (!by && !said && K.tells && edits[0]?.page) { mustSay.push({ x, ids: edits.map((e) => e.id), page: edits[0].page, label: edits.map((e) => e.label).join(", ") }); continue; }
       if (!by && !said) faults.push(`${x} (${typed.get(x)}) went with ${edits.map((e) => e.label).join(", ") || `${req.method} ${req.url}`}, which doesn't say so`);
     }
     for (const e of edits) {
       for (const x of e.copies) twice.add(x);
-      for (const x of e.adds) if (!after.has(x) && !edits.some((o) => o !== e && (o.removes.includes(x) || o.undo)) && ![...note.matchAll(/connector (\S+) is removed/g)].some(([, id]) => e.text.includes(`"${id}"`))) faults.push(`${x} of ${e.label} isn't in, though it was saved`);
+      const gone = /"gone":\[/.test(note) && e.page;          // (cells whose rows are gone: the page has to say so)
+      if (gone) for (const x of e.adds) if (!after.has(x)) mustSay.push({ x, ids: edits.map((o) => o.id), page: e.page, label: e.label });
+      if (!gone) for (const x of e.adds) if (!after.has(x) && !edits.some((o) => o !== e && (o.removes.includes(x) || o.undo)) && ![...note.matchAll(/connector (\S+) is removed/g)].some(([, id]) => e.text.includes(`"${id}"`))) faults.push(`${x} of ${e.label} isn't in, though it was saved`);
     }
     for (const [x, n] of after) if (n > Math.max(1, before.get(x) || 0) && !twice.has(x)) faults.push(`${x} is in ${n} times after ${edits.map((e) => e.label).join(", ") || `${req.method} ${req.url}`}`);
     if (!edits.length && !same(strip(was), strip(now))) faults.push(`${req.method} ${req.url} (${req.body?.slice?.(0, 200)}) changed it, and no edit of anybody was in it`);
+
+    K.written?.(w, now, req, edits);
     const s0 = K.parse(was), s1 = K.parse(now);
     faults.push(...K.check(s1).map((m) => `after ${edits.map((e) => e.label).join(", ")}: ${m}`));
     if (edits.length && K.others) faults.push(...K.others(s0, s1, edits.map((e) => e.text).join(" "), note).map((m) => `${edits.map((e) => e.label).join(", ")} changed something else: ${m}`));
@@ -217,6 +243,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     const send = (method, url, body, o = {}) => new Promise((resolve, reject) => {
       const f = { page: p, method, url, body, resolve, reject, stage: "out", ms: 0 };
       f.req = { method, url, body, page: p.name };
+      if (method === "POST") noteUnits(p, body);
       if (o.keepalive) f.keep = true;
       o.signal?.addEventListener("abort", () => { reject(Object.assign(new Error("aborted"), { name: "AbortError" })); f.gone = true; });
       w.flight.push(f);
@@ -252,7 +279,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     if (f.method === "POST" && f.answer.status < 300 && mustSay.length) {
       let q = null; try { q = JSON.parse(f.body); } catch {}
       const again = /"repeated":true/.test(f.answer.text);
-      for (const m of mustSay) if (m.n == null && m.ids.includes(q?.batch)) { if (again) m.gone = true; else m.n = p.toasts.length; }      // (the first answer was lost: nothing is left to say it from)
+      for (const m of mustSay) if (m.n == null && (units.get(q?.batch) || [q?.batch]).some((x) => m.ids.includes(x))) { if (again) m.gone = true; else m.n = p.toasts.length; }      // (the first answer was lost: nothing is left to say it from)
     }
     if (f.method !== "POST" || f.answer.status < 400 || f.answer.status >= 500) return;
     let j = null; try { j = JSON.parse(f.answer.text); } catch {}
@@ -270,6 +297,8 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
   // ---------- pages
   const mine = browserStorage(), hers = browserStorage();
   w.slots = () => new Set(w.pages.filter((p) => !p.closed).map((p) => p.slot).filter(Boolean));
+  // A hosted page's look for changes, every few seconds: one that fails is made again at the next.
+  const look = (p) => { Promise.resolve(p.on.poll(server.updatedAt())).catch(() => {}); };
   async function open({ storage = R.pick([mine, mine, hers]), session = browserStorage(), again = "" } = {}) {
     const p = { name: `page-${++nPage}`, storage, session, private: storage.keeps === false, toasts: [], owes: [], heard: [], hears: true, offline: false, closed: false, ready: false };
     if (!again && R() < 0.08) { p.storage = keepsNothing(); p.private = true; }
@@ -313,15 +342,18 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     w.pages = w.pages.filter((x) => x !== p);
     say(`${p.name} ${how}`);
   }
+  // Its page sent the words of a refused edit again by itself, on what the server has: those are followed then.
+  const sentAgain = (e) => e.adds.length > 0 && [...batches.values()].some((b) => b !== e && b.page === e.page && b.status !== "refused" && e.adds.every((x) => b.text.includes(x)));
   const settleToasts = () => {
     for (const m of mustSay.splice(0)) { if (m.gone || m.page.closed) continue; if (m.n == null) mustSay.push(m); else if (!m.page.toasts.slice(m.n).some((t) => K.tells.test(t))) { if (m.waits) faults.push(`${m.x} (${typed.get(m.x)}) went with ${m.label}, which doesn't say so`); else mustSay.push(Object.assign(m, { waits: true })); } }
-    for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told || e.status !== "refused") continue; if (p.toasts.length > e.answered.n) e.told = true; else if (p.ready && p.on.busy()) p.owes.push(e); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
+    for (const p of w.pages) if (p.ready || p.failed) { for (const e of p.owes.splice(0)) { if (e.told || e.status !== "refused" || sentAgain(e)) continue; if (p.toasts.length > e.answered.n) e.told = true; else if (p.ready && p.on.busy()) p.owes.push(e); else faults.push(`${e.id} (${e.label}) was refused, and ${p.name} says nothing`); } } };
 
   try {
     const first = K.start(R, w);
     for (const x of first.adds || []) typed.set(x, "there from the start");
-    const r = await direct("POST", K.ops, { ops: first.ops }, {}, { edit: { id: "start", adds: [], removes: [], copies: [], label: "the start", text: JSON.stringify(first.ops) } });
-    if (r.status !== 200) throw new Error(`the start was refused: ${JSON.stringify(r.body)}`);
+    for (const [m, u, b] of first.calls || []) { const c = await direct(m, u, b); if (c.status >= 300) throw new Error(`the start was refused: ${c.text}`); }
+    if (first.ops) { const r = await direct("POST", K.ops, { ops: first.ops }, {}, { edit: { id: "start", adds: [], removes: [], copies: [], label: "the start", text: JSON.stringify(first.ops) } });
+    if (r.status !== 200) throw new Error(`the start was refused: ${JSON.stringify(r.body)}`); }
     server.rough?.();
     await open({ storage: mine }); await open({ storage: R.pick([mine, hers]) });
     for (let i = 0; i < steps; i++) {
@@ -337,14 +369,14 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
       } else if (x < 0.68 && p) { const e = R() < 0.65 ? p.on.undo() : p.on.redo(); if (e) say(`${i} ${p.name} ${e}`); }
       else if (x < 0.76) { const e = await K.agent(w, R, { fresh: hosted }); if (e) say(`${i} agent ${e}`); }
       else if (x < 0.84 && p) {
-        if (hosted) { say(`${i} ${p.name} looks`); p.on.poll(server.updatedAt()); }
+        if (hosted) { say(`${i} ${p.name} looks`); look(p); }
         else if (!p.hears) { if (p.offline) continue; p.hears = true; p.heard.length = 0; p.on.refresh(); say(`${i} ${p.name} hears again`); }
         else if (R() < 0.1) p.hears = false;
         else if (p.heard.length) p.on.hear(p.heard.splice(0, 1 + R.int(p.heard.length)));
       }
       else if (x < 0.89 && p) p.on.again();
       else if (x < 0.92 && p) { p.offline = !p.offline; if (p.offline) p.hears = false; say(`${i} ${p.name} ${p.offline ? "offline" : "online"}`); }
-      else if (x < 0.935) { await Promise.all(w.flight.filter((f) => f.stage === "there")); await server.restart(); if (w.agent) w.agent.old = true; for (const q of w.pages) q.hears = false; say(`${i} server restarted`); }
+      else if (x < 0.935) { await Promise.all(w.flight.filter((f) => f.stage === "there")); await server.restart(); w.restarts = (w.restarts || 0) + 1; if (w.agent) w.agent.old = true; for (const q of w.pages) q.hears = false; say(`${i} server restarted`); }
       else if (x < 0.96 && p) { const how = R() < 0.4 ? "killed" : "closed", re = R() < 0.5; shut(p, how); if (re) await open({ storage: p.storage, session: how === "killed" ? undefined : p.session, again: ` (${p.name} reloaded)` }); }
       else if (x < 0.98 && w.pages.length < 4) await open();
       else if (later.length) { const f = later.shift(); await server.ask(f.method, f.url, f.body, {}, f.req); server.landed?.(); say(`${i} a request of ${f.page.name} once more`); }
@@ -386,8 +418,10 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     // what closed pages left comes with the next visit of each person
     const last = [await open({ storage: mine, session: browserStorage(), again: " (weeks later)" }), await open({ storage: hers, session: browserStorage(), again: " (weeks later)" })];
     await rest();
+    for (const p of last) p.on.look?.();
+    await rest();
     for (let n = 0; n < 3; n++) {
-      for (const p of w.pages) { if (hosted) p.on.poll(server.updatedAt()); else if (!p.hears) { p.hears = true; p.heard.length = 0; p.on.refresh(); } else if (p.heard.length) p.on.hear(p.heard.splice(0)); }
+      for (const p of w.pages) { if (hosted) look(p); else if (!p.hears) { p.hears = true; p.heard.length = 0; p.on.refresh(); } else if (p.heard.length) p.on.hear(p.heard.splice(0)); }
       await rest();
     }
     for (const p of last) if (!w.pages.includes(p)) faults.push(`${p.name} couldn't open at the end: ${p.failed?.stack}`);
@@ -399,7 +433,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     }
     amended();
     for (const e of batches.values()) {
-      if (e.status === "refused" && !e.told && !(e.private && e.page.closed)) faults.push(`${e.id} (${e.label}) was refused and nobody was told`);
+      if (e.status === "refused" && !e.told && !sentAgain(e) && !(e.private && e.page.closed)) faults.push(`${e.id} (${e.label}) was refused and nobody was told`);
       if (e.status === "sent") faults.push(`${e.id} (${e.label}) never got to the server, and nobody was told`);
     }
     faults.push(...(K.end?.(w, { state, have, typed, batches, twice }) || []));
@@ -410,7 +444,7 @@ export async function randomRun(K, seed, { hosted = false, steps = 70, log = [] 
     await ticks();
     await server.stop();
   }
-  return { batches: batches.size };
+  return { batches: K.whole ? w.edits : batches.size };
 }
 
 // Many seeds of a kind; a line of what went wrong for each, the whole story of the first. FAULTS=file: all of them there.

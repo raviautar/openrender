@@ -77,24 +77,28 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
   const notice = saveNotice(toast, () => Q);
   const away = new Set();          // called when the server can't be reached
   let said = 0;                    // the status of its last answer
-  let refusedBefore = null;        // while an earlier visit's writes are sent: the ops the server refuses
   const Q = createSaveQueue({
     url: `/api/artifacts/${enc(A.id)}/deck/ops`, client: CLIENT, storeKey: `oa-unsaved:${A.id}`,
     fetch: async (url, init) => {
       const res = await fetch(url, init);
       said = res.status;
-      const again = !res.ok && !!(await res.clone().json().catch(() => null))?.again;   // only later, not no
-      if (refusedBefore && !again && said >= 400 && said < 500 && ![401, 408, 425, 429].includes(said)) refusedBefore.push(...(JSON.parse(init.body).ops || []));
       return res;
     },
     onRefused: (message, [b]) => {
       b.meta.refused = { message: plain(message), status: said };
       if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from);
+      if (b.meta.recovered) { saysLost(b.ops, message); reload(); }          // (the deck shown had them in)
     },
     onState: (st, was) => { notice(st, was); if (st.state === "waiting") { for (const fn of [...away]) fn(); away.clear(); } },
   });
   // Without the op it names ("op 1 (slide.move): ...").
   const plain = (message) => String(message || "OpenRender didn't accept it").replace(/^op \d+ \([^)]*\): /, "");
+  // Changes of an earlier visit the server refused, other than words on a slide (lose): said, the notes in full.
+  function saysLost(ops, why) {
+    const rest = ops.filter((o) => o.op !== "slide.html"), notes = rest.map((o) => (o.op === "slide.update" && typeof o.notes === "string" ? o.notes.trim() : "")).filter(Boolean).join(" / ");
+    if (!rest.length) return;
+    toast(notes ? `Speaker notes from your last visit weren't saved, as they or the slide changed since. You wrote: “${notes.length > 300 ? notes.slice(0, 299) + "…" : notes}”` : `Some changes from your last visit couldn't be saved: ${plain(why)}`, { error: true, ms: notes ? 20000 : 8000 });
+  }
   const removedHere = new Set();     // slides deleted from this window: nothing more is said when they go
   function send(ops, meta = {}) {
     for (const o of ops) if (o?.op === "slide.remove") removedHere.add(o.slide);
@@ -121,7 +125,9 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     S.known.set(file, html);
     b.done.then((j) => {
       if (onTheWay.get(file) === b) onTheWay.delete(file);
-      if (j) wrote(file, html, j, b.meta.base);
+      if (!j) return;
+      wrote(file, html, j, b.meta.base);
+      if (S.frames.get(file)) loadFrame(S.frames.get(file));      // (one made meanwhile has the slide without them)
     });
   }
   // base: the text it was made from, by its hash. Another than this page last had: someone else's change is under it.
@@ -2171,13 +2177,12 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     draft() { saveNotes(); return null; },
   });
   // What an earlier visit could not send goes first, so the deck read now has it.
-  refusedBefore = [];
   const back = readOnly ? { saved: 0, refused: [], waiting: [] } : await Q.recover();
-  const refusedOps = refusedBefore;
-  refusedBefore = null;
+  const refusedOps = (back.refusedOps || []).flat();
   function opened() {
     S.loaded = true;
     for (const b of back.waiting) {
+      if (b.meta.refused) continue;
       try { S.deck = applyDeckOps(S.deck, b.ops).deck; } catch {}
       for (const o of htmlOps(b.ops)) { Object.assign(b.meta, { file: slides()[indexOf(o.slide ?? o.file)]?.file, html: o.html }); if (b.meta.file) goesOn(b); }
     }
@@ -2192,8 +2197,7 @@ export async function startSlides(A, { readOnly = !!A.readOnly } = {}) {
     // A phone (or a tablet) in a deck that is being presented on another screen: it can be the talk's notes and clicker.
     if (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches) talkLink(A.id).then((l) => { if (l) phoneRemote({ deck: () => S.deck, link: l }); });
     lose(refusedOps);
-    const other = back.refused.length - htmlOps(refusedOps).length;
-    if (other > 0) toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused.at(-1))}`, { error: true, ms: 8000 });
+    saysLost(refusedOps, back.refused.at(-1));
   }
   try {
     took(await readDeck());

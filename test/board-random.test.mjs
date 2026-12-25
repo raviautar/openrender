@@ -64,7 +64,8 @@ export const BOARD = {
       if (named(id) || same(a.items[id], b.items[id])) continue;
       const it = a.items[id] || b.items[id];
       if (note.includes(`connector ${id} is removed`) || note.includes(`${id} is on page`)) continue;
-      if ([it.from?.item, it.to?.item, it.parent].some((k) => k && named(k))) continue;
+      const held = [it.from?.item, it.to?.item];          // (an arrow goes along with what it holds, also what stands in a section)
+      if ([...held, it.parent, ...held.map((k) => a.items[k]?.parent)].some((k) => k && named(k))) continue;
       if (/"op":"ungroup"/.test(ops) && Object.keys(a.items).some((k) => named(k) && a.items[k].group === it.group)) continue;
       out.push(`${id}: ${JSON.stringify(a.items[id])} -> ${JSON.stringify(b.items[id])}`);
     }

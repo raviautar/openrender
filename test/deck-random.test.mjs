@@ -72,21 +72,20 @@ export const DECK = {
     const S = { deck: normalizeDeck({}), hashes: {}, cur: 0, frames: new Map(), texts: new Map(), known: new Map(), reads: 0, answers: 0, undo: [], redo: [], loaded: false };
     const Rw = w.R, slides = () => S.deck.slides, current = () => slides()[S.cur] || null, indexOf = (ref) => slides().findIndex((s) => s.id === ref || s.file === ref);
     const plain = (m) => String(m || "OpenRender didn't accept it").replace(/^op \d+ \([^)]*\): /, "");
-    let n = 0, said = 0, refusedBefore = null, stopped = false, busy = 0;
+    let n = 0, said = 0, stopped = false, busy = 0;
     const newId = () => `${p.name}-${++n}`, away = new Set(), todo = [];        // todo: what the page would do by a timer
     const Q = createSaveQueue({
       url: `/api/artifacts/${w.id}/deck/ops`, client: p.client, storeKey: `oa-unsaved:${w.id}`, ...p.queue,
       fetch: async (url, init) => {
         const res = await p.fetch(url, init);
         said = res.status;
-        const again = !res.ok && !!(await res.json().catch(() => null))?.again;
-        if (refusedBefore && !again && said >= 400 && said < 500 && ![401, 408, 425, 429].includes(said)) refusedBefore.push(...(JSON.parse(init.body).ops || []));
         return res;
       },
-      onRefused: (message, [b]) => { b.meta.refused = { message: plain(message), status: said }; if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from); },
+      onRefused: (message, [b]) => { b.meta.refused = { message: plain(message), status: said }; if (b.meta.late || b.meta.recovered) lose(b.ops, b.meta.from); if (b.meta.recovered) { saysLost(b.ops); reload(); } },
       onState: (st) => { if (st.state === "waiting") { for (const fn of [...away]) fn(); away.clear(); } },
     });
     p.noted(Q);
+    const saysLost = (ops) => { if (ops.some((o) => o.op !== "slide.html")) p.toast("Not everything from your last visit was saved"); };
     const send = (ops, meta = {}, edit = null) => { p.now = edit; try { return Q.add(ops, meta); } finally { p.now = null; } };
     const LATE = Symbol("late");
     async function answerTo(b) {
@@ -101,7 +100,7 @@ export const DECK = {
       b.meta.late = true;
       onTheWay.set(file, b);
       S.known.set(file, html);
-      b.done.then((j) => { if (onTheWay.get(file) === b) onTheWay.delete(file); if (j) wrote(file, html, j, b.meta.base); });
+      b.done.then((j) => { if (onTheWay.get(file) === b) onTheWay.delete(file); if (j) { wrote(file, html, j, b.meta.base); reloadFrame(file); } });
     }
     function wrote(file, html, j, base) {
       const behind = S.hashes?.[file] != null && S.hashes[file] !== base;
@@ -143,10 +142,13 @@ export const DECK = {
     }
 
     // ---------- frames: the slide shown and its neighbours
+    // models: a frame's file as the inspector holds it; unwritten: what was typed in one and isn't written yet.
+    const models = new Map(), unwritten = new Map();
+    const dropDrafts = (file) => { for (const [k, d] of unwritten) if (d.file === file) unwritten.delete(k); };
     const asked = new Map(), wordsIn = (file) => busyIn.has(file) || onTheWay.has(file) || Q.pending.some((b) => b.meta.file === file), busyIn = new Map(), wantFrame = new Set();
     async function loadFrameNow(file) {
       const t = (asked.get(file) || 0) + 1; asked.set(file, t);
-      try { const r = await p.fetch(`/a/${w.id}/files/project/${file}`); if (asked.get(file) !== t || !S.frames.has(file)) return; if (!r.ok) throw new Error(String(r.status)); S.frames.set(file, await r.text()); wantFrame.delete(file); } catch { if (asked.get(file) === t && S.frames.has(file)) wantFrame.add(file); }
+      try { const r = await p.fetch(`/a/${w.id}/files/project/${file}`); if (asked.get(file) !== t || !S.frames.has(file)) return; if (!r.ok) throw new Error(String(r.status)); const text = await r.text(); S.frames.set(file, text); models.set(file, text); dropDrafts(file); wantFrame.delete(file); } catch { if (asked.get(file) === t && S.frames.has(file)) wantFrame.add(file); }
     }
     function reloadFrame(file) { if (!S.frames.has(file)) return; if (S.frames.get(file) != null && wordsIn(file)) { wantFrame.add(file); return; } loadFrameNow(file); }
     function syncFrames() {
@@ -357,39 +359,47 @@ export const DECK = {
         return null;
       } finally { busy--; const k = busyIn.get(file) - 1; if (k) busyIn.set(file, k); else busyIn.delete(file); }
     }
-    // The change is on the slide as its frame shows it, too.
+    // The change is on the slide as its frame shows it, too (words typed in it were from the first letter).
     function live(file, build, e) {
-      const shown = S.frames.get(file);
+      if (models.get(file) === e.text) models.set(file, e.next);
+      const shown = build.typed ? null : S.frames.get(file);
       if (shown != null) try { S.frames.set(file, B.applyEdits(shown, typeof build === "function" ? build(shown) : build).text); } catch {}
       return e;
     }
     async function type(file, i, R) {
       const shown = S.frames.get(file), el = shown && texts(shown)[i];
       if (!el) return;
-      const path = B.pathOf(el), tag = el.tag, was = B.textOf(el, shown), t = retype(R, was, w), owed = t.adds.map((x) => ({ x, p, n: p.toasts.length, what: `“${t.text}” on ${file}` }));
+      const path = B.pathOf(el), tag = el.tag, before = B.textOf(el, shown), t = retype(R, before, w), owed = t.adds.map((x) => ({ x, p, n: p.toasts.length, what: `“${t.text}” on ${file}` }));
+      for (const o of w.owed) if (o.p === p && t.removes.includes(o.x)) o.sent = true;
       w.owed.push(...owed);
-      const mine = draft = { file, path, tag, text: t.text, model: S.known.get(file) ?? shown, owed, edit: { ...t, label: `types “${t.text}” on ${file} (was “${was}”), leaving` } };
-      const e = await write(file, (text) => {
+      S.frames.set(file, B.applyEdits(shown, [{ path, tag, text: t.text }]).text);
+      // Each element typed in waits until it is written; one typed in again has the newest words (inspect.js unwritten).
+      const key = `${file}|${path}`, prev = unwritten.get(key), mine = { file, path, tag, text: t.text, owed: [...(prev?.owed || []).filter((o) => t.text.includes(o.x)), ...owed], edit: { ...t, adds: [...(prev?.edit.adds || []).filter((x) => t.text.includes(x)), ...t.adds], label: `types “${t.text}” on ${file} (was “${before}”), leaving` } };
+      unwritten.set(key, mine);
+      let was = before;
+      try { was = B.inverseChange(models.get(file) ?? shown, { path, tag, text: "" }).text; } catch {}
+      const e = await write(file, Object.assign((text) => {
         let at = path, as = tag, now = null;
         try { now = B.inverseChange(text, { path: at, tag: as, text: "" }).text; } catch {}
         if (now !== was) { const q = B.findByWords(text, as, was) || B.findByWords(text, null, was); if (q) { at = q; as = B.nodeAt(B.parse(text), q)?.tag || as; } }
         return [{ path: at, tag: as, text: t.text, was: { text: was } }];
-      }, { ...t, label: `types “${t.text}” on ${file} (was “${was}”)` });
+      }, { typed: true }), { ...t, label: `types “${t.text}” on ${file} (was “${before}”)` });
       if (e) for (const o of owed) o.sent = true;
-      if (draft === mine) draft = null;
+      if (unwritten.get(key) === mine) unwritten.delete(key);
+      if (!e && S.frames.has(file)) loadFrameNow(file);
       if (e?.before && e.next !== e.text) { S.undo.push({ file, undo: e.before, redo: e.checked, label: `types “${t.text}” on ${file}` }); S.redo = []; }
     }
 
-    // Words not written yet when the page goes (inspect.js saveDraftNow); draft: the ones being typed, until they are.
-    let draft = null;
+    // Words not written yet when the page goes (inspect.js saveDraftNow).
     function saveDraftNow() {
-      const d = draft;
-      draft = null;
-      if (!d) return;
-      for (const o of d.owed) o.sent = true;
-      let next;
-      try { next = B.applyEdits(d.model, [{ path: d.path, tag: d.tag, text: d.text }]).text; } catch { return; }
-      if (next !== d.model) writeBoard(d.file, next, B.textHash(d.model), { ...d.edit, again: true }, { keepalive: true });
+      const list = [...unwritten.values()];
+      unwritten.clear();
+      for (const file of new Set(list.map((d) => d.file))) {
+        const of = list.filter((d) => d.file === file), model = models.get(file);
+        let next = model;
+        for (const d of of) { for (const o of d.owed) o.sent = true; try { next = B.applyEdits(next, [{ path: d.path, tag: d.tag, text: d.text }]).text; } catch {} }
+        if (next !== model) writeBoard(file, next, B.textHash(model), { adds: of.flatMap((d) => d.edit.adds), removes: of.flatMap((d) => d.edit.removes), copies: [], label: of.map((d) => d.edit.label).join(" and "), again: true }, { keepalive: true });
+      }
     }
 
     // ---------- what a person does
@@ -442,8 +452,7 @@ export const DECK = {
         for (const o of htmlOps(b.ops)) { Object.assign(b.meta, { file: slides()[indexOf(o.slide ?? o.file)]?.file, html: o.html }); if (b.meta.file) goesOn(b); }
       }
       lose(refusedOps);
-      const other = back.refused.length - htmlOps(refusedOps).length;
-      if (other > 0) p.toast(`Some changes from your last visit couldn't be saved: ${plain(back.refused.at(-1))}`);
+      saysLost(refusedOps);
     }
     let back = { waiting: [], refused: [] }, refusedOps = [];
     let typingNotes = null;
@@ -451,9 +460,8 @@ export const DECK = {
     return {
       S,
       async start() {
-        refusedBefore = [];
         back = await Q.recover();
-        refusedOps = refusedBefore; refusedBefore = null;
+        refusedOps = (back.refusedOps || []).flat();
         try { took(await p.get("deck")); opened(); } catch (e) { if (S.loaded) throw e; p.toast(`Couldn't open the deck: ${e.message}. Trying again.`); reloadTimer = true; }
         render();
       },
@@ -466,6 +474,7 @@ export const DECK = {
         if (R() < 0.25) {
           const t = retype(R, s.notes, w);
           typingNotes = s.id;
+          for (const o of w.owed) if (o.p === p && t.removes.includes(o.x)) o.sent = true;
           w.owed.push(...t.adds.map((x) => ({ x, p, n: p.toasts.length, what: `the notes of ${s.id}` })));
           typeNotes(s.id, t.text, t);
           if (R() < 0.6) finishNotes();
