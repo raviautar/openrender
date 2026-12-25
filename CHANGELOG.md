@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Markdown files: words you pick in code on the page (a block, or a word in backticks) are found in the file, also with brackets or tags in them, such as list[0](x) or <b>. The comment, and what an agent gets, named the block's first line instead.
+- Design systems: Undo no longer stops at a value that is only written in another order. A colour you added, whose light value you cleared and brought back, stayed there at the next Undo as if somebody else had changed it.
+- Docs: a Word file you bring in a second time no longer offers what you accepted or rejected the first time. A word they had added, accepted twice, stood in the doc twice. It says how many of its changes were decided before, and offers only what is new in it.
+- Docs: accepting a suggestion that replaces a whole table no longer takes away a figure you changed in that table since. In a table of more than a few rows the old figure came back without a word; now the suggestion says its words are no longer there, and the table stays yours.
+- Dashboards: an agent that puts one with colours of its own on a design system is told the right way back, Undo of its change, which brings those colours back. It was told to take the system off, which left the dashboard with neither.
 - Slides, a PowerPoint file that comes back: Take it keeps a link, a bold figure or a mark in the line: each word she changed is changed where it stands (See the plan on Monday, with the plan a link, becomes Read the plan on Tuesday with its link). A change that runs across a link or a mark waits on the line, to do by hand, instead of taking the line as plain words.
 - Designs, decks, docs, whiteboards, dashboards, web pages and animations that are on a design system look after the update exactly as they did, in the page, on their card and in every file. The new look (a font the system only names comes from Google Fonts, a doc's links, table lines and charts are in its colours, a better pick of the ground and the accent) is for what is put on a system from now on. One that was on it before gets it when the system itself changes, or with one press: ···, Use the system's new look. Undo of either brings the old look back.
 - Whiteboards: a colour of the design system in a note or a shape shows again on a system that names a font without a file; the note was white.
@@ -31,6 +36,7 @@
 - Animations: ⌘C, ⌘V, ⌘D and S (split) work on a sound and on a caption; they did nothing. An effect used more than once has one row on the timeline.
 - On the site, an agent's refresh of a web address that answers slowly no longer holds up your own edits of that sheet, and the address is read once.
 - On the site, a render deleted for good takes the small pictures of its boards with it; they stayed. An address that doesn't exist answers 404 at once.
+- A first open on a slow phone shows its page half a second sooner, every kind (a doc after 3.9 s, before 4.4; a sheet 5.0, before 5.5): two of its styles were asked for only once another had come.
 - On the site, a long CSV, Markdown or text file (up to 40 MB) comes in, and a paste of up to 500,000 cells is saved; past 4 MB both were refused, a CSV on an open sheet with "Unexpected token 'R'".
 - On the site, a page left open while a new version goes up goes on whole: the parts it loads later (a slide by its layout, a menu) are its own version's. They came from the new one, and four of nineteen didn't fit.
 - On the site, a page opened in the minute a new version goes up, whose scripts don't come, loads itself again and says so if that doesn't help; it stayed empty. A page whose parts are gone offers the reload at once, also after a step back to an older version.

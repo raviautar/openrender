@@ -185,6 +185,13 @@ const sayExtra = ([k, v]) => (k === "picture" ? `its own picture (${v.split("/")
 // ones. lost: what this board has of its own that the new element would take away (a fourth tab, its own picture, what
 // a press does): then it is left alone, and said why. words: false: its words as given (word for word the same), its own
 // links and current tab still its own, and nothing counted as lost.
+function unclear(np, sN, mp, sM) {
+  const left = new Set(mp), rest = [], k2 = (n, s) => keyOf(n) + "\0" + norm(textOf(n, s));
+  for (const n of np) { const m = mp.find((x) => left.has(x) && k2(x, sM) === k2(n, sN)); if (m) left.delete(m); else rest.push(n); }
+  const by = (l) => l.reduce((o, n) => ((o[keyOf(n)] = (o[keyOf(n)] || 0) + 1), o), {});
+  const a = by(rest), b = by([...left]);
+  return Object.keys(a).some((k) => b[k] && a[k] !== b[k]);
+}
 export function keepOwn(newHtml, mineHtml, was, { words = true } = {}) {
   const top = kids(parse(newHtml));
   const mine = kids(parse(mineHtml))[0];
@@ -223,11 +230,15 @@ export function keepOwn(newHtml, mineHtml, was, { words = true } = {}) {
   let html = newHtml;
   for (const [a, b, t] of cuts.sort((x, y) => y[0] - x[0])) html = html.slice(0, a) + t + html.slice(b);
   if (!words) return { html, lost: [] };
+  // without the picked one as it was: pieces of one kind that are not as many here as in the new one, and not the same
+  // words, can't be told apart (which one is new?): left alone rather than guessed
+  if (!W && unclear(np, newHtml, mp, mineHtml)) return { html, lost: [], unclear: true };
   // what is this board's own: not in the picked element as it was; with the list, in fewer than half of them
   const outEl = kids(parse(html))[0], outWords = new Set(pieces(outEl, html).map((p) => norm(textOf(p, html)))), outX = new Set(extras(outEl).map((x) => JSON.stringify(x)));
   const others = W ? [{ words: new Set(W.of.map((p) => norm(textOf(p, W.h)))), x: new Set(extras(W.el).map((x) => JSON.stringify(x))) }]
     : olds.map((o) => ({ words: new Set(o.of.map((p) => norm(textOf(p, o.h)))), x: new Set(extras(o.el).map((x) => JSON.stringify(x))) }));
-  const own = (has) => (W ? !has(others[0]) : others.filter(has).length * 2 <= others.length);
+  // (one other board only: what isn't in the new one is its own)
+  const own = (has) => (W ? !has(others[0]) : others.length < 2 || others.filter(has).length * 2 <= others.length);
   const lost = [];
   for (const p of mp) { const t = norm(textOf(p, mineHtml)); if (!outWords.has(t) && own((o) => o.words.has(t))) lost.push(`its own words “${t.length > 30 ? t.slice(0, 29) + "…" : t}”`); }
   for (const x of extras(mine)) { const k = JSON.stringify(x); if (!outX.has(k) && own((o) => o.x.has(k))) lost.push(sayExtra(x)); }
@@ -241,7 +252,8 @@ export function sameEdits(s, path, how) {
   const n = nodeAt(parse(s), path);
   if (!n) throw new ChangeError("that element isn't there any more");
   if (how.set) return { edits: [{ path, tag: n.tag, ...how.set }] };
-  const mine = s.slice(n.start, n.end), { html, lost } = keepOwn(how.html, mine, how.was, { words: how.keep !== false });
+  const mine = s.slice(n.start, n.end), { html, lost, unclear: odd } = keepOwn(how.html, mine, how.was, { words: how.keep !== false });
+  if (odd) return { why: "its words don't line up with the new one's, so which of them is new isn't clear" };
   if (lost.length) return { why: `${lost.slice(0, 2).join(" and ")}${lost.length > 2 ? ` and ${lost.length - 2} more` : ""} would go` };
   return { edits: html.trim() === mine.trim() ? [] : [{ op: "replace", path, html }] };
 }

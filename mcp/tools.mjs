@@ -752,12 +752,14 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
       if (page == null) noteCanvasWords(seen, aid, c.notes);
       const opened = a.readOnly ? {} : await sinceOpened(client, a, when);
       const picked = a.readOnly ? {} : await selectedNow(client, aid);
-      if (page == null) return head + pretty({ versions, ...opened, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
+      // where he is looking: the page, and the board in the middle of his view (mcp/user-on.mjs)
+      const on = a.readOnly ? null : await userOn(client, aid), looking = on ? { looking: on } : {};
+      if (page == null) return head + pretty({ versions, ...opened, ...looking, ...picked, base: seen.note(aid, index, contentHash(raw)), ...c });
       const p = pageFor(c, page);
       const boards = Object.fromEntries(Object.entries(c.boards).filter(([, b]) => pageOf(c, b) === p));
       const notes = Object.fromEntries(Object.entries(c.notes).filter(([, n]) => n && pageOf(c, n) === p));
       noteCanvasWords(seen, aid, notes);
-      return head + pretty({ versions, ...opened, ...picked, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
+      return head + pretty({ versions, ...opened, ...looking, ...picked, ...c, boards, notes, order: c.order.filter((f) => boards[f]), noteOrder: c.noteOrder.filter((k) => notes[k]) });
     },
 
     async add_board(args) {
@@ -1000,7 +1002,7 @@ export function makeTools({ client, link, agent = () => "Agent", platform = proc
         const p = Array.isArray(v) && v.find((x) => x.author?.kind === "person" && x.changes !== "First version" && lately(x.at) && (!mine || Date.parse(x.at) > Date.parse(mine)));
         if (p) busy.push(`${p.author.name === "You" ? "The user" : p.author.name} changed ${a} ${ago(p.at)} s ago (${p.changes || "something"}): read what you change again first.`);
       }
-      // A deck he has open: the slide in view, which "this one" means.
+      // A deck or a design he has open: the slide or the board in view, which "this one" means.
       for (const a of aid ? [aid] : []) { const on = await userOn(client, a); if (on) busy.push(on); }
       // A whiteboard or a design: what he has picked in it, which "these" and "those two" mean.
       for (const a of aid ? [aid] : []) { const { selected } = await selectedNow(client, a); if (selected) busy.push(`Selected on ${a}: ${selected}`); }

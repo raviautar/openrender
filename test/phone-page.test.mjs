@@ -117,7 +117,7 @@ test("renaming a page: the composed Enter leaves the half-made name, the next on
   assert.equal(commits[0][0].set.name, "計画");
 });
 
-test("a phone's Pages menu lists the open page's boards by name, and a tap goes to one; a laptop's lists pages only", () => {
+test("the Pages menu lists the open page's boards by name, on a phone and a laptop, and a tap or a click goes to one", () => {
   const was = globalThis.matchMedia;
   try {
     for (const onPhone of [true, false]) {
@@ -128,7 +128,6 @@ test("a phone's Pages menu lists the open page's boards by name, and a tap goes 
       const L = initPageList({ kind: "design", id: "x", nested: false, pages: () => pages, current: () => "p1", readOnly: () => false, counts: () => ({}), held: () => ({}), commit: () => true, go() {}, boards: (pid) => boards[pid], goBoard: (id) => went.push(id) });
       L.toggle(true);
       const rows = [...document.querySelectorAll("#page-list li.board-row")];
-      if (!onPhone) { assert.equal(rows.length, 0); continue; }
       assert.equal(rows.length, 40, "the open page's, not the other page's");
       assert.equal(rows[26].textContent.trim(), "27 Board");
       const li = [...document.querySelectorAll("#page-list li")];
@@ -136,7 +135,14 @@ test("a phone's Pages menu lists the open page's boards by name, and a tap goes 
       rows[26].dispatchEvent(Object.assign(new (globalThis.Event)("click", { bubbles: true }), { stopPropagation() {}, target: rows[26] }));
       assert.deepEqual(went, ["s27.dc.html"]);
       assert.equal(document.querySelector("#page-list").hidden, true, "the list closes");
+      went.length = 0;
     }
+    // a page of one board: on a laptop no list of one under it
+    globalThis.matchMedia = () => ({ matches: false });
+    document.body.innerHTML = '<button id="page-button"></button><span id="page-count"></span><ul id="page-list" hidden></ul>';
+    const one = initPageList({ kind: "design", id: "y", nested: false, pages: () => [{ id: "p1", name: "One" }], current: () => "p1", readOnly: () => false, counts: () => ({}), held: () => ({}), commit: () => true, go() {}, boards: () => [{ id: "a.dc.html", name: "A" }], goBoard() {} });
+    one.toggle(true);
+    assert.equal(document.querySelectorAll("#page-list li.board-row").length, 0);
   } finally { globalThis.matchMedia = was; }
 });
 
