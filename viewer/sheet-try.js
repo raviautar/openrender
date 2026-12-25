@@ -11,6 +11,7 @@
 
 import { addr, parseAddr, sheetRef } from "./sheet-formula.js";
 import { formatValue, isDateFormat, isPercentFormat, parseInput } from "./sheet-format.js";
+import { percentTyped } from "./sheet-ops.js";
 import { isErr } from "./sheet-values.js";
 import { createNames } from "./sheet-trace.js";
 import { confirmDialog, esc, icon, toast } from "./ui.js";
@@ -141,7 +142,9 @@ export function createTryout(X) {
     figures();
   }
   function typed(field) {
-    const x = ins[+field.dataset.i], p = parseInput(field.value.trim(), G.model.book.locale);
+    const x = ins[+field.dataset.i], said = field.value.trim(), { locale } = G.model.book;
+    // (25 where it says 21% is 25%, as it is typed in the cell itself)
+    const p = percentTyped(said, G.model.sheets[x.sid], x.r, x.c, locale) || parseInput(said, locale);
     if (typeof p?.v === "number") set(x, p.v); else toast("Type a number");
     figures(true);
   }

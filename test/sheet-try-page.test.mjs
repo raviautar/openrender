@@ -1,5 +1,5 @@
-// Try other numbers while others work in the sheet: rows put in, sorted or deleted meanwhile, and a kept number goes to its
-// own cell. viewer/sheet.js on a made-up page, a real server.
+// Try other numbers (viewer/sheet-try.js) on the page: what is typed in the panel, and what others do in the sheet meanwhile:
+// rows put in, sorted or deleted, and a kept number goes to its own cell. viewer/sheet.js on a made-up page, a real server.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { openSheet, $, key, click, until } from "./sheet-page.mjs";
@@ -17,6 +17,19 @@ const toasts = () => [...document.querySelectorAll(".toast")].map((t) => t.textC
 const live = () => { const { G } = hooks.X; return (G.viewing?.liveModel || G.model).sheets.s1.cells; };
 async function others(p, ops, seen) { const { hear } = await p.agent(ops); hear(); await until(() => seen(live())); }
 const sheet = (name, fn) => test(name, async () => { const p = await openSheet([{ op: "cells.set", at: "A1", values: ROWS }]); try { await fn(p); } finally { await p.stop(); } });
+
+test("25 typed over 21% is 25%, in the panel and once kept", async () => {
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Price", "VAT", "All"], [100, "21%", "=A2*(1+B2)"]] }]);
+  try {
+    start("B2"); tried("25");
+    assert.equal($('.sx-try input[type=text][data-i="0"]').value, "25%");
+    assert.equal($(".sx-try .ty-out .tr-val").textContent, "125");
+    tried("0.5"); assert.equal($('.sx-try input[type=text][data-i="0"]').value, "50%", "less than one is as it stands");
+    tried("12.5%"); assert.equal(hooks.X.G.engine.value("s1", 1, 1), 0.125);
+    tried("25"); press("keep");
+    await until(async () => (await p.cells()).B2 === 0.25);
+  } finally { await p.stop(); }
+});
 
 sheet("a number kept after a row was put in above goes into its own row, not into the one that has its place now", async (p) => {
   start("B4"); tried(9);
