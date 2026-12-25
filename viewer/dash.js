@@ -22,8 +22,8 @@ import { saveDraft as saveAsking, startDraft } from "./dash-drafts.js";
 import { partAt, cutOf, lastPart, without, withFilter, handPlan, firstFilter, isWide, widened, sized, WIDE } from "./dash-hand.js";
 import { saveOn, savePencil as sendPencil, pageView, placeEdits, saveFile } from "./dash-saves.js";
 import { keepAside } from "./file-parts.js";
+import { later } from "./later.js";
 import { save as saveBlob } from "./save-file.js";
-import { cellsHtml, traceFrom } from "./dash-cells.js";
 import { decodeText, freeId, withFonts, pageErrors, sourceNote, cutRows, docsToSend, frameScript } from "./dash-page.js";
 import { initAreas, keepFocus, alongChoices, frameKeys } from "./dash-keys.js";
 import { keepTrying, isLater, checkFile, jsonFrom } from "./save-wait.js";
@@ -38,6 +38,7 @@ const ROW_WAIT = 17000;     // what a page's own save may take: dash-runtime.js 
 const BLANK = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 const LIVE = new Set(["url", "sqlite", "sheet"]);
 const PAGE = "files/index.html";
+const CELLS = later("./dash-cells.js", { plain: true });      // where a number picked in Sources comes from
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 // What this page writes: how many are on their way, and how many there were.
@@ -564,7 +565,7 @@ export async function startDash(A, ctx = {}) {
       case "drop": droppedOnPage([...(m.files || [])].filter((x) => x instanceof File).slice(0, 10), !f.version && !f.draft); break;
       case "pictured": pictures.get(m.n)?.(m); pictures.delete(m.n); break;
       case "repick": if (!f.version) onRepick(m.info); break;
-      case "traced": if (S.panel?.traceN === m.n) { S.panel.trace = traceFrom(m.trace); renderSources(); } break;
+      case "traced": traced(m); break;
       case "bar": if (!f.version) onBar(m.action, m.info, f); break;
       case "lift": if (f === live()) lifted(m.on ? f : null); break;
       case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(null); break;
@@ -1466,12 +1467,15 @@ export async function startDash(A, ctx = {}) {
   }
   // The cells a picked number comes from (dash-trace.js in its frame, said by dash-cells.js): asked again when it changed.
   let traces = 0;
+  const drawn = (p) => { if (S.panel === p) renderSources(); };
   function traceFor(p) {
+    if (!CELLS.now()) { CELLS.when(() => drawn(p)); CELLS().catch(() => {}); }
     const k = p.pick, wants = !!k?.source && !k.loose && !(k.row === -1);
     p.trace = wants ? { pending: true } : k?.loose ? { unknown: "loose" } : null;
     p.traceN = ++traces;
     if (wants) post(S.frame, { t: "trace", n: p.traceN, info: k.mark || (k.kind === "figure" || k.kind === "cell") && !k.untied ? { source: k.source, field: k.field, row: k.row ?? null, where: k.where || null, ...(k.mark || {}) } : { source: k.source, whole: true } });
   }
+  const traced = (m) => { const p = S.panel; if (p?.traceN === m.n) CELLS.when(({ traceFrom }) => { if (p.traceN === m.n) { p.trace = traceFrom(m.trace); drawn(p); } }); };
   const groupOf = (ds) => (ds.source?.kind === "file" ? "Files" : ds.source?.kind === "store" ? "Saved rows" : LIVE.has(ds.source?.kind) ? "Live" : "Other");
   function freshness(ds, r) {
     if (ds.source?.kind === "file") return ds.updated?.at ? `Uploaded ${ago(ds.updated.at)}${ds.updated.by ? ` by ${ds.updated.by}` : ""}` : "";
@@ -1612,7 +1616,7 @@ export async function startDash(A, ctx = {}) {
       if (pick.off) body += `<p class="dx-off">${DI.warn}<span>The page shows <b>${esc(pick.shown || "")}</b> here, but the data says <b>${esc(pick.value ?? "")}</b>.</span></p>`;
     }
     if (pick?.mark) body += `<div class="dx-pick">${pick.mark.value ? `<div class="dx-value">${esc(pick.mark.value)}</div>` : ""}<div class="dx-field">${esc(pick.mark.says || pick.mark.field || "")}</div></div>`;
-    if (pick) body += cellsHtml(p.trace, { pick, name: sourceName, result: (x) => S.results.get(x), table, all: p.allFrom, title: pick.block || "" });
+    if (pick && p.trace) body += !CELLS.now() ? `<div class="dx-cells"><h3 class="dx-from">Comes from</h3><p class="dx-muted">Looking up its cells…</p></div>` : CELLS.now().cellsHtml(p.trace, { pick, name: sourceName, result: (x) => S.results.get(x), table, all: p.allFrom, title: pick.block || "" });
     const note = sourceNote(r);
     if (note) body += `<p class="dx-off">${DI.warn}<span>${esc(note)}</span></p>`;
     const hlRow = pick?.row ?? -1, hlField = pick?.field || null;

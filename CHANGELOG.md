@@ -40,7 +40,8 @@
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
 - Pasted from a web page, Word or Google Docs, words keep a colour or a highlight somebody chose; the page's own black, grey, white, link blue, and the one colour a whole page is written in, stay out.
 - The find box in a doc says "Find in the doc" (it said "Find on every page").
-- An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
+- An agent's suggestion stays on its own line, whatever you do to the lines round it: words changed, lines put in, taken out, moved or swapped, a whole section moved, an earlier version restored, or the doc's file changed outside OpenRender. When it can't be told any more which line that is, the suggestion waits and says so. It could go into another line that read much the same.
+- A doc's page reloaded while a save was on its way no longer brings words back twice, or says that both of you changed them, when that save lands after all.
 - A column left empty in a doc's table, for names or notes to be filled in, has room for them, in Word too; it was as narrow as its heading. Words an agent holds together with a hard space don't break inside.
 - A doc's table keeps its figures and short words whole when a phone is turned or a window made narrow while it is open; they broke in two ("12, 960") until a reload.
 - A Word file that comes back: when a line was taken out and the one beside it reworded, and you changed one of the two meanwhile, both wait for your look. Your words could end up in the other line.
@@ -77,7 +78,7 @@
 - A colour rule or a filter "over 8:00" no longer takes in a shift of exactly eight hours worked out over midnight.
 - Excel files written by a program (Python's openpyxl) are no longer said to be protected when they aren't.
 - A dropdown can take its options from cells, on another tab too: Dropdown, then Take them from cells (or Data validation, One of a list). It offers what stands there now. One from Excel keeps following its cells, with its message and what it refuses, and goes back so; it came in with that day's options as fixed words.
-- An option that is a number or a percentage goes in as one, so a column of them adds up. It went in as text.
+- An option that is a number or a percentage goes in as one, so a column of them adds up. It went in as text, and a column that holds such texts goes on that way until it is emptied, so nothing in it is counted by half.
 - A colour rule or a check that reads another tab follows it when rows go in there or the tab gets another name.
 - An Excel table keeps its colours, here, in a PDF and back in Excel, and a filter by a condition goes to Excel as one.
 - An Excel file goes back with its own typefaces, its page breaks set by hand (a new page in the PDF too) and its names, also one that belonged to one tab. The button of a group stands at its total, as in the file.

@@ -22,8 +22,6 @@ import { applySheetOps, putCell, percentTyped, shiftSteps, moveBack, shiftRangeT
 import { linkOf } from "./sheet-shape.js";
 import { importUndo } from "./sheet-undo.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
-import { specialOps, COUNTS } from "./sheet-paste.js";
-import { sumFor, sumsFor } from "./sheet-autosum.js";
 import { fillCrosses, headedBlock } from "./sheet-lines.js";
 import { othersSince, rebase, stillToSend, never, sortSteps, rowAfter, Lost } from "./sheet-follow.js";
 import { createGrid, REF_COLORS, openingZoom } from "./sheet-grid.js";
@@ -91,6 +89,7 @@ export const hooks = {};
 // table's hold lines of the other parts, so those two wait for all of it.
 const MENUS = later("./sheet-menus.js", { first: true, plain: true });
 const LATE = hooks.parts = later("./sheet-parts.js", { next: true, plain: true });
+const SUM = later("./sheet-autosum.js", { next: true, plain: true }), PASTE = later("./sheet-paste.js", { next: true, plain: true });
 function standIn(X) {
   const here = () => JSON.stringify([X.G.sid, X.G.sel]);
   const pressed = (part, what, from = LATE) => { const f = (...a) => { const at = here(); use(from, () => { if (here() === at && X[part][what] !== f) X[part][what](...a); }); }; return f; };
@@ -2224,9 +2223,12 @@ export async function startSheet(A, ctx) {
     if ((g.r1 === g.r2 && g.c1 === g.c2) || (n && n.r1 <= g.r1 && n.c1 <= g.c1 && n.r2 >= g.r2 && n.c2 >= g.c2)) setSel(0, 0, { range: { r1: 0, c1: 0, r2: FULL_R, c2: FULL_C } });
     else setSel(G.sel.r, G.sel.c, { range: growMerges(g) });
   }
+  // (what a part does that a press had to wait for goes into the cells it was pressed on, or nowhere)
+  const here = () => JSON.stringify([G.sid, G.sel]);
   // ⌥=: the sum of the numbers above the cell, or left of it, ready in its editor (Enter keeps it, pointing at others
   // changes it); with several cells selected their sums at once, under each column or in the empty cells selected.
-  async function autoSum() {
+  const autoSum = () => { const at = here(); return use(SUM, (m) => here() === at && sum(m), { typing: true }); };
+  async function sum({ sumFor, sumsFor }) {
     const see = { S: G.sheet(), value: (r, c) => G.engine.value(G.sid, r, c), date: (r, c) => isDateFormat(G.engine.fmtOf(G.sid, r, c) || "") };
     if (!several() || G.readOnly) {
       const { r, c } = G.sel, refs = sumFor({ r, c }, see), go = () => { startEdit({ text: `=SUM(${refs || ""})`, origin: "type" }); if (G.editing && !refs) edText.setSelectionRange(5, 5); };
@@ -2546,7 +2548,8 @@ export async function startSheet(A, ctx) {
   }
   // Paste special: what was copied, here, in another window or elsewhere, onto the cells selected in part, turned or
   // counted with them (sheet-paste.js).
-  async function pasteSpecial(how, text, html) {
+  const pasteSpecial = (...a) => { const at = here(); return use(PASTE, (m) => here() === at && pasteAs(m, ...a)); };
+  async function pasteAs({ specialOps, COUNTS }, how, text, html) {
     const here = clip && G.model.sheets[clip.sid], own = clip && text.replace(/\r/g, "") === clip.tsv && (here || clip.cells);
     if (own && clip.cut) { toast("Cells you cut go somewhere as they are. Copy them for Paste special", { error: true }); return; }
     let src, words = null;

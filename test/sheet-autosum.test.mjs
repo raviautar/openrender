@@ -68,7 +68,7 @@ test("⌥= in the page: ready in the cell for Enter; a block selected gets its s
   const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Item", "Jan", "Feb"], ["a", 1, 2], ["b", 3, 4]] }]);
   try {
     go("B4"); press();
-    assert.equal(ed().value, "=SUM(B2:B3)");
+    await until(() => ed().value === "=SUM(B2:B3)");      // (the first one waits for its part of the page)
     key(ed(), "Enter");
     assert.equal(f("B4"), "=SUM(B2:B3)");
     X().undo();

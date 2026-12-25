@@ -8,6 +8,7 @@ import { startServer } from "./helpers.mjs";
 import { readZip, zip } from "../lib/zip.mjs";
 import { locate } from "../viewer/doc-edits.js";
 import { parseDoc } from "../viewer/doc-md.js";
+import { besides } from "../lib/docx-in.mjs";
 
 let S;
 before(async () => { S = await startServer({ watch: false, browser: null }); });
@@ -143,4 +144,13 @@ test("an agent's suggestion on words that stand twice, where he changed the one 
   const items = (await j("GET", `/api/artifacts/${id}/doc/suggestions`)).body.items;
   assert.equal((await j("POST", `/api/artifacts/${id}/doc/suggestions/${items[0].id}/accept`, {})).status, 409);
   assert.equal(await md(id), "Lamps 12, seats 20, doors 3.\n");
+});
+
+test("a long Word file of lines that read the same, many taken out and one reworded: looking beside it is quick, and still finds the one it reads like", () => {
+  const [open, own] = parseDoc("The shop is open from nine to five on every weekday\n\nThe shop is open from ten to six\n"), other = Array.from({ length: 290 }, (_, i) => parseDoc(`Other line number ${i} of its own\n`)[0]);
+  const base = [...other, own, ...Array(90000).fill(open)], out = (hint) => ({ kind: "del", hint }), word = (hint) => ({ kind: "text", hint, before: "The shop is open from ", quote: "ten to six", text: "nine to five on every weekday" });
+  const list = [...other.map((_, i) => out(i)), word(290), out(base.length - 1), ...Array.from({ length: 8 }, (_, i) => ({ kind: "text", hint: 400 + i * 1000, before: "The shop is open from nine to ", quote: "five", text: "six" }))];
+  const t0 = process.cpuUsage().user, found = besides(list, base), ms = (process.cpuUsage().user - t0) / 1000;
+  assert.ok(found.some(([x, y, line, gone, reads]) => x === list[290] && y === list[291] && line === 290 && gone === base.length - 1 && reads), JSON.stringify(found.slice(0, 3)));
+  assert.ok(ms < 700, `${Math.round(ms)} ms`);
 });
