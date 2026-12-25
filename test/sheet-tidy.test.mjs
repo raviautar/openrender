@@ -105,6 +105,18 @@ test("formulas filled down under a list, subtotals that come to the same and a l
   assert.equal(s.value(3, 3), "Ann");
   assert.deepEqual(repeatsIn(s.m, "s1", { r1: 0, c1: 3, r2: 3, c2: 3 }, s.value).map((x) => x.r), []);
 });
+test("codes under a later heading in their column aren't offered as numbers; amounts kept as text under one are", () => {
+  const { m, value } = asTextBook([
+    ["Row", "Line", "Jan"], [11, "Income", 320], [18, "Costs", 135], ["", "", ""],
+    ["", "Costs over the year", ""], ["Code", "Item", "Budget"], ["5000", "Wood", 1176], ["5010", "Fittings", "258"], ["", "", ""], ["Running costs", "", ""], ["6000", "Wages", "1344"], ["6100", "Rent", 312],
+    ["", "", ""], ["Amount", "Paid by", "Phone"], ["12.50", "Ann", "612345678"], ["30", "Bo", "687654321"],
+  ]);
+  const t = findIssues(m, "s1", value).find((x) => x.kind === "text");
+  assert.deepEqual(t.cells, ["A15", "A16", "C8", "C11"]);
+  // an id with a zero in front keeps its own list's ids, not the amounts of the list above it
+  const two = asTextBook([["Item", "Cost"], ["Pen", 4], ["Ink", "12.5"], ["Tape", 3], ["", ""], ["Item", "Ref"], ["Pen", "0071"], ["Ink", "122"]]);
+  assert.deepEqual(findIssues(two.m, "s1", two.value).find((x) => x.kind === "text").cells, ["B3"]);
+});
 test("counts over 999 have their comma", () => {
   const { m, value } = book([["Region", "Amount"], ...Array.from({ length: 5200 }, (_, i) => [i % 3 ? "North" : "north", i + 0.5])]);
   const x = findIssues(m, "s1", value).find((i) => i.kind === "names");

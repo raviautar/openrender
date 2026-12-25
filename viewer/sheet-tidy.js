@@ -151,24 +151,41 @@ export function* issueSteps(model, sid, value, { locale = model.book?.locale } =
   // a decimal point): 1.234 in a column of 12,50 is 1234. Where nothing proves it, 1.234 and 1,234 are a question.
   const asText = [], twoWays = [], CODES = /phone|tel|mobile|gsm|postcode|post code|zip|code|\bid\b|\bnr\b|number|nummer|sku|iban|account|rekening|kvk|btw|vat/i;
   const byMark = (mark) => (mark === loc(locale).dec ? locale : Object.keys(LOCALES).find((l) => loc(l).dec === mark));
+  // A tab may hold more lists under each other: the rows further down that name columns too, words only and two of them at
+  // least, after an empty row or a title alone in its row. (A word alone in its row, Running costs, is a part of the list.)
+  const held = (r, c) => { const cell = S.cells[addr(r, c)]; return cell && (cell.f || !empty(cell.v)) ? cell : null; }, word = (cell) => !cell.f && typeof cell.v === "string" && cell.v.trim().length <= 40 && !NUMBER.test(bare(cell.v.trim()));
+  const wordsOnly = (r, most) => { let n = 0; for (let c = g.c1; c <= g.c2 && n <= most; c++) { const cell = held(r, c); if (cell && !word(cell)) return -1; if (cell) n++; } return n; };
+  const heads = [];
+  for (let r = from + 1; r <= g.r2; r++) {
+    if (!((r - from) % PIECE)) yield;
+    const above = wordsOnly(r - 1, 1);
+    if (above >= 0 && above < 2 && wordsOnly(r, Infinity) > 1) heads.push(r);
+  }
   for (let c = g.c1; c <= g.c2; c++) {
-    if (L.head != null && CODES.test(String(value(L.head, c) ?? ""))) continue;
-    let numbers = 0, dates = 0, ids = false; const seen = [], dec = { ",": 0, ".": 0 };
-    for (let r = from; r <= g.r2; r++) {
-      if (!((r - from + 1) % (PIECE * 5))) yield;
-      const cell = S.cells[addr(r, c)];
-      if (!cell || cell.f || empty(cell.v)) continue;
-      if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
-      if (typeof cell.v !== "string" || totalRows.has(r)) continue;
-      const t = cell.v.trim();
-      // (27.96) is an amount below nothing, not a phone's (020)
-      const below = /^\((?!0\d)[€$£]?\s?\d[\d.,]*\)$/.test(t);
-      if (!below && (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t))) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: the column is ids
-      const b = bare(t), p = NUMBER.test(b) ? proof(b) : null;
-      if (p) dec[p]++;
-      seen.push({ a: addr(r, c), t, p, shaped: NUMBER.test(b), was: cell.v });
+    let numbers = 0, dates = 0; const seen = [], dec = { ",": 0, ".": 0 };
+    // each piece of the column under the name it has there
+    const parts = [{ top: from, name: L.head != null ? value(L.head, c) : "" }];
+    for (const h of heads) if (held(h, c)) parts.push({ top: h + 1, name: held(h, c).v });
+    for (const [i, part] of parts.entries()) {
+      if (CODES.test(String(part.name ?? ""))) continue;
+      const was = [numbers, dates, seen.length, dec[","], dec["."]], last = i + 1 < parts.length ? parts[i + 1].top - 2 : g.r2;
+      let ids = false;
+      for (let r = part.top; r <= last; r++) {
+        if (!((r - from + 1) % (PIECE * 5))) yield;
+        const cell = S.cells[addr(r, c)];
+        if (!cell || cell.f || empty(cell.v)) continue;
+        if (typeof cell.v === "number") { numbers++; if (isDateFormat(cell.fmt)) dates++; continue; }
+        if (typeof cell.v !== "string" || totalRows.has(r)) continue;
+        const t = cell.v.trim();
+        // (27.96) is an amount below nothing, not a phone's (020)
+        const below = /^\((?!0\d)[€$£]?\s?\d[\d.,]*\)$/.test(t);
+        if (!below && (either(t) || /^[+(]|^-?0\d/.test(t) || /\d\s+\d/.test(t))) { if (!either(t) && /^[+(]|^-?0\d+$|^0\d[\d\s]*$/.test(t)) { ids = true; break; } continue; }      // one id with a leading zero: all of them there are ids
+        const b = bare(t), p = NUMBER.test(b) ? proof(b) : null;
+        if (p) dec[p]++;
+        seen.push({ a: addr(r, c), t, p, shaped: NUMBER.test(b), was: cell.v });
+      }
+      if (ids) [numbers, dates, seen.length, dec[","], dec["."]] = was;
     }
-    if (ids) continue;
     const mark = dec[","] && dec["."] ? null : dec[","] ? "," : dec["."] ? "." : null;
     const words = [], unsure = [];
     let k = 0;
