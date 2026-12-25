@@ -121,7 +121,7 @@ test("a Word file with tracked changes put into an open doc: as they stand, and 
   assert.ok(r.notes.some((n) => /header and footer stay in the Word file/.test(n)));
 });
 
-test("a tracked change in a table's cell: the table as it is after it, never taken out and put in whole; the words outside still suggestions", async () => {
+test("a tracked change in a table's cell: a suggestion in that cell, never the table taken out and put in whole; the words outside still suggestions", async () => {
   const tc = (t) => `<w:tc><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`;
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>
 <w:p><w:r><w:t xml:space="preserve">Prices </w:t></w:r><w:ins w:id="1" w:author="Ana Lind" w:date="2025-03-01T09:00:00Z"><w:r><w:t>for spring</w:t></w:r></w:ins></w:p>
@@ -133,13 +133,13 @@ test("a tracked change in a table's cell: the table as it is after it, never tak
   const buf = zip([{ name: "[Content_Types].xml", data: ct }, { name: "_rels/.rels", data: root }, { name: "word/document.xml", data: doc }, { name: "word/_rels/document.xml.rels", data: rels }]);
   const r = await (await fetch(`${S.url}/api/artifacts/import?file=prices.docx`, { method: "POST", headers: { "content-type": "application/zip" }, body: buf })).json();
   const id = r.made[0];
-  assert.ok(r.notes.some((n) => /Tracked changes inside a table came in as they stand/.test(n)), r.notes.join(" | "));
+  assert.ok(!r.notes.some((n) => /inside a table/.test(n)), r.notes.join(" | "));
   const md = (await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown;
-  assert.match(md, /\| Pear \| 4 \|/);
+  assert.match(md, /\| Pear \| 3 \|/, "the table as it was before her change: her change waits for a yes");
   const sg = (await get(`/api/artifacts/${id}/doc/suggestions`)).items;
-  assert.deepEqual(sg.map((s) => [s.kind, s.text.trim()]), [["text", "for spring"]]);
-  // accepted, the table is still there
-  await fetch(`${S.url}/api/artifacts/${id}/doc/suggestions/${sg[0].id}/accept`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  assert.deepEqual(sg.map((s) => [s.kind, s.quote, s.text.trim(), s.author.name]), [["text", "", "for spring", "Ana Lind"], ["text", "3", "4", "Ana Lind"]]);
+  // each accepted on its own; the table is still there, with her number
+  for (const s of sg) await fetch(`${S.url}/api/artifacts/${id}/doc/suggestions/${s.id}/accept`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.match((await get(`/api/artifacts/${id}/doc/tabs/t1`)).markdown, /Prices for spring[\s\S]*\| Pear \| 4 \|/);
 });
 
