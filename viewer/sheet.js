@@ -16,7 +16,8 @@ import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFor
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
-import { applySheetOps, putCell, percentTyped, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { applySheetOps, putCell, percentTyped, totalsRow, shiftSteps, moveBack, shiftRangeText, shiftIndex, shiftView, filteredRows, viewOrder, tableAt, mergeAt, regionAround, looksLikeTable, quietTable, widthOf, foldedLines, usedBy, DEFAULT_W, DEFAULT_H } from "./sheet-ops.js";
+import { importUndo } from "./sheet-undo.js";
 import { copiedCell, pastedCell } from "./sheet-io.js";
 import { specialOps, COUNTS } from "./sheet-paste.js";
 import { sumFor, sumsFor } from "./sheet-autosum.js";
@@ -185,7 +186,7 @@ export async function startSheet(A, ctx) {
 
   // the controller the menus and side parts use
   const X = {
-    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, applyFit, fitOps, undo, undoToast, redo, undoTop: () => U.undo.at(-1), setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
+    A, G, grid, base, req, ctx, CLIENT, apply, applyMore, applyFit, fitOps, undo, undoToast, redo, undoTop: () => U.undo.at(-1), asItIs, cameIn, setSel, selRange, selRanges, sheetName, switchSheet, startEdit, commitEdit, cancelEdit,
     reveal: (r, c) => { grid.reveal(r, c); grid.schedule(); }, guard, refetch: () => refetch(true), afterLocal, hiddenNow, updateBars, rid, blockRuns, blockRows,
     shown: (r, c, sid = G.sid) => G.engine.show(sid, r, c), cell: (r, c, sid = G.sid) => G.model.sheets[sid]?.cells[addr(r, c)] || null,
     copySel: () => copySelection(false), cutSel: () => copySelection(true), pasteSel: (how) => pasteFromClipboard(how),
@@ -852,14 +853,28 @@ export async function startSheet(A, ctx) {
   // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone, or when the
   // next step has one (its Undo would say it can't any more, and lie over what is there to press).
   let undoSaid = null;
-  function undoToast(text) {
+  // ms: how long it stays; also: a second button beside Undo.
+  function undoToast(text, { ms, also } = {}) {
     const entry = U.undo.at(-1);
     if (undoSaid && undoSaid.entry !== entry) undoSaid.t.remove();
-    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
+    const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } }, ...(ms ? { ms } : {}), ...(also ? { also } : {}) });
     if (entry) entry.toast = t;
     undoSaid = { entry, t };
   }
   function redo() { step(U.redo, U.undo, "redo"); }
+  // What the server put into the sheet by itself, on this page's word (a file brought in), as a step to take back:
+  // asItIs() before it is asked, cameIn(was, r, tabs) once it is read; r: its answer {seq, run}, tabs: the ids it made
+  // or filled. False, and no step, when anything else was written around it: then the two can't be told apart.
+  function asItIs() { return { book: structuredClone(G.model.book), sheets: { ...G.model.sheets }, seq: SY.seq, run: SY.run, busy: !!(Q.size || SY.stale || SY.reading), back: snapSel() }; }
+  function cameIn(was, r, tabs) {
+    if (was.busy || G.readOnly || Q.size || SY.stale || r.run !== was.run || SY.run !== was.run || r.seq !== was.seq + 1 || SY.seq !== r.seq) return false;
+    if (tabs.some((id) => was.sheets[id] && Object.keys(G.model.sheets[id]?.cells || {}).length > 200000)) return false;      // too much to send
+    const undo = importUndo(was, G.model, tabs, (ids) => usedBy(G.model, ids));
+    if (!undo.length) return false;
+    U.undo.push({ undo, sid: was.back.sid, sel: was.back });
+    U.redo = [];
+    return true;
+  }
   function restoreSel(s) {
     if (!s) return;
     if (s.sid !== G.sid && G.model.sheets[s.sid]) switchSheet(s.sid, { keepSel: true });
