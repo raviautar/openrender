@@ -27,6 +27,8 @@ The user sees a dashed "Still to come" box and can remove it. If a fill is refus
 
 ## Its look
 
+A fact only they know (an amount, a name) stands as a marked blank in the sentence that needs it, `up to [amount]{bg=yellow} without asking`, not in a table of blanks.
+
 A letter, notes, a proposal or a report stays plain: the words do it, and the figure that is the point stands large on a line of its own near the top (`[€12,960 a year]{size=28}`), not only in a table's last row. What gets hung on a wall, handed round or welcomes someone (house rules, a guide for new staff, a programme, a recipe) gets a look from its subject:
 
 - `set_doc_page {id, fonts: {headings, body}}`: serif, sans, mono, Arial, Courier New, Georgia, Helvetica, Times New Roman or Verdana. On a design system (`create_artifact` with `design_system`) it takes that one's faces and colours.

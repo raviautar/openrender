@@ -13,7 +13,7 @@ Follow the openrender skill's loop; read with `get_dashboard`, write with `edit_
 
 1. `create_artifact {type: "data", title}` and give the link.
 2. `upload_dashboard_file {id, from}` for a file they gave you (`from`: its path on this computer), then a `datasets/<id>` per source. Look at the columns and a few rows with `query_source {id, dataset}` before you draw.
-3. Write `files/index.html`, with the datasets, the filters' defaults, the title and `dash/look` (this business's colours, below) in the same batch: first the headline numbers and the most telling chart, which the user then has in front of them, and the rest with `edit_file` after. A page you drafted in a file on this computer goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time.
+3. Write `files/index.html`, with the datasets, the filters' defaults, the title and `dash/look` (this business's colours, below) in the same batch. The first time only its top: the sentence, the headline numbers and the chart that leads, some 3,000 characters straight into `edit_dashboard`, so the user has it in front of them within a minute; then the rest with `edit_file`, a part at a time. A page drafted whole in a file leaves them with an empty one until it is finished (one you have in a file anyway goes in with `write_file {id, path: "project/files/index.html", from}`, not typed a second time).
 4. `get_dashboard {id, report: true}` runs the page (on the user's open page, or OpenRender's own browser) and says what threw or looks wrong. Fix it until the check passes, also with other filters: `params: {region: "EMEA"}`.
 5. `look_at {id}` and `width: 390` for a phone, with `params` once if there are filters, all in one go. A check says nothing of how it looks.
 
@@ -122,7 +122,7 @@ Under the title, one sentence from the rows ("Run volume is up 12% on last month
 
 So that a person can put it in front of their boss:
 
-- What the sentence says is what the eye meets first. One chart leads: across the whole page, taller than the rest, and named by what it shows ("Wholesale fell from 19 orders a month to 7"), not by its axes. What tells the story in it has the strong colour (`--dash-chart-1`) and the rest `--cds-chart-muted`, with a word at the spot where it turns. A colour for each series only when the series are the point.
+- What the sentence says is what the eye meets first. One chart leads: across the whole page, taller than the rest, and named by what it shows ("Wholesale fell from 19 orders a month to 7"), not by its axes. What tells the story in it has the strong colour (`--dash-chart-1`) and the rest `--cds-chart-muted`, with a word at the spot where it turns. A colour for each series only when the series are the point. Several shops, teams or products side by side over time: a small chart each on one scale, the one it is about in the strong colour, not a tangle of lines.
 - Few cards, and none that repeats another's numbers. A figure reads as a person says it: 15 h 44, not 944 min; €24k, not 24313.2.
 - Its colours are the business's own (`dash/look`): from their logo, page or goods, else two that belong to the subject. The default blue is nobody's.
 - On a phone (390 px) a table of up to four columns fits: short headings, 6 to 8 px between columns, and only the first column's words wrap. A wider one scrolls in a box of its own (`overflow-x: auto`), the names first; they stay in place while the rest moves.
