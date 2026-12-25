@@ -104,6 +104,23 @@ test("words typed in an artboard and still on their way are in a copy of it, and
   online();
 });
 
+test("an artboard pasted a moment ago, its save still on its way: copied, cut or deleted and undone, it has its words", async () => {
+  const D = page.editorApi, words = html("pasted");
+  let go;
+  const slow = new Promise((r) => { go = r; });
+  net.gate = async (url, o) => { if (isPost(o)) await slow; return through(o, url); };
+  assert.ok(D.commit([{ op: "board.add", file: "new.dc.html", entry: { x: 1400, y: 0, w: 390, h: 400, title: "New" }, html: words }], { html: { "new.dc.html": words } }));
+  const got = await D.boardHtmls(["new.dc.html"]);
+  assert.equal(got["new.dc.html"], words);
+  assert.ok(D.commit([{ op: "board.remove", file: "new.dc.html", was: { html: textHash(words) } }], { html: got }));
+  await D.undo();
+  assert.equal((await D.boardHtmls(["new.dc.html"]))["new.dc.html"], words, "and again, brought back");
+  go();
+  await until(() => !D.S.pending.length);
+  assert.equal(await file("new.dc.html"), words);
+  online();
+});
+
 test("on the hosted site, a list of the artboards that couldn't be read as the design opened: those shown are drawn again once it can be", async () => {
   online();
   const D = page.editorApi, drawn = [];
@@ -135,6 +152,22 @@ test("read again every few seconds on the hosted site, the canvas is fetched onl
   await until(() => page.editorApi.S.shown.notes.n9);
   assert.ok(reads > first, "another updatedAt: read, and the agent's note shows");
   net.gate = was;
+});
+
+test("read again when the connection is back, and an edit goes in while that is under way: the edit stays on the screen", async () => {
+  online();
+  const D = page.editorApi;
+  let go, read = false;
+  const slow = new Promise((r) => { go = r; });
+  net.gate = async (url, o = {}) => { const r = await through(o, url); if (!read && !isPost(o) && /\/canvas(\?|$)/.test(url)) { read = true; await slow; } return r; };
+  const reading = page.refresh();
+  await until(() => read);
+  assert.ok(D.commit([{ op: "note.update", id: "n1", set: { x: 77 } }]));
+  await until(() => !D.S.pending.length);
+  go();
+  await reading;
+  assert.equal(D.S.shown.notes.n1.x, 77);
+  online();
 });
 
 test("a page name half typed when the page is closed is saved", async () => {
