@@ -27,7 +27,7 @@ const PAGE = '<html><head><title>x</title><link rel="stylesheet" href="/viewer/a
 test("a doc's first look ends where the card doesn't know the rest", () => {
   const long = "Bread ".repeat(20), lines = [{ k: "h2", t: "Menu" }, { k: "bullet", t: "Soup", n: 1 }, { k: "number", t: "Cake", num: 3 }, { k: "p", t: long }, { k: "p", t: "After it" }];
   const html = firstLook(PAGE, { kind: "doc", title: "Supper", look: { doc: true, lines } });
-  assert.match(html, /<p class="fl-t" dir="auto">Supper<\/p><p class="h2" dir="auto">Menu<\/p><p class="li" dir="auto" data-n="•" style="margin-left:24px">Soup<\/p><p class="li" dir="auto" data-n="3\."/);
+  assert.ok(html.includes('<p class="fl-t">Supper</p><p class="h h2">Menu</p><p class="li bullet in" style="margin-left:26px" data-n="◦">Soup</p><p class="li number" data-n="3.">Cake</p>'), html);
   assert.ok(html.includes(long) && !html.includes("After it"), "under a cut paragraph nothing would stand where it belongs");
   assert.ok(!firstLook(PAGE, { kind: "doc", title: "Supper", look: { lines: [{ k: "table", t: "Course · Cost" }, { k: "p", t: "After it" }] } }).includes("After it"));
   // a card from anywhere: nothing of it breaks the page

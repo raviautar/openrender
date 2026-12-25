@@ -1653,6 +1653,7 @@
     if (m === "pencil" || prev === "pencil") reader.mode?.();
     document.documentElement.classList.toggle("oa-sources", m === "sources");
     document.documentElement.classList.toggle("oa-pencil", m === "pencil");
+    markSideways();   // the pencil works on the page as it was written
     if (m === "pencil") markEditable();
     if (sel && (m === "pencil" || prev === "pencil")) select(null, { quiet: true });
     else placeSel();
@@ -2004,7 +2005,7 @@
       case "params": setVals = dict(copyOf(m.params || {})); rerunAll(); break;
       case "mode": setMode(m.mode); if ("arrange" in m) { arrangeOn = !!m.arrange; placeGrips(); } break;
       case "room": setRoom(Number(m.px) || 0); break;
-      case "look": setLook(m.css, m.theme); setTimeout(() => threadMarks(pins), 50); break;
+      case "look": setLook(m.css, m.theme); setTimeout(() => { threadMarks(pins); markSideways(true); }, 50); break;
       case "clear": select(null, { quiet: true }); break;
       case "select": { const el = m.el ? document.getElementById(m.el) : null; if (el) { el.scrollIntoView({ block: "center" }); select(el); } break; }
       case "hl": hl(m.source); break;
@@ -2083,17 +2084,45 @@
   }
   // ---------------------------------------------------------------- what goes on to the side
   // A box that scrolls sideways (a wide table on a phone) fades at the edge where more of it is, so a person sees that
-  // it goes on; the fade follows as it is scrolled.
+  // it goes on; the fade follows as it is scrolled. The column with the rows' names stays at the left meanwhile, so a
+  // number far to the right can still be read with its row.
   const SIDE_CSS = ".dash-more-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent)}"
     + ".dash-more-l{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px);mask-image:linear-gradient(to right,transparent,#000 48px)}"
-    + ".dash-more-l.dash-more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent)}";
+    + ".dash-more-l.dash-more-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent)}"
+    + ".dash-hold{position:sticky!important;left:0;z-index:3}"
+    + ".dash-more-l[style*='--dash-held']{--dash-l:#000 var(--dash-held),transparent var(--dash-held),#000 calc(var(--dash-held) + 24px);-webkit-mask-image:linear-gradient(to right,var(--dash-l));mask-image:linear-gradient(to right,var(--dash-l))}"
+    + ".dash-more-l.dash-more-r[style*='--dash-held']{-webkit-mask-image:linear-gradient(to right,var(--dash-l),#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,var(--dash-l),#000 calc(100% - 48px),transparent)}";
   const sideways = new WeakSet();
+  const clear = (c) => c === "transparent" || /^rgba\(.*, 0\)$/.test(c);
+  const seeThrough = (c) => clear(c) || /^rgba\(|\/ 0?\./.test(c);
+  // The names: the column of the row's key, else the first. Not where one of them stands for several rows, nor when they
+  // would take half the width.
+  function holdNames(t, el, again) {
+    const held = [...t.querySelectorAll(".dash-hold")], bare = (n, a) => { if (n.getAttribute(a) === "") n.removeAttribute(a); };
+    const letGo = () => { for (const c of held) { c.classList.remove("dash-hold"); c.style.removeProperty("background"); bare(c, "class"); bare(c, "style"); } if (held.length) { el.style.removeProperty("--dash-held"); bare(el, "style"); } };
+    if (again) { letGo(); held.length = 0; }
+    if (mode === "pencil" || el.scrollWidth - el.clientWidth <= 2) return letGo();
+    const key = t.getAttribute("data-row-key"), th = key && [...t.querySelectorAll("th[data-field]")].find((h) => h.getAttribute("data-field") === key), at = th ? th.cellIndex : 0;
+    const rows = [...t.rows].filter((row) => row.cells.length), cells = rows.map((row) => row.cells[at]), wide = Math.max(0, ...cells.filter((c) => c?.colSpan === 1).map((c) => c.offsetWidth));
+    if (cells.length < 2 || !wide || wide > el.clientWidth / 2 || cells.some((c, i) => !c || c.rowSpan > 1 || (at && rows[i].cells.length !== rows[0].cells.length))) return letGo();
+    if (cells.every((c) => c.classList.contains("dash-hold")) && el.style.getPropertyValue("--dash-held") === `${wide}px`) return;
+    if (!held.length && cells.some((c) => { const g = getComputedStyle(c); return g.position === "sticky" && g.left !== "auto"; })) return;   // the page does it itself
+    for (const c of cells) {
+      if (c.classList.contains("dash-hold")) continue;
+      const own = [];   // what is painted under the cell, the nearest first, down to one that covers
+      for (let n = c; n; n = n.parentElement) { const g = getComputedStyle(n).backgroundColor; if (!clear(g)) own.push(g); if (own.length && !seeThrough(own[own.length - 1])) break; }
+      const ground = own.length && !seeThrough(own[own.length - 1]) ? own.pop() : "Canvas";
+      c.style.setProperty("background", [...own.map((g) => `linear-gradient(${g},${g})`), ground].join(","));
+      c.classList.add("dash-hold");
+    }
+    el.style.setProperty("--dash-held", `${wide}px`);
+  }
   function sideEdges(el) {
     const over = el.scrollWidth - el.clientWidth > 2;
     el.classList.toggle("dash-more-r", over && el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
     el.classList.toggle("dash-more-l", over && el.scrollLeft > 2);
   }
-  function markSideways() {
+  function markSideways(again) {   // again: the page's colours changed
     const root = rootEl();
     if (!root) return;
     if (!document.getElementById("dash-side")) document.head.append(Object.assign(document.createElement("style"), { id: "dash-side", textContent: SIDE_CSS }));
@@ -2102,6 +2131,7 @@
       while (el && el !== root && !/^(auto|scroll)$/.test(getComputedStyle(el).overflowX)) el = el.parentElement;
       if (!el || el === root) continue;
       if (!sideways.has(el)) { sideways.add(el); el.addEventListener("scroll", () => sideEdges(el), { passive: true }); }
+      holdNames(t, el, again === true);
       sideEdges(el);
     }
   }

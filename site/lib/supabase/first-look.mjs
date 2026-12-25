@@ -20,34 +20,34 @@ const CSS = `html body.opening::after{content:"";position:fixed;top:42px;left:0;
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) #first-look{${DARK}}}:root[data-theme="dark"] #first-look{${DARK}}
 #first-look.is-doc,#first-look.is-whiteboard{background:var(--g)}#first-look.is-data{background:var(--h)}#first-look *{box-sizing:border-box}
 #first-look .fl-bar{position:relative;height:44px;padding:0 220px 0 115px;border-bottom:1px solid var(--l);background:var(--g);font-weight:500;font-size:13.5px;line-height:43px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#first-look .fl-doc{width:min(640px,100% - 40px);margin:0 auto;padding-top:93px;font-size:16px;line-height:26.4px}
-#first-look .fl-doc>*{margin:0;overflow-wrap:break-word}#first-look .fl-doc>*+p{margin-top:14px}
 #first-look .fl-bar svg{position:absolute;left:13px;top:13px;color:var(--m)}
-#first-look .fl-doc>.fl-t{font:600 34px/40.8px "Source Serif 4","Iowan Old Style",Georgia,serif;letter-spacing:-.01em;margin-bottom:26px}
-#first-look .fl-doc>.fl-t.own{font-weight:500;margin-bottom:10px}#first-look .fl-doc>.fl-t.own+.h1{margin-top:15px}
-#first-look .fl-doc>.h1,#first-look .fl-doc>.h2,#first-look .fl-doc>.h3{font:600 28px/36.4px "Source Serif 4","Iowan Old Style",Georgia,serif;margin:36px 0 0}#first-look .fl-doc>:is(.h1,.h2,.h3)+p:not([class]),#first-look .fl-doc>:is(.h1,.h2,.h3)+.li{margin-top:8px}
-#first-look .fl-doc>.h2{font-size:23px;line-height:29.9px}#first-look .fl-doc>.h3{font-size:18px;line-height:25px}
-#first-look .fl-doc>.li{position:relative;padding-left:24px;margin-top:8px}#first-look .fl-doc>.li+.li{margin-top:2px}#first-look .fl-doc>.li::before{content:attr(data-n);position:absolute;left:9px}
+#first-look .fl-doc{width:min(640px,100% - 40px);margin:0 auto;padding-top:93px;font-size:16px;line-height:1.65}
+#first-look .fl-doc p{position:relative;margin:0;padding:1px 0;min-height:calc(1.6em + 2px);word-break:break-word}#first-look .fl-doc .p{margin-top:12px}
+#first-look .fl-doc .h{margin-top:20px;font:600 18.5px/1.3 "Source Serif 4","Iowan Old Style",Georgia,serif}#first-look .fl-doc .h1{margin-top:36px;font-size:28px}#first-look .fl-doc .h2{margin:30px 0 2px;font-size:23px}#first-look .fl-doc .h4{margin-top:14px;font-size:16px}#first-look .fl-doc :is(.h5,.h6){margin-top:10px;font-size:14px}
+#first-look .fl-doc .fl-t{margin:0 0 10px;font:600 34px/1.2 "Source Serif 4","Iowan Old Style",Georgia,serif;letter-spacing:-.01em}#first-look .fl-doc .fl-t.own{padding:0;min-height:0;font-weight:500}#first-look .fl-doc .own+p,#first-look .fl-doc :is(.fl-t,.h)+.p,#first-look .fl-doc .in{margin-top:0}
+#first-look .fl-doc .li{padding-left:24px}#first-look .fl-doc .number{padding-left:33px}#first-look .fl-doc .p+.li:not(.in){margin-top:6px}#first-look .fl-doc :is(.bullet:not(.in)+:is(.number,.check),.number:not(.in)+:is(.bullet,.check),.check:not(.in)+:is(.bullet,.number)):not(.in){margin-top:8px}
+#first-look .fl-doc .li::before{content:attr(data-n);position:absolute;left:0;width:24px;text-align:center}#first-look .fl-doc .number::before{width:28px;text-align:right}
+#first-look .fl-doc .check::before{left:3px;top:6.3px;width:15px;height:15px;box-sizing:border-box;border:1.5px solid var(--m);border-radius:4px;color:#fff;font-size:10px;line-height:12px}#first-look .fl-doc .done::before{content:"✓";background:#3d6df2;border-color:#3d6df2}#first-look .fl-doc .done{color:var(--m);text-decoration:line-through}
 #first-look .fl-sheet,#first-look .fl-cover,#first-look.fl-other .fl-in{display:none}
 @media (max-width:760px){html body.opening::after{top:50px}#first-look .fl-bar{height:52px;padding:0 119px 0 40px;font-weight:600;font-size:15px;line-height:51px;text-align:center}#first-look .fl-bar svg{left:17px;top:17px}
 #first-look.is-doc .fl-bar{padding-right:186px}#first-look.is-slides .fl-bar,#first-look.is-design .fl-bar{padding-right:162px}#first-look.is-design .fl-bar,#first-look.is-whiteboard .fl-bar{line-height:35px}
-#first-look .fl-doc{padding-top:20px}#first-look .fl-doc>.fl-t.own{font-size:28px;line-height:33.6px}
+#first-look .fl-doc{padding-top:20px}#first-look .fl-doc .fl-t.own{font-size:28px}
 #first-look:not(.fl-other) .fl-sheet{display:block;padding-top:44px;background:var(--g)}#first-look .fl-sheet table{table-layout:fixed;border-collapse:collapse;width:690px;border-top:1px solid var(--l);font-size:13px}
 #first-look .fl-sheet td,#first-look .fl-sheet th{height:23px;padding:0 5px;border:1px solid var(--l);overflow:hidden;white-space:nowrap;font-weight:400;text-align:left}#first-look .fl-sheet th{background:var(--s);color:var(--m);text-align:center;font-size:12px}#first-look .fl-sheet td,#first-look .fl-sheet th{line-height:20px}#first-look .fl-sheet tr:first-child th{height:24px}#first-look .fl-sheet .n{text-align:right}#first-look .fl-sheet .b{font-weight:600}
 #first-look:not(.fl-other) .fl-cover{display:block;position:absolute;left:36px;width:calc(100% - 72px);height:auto;background:#fff;top:calc(50% - 60px);transform:translateY(-50%)}}`;
 
 const HOME = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 10.2 12 4l8 6.2V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></svg>';
-const LIST = { bullet: "•", number: null }, CUT = 120;      // (the card keeps so many characters of a block)
+const CUT = 120, DOT = ["•", "◦", "▪"];      // (the card keeps so many characters of a block)
 function docHtml({ title, look }) {
   const lines = [], all = Array.isArray(look?.lines) ? look.lines : [];
   for (const x of all) {
-    const h = /^h[1-6]$/.test(x?.k), li = Object.hasOwn(LIST, x?.k || "");
-    if (typeof x?.t !== "string" || !(h || li || x.k === "p")) break;
-    lines.push(li ? `<p class="li" dir="auto" data-n="${LIST[x.k] ?? `${Number(x.num) || 1}.`}" style="margin-left:${Math.min(6, Number(x.n) || 0) * 24}px">${esc(x.t)}</p>` : `<p${h ? ` class="${x.k < "h3" ? x.k : "h3"}"` : ""} dir="auto">${esc(x.t)}</p>`);
+    const k = String(x?.k), h = /^h[1-6]$/.test(k), li = /^(bullet|number|check)$/.test(k), n = Math.min(8, Math.max(0, Number(x?.n) || 0));
+    if (typeof x?.t !== "string" || !(h || li || k === "p")) break;
+    lines.push(`<p class="${h ? `h ${k}` : li ? `li ${k}` : k}${n ? " in" : ""}${x.c ? " done" : ""}"${n ? ` style="margin-left:${n * 26}px"` : ""}${li ? ` data-n="${k === "bullet" ? DOT[Math.min(n, 2)] : k === "number" ? `${Number(x.num) || 1}.` : ""}"` : ""}>${esc(x.t)}</p>`);
     if (x.t.length >= CUT) break;
   }
   // A doc whose first line is another big heading has its own title over it; one an agent wrote starts with the title (doc.js dupTitle).
-  return `<div class="fl-doc fl-in"><p class="fl-t${all[0]?.k === "h1" ? " own" : ""}" dir="auto">${esc(title)}</p>${lines.join("")}</div>`;
+  return `<div class="fl-doc fl-in"><p class="fl-t${all[0]?.k === "h1" ? " own" : ""}">${esc(title)}</p>${lines.join("")}</div>`;
 }
 function sheetHtml({ look }) {
   const rows = (Array.isArray(look?.rows) ? look.rows : []).filter(Array.isArray);
@@ -73,8 +73,9 @@ export function firstLook(html, { kind, title, look = null, cover = null }) {
 // In the page: only the title where it opens somewhere else than at its start (a link to a place in it, the tab or the
 // place in the text somebody had last), and away with all of it when it is open.
 const PLACE = String.raw`(function () {
-  var b = document.body, l = document.getElementById("first-look"), id = decodeURIComponent(location.pathname.split("/").pop()), k, i;
+  var b = document.body, l = document.getElementById("first-look"), id = location.pathname.split("/").pop(), k, i;
   try {
+    id = decodeURIComponent(id);
     if (location.hash || location.search) l.classList.add("fl-other");
     for (i = 0; i < localStorage.length; i++) {
       k = localStorage.key(i);

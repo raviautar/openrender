@@ -82,6 +82,9 @@ test("a version's bar above the first row, the first slide and the title, one li
       // what changed, behind its word
       await run(`document.querySelector(".sx-version .vb-chg-btn").click()`);
       assert.match(await run(`document.querySelector(".sx-version .vb-chg-pop:not([hidden])")?.innerText || ""`), /changed\s+put in\s+taken out[\s\S]*2 cells changed on “Sheet1”/);
+      // ... in sight, and never over the button that closes it
+      const p = await run(`(() => { const r = document.querySelector(".sx-version .vb-chg-pop").getBoundingClientRect(), b = document.querySelector(".sx-version .vb-chg-btn").getBoundingClientRect(); return [r.left, r.right, r.top - b.bottom, innerWidth]; })()`);
+      assert.ok(p[0] >= 11 && p[1] <= p[3] && p[2] >= 0, `Changes at ${w}: ${p}`);
 
       // the deck: its frame (the strip's first slide, the slide) starts under the bar
       await b.load(sessionId, `${s.url}/a/${dk}#slide-a`, { settle: 800 });

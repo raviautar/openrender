@@ -43,16 +43,23 @@ export const uploadUntil = (name) => Number(/^(\d{10})-/.exec(name)?.[1] || 0) *
 // waiting: (folder) -> the names and sizes of what that person's folder holds ([{name, size}]), or null when it can't be
 // read; counted where the file lands, so passes asked for first and sent later don't go past UPLOAD_LIVE, and a folder
 // that can't be read takes nothing.
-export async function receiveUpload({ secret, pass, length = 0, chunks, put, waiting = null, now = Date.now() }) {
+// remove: (key) -> takes a file back out, when sends side by side went past UPLOAD_LIVE (counted again once it is in).
+export async function receiveUpload({ secret, pass, length = 0, chunks, put, waiting = null, remove = null, now = Date.now() }) {
   const u = readUploadPass(secret, pass), mb = (n) => (n / (1 << 20)).toFixed(1);
   const big = `The user brings a bigger one in on the page (drop it on the render, or New, Import).`;
   if (!u) return { status: 404, text: "This isn't a pass OpenRender gave out (it goes in the x-openrender-pass header). Ask import_file for one and send the file with it." };
   if (now > u.until) return { status: 410, text: `This pass was for ${UPLOAD_MINUTES} minutes and has run out. Ask import_file for a new one and send the file again.` };
   if (Number(length) > UPLOAD_MAX) return { status: 413, text: `The file is ${mb(Number(length))} MB; a pass takes at most ${UPLOAD_MAX >> 20} MB. ${big}` };
+  const folder = u.key.slice(0, u.key.lastIndexOf("/")), own = u.key.slice(folder.length + 1);
+  const live = async () => {
+    const here = await Promise.resolve().then(() => waiting(folder)).catch(() => null);
+    return Array.isArray(here) ? here.filter((f) => f.size > 0 && uploadUntil(f.name) + UPLOAD_KEEP_MS > now) : null;
+  };
+  const full = { status: 429, text: `${UPLOAD_LIVE} files sent wait to come in: bring those in with import_file first, or send this one in an hour.` };
   if (waiting) {
-    const here = await Promise.resolve().then(() => waiting(u.key.slice(0, u.key.lastIndexOf("/")))).catch(() => null);
-    if (!Array.isArray(here)) return { status: 503, text: "It couldn't be taken just now. Send it again in a moment." };
-    if (here.filter((f) => f.size > 0 && uploadUntil(f.name) + UPLOAD_KEEP_MS > now).length >= UPLOAD_LIVE) return { status: 429, text: `${UPLOAD_LIVE} files sent wait to come in: bring those in with import_file first, or send this one in an hour.` };
+    const here = await live();
+    if (!here) return { status: 503, text: "It couldn't be taken just now. Send it again in a moment." };
+    if (here.length >= UPLOAD_LIVE) return full;
   }
   const parts = [];
   let size = 0;
@@ -64,5 +71,11 @@ export async function receiveUpload({ secret, pass, length = 0, chunks, put, wai
   if (!size) return { status: 400, text: `Nothing came: send the file itself, e.g. curl -T "${u.name}" with this pass.` };
   const { error } = await put(u.key, Buffer.concat(parts));
   if (error) return /exists|duplicate/i.test(error.message || "") ? { status: 409, text: "A file was sent with this pass already, and it takes one. Don't import with this pass: ask import_file for a new one and send the file again." } : { status: 503, text: "It couldn't be kept just now. Send it again in a moment." };
+  // Counted again now that it is in, so sends side by side see each other: the first UPLOAD_LIVE by their time stay.
+  if (waiting && remove) {
+    const here = await live();
+    const first = here ? here.map((f) => f.name).sort((a, b) => uploadUntil(a) - uploadUntil(b) || (a < b ? -1 : 1)).slice(0, UPLOAD_LIVE) : null;
+    if (first && !first.includes(own)) { await Promise.resolve().then(() => remove(u.key)).catch(() => {}); return full; }
+  }
   return { status: 200, text: `Got "${u.name}" (${Math.max(1, Math.round(size / 1024))} KB). Now call ${/\.(png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|ttc|mp3|wav|ogg|m4a|mp4|webm|mov|pdf)$/i.test(u.name) ? "write_file with id, path and" : "import_file with"} upload: this same pass.` };
 }

@@ -1,6 +1,6 @@
 ---
 name: openrender
-description: Make and change OpenRender artifacts (designs, prototypes, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, SVGs, Mermaid diagrams, code files, short animations) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
+description: Make and change OpenRender artifacts (designs, whiteboards, docs, slides, sheets, dashboards, design systems, web pages, React components, SVGs, Mermaid diagrams, code files, short animations) while the user watches in the browser. Use when the user asks for one, mentions OpenRender, or pastes a link with /a/<id> in it.
 ---
 
 # OpenRender

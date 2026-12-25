@@ -104,3 +104,17 @@ test("two quick writes by somebody else, the first with a row put in, the second
     assert.equal(G.engine.value("s2", 1, 1), 250);
   } finally { await p.stop(); }
 });
+
+test("a sort an earlier visit couldn't save, refused as somebody sorted those rows another way since: said, and as a sort", async () => {
+  const sort = (order) => ({ op: "sort", sheet: "s1", at: 1, c1: 0, c2: 1, order });
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: ROWS }], { before: async (a, post) => {
+    const url = `/api/artifacts/${a.id}/sheet/ops`, { seq, run } = await post(url, { ops: [{ op: "cells.set", sheet: "s1", at: "D1", values: [["x"]] }] });
+    localStorage.setItem(`oa-unsaved:${a.id}:tab-gone`, JSON.stringify({ at: 1, batches: [{ id: "bearlier1", ops: [sort([4, 1, 2, 3, 0])], on: { seq, run, by: ["tab-gone"] } }] }));
+    await post(url, { ops: [sort([1, 0, 2, 3, 4])] });
+  } });
+  try {
+    const said = () => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | ");
+    await until(() => /last visit/.test(said()));
+    assert.match(said(), /couldn't be saved \(a sort\): .*sorted another way/);
+  } finally { await p.stop(); }
+});

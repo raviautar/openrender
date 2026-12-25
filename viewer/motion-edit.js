@@ -281,24 +281,39 @@ export function voicesThere(m, from, to, lasts = () => null) {
 }
 // Where a screen can go as a scene of its own, the best place first: after the scene shown, or at the end when somebody
 // talks on past that scene, as a scene put in there would pull the pictures away from under the words.
+// The voices recorded earlier that are heard while this one is; and the edits that leave only this one.
+export function besideVoice(m, id, lasts = () => null) {
+  const L = layoutOf(m), s = m.sounds.find((x) => x.id === id && OWN.test(x.name || "")), at = s && placed(s, L, "at");
+  return at == null ? [] : voicesThere(m, at, at + (s.length ?? lasts(s.src) ?? L.total - at), lasts).filter((x) => x.id !== id);
+}
+export function onlyOps(m, id, others) {
+  const gone = new Set(others);
+  return [...others.map((x) => ({ op: "sound.remove", sound: x })), { op: "sound.set", sound: id, set: { name: voiceName(m.sounds.filter((s) => s.id !== id && !gone.has(s.id))) } }];
+}
+// "Your voice", or the first number nobody has.
+function voiceName(sounds) {
+  const had = new Set(sounds.map((s) => s.name));
+  for (let n = 1; ; n++) { const name = n === 1 ? "Your voice" : `Your voice ${n}`; if (!had.has(name)) return name; }
+}
 export function screenPlaces(m, scene, lasts = () => null) {
   const L = layoutOf(m), i = Math.max(0, L.scenes.findIndex((s) => s.scene.id === scene)), s = L.scenes[i], called = (x) => `“${(x.scene.name || `Scene ${x.i + 1}`).slice(0, 30)}”`;
   if (!s.scene.elements.length) return [{ value: `in:${s.scene.id}`, label: `in ${called(s)}, which is empty` }];
   const after = { value: `after:${s.scene.id}`, label: `after ${called(s)}` }, end = { value: "end", label: "at the end" }, cut = s.start + s.length;
   if (i === L.scenes.length - 1) return [after];
-  const talks = voicesThere(m, cut, cut + 0.11, lasts).some((v) => placed(v, L, "at") < cut - 0.05) || (m.over || []).some((e) => e.type === "video" && isNum(e.to) && e.to > cut + 0.05 && (isNum(e.from) ? e.from : 0) < cut - 0.05);
-  return talks ? [end, { ...after, label: `${after.label}, though your voice plays on there` }] : [after, end];
+  const voice = voicesThere(m, cut, cut + 0.11, lasts).some((v) => placed(v, L, "at") < cut - 0.05), camera = (m.over || []).some((e) => e.type === "video" && isNum(e.to) && e.to > cut + 0.05 && (isNum(e.from) ? e.from : 0) < cut - 0.05);
+  return voice || camera ? [end, { ...after, label: `${after.label}, though your ${voice && camera ? "voice and camera play" : voice ? "voice plays" : "camera plays"} on there` }] : [after, end];
 }
 export function recordedOps(m, { kind, src, w, h, at, seconds, scene, corner, place: to, lasts = () => null }) {
   const [W, H] = m.size, total = placeOf(m, null).length, len = Math.max(0.1, snapFrame(seconds, m.fps)), over = Math.max(0, at + len - total);
   if (kind === "voice") {
-    const id = freshId(m, "voice"), nth = m.sounds.filter((s) => OWN.test(s.name || "")).length;
+    const id = freshId(m, "voice");
     const under = m.sounds.filter((s) => !OWN.test(s.name || "") && !s.duck && (s.at || 0) < at + len && (s.loop || s.length == null || (s.at || 0) + s.length > at)).map((s) => s.id);
-    return { ops: [{ op: "sound.add", sound: { id, name: `Your voice${nth ? ` ${nth + 1}` : ""}`, src, at } }], sel: { kind: "sound", id }, over, under, first: voicesThere(m, at, at + len, lasts).map((s) => s.id) };
+    return { ops: [{ op: "sound.add", sound: { id, name: voiceName(m.sounds), src, at } }], sel: { kind: "sound", id }, over, under, first: voicesThere(m, at, at + len, lasts).map((s) => s.id) };
   }
   if (kind === "camera") {
+    // (its corners as round as the frame is high: a circle also once it is made bigger)
     const id = freshId(m, "you"), { d, ...spot } = cameraSpot(m.size, corner);
-    const el = { id, type: "video", name: "Your camera", src, ...spot, w: d, h: d, fit: "cover", radius: Math.round(d / 2), ...(at > 0.05 ? { from: at } : {}), ...(at + len < total - 0.05 ? { to: at + len } : {}) };
+    const el = { id, type: "video", name: "Your camera", src, ...spot, w: d, h: d, fit: "cover", radius: Math.round(Math.min(W, H) / 2), ...(at > 0.05 ? { from: at } : {}), ...(at + len < total - 0.05 ? { to: at + len } : {}) };
     return { ops: [{ op: "el.add", scene: "over", el }], sel: { kind: "el", id }, over, under: [], first: [] };
   }
   const places = screenPlaces(m, /^(in|after):/.test(to || "") ? to.slice(to.indexOf(":") + 1) : scene, lasts), where = places.find((p) => p.value === to) || places[0], goes = where.value === "end" ? m.scenes.at(-1).id : where.value.slice(where.value.indexOf(":") + 1);

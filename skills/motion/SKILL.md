@@ -1,6 +1,6 @@
 ---
 name: motion
-description: Make and change short animations in OpenRender (type motion), drawn from a JSON file while the user watches, with scenes, moving words and shapes, counters, captions and sounds. Use for an animation, a motion graphic, a short video, a product teaser, a social clip or reel, an animated chart or number, a title or an intro, or captions from an SRT or VTT file.
+description: Make and change short animations in OpenRender (type motion): scenes, moving words and shapes, counters, captions and sounds. Use for an animation, a motion graphic, a short video, a product teaser, a social clip or reel, an animated chart or number, a title or an intro, or captions from an SRT or VTT file.
 ---
 
 # Animations in OpenRender

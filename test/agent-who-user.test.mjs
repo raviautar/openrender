@@ -30,3 +30,18 @@ test("the signed-in person's versions and comments read as the user's", async ()
   const comments = await T.call("list_comments", { id: a.id });
   assert.match(comments, /"from": "Tom Aarts \(the user\)"/);
 });
+
+test("a doc an agent wrote stays the agent's when the user mends a word in it", async () => {
+  const { id } = JSON.parse(await T.call("create_artifact", { type: "doc", title: "Guide" })), at = `${S.url}/api/artifacts/${id}/doc/tabs/t1`, head = async () => (await T.call("get_doc", { id })).split("\n---\n")[0];
+  await T.call("write_doc", { id, markdown: "Open the shop at eigth.\n" });
+  assert.doesNotMatch(await head(), /Written by/, "nobody else's words are in it");
+  await fetch(at, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: "Open the shop at eight.\n" }) });
+  assert.match(await head(), /\nWritten by Tester \(agent\); changed since by the user: keep those changes\./);
+  assert.doesNotMatch(await head(), /suggest: true/);
+  // the other way round it stays the user's
+  const mine = await (await fetch(`${S.url}/api/artifacts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "doc", title: "Mine" }) })).json();
+  await fetch(`${S.url}/api/artifacts/${mine.id}/doc/tabs/t1`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ markdown: "One line.\n" }) });
+  await T.call("get_doc", { id: mine.id });
+  await T.call("edit_doc", { id: mine.id, edits: [{ find: "One line", replace: "One long line" }] });
+  assert.match(await T.call("get_doc", { id: mine.id }), /\nWritten by the user; changed since by Tester \(agent\)\. Words the user wrote are changed with suggest: true/);
+});

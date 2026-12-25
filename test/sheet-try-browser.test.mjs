@@ -57,6 +57,7 @@ test("a slider moves the result and the grid, not the sheet; closed, it is as it
     await J.until(`!document.querySelector(".sx-try")`, "Escape closes the panel");
     await J.click(`[...document.querySelectorAll(".toast button")].find((b) => b.textContent === "Try them again")`, "Try them again");
     await J.until(`${out}[0][1] === "42"`, "the number tried is back");
+    assert.equal(await J.run(`[...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("The sheet is as it was"))`), false, "and nothing says the sheet is as it was");
     await J.click(`document.querySelector(".sx-try [data-do=close]")`, "close");
     assert.equal((await kept(J, id)).B4.v, 60);
     await go(J, "B5"); await go(J, "B4");
@@ -66,7 +67,14 @@ test("a slider moves the result and the grid, not the sheet; closed, it is as it
     await tried(J, "B4");
     assert.deepEqual(await J.run(`${out}.map((x) => x[0])`), ["Left over"]);
     await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "A7", values: [["Weather: dry"]] }] });
-    await J.click(`document.querySelector(".sx-try input[type=text]")`, "its field"); await J.key("meta+a"); await J.type("80"); await J.key("Enter");
+    // typed at once, the result goes along before Enter; Escape brings the number back and leaves the panel
+    await J.type("90");
+    await J.until(`${out}[0][1] === "42"`, "90 leaves 42, while it is typed");
+    await J.key("Escape");
+    await J.until(`${out}[0][1] === "72" && document.querySelector(".sx-try input[type=text]").value === "60"`, "the number from before");
+    await J.key("ArrowUp");
+    await J.until(`${out}[0][1] === "71"`, "a step up");
+    await J.key("meta+a"); await J.type("80"); await J.key("Enter");
     await J.until(`${out}[0][1] === "52"`, "80 leaves 52");
     await J.click(`document.querySelector(".sx-try [data-do=keep]")`, "Keep these numbers");
     await J.server(async () => (await kept(J, id)).B4.v, (v) => v === 80, "80 is in the sheet");
@@ -102,12 +110,25 @@ test("a try closed without keeping it is still there when the panel opens again;
     await J.until(`${out}[0][1] === "42"`, "90 for the stall leaves 42");
     await J.key("Escape");
     await J.until(`!document.querySelector(".sx-try")`, "closed");
-    await J.wait(7500);                                      // the line that offers it once more is gone by then
+    await J.open(`/a/${id}`, 1500);                          // also after a reload
     await tried(J, "B4");
     const back = `document.querySelector(".sx-try [data-do=last]")`;
     assert.equal(await J.run(`${back}.textContent.trim()`), "Your last try: 90");
+    assert.ok(await J.run(`${back}.getBoundingClientRect().bottom <= document.querySelector(".sx-try .ty-in").getBoundingClientRect().top + 1`), "over the sliders, where it is seen");
     await J.click(back, "the last try");
     await J.until(`${out}[0][1] === "42" && !${back}`, "it is back");
     assert.equal((await kept(J, id)).B4.v, 60);
+    // a row put in over it, then a reload: it is still that number's; the number itself changed: it isn't offered
+    await J.click(`document.querySelector(".sx-try [data-do=close]")`, "close");
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "rows.insert", at: 2, n: 1 }] });
+    await J.wait(600);
+    await J.open(`/a/${id}`, 1500);
+    await tried(J, "B5");
+    assert.equal(await J.run(`${back}?.textContent.trim()`), "Your last try: 90");
+    await J.key("Escape");
+    await J.call(`/api/artifacts/${id}/sheet/ops`, { ops: [{ op: "cells.set", at: "B5", values: [[61]] }] });
+    await J.open(`/a/${id}`, 1500);
+    await tried(J, "B5");
+    assert.equal(await J.run(`!!${back}`), false, "it was tried on another number");
   });
 });
