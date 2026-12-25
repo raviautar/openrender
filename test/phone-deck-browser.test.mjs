@@ -139,3 +139,11 @@ test("a dashboard on a phone: Ask agent as big as the tools beside it", { skip, 
   const ask = await box("#toolbar .ask");
   assert.ok(ask.w >= 40 && ask.h >= 40, `Ask agent is ${ask.w} x ${ask.h}`);
 }));
+
+test("a design system on a phone: Add and the small buttons as big as a fingertip, a row's buttons in sight", { skip, timeout: 90000 }, () => phone(async ({ post, open, until, run }) => {
+  const a = await post("/api/artifacts", { type: "design-system", title: "Kelp" });
+  await open(`/a/${a.id}`);
+  await until(`[...document.querySelectorAll('.ds-btn, .ds-ib')].some((b) => b.getBoundingClientRect().width > 0)`, "the design system drawn");
+  const small = await run(`[...document.querySelectorAll('.ds-btn, .ds-ib')].filter((b) => b.getBoundingClientRect().width > 0).map((b) => { const r = b.getBoundingClientRect(); return [b.className, b.dataset.act, Math.round(r.width), Math.round(r.height), getComputedStyle(b).opacity]; }).filter((x) => x[3] < 40 || (x[0] === "ds-ib" && x[2] < 40) || x[4] === "0")`);
+  assert.deepEqual(small, [], "every one at least 40 px, none hidden till hover");
+}));

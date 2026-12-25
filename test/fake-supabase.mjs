@@ -38,7 +38,7 @@ export function fakeDb() {
   const now = () => new Date((clock += 1000)).toISOString();
 
   function from(owner) {
-    let op = "select", cols = "*", values = null, one = null, max = Infinity, order = null, counted = false, head = false;
+    let op = "select", cols = "*", values = null, one = null, max = Infinity, order = null, counted = false, head = false, signal = null;
     const tests = [], q = {};
     const where = (t) => { tests.push(t); return q; };
     const get = (row, col) => readCol(row, col)[1];
@@ -60,9 +60,12 @@ export function fakeDb() {
       limit(n) { max = n; return q; },
       single() { one = "must"; return q; },
       maybeSingle() { one = "may"; return q; },
+      abortSignal(s) { signal = s; return q; },
       then: (ok, no) => (async () => {
         const i = { op, cols, values, owner };
         await H.wait(i);
+        // supabase-js: a query whose signal was aborted answers an error, with nothing done
+        if (signal?.aborted) return { data: null, error: { message: "AbortError: This operation was aborted", code: "" } };
         const no1 = await H.before?.(i); if (no1) return { data: null, error: no1.message ? no1 : { message: no1 } };
         const r = run();
         const no2 = await H.after?.(i); if (no2) return { data: null, error: { message: no2 } };

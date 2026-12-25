@@ -28,6 +28,7 @@ const P = {
   pause: '<path d="M9 6.5v11M15 6.5v11"/>',
   reset: '<path d="M5.5 12a6.5 6.5 0 1 0 2-4.7"/><path d="M5 4.5v3.8h3.8"/>',
   video: '<rect x="3.5" y="6" width="12.5" height="12" rx="2"/><path d="m16 10.5 4.5-2.5v8L16 13.5"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
   mic: '<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/>',
   record: '<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>',
   person: '<circle cx="12" cy="7.5" r="3"/><path d="M6 20v-3.5a6 6 0 0 1 12 0V20"/>',
@@ -56,6 +57,8 @@ const P = {
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3.5v1.8M12 18.7v1.8M3.5 12h1.8M18.7 12h1.8M6 6l1.3 1.3M16.7 16.7 18 18M6 18l1.3-1.3M16.7 7.3 18 6"/>',
   moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
+  music: '<path d="M9 17.5V5.5l10.5-2v11"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="17" cy="14.5" r="2.5"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/>',
   monitor: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 20h7M12 16v4"/>',
   layers: '<path d="m12 4 8 4-8 4-8-4z"/><path d="m4 12 8 4 8-4"/><path d="m4 16 8 4 8-4"/>',
   back: '<path d="M15 6l-6 6 6 6"/>',
@@ -681,6 +684,11 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
   document.addEventListener("keydown", onKey, true);
   const onSize = () => closeMenu();
   window.addEventListener("resize", onSize);
+  // Opened from inside a frame (a right click on a dashboard's page): its keys and presses never reach this page. The menu
+  // takes the focus, so Escape and the arrows are its own, and a press in the frame, which takes the focus back, closes it.
+  if (before?.tagName === "IFRAME") { el.tabIndex = -1; el.focus({ preventScroll: true }); }
+  const onLeave = () => setTimeout(() => { if (openMenuEl?.el === el && document.activeElement?.tagName === "IFRAME") closeMenu(); }, 0);
+  window.addEventListener("blur", onLeave);
   document.addEventListener("scroll", onScroll, true);
   openMenuEl = {
     el, anchor, before,
@@ -688,6 +696,7 @@ export function openMenu(anchor, items, { align = "left", x, y, keys = false, la
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
       window.removeEventListener("resize", onSize);
+      window.removeEventListener("blur", onLeave);
       document.removeEventListener("scroll", onScroll, true);
     },
   };

@@ -81,7 +81,7 @@ test("design_ops: refused before anything is written, with what an op takes", as
   await no({ op: "board.update", file: "Home", set: { x: "left" } }, /a board needs x as a number/);
   await no({ op: "note.add", note: { kind: "arrow", x: 0, y: 0, x2: 9, y2: 9, to: "b:Nope" } }, /to: no board Nope; add it in an op before this one/);
   await no({ op: "page.remove", id: "p1" }, /remove_page does that/);
-  await no({ op: "board.add", file: "X" }, /html is the board's markup; or give copy_of/);
+  await no({ op: "board.add", file: "X" }, /op 2 \(board\.add\): w is needed/);
   await no({ op: "board.add", name: "Home", html: "<p>x</p>", w: 9, h: 9 }, /board Home\.dc\.html is already there/);
   await no({ op: "undo.step", ops: [], left: [] }, /unknown op; the ops are board\.add, board\.update/);
   await no({ op: "constructor" }, /op 2 \(constructor\): unknown op/);

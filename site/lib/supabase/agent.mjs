@@ -86,7 +86,7 @@ const INSTRUCTIONS = "OpenRender keeps this person's designs, whiteboards, docs,
   + "The user edits too: read before you change something (get_doc, get_sheet, get_canvas...). Change a part (edit_doc, edit_file, set_cells, update_items) rather than replace a whole; edit_doc with suggest: true proposes a change the user accepts or rejects. "
   + "Every call here starts with no memory of the ones before, so when you replace a whole file, board, slide, tab or dataset, give base: the hash from the read you are changing. Without it that is refused; read again and redo it. "
   + "A first draft is this person's, not a template's: their names and numbers; nothing made up that could pass as theirs (results, customers, reviews, logos); never an empty chart (marked sample numbers, or ask for theirs). "
-  + "Before you say it's done, look at it (look_at) as an art director would; for a dashboard also get_dashboard with report. Then tell the user in a few lines what changed; the page shows the rest. "
+  + "Before you say it's done, look at it (look_at) as an art director would; for a dashboard also get_dashboard with report. Then tell the user in a few lines what changed. "
   + "undo_change takes back your own last write and nothing of the user's; agents using one token count as one, so name the change (list_changes) when in doubt. "
   + "export_artifact gives a link the user opens, signed in, to download a render as a file. A file of theirs comes in with import_file: give its name for an address to send it to. "
   + "There are no folders, no archive, no code renders, no animations and no SQLite sources here. "

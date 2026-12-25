@@ -35,7 +35,7 @@ test("a Markdown file: Word and HTML, and a doc made of it", async (t) => {
 
   // By an agent (and by hand, the ··· menu's Turn into): a doc beside it.
   const made = JSON.parse(await T.call("turn_into", { id, to: "doc" }));
-  assert.equal(made.type, "doc"); assert.equal(made.title, "Bed notes (doc)");
+  assert.equal(made.type, "doc"); assert.equal(made.title, "Bed notes", "its heading, which stands on the doc's page");
   assert.match(JSON.stringify(made.left), /photos\/bed\.png/);
   const d = await client.call("GET", `/api/artifacts/${made.id}/doc`), text = (await client.call("GET", `/api/artifacts/${made.id}/doc/tabs/${d.tabs[0].id}`)).markdown;
   assert.match(text, /^The north bed is \*\*dry\*\* in May\./); assert.match(text, /\| North \| Beans \|/);

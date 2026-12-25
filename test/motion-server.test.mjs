@@ -162,7 +162,7 @@ test("one file that plays by itself has everything in it, and says what didn't c
     assert.deepEqual(JSON.parse(decodeURIComponent(r.headers.get("x-openrender-left-out"))), ["assets/bed.mp3 isn't there"]);
     assert.ok(!/(?:src|href)="https?:/.test(r.text));
     assert.match((await s.j("GET", `${at}/motion/export?format=srt`)).text, /00:00:00,500 --> 00:00:03,400/);
-    assert.equal((await s.j("GET", `${at}/motion/export?format=mp4`)).status, 400);
+    assert.equal((await s.j("GET", `${at}/motion/export?format=mp4`)).status, 501);
     // A version keeps the files it names.
     const v = (await s.j("GET", `${at}/versions`)).data[0].id;
     assert.ok((await s.j("GET", `${at}/versions/${v}`)).data.files.includes("project/motion.json"));

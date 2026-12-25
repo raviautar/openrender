@@ -16,17 +16,17 @@ const CHUNK = 0.5; // seconds of one track before the other has its turn
 const MAX32 = 0xffffffff;
 const te = new TextEncoder();
 
-// Numbers as big-endian bytes.
-const u8 = (...v) => Uint8Array.from(v);
-const u16 = (...v) => Uint8Array.from(v.flatMap((n) => [(n >> 8) & 255, n & 255]));
-const u32 = (...v) => u32s(v);
-function u32s(v) { const out = new Uint8Array(v.length * 4), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) d.setUint32(i * 4, v[i]); return out; }
-function u64s(v) { const out = new Uint8Array(v.length * 8), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) { d.setUint32(i * 8, Math.floor(v[i] / 4294967296)); d.setUint32(i * 8 + 4, v[i] % 4294967296); } return out; }
+// Numbers as big-endian bytes. (motion-mov.js builds its file from the same pieces.)
+export const u8 = (...v) => Uint8Array.from(v);
+export const u16 = (...v) => Uint8Array.from(v.flatMap((n) => [(n >> 8) & 255, n & 255]));
+export const u32 = (...v) => u32s(v);
+export function u32s(v) { const out = new Uint8Array(v.length * 4), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) d.setUint32(i * 4, v[i]); return out; }
+export function u64s(v) { const out = new Uint8Array(v.length * 8), d = new DataView(out.buffer); for (let i = 0; i < v.length; i++) { d.setUint32(i * 8, Math.floor(v[i] / 4294967296)); d.setUint32(i * 8 + 4, v[i] % 4294967296); } return out; }
 const bytes = (b) => (b instanceof Uint8Array ? b : ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b));
-function join(parts) { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }
-const box = (type, ...parts) => join([u32(8 + parts.reduce((n, p) => n + p.length, 0)), te.encode(type), ...parts]);
-const full = (type, version, flags, ...parts) => box(type, u32(version * 16777216 + flags), ...parts);
-const MATRIX = u32(65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000);
+export function join(parts) { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out; }
+export const box = (type, ...parts) => join([u32(8 + parts.reduce((n, p) => n + p.length, 0)), te.encode(type), ...parts]);
+export const full = (type, version, flags, ...parts) => box(type, u32(version * 16777216 + flags), ...parts);
+export const MATRIX = u32(65536, 0, 0, 0, 65536, 0, 0, 0, 0x40000000);
 
 // Colour is said as numbers (ISO/IEC 23091-2) or as WebCodecs' names for them. 2 is "not said".
 const PRIMARIES = { bt709: 1, bt470bg: 5, smpte170m: 6, bt2020: 9, smpte432: 12 };
@@ -39,7 +39,7 @@ function runs(v) { const out = []; for (const n of v) { if (out.length && out[ou
 
 // Ticks a second and ticks a frame, so every frame of a usual rate is a whole number of ticks: 30 is 30000 and 1000,
 // 29.97 is 30000 and 1001.
-function clock(fps) {
+export function clock(fps) {
   if (!(fps > 0)) return { scale: 90000, frame: 3000 };
   const whole = Math.round(fps * 1.001);
   if (Math.abs(fps - Math.round(fps)) > 1e-6 && Math.abs(fps * 1.001 - whole) < 0.002) return { scale: whole * 1000, frame: 1001 };

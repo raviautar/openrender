@@ -17,6 +17,7 @@ import { keptCount, many, runtimeInfo } from "./render-call.js";
 import { merge3, diffLines, hunks } from "./code-diff.js";
 import { setParam } from "./part-params.js";
 import { mdPage } from "./md-page.js";
+import { said } from "./md-words.js";
 import { askText } from "./doc-ask.js";
 import { wordsPicked } from "./tell-selected.js";
 
@@ -763,8 +764,9 @@ export async function startCode(A, ctx = {}) {
     try {
       const res = await fetch(`/api/artifacts/${enc(A.id)}/doc/export?format=${format}`);
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || "OpenRender couldn't do that just now. Try again.");
-      saveOut(await res.blob(), nameSent(res, `document.${format}`));
-      busy.remove(); toast("Exported");
+      const name = nameSent(res, `document.${format}`);
+      saveOut(await res.blob(), name);
+      busy.remove(); toast(`Exported ${name}`);
     } catch (e) { busy.remove(); toast(`Couldn't export it: ${e.message}`, { error: true }); }
   }
 
@@ -841,7 +843,7 @@ export async function startCode(A, ctx = {}) {
     item(name) {
       if (onPage()) {
         const n = pageLine(name), b = n && sheet.box(n);
-        return b ? { x: 0, y: b.y, box: b, kind: "line", text: linesNow()[n - 1].trim(), page: "preview" } : null;
+        return b ? { x: 0, y: b.y, box: b, kind: "line", text: said(linesNow()[n - 1]).trim(), page: "preview" } : null;
       }
       if (!inCode()) { const m = LINE.exec(name); return m ? { x: 0, y: 0, box: { x: 0, y: 0, w: 0, h: 0 }, kind: "line", text: m[2], page: "code" } : null; }
       const l = lineFor(name);
@@ -880,6 +882,7 @@ export async function startCode(A, ctx = {}) {
     marks(list) { S.marks = list; drawMarks(); },
     // Where a comment's pin stands when it was made on words: by the last of them, on a Markdown file's page.
     spot: (a) => (onPage() ? S.spots?.get(`${a.item}\n${a.words}`) || null : null),
+    said: (words) => (onPage() ? said(words) : words), margin: () => onPage(),
   };
   // While commenting, the shield over the frame takes the clicks; the wheel still scrolls what is under it.
   shield.addEventListener("wheel", (e) => {
@@ -925,7 +928,10 @@ export async function startCode(A, ctx = {}) {
     const p = picked(), comments = ctx.comments?.();
     if (!p?.spot || !comments?.commentOnWords) return false;
     pick.hidden = true;
-    comments.commentOnWords(p.item, p.words, host.toWorld(p.spot.x, p.spot.y));
+    // On a page the pin stands in the margin beside the words, as it will once posted (markPage): over the next ones, a drag
+    // from there would be the pin's.
+    const w = host.toWorld(p.spot.x, p.spot.y);
+    comments.commentOnWords(p.item, p.words, onPage() ? { x: sheet.margin(), y: w.y } : w);
     return true;
   }
   // The words go along whole with the message, and the lines they are on.
@@ -933,7 +939,7 @@ export async function startCode(A, ctx = {}) {
     const p = picked();
     if (!p) return;
     pick.hidden = true;
-    ctx.chat?.()?.open(askText(p.words, "", { what: "the file", at: p.last > p.line ? `, lines ${p.line} to ${p.last}` : `, line ${p.line}` }));
+    ctx.chat?.()?.open(askText(onPage() ? said(p.words) : p.words, "", { what: "the file", at: p.last > p.line ? `, lines ${p.line} to ${p.last}` : `, line ${p.line}` }));
   }
   document.addEventListener("keydown", (e) => {
     if (!(e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyM") || !picked()) return;
@@ -968,7 +974,12 @@ export async function startCode(A, ctx = {}) {
     for (const m of S.marks || []) {
       const n = pageLine(m.item), at = n ? lines.slice(0, n - 1).reduce((a, l) => a + l.length + 1, 0) : 0, near = (() => { let i = text.indexOf(m.words, at); if (n && i >= 0 && i <= at + lines[n - 1].length) return i; let best = -1; for (i = text.indexOf(m.words); i >= 0; i = text.indexOf(m.words, i + 1)) if (best < 0 || Math.abs(i - at) < Math.abs(best - at)) best = i; return best; })();
       const rs = near >= 0 ? sheet.rects(near, near + m.words.length) : [], end = rs.at(-1);
-      if (end) S.spots.set(`${m.item}\n${m.words}`, { x: end.x + end.w, y: end.y + end.h });
+      if (end) {
+        // Its pin in the margin beside them, a second one there under the first.
+        let y = end.y + end.h;
+        while ([...S.spots.values()].some((s) => Math.abs(s.y - y) < 30)) y += 30;
+        S.spots.set(`${m.item}\n${m.words}`, { x: sheet.margin(), y });
+      }
       for (const r of rs) html.push(`<i class="${m.open ? "on" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px"></i>`);
     }
     if (!layer && html.length) { layer = document.createElement("div"); layer.className = "cv-marks"; layer.setAttribute("aria-hidden", "true"); art.append(layer); }

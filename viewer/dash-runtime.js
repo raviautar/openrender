@@ -1228,6 +1228,7 @@
     comment: '<path d="M12 4.5a7.5 7.5 0 1 1-3.6 14.1L4.5 19.5l1-3.7A7.5 7.5 0 0 1 12 4.5z"/>',
     source: '<path d="M12 4 4 8l8 4 8-4-8-4zM4 12l8 4 8-4M4 16l8 4 8-4"/>',
     kind: '<path d="M5 19v-7M12 19V5M19 19v-10"/>',
+    menu: '<g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></g>',
     ask: '<path d="M12 4.5c.6 3.6 1.9 5.9 6.5 7.5-4.6 1.6-5.9 3.9-6.5 7.5-.6-3.6-1.9-5.9-6.5-7.5 4.6-1.6 5.9-3.9 6.5-7.5z"/>',
     bold: '<path d="M7.5 5h5.25a3.25 3.25 0 0 1 0 6.5H7.5zM7.5 11.5h6a3.5 3.5 0 0 1 0 7h-6z"/>',
     italic: '<path d="M10 5h8M6 19h8M14.5 5l-5 14"/>',
@@ -1248,7 +1249,9 @@
   function infoOf(el) {
     const idEl = el.closest("[id]:not(#dash-root)");
     const part = movableOf(el);
-    const base = { elId: idEl ? idEl.id : null, ...(part ? { part: part.id } : {}), text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
+    // block: the heading over it, as the page has it: a chart and a table beside each other can be of the same numbers
+    const block = String(reader.nameOf?.(el.tagName === "TD" && tableCells.has(el) ? el.closest("table") : el) || "").slice(0, 100);
+    const base = { elId: idEl ? idEl.id : null, ...(part ? { part: part.id } : {}), ...(block ? { block } : {}), text: el.textContent.replace(/\s+/g, " ").trim().slice(0, 140) };
     if (el.tagName === "TD" && tableCells.has(el)) {
       const c = tableCells.get(el);
       const rows = rowsOf(calcs.has(c.source) ? calcResult(c.source) : results.get(c.source));
@@ -1315,7 +1318,9 @@
     const html = own ? `<span class="oa-said">These words follow the numbers</span>` + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
       : mode === "pencil" ? barButton("bold", "Bold") + barButton("italic", "Italic") + barButton("comment", "Comment")
       // (a phone: its source covers the page, so it waits to be asked for; by keyboard it is asked for too)
-      : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + (sel.info.kind === "chart" && sel.info.draw ? barButton("kind", "Show as", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true);
+      : ((sel.key || window.innerWidth <= 640) && sel.info.source ? barButton("source", "Source", true) : "") + (sel.key && threadOn(sel) ? barButton("thread", "Open the comment", true) : "") + (sel.info.kind === "chart" && sel.info.draw ? barButton("kind", "Show as", true) : "") + barButton("comment", "Comment") + barButton("ask", "Ask agent", true)
+        // (no right click by hand on a phone: what its menu has, a picture of the part to save too)
+        + (window.innerWidth <= 640 ? barButton("menu", "More") : "");
     if (html !== barHtml) bar.innerHTML = barHtml = html;      // the same buttons stay: one of them may have the focus
     bar.hidden = false;
     const bw = bar.offsetWidth || 160, bh = bar.offsetHeight || 34;

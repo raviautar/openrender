@@ -32,6 +32,7 @@ test("a formula's parts, by name and with their values, down to what was typed",
   assert.deepEqual(vat.reads.map((p) => [p.name, p.text, p.f]), [["Total, Money", "110", true], ["VAT", "0.21", false]]);
   const total = at("D5"), money = total.reads[0];
   assert.deepEqual([money.name, money.n, money.sum, money.cells.map((x) => `${x.name} ${x.text}`)], ["Money", 3, "110", ["Beans 42", "Leeks 40", "Kale 28"]]);
+  assert.deepEqual([money.cells.map((x) => x.f), at("B5").reads[0].cells.map((x) => x.f)], [[true, true, true], [false, false, false]], "which of them are worked out themselves");
   assert.deepEqual(at("D2").reads.map((p) => [p.name, p.text, p.f]), [["Beans, Kilos", "12", false], ["Beans, Price", "3.5", false]]);
 });
 
@@ -40,6 +41,9 @@ test("what reads a cell: formulas on every tab, and charts", () => {
   assert.equal(beans.f, "");
   assert.deepEqual(beans.users.map((u) => [u.name, u.text]), [["Beans, Money", "42"], ["Total, Kilos", "39"]]);
   assert.deepEqual(beans.charts.map((c) => c.title), ["Kilos by crop"]);
+  // and what reads those, nearest first, to the last one on another tab
+  assert.deepEqual(beans.later.map((u) => [u.sid, u.name, u.text]), [["s1", "Total, Money", "110"], ["s1", "With VAT", "133.1"], ["s2", "Harvest", "133.1"], ["s2", "In all", "173.1"]]);
+  assert.deepEqual(at("B3", "s2").later, []);
   assert.deepEqual(at("B8").users.map((u) => [u.sid, u.name, u.text]), [["s2", "Harvest", "133.1"]]);
 });
 

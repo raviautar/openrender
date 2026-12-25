@@ -43,5 +43,15 @@ test("a notice when the agent is done and nobody looks", { skip, timeout: 120000
     await asAgent(`/api/artifacts/${id}/comments/${(await J.call(`/api/artifacts/${id}/comments`, { kind: "chat", text: "And now?" })).id}/messages`, { text: "Nothing.", as: "agent", name: "Claude" });
     await J.wait(3000);
     assert.equal(await J.run(`window.__n.length`), 2, "off is off");
+
+    // asked for where the waiting is: under a message no agent has answered yet; and what to tell the agent, copied
+    await away(false);
+    await J.call(`/api/artifacts/${id}/comments`, { kind: "chat", text: "Add a map" });
+    await J.click(`document.querySelector("#chat-btn")`, "Chat");
+    await J.click(`document.querySelector(".chat-log [data-do=copy]")`, "Copy");
+    await J.server(async () => (await J.readClipboard())["text/plain"], (w) => w === "Read the chat on ‘Trip’ in OpenRender.", "the line to give the agent, naming the render");
+    await J.click(`document.querySelector(".chat-log [data-do=notify]")`, "Notify me when it's done");
+    await J.toast(/On: when your agent is done/, "it says it is on");
+    await J.until(`!document.querySelector(".chat-log [data-do=notify]") && !!document.querySelector(".chat-log [data-do=copy]")`, "and isn't offered any more");
   });
 });
