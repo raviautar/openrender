@@ -521,7 +521,6 @@ export function initInspect(D, { readOnly = false } = {}) {
       parts.push(
         btn("lock", icon(locked ? "lock" : "unlock", 16), locked ? "Unlock" : "Lock", ` aria-pressed="${locked}"`),
         btn("comment", icon("comment", 16), "Comment", "", false),
-        ...(D.hooks.ask && !readOnly ? [btn("ask", icon("sparkle", 16), "Ask agent about this", "", false)] : []),
         btn("panel", icon("sliders", 16), "Properties", "", false),
       );
       el.innerHTML = parts.join("");
@@ -1297,9 +1296,10 @@ export function initInspect(D, { readOnly = false } = {}) {
       const words = String((info.tag === "img" ? info.attrs?.alt : info.text) || "").replace(/\s+/g, " ").trim().slice(0, 300);      // a picture: its alt
       if (!words) return null;
       // Only words that are found again right there (findWords): a row of two parts reads as their words run together,
-      // and would be found as one of them, elsewhere.
+      // and would be found as one of them, elsewhere. Nor words that stand on the board more than once (a price, Book now):
+      // once these are changed the others would be taken for them, so the comment stays at its point.
       const back = await ask(file, "find", { words, x: r.x, y: r.y }, 1500);
-      if (!back?.found || Math.abs(back.found.x - r.x) > 1 || Math.abs(back.found.y - r.y) > 1) return null;
+      if (!back?.found || back.times > 1 || Math.abs(back.found.x - r.x) > 1 || Math.abs(back.found.y - r.y) > 1) return null;
       return { words, ex: Math.round((x - r.x) * 10) / 10, ey: Math.round((y - r.y) * 10) / 10 };
     },
     // Where those words are on the board now: {x, y, w, h}, null when they're gone, undefined when it can't be told

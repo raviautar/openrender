@@ -8,7 +8,7 @@
 //                                                      users read the cell; later read those, and so on to the end
 //   createTrace(X) -> {items(r, c): the cell menu's row, open(), close(), on(), place(): with every drawing, refs(): outlines}
 
-import { addr, blocksOf, parseRange, rangeText, sheetRef } from "./sheet-formula.js";
+import { addr, blocksOf, colName, parseRange, rangeText, sheetRef, MAX_ROWS } from "./sheet-formula.js";
 import { chartParts } from "./sheet-chart-range.js";
 import { formatValue, isDateFormat } from "./sheet-format.js";
 import { esc, icon } from "./ui.js";
@@ -24,17 +24,21 @@ export function createNames(engine) {
   const bareRow = (sid, r, c) => { for (let i = Math.max(0, c - 12); i <= c + 12; i++) if (filled(engine.value(sid, r, i))) return false; return true; };
   const bareCol = (sid, r, c) => { for (let i = Math.max(0, r - 12); i <= r + 12; i++) if (filled(engine.value(sid, i, c))) return false; return true; };
   // The words over a cell: over numbers the nearest above them; over words the first of the block, as a header row has.
+  // heads: what the last look up a column found, for the rows from under r down to `to`, also when that was nothing. The way
+  // up from a cell further down ends there, so a column with a formula in every other row is gone through once, not per row.
   function head(sid, r, c) {
     const isWords = typeof engine.value(sid, r, c) === "string", k = `${sid} ${c} ${isWords}`, had = heads.get(k);
     if (had && r > had.r && r <= had.to) return had.text;
-    let gap = 0, at = null;
+    let gap = 0, at = null, low = r;
     for (let i = r - 1, n = 0; i >= 0 && n < MOST_UP; i--, n++) {
       const v = engine.value(sid, i, c);
       if (!filled(v)) { if (++gap > (isWords ? 0 : 20) || bareRow(sid, i, c)) break; continue; }
       gap = 0;
+      low = i;
       if (words(v)) { at = { r: i, text: words(v) }; if (!isWords) break; }
+      if (had && i > had.r && i <= had.to) { if (had.text) at = had; low = had.r + 1; break; }
     }
-    if (at) heads.set(k, { ...at, to: r });
+    heads.set(k, { r: at ? at.r : low - 1, text: at?.text || "", to: r });
     return at?.text || "";
   }
   // The words at the start of a cell's row; a row of days has its day.
@@ -72,7 +76,7 @@ export function traceOf({ engine, model }, at, refs = []) {
     const key = `${x.sid} ${rangeText(x.g)}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    reads.push({ ...partOf(engine, names, x.sid, x.g, locale), color: x.color });
+    reads.push({ ...partOf(engine, names, x.sid, x.g, locale), color: x.color, ...(x.via ? { via: x.via } : {}) });
   }
   // Cells as few rows: a formula copied down is one.
   const rowsFor = (list) => {
@@ -126,7 +130,7 @@ export function createTrace(X) {
   const { G, grid } = X;
   let el = null, at = null, drawnFor = "", selKey = "", mine = false, shown = null;
   const back = [], opened = new Set();
-  const cellRef = (sid, g) => (sid === at?.sid ? "" : `${sheetRef(X.sheetName(sid))}!`) + rangeText(g);
+  const cellRef = (sid, g) => (sid === at?.sid ? "" : `${sheetRef(X.sheetName(sid))}!`) + (g.r1 > 0 && g.r2 === MAX_ROWS - 1 ? `${addr(g.r1, g.c1)}:${colName(g.c2)}` : rangeText(g));
   const keyOf = (s) => `${G.sid} ${s.r} ${s.c} ${s.ranges.length} ${rangeText(s.ranges[0] || { r1: s.r, c1: s.c, r2: s.r, c2: s.c })}`;
 
   function items(r, c) {
@@ -205,18 +209,20 @@ export function createTrace(X) {
     const T = shown, many = (n, w) => `${n.toLocaleString("en-US")} ${w}${n === 1 ? "" : "s"}`;
     const what = T.f ? `<code class="tr-f">${colored(T.f, refs)}</code>` : T.from ? `<p class="tr-said">It comes out of the formula in <button type="button" class="linkish" data-do="from">${addr(T.from.r, T.from.c)}</button>.</p>` : `<p class="tr-said">${G.engine.value(at.sid, at.r, at.c) == null ? "Nothing is in it." : "Typed in: no formula makes it."}</p>`;
     const reads = T.reads.map((p, i) => {
-      if (p.one) return row(`data-go="reads ${i}"`, { color: p.color, name: p.name, ref: cellRef(p.sid, p.g), text: p.text || "empty", more: p.f });
+      if (p.one) return row(`data-go="reads ${i}"`, { color: p.color, name: p.name, ref: `${cellRef(p.sid, p.g)}${p.via ? `, in ${p.via}` : ""}`, text: p.text || "empty", more: p.f });
       const open = opened.has(`r${i}`), few = open ? p.cells : [];
       const said = p.n === 0 ? "empty" : p.nums > 1 && p.sum ? `${p.sum} in all` : many(p.n, "cell");
-      return row(`data-go="reads ${i}"`, { color: p.color, name: p.name, ref: `${cellRef(p.sid, p.g)}${p.n ? `, ${many(p.n, "cell")}${p.more ? " and more" : ""}` : ""}`, text: said })
+      return row(`data-go="reads ${i}"`, { color: p.color, name: p.name, ref: `${cellRef(p.sid, p.g)}${p.via ? `, in ${p.via}` : ""}${p.n ? `, ${many(p.n, "cell")}${p.more ? " and more" : ""}` : ""}`, text: said })
         + (p.cells.length ? `<div class="tr-in">${few.map((x, k) => row(`data-cell="${i} ${k}"`, { name: x.name, ref: addr(x.r, x.c), text: x.text, more: x.f })).join("")}<button type="button" class="linkish" data-fold="r${i}" aria-expanded="${open}">${open ? "Show less" : p.cellsN > 1 ? `Its ${Math.min(p.cellsN, 50)}${p.cellsN > 50 ? " largest" : " numbers"}, largest first` : "Its number"}</button></div>` : "");
     }).join("");
+    // a name that stands for a formula: what it says, with what that reads in the list above
+    const said = [...new Map((T.f ? X.namesIn(T.f) : []).map((x) => [x.name, x.f]))].map(([name, f]) => `<p class="tr-said">${esc(name)} stands for <code>${esc(cut(f, 120))}</code></p>`).join("");
     const using = (key, k) => T[key].slice(0, opened.has(k) ? 200 : 8).map((p, i) => row(`data-go="${key} ${i}"`, { name: p.name, ref: `${cellRef(p.sid, p.g)}${p.n > 1 ? `, ${many(p.n, "cell")}` : ""}`, text: p.text, more: p.n === 1 })).join("") + (T[key].length > 8 ? `<button type="button" class="linkish" data-fold="${k}" aria-expanded="${opened.has(k)}">${opened.has(k) ? "Show less" : `All ${T[key].length}`}</button>` : "");
     const users = using("users", "u"), later = using("later", "l");
     const charts = T.charts.map((ch, i) => row(`data-chart="${i}"`, { name: ch.title || "A chart", ref: ch.sid === at.sid ? "Chart" : `Chart on ${X.sheetName(ch.sid)}`, text: "" })).join("");
     el.innerHTML = `<div class="dp-head">${back.length ? `<button type="button" class="icon-btn" data-do="back" aria-label="Back to ${addr(back.at(-1).r, back.at(-1).c)}" data-tip="Back to ${addr(back.at(-1).r, back.at(-1).c)}">${icon("back", 16)}</button>` : ""}<span class="title">${T.f || T.from ? "Where it comes from" : "What uses it"}</span><span class="grow"></span><button type="button" class="icon-btn" data-do="close" aria-label="Close">${icon("x", 16)}</button></div>
       <div class="pv-body tr-body" tabindex="-1"><div class="tr-here"><span><small>${esc(cellRef(at.sid, { r1: at.r, c1: at.c, r2: at.r, c2: at.c }))}</small>${T.name ? ` ${esc(T.name)}` : ""}</span><strong>${esc(T.value.text || "")}</strong></div>${what}
-      ${T.f ? `<section><h3>Made from</h3>${reads || `<p class="tr-said">Nothing on the sheet: only what is written in the formula.</p>`}</section>` : ""}
+      ${T.f ? `<section><h3>Made from</h3>${reads + said || `<p class="tr-said">Nothing on the sheet: only what is written in the formula.</p>`}</section>` : ""}
       <section><h3>Used in</h3>${users + charts || `<p class="tr-said">No formula and no chart reads it.</p>`}</section>
       ${later ? `<section><h3>And through those</h3>${later}</section>` : ""}
       ${X.ctx.chat?.() && T.f ? `<button type="button" class="btn tr-ask" data-do="ask">${icon("sparkle", 14)}Ask agent to explain it</button>` : ""}</div>`;

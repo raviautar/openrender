@@ -2,7 +2,7 @@
 // a table that goes on past an empty row, so that a filter is on all of its rows.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { typedTest } from "../viewer/sheet-filter.js";
+import { typedTest, listOrder } from "../viewer/sheet-filter.js";
 import { filterTest } from "../viewer/sheet-ops.js";
 import { toSerial } from "../viewer/sheet-format.js";
 import { openSheet, $, net, until, sleep, fire } from "./sheet-page.mjs";
@@ -21,6 +21,17 @@ test("a day typed as a condition is that day, whole, however it is written", () 
   const two = typedTest("between", "2026-03-31", "2026-03-01", { days: true, times: true }); assert.ok(holds(two, day) && holds(two, day + 30.9) && !holds(two, day + 31));
   assert.equal(typedTest("gt", "soon", "", { days: true }), null);
   assert.deepEqual(typedTest("gt", "€ 1.234,50", "", { locale: "nl-NL" }), { op: "gt", value: 1234.5 }); assert.deepEqual(typedTest("eq", "Late", ""), { op: "eq", value: "Late" });
+});
+
+test("the window's list has amounts by how much they are and days as they come, not by their letters; words after them", async () => {
+  assert.deepEqual(listOrder(new Map([["yes", "yes"], ["€ 1.018,47", 1018.47], ["", null], ["€ 120,00", 120], ["-€ 5,00", -5], ["-€ 10,00", -10], ["No", "No"]])), ["", "-€ 10,00", "-€ 5,00", "€ 120,00", "€ 1.018,47", "No", "yes"]);
+  const p = await openSheet([{ op: "cells.set", at: "A1", values: [["Day", "Fee"], [day + 31, 1018.47], [day, 120], [day + 61, 95.5], [day + 365, 1048.98]] }, { op: "cells.format", range: "A2:A5", fmt: "d mmm yyyy" }, { op: "cells.format", range: "B2:B5", fmt: "$#,##0.00" }]);
+  const X = hooks.X;
+  const list = (k) => { X.menus.filterColumn(X.G.sheet().tables[0], k); const d = $("dialog.sx-filter"), v = d.querySelectorAll(".sx-vals input").map((b) => b.parentNode.querySelector("span").textContent); d.remove(); return v; };
+  X.setSel(1, 0); X.makeTable();
+  assert.deepEqual(list(1), ["$95.50", "$120.00", "$1,018.47", "$1,048.98"]);
+  assert.deepEqual(list(0), ["1 Mar 2026", "1 Apr 2026", "1 May 2026", "1 Mar 2027"]);
+  await p.stop();
 });
 
 test("make table takes the rows after an empty one, the window finds one among many, and Enter shows it", async () => {

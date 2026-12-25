@@ -77,3 +77,15 @@ test("a formula that shows an error comes with its reason, from both tools", asy
   assert.match(await T.call("edit_sheet", { id, ops: [{ op: "cells.set", at: "F2", values: [["=SUMM(B2:B3)"], ["=IF(A2=Rent,1,2)"]] }] }), /there is no function SUMM; sheet_functions[^]*nothing here is called Rent; a text goes in quotes/);
   await T.call("edit_sheet", { id, ops: [{ op: "cells.clear", range: "F1:F3" }] });
 });
+
+test("cells written under a chart, and a chart put over cells, are said, with the cells; beside them nothing is", async () => {
+  const at = JSON.parse(await T.call("create_artifact", { type: "sheet", title: "Under" })).id, does = async (ops) => T.call("edit_sheet", { id: at, ops });
+  const made = await does([{ op: "cells.set", at: "A1", values: [["M", "N"], ["Jan", 3], ["Feb", 5]] }, { op: "chart.add", type: "bar", range: "A1:B3", title: "Sold" }]);
+  assert.doesNotMatch(made, /hidden_under/);
+  // it stands from D1 on, 400 by 240: columns D to H, rows 1 to 11
+  const c = /chart\.add: (\S+) on/.exec(made)[1];
+  assert.match(await T.call("set_cells", { id: at, at: "E2", values: [["Total", "=SUM(B2:B3)"]] }), new RegExp(`Under a chart, so not seen:\\n.*E2:F2 under “Sold” \\(${c}\\)`));
+  assert.doesNotMatch(await does([{ op: "cells.set", at: "A4", values: [["Mar", 6]] }]), /hidden_under/);
+  assert.doesNotMatch(await does([{ op: "chart.update", chart: c, at: "D13" }]), /hidden_under/);
+  assert.match(await does([{ op: "chart.update", chart: c, at: "A1" }]), /hidden_under_a_chart.*A1:E4 under “Sold”/s);
+});

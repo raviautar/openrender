@@ -86,8 +86,14 @@ export function initDocArt(ctx) {
     e.preventDefault();
     if (e.button > 2 || e.button === 1 || e.target.closest("[data-x], .art-mark, .art-grip")) return;
     if (e.button === 2 && picked(true) === el.dataset.bid) return;
-    pick(el.dataset.bid, { finger: finger || touch.matches });
+    const byFinger = finger || touch.matches;
+    pick(el.dataset.bid, { finger: byFinger });
+    // A picture tapped on a phone or a tablet: its menu (describe it, its size, delete it), as a right click gives; with
+    // no right click and no keys, nothing else would offer them.
+    // (opened on the click that ends the tap: one opened now would be closed by it)
+    menuFor = byFinger && picEl(e.target) && !E.readOnly && !page.readOnly?.() && !page.suggesting?.() ? el.dataset.bid : null;
   }, true);
+  let menuFor = null;
   // A right click on one: its menu, where the click was. (Suggesting or read only: what the selection's bar offers.)
   root.addEventListener("contextmenu", (e) => {
     const el = artEl(e.target) || picEl(e.target);
@@ -97,6 +103,8 @@ export function initDocArt(ctx) {
     page.menu(el.dataset.bid, { getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y - 4, width: 0, height: 0 }) });
   });
   root.addEventListener("click", (e) => {
+    const pic = picEl(e.target);
+    if (pic && menuFor === pic.dataset.bid) { menuFor = null; e.preventDefault(); e.stopPropagation(); page.menu(pic.dataset.bid, pic.querySelector("img") || pic); return; }
     const el = artEl(e.target), x = e.target.closest?.("[data-x]")?.dataset.x;
     if (!el || !x) return;
     e.preventDefault(); e.stopPropagation();

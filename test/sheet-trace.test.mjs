@@ -62,3 +62,21 @@ test("a formula copied down is one line; a range of a whole column reads no furt
   const all = traceOf({ engine: e, model: m }, { sid: "s", r: 0, c: 6 }, [{ sid: "s", g: { r1: 0, c1: 1, r2: 1048575, c2: 1 }, color: "#000", start: 5, end: 8 }]);
   assert.deepEqual([all.reads[0].name, all.reads[0].nums, all.reads[0].sum, all.reads[0].cells.length, all.reads[0].cells[0].name], ["Km", 300, "45150", 50, "Day 300"]);
 });
+
+test("a number used in every other row: each column is read once for the names of the cells, not again for each of them", () => {
+  // the heading over them, no heading, and a second block with its own heading under an empty row
+  for (const top of ["Tax", ""]) {
+    const N = 4000, cells = { E1: { v: 0.21 }, ...(top ? { A2: { v: "Amount" }, C2: { v: top } } : {}) };
+    for (let r = 3; r < N; r++) { cells[`A${r}`] = { v: r }; if (r % 2) cells[`C${r}`] = { f: `=A${r}*$E$1` }; }
+    cells[`C${N + 2}`] = { v: "Later" }; for (let r = N + 3; r < N + 9; r += 2) { cells[`A${r}`] = { v: r }; cells[`A${r + 1}`] = { v: r }; cells[`C${r}`] = { f: `=A${r}*$E$1` }; }
+    const m = { book: { sheets: [{ id: "s", name: "S" }], names: {}, locale: "en-US" }, sheets: { s: { tables: [], charts: [], cells } } }, e = createEngine(m);
+    let reads = 0;
+    const counted = { ...e, value: (...x) => { reads++; return e.value(...x); } };
+    const { users } = traceOf({ engine: counted, model: m }, { sid: "s", r: 0, c: 4 }, []), names = createNames(e);
+    assert.equal(users.length, 2002);
+    assert.deepEqual([...new Set(users.map((u) => u.name))], [top, "Later"]);
+    assert.ok(reads < N * 60, `${reads} cells read for ${N} rows`);
+    // in any order the same words
+    assert.deepEqual([3998, 2, 1000, N + 4, 3000].map((r) => names.of("s", r, 2)), [top, top, top, "Later", top]);
+  }
+});

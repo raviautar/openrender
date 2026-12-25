@@ -11,7 +11,7 @@
 //   e.apart(of) -> [{sid, r, c, v, on}]   the totals that count other rows than someone sees
 //   e.together(fn)                      many e.evalText in a row, as for a colour rule: what they all read, once
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
-//   e.readers(sid, r, c) -> [{sid, r, c}]          the formulas that read a cell
+//   e.readers(sid, r, c) -> [{sid, r, c, f}]       the formulas that read a cell, down the sheet
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
 //
 // Every formula cell keeps the cells and ranges it reads. A change finds what reads it (single cells through a map,
@@ -638,6 +638,7 @@ export function createEngine(model, opts = {}) {
     cellOf: (ref) => valueAt(ref.sheet, ref.r1, ref.c1),
     now: () => { const t = nowIn(model.book?.timeZone, clock()); return toSerial(t.y, t.m, t.d, t.H, t.M, t.S); },
     get locale() { return model.book?.locale || "en-US"; },
+    get ownWords() { return !!model.book?.words && model.book.words === model.book.locale; },
     // the cell whose formula is worked out: text in it reads in this workbook's locale
     get here() { return standing; },
     set here(v) { standing = v; readAs(X.locale, X.now); },
@@ -1641,11 +1642,10 @@ export function createEngine(model, opts = {}) {
     // a pivot table's whole result, as values (rows of the array the formula spills)
     arrayAt(sid, r, c) { const rec = sheets.get(sid)?.cells.get(KEY(r, c)); return rec?.arr || null; },
     // the formulas that read a cell: [{sid, r, c, f}]
-    readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].filter((rec) => rec.f).map((rec) => ({ sid: rec.sid, r: rec.r, c: rec.c, f: rec.f })); },
     stamp: () => settled,       // another number once any value was worked out again
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
     // the formulas that read a cell: [{sid, r, c}]; and the formula in one
-    readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].map((x) => ({ sid: x.sid, r: x.r, c: x.c })).sort((a, b) => a.r - b.r || a.c - b.c); },
+    readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].filter((x) => x.f).map((x) => ({ sid: x.sid, r: x.r, c: x.c, f: x.f })).sort((a, b) => a.r - b.r || a.c - b.c); },
     formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
     // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
     late() {

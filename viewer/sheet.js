@@ -11,8 +11,8 @@
 
 import { api, icon, esc, openMenu, closeMenu, confirmDialog, promptDialog, toast, say, relTime, touchOnly, keyboardUp, keyboardBar, shownTop, shownBottom } from "./ui.js";
 import { K, pressed } from "./keys.js";
-import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
-import { editText, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
+import { parseRange, parseAddr, addr, rangeText, colName, colIndex, tokenize, parse, ownForm, editForm, refRange, shiftFormula, moveFormula, bookHere, MAX_ROWS, MAX_COLS, sheetRef } from "./sheet-formula.js";
+import { editText as plainEdit, typedDay, displayGeneral, formatValue, isDateFormat, parseInput, todayIn, nowIn, LOCALES } from "./sheet-format.js";
 import { FUNCS, FUNC_NAMES } from "./sheet-funcs.js";
 import { sheetSystem } from "./sheet-system.js";
 import { createEngine } from "./sheet-engine.js";
@@ -40,10 +40,14 @@ import { createSources } from "./sheet-source.js";
 import { orderOf, shiftSegments, keepSegments } from "./sheet-order.js";
 import { createSaveQueue, bindSaveQueue, saveNotice } from "./save-queue.js";
 import { shown } from "./threads.js";
-import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
-import { takeOps, writtenIn, apartLine } from "./sheet-back.js";
 import { compareSelect, startWith, changesButton, setChanges, wireChanges, legend } from "./versions.js";
 import { askName, nameButton, verLabel as called } from "./version-name.js";
+
+// Two versions compared, and an Excel file that came back taken in: read when one is looked at.
+let compareBooks, compareValues, tabChanged, marksFor, cellText, takeOps, writtenIn, apartLine, comparing = null;
+const loadCompare = () => (comparing ||= Promise.all([import("./sheet-compare.js"), import("./sheet-back.js")]).then(([c, b]) => {
+  ({ compareBooks, compareValues, tabChanged, marksFor, cellText } = c); ({ takeOps, writtenIn, apartLine } = b);
+}, (e) => { comparing = null; throw e; }));
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
@@ -845,11 +849,15 @@ export async function startSheet(A, ctx) {
     if (G.editing) return cancelEdit();
     step(U.undo, U.redo, "undo");
   }
-  // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone.
+  // A toast with an Undo for the step just done: it undoes that step only, and goes once the step is undone, or when the
+  // next step has one (its Undo would say it can't any more, and lie over what is there to press).
+  let undoSaid = null;
   function undoToast(text) {
     const entry = U.undo.at(-1);
+    if (undoSaid && undoSaid.entry !== entry) undoSaid.t.remove();
     const t = toast(text, { action: { label: "Undo", onClick: () => { if (entry && U.undo.at(-1) === entry) undo(); else toast(`Couldn't undo that: something changed since. ${K("⌘Z")} takes back one step at a time`); } } });
     if (entry) entry.toast = t;
+    undoSaid = { entry, t };
   }
   function redo() { step(U.redo, U.undo, "redo"); }
   function restoreSel(s) {
@@ -1169,19 +1177,27 @@ export async function startSheet(A, ctx) {
   function refsOf(text) {
     if (!text.startsWith("=")) return [];
     let toks;
-    try { toks = tokenize(text); } catch { return []; }
+    try { toks = tokenize(text).filter((t) => t.type !== "ws"); } catch { return []; }
     const seen = new Map(), out = [];
-    for (const t of toks) {
-      if (t.type !== "ref" && t.type !== "name") continue;
+    const placed = (t) => {
+      if (t?.type !== "ref" && t?.type !== "name") return null;
       let g = null, sid = G.editing?.sid || G.sid;
       if (t.type === "ref") { try { g = refRange(t); } catch {} if (t.sheet) sid = G.engine.sheetId(t.sheet); }
-      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref || ref.startsWith("=")) continue; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
-      if (!g) continue;
-      const key = t.text.toUpperCase().replace(/\$/g, "");
+      else { const ref = G.model.book.names[Object.keys(G.model.book.names).find((k) => k.toLowerCase() === t.name.toLowerCase())]; if (!ref || ref.startsWith("=")) return null; const m = /^(?:'((?:[^']|'')+)'|([^!]+))!(.+)$/.exec(ref); g = parseRange(m ? m[3] : ref); if (m) sid = G.engine.sheetId(m[1] != null ? m[1].replace(/''/g, "'") : m[2]); }
+      return g && { g, sid };
+    };
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i], one = placed(t);
+      if (!one) continue;
+      // Costs!B1:End, where End is a name: all the cells from the one to the other
+      const last = toks[i + 1]?.type === "colon" && toks[i + 3]?.type !== "colon" ? placed(toks[i + 2]) : null, to = last?.sid === one.sid ? toks[i + 2] : null;
+      const { sid } = one, g = to ? { r1: Math.min(one.g.r1, last.g.r1), c1: Math.min(one.g.c1, last.g.c1), r2: Math.max(one.g.r2, last.g.r2), c2: Math.max(one.g.c2, last.g.c2) } : one.g, end = (to || t).end;
+      if (to) i += 2;
+      const key = text.slice(t.start, end).toUpperCase().replace(/\$/g, "");
       if (!seen.has(key)) seen.set(key, REF_COLORS[seen.size % REF_COLORS.length]);
       if (g.r2 > FULL_R) g.r2 = FULL_R;
       if (g.c2 > FULL_C) g.c2 = FULL_C;
-      out.push({ start: t.start, end: t.end, color: seen.get(key), g, sid });
+      out.push({ start: t.start, end, color: seen.get(key), g, sid });
     }
     return out;
   }
@@ -1251,6 +1267,7 @@ export async function startSheet(A, ctx) {
     return top || null;
   }
   let suggestIndex = 0;
+  X.suggest = suggest;
   function suggest() {
     const E = G.editing;
     const el = E?.from === "bar" ? inputEl : edText;
@@ -1400,7 +1417,7 @@ export async function startSheet(A, ctx) {
   function commitEdit(by = false) {
     const E = G.editing;
     if (!E) return true;
-    const text = closeBrackets(edText.value);
+    const text = asTyped(E);
     const no = by && text !== E.orig && !E.gone && G.model.sheets[E.sid] ? X.checks.refused(E, text) : null;
     if (no) { toast(no, { error: true }); return false; }
     G.editing = null;
@@ -1448,7 +1465,7 @@ export async function startSheet(A, ctx) {
   function timeNow() { const t = nowIn(G.model.book.timeZone); return formatValue((t.H * 60 + t.M) / 1440, timeFmt(), G.model.book.locale || "en-US").text; }
   // What is being typed, put in every cell of the picked ranges (⌘Enter); the rows a filter hides are left as they are.
   async function fillTyped() {
-    const E = G.editing, text = closeBrackets(edText.value);
+    const E = G.editing, text = asTyped(E);
     const runs = G.sel.ranges.flatMap((g) => shownRuns(X.clip(g)));
     cancelEdit();
     if (runs.reduce((n, g) => n + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1), 0) > 100000) { toast("That's more than 100,000 cells: pick fewer, or fill with the handle", { error: true }); return; }
@@ -1457,6 +1474,9 @@ export async function startSheet(A, ctx) {
     apply(runs.map((g) => ({ op: "cells.set", at: addr(g.r1, g.c1), values: Array.from({ length: g.r2 - g.r1 + 1 }, (_, i) => Array.from({ length: g.c2 - g.c1 + 1 }, (_, j) => one(g.r1 + i, g.c1 + j))) })));
     focusSink();
   }
+  const editText = (cell, locale) => (cell?.f ? editForm(cell.f, (LOCALES[locale] || LOCALES["en-US"]).dec) : plainEdit(cell, locale));
+  // What stands in the editor; a formula that was changed in the form it is kept in (=SUM(A1*1,21) in a Dutch sheet).
+  function asTyped(E) { const t = closeBrackets(edText.value); return t === E.orig ? t : ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec, { typed: true }); }
   // A formula left with brackets open (=SUM(B2:B4) is closed, as Excel does; text in quotes and quoted sheet names
   // ('Q1 (draft)'!A1) do not count.
   function closeBrackets(text) {
@@ -1536,7 +1556,7 @@ export async function startSheet(A, ctx) {
   function updateBars({ keepField = false } = {}) {
     const g = selRange();
     const one = G.sel.ranges.length === 1 && g.r1 === g.r2 && g.c1 === g.c2 || (mergeAt(G.sheet(), G.sel.r, G.sel.c) && G.sel.ranges.length === 1 && JSON.stringify(mergeAt(G.sheet(), G.sel.r, G.sel.c)) === JSON.stringify(g));
-    if (document.activeElement !== nameEl) nameEl.value = one ? addr(G.sel.r, G.sel.c) : rangeName(g);
+    if (document.activeElement !== nameEl) nameEl.value = one || (G.sel.n || 1) > 1 ? addr(G.sel.r, G.sel.c) : rangeName(g);      // (rows that lie apart in the sheet, in an order of one's own, have no range: the cell)
     if (!G.editing && !(keepField && document.activeElement === inputEl)) {
       const cell = X.cell(G.sel.r, G.sel.c);
       const sp = !cell && G.engine.spillAt(G.sid, G.sel.r, G.sel.c);
@@ -1558,7 +1578,23 @@ export async function startSheet(A, ctx) {
     G.editing = { sid };
     try { return refsOf(text); } finally { G.editing = keep; }
   }
-  X.refsIn = refsOfStatic;
+  // All the cells a formula reads, also through a name that stands for a formula (Vat: =0.21*Costs!B2): via says which.
+  X.refsIn = (text, sid = G.sid, been = new Set()) => {
+    const out = refsOfStatic(text, sid), names = G.model.book.names;
+    for (const x of X.namesIn(text)) {
+      if (been.has(x.name)) continue;
+      been.add(x.name);
+      const more = X.refsIn(names[x.name], G.model.book.sheets[0].id, been);
+      for (const y of more) out.push({ ...y, start: x.start, end: x.end, via: x.name, color: REF_COLORS[out.length % REF_COLORS.length] });
+    }
+    return out.sort((a, b) => a.start - b.start);
+  };
+  // The names in a formula that stand for a formula themselves: [{name, f, start, end}].
+  X.namesIn = (text) => {
+    const names = G.model.book.names, own = Object.keys(names).filter((k) => names[k].startsWith("="));
+    if (!own.length || !text.startsWith("=")) return [];
+    try { return tokenize(text).flatMap((t) => { const name = t.type === "name" || t.type === "fn" ? own.find((k) => k.toLowerCase() === t.name.toLowerCase()) : null; return name ? [{ name, f: names[name], start: t.start, end: t.end }] : []; }); } catch { return []; }
+  };
   function rangeName(g) {
     if (g.r1 === 0 && g.r2 >= FULL_R) return g.c1 === g.c2 ? `${colName(g.c1)}:${colName(g.c2)}` : `${colName(g.c1)}:${colName(g.c2)}`;
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
@@ -2557,6 +2593,7 @@ export async function startSheet(A, ctx) {
     const bar = stage.querySelector(".sx-version");
     let other = null;
     try {
+      await loadCompare();
       if (o?.current) other = V.liveModel;
       else if (o) other = V.cache.get(o.id) || V.cache.set(o.id, await req("GET", `${base}/versions/${enc(o.id)}`)).get(o.id);
     } catch (e) { toast(e.message, { error: true }); }
@@ -2687,18 +2724,20 @@ export async function startSheet(A, ctx) {
     renderBackBar();
     // evt.news: read again on the hosted site (no event): one that wasn't there before is said as its event would be
     const b = evt?.news ? backs.find((x) => !had.has(x.id)) : evt?.back && backs.find((x) => x.id === evt.back);
-    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}. Nothing in the sheet changed.`, { action: { label: "Look at it", onClick: () => showBack(b.id) } });
+    if (b && !G.viewing && !toldBack.has(b.id)) toldBack.add(b.id), toast(`${whose(b)} Excel file came back: ${saidOf(b).replace(/^./, (c) => c.toLowerCase())}`, { action: { label: "Look", onClick: () => showBack(b.id) } });
   }
   function renderBackBar() {
     const b = backs[0];
     chip.hidden = !b || !!G.viewing;
     if (!b) return;
-    chip.textContent = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
-    chip.title = `${whose(b)} Excel file came back. ${saidOf(b)}. Look at it, take it or leave it.`;
+    const says = `${b.by ? `${b.by}’s` : "Excel file’s"} changes${backs.length > 1 ? ` (${backs.length})` : ""}`;
+    chip.innerHTML = `${icon("sheet", 16)}<span>${esc(says)}</span>`;      // a phone shows the mark alone: the title and ··· need the room
+    chip.setAttribute("aria-label", says);
+    chip.title = `${whose(b)} Excel file came back: ${saidOf(b)}`;
   }
   async function showBack(bid) {
     let d;
-    try { d = await req("GET", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
+    try { [d] = await Promise.all([req("GET", `${base}/back/${enc(bid)}`), loadCompare()]); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
     if (G.editing) commitEdit();
     X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
@@ -2777,10 +2816,10 @@ export async function startSheet(A, ctx) {
   // A cell still open when the page goes is saved as it stands; one that can't be (a formula half typed, a protected
   // cell) asks first.
   const typed = () => { const E = G.editing; return !!E && edText.value !== E.orig; };
-  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(ownForm(t, (LOCALES[G.model.book.locale] || LOCALES["en-US"]).dec)); } catch { return false; } return true; };
+  const savable = () => { const E = G.editing, t = closeBrackets(edText.value); if (E.gone || isProtected(E.r, E.c, E.sid)) return false; if (t.startsWith("=") && t.length > 1) try { parse(asTyped(E)); } catch { return false; } return true; };
   bindSaveQueue(Q, {
     before() { if (typed() && savable()) commitEdit(); },
-    draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[percentIn(edText.value, E.sid, E.r, E.c) || closeBrackets(edText.value)]] }]; },
+    draft() { if (!typed() || !savable()) return null; const E = G.editing; return [{ op: "cells.set", sheet: E.sid, at: addr(E.r, E.c), values: [[percentIn(edText.value, E.sid, E.r, E.c) || asTyped(E)]] }]; },
   });
   addEventListener("beforeunload", (e) => { if (typed() && !savable()) e.preventDefault(); });
 

@@ -89,8 +89,8 @@ Refused paths: dot files, `node_modules`, toolchain and agent files (`package.js
 
 - Is an old colour gone everywhere? `search_artifacts {id, query: "#E4572E"}` looks in all of one artifact's files: ask it for the system and for each design and deck on it.
 - A design or a deck: `use_design_system {id, system}`. Its `tokens.css` (with the fonts) loads first in every board and slide, so `var(--name)` and the type classes work there, and `components/bundle.css` with them: copy a component's markup from its card with its class names (its scripts don't load); a deck also takes its ground, ink, accent, lines and body font. `get_canvas` and `get_deck` name the system.
-- Start on one: `create_artifact {type, title, design_system: "<id>"}`. Left out, a design or a deck takes the user's default if they set one (the answer says so); `null` is none. `use_design_system {system}` without an id sets the default, only when the user asks.
-- A dashboard: `edit_dashboard` with `dash/look` = `{"system": {"name": "<title>", "designSystem": "<id>"}}`. The page takes the system's colours, fonts and corners and follows later edits.
+- Start on one: `create_artifact {type, title, design_system: "<id>"}`. Left out, a design, a deck or an animation takes the user's default if they set one (the answer says so); `null` is none. `use_design_system {system}` without an id sets the default, only when the user asks.
+- A dashboard, doc, sheet, whiteboard, animation, web page or React component: `use_design_system {id, system}` too; the answer says what follows it there. An SVG, a Mermaid diagram, a 3D part and a code file take none: write the colours in them as values. All of them follow later edits of the system.
 
 ## Good to know
 

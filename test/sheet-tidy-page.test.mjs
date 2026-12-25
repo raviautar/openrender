@@ -28,6 +28,8 @@ test("a cleanup can be seen afterwards: what changed and where, marked in the ce
     press("Remove it");
     await until(() => /Changed: took the spaces off B4; removed row 4, a repeat\./.test(said()));
     assert.deepEqual(marks(), [[3, 1]]);
+    // two fixes one right after the other: the newest one's Undo only (an older one couldn't undo, and lay over the line)
+    assert.equal([...document.querySelectorAll(".toast")].filter((t) => /Undo/.test(t.textContent)).length, 1);
     // Undo brings the row back: that fix is no longer said, and the mark goes back down with the row
     hooks.X.undo();
     await until(() => /Changed: took the spaces off B5\./.test(said()) && /there twice/.test(said()));

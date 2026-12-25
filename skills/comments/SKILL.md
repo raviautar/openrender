@@ -9,7 +9,7 @@ The user pins comments on designs, whiteboards, slides and code renders, comment
 
 ## Working through them
 
-1. `list_comments {id?}`: the open threads, oldest first. Without `id`, across every artifact. `status` on each is `open` (the user spoke last) or `answered` (you did); skip the answered ones unless the user points at one.
+1. `list_comments {id?}`: the open threads, oldest first. Without `id`, across every artifact. `status` on each is `open` (the user spoke last), `answered` (you did) or `asked` (you asked them something); skip those two unless the user points at one.
 2. For each thread, read where it sits:
    - `artifact` is the artifact; `page` the page id and name.
    - `anchor.board` is a design's board file (`anchor.file` its path, `anchor.title` its name); `x`, `y` the spot from its top left, in board pixels. `anchor.element`, when there, names the element as the layers show it (`Heading "Welcome"`, `Button "Create account"`). `read_file` the board.
@@ -33,7 +33,7 @@ Several at once, across a page and its files: read them all first, then change e
 
 ## Your own comments
 
-- `add_comment {id, text, on}` starts one, for a question or something to check: `on: {board: "Home", x: 40, y: 60}`, `{slide: 2, x, y}`, `{quote: "words as they read"}`, `{picture: "its description"}`, `{cell: "B4", sheet: "Costs"}`, `{item: "<id>"}`, `{line: 12}`, `{element: "<id>"}`, `{section: "colors", name: "accent"}`. With `w` and `h` beside `x` and `y` it is an area. Without `on` it is a message in the chat.
+- `add_comment {id, text, on}` starts one, for a question or something to check: `on: {board: "Home", x: 40, y: 60}`, `{slide: 2, x, y}`, `{quote: "words as they read"}`, `{picture: "its description"}`, `{cell: "B4", sheet: "Costs"}`, `{item: "<id>"}`, `{line: 12}`, `{element: "<id>"}`, `{section: "colors", name: "accent"}`, `{note: "<id>"}`, `{page, x, y}`, `{chart: "<id>"}`, `{scene, time}`. With `w` and `h` beside `x` and `y` it is an area. Without `on` it is a message in the chat.
 - `edit_comment {id, thread, text}` changes what you wrote last in a thread, `deleted: true` takes it away and `deleted: false` brings it back. Once the user answered under your comment it stays: resolve it.
 
 ## Rules

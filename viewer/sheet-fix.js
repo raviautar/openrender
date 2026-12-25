@@ -37,6 +37,7 @@ export function createFix(X) {
     const { r, c } = G.sel, one = !G.editing && !G.viewing && !G.readOnly, code = one && G.engine.value(G.sid, r, c)?.error;
     btn.hidden = !code;
     if (!code) return;
+    X.notes?.ready();
     const b = grid.boxOf({ r1: r, c1: c, r2: r, c2: c }), side = btn.offsetWidth || 22, room = grid.scroller.clientWidth;
     // right of the cell, clear of the handle at its corner; at the window's edge, left of it
     const x = b.x + b.w + 6 + side <= room ? b.x + b.w + 6 : b.x - side - 6;

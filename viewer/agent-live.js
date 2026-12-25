@@ -11,7 +11,6 @@
 // What is shown when is createLive(), with no page around it. Where things are on each kind of page is in outliner().
 
 import { esc, icon, relTime, toast, touchOnly, keyboardUp } from "./ui.js";
-import { diffLines, hunks } from "./code-diff.js";
 
 export const WRITING_MS = 6000;       // how long after its last write an agent still counts as writing
 export const READING_MS = 45000;      // how long after its last read an agent still counts as at work (it can think half a minute)
@@ -695,7 +694,9 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     return L.changes.filter((c) => !c.undoes && Date.parse(c.at || c.startedAt) > at && (c.places || []).some((p) => p.key === key)).at(-1)?.id ?? null;
   }
   // key: that place's part shown first, marked.
+  let CD = null;       // code-diff.js, for a code render only
   async function openChanges(cid = null, { key = null } = {}) {
+    if (A.type === "code") CD ||= await import("./code-diff.js");
     if (!L.changes.length) await load();
     const all = L.changes;
     if (!all.length) { toast("No agent has changed this yet"); return; }
@@ -750,7 +751,7 @@ export function initAgentLive(A, { design = null, undo = !A.readOnly, reread = a
     // undoable: each block has its own Undo, that puts back those lines only (undoLines).
     let blocks = [];
     const codeLines = (before, after, undoable) => {
-      const lines = diffLines(before ?? "", after ?? ""), list = hunks(lines, 1);
+      const lines = CD.diffLines(before ?? "", after ?? ""), list = CD.hunks(lines, 1);
       const first = (h) => { const l = h.lines.find((x) => x.op !== " "); return l?.b ?? l?.a ?? h.b; };
       blocks = list.map((h) => ({ was: h.lines.filter((l) => l.op !== "+").map((l) => l.text).join("\n"), now: h.lines.filter((l) => l.op !== "-").map((l) => l.text).join("\n"), at: h.b, line: first(h) }));
       let n = 0;

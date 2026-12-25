@@ -314,12 +314,13 @@ export function refRange(tok) {
 // A formula as a person or an agent wrote it, in the form it is kept in: commas between arguments, points in numbers.
 // dec: the decimal mark of the sheet's language. With a ; between arguments, as where numbers have a decimal comma, a
 // comma between digits is that comma and {1\2;3\4} has \ between columns; without one it is only outside every function
-// (=A1*1,5), as ROUND(1,5) may be either, and where a second argument makes no sense: after a sum or a sign in a function
-// that adds up (=SUM(A1*1,21)) or in one that takes one number (=INT(2,5)), if every comma in the formula is such a one.
-// The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A formula in that form already stays as it is
+// (=A1*1,5), as ROUND(1,5) may be either. typed: a person's own words in the page's editor, where it is also that comma
+// where a second argument makes no sense: after a sum or a sign in a function that adds up (=SUM(A1*1,21)) or in one that
+// takes one number (=INT(2,5)), if every comma in the formula is such a one. An agent, a file and the API write commas
+// between arguments, so =SUM(A1*2,10) from them has two. The marks an Excel file puts before a newer function (_xlfn.XLOOKUP) go. A formula in that form already stays as it is
 // (=SUM(A1*2;5) is kept as =SUM(A1*2, 5), so that it does).
 const ADDS_UP = new Set(["SUM", "SUMPRODUCT", "AVERAGE"]), ONE_NUMBER = new Set(["ABS", "INT", "SQRT", "EXP", "LN", "SIGN"]);
-export function ownForm(text, dec = ".") {
+export function ownForm(text, dec = ".", { typed = false, apart = false } = {}) {
   const s = String(text);
   if (!s.startsWith("=") || !(s.includes(";") || (dec === "," && s.includes(",")) || /_xl/i.test(s))) return s;
   // what is in quotes stays; each other piece with the brackets it stands in: "f" a function's, "(" a plain one, "{" an array
@@ -342,10 +343,13 @@ export function ownForm(text, dec = ".") {
   // a comma (or ;) with digits on both sides, where a number is far likelier than a second argument
   const inNumber = (p, k) => {
     if (!digits(parts[k - 1]) || !/^\d+(?:[eE]\d*)?$/.test(parts[k + 1]?.plain ? parts[k + 1].s : "")) return false;
-    if (!p.in.includes("f") || ONE_NUMBER.has(p.fn)) return true;
+    if (!p.in.includes("f")) return true;
+    if (!typed && !apart) return false;
+    if (ONE_NUMBER.has(p.fn)) return true;
     let b = k - 2; while (parts[b]?.plain && !parts[b].s.trim()) b--;
     return (ADDS_UP.has(p.fn) || p.in.endsWith("(")) && !!parts[b]?.plain && /[-+*/^&=<>]/.test(parts[b].s);
   };
+  if (apart) return parts.map((p, k) => (p.plain && p.s === "," && p.in.includes("f") && inNumber(p, k) ? ", " : p.s)).join("");
   const every = dec === "," && !semi && !parts.some((p) => p.plain && /^\d*\.\d+$/.test(p.s)) && parts.every((p, k) => !p.plain || p.s !== "," || p.in.includes("{") || inNumber(p, k));
   return parts.map((p, k) => {
     if (!p.plain) return p.s;
@@ -360,6 +364,10 @@ export function ownForm(text, dec = ".") {
     return p.s.replace(/^(?:_xlfn\.|_xlws\.|_xludf\.|_xlpm\.|_xleta\.)+(?=.)/i, "");
   }).join("");
 }
+
+// A kept formula as its editor shows it: where its comma between two arguments would be read as a decimal comma once it is
+// typed again (=SUM(A1*2,10) in a Dutch sheet), a space after it says that it isn't.
+export const editForm = (f, dec) => (dec === "," && f.includes(",") ? ownForm(f, dec, { apart: true }) : f);
 
 // "A2:A" or "C2:2" as text -> its range, or null.
 export function parseOpen(s) { const [t, more] = tokenize(`=${String(s).trim()}`); return t?.kind === "open" && !more ? refRange(t) : null; }
