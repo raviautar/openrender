@@ -39,6 +39,7 @@
 
 ### Docs
 
+- On the hosted site, an agent that replaces a section of a doc is told which lines somebody else wrote there went with it, and how to bring them back. It wasn't told, so words you had just typed could go without a word.
 - Tabs in a Word file stay tabs, in the doc, on paper and back out to Word, so opening hours and other columns made with tabs line up; a tab put in or taken out in a file that comes back is a change. They came in as spaces.
 - A Word file of a doc gives each paragraph its own id. When it comes back, a change to one of two lines that read the same goes to its own line, where the id and the words agree; where they point at different lines, it waits.
 - A Word file's contents list has its page numbers at once (about where Word puts them; Word puts in its own when it updates the file). It had none until then.
