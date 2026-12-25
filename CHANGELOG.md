@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Slides, a PowerPoint file that comes back: Take it keeps a link, a bold figure or a mark in the line: each word she changed is changed where it stands (See the plan on Monday, with the plan a link, becomes Read the plan on Tuesday with its link). A change that runs across a link or a mark waits on the line, to do by hand, instead of taking the line as plain words.
 - Slides: several slides picked in the strip (a click, then Shift or ⌘ and a click) and dragged go together, in their order, with one Undo; before, only the one under the pointer moved. Their menu has Move N slides to…. Find (⌘F) has Replace, as docs and sheets have: in the words every slide shows and in the notes, not in a style or a script, every slide in one step with one Undo; 440 words in a deck of 120 slides in 2 s.
 - Slides, a PowerPoint file that comes back: a line she took out that was changed here since, and maybe moved, is shown with the words it has here now, not let go; a line that stands fewer times than when it went out is only taken where both lines round it are word for word what they were; a line that was the slide's first and has a line over it now waits for you.
 - On the site, an artboard an agent writes in while the design is still opening shows the new words within seconds; it kept the old ones until you reloaded the page.
