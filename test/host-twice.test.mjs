@@ -62,6 +62,22 @@ test("hosted: what an agent does want twice is done: said so, after it looked, b
   assert.ok((await call("add_items", bad)).error); later(5000); assert.doesNotMatch((await call("add_items", bad)).text, /was done then/, "one that failed is tried again");
 });
 
+test("hosted: a cell set to 5, to 6 and to 5 again is 5, and a second thing is taken back too", async (t) => {
+  const { good, make, read, later } = setUp(t), id = await make("sheet"), cell = async () => Object.values((await read(`/api/artifacts/${id}/sheet`)).sheets)[0].cells.A1?.v;
+  for (const v of [5, 6, 5]) { await good("set_cells", { id, at: "A1", values: [[v]] }); assert.equal(await cell(), v); later(5000); }
+  assert.match(await good("set_cells", { id, at: "A1", values: [[5]] }), /was done then[^]*changed or taken back since[^]*again: 2\.$/);
+  await good("undo_change", { id }); assert.equal(await cell(), 6); later(5000);
+  await good("set_cells", { id, at: "A1", values: [[7]] }); later(5000);
+  await good("undo_change", { id }); assert.equal(await cell(), 6, "the 7 is gone as well");
+});
+
+test("hosted: two calls sent together, the first one's answer lost: it is there once", async (t) => {
+  const { good, make, read, later } = setUp(t), id = await make("whiteboard"), add = (text) => ({ id, items: [{ kind: "sticky", text }] });
+  await good("add_items", add("Barley")); later(300); await good("add_items", add("Oats")); later(5000);
+  assert.match(await good("add_items", add("Barley")), /was done then/);
+  assert.equal(times((await read(`/api/artifacts/${id}/board`)).board.items, "Barley"), 1);
+});
+
 test("calls sent again: one still at work is waited for, an old one is done anew, a render worked on since was seen", async () => {
   let at = 1e6, done = 0; const once = openOnce({ now: () => at }), run = (args, work, chat = "c") => once.run({ who: "ann", chat, name: "create_artifact", args }, work);
   const make = (text) => async () => { done++; return { wrote: true, content: [{ type: "text", text }] }; };
