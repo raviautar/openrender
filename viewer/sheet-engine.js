@@ -10,6 +10,7 @@
 //   e.spillAt(sid, r, c) -> {r, c} | null   the formula a spilled value comes from
 //   e.apart(of) -> [{sid, r, c, v, on}]   the totals that count other rows than someone sees
 //   e.errors() -> [{sid, r, c, error, f, from?}]   the cells that show an error
+//   e.readers(sid, r, c) -> [{sid, r, c}]          the formulas that read a cell
 //   e.bounds(sid) -> {rows, cols}       the used part, spills included
 //
 // Every formula cell keeps the cells and ranges it reads. A change finds what reads it (single cells through a map,
@@ -1503,6 +1504,9 @@ export function createEngine(model, opts = {}) {
     readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].filter((rec) => rec.f).map((rec) => ({ sid: rec.sid, r: rec.r, c: rec.c, f: rec.f })); },
     stamp: () => settled,       // another number once any value was worked out again
     sheetId: (name) => byName.get(String(name).toLowerCase()) || null,
+    // the formulas that read a cell: [{sid, r, c}]; and the formula in one
+    readers(sid, r, c) { const out = new Set(); readersOf(sid, r, c, out); return [...out].map((x) => ({ sid: x.sid, r: x.r, c: x.c })).sort((a, b) => a.r - b.r || a.c - b.c); },
+    formulaAt: (sid, r, c) => sheets.get(sid)?.cells.get(KEY(r, c))?.f || null,
     // the formulas that show #ERROR! as there was no time to work them out (opts.budget): {count, first: {sid, r, c}} or null
     late() {
       let count = 0, first = null;

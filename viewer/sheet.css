@@ -214,7 +214,7 @@ body.sx-viewing .sx-dock, body.sx-viewing .sx-strip { display: none; }
   position: fixed; top: calc(var(--bars-h) + 10px); right: 14px; bottom: 64px; z-index: 30; width: 276px; display: flex; flex-direction: column;
   border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-menu); font-size: 13px; max-height: max-content;
 }
-body.chat-open .sx-pivot { right: 374px; }
+body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 374px; }
 .sx-pivot .dp-head { height: 42px; flex: none; }
 .sx-pivot .pv-body { overflow: auto; padding: 0 14px 14px; min-height: 0; }
 .sx-pivot .pv-data { display: flex; align-items: center; gap: 4px; padding: 10px 0; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); }
@@ -240,7 +240,46 @@ body.chat-open .sx-pivot { right: 374px; }
 .sx-pivot .pv-vals { display: flex; flex-direction: column; padding: 2px 4px; max-height: 220px; overflow: auto; }
 .sx-pivot .pv-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .sx-pivot .pv-note.err { color: var(--danger); }
-@media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot { right: 12px; } }
+
+/* ---------- where a number comes from (sheet-trace.js) */
+
+.sx-trace { width: 316px; }
+.sx-trace .dp-head { gap: 4px; }
+.sx-trace .tr-body { outline: 0; }
+.sx-trace .tr-here { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0 8px; }
+.sx-trace .tr-here > span { min-width: 0; overflow-wrap: anywhere; }
+.sx-trace .tr-here small, .sx-trace .tr-what small { color: var(--muted); font-size: 12px; }
+.sx-trace .tr-here strong { font-size: 18px; font-variant-numeric: tabular-nums; flex: none; max-width: 60%; overflow-wrap: anywhere; text-align: right; }
+.sx-trace .tr-f { display: block; padding: 7px 9px; border-radius: 7px; background: var(--hover); font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; max-height: 92px; overflow: auto; }
+.sx-trace .tr-said { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.sx-trace h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.sx-trace .tr-row { display: flex; align-items: center; gap: 8px; width: calc(100% + 12px); margin: 0 -6px; padding: 5px 6px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sx-trace .tr-row:hover { background: var(--hover); }
+.sx-trace .tr-row:focus-visible, .sx-trace .linkish:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.sx-trace .tr-row i { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+.sx-trace .tr-row svg { flex: none; color: var(--muted); }
+.sx-trace .tr-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sx-trace .tr-what b { font-weight: 500; overflow-wrap: anywhere; }
+.sx-trace .tr-val { flex: none; max-width: 50%; overflow-wrap: anywhere; text-align: right; font-variant-numeric: tabular-nums; }
+.sx-trace .tr-in { margin: 0 0 6px 17px; }
+.sx-trace .linkish { padding: 2px 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.sx-trace .tr-ask { margin-top: 12px; }
+.sx-try .ty-in { padding: 9px 0 4px; border-bottom: 1px solid var(--line); }
+.sx-try .ty-line { display: flex; align-items: center; gap: 6px; }
+.sx-try button.tr-what { border: 0; background: none; padding: 0; color: var(--ink); font: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+.sx-try button.tr-what:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sx-try .ty-line input[type="text"] { width: 96px; height: 28px; padding: 0 7px; box-sizing: border-box; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
+.sx-try .ty-line input[type="text"]:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.sx-try input[type="range"] { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
+.sx-try .ty-out { cursor: default; }
+.sx-try .ty-out:hover { background: none; }
+.sx-try .ty-outs { padding-top: 6px; }
+.sx-try .ty-foot .grow { flex: 1; }
+.sx-try .ty-more { margin: 2px 0 8px -6px; }
+.sx-try .ty-foot { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); position: sticky; bottom: -14px; background: var(--surface); padding-bottom: 14px; margin-bottom: -14px; }
+@media (max-width: 640px) { .sx-pivot.sx-trace { max-height: 46vh; } body:has(.sx-trace) .sx-dock { display: none; } .sx-try input[type="range"] { height: 32px; margin: 2px 0; } .sx-try .ty-line input[type="text"] { height: 36px; font-size: 16px; } .sx-trace .tr-row { min-height: 44px; } .sx-trace .linkish { min-height: 36px; } }
+
+@media (max-width: 640px) { .sx-pivot { left: 12px; right: 12px; width: auto; top: auto; max-height: 60vh; } body.chat-open .sx-pivot, body.sx-panel-open .sx-pivot { right: 12px; } }
 
 /* ---------- a comment's card beside its cell */
 

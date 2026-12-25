@@ -91,7 +91,7 @@ test("the draft's head is the page's, a draft holds only its own kinds of docume
   assert.equal((await write([{ op: "set", path: `drafts/${d.id}`, data: { kind: "x" } }])).status, 400);
   assert.match((await write([{ op: "set", path: `drafts/${d.id}/dash/look`, data: {} }])).data.error, /a draft holds files/);
   assert.equal((await write([{ op: "set", path: "drafts/../x/files/a.html", data: { text: "" } }])).status, 400);
-  assert.equal((await api("POST", `${base()}/drafts`, { kind: "letter" })).status, 400);
+  assert.equal((await api("POST", `${base()}/drafts`, { kind: "poster" })).status, 400);
   // all or none: a good write beside a bad one writes nothing
   const r = await write([{ op: "set", path: `drafts/${d.id}/files/index.html`, data: { text: "<p>x</p>" } }, { op: "set", path: `drafts/${d.id}/files/bad name.html`, data: { text: "" } }]);
   assert.equal(r.status, 400);

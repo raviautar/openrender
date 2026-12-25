@@ -97,7 +97,7 @@ test("an animation, the whole way through as a person goes", { skip, timeout: 18
 
     J.mark("exports");
     const rows = await J.menuRows();
-    const isVideo = ([p]) => p[0] === "Export" && /^(Video|GIF)/.test(p.at(-1));
+    const isVideo = ([p]) => p[0] === "Export" && /^(Video|GIF|Frames)/.test(p.at(-1));
     const got = await J.exportsAll(rows.filter((r) => !isVideo(r)), async (f) => {
       if (/\.(json|html?)$/i.test(f.name)) assert.match(f.bytes.toString("utf8"), /Fresh bread today/, `${f.name} has the words`);
     });

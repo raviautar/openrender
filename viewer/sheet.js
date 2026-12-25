@@ -30,6 +30,8 @@ import { createSaid } from "./sheet-saidbox.js";
 import { createPivotPanel } from "./sheet-pivot-panel.js";
 import { createWhose } from "./sheet-whose.js";
 import { createFix, plainWords } from "./sheet-fix.js";
+import { createTrace } from "./sheet-trace.js";
+import { createTryout } from "./sheet-try.js";
 import { createMine } from "./sheet-mine.js";
 import { createGroups } from "./sheet-groups.js";
 import { createSources } from "./sheet-source.js";
@@ -39,12 +41,14 @@ import { shown } from "./threads.js";
 import { compareBooks, compareValues, tabChanged, marksFor, cellText } from "./sheet-compare.js";
 import { takeOps } from "./sheet-back.js";
 import { compareSelect, changesButton, setChanges, wireChanges, legend } from "./versions.js";
+import { askName, nameButton, verLabel as called } from "./version-name.js";
 
 const enc = encodeURIComponent;
 const $ = (s, el = document) => el.querySelector(s);
 const CLIENT = "page-" + Math.random().toString(36).slice(2, 10);
 const rid = (p) => p + Math.random().toString(36).slice(2, 9);
 const FULL_R = MAX_ROWS - 1, FULL_C = MAX_COLS - 1;
+const TRYING = "You're trying other numbers. Keep them, or close the panel, to edit the sheet.";
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 async function req(method, url, body) {
@@ -194,6 +198,8 @@ export async function startSheet(A, ctx) {
   const mine = X.mine = createMine(X, { button: foot.querySelector(".sx-views"), redraw: ({ sort }) => { seeRows({ sort }); grid.layout(); updateBars(); } });
   X.whose = createWhose(X);
   X.fix = createFix(X);
+  X.trace = createTrace(X);
+  X.tryout = createTryout(X);
   mine.load(h0.get("view"));
   seeRows({ sort: true });
   grid.layout();
@@ -364,7 +370,7 @@ export async function startSheet(A, ctx) {
   // ops on the model; record: an undo step; returns {results, undo, changed} or null when the ops are refused
   // tell: false leaves what rows put in took in (out.grewSaid) to the caller's own line, so one step has one Undo toast
   function apply(ops, { record = true, sel = null, refused = "", tell = true } = {}) {
-    if (G.readOnly) { toast(G.viewing ? "This is an older version. Restore it, or go back to the current one, to edit." : "This sheet is read-only"); return null; }
+    if (G.readOnly) { toast(G.viewing ? (G.viewing.trying ? TRYING : "This is an older version. Restore it, or go back to the current one, to edit.") : "This sheet is read-only"); return null; }
     ops = withIds(ops);
     // what the cells written under the data make grow is a step of its own, after them (growStep)
     if (record) ops = ops.map((o) => (GROWS.has(o.op) && o.grow === undefined && !(o.op === "cells.copy" && o.cut) ? { ...o, grow: false } : o));
@@ -552,6 +558,7 @@ export async function startSheet(A, ctx) {
       // Someone else's write came before ours: what ours did (a copy of a tab, say) may be other than what it did here.
       if (r.seq !== SY.seq + 1) SY.stale = { all: true };
       SY.seq = Math.max(SY.seq, r.seq);
+      side.historySoon();
     }
     if (!Q.size && !SY.stale && !SY.reading) { SY.base = SY.seq; SY.also = null; }      // nobody else wrote, and all of ours is in
     if (!Q.size) refetch();
@@ -633,6 +640,7 @@ export async function startSheet(A, ctx) {
       takeIn(d, want);
       // A read of some sheets says nothing of a write to another one: that one's own event does.
       SY.seq = Math.max(SY.seq, want.all || want.every ? d.seq || 0 : want.seq);
+      side.historySoon();
     }
   }
   // What others moved since the last read: our steps back and forward, the selection and what was copied go to where
@@ -1087,7 +1095,7 @@ export async function startSheet(A, ctx) {
   const keyboardMoved = () => { requestAnimationFrame(inKeyboardView); clearTimeout(kbLater); kbLater = setTimeout(inKeyboardView, 400); };
   for (const t of ["resize", "scroll"]) { window.visualViewport?.addEventListener(t, keyboardMoved); addEventListener(t, keyboardMoved); }
   function startEdit({ text = null, origin = "edit", caretEnd = true, from = "cell" } = {}) {
-    if (G.readOnly) { toast(G.viewing ? "This is an older version" : "This sheet is read-only"); return; }
+    if (G.readOnly) { toast(G.viewing ? (G.viewing.trying ? TRYING : "This is an older version") : "This sheet is read-only"); return; }
     const r = G.sel.r, c = G.sel.c;
     const cell = X.cell(r, c);
     if (cell?.type === "checkbox" && text == null) { toggleCheck(r, c); return; }
@@ -1155,7 +1163,7 @@ export async function startSheet(A, ctx) {
     }
     return out;
   }
-  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : []);
+  G.typedRefs = () => (G.editing?.formula ? refsOf(edText.value).filter((x) => x.sid === G.sid) : X.trace?.refs() || []);
   function paintHl(el, text, refs) {
     let html = "", at = 0;
     for (const r of refs) { html += esc(text.slice(at, r.start)) + `<span style="color:${r.color}">${esc(text.slice(r.start, r.end))}</span>`; at = r.end; }
@@ -1518,11 +1526,12 @@ export async function startSheet(A, ctx) {
     side.selChanged();
     updateEmpty();
   }
-  function refsOfStatic(text) {
+  function refsOfStatic(text, sid = G.sid) {
     const keep = G.editing;
-    G.editing = { sid: G.sid };
+    G.editing = { sid };
     try { return refsOf(text); } finally { G.editing = keep; }
   }
+  X.refsIn = refsOfStatic;
   function rangeName(g) {
     if (g.r1 === 0 && g.r2 >= FULL_R) return g.c1 === g.c2 ? `${colName(g.c1)}:${colName(g.c2)}` : `${colName(g.c1)}:${colName(g.c2)}`;
     if (g.c1 === 0 && g.c2 >= FULL_C) return `${g.r1 + 1}:${g.r2 + 1}`;
@@ -2464,7 +2473,7 @@ export async function startSheet(A, ctx) {
   };
   G.filteredTables = () => (G.sheet().tables || []).filter((t) => { const x = mine.seen(t); return x.query || Object.keys(x.filters || {}).length; }).map((t) => parseRange(t.range)).filter(Boolean);
   const drawn = [];
-  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
+  G.afterDraw = () => { if (G.editing) placeEditor(); side.place(); X.fix.place(); X.trace.place(); X.tryout.place(); menus.place(); groups.place(); for (const fn of drawn) fn(); };
   G.onScroll = () => { closeMenu(); errTip(null); };
 
   // ---------- versions: an older one shown read-only
@@ -2472,6 +2481,7 @@ export async function startSheet(A, ctx) {
   // list: the versions, newest first, so it can be compared with the one before, now, or another.
   async function showVersion(v, data, list = []) {
     if (G.editing) commitEdit();
+    X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     G.viewing.v = v;
     G.viewing.data = data;
@@ -2487,9 +2497,16 @@ export async function startSheet(A, ctx) {
     bar.hidden = false;
     const when = new Date(v.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const who = shown(v.author)?.name || "someone";
-    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(when)} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
+    bar.innerHTML = `<span class="sx-vwhat" title="The version of ${esc(when)} by ${esc(who)}">${esc(called(v, () => when))} · ${esc(who)}</span><span class="grow"></span>${changesButton()}${list.length > 1 ? compareSelect(list, v, "", verLabel) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn sx-putback" title="The selected cells as they are in this version, in today's sheet; the rest stays as it is now">Put these cells back</button><button type="button" class="btn sx-back">Back to current</button><button type="button" class="btn primary sx-restore" title="Restore this version">Restore</button>`;
     bar.querySelector(".vb-cmp select")?.addEventListener("change", (e) => compareWith(e.target.value));
     wireChanges(bar);
+    bar.querySelector(".ver-name-it")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (!await askName(A.id, v)) return;
+      b.textContent = v.name ? "Rename" : "Name";
+      bar.querySelector(".sx-vwhat").textContent = `${called(v, () => when)} · ${who}`;
+      side.loadHistory();
+    });
     bar.querySelector(".sx-back").addEventListener("click", () => closeVersion());
     bar.querySelector(".sx-putback").addEventListener("click", () => putBack());
     bar.querySelector(".sx-restore").addEventListener("click", async () => {
@@ -2501,7 +2518,7 @@ export async function startSheet(A, ctx) {
     side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
     compareWith("");
   }
-  const verLabel = (x) => (x.current ? "Now" : new Date(x.at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+  const verLabel = (x) => (x.current ? "Now" : called(x, (at) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })));
   // The version shown marked against the one before it (against ""), now, or another: changed cells, rows and columns
   // put in or taken out (sheet-compare.js), said in the bar; a cell's old and new words on hover.
   async function compareWith(against) {
@@ -2605,6 +2622,21 @@ export async function startSheet(A, ctx) {
   }
   X.showVersion = showVersion;
   X.closeVersion = closeVersion;
+  // Another model in the sheet's place for a while, read-only, while the sheet itself takes in what others write
+  // (sheet-try.js). closeVersion brings the sheet back.
+  X.swapIn = (model, how = {}) => {
+    if (G.editing) commitEdit();
+    G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map(), ...how };
+    G.versionMarks = null;
+    G.model = model;
+    G.engine = createEngine(model);
+    document.body.classList.add("sx-viewing");
+    renderBackBar();
+    seeRows({ sort: true });
+    grid.layout(); renderTabs(); updateBars(); mine.draw();
+    side.changed({ cells: new Map(), sheets: new Set(), structure: new Set([G.sid]), book: true });
+  };
+  X.swapBack = closeVersion;
   X.putBack = putBack;
 
   // ---------- an Excel file of this sheet, come back changed (lib/sheets.mjs cameBack)
@@ -2641,6 +2673,7 @@ export async function startSheet(A, ctx) {
     let d;
     try { d = await req("GET", `${base}/back/${enc(bid)}`); } catch (e) { toast(e.message, { error: true }); loadBacks(); return; }
     if (G.editing) commitEdit();
+    X.tryout.close();
     if (!G.viewing) G.viewing = { liveModel: G.model, liveEngine: G.engine, cache: new Map() };
     const V = G.viewing;
     V.v = { id: bid, at: d.at }; V.list = []; V.against = "";
@@ -2755,6 +2788,7 @@ export async function startSheet(A, ctx) {
     selectedWords,
     // an Excel file of it came back, or one was taken or left (lib/http.mjs)
     onBack: (evt) => loadBacks(evt),
+    onVersions: () => side.loadHistory(),
     refresh: () => refetch(true),
     // The hosted site comes by every few seconds (viewer/artifact.js). Once the render's time moved: the cells changed
     // since (the whole tabs when that can't be told), and what came back beside it (an Excel file brought in on Your

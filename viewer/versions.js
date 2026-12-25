@@ -5,9 +5,10 @@
 
 import { icon, esc, toast } from "./ui.js";
 import { face, shown } from "./threads.js";
+import { askName, nameButton, nameLine, nameNow, verLabel } from "./version-name.js";
 
 const enc = encodeURIComponent;
-const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day.";
+const KEEP = "Every version of the last day is kept, then one an hour for a week, then one a day. A named one stays.";
 const NOUN = { design: "design", whiteboard: "whiteboard", slides: "deck", code: "render", motion: "animation" };
 
 async function req(method, url, body) {
@@ -104,7 +105,7 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
   function render() {
     const p = S.el;
     if (!p) return;
-    p.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>
+    p.innerHTML = `<div class="dp-head"><span class="title">Version history</span><span class="grow"></span><button type="button" class="icon-btn dp-close" aria-label="Close">${icon("x", 16)}</button></div>${nameNow(S.list, A.readOnly)}
       <div class="dp-list" role="list"></div>
       <p class="vh-foot">${esc(KEEP)}</p>`;
     const box = p.querySelector(".dp-list");
@@ -115,19 +116,20 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
       it.setAttribute("role", "listitem");
       it.className = "dp-item ver" + (S.open === v.id || (!S.open && v.current) ? " on" : "");
       const first = authorsOf(v)[0];
-      it.innerHTML = `<div class="ver-when">${esc(whenText(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
+      it.innerHTML = `${nameLine(v)}<div class="ver-when">${esc(whenText(v.at))}${v.current ? '<span class="cur">Current</span>' : ""}</div>
         <div class="mc-head"><span class="avatar" style="background:${avatarColor(first)}">${face(first)}</span><span class="name">${esc(whoText(v))}</span></div>
         ${v.restoredFrom ? `<div class="dp-n">Restored an earlier version</div>` : v.undoOf ? `<div class="dp-n">${v.undid ? `Undid ${esc(v.undid)}'s change` : `Put back ${esc(v.putBack)}'s change`}</div>` : v.changes ? `<div class="dp-n ver-what">${esc(v.changes)}</div>` : ""}`;
       it.addEventListener("click", () => show(v));
       box.append(it);
     }
     p.querySelector(".dp-close").addEventListener("click", close);
+    p.querySelector(".ver-name-btn")?.addEventListener("click", async () => { if (await askName(A.id, S.list[0])) render(); });
   }
 
   // The version over the live page: a bar that says which, and the page as it was, read-only.
   // A deck's version is marked against another (deck-versions.js in the frame): the one before, now, or one picked.
   const compares = A.type === "slides";
-  const labelOf = (x) => (x.current ? "Now" : whenText(x.at));
+  const labelOf = (x) => (x.current ? "Now" : verLabel(x, whenText));
   function show(v, against = "") {
     if (v.current) { closeVersion(); render(); return; }
     S.open = v.id;
@@ -135,8 +137,8 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
     closeVersion(false);
     const view = document.createElement("div");
     view.className = "vh-view";
-    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what" title="The version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}">${esc(whenText(v.at))} · ${esc(whoText(v))}</span><span class="grow"></span>
-      ${compares ? changesButton() : ""}${compares && S.list.length > 1 ? compareSelect(S.list, v, against, labelOf) : ""}<button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore" title="Restore this version">Restore</button>`}</div>`;
+    view.innerHTML = `<div class="vh-bar" role="status"><span class="vh-what" title="The version from ${esc(whenIn(v.at))} by ${esc(whoText(v))}">${esc(verLabel(v, whenText))} · ${esc(whoText(v))}</span><span class="grow"></span>
+      ${compares ? changesButton() : ""}${compares && S.list.length > 1 ? compareSelect(S.list, v, against, labelOf) : ""}${nameButton(v, A.readOnly)}<button type="button" class="btn vh-back">Back to current</button>${A.readOnly ? "" : `<button type="button" class="btn primary vh-restore" title="Restore this version">Restore</button>`}</div>`;
     view.querySelector(".vb-cmp select")?.addEventListener("change", (e) => show(v, e.target.value));
     wireChanges(view.querySelector(".vh-bar"));
     const frame = document.createElement("iframe");
@@ -162,6 +164,15 @@ export function initVersions(A, { onPanel = () => {}, where = () => "", onRestor
           S.el?.querySelector(".dp-item.on, .dp-close")?.focus();
         });
       } catch {}
+    });
+    view.querySelector(".ver-name-it")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (!await askName(A.id, v)) return;
+      b.textContent = v.name ? "Rename" : "Name";
+      view.querySelector(".vh-what").textContent = `${verLabel(v, whenText)} · ${whoText(v)}`;
+      const had = S.list.find((x) => x.id === v.id);
+      if (had) { if (v.name) had.name = v.name; else delete had.name; }
+      render();
     });
     view.querySelector(".vh-back").addEventListener("click", () => { closeVersion(); render(); });
     view.querySelector(".vh-restore")?.addEventListener("click", () => restore(v));
