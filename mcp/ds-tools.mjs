@@ -2,17 +2,23 @@
 // many files in one call (all or none), upload a binary (a font, a logo), and say which system a design or a deck
 // uses. Every call goes through the server's HTTP API as the agent, so the person's open page redraws at once.
 
-import { GENERATED, TEXT_EXT, unwritten } from "../viewer/ds-compile.js";
+import { GENERATED, TEXT_EXT, parseTokens, unwritten } from "../viewer/ds-compile.js";
 import { contentHash } from "../lib/base.mjs";
 import { makeSeen, isStale, staleText, goneText, unreadText } from "./seen.mjs";
 import { syncFolder, syncLines } from "./ds-sync.mjs";
-import { localFile } from "./local-file.mjs";
+import { allIn, isMedia, localFile } from "./local-file.mjs";
 import { shown } from "./show-file.mjs";
+import { screenLines } from "../lib/picture-read.mjs";
 
 const enc = encodeURIComponent;
 const str = (description) => ({ type: "string", description });
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
 const id = { type: "string" };
+
+// What a folder brings into a design system in one call at most.
+const MANY = 200;
+// Is this a design system's tokens.json, and not a file of keys that has the same name?
+const isTokens = (text) => { const m = parseTokens(text); return !m.error && !!(m.colors.length || Object.keys(m.type.families).length || m.type.groups.length || m.spacing.length || m.radius.length || m.shadow || m.others.length); };
 
 export const DS_TOOLS = [
   {
@@ -27,7 +33,7 @@ export const DS_TOOLS = [
   },
   {
     name: "write_design_system",
-    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill. Fix what the answer says it refused.",
+    description: "Write a design system's files, all or none: {path: text | {\"from\"|\"base64\": \"...\"} | null}: tokens.json, README.md, components/<Comp>/..., fonts/, assets/<Group>/; what each holds: create_artifact's answer, the design-system skill.",
     inputSchema: obj({
       id, files: { type: "object" },
       note: str("What changed, in a line."),
@@ -72,6 +78,8 @@ function untouchedIndex(text) {
   try { const j = JSON.parse(text); return !j.libraries?.length && !j.groups?.length && !Object.keys(j.assetGroups || {}).length && Object.keys(j).every((k) => ["v", "layout", "title", "namespace", "libraries", "groups", "assetGroups", "lastChange"].includes(k)); } catch { return false; }
 }
 
+// A screenshot put in a system: what it is made of, for the tokens written next. Not a logo or an icon.
+const screens = (list) => { try { return screenLines(list.filter(([p, b]) => /\.png$/i.test(p) && !/^assets\/(logos?|icons?)\//i.test(p) && Buffer.isBuffer(b)).map(([p, b]) => [p.split("/").pop(), b])); } catch { return []; } };
 // What a dashboard on a system has of it.
 export const DASH_ON = "its page takes the system's colours, fonts and corners, and the system's own names work in it: write var(--name), never a value copied from it, and its type styles' and components' classes, so the page follows the system. The names: get_design_system with path api/tokens.md.";
 // What an agent needs of the system a sheet is on: its colours as the sheet takes them. "" when it is on none.
@@ -123,12 +131,21 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (!files || typeof files !== "object" || Array.isArray(files)) throw new ToolError("files is {path: text | {base64} | null}");
       if (!given || typeof given !== "object" || Array.isArray(given)) throw new ToolError("bases is {path: the base get_design_system printed for it}");
       const rel = (p) => String(p).replace(/^\.\//, "").replace(/^project\//, "");
-      // {from}: files on this computer, all in the one call
-      files = Object.fromEntries(Object.entries(files).map(([p, v]) => {
-        if (!v || typeof v !== "object" || v.from == null) return [p, v];
-        let buf;
-        try { buf = localFile(v.from, { hosted: platform === "hosted", kind: TEXT_EXT.test(rel(p)) ? "file" : "media", ToolError }); } catch (e) { throw new ToolError(`Nothing was written: ${rel(p)}: ${e.message}`); }
-        return [p, TEXT_EXT.test(rel(p)) ? buf.toString("utf8") : { base64: buf.toString("base64") }];
+      // {from}: files on this computer, all in the one call; a folder there: every file in it, under the path given
+      const left = [];
+      files = Object.fromEntries(Object.entries(files).flatMap(([p, v]) => {
+        if (!v || typeof v !== "object" || v.from == null) return [[p, v]];
+        const no = (why) => new ToolError(`Nothing was written: ${rel(p).replace(/^\.?\/?$/, "") ? `${rel(p)}: ` : ""}${why}`), hosted = platform === "hosted";
+        const read = (to, from) => { const text = TEXT_EXT.test(to), buf = localFile(from, { hosted, kind: text ? "file" : "media", tokens: to === "tokens.json" ? isTokens : null, ToolError }); return [to, text ? buf.toString("utf8") : { base64: buf.toString("base64") }]; };
+        try {
+          const all = hosted ? null : allIn(v.from, (n) => TEXT_EXT.test(n) || isMedia(n), MANY);
+          if (!all) return [read(rel(p), v.from)];
+          if (!all.names.length) throw new ToolError(`${all.at} holds nothing a design system takes`);
+          if (all.names.length > MANY) throw new ToolError(`${all.at} holds more than ${MANY} files: give the folders in it that belong to the design system, each as its own path`);
+          const into = rel(p).replace(/^\.?\/*$/, "").replace(/([^/])\/*$/, "$1/"), made = all.names.filter((n) => GENERATED(into + n));
+          left.push(...all.others.map((n) => into + n));
+          return all.names.filter((n) => !made.includes(n)).map((n) => read(into + n, `${all.at}/${n}`));
+        } catch (e) { throw no(e.message); }
       }));
       let fonts = null;
       const bases = Object.fromEntries(Object.entries(given).map(([p, b]) => [rel(p), b]));
@@ -170,6 +187,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const out = [`Wrote ${r.wrote.length} file${r.wrote.length === 1 ? "" : "s"}${r.removed.length ? `, removed ${r.removed.length}` : ""} · ${artifactLink(aid)}`];
       if (r.wrote.length) out.push(`wrote: ${r.wrote.join(", ")}`);
       if (r.removed.length) out.push(`removed: ${r.removed.join(", ")}`);
+      if (left.length) out.push(`not taken from the folder: ${left.slice(0, 12).join(", ")}${left.length > 12 ? ` and ${left.length - 12} more` : ""}`);
       // (a call to the hosted site remembers nothing of this one, and its next write of these files needs them)
       const next = platform === "hosted" ? Object.fromEntries(Object.entries(r.hashes || {}).filter(([p]) => r.wrote.includes(p) && !GENERATED(p) || p === "README.md")) : {};
       if (Object.keys(next).length) out.push(`bases, to write them again: ${JSON.stringify(next)}`);
@@ -179,6 +197,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       for (const d of r.drops || []) out.push(`- ${dropLine(d)}`);
       for (const n of r.notes || []) out.push(`- note: ${n}`);
       if (fonts) out.push(`- note: tokens.json keeps the fonts put in before (type.fonts: ${[...new Set(fonts)].join(", ")}); name them in type.families`);
+      out.push(...screens((r.wrote || []).map((p) => { const v = Object.entries(files).find(([k]) => rel(k) === p)?.[1]; return [p, v?.base64 != null ? bytesOf(v.base64) : null]; })));
       if (r.noFont?.length) out.push(`- note: ${noFontLine(r.noFont)}`);
       const tall = typeof files["components/Cover/preview.html"] === "string" ? Number(/height\s*=\s*"?(\d+)/.exec(files["components/Cover/preview.html"].split("\n", 1)[0])?.[1]) : 0;
       if (tall > 360 || (tall && tall < 240)) out.push(`- note: the cover is shown 240 to 360 high: its ${tall} became ${tall > 360 ? 360 : 240}, so ${tall > 360 ? "what is below that is cut off" : "there is empty space under it"}`);
@@ -189,6 +208,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       if (typeof path !== "string" || !path) throw new ToolError("path is needed, e.g. fonts/Brand.woff2");
       if (file == null && (typeof base64 !== "string" || !base64)) throw new ToolError("from is needed (the file's path on this computer), or base64: its bytes");
       if (file == null && /[^A-Za-z0-9+/=_\s-]/.test(base64.replace(/^data:[^,]*;base64,/, ""))) throw new ToolError("base64 isn't the file's bytes in base64: give from, the file's path on this computer");
+      if (file != null && platform !== "hosted" && allIn(file, () => true, 0)) return this.write_design_system({ id: aid, files: { [`${path.replace(/\/*$/, "")}/`]: { from: file } } });
       const buf = file != null ? localFile(file, { hosted: platform === "hosted", ToolError }) : bytesOf(base64), p = path.replace(/^\.\//, "").replace(/^project\//, "");
       let from = given ?? seen.get(aid, `project/${p}`);
       if (from == null) {
@@ -204,7 +224,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
         throw e;
       }
       if (r.hashes?.[p]) seen.wrote(aid, `project/${p}`, r.hashes[p]);
-      const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`];
+      const lines = [`Stored ${r.path} (${r.size} bytes) · ${artifactLink(aid)}`, ...screens([[p, buf]])];
       if (r.wrote.includes("tokens.json")) lines.push("Added to tokens.json type.fonts; name its family in type.families and the styles that use it.");
       if (r.drops?.length) { lines.push(`${r.drops.length} value${r.drops.length === 1 ? "" : "s"} skipped:`); for (const d of r.drops) lines.push(`- ${dropLine(d)}`); }
       return lines.join("\n");
@@ -216,7 +236,7 @@ export function makeDsTools({ client, artifactLink, agent, ToolError, platform, 
       const now = await client.call("GET", `/api/artifacts/${enc(aid)}`), was = now.designSystem ?? now.uses?.id ?? null;
       const a = await client.call("PATCH", `/api/artifacts/${enc(aid)}`, { designSystem: system ?? null, ...as() });
       const kept = system && was === system && now.uses?.before ? " It was on it already and keeps the look it had there; only the person changes that, in its ··· menu: Use the system’s new look." : "";
-      const back = was === (system ?? null) ? kept : ` It had ${was ? `${was} before` : "none before"}; undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`;
+      const back = was === (system ?? null) ? kept : ` It had ${was ? `${was} before` : "none before"}; ${a.type === "data" ? `undo_change takes this back${was ? "" : ", with the look it had"}.` : `undo_change doesn't take this back, use_design_system with system: ${was ? `"${was}"` : "null"} does.`}`;
       if (system && a.type === "doc") return `${a.title} uses the design system ${system} now: its headings and words are in the system's fonts and its links in its accent, and a change to the system reaches the open doc. Its Markdown stays as it is.${back}`;
       if (system && a.type === "data") return `${a.title} uses the design system ${system} now: ${DASH_ON}${back}`;
       if (system && a.type === "sheet") return `${a.title}: ${await sheetSystemLine(client, aid)}${back}`;

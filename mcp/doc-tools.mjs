@@ -255,6 +255,9 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
       const tabs = r.tabs.map((x) => `${x.id} “${x.title}”${x.id === r.tab ? " (this one)" : ""}`).join(", ");
       const { selected: picked } = a.readOnly ? {} : await selectedNow(client, aid);
       const sg = await client.call("GET", `${base(aid)}/suggestions?describe=1&tab=${enc(r.tab)}`);
+      // Whose words these are: the user's own are changed as suggestions unless they asked for a change outright (the docs
+      // skill says so, but an agent on the site's connector may never read it).
+      const wrote = await whoWrote(aid).catch(() => null);
       const head = [
         `Doc “${a.title}” (${aid}) · ${artifactLink(aid)}`,
         `Tab ${r.tab} “${r.title}”; tabs: ${tabs}`,
@@ -262,6 +265,7 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
         `base: ${hash}`,
         sg.length ? `${sg.length} suggestion${sg.length === 1 ? "" : "s"} waiting for the user${suggestions ? " (listed after the text)" : " (get_doc with suggestions: true lists them)"}` : null,
         picked ? `Selected: ${picked}` : null,
+        wrote,
         ch ? `Changed${ch.by ? ` by ${ch.by}` : ""} since you last read it:\n${ch.where.map((l) => `- ${l}`).join("\n")}` : null,
         "---",
       ].filter(Boolean).join("\n");
@@ -337,6 +341,7 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
       return pretty({ tab: tid, suggestions: r.suggestions, ...(r.note ? { note: r.note } : {}), ...suggested(now, list), ...others, tell: "The user sees each one with Accept and Reject; get_doc with suggestions: true shows which are still open.", url: artifactLink(aid) });
     },
 
+    // (used by get_doc)
     async list_versions({ id: aid }) {
       const { base: b } = await versionsBase(aid);
       const list = await client.call("GET", `${b}/versions?read=0`);
@@ -359,6 +364,19 @@ export function makeDocTools({ when = (t) => t, client, artifactLink, agent, Too
       return pretty({ restored: r.restored ?? version, newVersion: r.version, ...(r.unchanged ? { note: "that is the current version already" } : {}), url: artifactLink(aid) });
     },
   };
+
+  // "Written by the user; changed since by Claude (agent)", from the doc's versions, with what that means for edit_doc.
+  async function whoWrote(aid) {
+    const { base: b } = await versionsBase(aid);
+    const list = await client.call("GET", `${b}/versions?read=0`);
+    if (!Array.isArray(list) || !list.length) return null;
+    let you = null;
+    try { you = (await client.call("GET", `/api/artifacts/${enc(aid)}/comments`))?.user?.name || null; } catch {}
+    const people = new Set(), agents = new Set();
+    for (const v of list) for (const x of (v.authors?.length ? v.authors : [v.author]).filter(Boolean)) (x.kind === "agent" ? agents : people).add(x.name === "You" || (you && x.name === you) ? "the user" : x.name);
+    if (!people.size) return null;
+    return `Written by ${[...people].join(", ")}${agents.size ? `; changed since by ${[...agents].map((n) => `${n} (agent)`).join(", ")}` : ""}. Words the user wrote are changed with suggest: true, unless they asked you to change them outright.`;
+  }
 
   // A doc's tabs, for the page tools shared with designs and whiteboards.
   const tabs = {

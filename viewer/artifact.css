@@ -125,6 +125,7 @@ body { overflow: hidden; background: var(--stage); font-size: 13.5px; }
 #page-list li .pname { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 /* a phone: the open page's boards under it (page-list.js), a tap goes there */
 #page-list li.board-row { padding-left: 33px; color: var(--muted); min-height: 40px; box-sizing: border-box; }
+@media (hover: hover) and (pointer: fine) { #page-list li.board-row { min-height: 28px; padding-top: 3px; padding-bottom: 3px; font-size: 13px; } }
 #page-list li .pfold {
   flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin: 0 -6px 0 -4px; padding: 0; border: 0; border-radius: 4px;
   background: none; color: var(--muted); cursor: pointer;
@@ -417,6 +418,10 @@ body.dx-printing .broken-layer, body.presenting .broken-layer, body.play-open .b
 /* ---------- zoom control, bottom right */
 
 #zoom { position: fixed; right: 12px; bottom: 20px; z-index: 20; }   /* centred on the 40 px tool bar */
+/* The minimap (minimap.js): above the zoom, under the side panels */
+#minimap { position: fixed; right: 12px; bottom: 60px; z-index: 19; padding: 4px; border-radius: 10px; background: var(--stage); border: 1px solid var(--line); box-shadow: var(--shadow-pill); }
+#minimap canvas { display: block; cursor: pointer; touch-action: none; }
+#zoom-menu [role="menuitemcheckbox"][aria-checked="true"]::after { content: "✓"; margin-left: auto; padding-left: 12px; color: var(--ink-2); }
 #zoom-button {
   display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 9px 0 11px; border-radius: 9px; border: 0;
   background: var(--surface); box-shadow: var(--shadow-pill); color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums;

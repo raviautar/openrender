@@ -18,6 +18,8 @@ const MAX = 100 << 20;
 // What fits in one call to the hosted site (its server takes 4.5 MB a request, and base64 is a third more).
 export const SENT_HOSTED = 3 << 20;
 
+const isJson = (buf) => { try { JSON.parse(buf.toString("utf8")); return true; } catch { return false; } };
+
 // The pictures this process gave an agent (look_at). Claude Code keeps each in a hidden folder of its own
 // (~/.claude/projects/.../tool-results), and an agent puts one in a deck or beside a design by naming that file: those
 // bytes, and only those, are read from a hidden folder.
@@ -28,18 +30,19 @@ export function gaveOut(base64) {
   if (GIVEN.size > 2000) GIVEN.delete(GIVEN.values().next().value);
 }
 
-// kind: "media", "file" for write_file (a page's text too), "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path. -> Buffer
-export function localFile(from, { hosted = false, kind = "media", arg = "from", ToolError = Error } = {}) {
+// kind: "media", "file" for write_file (a page's text too), "data" for a dataset's file, "keep" for a file a render keeps, or "sheet" for a spreadsheet. arg: what the tool calls the path.
+// tokens(text): true for a design system's own tokens.json, which its name alone would take for keys. -> Buffer
+export function localFile(from, { hosted = false, kind = "media", arg = "from", tokens = null, ToolError = Error } = {}) {
   if (hosted) throw new ToolError("a file can't be read from here: send its bytes, or the user adds it on the page");
   if (typeof from !== "string" || !from.trim()) throw new ToolError(`${arg} is the file's path on this computer`);
   const at = path.resolve(from.trim().replace(/^file:\/\//, "").replace(/^~(?=$|\/)/, os.homedir()));
   let real;
   try { real = fs.realpathSync(at); } catch (e) { throw new ToolError(e.code === "ENOENT" ? `there is no file ${at}` : `cannot read ${at}: ${e.code || e.message}`); }
-  const [ok, takes] = KINDS[kind];
+  const [ok, takes] = KINDS[kind], keys = (p) => new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
   let hidden = null;
   for (const p of [at, real]) {
     if (!ok.test(p)) throw new ToolError(`${arg} takes ${takes}, not ${path.basename(p)}${kind === "file" ? ": give a text file of another kind as content" : ""}`);
-    if (kind !== "media" && !(kind === "file" && MEDIA.test(p)) && KEYS.test(path.basename(p))) throw new ToolError(`${path.basename(p)} looks like it holds keys or passwords, so ${arg} doesn't read it; the user can add it on the page`);
+    if (kind !== "media" && !(kind === "file" && MEDIA.test(p)) && KEYS.test(path.basename(p)) && !(tokens && path.basename(p) === "tokens.json")) throw keys(p);
     hidden ||= p.split(path.sep).find((x) => x.startsWith(".")) || null;
   }
   const refuse = () => new ToolError(`${arg} doesn't read hidden files or folders (${hidden}): copy the file to a folder that isn't hidden${kind === "media" ? ", or send its bytes as base64" : kind === "file" ? ", or give its text in content (a picture: its bytes, with encoding: base64)" : ""}`);
@@ -50,8 +53,11 @@ export function localFile(from, { hosted = false, kind = "media", arg = "from", 
   const buf = fs.readFileSync(real);
   if (hidden && !GIVEN.has(sha(buf))) throw refuse();
   if (kind === "file" && !MEDIA.test(at) && !isUtf8(buf)) throw new ToolError(`${path.basename(at)} isn't text in UTF-8: save it as UTF-8, or give its text in content`);
+  if (tokens && path.basename(real) === "tokens.json" && !tokens(buf.toString("utf8"))) throw new ToolError(`that file isn't a design system's tokens.json (${isJson(buf) ? '{"color": {"tokens": [...]}, "type": {...}, "spacing": ...}' : "it isn't JSON"}), and one of that name can hold keys, so ${arg} doesn't read it`);
   return buf;
 }
+
+export const isMedia = (name) => MEDIA.test(name);
 
 // The pictures, fonts, sounds and videos right in a folder of this computer, by name, for write_file with a folder as from;
 // null when from is no folder. others: the files there it doesn't take. Each is read by localFile, with its checks.
@@ -61,6 +67,22 @@ export function mediaIn(from) {
   try { if (!fs.statSync(at).isDirectory()) return null; } catch { return null; }
   const all = fs.readdirSync(at, { withFileTypes: true }).filter((e) => e.isFile() && !e.name.startsWith(".")).map((e) => e.name).sort((x, y) => x.localeCompare(y, "en", { numeric: true }));
   return { at, names: all.filter((n) => MEDIA.test(n)), others: all.filter((n) => !MEDIA.test(n)) };
+}
+
+// Every file in a folder of this computer and in the folders in it, by its path there, for write_design_system; null when
+// from is no folder. Hidden ones, node_modules and links stay out.
+export function allIn(from, takes, most) {
+  if (typeof from !== "string" || !from.trim()) return null;
+  const at = path.resolve(from.trim().replace(/^file:\/\//, "").replace(/^~(?=$|\/)/, os.homedir())), names = [], others = [];
+  try { if (!fs.statSync(at).isDirectory()) return null; } catch { return null; }
+  (function walk(dir, before) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name, "en", { numeric: true }))) {
+      if (names.length > most) return;
+      if (e.name.startsWith(".") || e.name === "node_modules") continue;
+      if (e.isDirectory()) walk(path.join(dir, e.name), `${before}${e.name}/`); else if (e.isFile()) (takes(e.name) ? names : others).push(before + e.name);
+    }
+  })(at, "");
+  return { at, names, others };
 }
 
 // A file an agent gives to an import: its path on this computer, or what is in it with its name (the only way on the
@@ -77,7 +99,8 @@ export function sentFile({ path: from, name, content, base64 }, { hosted = false
   // its own name only: a folder before it (either slash) and characters nobody types are left out
   const file = typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f]/g, "").trim().split(/[\\/]/).pop().trim() : "";
   if (!/^.+\.[a-z0-9]+$/i.test(file)) throw new ToolError("name is the file's name with its ending, e.g. orders.csv: the ending says what it is");
-  if (KEYS.test(file)) throw new ToolError(`${file} looks like it holds keys or passwords, so it isn't brought in; the user can import it on the page`);
+  // (lumen-tokens.json is a designer's file: of a .json only its colours, sizes and type come in, lib/tokens-in.mjs)
+  if (KEYS.test(/\.(json|tokens)$/i.test(file) ? file.replace(/(^|[^a-z])(tokens?)(?=[^a-z]|$)/gi, "$1") : file)) throw new ToolError(`${file} looks like it holds keys or passwords, so it isn't brought in; the user can import it on the page`);
   let buf;
   if (content != null) {
     if (typeof content !== "string") throw new ToolError("content is the file's text");

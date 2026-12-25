@@ -515,7 +515,7 @@ export function parseTokens(input) {
     if (!(isObj(f) && Array.isArray(f.tokens))) { notes.push(`${key} is kept in tokens.json, not shown`); continue; }
     if (out.others.length >= CAPS.otherFamilies) { drop(key, null, `past ${CAPS.otherFamilies} further families; kept in the file`, { kept: true }); continue; }
     if (!cleanName(key)) { drop(key, null, "a family's key is letters, digits, _ . -"); continue; }
-    const fam = { key, title: titleOfKey(key), note: clamp(f.note, CAPS.note) || "", tokens: [] };
+    const fam = { key, title: titleOfKey(key), note: clamp(f.note, CAPS.note) || "", tokens: [] }, bare = [];
     for (const tk of f.tokens) {
       const name = cleanName(tk?.name);
       if (!name) { drop(key, tk?.name, "a name is letters, digits, _ . -"); continue; }
@@ -525,7 +525,9 @@ export function parseTokens(input) {
       if (!c.css) { drop(key, name, c.reason, { value: tk.value }); continue; }
       used.add(name);
       fam.tokens.push({ name, value: tk.value, css: c.css, usage: clamp(tk.usage, CAPS.usage) || "" });
+      if (Number(c.css) && A_LENGTH.test(`${key} ${name}`) && !A_NUMBER.test(`${key} ${name}`)) bare.push(name);
     }
+    if (bare.length) notes.push(`${bare.slice(0, 4).join(", ")}${bare.length > 4 ? ` and ${bare.length - 4} more` : ""} in ${key}: a number without a unit, which a border or a size leaves out. For a length write "${fam.tokens.find((x) => x.name === bare[0]).css}px"`);
     out.others.push(fam);
   }
 
@@ -542,6 +544,8 @@ export function parseTokens(input) {
   return out;
 }
 const OLD_NAMES = 8;
+// In a family of its own a number stays a number (an opacity, a z-index); these names are lengths, which need a unit.
+const A_LENGTH = /border|stroke|hairline|outline|width|height|(^|[-_.])[wh]($|[-_. ])|measure|thick|size|gap|inset|offset|container|breakpoint|blur/i, A_NUMBER = /line-?height|leading|weight|opacity|ratio|scale|index|columns?|count/i;
 
 // A style's family: {stack, css, key} from a key of families or a stack of its own.
 export function familyOf(families, fam) {
@@ -742,7 +746,10 @@ export function checkPath(p) {
   if (parts.some((x) => /~\d/.test(x))) return { reason: "no 8.3 short names (NAME~1)" };
   const low = p.toLowerCase();
   if (low === "index.html" || base === "skill.md" || low.startsWith("artifact-type/")) return { reason: `${p} is the type's own file` };
-  if (parts[0] === "components" && parts.length >= 3 && !["lib", "src"].includes(parts[1]) && !JS_IDENT.test(parts[1])) return { reason: `a component's folder is a JS identifier (letters, digits, _ and $): ${parts[1]}` };
+  if (parts[0] === "components" && parts.length >= 3 && !["lib", "src"].includes(parts[1]) && !JS_IDENT.test(parts[1])) {
+    const as = parts[1].split(/[^A-Za-z0-9_$]+/).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1)).join("");
+    return { reason: `a component's folder is a JS identifier (letters, digits, _ and $): ${JS_IDENT.test(as) ? `components/${as}/, not ${parts[1]}` : parts[1]}` };
+  }
   return { path: p };
 }
 export function sizeCap(p) { for (const [re, n, msg] of SIZE_CAPS) if (re.test(p)) return { max: n, msg }; return { max: 512 << 10, msg: "a file is at most 512 KB" }; }

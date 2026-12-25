@@ -12,6 +12,10 @@ import { merge3 } from "./doc-edits.js";
 
 const TOKENS = "tokens.json";
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+// The same value. An object's keys in another order are the same: one taken out and put back stands last.
+export const same = (x, y) => x === y || (Array.isArray(x) && Array.isArray(y)
+  ? x.length === y.length && x.every((v, i) => same(v, y[i]))
+  : !!isObj(x) && !!isObj(y) && [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => same(x[k], y[k])));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const trim = (s) => s.replace(/\s+$/, "");
 const jsonText = (v) => JSON.stringify(v, null, 2) + "\n";
@@ -30,7 +34,6 @@ export function sameSystem(a, b) {
 // Three-way, for tokens.json: what mine changed from base, made on theirs; where both changed the same value, mine, or
 // with both ({n}) theirs, counted there (a copy put back a day later never goes over what changed since).
 export function mergeJson(b, m, t, both = null) {
-  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   if (same(m, b)) return t;
   if (same(t, b)) return m;
   // a list of named things (colours, steps): one by one, by name; what mine added comes after the one it follows there, and
