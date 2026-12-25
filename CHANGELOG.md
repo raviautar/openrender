@@ -32,6 +32,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Sheets on a phone: what looks off after a file comes in is said over the width of the screen, and leaves half of the sheet in sight.
 - A range filled from a file no longer offers to refresh every 15 minutes where nothing can read that file again. An agent that asks for it hears why.
 - Make chart on a list of orders draws the amount by month, or by a column of few names; it drew a line through every order number.
+- Times with a time zone in a file you bring in (2026-01-31T23:30:00Z, as web tools write them) are dates; they stayed text. A dashboard of days with a time behind them goes by month, as one of days does; it drew every row. The line after the import says which zone.
 - ⌥= under a list that isn't filled in yet adds up all its rows, so the total is right once they are; it took only the rows that had a number.
 - Sort takes the whole of an export that ends with its total. An empty row in it and a total under it made it sort the rows before that empty row only, without a word.
 

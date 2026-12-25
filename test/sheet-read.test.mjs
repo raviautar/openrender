@@ -209,3 +209,17 @@ test("31-12-30 is read as 1930, as Excel reads it, and shows it: a day before 20
   const typed = (t, lang) => { const x = parseInput(t, lang); return formatValue(x.v, x.fmt, lang).text; };
   assert.deepEqual([typed("31-12-30", "nl-NL"), typed("31-12-30", "en-US"), typed("31-12-29", "en-US"), typed("2-Jan-85", "en-US")], ["31-12-1930", "31-12-1930", "31-12-29", "2-Jan-1985"]);
 });
+
+test("times with their zone in a file brought in are the times the file writes, and it says which; of two zones, or from an address, they stay text", () => {
+  const read = (list, o = { places: true }) => { const r = readColumns([["id", "created", "amount"], ...list.map((t, i) => [`a${i}`, t, String(i)])], "en-US", o); return { v: r.rows.slice(1).map((x) => (typeof x[1] === "object" && x[1] ? formatValue(x[1].v, x[1].fmt, "en-US").text : x[1])), said: r.said }; };
+  assert.deepEqual(read(["2026-01-31T23:30:00Z", "2026-02-01T08:00:00.120Z", ""]), { v: ["2026-01-31 23:30", "2026-02-01 08:00", ""], said: ["“created”: 2026-01-31T23:30:00Z was read as 2026-01-31 23:30, the time in UTC as the file writes it"] });
+  // a place's own time, in winter and in summer
+  assert.deepEqual(read(["2026-01-31 23:30:00 +0100", "2026-07-01 08:00:00 +0200"]), { v: ["2026-01-31 23:30", "2026-07-01 08:00"], said: ["“created”: 2026-01-31 23:30:00 +0100 was read as 2026-01-31 23:30, the local time as the file writes it"] });
+  const two = ["2026-01-31 23:30:00 +0100", "2026-07-01 08:00:00 -0500"];
+  assert.deepEqual(read(two), { v: two, said: ["“created” has times of more than one time zone, so they stay text"] });
+  // no such date, and words with a time in them
+  assert.deepEqual(read(["2026-13-31T23:30:00Z", "2026-07-01T08:00:00Z"]).v, ["2026-13-31T23:30:00Z", "2026-07-01 08:00"]);
+  assert.deepEqual(read(["seen 2026-01-31T23:30:00Z", "no"]), { v: ["seen 2026-01-31T23:30:00Z", "no"], said: [] });
+  // what a sheet fills from an address keeps what it had
+  assert.deepEqual(read(["2026-01-31T23:30:00Z"], {}), { v: ["2026-01-31T23:30:00Z"], said: [] });
+});

@@ -271,6 +271,18 @@ test("ids, ranks and codes are no figures, in three languages", async () => {
   assert.equal(p.rows[0].split(" / ")[0], ["Ann", ...names.map(() => 4711), 2].join("|"));
 });
 
+test("days with a time behind them, as web tools write them, go by month like days do; a balance keeps the latest of the day", async () => {
+  const at = [["2026-01-03 23:50", 9], ["2026-02-08 07:13", 26], ["2026-03-13 14:26", 43], ["2026-01-18 21:39", 60], ["2026-02-23 04:52", 77], ["2026-03-01 00:00", 5], ["2026-03-13 09:10", 2]];
+  const list = (fmt) => turned([["id", "created", "amount"], ...at.map(([t, n], i) => [`ch_${i}`, t, n])], { f: { "B2:B8": fmt } });
+  for (const fmt of ["yyyy-mm-dd hh:mm", "m/d/yyyy h:mm AM/PM"]) {
+    const p = await list(fmt);
+    assert.equal(p.lede, "amount comes to 222 in all. The highest is Feb 2026, with 103.", fmt);
+  }
+  // two on one day, the later one first in the list
+  const b = await turned([["When", "Balance"], ...[["2026-01-05 09:00", 10], ["2026-01-31 18:00", 70], ["2026-01-31 08:00", 40], ["2026-02-11 10:00", 80], ["2026-02-27 17:30", 95], ["2026-02-27 09:00", 90], ["2026-03-02 12:00", 60]]], { f: { "A2:A8": "yyyy-mm-dd hh:mm" } });
+  assert.match(b.lede, /^The latest Balance is 60\. The highest month end is Feb 2026, with 95\./);
+});
+
 test("a column is averaged only when its name says it can't be added up, and a total is always added up", async () => {
   const all = async (names, want) => { for (let i = 0; i < names.length; i += 4) { const four = names.slice(i, i + 4); assert.deepEqual((await turned([["Who", ...four], ...[["Ann", 10], ["Bo", 30], ["Cy", 26]].map(([who, n]) => [who, ...four.map(() => n)])], { quick: true })).tiles.map((t) => t.split(" Highest")[0]), four.map((n) => (said.includes(n) ? `${n} ${want.split(" ")[1]}` : `${n}, ${want}`))); } };
   // a name that says it already isn't given the word again
