@@ -32,7 +32,7 @@ import { later } from "./later.js";
 
 // What of the page comes after its first look (viewer/later.js).
 export const parts = { comments: later("./comments.js"), panel: later("./panel.js"), versions: later("./versions.js") };
-const MORE = later("./slides-more.js", { first: true });       // presenting, charts, files in, and the lines about a doc, a sheet or a file
+const MORE = later("./slides-more.js", { next: true });       // presenting, charts, files in, and the lines about a doc, a sheet or a file
 
 const $ = (s) => document.querySelector(s);
 const enc = encodeURIComponent;

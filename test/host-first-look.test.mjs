@@ -27,7 +27,7 @@ test("a sheet's page starts with its title and first rows, and its stylesheets c
 
 test("the page names what comes after the first look, part by part: the ··· menu's first, each with all it brings, and the styles those are drawn with", async (t) => {
   const w = hosted(t), a = w.person("ann");
-  const [sheet, doc] = await Promise.all([a.make("sheet", "Costs"), a.make("doc", "Plan")].map(async (id) => page(w, a, `/a/${await id}`)));
+  const [sheet, doc, deck] = await Promise.all([a.make("sheet", "Costs"), a.make("doc", "Plan"), a.make("slides", "Season")].map(async (id) => page(w, a, `/a/${await id}`)));
   const parts = (html) => /<meta name="oa-later" content="([^"]*)"/.exec(html)[1].split("||").map((x) => x.split("|").map((l) => l.trim().split(" ")).filter((l) => l[0]));
   const [first, rest] = parts(sheet);
   assert.deepEqual(first.map((l) => l[0]), ["artifact-more.js", "sheet-parts.js"]);
@@ -36,6 +36,7 @@ test("the page names what comes after the first look, part by part: the ··· m
   const now = new Set([...sheet.matchAll(/rel="modulepreload" href="[^"]*\/([\w-]+\.js)"/g)].map((m) => m[1]));
   assert.deepEqual([...first, ...rest].flat().filter((f) => now.has(f)), [], "nothing the page has from the start");
   assert.deepEqual(parts(doc)[0].map((l) => l[0]), ["artifact-more.js"]);
+  assert.deepEqual([parts(deck)[0].map((l) => l[0]), parts(deck)[1][0][0]], [["artifact-more.js"], "slides-more.js"], "a deck's player and charts are the first of the others");
   assert.ok(parts(doc)[1].some((l) => l[0] === "doc-panels.js" && l.includes("versions.js")));
   assert.deepEqual([...sheet.matchAll(/<link rel="stylesheet" data-near data-href="[^"]*\/viewer\/([\w-]+)\.css"/g)].map((m) => m[1]), ["doc", "dash", "agent-live"]);
 });

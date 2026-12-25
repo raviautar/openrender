@@ -1950,12 +1950,12 @@ export function createHost({ repoRoot, tmpRoot = path.join(os.tmpdir(), "openren
       for (const [line] of src.matchAll(/^(?!\s*\/\/).*$/gm)) for (const [, f, how = ""] of line.matchAll(/\blater\("\.\/([\w-]+\.js)"(?:, \{([^}]*)\})?\)/g)) {
         if (parts.has(f) || /\brare: true/.test(how)) continue;
         const files = moduleGraph(f).filter((g) => !at.has(g));
-        parts.set(f, { turn: /\bfirst: true/.test(how) ? 0 : /\blast: true/.test(how) ? 2 : 1, files });
+        parts.set(f, { turn: /\bfirst: true/.test(how) ? 0 : /\bnext: true/.test(how) ? 1 : /\blast: true/.test(how) ? 3 : 2, files });
         left.push(...files);
       }
     }
     const said = (turns) => [...parts.values()].filter((p) => turns.includes(p.turn) && p.files.length).sort((x, y) => x.turn - y.turn).map((p) => p.files.map((g) => g.slice("/viewer/".length)).join(" ")).join(" | ");
-    const names = `${said([0])} || ${said([1, 2])}`;
+    const names = `${said([0])} || ${said([1, 2, 3])}`;
     lates.set(key, names);
     return names;
   }

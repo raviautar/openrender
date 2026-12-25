@@ -11,7 +11,8 @@
 //   soon()         the page's own scripts are nearly in: the first of them are on their way right behind
 //   quiet()        the page can be used: load the rest
 //
-// later(file, { first: true })  what is pressed first (the ··· menu, a sheet's menus, Present): before the others
+// later(file, { first: true })  what is pressed first (the ··· menu, a sheet's menus): right behind the page's own scripts
+//                { next: true }  pressed soon after (Present): the first of the others
 //                { last: true }  nobody presses it: after the others
 //                { rare: true }  loaded only when it is used, for what few open
 //                { plain: true } drawn with the styles the page has from the start: it waits for no others
@@ -22,7 +23,7 @@ const TRIES = [400, 1500];                    // a load that fails is tried agai
 const parts = new Map();
 let isQuiet = false, filling = null, asking = 0;
 
-export function later(file, { rare = false, first = false, last = false, plain = false } = {}) {
+export function later(file, { rare = false, first = false, next = false, last = false, plain = false } = {}) {
   const there = parts.get(file);
   if (there) return there;
   const url = new URL(file, import.meta.url).href;
@@ -42,7 +43,7 @@ export function later(file, { rare = false, first = false, last = false, plain =
   const get = () => (mod ? Promise.resolve(mod) : going ||= load().then((m) => { going = null; mod = m; for (const f of waiting.splice(0)) f(m); return m; }, (e) => { going = null; if (isQuiet) again(); throw e; }));
   get.now = () => mod;
   get.when = (fn) => { if (mod) fn(mod); else waiting.push(fn); };
-  Object.assign(get, { file, rare, turn: first ? 0 : last ? 2 : 1 });
+  Object.assign(get, { file, rare, turn: first ? 0 : next ? 1 : last ? 3 : 2 });
   parts.set(file, get);
   if (isQuiet) fill();
   return get;
