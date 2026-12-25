@@ -223,11 +223,13 @@ export function printOf(p) {
   return Object.keys(out).length ? out : null;
 }
 // A colour as it is kept, for Excel and the PDF as well as the screen: #rrggbb, also for one said by its name.
-const colourIn = (v, what) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : hexOf(v) || fail(`${what} is a colour like "#fde68a", or a name like yellow, not ${JSON.stringify(v)}`));
+// (kept: a cell that is copied has the colour it had, also one of these an older version took as it was)
+const ELSE = /^((var|oklch|oklab|lch|lab|hwb|color|color-mix)\([^;{}"<>]*\)|currentcolor)$/i;
+const colourIn = (v, what, kept = false) => (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? v : hexOf(v) || (kept && ELSE.test(v.trim()) ? v : null) || fail(`${what} is a colour like "#fde68a", or a name like yellow, not ${JSON.stringify(v)}`));
 // ... in a cell's style, where none takes it off; a border is "thin #1f2937"
-function stylesIn(s) {
-  for (const k of ["color", "fill"]) if (typeof s[k] === "string" && s[k]) s[k] = NONE.test(s[k].trim()) ? null : colourIn(s[k], k);
-  for (const k of ["bt", "bb", "bl", "br"]) { const m = typeof s[k] === "string" && /^(\S+)\s+(.+)$/.exec(s[k].trim()); if (m) s[k] = `${m[1]} ${colourIn(m[2], "a border's")}`; }
+function stylesIn(s, kept) {
+  for (const k of ["color", "fill"]) if (typeof s[k] === "string" && s[k]) s[k] = NONE.test(s[k].trim()) ? null : colourIn(s[k], k, kept);
+  for (const k of ["bt", "bb", "bl", "br"]) { const m = typeof s[k] === "string" && /^(\S+)\s+(.+)$/.exec(s[k].trim()); if (m) s[k] = `${m[1]} ${colourIn(m[2], "a border's", kept)}`; }
   return s;
 }
 const tabColour = (v) => (typeof v === "string" ? hexOf(v) : null);
@@ -636,7 +638,7 @@ function cellFromValue(old, val, { raw, locale }) {
       if (!["v", "f", "fmt", "s", "type", "options", "protected", "note", "link"].includes(k)) fail(`a value is 3.5, "Tea" or "=A1*2"; a cell object is {v or f, fmt, s: {b, i, color, fill}, type, options, note, link}, not ${k}`);
       if (k === "fmt") fmtWord(v);
       if (v === null) delete c[k]; else c[k] = clone(v);
-      if (k === "s" && v && typeof v === "object" && !Array.isArray(v)) for (const [x, y] of Object.entries(stylesIn(c.s))) if (y === null) delete c.s[x];
+      if (k === "s" && v && typeof v === "object" && !Array.isArray(v)) for (const [x, y] of Object.entries(stylesIn(c.s, true))) if (y === null) delete c.s[x];
     }
     if (c.f != null) { if (typeof c.f !== "string" || !c.f.startsWith("=")) fail("f is a formula that starts with ="); c.f = ownForm(c.f, loc(locale).dec); delete c.v; }
     if ("v" in val && val.v !== null) delete c.f;

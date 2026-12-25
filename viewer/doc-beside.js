@@ -152,17 +152,23 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
     draw();
     return true;
   }
+  let taking = false;          // one at a time: a second click while a picture is copied would put it in twice
   async function take(k) {
     const o = S.ops[k];
-    if (!o || A.readOnly || E.held("take a paragraph from the other doc")) return;
+    if (!o || taking || A.readOnly || E.held("take a paragraph from the other doc")) return;
+    taking = true;
+    try { await takeOne(o, k, S.left, S.tab); } finally { taking = false; }
+  }
+  // (left, tab: this doc's side as compared; it can be drawn again, or another tab shown, while a picture is copied)
+  async function takeOne(o, k, left, tab) {
     if (await fresh()) { toast("That doc changed since the two were compared: they are compared again, look once more"); return; }
-    const live = (b) => b && E.blocks.includes(b) ? b : null;
-    // Compared with another tab than the one shown, or with words no longer here: compared again, nothing put in.
-    const stale = (tabOf()?.id ?? null) !== S.tab || (o.op === "add" && k > 0 && !S.left.slice(0, k).some(live) && S.left.slice(0, k).some(Boolean));
-    if (stale) { draw(); toast("This doc changed since the two were compared: they are compared again, look once more"); return; }
     // (its pictures copied over first; that can't be done, nothing is put in)
     let own = null;
     if (o.op !== "del") { try { own = await withOwnFiles(copyOf(o.block), S.other.id, bring); } catch { toast("Its picture couldn't be copied into this doc: nothing was put in. Try again", { error: true }); return; } }
+    const live = (b) => b && E.blocks.includes(b) ? b : null;
+    // Compared with another tab than the one shown, or with words no longer here: compared again, nothing put in.
+    const stale = (tabOf()?.id ?? null) !== tab || (o.op === "add" && k > 0 && !left.slice(0, k).some(live) && left.slice(0, k).some(Boolean));
+    if (stale) { draw(); toast("This doc changed since the two were compared: they are compared again, look once more"); return; }
     // What was typed just before is an Undo step of its own: Undo takes back the paragraph, not the words too.
     E.sealTyping?.();
     if (o.op === "chg" && live(o.was)) {
@@ -172,7 +178,7 @@ export function initBeside({ A, E, stage, req, toast, say = () => {}, tabOf = ()
       E.removeBlock(o.block.id);
     } else if (o.op === "add") {
       let before = null;
-      for (let j = k - 1; j >= 0 && !before; j--) before = live(S.left[j]);
+      for (let j = k - 1; j >= 0 && !before; j--) before = live(left[j]);
       E.root.focus({ preventScroll: true });
       if (before) E.caret(before.id, before.type === "code" ? (before.text || "").length : textOf(before)?.length ?? 0);
       else if (E.blocks[0]) E.caret(E.blocks[0].id, 0);
