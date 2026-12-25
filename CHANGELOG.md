@@ -220,7 +220,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Data validation as in Excel and Google Sheets: whole numbers, amounts, dates, lengths of text, a list or a formula, with your own message. What doesn't fit is refused or marked, whichever you choose.
 - Filter and sort for yourself or for everyone, by several columns, with "or" in a filter, and save what you see as a view with a name. A total that counts other rows than you see says so.
 - Sort moves only the rows of data. Titles, names, totals and notes stay where they are, and a sort that would change a total isn't done and says why. Remove duplicates and Split into columns are in the same menu.
-- Find and replace over this tab, all tabs or the selection. Rows and columns fold in groups and are dragged by their headers. Paste special, and the keys of Excel and Google Sheets.
+- Find and replace over this tab, all tabs or the selection. Rows and columns fold in groups and are dragged by their headers. Paste special, and the keys of Excel and Google Sheets; F6 goes from the cells to the panel, the tools, the tabs and the top bar.
 - Charts: donut, bars with a line, waterfall, histogram and radar, the ten largest or smallest only, and a chart changed by saying it in its settings ("by month", "as a line").
 - A range filled from a web address or a file (CSV, TSV or JSON), read again when you ask or by itself, every minute to every day, while the sheet is open. The same rows write nothing, and one Undo takes a reading back.
 - After a file comes in, one line says what looks off (rows twice, amounts that are text, totals between the rows, stray spaces), each with one click to put it right and one Undo. A date like 03-04-2026 is read by its whole column, or you are asked.
@@ -330,7 +330,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### In every render
 
-- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since.
+- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start.
 - Ask agent on what you picked: words, cells, an element, a slide, a sticky, part of a chart or an animation. Your agent also reads what is picked, so "this" typed in a terminal lands there.
 - Notify me when my agent is done, under Details. Off until you turn it on.
 - An older version can be compared with the one before, with now or with any other, in docs, sheets and slides. A version of any kind can have a name ("Sent to Anna") and then stays when old ones are thinned.
