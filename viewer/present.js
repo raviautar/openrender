@@ -132,6 +132,18 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     loading = frameOf(s);
     loading.ready.then((ok) => { const f = loading; loading = null; if (!ok && frames.get(s.id) === f) { f.remove(); frames.delete(s.id); return; } setTimeout(ahead, 50); });
   }
+  // A slide's file was written during the show: the frames loaded beforehand have it as it was, so they load again
+  // (not the one on the room's screen, which goes when it is left).
+  const old = new Set();
+  function changed(file) {
+    if (closed) return;
+    for (const [sid, f] of frames) if (!file || list.find((s) => s.id === sid)?.file === file) old.add(f);
+    fresh();
+    if (shown) { keep(); ahead(); }
+  }
+  function fresh() {
+    for (const [sid, f] of frames) if (old.has(f) && f !== shown) { old.delete(f); f.remove(); frames.delete(sid); }
+  }
   // Can this slide's file be had now? (A frame that never says it is drawn: a slow slide, or the connection gone.)
   const reachable = (s) => Promise.race([fetch(`/a/${enc(id)}/files/project/${enc(s.file)}?present=1`, { method: "HEAD", cache: "no-store" }).then((r) => r.ok, () => false), new Promise((r) => setTimeout(() => r(false), 3000))]);
   let cantSay = null;
@@ -201,6 +213,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
     }
     if (shown && shown !== f) { shown.classList.remove("on"); ask(shown, "shown", { on: false }).catch(() => {}); }
     shown = f;
+    fresh();
     paintInk();
     links = [];
     films = [];
@@ -446,7 +459,7 @@ export function openPlayer({ id, deck, w, h, start, mode = "full", notes = false
   }
   root.focus({ preventScroll: true });
   walk.start();
-  return { close, go: goTo, get index() { return at; } };
+  return { close, go: goTo, changed, get index() { return at; } };
 }
 
 // ---------- the presenter window: this slide, the next, the notes, the time; it drives the audience window

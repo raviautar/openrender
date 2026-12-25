@@ -71,6 +71,8 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - A picture taken from a doc side by side (Take this) is copied into this doc: it showed nothing, its address pointed at this doc's own files.
 - Docs on a phone or a tablet: a picture tapped opens its menu (describe it, its size, replace it, delete it); a tap picked it and offered nothing.
 - Words dragged with the mouse move where you let go, with their look and one space either side as in Word; with Option held they are copied; whole lines move as lines; one Cmd+Z puts them back. A drag did nothing.
+- Footnotes stay listed in number order when text with a note mark is moved above another; they read 2, 1.
+- Words selected up to a table (Shift+Right at the end of the line above it) and deleted leave the table; it went with them.
 - Docs out to Word: a picture centred and kept with its caption, highlights as Word's own highlight (Word's No Color takes them off), figure and table numbers in captions as Word's numbering fields, a short bold line kept with the lines under it, and comments in Word's comment style.
 - Docs on paper (PDF): margins as a printed document has them (20 mm top, 18 mm bottom), the fonts the doc shows on screen instead of the server's, a Contents title and a Notes title over the footnotes, note numbers in the text's colour, the subtitle and captions in their own look, square pictures, and a size within half a point of the paragraph's (a slip in a Word file) no longer makes words jump mid-sentence. The length told to an agent counts the new margins.
 - Out to Word, a word replaced in a Word file by two people (one took it out, another put the new one in) keeps each one's name on their half, not both under one.
@@ -83,16 +85,17 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 - Export, Web page (.html): the deck as one file that plays in any browser, offline too, without your notes and skipped slides.
 - Charts by hand, from a small table you type or paste in. Charts and numbers can come from a sheet, follow their cells, and say when the sheet changed, with one press for all of them.
 - One more layout, Big numbers. A slide with words can change its layout, and Look gives the whole deck its font, colours and background, with one Undo.
-- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links.
+- Several slides picked in the strip move, copy and delete together. Find has Replace, in the words and in the notes. ⌘G groups, Tab moves a bullet in, ⌘K links. Replace in every slide reads the slides all at once, so on the site a deck of 120 no longer takes half a minute.
 - Presenting: your phone shows the notes, the time, and Back and Next (on the hosted site, or when your phone can reach your OpenRender). B makes the screen black and W white until you go on. Rehearse times each slide against the talk's length. A reload goes on at the same slide, and Copy link to present from here opens the show there. A film on a slide plays and pauses with a click, or by itself when its slide shows if it is set to, and stops when the slide goes.
 - Presenting: D or the pen in the bar draws on the slide; E wipes its lines and Esc stops drawing. When the connection goes in the middle of a talk, the show goes on with the slides it has (up to twelve are kept loaded), and a slide it doesn't have says so while the show stays where it is.
 - A deck made from a doc says when the doc changed since, and takes in its new words slide by slide. It never writes over a slide you worked on.
 - A comment pinned on a slide's words follows them.
 - An older version names the slides that are new, gone, moved or changed, and on a slide which words and boxes.
 - On a phone: typing brings the words up close, and the whole slide comes back when you are done.
-- Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent.
+- Slides from PowerPoint: a doughnut chart comes in as a doughnut (it was a pie) and a radar chart as a radar (it was a marked place with its numbers); an area chart's areas are filled as PowerPoint draws them; a link has the theme's link colour, not its first accent. Both go out to PowerPoint again as a doughnut and a radar you can edit (they went out as pictures).
 - Replace keeps a sign written as a code (€, —, é in a slide's file) as it was, and leaves the words drawn in a chart alone, as Find does. A slide number from PowerPoint says the number the slide has now: after a move, in a copy.
 - Words you typed on a slide somebody else changed meanwhile are kept beside it, also when the connection goes right then; they could be dropped without a word.
+- In a long deck a change no longer reads every slide again. On the hosted site, twenty slides moved in a deck of 120 are saved in 0.2 s (it took a second or more), and Undo in 0.4 s.
 
 ### Designs
 
@@ -148,7 +151,7 @@ What you made stays where it is and keeps its look. A few results in sheets foll
 
 ### In every render
 
-- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start.
+- See your agent at work: who is reading or writing, and where. When it is done a card says what it changed, with Undo, which keeps everything done since. The card doesn't stay over your work: it folds into the top bar, and in a sheet, a dashboard or a doc on a phone it waits there from the start. On a phone the tools of a dashboard step aside while you read down, as a doc's do.
 - Ask agent on what you picked: words, cells, an element, a slide, a sticky, part of a chart or an animation. Your agent also reads what is picked, so "this" typed in a terminal lands there.
 - Notify me when my agent is done, under Details. Off until you turn it on.
 - An older version can be compared with the one before, with now or with any other, in docs, sheets and slides. A version of any kind can have a name ("Sent to Anna") and then stays when old ones are thinned.

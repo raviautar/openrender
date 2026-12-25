@@ -276,8 +276,13 @@ export async function startDash(A, ctx = {}) {
   // ---------- frames
 
   const frames = new Set();
+  // On a phone the tools step aside while he reads down, and come back when he scrolls up or reaches the end, as a doc's do.
+  function aside(dy, atEnd) {
+    if (Math.abs(dy) < 8) return;
+    document.querySelector(".dx-toolbar")?.classList.toggle("tucked", dy > 0 && !atEnd && S.tool !== "pencil" && matchMedia("(max-width: 640px)").matches);
+  }
   // The bottom toolbar floats over the page: one that scrolls goes on this far under its end, so its last row can be read.
-  const roomBelow = () => { const r = document.querySelector(".dx-toolbar")?.getBoundingClientRect?.(); return r?.height ? Math.round(innerHeight - r.top + 12) : 0; };
+  const roomBelow = () => { const tb = document.querySelector(".dx-toolbar"), r = tb?.getBoundingClientRect?.(); if (tb?.classList.contains("tucked")) return S.room || 0; return S.room = r?.height ? Math.round(innerHeight - r.top + 12) : 0; };
   new MutationObserver(() => { for (const f of frames) if (f.ready && !f.version) post(f, { t: "room", px: roomBelow() }); }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   const post = (f, msg) => { try { f?.el.contentWindow?.postMessage({ oa: "dash", ...msg }, "*"); } catch {} };
   const live = () => S.frame;
@@ -410,6 +415,7 @@ export async function startDash(A, ctx = {}) {
     // somebody in the old page is at the same place in the new one
     const inIt = !!old && document.activeElement === old.el;
     dropFrame(old);
+    f.y = old?.y;   // it goes to where the old one was: that is no reading down (aside)
     if (inIt) intoFrame({ at: old.at, y: old.y, swap: true }, f); else if (old?.y) post(f, { t: "scroll", y: old.y });
     refreshPanel("data");
   }
@@ -559,7 +565,7 @@ export async function startDash(A, ctx = {}) {
       case "lift": if (f === live()) lifted(m.on ? f : null); break;
       case "arrange": if (f === live() && canArrange(f)) arrangePart(m); else lifted(null); break;
       case "size": if (f === live() && canArrange(f)) sizePart(m); else lifted(null); break;
-      case "at": if (m.at) f.at = m.at; if ("y" in m) f.y = m.y; break;
+      case "at": if (m.at) f.at = m.at; if ("y" in m) { if (f === onShow()) aside(m.y - (f.y || 0), m.end); f.y = m.y; } break;
       case "settled": if (f === onShow() && !bare) say(m.text); break;
       case "typing": f.typing = true; break;   // words typed that the frame hasn't sent yet
       // the pencil's last words come just after it is put down
@@ -810,6 +816,7 @@ export async function startDash(A, ctx = {}) {
     for (const b of document.querySelectorAll(".dx-toolbar [data-tool]")) b.setAttribute("aria-pressed", String(b.dataset.tool === t));
     const add = $(".dx-add");
     if (add && t !== "pencil" && add === document.activeElement) $('.dx-toolbar [data-tool="pencil"]').focus();
+    $(".dx-toolbar")?.classList.remove("tucked");
     if (add) add.hidden = t !== "pencil";      // adding is editing: it comes with the pencil
     document.body.classList.toggle("dx-pencil", t === "pencil");
     post(S.frame, { t: "mode", mode: frameMode() });

@@ -35,7 +35,9 @@ async function phone(fn) {
     const until = async (expression, what, n = 300) => { for (let i = 0; i < n; i++) { const v = await run(expression); if (v) return v; await sleep(50); } assert.fail(`still waiting for ${what}`); };
     const box = (sel) => run(`(() => { const e = ${sel.startsWith("[") || sel.includes("(") ? sel : `document.querySelector(${JSON.stringify(sel)})`}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, b: r.bottom, r: r.right }; })()`);
     const tap = async (sel) => { const r = await box(sel); assert.ok(r, `nothing to tap: ${sel}`); const x = r.x + r.w / 2, y = r.y + r.h / 2; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(250); };
-    await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap });
+    // The finger rests before it lifts, so the page stops where it is and doesn't glide on to its end.
+    const swipe = async (from, to) => { const at = (y) => [{ x: 195, y }]; await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) }); for (let i = 1; i <= 8; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from + ((to - from) * i) / 8) }); await sleep(20); } await sleep(200); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); };
+    await fn({ s, post, open: (p) => b.load(sessionId, `${s.url}${p}`, { settle: 300 }), run, until, box, tap, swipe });
   } finally {
     b.close();
     await s.stop();
@@ -111,7 +113,7 @@ test("a PowerPoint come back, on a phone: a line as wide as its words, thumb-siz
   assert.match(await slide(), /paid from the café/);
   const undo = `[...document.querySelectorAll('.toast button')].find((b) => /^Undo$/.test(b.textContent.trim()))`;
   await until(`!!${undo}`, "Undo on the toast: a phone has no ⌘Z");
-  assert.ok((await box(undo)).h >= 40, "the toast's Undo takes a thumb");
+  const tall = (await box(undo)).h; assert.ok(Math.round(tall) >= 40, `the toast's Undo takes a thumb (${tall} px)`);   // rounded: the toast is still coming in
   await tap(undo);
   for (let i = 0; i < 100 && !/Paying from month 7/.test(await slide()); i++) await sleep(80);
   assert.match(await slide(), /Paying from month 7/, "Undo took her words back");
@@ -138,6 +140,30 @@ test("a dashboard on a phone: Ask agent as big as the tools beside it", { skip, 
   await until(`!!document.querySelector('#toolbar .ask') && document.querySelector('#toolbar .ask').getBoundingClientRect().width > 0`, "the tool bar");
   const ask = await box("#toolbar .ask");
   assert.ok(ask.w >= 40 && ask.h >= 40, `Ask agent is ${ask.w} x ${ask.h}`);
+}));
+
+test("a dashboard on a phone: the tools step aside while he reads down, and are back when he scrolls up or edits", { skip, timeout: 90000 }, () => phone(async ({ s, post, open, until, swipe, run }) => {
+  const rows = Array.from({ length: 40 }, (_, i) => `Guest ${i + 1},${["Birch", "Oak", "Loft"][i % 3]},${1 + (i % 4)}`).join("\n");
+  const sheet = await (await fetch(`${s.url}/api/artifacts/import?file=rooms.csv&title=Rooms`, { method: "POST", body: `Guest,Room,Nights\n${rows}\n` })).json();
+  const a = await post(`/api/artifacts/${sheet.id}/turn-into`, { to: "data" });
+  await open(`/a/${a.id}`);
+  await until(`!!document.querySelector(".dx-frame") && document.querySelector("#toolbar .ask")?.getBoundingClientRect().width > 0`, "the dashboard and its tools");
+  await sleep(1500);
+  const away = `document.querySelector(".dx-toolbar").classList.contains("tucked")`;
+  assert.equal(await run(away), false, "there at rest");
+  await swipe(600, 250);
+  await until(away, "reading down: aside", 60);
+  await sleep(300);
+  assert.ok(await run(`document.querySelector(".dx-toolbar").getBoundingClientRect().top >= innerHeight - 1 || getComputedStyle(document.querySelector(".dx-toolbar")).opacity === "0"`), "nothing of it over the figures");
+  await swipe(300, 420);
+  await until(`!${away}`, "a little up: back", 60);
+  // an agent writes the page anew: the new frame goes to where he was, and that is no reading down
+  const now = await (await fetch(`${s.url}/api/artifacts/${a.id}/dash`)).json();
+  await run(`window.__was = document.querySelector(".dx-frame"), 1`);
+  await post(`/api/artifacts/${a.id}/dash/write`, { writes: [{ op: "set", path: "files/index.html", data: { text: now.files["index.html"].replace(/<h1([^>]*)>[^<]*/, "<h1$1>Rooms by night") }, base: now.bases["files/index.html"] }] });
+  await until(`document.querySelectorAll(".dx-frame").length === 1 && document.querySelector(".dx-frame") !== window.__was`, "the page drawn anew", 160);
+  await sleep(900);
+  assert.equal(await run(away), false, "the tools stay as they were");
 }));
 
 test("a design system on a phone: Add and the small buttons as big as a fingertip, a row's buttons in sight", { skip, timeout: 90000 }, () => phone(async ({ post, open, until, run }) => {
