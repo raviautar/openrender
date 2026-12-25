@@ -48,9 +48,9 @@ test("words from the right stand from the right, in HTML, PDF and Word", () => {
   const h = html(md);
   for (const re of [/<h1 id="[^"]*" dir="rtl">/, /<p dir="rtl">هذا/, /<ul dir="rtl">\s*<li dir="rtl">/, /<blockquote dir="rtl">/, /<table dir="rtl">/, /<p>Plain/]) assert.match(h, re);
   const w = part(docx("T", parseDoc(md)), "word/document.xml");
-  assert.match(w, /<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr><w:rtl\/><\/w:rPr><w:t[^>]*>هذا/);
+  assert.match(w, /<w:p(?: w14:paraId="[0-9A-F]{8}")?><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr><w:rtl\/><\/w:rPr><w:t[^>]*>هذا/);
   assert.match(w, /<w:tblPr><w:bidiVisual\/>/);
-  assert.match(w, /<w:p><w:r><w:t[^>]*>Plain/);
+  assert.match(w, /<w:p(?: w14:paraId="[0-9A-F]{8}")?><w:r><w:t[^>]*>Plain/);
 });
 
 test("a word no column can hold breaks, the others don't", () => {
