@@ -289,6 +289,18 @@ test("notes, links, a tab's colour and how it prints come along, and an agent re
   assert.doesNotMatch(await ok("get_sheet", { id, range: "C1:D4" }), /Notes:|Links:/);
 });
 
+test("next month's CSV into a tab copied from last month's and emptied: its sums and pivot table count it, rows of last month's tab stay out and that is said", async () => {
+  const jan = "Day,Shop,Total\n2026-01-28,Market,24\n2026-01-29,Bakery,80\n2026-01-30,Market,135\n", feb = "Day,Shop,Total\n2026-01-30,Market,135\n2026-02-01,market,10\n2026-02-02,Bakery,20\n2026-02-03,Bakery,30\n2026-02-04,Market,40\n";
+  const id = idIn(await ok("import_sheet", { path: put("january.csv", jan) })), s1 = (await info(id)).sheets[0];
+  await person(id, { op: "sheet.rename", sheet: s1.id, name: "January" }); await person(id, { op: "cells.set", at: "F1", values: [["=SUM(C2:C4)"]] }); await person(id, { op: "pivot.add", from: "January!A1:C4", rows: ["Shop"], values: [{ field: "Total", agg: "sum" }], at: "January!H1" });
+  await ok("edit_sheet", { id, ops: [{ op: "sheet.duplicate", sheet: s1.id, id: "feb", name: "February" }, { op: "cells.clear", sheet: "feb", range: "A2:C4", what: "contents" }] });
+  const said = await ok("import_sheet", { path: put("february.csv", feb), id, sheet: "February" });
+  assert.match(said, /Added 4 rows of february\.csv to the list on “February” of [^\n]+, rows 2 to 5/); assert.match(said, /1 row of it is on “January” already, day and all, and stayed out/); assert.match(said, /“market” is written “Market”/);
+  const shows = async (sheet, range) => (await client.call("GET", `/api/artifacts/${id}/sheet/values?range=${range}&sheet=${sheet}`)).rows;
+  assert.equal((await shows("feb", "F1:F1"))[0][0], "100"); assert.deepEqual(await shows("feb", "H2:I4"), [["Bakery", "50"], ["Market", "50"], ["Total", "100"]]);
+  assert.equal((await shows(s1.id, "F1:F1"))[0][0], "239");
+});
+
 test("next month's CSV into the list a tab holds: an agent hears it could, does it with sheet, and is told what to ask", async () => {
   const jan = "Order,Customer,Total\nO-1,Ada Brook,24\nO-2,Ben Castell,80\nO-3,Ada Brook,135\n", feb = "Order,Customer name,Channel,Total\nO-3,Ada Brook,Web,130\nO-4,Ada Brooke,Web,12\nO-5,Ben Castell,Shop,45\nO-2,Ben Castell,Shop,80\n";
   const id = idIn(await ok("import_sheet", { path: put("orders.csv", jan) }));
