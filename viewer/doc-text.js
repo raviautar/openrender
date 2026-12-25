@@ -8,7 +8,7 @@ const wide = (s) => Array.from(s).reduce((n, ch) => n + (/[\u2E80-\u9FFF\uAC00-\
 
 // Rows as columns that line up in a fixed-width font; a wide table keeps a tab between cells, for pasting into a sheet.
 function table(rows, aligns = [], header = true) {
-  const n = Math.max(0, ...rows.map((r) => r.length)), cells = rows.map((r) => Array.from({ length: n }, (_, k) => String(r[k] ?? "").replace(/\s*\n\s*/g, " ").trim()));
+  const n = Math.max(0, ...rows.map((r) => r.length)), cells = rows.map((r) => Array.from({ length: n }, (_, k) => String(r[k] ?? "").replace(/\s+/g, (x) => (x.includes("\n") ? " " : x)).trim()));
   const ws = Array.from({ length: n }, (_, k) => Math.max(...cells.map((r) => wide(r[k]))));
   if (ws.reduce((a, b) => a + b + 2, 0) > 120) return cells.map((r) => r.join("\t")).join("\n");
   const line = (r) => r.map((c, k) => (aligns[k] === "right" ? " ".repeat(ws[k] - wide(c)) + c : c + " ".repeat(ws[k] - wide(c)))).join("  ").trimEnd();
